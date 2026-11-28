@@ -20,7 +20,9 @@ window.AdRechte, Skill-Spalten ueber die Meldung aus app.js):
  10. Eine Fehlerantwort von ad_status gilt als geladener, leerer Bestand.
  11. Uebernehmen schreibt nicht in den Bestand.
  12. AdRechte nimmt unbekannte Kennungen still hin.
- 13. Die Firewall-Sperre ist mit den Einzellisten verschwunden.
+ 13. Die Internet-Sperre steht wieder im Sicherheits-Reiter (seit 2026-11-28
+     unter KI & System -> Firewall; dass sie DORT steht, prueft
+     gegen_firewall_container_ui.py).
 
 Exit 0 = alle beissen, 1 = mindestens eine zahnlos, 2 = Basis nicht gruen.
 """
@@ -114,8 +116,10 @@ PROBEN = [
     ("AdRechte nimmt unbekannte Kennungen still hin", [
         (AD, "lesen: function (feld) { _pruefe(feld); return", "lesen: function (feld) { return"),
     ]),
-    ("Firewall-Sperre ist verschwunden", [
-        (HTML, '<details class="sec-sub" data-sub="egress">', '<details class="sec-sub">'),
+    ("Internet-Sperre wieder im Sicherheits-Reiter", [
+        (HTML, "(prof-sect-fw). IDs sec-egress-* unveraendert. -->",
+               "(prof-sect-fw). IDs sec-egress-* unveraendert. -->"
+               '<details class="sec-sub" data-sub="egress"><summary><span>X</span></summary></details>'),
     ]),
 ]
 

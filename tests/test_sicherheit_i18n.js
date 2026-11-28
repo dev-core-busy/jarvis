@@ -49,7 +49,9 @@ try {
 // ── 1. Markup ──────────────────────────────────────────────────────────────
 console.log('\n1. Markup des Reiters und der Hilfe-Popups');
 const HTML = fs.readFileSync(path.join(FRONT, 'settings.html'), 'utf8');
-const WURZELN = ['settings-tab-security', 'sec-secdoc-modal', 'sec-fwdoc-modal'];
+// fw-egress: die Internet-Sperre liegt seit 2026-11-28 unter KI & System ->
+// Firewall, ihre Texte gehoeren weiter zu diesem Reiter (security.eg_*).
+const WURZELN = ['settings-tab-security', 'fw-egress', 'sec-secdoc-modal', 'sec-fwdoc-modal'];
 /* Sprachneutral – je Eintrag der Grund. */
 const NEUTRAL = [
     [/^🖨️ PDF$/, 'Knopfbeschriftung "PDF" ist in allen Sprachen gleich'],
@@ -232,8 +234,9 @@ MODULE.forEach(function (m) {
     check(fr.indexOf('Règle de pare-feu active') >= 0 && fr.indexOf('Résolveurs DNS autorisés') >= 0,
           'FR: Firewall-Status franzoesisch', fr.slice(0, 120));
     check(fr.indexOf('Firewall-Regel aktiv') < 0 && fr.indexOf('Erlaubte DNS') < 0, 'FR: kein deutscher Rest', fr.slice(0, 120));
-    // Sprachwechsel: Reiter gilt als gezeigt, dann DE waehlen
-    M._bind(); M._gezeigt = true;
+    // Sprachwechsel: die Internet-Sperre gilt als gezeigt (seit 2026-11-28 ueber
+    // onShowFirewall im Container KI & System -> Firewall), dann DE waehlen
+    M._bind(); M._fwGezeigt = true;
     abrufe = 0;
     w.setLang('de');
     await new Promise(function (r) { setTimeout(r, 50); });

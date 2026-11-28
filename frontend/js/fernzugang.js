@@ -668,7 +668,7 @@
         }
     };
 
-    // ── RDP erlauben (KI & System -> System-Einstellungen) ──────────────────
+    // ── RDP erlauben (KI & System -> Firewall, seit 2026-11-28) ──────────────────
     // Ein Schalter, Vorgabe AUS. Einschalten mit Freigabe-Code (der BROKER prueft
     // ihn), Ausschalten ohne. Der Schalter zeigt immer den Stand des SERVERS:
     // nach jedem Klick wird neu geladen, ein abgebrochener Klick springt zurueck.

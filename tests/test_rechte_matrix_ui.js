@@ -27,7 +27,8 @@
  *      Gruppe den Bereich gibt.
  *  9f. REGEL: der graue Haken ist per CSS gezeichnet.
  *  10. Sortieren: Name und jeder Bereich, Gruppen bleiben oben, gemerkt.
- *  12. Container "alte Benutzerberechtigungen" ist weg, Speichern an der
+ *  12. Container "alte Benutzerberechtigungen" ist weg (die Internet-Sperre
+ *      liegt seit 2026-11-28 unter KI & System -> Firewall), Speichern an der
  *      Verbindung schickt ohne geladenen Bestand KEINE Freigaben, und eine
  *      Fehlerantwort von ad_status gilt nicht als geladener Bestand.
  *  11. INLINE statt Popup (2026-10-21): die Tabelle steht ohne Klick da,
@@ -579,8 +580,12 @@ section('12. Container "alte Benutzerberechtigungen" weg, Speichern fail-closed'
           String(s.d.querySelectorAll('[data-klick="ad-speichern"]').length));
     // Der Anmelde-Hinweis ist seit 2026-11-19 entfallen (Vorgabe des Betreibers).
     check('Anmelde-Hinweis #ad-mode-hint ist entfallen', !s.$('ad-mode-hint'));
-    check('Firewall-Sperre bleibt erhalten (eigener Unter-Container)',
-          !!s.d.querySelector('details.sec-sub[data-sub="egress"] #sec-egress-setup'));
+    // Die Internet-Sperre (Firewall) blieb beim Entfernen der Einzellisten
+    // erhalten und liegt seit 2026-11-28 unter KI & System -> Firewall; dass
+    // sie DORT steht, misst test_firewall_container_ui.js.
+    check('Internet-Sperre steht nicht mehr im Sicherheits-Reiter (seit 2026-11-28 KI & System → Firewall)',
+          !s.d.querySelector('details.sec-sub[data-sub="egress"]') && !s.$('sec-egress-setup')
+          && !!s.$('sec-sect-ad-body'));
     // Speichern mit geladenem Bestand: ALLE Freigaben im Koerper. Die Zahl wird
     // aus der Quelle (settings_ad.js, FREIGABEN) gelesen, nicht abgetippt –
     // stand hier fest als 24 und wurde mit der Spalte "SQL-Assistent" (26)

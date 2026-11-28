@@ -419,10 +419,13 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     s.w.close();
 
     // ════════════════════════════════════════════════════════════════════
-    console.log('\n── 10. RDP erlauben (KI & System → System-Einstellungen)');
-    const tun = html.slice(html.indexOf('id="prof-sect-tuning-body"'), html.indexOf('id="settings-tab-instructions"'));
-    check('Positivkontrolle: System-Einstellungen geschnitten', tun.length > 1000 && tun.indexOf('sec-unatt-setup') > 0);
-    check('Schalter liegt in KI & System → System-Einstellungen', /<input[^>]*id="rdp-erlaubt"/.test(tun));
+    // Seit 2026-11-28 im Container "Firewall" (vorher System-Einstellungen).
+    // Geschnitten vom Koerper des Containers bis zum Kopf des naechsten.
+    console.log('\n── 10. RDP erlauben (KI & System → Firewall)');
+    const _fwA = html.indexOf('id="prof-sect-fw-body"'), _fwE = html.indexOf('id="prof-sect-mail-hdr"');
+    const tun = (_fwA > 0 && _fwE > _fwA) ? html.slice(_fwA, _fwE) : '';
+    check('Positivkontrolle: Container Firewall geschnitten', tun.length > 1000 && tun.indexOf('sec-egress-setup') > 0 && tun.indexOf('af-status') > 0);
+    check('Schalter liegt in KI & System → Firewall', /<input[^>]*id="rdp-erlaubt"/.test(tun));
     check('Schalter im Markup NICHT vorbelegt (Vorgabe aus)', !/<input[^>]*id="rdp-erlaubt"[^>]*\bchecked\b/.test(tun));
     check('Beschriftung "RDP erlauben" mit i18n-Key', /data-i18n="rdp.schalter">RDP erlauben</.test(tun));
     const appJs = lies('js/app.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');

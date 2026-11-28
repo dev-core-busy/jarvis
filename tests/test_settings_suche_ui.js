@@ -960,7 +960,8 @@ console.log('\n7. Regeln (Drift, Verdrahtung, i18n)');
     // Unter-Container des Sicherheits-Reiters ist auffindbar. Gepflegt wird
     // dafuer nichts - gelesen wird das Markup.
     // Seit 2026-11-02 sind die Bereichs-Bloecke ("alte Benutzerberechtigungen")
-    // entfallen; uebrig sind u. a. "Verbindung" und "Internet-Sperre (Firewall)".
+    // entfallen; uebrig sind u. a. "Verbindung" und "Berechtigungen zuweisen"
+    // ("Internet-Sperre (Firewall)" liegt seit 2026-11-28 unter KI & System).
     const sichtbareSubs = [].slice.call(doc.querySelectorAll('details.sec-sub'))
         .filter(x => x.style.display !== 'none');
     const titelImIndex = new Set(unter.map(e => e.titel));
@@ -969,8 +970,8 @@ console.log('\n7. Regeln (Drift, Verdrahtung, i18n)');
         const sp = sm && sm.querySelector('span');
         return sp ? (sp.textContent || '').trim() : '';
     }).filter(t2 => t2 && !titelImIndex.has(t2));
-    pruefe('Positivkontrolle: der Firewall-Block ist ein sichtbarer sec-sub-Block',
-           sichtbareSubs.some(x => x.getAttribute('data-sub') === 'egress'),
+    pruefe('Positivkontrolle: der Verbindungs-Block ist ein sichtbarer sec-sub-Block',
+           sichtbareSubs.some(x => x.getAttribute('data-sub') === 'connection'),
            sichtbareSubs.map(x => x.getAttribute('data-sub')).join(','));
     pruefe('JEDER sichtbare sec-sub-Block ist auffindbar', fehlend.length === 0,
            fehlend.slice(0, 5).join(' | '));
@@ -1005,15 +1006,17 @@ console.log('\n7. Regeln (Drift, Verdrahtung, i18n)');
     sondeV.remove();
 
     // ⚠ TITEL UND ERLAEUTERUNG TRENNEN - sonst steht als Titel
-    // „Internet-Sperre (Firewall)– Harte Grenze …" da.
+    // „Verbindung (Domain-Controller)– Server, Domain …" da. (Bis 2026-11-28
+    // am Block „Internet-Sperre (Firewall)", der liegt jetzt unter KI & System.)
     w.SettingsSearch._verwerfen();
-    await tippe(w, 'internet-sperre');
+    await tippe(w, 'verbindung (domain');
     const tIz = titelTexte(w);
     pruefe('ein <summary> wird in Titel und Erlaeuterung getrennt',
-           (tIz[0] || '') === 'Internet-Sperre (Firewall)', tIz[0] || '(nichts)');
+           tIz.indexOf('Verbindung (Domain-Controller)') >= 0
+           && !tIz.some(x => /Verzeichnis-Suche/.test(x) && /Verbindung/.test(x)), tIz.join(' | ') || '(nichts)');
     pruefe('… und die Erlaeuterung bleibt DURCHSUCHBAR',
-           (await (async () => { await tippe(w, 'harte grenze');
-                                 return titelTexte(w).indexOf('Internet-Sperre (Firewall)') >= 0; })()),
+           (await (async () => { await tippe(w, 'verzeichnis-suche');
+                                 return titelTexte(w).indexOf('Verbindung (Domain-Controller)') >= 0; })()),
            'nichts gefunden');
 
     // ⚠ DER SPRUNG MUSS DAS <details> OEFFNEN - sonst landet der Treffer auf

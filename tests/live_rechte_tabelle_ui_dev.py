@@ -245,11 +245,11 @@ try:
         if abw:
             zurueckschreiben(sock, vorher)
 
-        print("\nD. Firewall-Container")
-        fw = js(sock, "(function(){var d=document.querySelector('details.sec-sub[data-sub=\"egress\"]');"
-                      "return !!(d && d.querySelector('#sec-egress-setup') && "
-                      "d.closest('#sec-sect-ad-body'));})()")
-        check("Internet-Sperre (Firewall) steht als eigener Container im Abschnitt", fw)
+        print("\nD. Internet-Sperre (seit 2026-11-28 unter KI & System -> Firewall)")
+        fw = js(sock, "(function(){var b=document.getElementById('sec-egress-setup');"
+                      "return !!(b && b.closest('#prof-sect-fw-body') && !b.closest('#sec-sect-ad-body') && "
+                      "!document.querySelector('details.sec-sub[data-sub=\"egress\"]'));})()")
+        check("Internet-Sperre steht im Container Firewall, nicht mehr bei den Berechtigungen", fw)
 
         print("\nE. Zuletzt benutzter Reiter")
         js(sock, "document.querySelector('.settings-tab-btn[data-settings-tab=\"security\"]').click();true")

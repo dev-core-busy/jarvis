@@ -711,6 +711,8 @@
                 // Automatische Sicherheitsupdates, offene Paket-Updates und
                 // Integritaetspruefung (seit 2026-11-24 eigener Container)
                 { hdr: 'prof-sect-pakete-hdr', body: 'prof-sect-pakete-body', tog: 'prof-sect-pakete-tog' },
+                // Firewall: Internet-Sperre, Ausgangsfilter, RDP (seit 2026-11-28)
+                { hdr: 'prof-sect-fw-hdr', body: 'prof-sect-fw-body', tog: 'prof-sect-fw-tog' },
                 // E-Mail-Versand (mailversand.js, seit 2026-11-24)
                 { hdr: 'prof-sect-mail-hdr', body: 'prof-sect-mail-body', tog: 'prof-sect-mail-tog' },
                 { hdr: 'prof-sect-api-hdr',  body: 'prof-sect-api-body',  tog: 'prof-sect-api-tog'  },
@@ -991,6 +993,9 @@
                     // waeren die Knoepfe unverdrahtet und der Status leer, solange
                     // der Sicherheits-Reiter nicht geoeffnet wurde.
                     if (window.SecurityIncidents) window.SecurityIncidents.onShowUnattended();
+                    // Internet-Sperre im Container "Firewall" (seit 2026-11-28),
+                    // Logik ebenfalls in security_incidents.js – dieselbe Lage
+                    if (window.SecurityIncidents && window.SecurityIncidents.onShowFirewall) window.SecurityIncidents.onShowFirewall();
                     // Schalter "RDP erlauben" (fernzugang.js) – dieselbe Lage
                     if (window.RdpSchalter) window.RdpSchalter.onShow();
                     // E-Mail-Versand (mailversand.js) – dieselbe Lage
@@ -1690,8 +1695,12 @@
             // ("Klick macht nichts", 2026-07-28). Deshalb auch hier aufrufen;
             // onShowUnattended/_bind sind idempotent.
             if (window.SecurityIncidents) window.SecurityIncidents.onShowUnattended();
+            // Ebenso die Internet-Sperre im Container "Firewall" (security_incidents.js)
+            if (window.SecurityIncidents && window.SecurityIncidents.onShowFirewall) window.SecurityIncidents.onShowFirewall();
             // Ebenso der Schalter "RDP erlauben" (fernzugang.js, idempotent)
             if (window.RdpSchalter) window.RdpSchalter.onShow();
+            // Ebenso der Ausgangsfilter (ausgangsfilter.js, idempotent) – fehlte hier
+            if (window.Ausgangsfilter) window.Ausgangsfilter.onShow();
             // Ebenso der E-Mail-Versand (mailversand.js, idempotent)
             if (window.MailVersand) window.MailVersand.onShow();
             // Aus demselben Grund die Agent-API-Keys: ist ihr Abschnitt gemerkt

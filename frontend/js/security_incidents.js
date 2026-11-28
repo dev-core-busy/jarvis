@@ -62,6 +62,9 @@
         // Nur der Teil, der im Reiter "KI & System" gebraucht wird (der
         // Update-Schalter liegt dort). _bind() ist idempotent (this._bound).
         onShowUnattended: function () { this._bind(); this._unattGezeigt = true; this.loadUnattended(false); this.loadCve(); this.loadUpdates(); },
+        // Internet-Sperre (Egress) – liegt seit 2026-11-28 unter KI & System ->
+        // Firewall, nicht mehr im Sicherheits-Reiter. Status ohne Live-Test (schnell).
+        onShowFirewall: function () { this._bind(); this._fwGezeigt = true; this.loadEgress(false); },
 
         _bind: function () {
             if (this._bound) return;
@@ -78,6 +81,7 @@
                 sprache = window._lang;
                 if (Mgr._gezeigt) Mgr.load();
                 if (Mgr._unattGezeigt) { Mgr.loadUnattended(false); Mgr.loadCve(); Mgr.loadUpdates(); }
+                if (Mgr._fwGezeigt) Mgr.loadEgress(false);
             });
             ['sec-guard-enabled', 'sec-guard-heuristic', 'sec-guard-llm'].forEach(function (id) {
                 var el = $(id);
@@ -245,8 +249,8 @@
             Mgr.loadUnattended(false);
             // Letzte Zugriffs-Verstöße
             Mgr.loadViolations();
-            // Internet-Egress-Sperre (Status ohne Live-Test = schnell)
-            Mgr.loadEgress(false);
+            // Die Internet-Egress-Sperre laedt seit 2026-11-28 onShowFirewall
+            // (KI & System -> Firewall).
             // Root-Broker (Rechte-Trennung + Freigabeliste)
             Mgr.loadBroker();
             // Erinnerungs-Freigaben (Messenger-Absender)

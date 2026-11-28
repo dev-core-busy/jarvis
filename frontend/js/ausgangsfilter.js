@@ -1,5 +1,5 @@
 /*
- * Ausgangsfilter (Haertung D1) – KI & System -> System-Einstellungen.
+ * Ausgangsfilter (Haertung D1) – KI & System -> Firewall (bis 2026-11-28 System-Einstellungen).
  *
  * Zeigt und bearbeitet /etc/jarvis/ausgang.conf ueber den Root-Broker
  * (backend/broker/ausgang.py, Regeln in deploy/security/ausgang.sh):

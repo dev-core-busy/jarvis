@@ -544,34 +544,35 @@ with connect(ws, open_timeout=20, max_size=80_000_000) as sock:
         # Sicherheits-Reiters sind so gebaut und starten ZU; ohne das landete
         # der Treffer auf einer geschlossenen Zeile.
         js(sock, """(function(){
-            var d=document.querySelector('details.sec-sub[data-sub="egress"]');
+            var d=document.querySelector('details.sec-sub[data-sub="connection"]');
             if(d) d.open=false;
             var f=document.getElementById('st-such-feld');
             f.value=''; f.dispatchEvent(new Event('input',{bubbles:true}));
             f.focus();})()""")
-        # Ziel ist „Internet-Sperre (Firewall)": den frueheren Block
-        # „Internet-Zugang" (data-sub="internet") gibt es seit ce4e6cc7 nicht
-        # mehr – die Probe zielte danach ins Leere.
-        for z in "internet-sperre":
+        # Ziel ist „Verbindung (Domain-Controller)": „Internet-Sperre (Firewall)"
+        # liegt seit 2026-11-28 unter KI & System -> Firewall (kein <details>
+        # mehr), den frueheren Block „Internet-Zugang" gibt es seit ce4e6cc7
+        # nicht mehr – die Probe zielte jeweils danach ins Leere.
+        for z in "verbindung (domain":
             cdp(sock, "Input.dispatchKeyEvent", type="keyDown", text=z)
             cdp(sock, "Input.dispatchKeyEvent", type="keyUp")
         time.sleep(1.2)
         vor = js(sock, """(function(){var d=document.querySelector(
-            'details.sec-sub[data-sub="egress"]'); return d?d.open:null;})()""")
+            'details.sec-sub[data-sub="connection"]'); return d?d.open:null;})()""")
         check("Positivkontrolle: der Block ist VOR dem Klick zu", vor is False, str(vor))
         nI = js(sock, "document.querySelectorAll('#st-such-liste .st-such-item').length")
-        check("„internet-sperre“ findet etwas", bool(nI) and nI > 0, str(nI))
+        check("„verbindung (domain“ findet etwas", bool(nI) and nI > 0, str(nI))
         js(sock, "document.querySelector('#st-such-liste .st-such-item').click();")
         time.sleep(0.6)
         nach = js(sock, """(function(){var d=document.querySelector(
-            'details.sec-sub[data-sub="egress"]');
+            'details.sec-sub[data-sub="connection"]');
             var r=d?d.getBoundingClientRect():null;
             return { open: d?d.open:null,
                      sichtbar: r ? (r.height>0 && r.top<window.innerHeight && r.bottom>0) : false };
         })()""") or {}
         check("der Klick klappt das <details> AUF", nach.get("open") is True, json.dumps(nach))
         check("… und der Block steht im Bild", nach.get("sichtbar") is True, json.dumps(nach))
-        bild(sock, f"stsuche-{thema}-internet-ziel.png")
+        bild(sock, f"stsuche-{thema}-verbindung-ziel.png")
 
         fehler = js(sock, "window.__fehler")
         check("keine JS-Fehler auf der Seite", not fehler, str(fehler)[:300])

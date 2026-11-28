@@ -21,7 +21,10 @@ DIESES MODUL teilt jeden Eintrag des Berichts ein:
   * erklaert durch den Jarvis-Stand – die Datei ist byteweise der Stand der
     root-eigenen, signiert geprueften Broker-Quelle
     (``/var/lib/jarvis-broker/quelle``, ``git verify-commit HEAD`` gegen
-    ``/etc/jarvis/allowed_signers``);
+    ``/etc/jarvis/allowed_signers``); die root-eigene Broker-Kopie unter
+    /usr/local/lib/jarvis-broker gegen den Commit IHRES ``STAND`` (sie wird nur
+    bei einem Broker-Start erneuert), sofern dieser Commit in der Quelle liegt
+    und signiert ist;
   * erklaert durch die Paketverwaltung selbst (ld.so.cache, initramfs, ...),
     aber NUR, wenn dpkg seit dem letzten Stand ueberhaupt gelaufen ist;
   * erklaert, weil sich nichts Inhaltliches geaendert hat (nur die ctime;
@@ -50,6 +53,10 @@ DIESES MODUL teilt jeden Eintrag des Berichts ein:
   * Konten (passwd/group/shadow/gshadow), wenn seit dem Stand dpkg lief und nur
     gesperrte Systemkonten HINZUGEKOMMEN sind – gegen den Kontenstand, der mit
     dem Vergleichsstand festgehalten wurde;
+  * die vom Dienst neu gebaute AI-Maus-Anwendung (vendor/ai-mouse/AiMouse.exe),
+    NUR wenn im selben Bericht AI-Maus-Quelltext auf den signierten Stand
+    wechselte – ihre Zwischenstaende legt der Bau gar nicht mehr unter
+    /opt/jarvis ab (deploy/ai_mouse_build.sh);
   * Protokollrotation, Arbeitsordner der AIDE-Pruefung, Desktop-Zustand
     (wireplumber), das leere dynamicmaps.cf aus Postfix' Paketskript;
   * nicht erklaert – alles andere.
@@ -89,6 +96,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -399,15 +407,31 @@ def baum_laden() -> tuple[dict | None, str]:
     signers = _p(SIGNERS)
     if not _root_privat(signers, 0o022):
         return None, "kein Signatur-Anker"
+    if not _signiert(signers, "HEAD"):
+        return None, "Spitze der Broker-Quelle nicht signiert geprueft"
+    gelesen = _baum_lesen("HEAD")
+    if gelesen is None:
+        return None, "Baum der Broker-Quelle nicht lesbar"
+    baum, ausfuehrbar = gelesen
+    _AUSFUEHRBAR.update(ausfuehrbar)
+    kopf = _git(["rev-parse", "HEAD"])
+    return baum, (kopf.stdout.decode().strip()[:12] if kopf.returncode == 0 else "")
+
+
+def _signiert(signers: Path, rev: str) -> bool:
+    """Ist der Commit ``rev`` der Broker-Quelle mit einem zugelassenen Schluessel signiert?"""
     r = _git(["-c", "gpg.ssh.allowedSignersFile=" + str(signers),
               "-c", "gpg.ssh.program=" + (SSH_KEYGEN if not W else "ssh-keygen"),
-              "verify-commit", "HEAD"])
+              "verify-commit", rev])
+    return r.returncode == 0
+
+
+def _baum_lesen(rev: str) -> tuple[dict, set] | None:
+    """({relativer Pfad: Blob}, {ausfuehrbare Pfade}) des Commits ``rev`` – oder None."""
+    r = _git(["ls-tree", "-r", "-z", rev])
     if r.returncode != 0:
-        return None, "Spitze der Broker-Quelle nicht signiert geprueft"
-    r = _git(["ls-tree", "-r", "-z", "HEAD"])
-    if r.returncode != 0:
-        return None, "Baum der Broker-Quelle nicht lesbar"
-    baum = {}
+        return None
+    baum, ausfuehrbar = {}, set()
     for eintrag in r.stdout.split(b"\0"):
         if b"\t" not in eintrag:
             continue
@@ -416,9 +440,53 @@ def baum_laden() -> tuple[dict | None, str]:
         if len(teile) == 3 and teile[1] == b"blob":
             baum[pfad.decode("utf-8", "replace")] = teile[2].decode()
             if teile[0] == b"100755":
-                _AUSFUEHRBAR.add(pfad.decode("utf-8", "replace"))
-    kopf = _git(["rev-parse", "HEAD"])
-    return baum, (kopf.stdout.decode().strip()[:12] if kopf.returncode == 0 else "")
+                ausfuehrbar.add(pfad.decode("utf-8", "replace"))
+    return baum, ausfuehrbar
+
+
+# Die root-eigene Broker-Kopie (ECHT 28.11.2026: 6 von 24 "nicht erklaert").
+# Sie wird NUR bei einem Broker-Start neu installiert; ein Update, das keine
+# Broker-Pfade beruehrt, laesst sie bewusst auf ihrem Commit stehen. Bis dahin
+# wurde sie gegen den INSTALLIERTEN Commit von /opt/jarvis verglichen – jede
+# Datei, die sich zwischen beiden Commits geaendert hatte, stand dann als
+# "weicht ab" da, obwohl sie byteweise ihr eigener, signierter Stand war
+# (gemessen: main.py, server_texte.json, claude_subagent – alle gleich 0bf8bbba).
+# Verglichen wird sie deshalb mit dem Commit, den ihr STAND nennt – aber nur,
+# wenn dieser Commit in der Quelle liegt und SIGNIERT ist. Sonst bleibt es
+# beim Vergleich mit der Spitze (fail-closed: nichts zusaetzlich erklaert).
+KOPIE = "/usr/local/lib/jarvis-broker"
+
+
+def kopie_baum_laden(baum_info: str) -> dict:
+    """Signierter Baum des Commits aus dem STAND der Broker-Kopie.
+
+    {"baum", "ausfuehrbar", "info"} bei Erfolg, sonst {"grund"} – und {} wenn
+    der STAND keinen eigenen Commit traegt oder es derselbe wie die Spitze ist
+    (dann gilt ohnehin der Baum der Quelle)."""
+    try:
+        stand = json.loads(_p(KOPIE + "/STAND").read_text())
+        commit = str(stand.get("commit") or "") if isinstance(stand, dict) else ""
+    except (OSError, ValueError):
+        return {}
+    if not commit or commit[:12] == baum_info:
+        return {}
+    if not _SHA.match(commit):
+        return {"grund": "STAND der Broker-Kopie nennt keinen gueltigen Commit"}
+    if not _signiert(_p(SIGNERS), commit):
+        return {"grund": "Commit der Broker-Kopie %s nicht signiert geprueft" % commit[:12]}
+    gelesen = _baum_lesen(commit)
+    if gelesen is None:
+        return {"grund": "Baum des Commits der Broker-Kopie %s nicht lesbar" % commit[:12]}
+    return {"baum": gelesen[0], "ausfuehrbar": gelesen[1], "info": commit[:12]}
+
+
+def _baum_fuer(pfad: str, k: dict) -> tuple[dict | None, str]:
+    """(Baum, Kennung), gegen den ``pfad`` verglichen wird: die Broker-Kopie gegen
+    ihren eigenen signierten Commit, alles andere gegen die Spitze der Quelle."""
+    kb = k.get("kopie") or {}
+    if pfad.startswith(KOPIE + "/") and kb.get("baum") is not None:
+        return kb["baum"], kb["info"]
+    return k.get("baum"), k.get("baum_info", "")
 
 
 _APT_PAKETE = re.compile(r"^(?:Install|Upgrade|Remove|Purge|Reinstall|Downgrade): (.*)$", re.M)
@@ -581,6 +649,7 @@ def kontext_laden(basis_zeit: float | None) -> dict:
             "auf den installierten Stand %s nachgezogen (vorher %s)" % (qn.get("stand"), qn.get("von") or "-")
             if qn.get("ok") else "NICHT nachgezogen: %s" % qn.get("grund")))
     baum, baum_info = baum_laden()
+    kopie = kopie_baum_laden(baum_info) if baum is not None else {}
     basis = basis_lesen()
     if basis_zeit is None and basis:
         basis_zeit = basis.get("zeit")
@@ -590,7 +659,7 @@ def kontext_laden(basis_zeit: float | None) -> dict:
     for _, e, pakete in bloecke:
         if basis_zeit is not None and e >= basis_zeit:
             seit |= pakete
-    return {"dpkg": dp, "baum": baum, "baum_info": baum_info, "basis": basis, "quelle_nachziehen": qn,
+    return {"dpkg": dp, "baum": baum, "baum_info": baum_info, "kopie": kopie, "basis": basis, "quelle_nachziehen": qn,
             "basis_zeit": basis_zeit, "laeufe": laeufe, "pakete_seit": seit,
             "dpkg_seit_basis": basis_zeit is not None and any(e >= basis_zeit for _, e in laeufe)}
 
@@ -656,6 +725,19 @@ _POSTFIX_LAUFZEIT = (
 # Erklaert nur, wenn sich NICHTS ausser Zeit/Inode/Linkzahl geaendert hat –
 # Rechte und Eigentuemer bleiben ein Befund (Regel davor in einteilen).
 _SOCKET_NEU_ANGELEGT = re.compile(r"^/var/spool/postfix/dev/log$")
+# AI-Maus (ECHT 28.11.2026: 18 von 24 offenen Eintraegen nach einem Update mit
+# neuem AI-Maus-Quelltext). Die ausgelieferte Windows-Anwendung baut der Dienst
+# selbst (deploy/ai_mouse_build.sh) – sie steht in keinem signierten Stand, und
+# ihre Authenticode-Signatur belegt hier nichts: den Schluessel haelt der
+# Dienstbenutzer. Belegbar ist nur der ANLASS des Neubaus: im SELBEN Bericht hat
+# sich der AI-Maus-Quelltext geaendert, und zwar genau auf den signierten Stand
+# (dieselben Endungen, nach denen der Bau entscheidet; obj/ und bin/ zaehlen
+# nicht). Ohne einen solchen Anlass bleibt eine geaenderte Anwendung ein Befund.
+# GRENZE: wer als Dienstbenutzer in derselben Nacht wie ein echtes Update die
+# Anwendung austauscht, faellt so nicht auf – das ist der Preis dafuer, dass
+# nicht jedes AI-Maus-Update eine Mail ausloest.
+AIMOUSE_EXE = "/opt/jarvis/vendor/ai-mouse/AiMouse.exe"
+_AIMOUSE_QUELLE = re.compile(r"^/opt/jarvis/ai-mouse/src/(?!(?:.*/)?(?:obj|bin)/).+\.(?:cs|csproj|manifest)$")
 # Dasselbe fuer die Dienst-Sockets von Postfix (DEV 27.11.2026: nach einem
 # Neustart von Postfix – der E-Mail-Versand startet es beim Einrichten neu –
 # standen alle 24 unter private/ und public/ mit "mci" als "geaendert" in der
@@ -1080,6 +1162,35 @@ def _mail_erklaert(pfad: str) -> bool:
     return mail_meldung.erklaert(pfad)
 
 
+def _aimouse_quelle_signiert(eintraege: list, k: dict) -> bool:
+    """Steht im Bericht eine AI-Maus-Quelldatei, die der signierte Stand erklaert?"""
+    for e in eintraege:
+        if not _AIMOUSE_QUELLE.match(e.get("pfad", "")):
+            continue
+        grund = einteilen(e, k)
+        if grund and grund.startswith("Jarvis-Stand"):
+            return True
+    return False
+
+
+def _aimouse_exe(pfad: str, k: dict) -> str | None:
+    """Die neu gebaute AI-Maus-Anwendung – nur mit signiertem Anlass im selben Bericht."""
+    if pfad != AIMOUSE_EXE or not k.get("aimouse_quelle_signiert"):
+        return None
+    p = _p(pfad)
+    try:
+        st = os.lstat(p)
+        with open(p, "rb") as f:
+            kopf = f.read(2)
+    except OSError:
+        return None
+    # Regulaere Datei, kein s-/t-Bit, fuer Gruppe und andere nicht beschreibbar,
+    # und eine Windows-Anwendung (jede PE-Datei beginnt mit "MZ")
+    if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o7022 or kopf != b"MZ":
+        return None
+    return "AI-Maus neu gebaut (signierter Quelltext im selben Bericht)"
+
+
 def einteilen(e: dict, k: dict) -> str | None:
     """Grund, warum der Eintrag erklaert ist – oder ``None`` (nicht erklaert)."""
     pfad, art = e["pfad"], e["art"]
@@ -1151,17 +1262,23 @@ def einteilen(e: dict, k: dict) -> str | None:
     if art == "neu" and _AIDE_ALTORDNER.match(pfad):
         e_ = _eigentuemer(pfad)
         return "Arbeitsordner der AIDE-Pruefung" if e_ is not None and _aide_benutzer(e_[0]) else None
+    if typ == "f" and art in ("neu", "geaendert"):
+        exe = _aimouse_exe(pfad, k)
+        if exe:
+            return exe
     rel = _code_rel(pfad)
     if rel is not None:
-        baum = k.get("baum")
-        if baum is None:
+        # Ohne lesbare signierte Quelle erklaert der Jarvis-Stand nichts – auch
+        # nicht ueber den Commit der Kopie (der liegt in derselben Quelle).
+        if k.get("baum") is None:
             return None
-        if rel == "STAND" and pfad.startswith("/usr/local/lib/jarvis-broker/"):
+        baum, info = _baum_fuer(pfad, k)
+        if rel == "STAND" and pfad.startswith(KOPIE + "/"):
             try:
                 stand = json.loads(_p(pfad).read_text())
             except (OSError, ValueError):
                 return None
-            if str(stand.get("commit", ""))[:12] == k.get("baum_info"):
+            if str(stand.get("commit", ""))[:12] == info:
                 return "Jarvis-Stand (Installationsvermerk)"
             # Modus 'lokal' (DEV) traegt keinen Commit (DEV 27.11.2026: STAND
             # stand nach jeder Installation in der Mail). Erklaert, wenn der
@@ -1244,12 +1361,21 @@ def warum_offen(e: dict, k: dict) -> str:
         return "Inhalt weicht von Paket %s ab" % dp["md5"][pfad][1]
     if art != "entfernt" and pfad in dp["conff"]:
         return "Konfiguration von %s lokal geaendert" % dp["conff"][pfad][1]
+    if pfad == AIMOUSE_EXE and art != "entfernt":
+        return ("AI-Maus-Anwendung geaendert, ohne Aenderung am signierten AI-Maus-Quelltext im selben Bericht"
+                if not k.get("aimouse_quelle_signiert") else "AI-Maus-Anwendung: Dateiart oder Rechte unerwartet")
     if _code_rel(pfad) is not None:
         qn = k.get("quelle_nachziehen") or {}
         zusatz = "" if qn.get("ok", True) else "; Quelle nicht auf den installierten Stand %s gebracht: %s" % (
             qn.get("stand", "?"), qn.get("grund", "?"))
         if k.get("baum") is None:
             return "Jarvis-Code nicht pruefbar (%s%s)" % (k.get("baum_info", ""), zusatz)
+        if pfad.startswith(KOPIE + "/"):
+            kb = k.get("kopie") or {}
+            if kb.get("info"):
+                return "weicht vom signierten Stand der Broker-Kopie ab (%s)" % kb["info"]
+            if kb.get("grund"):
+                zusatz += "; " + kb["grund"]
         return "weicht vom signierten Stand der Broker-Quelle ab (%s%s)" % (k.get("baum_info", ""), zusatz)
     if art == "entfernt":
         return "entfernt, keinem aktualisierten Paket zuzuordnen"
@@ -1370,6 +1496,11 @@ def abgleichen() -> dict:
     _konten_kandidat_schreiben(konten)
     z["quelle"] = k["baum_info"] if k["baum"] is not None else ("nicht verwendet: " + k["baum_info"])
     z["quelle_nachziehen"] = k.get("quelle_nachziehen") or {}
+    # Gegen welchen Commit die Broker-Kopie verglichen wurde (fehlt: wie die Quelle)
+    kb = k.get("kopie") or {}
+    if kb:
+        z["kopie"] = kb.get("info") or ("nicht verwendet: " + str(kb.get("grund", "")))
+    k["aimouse_quelle_signiert"] = _aimouse_quelle_signiert(b["eintraege"], k)
     offen = []
     for e in b["eintraege"]:
         grund = einteilen(e, k)

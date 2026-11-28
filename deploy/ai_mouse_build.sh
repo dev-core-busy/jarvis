@@ -190,6 +190,19 @@ meldung "baue $RUNTIME (dauert etwa eine halbe Minute)…"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+# ── Zwischenstaende des Baus AUSSERHALB des Quellbaums ─────────────────────
+# ⚠ WARUM (ECHT 28.11.2026, AIDE-Mail „nicht erklaert"): ohne Angabe legt
+# `dotnet publish` seine Zwischenstaende als obj/ und bin/ NEBEN das Projekt,
+# also unter /opt/jarvis (auf DEV zusammen 330 MB). Beides ist gitignoriert,
+# steht damit in keinem signierten Stand, und der AIDE-Abgleich meldete nach
+# jedem Bau 17 Dateien als „nicht erklaert" – Dateien, die niemand ausfuehrt
+# und niemand ausliefert. `--artifacts-path` (.NET 8) legt sie in den
+# Arbeitsordner, den der trap oben am Ende loescht.
+# Die Reste frueherer Baue raeumen wir weg: ihr „entfernt" erklaert der
+# Abgleich (nicht im signierten Stand), ihr Liegenbleiben nie.
+PROJEKT_ORDNER="$(dirname "$PROJEKT")"
+rm -rf "$PROJEKT_ORDNER/obj" "$PROJEKT_ORDNER/bin"
+
 # `EnableWindowsTargeting` ist auf Nicht-Windows Pflicht – ohne das bricht der
 # Bau mit einem Hinweis auf das fehlende Windows-Desktop-Paket ab.
 if ! dotnet publish "$PROJEKT" \
@@ -198,6 +211,7 @@ if ! dotnet publish "$PROJEKT" \
         --self-contained true \
         -p:PublishSingleFile=true \
         -p:EnableWindowsTargeting=true \
+        --artifacts-path "$TMP/zwischen" \
         --output "$TMP" \
         --nologo >"$TMP/bau.log" 2>&1; then
     echo "[AI-Mouse] FEHLER: der Bau ist fehlgeschlagen:" >&2

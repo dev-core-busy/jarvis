@@ -209,6 +209,10 @@ SKRIPT = "#!/bin/sh\necho signiert\n"
 (quelle / "deploy").mkdir()
 (quelle / "deploy" / "lauf.sh").write_text(SKRIPT)
 os.chmod(quelle / "deploy" / "lauf.sh", 0o755)
+# AI-Maus-Quelltext im signierten Stand (Abschnitt 9)
+AIM_CS = "namespace AiMouse;\nstatic class Program {}\n"
+(quelle / "ai-mouse" / "src" / "AiMouse").mkdir(parents=True)
+(quelle / "ai-mouse" / "src" / "AiMouse" / "Program.cs").write_text(AIM_CS)
 schluessel = SANDKASTEN / "signatur"
 subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "pruef@beispiel.de", "-f", str(schluessel)],
                check=True, capture_output=True)
@@ -1162,6 +1166,162 @@ try:
     z8 = A.abgleichen()
     pruefe(z8.get("offen_anzahl") == 1 and all(o.get("pfad") != EI for o in z8.get("offen") or []),
            "Abgleich: eipp.log.xz erklaert, der echte Fund bleibt offen (%s offen)" % z8.get("offen_anzahl"))
+    A._gemeldet_schreiben(None)
+
+    # ── 9. AI-Maus: der Dienst baut die Anwendung selbst (ECHT 28.11.2026) ──
+    # 18 von 24 offenen Eintraegen: obj/ und bin/ des .NET-Baus (die legt das
+    # Bauskript nicht mehr unter /opt/jarvis ab) und die ausgelieferte EXE.
+    # Erklaert ist die EXE NUR, wenn im selben Bericht AI-Maus-Quelltext auf
+    # den signierten Stand wechselte.
+    print("[9] AI-Maus: Neubau nur mit signiertem Anlass")
+    k9 = A.kontext_laden(JETZT - 86400)
+    EXE = A.AIMOUSE_EXE
+    SRC = "/opt/jarvis/ai-mouse/src/AiMouse"
+    schreibe(SRC + "/Program.cs", AIM_CS)
+    schreibe(SRC + "/Fremd.cs", "// nicht signiert\n")
+    QS = {"art": "geaendert", "attrs": "f >b... mc..H.. .", "pfad": SRC + "/Program.cs"}
+    QF = {"art": "geaendert", "attrs": "f >b... mc..H.. .", "pfad": SRC + "/Fremd.cs"}
+    if not (A.einteilen(QS, k9) or "").startswith("Jarvis-Stand"):
+        abbruch("Positivkontrolle: signierter AI-Maus-Quelltext wird nicht als Jarvis-Stand erklaert")
+    pruefe(A._aimouse_quelle_signiert([QF, QS], k9), "signierter AI-Maus-Quelltext im Bericht: Anlass erkannt")
+    pruefe(not A._aimouse_quelle_signiert([QF], k9), "NICHT signierter AI-Maus-Quelltext: kein Anlass")
+    pruefe(not A._aimouse_quelle_signiert([{"art": "geaendert", "attrs": "f >b... mc..H.. .",
+                                            "pfad": "/opt/jarvis/backend/x.py"}], k9),
+           "anderer signierter Code: kein Anlass fuer die AI-Maus")
+    for p9, text in ((SRC + "/obj/Release/AiMouse.AssemblyInfo.cs", "obj/"), (SRC + "/bin/x.cs", "bin/"),
+                     ("/opt/jarvis/ai-mouse/src/obj/x.cs", "obj/ direkt unter src"),
+                     (SRC + "/README.md", "andere Endung"), ("/opt/jarvis/ai-mouse/build.ps1", "ausserhalb src")):
+        pruefe(not A._AIMOUSE_QUELLE.match(p9), "kein Anlass: %s" % text)
+    pruefe(all(A._AIMOUSE_QUELLE.match(SRC + s) for s in ("/Program.cs", "/AiMouse.csproj", "/app.manifest",
+                                                           "/Ui/LoginWindow.cs")),
+           ".cs, .csproj, .manifest (auch in Unterordnern) zaehlen als Anlass")
+    kA, kN = dict(k9, aimouse_quelle_signiert=True), dict(k9, aimouse_quelle_signiert=False)
+
+    def g9(kk, attrs="f >b... mc..H.. .", art="geaendert", pfad=EXE):
+        return A.einteilen({"art": art, "attrs": attrs, "pfad": pfad}, kk)
+
+    schreibe(EXE, b"MZ\x90\x00neu gebaut", 0o755)
+    pruefe((g9(kA) or "").startswith("AI-Maus neu gebaut"), "EXE geaendert MIT signiertem Anlass: erklaert")
+    pruefe((g9(kA, "f++++++++++++++++++", "neu") or "").startswith("AI-Maus neu gebaut"),
+           "EXE neu MIT signiertem Anlass: erklaert")
+    pruefe(g9(kN) is None, "EXE geaendert OHNE Anlass: nicht erklaert")
+    pruefe(A.warum_offen({"art": "geaendert", "attrs": "f >b... mc..H.. .", "pfad": EXE}, kN)
+           .startswith("AI-Maus-Anwendung geaendert, ohne"), "Grund nennt den fehlenden Anlass")
+    pruefe(g9(kA, "f =.p.. mc..H.. .") is None, "EXE mit geaenderten Rechten: nicht erklaert")
+    pruefe(g9(kA, "f =..g. mc..H.. .") is None, "EXE mit Gruppenwechsel: nicht erklaert")
+    schreibe("/opt/jarvis/vendor/ai-mouse/Andere.exe", b"MZ", 0o755)
+    pruefe(g9(kA, pfad="/opt/jarvis/vendor/ai-mouse/Andere.exe") is None, "andere Datei daneben: nicht erklaert")
+    for modus, text in ((0o775, "gruppenbeschreibbar"), (0o757, "fuer alle beschreibbar"), (0o4755, "SUID-Bit")):
+        schreibe(EXE, b"MZ\x90\x00neu gebaut", modus)
+        pruefe(g9(kA) is None, "EXE %s: nicht erklaert" % text)
+    schreibe(EXE, b"#!/bin/sh\necho keine exe\n", 0o755)
+    pruefe(g9(kA) is None, "EXE ohne PE-Kopf (MZ): nicht erklaert")
+    (W / EXE.lstrip("/")).unlink()
+    # Ziel ist eine gueltige Anwendung (MZ, 755) – sonst fiele der Link schon
+    # ueber den PE-Kopf durch und die Link-Schranke waere ungemessen
+    os.symlink(W / "opt/jarvis/vendor/ai-mouse/Andere.exe", W / EXE.lstrip("/"))
+    pruefe(g9(kA) is None, "EXE als symbolischer Link (auf eine gueltige Anwendung): nicht erklaert")
+    (W / EXE.lstrip("/")).unlink()
+    schreibe(EXE, b"MZ\x90\x00neu gebaut", 0o755)
+    # Wirkung ueber den ganzen Abgleich (der Anlass wird aus dem Bericht bestimmt)
+    E9 = ("geaendert", "f >b... mc..H.. .", EXE)
+    schreibe("/var/lib/aide/aide.db", b"ALTER STAND", 0o600)
+    setze_bericht([(QS["art"], QS["attrs"], QS["pfad"]), E9])
+    neuer_stand(b"NEUER STAND 9a")
+    z9 = A.abgleichen()
+    pruefe(z9.get("zustand") == "uebernommen",
+           "Abgleich mit signiertem Quelltext + EXE: uebernommen (%s, %s offen)"
+           % (z9.get("zustand"), z9.get("offen_anzahl")))
+    schreibe("/var/lib/aide/aide.db", b"ALTER STAND", 0o600)
+    setze_bericht([(QF["art"], QF["attrs"], QF["pfad"]), E9])
+    neuer_stand(b"NEUER STAND 9b")
+    z9 = A.abgleichen()
+    pruefe(z9.get("zustand") == "offen" and any(o.get("pfad") == EXE for o in z9.get("offen") or []),
+           "Abgleich mit NUR unsigniertem Quelltext: EXE bleibt offen (%s)" % z9.get("zustand"))
+    A._gemeldet_schreiben(None)
+
+    # ── 10. Broker-Kopie gegen IHREN signierten Commit (ECHT 28.11.2026) ────
+    # Die Kopie stand auf 0bf8bbba, /opt/jarvis auf 98096c1c; verglichen wurde
+    # gegen den zweiten, und jede dazwischen geaenderte Datei war "offen".
+    # Steht als letzter Abschnitt: er setzt die Spitze der Quelle weiter.
+    print("[10] Broker-Kopie gegen ihren eigenen signierten Commit")
+    C_A = git("rev-parse", "HEAD").stdout.strip()
+    CODE_B = "print('signiert, neuer Stand')\n"
+    (quelle / "backend" / "x.py").write_text(CODE_B)
+    (quelle / "deploy" / "lauf.sh").unlink()
+    git("add", "-A")
+    r = git("-c", "user.name=Pruef", "-c", "user.email=pruef@beispiel.de", "-c", "gpg.format=ssh",
+            "-c", "user.signingkey=%s" % schluessel, "commit", "-q", "-S", "-m", "neuer signierter Stand")
+    if r.returncode != 0:
+        abbruch("zweiter signierter Commit nicht moeglich: %s" % (r.stderr or r.stdout)[-300:])
+    C_B = git("rev-parse", "HEAD").stdout.strip()
+    KO = "/usr/local/lib/jarvis-broker"
+    schreibe(KO + "/backend/x.py", CODE)
+    schreibe(KO + "/deploy/lauf.sh", SKRIPT, 0o755)
+
+    def stand10(commit):
+        schreibe(KO + "/STAND", json.dumps({"quelle": "github", "commit": commit, "branch": "master"}))
+        return A.kontext_laden(JETZT - 86400)
+
+    def g10(kk, pfad, art="geaendert", attrs="f >b... mc..H.. ."):
+        return A.einteilen({"art": art, "attrs": attrs, "pfad": pfad}, kk)
+
+    k10 = stand10(C_A)
+    if k10.get("baum_info") != C_B[:12] or (k10.get("kopie") or {}).get("info") != C_A[:12]:
+        abbruch("Positivkontrolle: Spitze %s / Kopie %s statt %s / %s"
+                % (k10.get("baum_info"), (k10.get("kopie") or {}).get("info"), C_B[:12], C_A[:12]))
+    pruefe((g10(k10, KO + "/backend/x.py") or "").startswith("Jarvis-Stand"),
+           "Kopie byteweise auf ihrem signierten Commit (aelter als die Spitze): erklaert")
+    pruefe(g10(k10, KO + "/STAND", attrs="f >.... mc..H.. .") == "Jarvis-Stand (Installationsvermerk)",
+           "STAND mit dem signierten Commit der Kopie: erklaert")
+    pruefe(g10(k10, KO + "/deploy/lauf.sh", art="entfernt", attrs="f------------------") is None,
+           "Kopie verliert eine Datei IHRES Commits: nicht erklaert (die Spitze hat sie nicht mehr)")
+    pruefe(g10(k10, "/opt/jarvis/backend/x.py") is None,
+           "/opt/jarvis weiter gegen die Spitze: Inhalt des alten Commits nicht erklaert")
+    schreibe("/opt/jarvis/backend/x.py", CODE_B)
+    pruefe((g10(k10, "/opt/jarvis/backend/x.py") or "").startswith("Jarvis-Stand"),
+           "/opt/jarvis mit dem Inhalt der Spitze: erklaert")
+    schreibe("/opt/jarvis/backend/x.py", CODE)
+    pruefe((g10(k10, A.QUELLE + "/backend/x.py") or "").startswith("Jarvis-Stand"),
+           "die Quelle selbst weiter gegen ihre Spitze: erklaert")
+    schreibe(KO + "/backend/x.py", CODE_B)
+    pruefe(g10(k10, KO + "/backend/x.py") is None,
+           "Kopie mit Inhalt der Spitze, STAND aber auf dem alten Commit: nicht erklaert")
+    pruefe(A.warum_offen({"art": "geaendert", "attrs": "f >b... mc..H.. .", "pfad": KO + "/backend/x.py"}, k10)
+           == "weicht vom signierten Stand der Broker-Kopie ab (%s)" % C_A[:12], "Grund nennt den Commit der Kopie")
+    schreibe(KO + "/backend/x.py", CODE)
+    # Unsignierter Commit (liegt in der Quelle, Spitze bleibt)
+    C_U = git("-c", "user.name=Pruef", "-c", "user.email=pruef@beispiel.de",
+              "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "unsigniert").stdout.strip()
+    if len(C_U) != 40:
+        abbruch("unsignierter Commit nicht anlegbar")
+    k10u = stand10(C_U)
+    pruefe((k10u.get("kopie") or {}).get("baum") is None and "nicht signiert" in str((k10u.get("kopie") or {}).get("grund")),
+           "unsignierter Commit der Kopie: kein Baum, Grund genannt (%s)" % (k10u.get("kopie") or {}).get("grund"))
+    pruefe(g10(k10u, KO + "/STAND", attrs="f >.... mc..H.. .") is None, "STAND auf unsigniertem Commit: nicht erklaert")
+    pruefe(g10(k10u, KO + "/backend/x.py") is None, "Kopie auf unsigniertem Commit: nicht gegen ihn erklaert")
+    pruefe("nicht signiert" in A.warum_offen({"art": "geaendert", "attrs": "f >b... mc..H.. .",
+                                              "pfad": KO + "/backend/x.py"}, k10u), "…und der Grund steht in der Durchsicht")
+    k10n = stand10("0" * 40)
+    pruefe((k10n.get("kopie") or {}).get("baum") is None and g10(k10n, KO + "/backend/x.py") is None,
+           "Commit, den die Quelle nicht kennt: nichts erklaert")
+    k10g = stand10("HEAD~1")
+    pruefe("keinen gueltigen Commit" in str((k10g.get("kopie") or {}).get("grund"))
+           and g10(k10g, KO + "/STAND", attrs="f >.... mc..H.. .") is None,
+           "STAND mit Revisionsausdruck statt Commit-Kennung: abgewiesen")
+    k10b = stand10(C_B)
+    pruefe(not k10b.get("kopie") and g10(k10b, KO + "/backend/x.py") is None,
+           "Kopie auf der Spitze: wie bisher gegen die Spitze (alter Inhalt nicht erklaert)")
+    # Wirkung ueber den ganzen Abgleich
+    stand10(C_A)
+    schreibe("/var/lib/aide/aide.db", b"ALTER STAND", 0o600)
+    setze_bericht([("geaendert", "f >b... mc..H.. .", KO + "/backend/x.py"),
+                   ("geaendert", "f >.... mc..H.. .", KO + "/STAND")])
+    neuer_stand(b"NEUER STAND 10")
+    z10 = A.abgleichen()
+    pruefe(z10.get("zustand") == "uebernommen" and z10.get("kopie") == C_A[:12],
+           "Abgleich: Kopie auf ihrem Commit erklaert und uebernommen (%s, Kopie %s)"
+           % (z10.get("zustand"), z10.get("kopie")))
     A._gemeldet_schreiben(None)
 finally:
     shutil.rmtree(SANDKASTEN, ignore_errors=True)

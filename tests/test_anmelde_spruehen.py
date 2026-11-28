@@ -16,6 +16,8 @@ WIRKUNG der vier Bausteine:
   [D] ``main._login_ablauf``/``login`` am Syntaxbaum: keine eigene Antwort fuer
       "nicht freigegeben" (das Orakel), jede 401 gleich, Bremse und Mindestdauer
       verdrahtet; Vorab- und Nachpruefung rufen DIESELBE Gruppenfunktion.
+      Einziges erlaubtes 403: der AI-Maus-Riegel (``idp_erforderlich``, seit
+      2026-11-27) – nur VOR der Kennwortpruefung und ohne das Kennwort zu lesen.
   [E] ``main._anmelde_schwellen_aktualisieren``: Richtlinie -> gesetzte Schwelle.
 
 ``backend.config`` nur als Stub. Exit 0 = gruen, 1 = FAIL, 2 = konnte nicht laufen.
@@ -325,8 +327,67 @@ try:
                         antworten_401.append((sc, v_.value))
     check("Positivkontrolle: Fehlantworten im Login gefunden (%d)" % len(antworten_401),
           len(antworten_401) >= 2)
-    check("kein 403 mehr im Login (eine eigene Antwort verriete 'Kennwort stimmt')",
-          all(s != 403 for s, _ in antworten_401))
+    # Ausnahme seit 2026-11-27 (Betreiberentscheid, AI-Maus mit IdP): EIN 403
+    # "idp_erforderlich" ist erlaubt – aber nur als Antwort des Riegels
+    # _ai_maus_kennwort_gesperrt, und der steht VOR jeder Pruefung des
+    # Kennworts und liest es nicht. Dann haengt die Antwort allein an Client-
+    # Kennung und IdP-Einrichtung, nie daran, ob das Kennwort stimmt – sie ist
+    # also kein Orakel. Gemessen am Syntaxbaum, nicht am Text.
+    eltern = {}
+    for p_ in ast.walk(abl):
+        for k_ in ast.iter_child_nodes(p_):
+            eltern[k_] = p_
+
+    def _riegel_if(knoten):
+        """Das umschliessende ``if _ai_maus_kennwort_gesperrt(...)`` oder None."""
+        while knoten in eltern:
+            knoten = eltern[knoten]
+            if (isinstance(knoten, ast.If) and isinstance(knoten.test, ast.Call)
+                    and getattr(knoten.test.func, "id", "") == "_ai_maus_kennwort_gesperrt"):
+                return knoten
+        return None
+
+    def _liest_kennwort(knoten):
+        return any((isinstance(n_, ast.Name) and n_.id == "password")
+                   or (isinstance(n_, ast.Constant) and n_.value == "password")
+                   for n_ in ast.walk(knoten))
+
+    # erste Stelle, an der der WERT des Kennworts in einen Aufruf geht (die
+    # Pruefung). Das Auslesen aus dem Rumpf (body.get("password")) zaehlt
+    # nicht – deshalb nur die Variable, nicht die Zeichenkette.
+    kw_aufrufe = [c.lineno for c in ast.walk(abl) if isinstance(c, ast.Call)
+                  and any(isinstance(n_, ast.Name) and n_.id == "password"
+                          for a_ in list(c.args) + [k.value for k in c.keywords] for n_ in ast.walk(a_))]
+    check("Positivkontrolle: das Kennwort geht im Login in eine Pruefung (%d Aufrufe)" % len(kw_aufrufe),
+          len(kw_aufrufe) >= 1)
+    erste_pruefung = min(kw_aufrufe) if kw_aufrufe else 0
+    riegel_sauber = all(not _liest_kennwort(FN[n_]) for n_ in ("_ai_maus_kennwort_gesperrt",
+                                                               "_ist_ai_maus_anmeldung") if n_ in FN)
+    check("Positivkontrolle: die Riegel-Funktionen stehen in main.py",
+          "_ai_maus_kennwort_gesperrt" in FN and "_ist_ai_maus_anmeldung" in FN)
+    falsche_403 = []
+    n403 = 0
+    for c in ast.walk(abl):
+        if not (isinstance(c, ast.Call) and getattr(c.func, "id", "") == "JSONResponse"):
+            continue
+        sc = next((kw.value.value for kw in c.keywords if kw.arg == "status_code"
+                   and isinstance(kw.value, ast.Constant)), None)
+        # Dieselbe Menge wie oben (fester Fehlertext): eine Antwort mit
+        # berechnetem Text (Lizenzgrenze nach erfolgreicher Anmeldung) ist
+        # nicht Gegenstand dieser Pruefung.
+        if sc != 403 or not (c.args and isinstance(c.args[0], ast.Dict) and any(
+                isinstance(k_, ast.Constant) and k_.value == "error" and isinstance(v_, ast.Constant)
+                for k_, v_ in zip(c.args[0].keys, c.args[0].values))):
+            continue
+        n403 += 1
+        r_ = _riegel_if(c)
+        if (r_ is None or not riegel_sauber or _liest_kennwort(r_.test)
+                or not (r_.lineno < erste_pruefung)):
+            falsche_403.append(c.lineno)
+    check("Positivkontrolle: der 403 des AI-Maus-Riegels wird gesehen (%d)" % n403, n403 >= 1)
+    check("kein 403 im Login, das vom Kennwort abhaengt (einzige Ausnahme: der AI-Maus-Riegel "
+          "VOR der Kennwortpruefung, der das Kennwort nicht liest) – Zeilen %s" % (falsche_403 or "keine"),
+          not falsche_403)
     check("kein LDAP/fremder Name UND falsches Kennwort: derselbe Text (>= 2 Stellen)",
           sum(1 for s, txt in antworten_401
               if (s, txt) == (401, "Benutzername oder Passwort falsch")) >= 2)

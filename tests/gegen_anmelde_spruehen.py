@@ -70,6 +70,20 @@ PROBEN = [
      '              f"pruefe wie bisher nach dem Bind", flush=True)\n        return "unbekannt"',
      '        print(f"[AUTH] Vorabpruefung \'{plain}\': Suche gescheitert ({e}) – "\n'
      '              f"pruefe wie bisher nach dem Bind", flush=True)\n        return "nein"'),
+    # Ausnahme AI-Maus-Riegel (403 idp_erforderlich, seit 2026-11-27): sie muss
+    # eng bleiben – vor der Kennwortpruefung, ohne das Kennwort zu lesen.
+    ("403 ohne den AI-Maus-Riegel", MAIN,
+     "    if _ai_maus_kennwort_gesperrt(body):\n", "    if _ist_ai_maus_anmeldung(body):\n"),
+    ("Riegel-Bedingung liest das Kennwort", MAIN,
+     "    if _ai_maus_kennwort_gesperrt(body):\n",
+     "    if _ai_maus_kennwort_gesperrt(body) and password.startswith('a'):\n"),
+    ("Riegel steht hinter einer Kennwortpruefung", MAIN,
+     "    if _ai_maus_kennwort_gesperrt(body):\n",
+     "    _vorab = authenticate_linux_user(username, password, {})\n"
+     "    if _ai_maus_kennwort_gesperrt(body):\n"),
+    ("Riegel-Funktion liest das Kennwort", MAIN,
+     "    return _ist_ai_maus_anmeldung(body) and _oidc_konfig() is not None",
+     "    return _ist_ai_maus_anmeldung(body) and _oidc_konfig() is not None and bool(body.get('password'))"),
     ("Kein Gedaechtnis fuer den Dienst-Bind", MAIN,
      '    if time.time() < _vorab_dienst_pause["bis"]:\n        return "unbekannt"',
      '    if False:\n        return "unbekannt"'),

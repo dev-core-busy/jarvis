@@ -105,7 +105,7 @@ window.auditManager = new (class JarvisAuditManager {
         this._renderCount(entries.length);
 
         if (!entries.length) {
-            tbody.innerHTML = `<tr><td colspan="6" class="audit-empty">${
+            tbody.innerHTML = `<tr><td colspan="7" class="audit-empty">${
                 this._esc(window.t ? window.t('telemetry.audit_empty') : 'Keine Einträge vorhanden.')}</td></tr>`;
             return;
         }
@@ -131,12 +131,37 @@ window.auditManager = new (class JarvisAuditManager {
             return `<tr style="${rowStyle}">
                 <td class="audit-ts">${ts}</td>
                 <td class="audit-user">${this._esc(e.user || '—')}</td>
+                ${this._herkunftZelle(e)}
                 <td><span class="audit-tool-badge ${toolClass}">${this._esc(e.tool || '—')}</span></td>
                 <td class="audit-dur">${dur}</td>
                 <td class="audit-res">${res}</td>
                 <td class="audit-args">${args}</td>
             </tr>`;
         }).join('');
+    }
+
+    /** Adresse und Weg, von dem die Aktion ausging (backend/herkunft.py).
+     *  DEV 2026-11-27: tor.probe stand ohne Adresse im Audit – die Quelle fand
+     *  sich nur im sshd-Journal. Die Art der Adresse steht darunter (eine
+     *  SSH-Gegenstelle ist keine Client-Adresse einer Web-Anfrage); Einheit,
+     *  Sitzung und Beleg im Tooltip. Alte Eintraege: "nicht erfasst". */
+    _herkunftZelle(e) {
+        const T = (k, f) => (window.t ? window.t(k) : f);
+        const h = (e.herkunft && typeof e.herkunft === 'object') ? e.herkunft : null;
+        const ip = e.ip || (h && h.ip) || '';
+        const beleg = String((h && h.beleg) || '');
+        const sshd = !!h && (h.sitzung_dienst === 'sshd' || (h.aufrufer && h.aufrufer.sitzung_dienst === 'sshd'));
+        let art;
+        if (!h) art = T('telemetry.audit_origin_none', 'nicht erfasst');
+        else if (h.weg === 'http') art = T('telemetry.audit_origin_http', 'Web/App');
+        else if (h.weg === 'dienst') art = T('telemetry.audit_origin_service', 'Dienst (System)');
+        else if (beleg.indexOf('logind') === 0) art = sshd ? T('telemetry.audit_origin_ssh', 'SSH-Sitzung')
+                                                           : T('telemetry.audit_origin_login', 'Anmeldesitzung');
+        else if (beleg === 'umgebung') art = T('telemetry.audit_origin_claim', 'SSH (Angabe des Prozesses)');
+        else art = T('telemetry.audit_origin_process', 'Prozess') + (h.einheit ? ' ' + h.einheit : '');
+        const titel = h ? JSON.stringify(h) : '';
+        return `<td class="audit-user" title="${this._esc(titel)}">${this._esc(ip || '—')}`
+             + `<br><span class="audit-ts">${this._esc(art)}</span></td>`;
     }
 
     _toolClass(tool) {
@@ -177,6 +202,10 @@ window.auditManager = new (class JarvisAuditManager {
     }
 
     _esc(str) {
-        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        // Auch Anfuehrungszeichen: die Herkunft steht in einem title-Attribut
+        // (JSON) – ohne &quot; brach sie dort beim ersten '"' ab, und ein
+        // Protokollwert haette ein Attribut einschleusen koennen.
+        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 })();

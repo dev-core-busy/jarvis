@@ -402,6 +402,80 @@ function makeDom(url = 'https://localhost/settings') {
     check('die alte Toenung bleibt als Gradient ueber der deckenden Basis',
           /background-image:\s*linear-gradient\(rgba\(var\(--fg-rgb\), 0\.05\)/.test(thBlock));
 
+    section('16c) Herkunft je Eintrag (Befund DEV 2026-11-27, tor.probe ohne Adresse)');
+    // Formen wie backend/herkunft.eintrag() sie schreibt – Web, SSH-Sitzung
+    // (logind), systemd-run, Angabe aus der Umgebung, Dienst, Alteintrag.
+    // Eigenes DOM: das aus Teil 1 ist seit Abschnitt 8 geschlossen.
+    const dom3 = makeDom();
+    const w3 = dom3.window;
+    const d3 = w3.document;
+    w3.eval(read('frontend/js/sitzung.js'));
+    for (const f of ['frontend/js/i18n.js', 'frontend/js/audit.js']) w3.eval(read(f));
+    w3.fetch = auditFetch;
+    if (!w3.t) w3.t = (k) => k;
+    const mgr3 = w3.auditManager;
+    if (!mgr3 || !d3.getElementById('audit-tbody')) {
+        console.log('ABBRUCH: Positivkontrolle 16c – auditManager oder #audit-tbody fehlt');
+        process.exit(2);
+    }
+    const kopf = Array.from(d3.querySelectorAll('#audit-table thead th')).map(th => th.getAttribute('data-i18n'));
+    const spalte = kopf.indexOf('telemetry.audit_col_origin');
+    check('Kopf hat die Spalte „Herkunft" (data-i18n)', spalte >= 0, JSON.stringify(kopf));
+    const HK = [
+        { ts: 1, user: 'max', tool: 'shell_execute', args: {}, ip: '203.0.113.9',
+          herkunft: { weg: 'http', ip: '203.0.113.9', anfrage: 'POST_/api/chat' } },
+        { ts: 2, user: 'tor.probe', tool: 'shell_execute', args: {}, ip: '192.0.2.15',
+          herkunft: { weg: 'prozess', einheit: 'session-172.scope', sitzung_dienst: 'sshd', ip: '192.0.2.15', beleg: 'logind' } },
+        { ts: 3, user: 'live', tool: 'shell_execute', args: {}, ip: '192.0.2.15',
+          herkunft: { weg: 'prozess', einheit: 'run-p1-i2.service', ip: '192.0.2.15', beleg: 'logind+systemd-run',
+                      aufrufer: { sitzung_dienst: 'sshd' } } },
+        { ts: 4, user: 'x', tool: 'shell_execute', args: {}, ip: '198.51.100.7',
+          herkunft: { weg: 'prozess', einheit: 'cron.service', ip: '198.51.100.7', beleg: 'umgebung' } },
+        { ts: 5, user: 'system', tool: 'shell_execute', args: {}, ip: '',
+          herkunft: { weg: 'dienst', einheit: 'jarvis.service' } },
+        { ts: 6, user: 'alt', tool: 'shell_execute', args: {} },
+    ];
+    mgr3._render(HK);
+    const zeilenHK = Array.from(d3.querySelectorAll('#audit-tbody tr'));
+    const zelle = (i) => (zeilenHK[i] && zeilenHK[i].children[spalte]) ? zeilenHK[i].children[spalte] : null;
+    const text = (i) => (zelle(i) ? zelle(i).textContent.replace(/\s+/g, ' ').trim() : '');
+    check('jede Zeile hat so viele Zellen wie der Kopf Spalten',
+          zeilenHK.length === HK.length && zeilenHK.every(tr => tr.children.length === kopf.length),
+          zeilenHK.map(tr => tr.children.length).join(',') + ' / ' + kopf.length);
+    check('Web: Client-Adresse + „Web/App"', /203\.0\.113\.9/.test(text(0)) && /Web\/App|audit_origin_http/.test(text(0)), text(0));
+    check('SSH-Sitzung (der Vorfall): Gegenstelle + „SSH-Sitzung"',
+          /192\.0\.2\.15/.test(text(1)) && /SSH-Sitzung|audit_origin_ssh/.test(text(1)), text(1));
+    check('systemd-run aus SSH: ebenfalls „SSH-Sitzung"', /SSH-Sitzung|audit_origin_ssh/.test(text(2)), text(2));
+    check('Umgebung: als ANGABE gekennzeichnet, nicht als belegte SSH-Sitzung',
+          /Angabe|audit_origin_claim/.test(text(3)) && !/SSH-Sitzung|audit_origin_ssh\b/.test(text(3)), text(3));
+    check('Dienst: „Dienst (System)", keine erfundene Adresse',
+          /Dienst|audit_origin_service/.test(text(4)) && /—/.test(text(4)), text(4));
+    check('Alteintrag: „nicht erfasst"', /nicht erfasst|audit_origin_none/.test(text(5)), text(5));
+    check('Einzelheiten (Einheit, Beleg) im Tooltip',
+          zelle(1) && /session-172\.scope/.test(zelle(1).getAttribute('title') || '')
+          && /logind/.test(zelle(1).getAttribute('title') || ''), zelle(1) ? zelle(1).getAttribute('title') : '—');
+    mgr3._render([{ ts: 7, user: '<img src=x onerror=1>', tool: 't', args: {}, ip: '<b>x</b>',
+                   herkunft: { weg: 'prozess', einheit: '<i>e</i>' } }]);
+    check('Adresse und Herkunft werden escaped (kein Markup aus dem Protokoll)',
+          !d3.querySelector('#audit-tbody b') && !d3.querySelector('#audit-tbody i') && !d3.querySelector('#audit-tbody img'));
+    // Gegenrichtung im ATTRIBUT: der Tooltip traegt JSON mit '"' – ohne
+    // &quot; bricht er ab, und ein Protokollwert schleust ein Attribut ein.
+    mgr3._render([{ ts: 8, user: 'u', tool: 't', args: {}, ip: '192.0.2.1',
+                   herkunft: { weg: 'prozess', einheit: 'x" onmouseover="alert(1)' } }]);
+    const zA = d3.querySelector('#audit-tbody tr') ? d3.querySelector('#audit-tbody tr').children[spalte] : null;
+    check('kein eingeschleustes Attribut aus der Herkunft (onmouseover)',
+          zA && !zA.hasAttribute('onmouseover') && /onmouseover/.test(zA.getAttribute('title') || ''),
+          zA ? zA.outerHTML.slice(0, 160) : '—');
+    for (const [datei, form] of [['frontend/js/i18n.js', 'js'], ['frontend/js/i18n_fr.js', 'json'], ['frontend/js/i18n_nl.js', 'json']]) {
+        const src = read(datei);
+        const fehlt = ['telemetry.audit_col_origin', 'telemetry.audit_origin_http', 'telemetry.audit_origin_ssh',
+                       'telemetry.audit_origin_login', 'telemetry.audit_origin_claim', 'telemetry.audit_origin_service',
+                       'telemetry.audit_origin_process', 'telemetry.audit_origin_none']
+            .filter(k => (src.split(form === 'js' ? "'" + k + "'" : '"' + k + '"').length - 1) < (datei.endsWith('i18n.js') ? 2 : 1));
+        check(datei + ': alle Herkunfts-Texte vorhanden' + (datei.endsWith('i18n.js') ? ' (DE+EN)' : ''), !fehlt.length, fehlt.join(', '));
+    }
+    w3.close();
+
     section('17) app.js: kein Rest des Kontext-Managers');
     const app = read('frontend/js/app.js');
     check('kein contextManager.stop() mehr', !/contextManager\.stop\(\)/.test(app));

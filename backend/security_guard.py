@@ -390,6 +390,7 @@ def _record(user: str, channel: str, method: str, pattern: str, text: str) -> di
         "pattern": pattern,
         "snippet": _inhalt((text or "")[:500]),
     }
+    _herkunft(incident)
     neu_gesperrt = False
     with _lock:
         state = _load()
@@ -413,6 +414,19 @@ def _record(user: str, channel: str, method: str, pattern: str, text: str) -> di
         _mail("konto_gesperrt_angriff", benutzer=user, kanal=channel,
               muster=f"{method}/{pattern}")
     return incident
+
+
+def _herkunft(eintrag: dict) -> dict:
+    """Adresse und Herkunft an einen Vorfall/Verstoss (backend/herkunft.py).
+    DEV 2026-11-27: der Verstoss von tor.probe stand mit ``"ip": ""`` da – der
+    Lauf kam aus einer SSH-Sitzung, nicht ueber HTTP. Eine vom Aufrufer
+    uebergebene Adresse bleibt."""
+    try:
+        from backend import herkunft
+        herkunft.ergaenzen(eintrag)
+    except Exception as e:  # noqa: BLE001
+        eintrag.setdefault("herkunft", {"weg": "unbekannt", "fehler": e.__class__.__name__})
+    return eintrag
 
 
 def _mail(art: str, **felder) -> None:
@@ -646,6 +660,7 @@ def record_violation(user: str, channel: str, kind: str, detail: str = "",
              "snippet": _inhalt((snippet or "")[:_DETAIL_MAX]),
              "tool": tool or "", "task": _inhalt((task or "")[:_TASK_MAX]),
              "ip": ip or "", "client_type": client_type or ""}
+    _herkunft(entry)
     if marke:
         entry["marke"] = str(marke)[:120]
     # Pentest C6: Fremdtext im Lauf (Werkzeugergebnis, Anhang, eingefuegter

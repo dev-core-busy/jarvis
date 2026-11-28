@@ -1,0 +1,239 @@
+"""Herkunft an JEDEM Protokolleintrag: von WO kam die Aktion (Festlegung 2026-11-28).
+
+WARUM: DEV 2026-11-27 18:49/18:55. Im Werkzeug-Audit (``data/logs/audit.jsonl``),
+im Verstossprotokoll (``security_state.json``, ``"ip": ""``) und in der
+Token-Erfassung stand fuer ``tor.probe`` KEINE Adresse – der Lauf kam aus
+keinem HTTP-Einstieg, sondern aus einem Skript in einer SSH-Sitzung. Ermitteln
+liess sich die Quelle nur ueber das sshd-Journal, also ueber einen Umweg, den
+bei einem echten Angriff niemand rechtzeitig geht. Vorgabe des Betreibers:
+mindestens die IP gehoert in den Eintrag, und zwar verfolgbar.
+
+ZWEI WEGE, eine Antwort (``eintrag()``):
+
+* **HTTP/WebSocket** – die Client-Adresse aus dem Lauf-Kontext
+  (``backend/log_kontext.py``, gesetzt an den Einstiegen und vererbt).
+* **Prozess** – ohne Anfrage-Kontext die Herkunft DIESES Prozesses laut
+  System: cgroup (Kernel) -> Einheit; liegt er in einer Anmeldesitzung
+  (``session-N.scope``), nennt ``logind`` Dienst und Gegenstelle
+  (``loginctl show-session``, die dokumentierte Schnittstelle – die Datei unter
+  /run/systemd/sessions traegt "Do not parse"). Eine ``systemd-run``-Einheit
+  (``run-p<PID>-i<N>.service``, z. B. deploy/als_dienst.sh) traegt die PID des
+  aufrufenden systemd-run im Namen; solange er laeuft, wird EINE Ebene weit
+  dessen Herkunft genommen. Erst danach die Umgebung (``SSH_CONNECTION``) – die
+  ist eine ANGABE des Prozesses und wird als solche gekennzeichnet
+  (``beleg="umgebung"`` statt ``"logind"``).
+
+Im Dienst selbst ohne Anfrage (Zeitplaner, Hintergrundarbeit) bleibt die IP
+leer und ``weg="dienst"`` sagt das ausdruecklich – eine leere IP ohne diese
+Angabe waere wieder die Unterschlagung, gegen die das Modul gebaut ist.
+
+Nur Standardbibliothek: die Broker-Kopie (root) nutzt ``prozess(pid)`` fuer
+den Aufrufer laut SO_PEERCRED. Keine Inhalte – nur Metadaten (Adresse,
+Einheit, PID, Kennung), deshalb auch im sensiblen Lauf (backend/sensibel.py).
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import threading
+from pathlib import Path
+
+PROC = Path("/proc")      # Waechter lenken um
+LOGINCTL = "/usr/bin/loginctl"
+_ZEITLIMIT = 2.0
+_MAX_WERT = 80
+_CACHE_MAX = 256
+
+_SITZUNG = re.compile(r"^session-([A-Za-z0-9]+)\.scope$")
+_SYSTEMD_RUN = re.compile(r"^run-p(\d+)-i\d+\.service$")
+_ERLAUBT = re.compile(r"[^A-Za-z0-9._:@()\-/]")
+
+_lock = threading.Lock()
+_cache: dict[tuple[int, str], dict] = {}
+
+
+def _wert(v) -> str:
+    """Feldwert ohne Leerraum, ohne '=' (Beschreibungen sind ``k=v``-Folgen –
+    ein eingeschleustes ``pid=1`` darf keine zweite PID vortaeuschen), gekuerzt."""
+    return _ERLAUBT.sub("_", str(v if v is not None else "").strip())[:_MAX_WERT]
+
+
+def _lesen(pid: int, datei: str) -> str:
+    try:
+        return (PROC / str(pid) / datei).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _startzeit(pid: int) -> str:
+    """Feld 22 aus /proc/<pid>/stat – mit der PID zusammen ein Schluessel, der
+    eine wiederverwendete PID nicht fuer den alten Prozess haelt."""
+    roh = _lesen(pid, "stat")
+    rest = roh.rsplit(")", 1)[-1].split()
+    return rest[19] if len(rest) > 19 else ""
+
+
+def _einheit(pid: int) -> str:
+    """Letzter Pfadteil der cgroup (v2; bei v1 die systemd-Zeile)."""
+    zeilen = [z for z in _lesen(pid, "cgroup").splitlines() if z.count(":") >= 2]
+    pfade = [z.split(":", 2)[2] for z in zeilen]
+    bevorzugt = [z.split(":", 2)[2] for z in zeilen if z.split(":", 2)[1] in ("", "name=systemd")]
+    for p in bevorzugt + pfade:
+        teil = p.rstrip("/").rsplit("/", 1)[-1]
+        if teil:
+            return teil
+    return ""
+
+
+def _uid(pid: int) -> str:
+    for z in _lesen(pid, "status").splitlines():
+        if z.startswith("Uid:"):
+            teile = z.split()
+            return teile[1] if len(teile) > 1 else ""
+    return ""
+
+
+def _logind(sitzung: str) -> dict:
+    """Dienst, Gegenstelle und Anmeldename einer Sitzung laut logind.
+    Leer, wenn die Sitzung schon beendet ist oder loginctl fehlt."""
+    try:
+        r = subprocess.run([LOGINCTL, "show-session", sitzung, "-p", "Remote", "-p", "RemoteHost",
+                            "-p", "Service", "-p", "Name"],
+                           capture_output=True, text=True, timeout=_ZEITLIMIT)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if r.returncode != 0:
+        return {}
+    werte = {}
+    for z in r.stdout.splitlines():
+        k, _, v = z.partition("=")
+        werte[k.strip()] = v.strip()
+    return werte
+
+
+def _umgebung_ssh(pid: int, eigen: bool) -> str:
+    """Erste Angabe aus SSH_CONNECTION ("<von> <port> <an> <port>")."""
+    if eigen:
+        roh = os.environ.get("SSH_CONNECTION", "")
+    else:
+        roh = ""
+        for t in _lesen(pid, "environ").split("\0"):
+            if t.startswith("SSH_CONNECTION="):
+                roh = t.split("=", 1)[1]
+                break
+    return roh.split()[0] if roh.split() else ""
+
+
+def _ermitteln(pid: int, eigen: bool, tiefe: int = 0) -> dict:
+    h: dict = {"weg": "prozess", "pid": pid, "uid": _wert(_uid(pid)), "einheit": _wert(_einheit(pid))}
+    einheit = h["einheit"]
+    if einheit == "jarvis.service":
+        h["weg"] = "dienst"
+        return h
+    m = _SITZUNG.match(einheit)
+    if m:
+        lg = _logind(m.group(1))
+        h["sitzung"] = _wert(m.group(1))
+        if lg.get("Service"):
+            h["sitzung_dienst"] = _wert(lg["Service"])
+        if lg.get("Name"):
+            h["sitzung_konto"] = _wert(lg["Name"])
+        if lg.get("Remote") == "yes" and lg.get("RemoteHost"):
+            h["ip"] = _wert(lg["RemoteHost"])
+            h["beleg"] = "logind"
+            return h
+    m = _SYSTEMD_RUN.match(einheit)
+    if m and tiefe == 0:
+        aufrufer = int(m.group(1))
+        if _lesen(aufrufer, "comm").strip() == "systemd-run":
+            oben = _ermitteln(aufrufer, False, tiefe + 1)
+            h["aufrufer"] = {k: v for k, v in oben.items() if k != "aufrufer"}
+            if oben.get("ip"):
+                h["ip"] = oben["ip"]
+                h["beleg"] = oben.get("beleg", "") + "+systemd-run"
+                return h
+    ssh = _umgebung_ssh(pid, eigen)
+    if ssh:
+        h["ip"] = _wert(ssh)
+        h["beleg"] = "umgebung"
+    return h
+
+
+def prozess(pid: int | None = None) -> dict:
+    """Herkunft eines Prozesses (ohne Angabe: dieser). Gecacht je
+    (PID, Startzeit) – ein Prozess wechselt seine Sitzung nicht, und der
+    Aufruf von loginctl soll nicht an jeder Protokollzeile haengen."""
+    eigen = pid is None
+    pid = os.getpid() if eigen else int(pid)
+    schluessel = (pid, _startzeit(pid))
+    with _lock:
+        if schluessel in _cache:
+            return dict(_cache[schluessel])
+    h = _ermitteln(pid, eigen)
+    with _lock:
+        if len(_cache) >= _CACHE_MAX:
+            _cache.pop(next(iter(_cache)))
+        _cache[schluessel] = h
+    return dict(h)
+
+
+def kurz(h: dict) -> str:
+    """Eine Zeile fuer Text-Protokolle: ``einheit=… ip=…(beleg)``, ohne Leerraum
+    in den Werten (greppbar, und keine Felder einschleusbar)."""
+    teile = []
+    if h.get("einheit"):
+        teile.append("einheit=" + _wert(h["einheit"]))
+    if h.get("sitzung_dienst"):
+        teile.append("sitzung=" + _wert(h["sitzung_dienst"]) + ":" + _wert(h.get("sitzung_konto", "")))
+    if h.get("ip"):
+        teile.append("ip=" + _wert(h["ip"]) + ("(" + _wert(h["beleg"]) + ")" if h.get("beleg") else ""))
+    return " ".join(teile)
+
+
+def _kontext() -> dict:
+    try:
+        from backend import log_kontext
+        return log_kontext.aktuell()
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def eintrag() -> dict:
+    """Felder fuer eine JSON-Senke: ``{"ip": …, "herkunft": {…}}``.
+
+    Mit Anfrage-Kontext die Client-Adresse (``weg="http"``, dazu Kanal und
+    Methode/Pfad); sonst die Herkunft des Prozesses. ``ip`` ist in beiden
+    Faellen die Adresse, von der die Aktion ausging – ``herkunft.weg`` sagt,
+    welche Art Adresse es ist."""
+    k = _kontext()
+    if k.get("ip"):
+        h = {"weg": "http", "ip": k["ip"]}
+        for f in ("kanal", "weg"):
+            if k.get(f):
+                h["kanal" if f == "kanal" else "anfrage"] = k[f]
+        return {"ip": k["ip"], "herkunft": h}
+    try:
+        h = prozess()
+    except Exception as e:  # noqa: BLE001
+        # Ein Protokoll-Hilfsmittel darf nie einen Eintrag kosten – aber es
+        # sagt, dass es nichts weiss, statt eine leere Adresse zu behaupten.
+        h = {"weg": "unbekannt", "fehler": e.__class__.__name__}
+    if k.get("kanal"):
+        h["kanal"] = k["kanal"]
+    return {"ip": h.get("ip", ""), "herkunft": h}
+
+
+def ergaenzen(ziel: dict, ip_feld: str = "ip") -> dict:
+    """``ziel`` um Adresse und Herkunft ergaenzen; eine vom Aufrufer schon
+    gesetzte Adresse bleibt (sie ist die spezifischere)."""
+    e = eintrag()
+    if not ziel.get(ip_feld):
+        ziel[ip_feld] = e["ip"]
+    ziel.setdefault("herkunft", e["herkunft"])
+    return ziel
+
+
+def _reset_fuer_tests() -> None:
+    with _lock:
+        _cache.clear()

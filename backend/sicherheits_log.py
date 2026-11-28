@@ -304,6 +304,14 @@ def ereignis(art: str, *, benutzer: str = "", ip: str = "", ergebnis: str = "",
     }
     if details:
         eintrag["details"] = {k: v for k, v in details.items() if v not in (None, "")}
+    # Adresse und Herkunft (backend/herkunft.py) – VOR dem Hash, damit die
+    # Kette sie mitschuetzt. Eine uebergebene Adresse bleibt; ohne Anfrage
+    # (Dienststart, Skript per SSH) traegt die Herkunft Einheit und Gegenstelle.
+    try:
+        from backend import herkunft
+        herkunft.ergaenzen(eintrag)
+    except Exception as e:  # noqa: BLE001
+        eintrag["herkunft"] = {"weg": "unbekannt", "fehler": e.__class__.__name__}
     global _letzter_hash, _letzte_groesse
     with _lock:
         try:

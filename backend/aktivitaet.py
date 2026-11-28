@@ -76,6 +76,16 @@ def eintragen(benutzer: str, bereich: str, aktion: str, objekt: str = "",
          "objekt": _kappen(objekt or "")}
     # Leere Werte weglassen, aber 0/False behalten (Register: Falsyness)
     d = {k: _kappen(v) for k, v in details.items() if v is not None and v != ""}
+    # Adresse und Herkunft (backend/herkunft.py): die Oberflaeche zeigt
+    # details.ip – ohne Angabe des Aufrufers aus der Herkunft gefuellt.
+    try:
+        from backend import herkunft
+        h = herkunft.eintrag()
+        if not d.get("ip") and h["ip"]:
+            d["ip"] = h["ip"]
+        e["herkunft"] = h["herkunft"]
+    except Exception as fehler:  # noqa: BLE001
+        e["herkunft"] = {"weg": "unbekannt", "fehler": fehler.__class__.__name__}
     if d:
         e["details"] = d
     with _lock:

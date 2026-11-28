@@ -252,6 +252,15 @@ def erfassen(*, anbieter: str, modell: str, usage, dauer_ms: int, fehler: bool,
         zeile["aus"] = None
     if fehler:
         zeile["f"] = 1
+    # Adresse und Herkunft (backend/herkunft.py): DEV 2026-11-27 stand hier
+    # fuer tor.probe nur "d":"__main__" – woher der Lauf kam, sagte nichts.
+    try:
+        from backend import herkunft
+        h = herkunft.eintrag()
+        zeile["ip"] = h["ip"]
+        zeile["her"] = h["herkunft"]
+    except Exception as e:  # noqa: BLE001
+        zeile["her"] = {"weg": "unbekannt", "fehler": e.__class__.__name__}
     _anhaengen(zeile)
     return zeile
 

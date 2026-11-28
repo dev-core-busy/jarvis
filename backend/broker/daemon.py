@@ -140,6 +140,33 @@ def _peer(writer) -> tuple[int | None, str]:
         return None, "unbekannt"
 
 
+def _herkunft_text(peer: str, voll: bool) -> str:
+    """`` einheit=… sitzung=… ip=…(beleg)`` fuer die Beschreibung des Aufrufers.
+
+    DEV 2026-11-27: im Audit stand nur ``uid=1001(jarvis) pid=…`` – ob der
+    Aufruf aus dem Dienst oder aus einer SSH-Sitzung kam, und von welcher
+    Gegenstelle, war nicht mehr zu sehen, sobald der Prozess weg war. Die
+    Werte sind von Leerraum und '=' befreit (backend/herkunft._wert): sie
+    stehen HINTER ``pid=``, und meta.vom_dienst liest die erste PID.
+
+    ``voll=False`` (VOR der Zulassung): nur die cgroup-Einheit aus /proc –
+    kein loginctl. Sonst koennte jeder lokale Benutzer mit vielen
+    Verbindungen aus neuen Prozessen den Broker je bis zum Zeitlimit binden."""
+    try:
+        from backend import herkunft
+        from backend.broker import meta
+        pid = meta._peer_pid(peer)
+        if pid is None:
+            return ""
+        if not voll:
+            e = herkunft._wert(herkunft._einheit(pid))
+            return " einheit=" + e if e else ""
+        t = herkunft.kurz(herkunft.prozess(pid))
+        return " " + t if t else ""
+    except Exception as e:  # noqa: BLE001
+        return " herkunft=unbekannt(%s)" % e.__class__.__name__
+
+
 def _zugelassen(uid: int | None) -> bool:
     """Fail-closed: unbekannter Aufrufer ist nicht zugelassen."""
     if uid is None:
@@ -162,11 +189,15 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     peer_uid, peer = _peer(writer)
     try:
         if not _zugelassen(peer_uid):
+            peer += _herkunft_text(peer, voll=False)
             print(f"[Broker] Verbindung abgewiesen: {peer}", flush=True)
             policy.audit("", "broker.verbindung", "", "abgewiesen", peer=peer)
             await send({"type": "result", "ok": False,
                         "error": "Aufrufer nicht zugelassen"})
             return
+        # Volle Herkunft erst nach der Zulassung und ausserhalb des Loops
+        # (loginctl kann bis zum Zeitlimit dauern; gecacht je Prozess).
+        peer += await loop.run_in_executor(_KURZ, functools.partial(_herkunft_text, peer, True))
         try:
             raw = await asyncio.wait_for(reader.readline(), timeout=30)
         except (asyncio.LimitOverrunError, ValueError):

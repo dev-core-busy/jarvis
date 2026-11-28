@@ -94,7 +94,17 @@ def _write(entry: dict):
 
     Keine Rotation nach Groesse (siehe oben) – nur Anhaengen. Damit kostet das
     Schreiben unabhaengig von der Historie immer gleich viel.
+
+    Jeder Eintrag traegt ``ip`` und ``herkunft`` (backend/herkunft.py) – hier
+    an der EINEN Schreibstelle, nicht an jedem Aufrufer: DEV 2026-11-27 stand
+    fuer ``tor.probe`` keine Adresse im Audit, die Quelle fand sich nur im
+    sshd-Journal.
     """
+    try:
+        from backend import herkunft
+        herkunft.ergaenzen(entry)
+    except Exception as e:  # noqa: BLE001
+        entry.setdefault("herkunft", {"weg": "unbekannt", "fehler": e.__class__.__name__})
     line = json.dumps(entry, ensure_ascii=False)
     with _lock:
         _ensure_dir()

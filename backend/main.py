@@ -11335,9 +11335,21 @@ async def broker_ops_list(user: str = Depends(require_local_auth)):
     if not res.get("ok"):
         return JSONResponse({"ok": False, "error": res.get("error", "Broker nicht erreichbar")},
                             status_code=502)
+    # Beschreibung in der Oberflaechensprache: der Broker speichert sie als
+    # deutschen Satz (eigener Prozess, kennt keine Sprache); uebersetzt wird
+    # hier ueber server_texte.json (Vorlagen mit {w1} fuer Dienst, Pfad,
+    # Benutzer). Unbekannte Saetze – etwa Altbestand einer entfallenen Op –
+    # bleiben wie gespeichert. Die Middleware erreicht das verschachtelte Feld
+    # nicht, deshalb ausdruecklich.
+    from backend import sprache  # noqa: PLC0415
+    ops = res.get("ops") or []
+    lang = sprache.aktuell()
+    for e in ops:
+        if isinstance(e, dict) and isinstance(e.get("description"), str):
+            e["description"] = sprache.satz_uebersetzen(e["description"], lang) or e["description"]
     # freigabe_code: ist auf dem Server ein Code fuer Freigaben eingerichtet?
     # Fehlt das Feld (alter Broker), ist die Antwort "unbekannt", nicht "nein".
-    return JSONResponse({"ok": True, "ops": res.get("ops") or [],
+    return JSONResponse({"ok": True, "ops": ops,
                          "freigabe_code": res.get("freigabe_code")})
 
 

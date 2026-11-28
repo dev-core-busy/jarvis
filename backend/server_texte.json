@@ -2550,6 +2550,264 @@
    "en": "The AI Mouse signs in with the company account. Please choose “Sign in with company account”.",
    "fr": "La souris IA se connecte avec le compte d'entreprise. Veuillez choisir « Se connecter avec le compte d'entreprise ».",
    "nl": "De AI-muis meldt zich aan met het bedrijfsaccount. Kies „Aanmelden met bedrijfsaccount”."
+  },
+  {
+   "de": "Getrennten Betrieb einrichten/reparieren (unprivilegiertes Backend + Root-Broker)",
+   "en": "Set up/repair separated mode (unprivileged backend + root broker)",
+   "fr": "Configurer/réparer le mode séparé (backend non privilégié + broker root)",
+   "nl": "Gescheiden bedrijf inrichten/repareren (niet-geprivilegieerde backend + root-broker)"
+  },
+  {
+   "de": "Alt-Betrieb wiederherstellen (Backend als root, Broker-Dienst deaktivieren)",
+   "en": "Restore legacy mode (backend as root, disable broker service)",
+   "fr": "Rétablir l'ancien mode (backend en root, désactiver le service broker)",
+   "nl": "Oude modus herstellen (backend als root, brokerservice uitschakelen)"
+  },
+  {
+   "de": "Dienststeuerung: systemctl {w1} {w2}",
+   "en": "Service control: systemctl {w1} {w2}",
+   "fr": "Contrôle de service : systemctl {w1} {w2}",
+   "nl": "Servicebesturing: systemctl {w1} {w2}"
+  },
+  {
+   "de": "Dienststeuerung: systemctl {w1}",
+   "en": "Service control: systemctl {w1}",
+   "fr": "Contrôle de service : systemctl {w1}",
+   "nl": "Servicebesturing: systemctl {w1}"
+  },
+  {
+   "de": "Desktop-Bildschirmsperre aufheben (VNC-Zugriff)",
+   "en": "Unlock the desktop screen lock (VNC access)",
+   "fr": "Lever le verrouillage de l'écran du bureau (accès VNC)",
+   "nl": "Schermvergrendeling van het bureaublad opheffen (VNC-toegang)"
+  },
+  {
+   "de": "Desktop-Session wechseln (LightDM-Autologin + Neustart)",
+   "en": "Switch desktop session (LightDM autologin + restart)",
+   "fr": "Changer de session de bureau (connexion automatique LightDM + redémarrage)",
+   "nl": "Bureaubladsessie wisselen (LightDM-autologin + herstart)"
+  },
+  {
+   "de": "x11vnc-Server neu starten (Display :0)",
+   "en": "Restart the x11vnc server (display :0)",
+   "fr": "Redémarrer le serveur x11vnc (écran :0)",
+   "nl": "x11vnc-server herstarten (display :0)"
+  },
+  {
+   "de": "Linux-Kennwort eines Benutzers setzen (Erst-Login/Passwortwechsel)",
+   "en": "Set a user's Linux password (first login/password change)",
+   "fr": "Définir le mot de passe Linux d'un utilisateur (première connexion/changement de mot de passe)",
+   "nl": "Linux-wachtwoord van een gebruiker instellen (eerste aanmelding/wachtwoordwijziging)"
+  },
+  {
+   "de": "Shell-Befehl als unprivilegierter Sandbox-User '{w1}' ausfuehren (mit Grenzen)",
+   "en": "Run a shell command as unprivileged sandbox user '{w1}' (with limits)",
+   "fr": "Exécuter une commande shell en tant qu'utilisateur sandbox non privilégié '{w1}' (avec limites)",
+   "nl": "Shell-opdracht uitvoeren als niet-geprivilegieerde sandboxgebruiker '{w1}' (met grenzen)"
+  },
+  {
+   "de": "Shell-Befehl als unprivilegierter Sandbox-User '{w1}' ausfuehren",
+   "en": "Run a shell command as unprivileged sandbox user '{w1}'",
+   "fr": "Exécuter une commande shell en tant qu'utilisateur sandbox non privilégié '{w1}'",
+   "nl": "Shell-opdracht uitvoeren als niet-geprivilegieerde sandboxgebruiker '{w1}'"
+  },
+  {
+   "de": "Arbeitsverzeichnis eines Benutzers entfernen (privates /tmp)",
+   "en": "Remove a user's working directory (private /tmp)",
+   "fr": "Supprimer le répertoire de travail d'un utilisateur (/tmp privé)",
+   "nl": "Werkmap van een gebruiker verwijderen (privé-/tmp)"
+  },
+  {
+   "de": "Arbeitsverzeichnis eines Agent-Laufs entfernen (privates /tmp)",
+   "en": "Remove the working directory of an agent run (private /tmp)",
+   "fr": "Supprimer le répertoire de travail d'une exécution d'agent (/tmp privé)",
+   "nl": "Werkmap van een agent-run verwijderen (privé-/tmp)"
+  },
+  {
+   "de": "OS-Sandbox einrichten (User anlegen, Secret-Dateirechte)",
+   "en": "Set up the OS sandbox (create user, secret file permissions)",
+   "fr": "Configurer la sandbox système (créer l'utilisateur, droits des fichiers secrets)",
+   "nl": "OS-sandbox inrichten (gebruiker aanmaken, rechten van geheime bestanden)"
+  },
+  {
+   "de": "OS-Sandbox deaktivieren",
+   "en": "Disable the OS sandbox",
+   "fr": "Désactiver la sandbox système",
+   "nl": "OS-sandbox uitschakelen"
+  },
+  {
+   "de": "OS-Sandbox-Status abfragen (inkl. Isolationstest)",
+   "en": "Query OS sandbox status (incl. isolation test)",
+   "fr": "Consulter l'état de la sandbox système (y compris test d'isolation)",
+   "nl": "Status van de OS-sandbox opvragen (incl. isolatietest)"
+  },
+  {
+   "de": "Internet-Egress-Sperre einrichten (nftables + Autostart)",
+   "en": "Set up the internet egress block (nftables + autostart)",
+   "fr": "Configurer le blocage des sorties Internet (nftables + démarrage automatique)",
+   "nl": "Uitgaande internetblokkade inrichten (nftables + autostart)"
+  },
+  {
+   "de": "Internet-Egress-Sperre deaktivieren",
+   "en": "Disable the internet egress block",
+   "fr": "Désactiver le blocage des sorties Internet",
+   "nl": "Uitgaande internetblokkade uitschakelen"
+  },
+  {
+   "de": "Egress-Sperre-Status abfragen (inkl. Live-Test)",
+   "en": "Query egress block status (incl. live test)",
+   "fr": "Consulter l'état du blocage des sorties (y compris test en direct)",
+   "nl": "Status van de uitgaande blokkade opvragen (incl. live-test)"
+  },
+  {
+   "de": "Automatische Sicherheitsupdates einschalten (unattended-upgrades, nur Sicherheits-Quelle, kein Reboot, kein Aufraeumen)",
+   "en": "Switch on automatic security updates (unattended-upgrades, security source only, no reboot, no cleanup)",
+   "fr": "Activer les mises à jour de sécurité automatiques (unattended-upgrades, source de sécurité uniquement, pas de redémarrage, pas de nettoyage)",
+   "nl": "Automatische beveiligingsupdates inschakelen (unattended-upgrades, alleen beveiligingsbron, geen herstart, geen opruimen)"
+  },
+  {
+   "de": "Automatische Sicherheitsupdates ausschalten (Index-Refresh bleibt)",
+   "en": "Switch off automatic security updates (index refresh remains)",
+   "fr": "Désactiver les mises à jour de sécurité automatiques (l'actualisation de l'index reste active)",
+   "nl": "Automatische beveiligingsupdates uitschakelen (indexvernieuwing blijft)"
+  },
+  {
+   "de": "Sicherheitsupdates jetzt einspielen (manueller Lauf; nur Sicherheits-Quelle, kein Reboot, kein Aufraeumen)",
+   "en": "Install security updates now (manual run; security source only, no reboot, no cleanup)",
+   "fr": "Installer les mises à jour de sécurité maintenant (exécution manuelle ; source de sécurité uniquement, pas de redémarrage, pas de nettoyage)",
+   "nl": "Beveiligingsupdates nu installeren (handmatige run; alleen beveiligingsbron, geen herstart, geen opruimen)"
+  },
+  {
+   "de": "Status der automatischen Sicherheitsupdates abfragen (inkl. Trockenlauf)",
+   "en": "Query the status of automatic security updates (incl. dry run)",
+   "fr": "Consulter l'état des mises à jour de sécurité automatiques (y compris simulation)",
+   "nl": "Status van de automatische beveiligingsupdates opvragen (incl. proefdraai)"
+  },
+  {
+   "de": "Offene Paket-Updates und Dienste mit altem Stand abfragen",
+   "en": "Query pending package updates and services running an old version",
+   "fr": "Consulter les mises à jour de paquets en attente et les services en version ancienne",
+   "nl": "Openstaande pakketupdates en services met een oude versie opvragen"
+  },
+  {
+   "de": "Alle offenen Paket-Updates einspielen (nur vorhandene Pakete, nichts entfernen, kein Aufraeumen, kein Neustart; danach AIDE-Pruefung)",
+   "en": "Install all pending package updates (existing packages only, nothing removed, no cleanup, no reboot; AIDE check afterwards)",
+   "fr": "Installer toutes les mises à jour de paquets en attente (paquets existants uniquement, rien n'est supprimé, pas de nettoyage, pas de redémarrage ; vérification AIDE ensuite)",
+   "nl": "Alle openstaande pakketupdates installeren (alleen bestaande pakketten, niets verwijderen, geen opruimen, geen herstart; daarna AIDE-controle)"
+  },
+  {
+   "de": "Dienst mit altem Programmstand neu starten: {w1}",
+   "en": "Restart a service running an old program version: {w1}",
+   "fr": "Redémarrer un service avec une ancienne version du programme : {w1}",
+   "nl": "Service met een oude programmaversie herstarten: {w1}"
+  },
+  {
+   "de": "Zustand des AIDE-Abgleichs abfragen",
+   "en": "Query the state of the AIDE comparison",
+   "fr": "Consulter l'état de la comparaison AIDE",
+   "nl": "Status van de AIDE-vergelijking opvragen"
+  },
+  {
+   "de": "AIDE-Pruefung jetzt anstossen (Abgleich laeuft danach)",
+   "en": "Start the AIDE check now (comparison runs afterwards)",
+   "fr": "Lancer la vérification AIDE maintenant (la comparaison suit)",
+   "nl": "AIDE-controle nu starten (vergelijking volgt daarna)"
+  },
+  {
+   "de": "Nicht erklaerte AIDE-Aenderungen nach Durchsicht als neuen Stand uebernehmen (Kennung {w1})",
+   "en": "Accept unexplained AIDE changes as the new baseline after review (ID {w1})",
+   "fr": "Adopter les modifications AIDE non expliquées comme nouvel état après examen (identifiant {w1})",
+   "nl": "Onverklaarde AIDE-wijzigingen na controle als nieuwe stand overnemen (kenmerk {w1})"
+  },
+  {
+   "de": "Serverueberwachung jetzt einmal laufen lassen (Zahnrad-Badge nachziehen)",
+   "en": "Run server monitoring once now (update the gear badge)",
+   "fr": "Exécuter la surveillance du serveur une fois maintenant (mettre à jour le badge de l'engrenage)",
+   "nl": "Serverbewaking nu eenmaal uitvoeren (tandwielbadge bijwerken)"
+  },
+  {
+   "de": "Sicherheitsluecken beheben: {w1} Paket(e) heben (nur Sicherheitsquelle; kein Aufraeumen, kein Neustart)",
+   "en": "Fix security vulnerabilities: upgrade {w1} package(s) (security source only; no cleanup, no reboot)",
+   "fr": "Corriger les failles de sécurité : mettre à niveau {w1} paquet(s) (source de sécurité uniquement ; pas de nettoyage, pas de redémarrage)",
+   "nl": "Beveiligingslekken verhelpen: {w1} pakket(ten) bijwerken (alleen beveiligingsbron; geen opruimen, geen herstart)"
+  },
+  {
+   "de": "Sicherheitsluecken beheben: {w1} Paket(e) heben (nur Sicherheitsquelle, vorher Paketindex aktualisieren; kein Aufraeumen, kein Neustart)",
+   "en": "Fix security vulnerabilities: upgrade {w1} package(s) (security source only, update package index first; no cleanup, no reboot)",
+   "fr": "Corriger les failles de sécurité : mettre à niveau {w1} paquet(s) (source de sécurité uniquement, actualiser d'abord l'index des paquets ; pas de nettoyage, pas de redémarrage)",
+   "nl": "Beveiligingslekken verhelpen: {w1} pakket(ten) bijwerken (alleen beveiligingsbron, eerst pakketindex bijwerken; geen opruimen, geen herstart)"
+  },
+  {
+   "de": "Sicherheitsluecken beheben: {w1} Paket(e) heben (auch regulaere Quelle; kein Aufraeumen, kein Neustart)",
+   "en": "Fix security vulnerabilities: upgrade {w1} package(s) (regular source too; no cleanup, no reboot)",
+   "fr": "Corriger les failles de sécurité : mettre à niveau {w1} paquet(s) (source normale également ; pas de nettoyage, pas de redémarrage)",
+   "nl": "Beveiligingslekken verhelpen: {w1} pakket(ten) bijwerken (ook reguliere bron; geen opruimen, geen herstart)"
+  },
+  {
+   "de": "Sicherheitsluecken beheben: {w1} Paket(e) heben (auch regulaere Quelle, vorher Paketindex aktualisieren; kein Aufraeumen, kein Neustart)",
+   "en": "Fix security vulnerabilities: upgrade {w1} package(s) (regular source too, update package index first; no cleanup, no reboot)",
+   "fr": "Corriger les failles de sécurité : mettre à niveau {w1} paquet(s) (source normale également, actualiser d'abord l'index des paquets ; pas de nettoyage, pas de redémarrage)",
+   "nl": "Beveiligingslekken verhelpen: {w1} pakket(ten) bijwerken (ook reguliere bron, eerst pakketindex bijwerken; geen opruimen, geen herstart)"
+  },
+  {
+   "de": "OneNote-Import einrichten (Java-Laufzeit + Apache Tika bereitstellen)",
+   "en": "Set up OneNote import (provide Java runtime + Apache Tika)",
+   "fr": "Configurer l'import OneNote (fournir l'environnement Java + Apache Tika)",
+   "nl": "OneNote-import inrichten (Java-runtime + Apache Tika beschikbaar maken)"
+  },
+  {
+   "de": "Status des OneNote-Imports abfragen (Java + tika-app.jar)",
+   "en": "Query OneNote import status (Java + tika-app.jar)",
+   "fr": "Consulter l'état de l'import OneNote (Java + tika-app.jar)",
+   "nl": "Status van de OneNote-import opvragen (Java + tika-app.jar)"
+  },
+  {
+   "de": "Netzwerk-Freigabe mounten ({w1}): {w2} → {w3}",
+   "en": "Mount network share ({w1}): {w2} → {w3}",
+   "fr": "Monter le partage réseau ({w1}) : {w2} → {w3}",
+   "nl": "Netwerkshare koppelen ({w1}): {w2} → {w3}"
+  },
+  {
+   "de": "Netzwerk-Freigabe pruefen (nur messen): {w1}",
+   "en": "Check network share (measure only): {w1}",
+   "fr": "Vérifier le partage réseau (mesure uniquement) : {w1}",
+   "nl": "Netwerkshare controleren (alleen meten): {w1}"
+  },
+  {
+   "de": "Netzwerk-Freigabe aushaengen: {w1}",
+   "en": "Unmount network share: {w1}",
+   "fr": "Démonter le partage réseau : {w1}",
+   "nl": "Netwerkshare ontkoppelen: {w1}"
+  },
+  {
+   "de": "Let's-Encrypt-Zertifikat beantragen fuer {w1}",
+   "en": "Request a Let's Encrypt certificate for {w1}",
+   "fr": "Demander un certificat Let's Encrypt pour {w1}",
+   "nl": "Let's Encrypt-certificaat aanvragen voor {w1}"
+  },
+  {
+   "de": "Protokoll einer Jarvis-Einheit lesen: {w1}",
+   "en": "Read the log of a Jarvis unit: {w1}",
+   "fr": "Lire le journal d'une unité Jarvis : {w1}",
+   "nl": "Logboek van een Jarvis-eenheid lezen: {w1}"
+  },
+  {
+   "de": "Root-Shell-Befehl: {w1}",
+   "en": "Root shell command: {w1}",
+   "fr": "Commande shell root : {w1}",
+   "nl": "Root-shell-opdracht: {w1}"
+  },
+  {
+   "de": "Root-Shell-Befehl ({w1} Zeichen, hier nur die ersten {w2} – der Rest ist Teil der Freigabe): {w3}",
+   "en": "Root shell command ({w1} characters, only the first {w2} shown here – the rest is part of the approval): {w3}",
+   "fr": "Commande shell root ({w1} caractères, seuls les {w2} premiers sont affichés ici – le reste fait partie de l'autorisation) : {w3}",
+   "nl": "Root-shell-opdracht ({w1} tekens, hier alleen de eerste {w2} – de rest hoort bij de goedkeuring): {w3}"
+  },
+  {
+   "de": "AI-Mouse-Anwendung bauen (.NET-SDK bereitstellen und uebersetzen)",
+   "en": "Build the AI Mouse application (provide .NET SDK and compile)",
+   "fr": "Compiler l'application AI Mouse (fournir le SDK .NET et compiler)",
+   "nl": "AI Mouse-toepassing bouwen (.NET SDK beschikbaar maken en compileren)"
   }
  ]
 }

@@ -1,4 +1,11 @@
-"""jsdom fuer die Riegel der Delegation bereitstellen.
+"""jsdom und acorn fuer die Waechter und Riegel bereitstellen.
+
+Seit 2026-11-28 auch **acorn** (dieselbe Fassung wie in ``package.json``):
+die Waechter messen Eigenschaften am Syntaxbaum (``tests/lib/acorn_laden.js``)
+und brachen auf DEV mit "konnte nicht laufen" ab, weil acorn dort fehlte. Das
+Debian-Paket ``node-acorn`` ist keine Loesung – es verlangt Debians eigenes
+``nodejs`` und laesst sich neben Node von NodeSource nicht installieren
+(DEV 2026-11-28). Also derselbe Weg wie jsdom, auf JEDER Installation.
 
 WARUM ES DIESES MODUL GIBT: 47 der 50 JS-Tests dieses Projekts brauchen
 ``jsdom``. Wer eine Codeaufgabe an eine Jarvis-Installation abgibt
@@ -59,6 +66,10 @@ ZIEL = WURZEL / "data" / "node_modules"
 # Automatik ist. Wer eine neuere Node-Fassung hat und eine neuere jsdom will,
 # setzt JSDOM_PATH auf seine eigene Installation; die gewinnt.
 PAKET = "jsdom@25.0.1"
+# acorn: dieselbe Fassung wie in package.json (test_jsdom_bereit.py haelt beide
+# Festlegungen gegen package.json fest – zwei Orte, die auseinanderlaufen
+# koennen, brauchen einen Waechter).
+ACORN_PAKET = "acorn@8.8.1"
 
 # Reihenfolge = Vorrang. Eine gesetzte Umgebungsvariable gewinnt immer: wer den
 # Ort bewusst umstellt, will nicht ueberstimmt werden.
@@ -85,6 +96,50 @@ def pfad() -> str:
         except OSError:
             continue
     return ""
+
+
+def acorn_pfad() -> str:
+    """Pfad eines vorhandenen acorn – oder "" wenn keines gefunden wurde.
+
+    Dieselbe Vorrangregel wie bei jsdom: ACORN_PATH, dann ``ZIEL``, dann das
+    ``node_modules`` des Entwicklungsrechners. Der Rueckgabewert ist genau
+    das, was als ``ACORN_PATH`` gesetzt werden muss (tests/lib/acorn_laden.js).
+    """
+    orte: list[Path] = []
+    umgebung = (os.environ.get("ACORN_PATH") or "").strip()
+    if umgebung:
+        orte.append(Path(umgebung))
+    orte += [ZIEL / "acorn", WURZEL / "node_modules" / "acorn"]
+    for p in orte:
+        try:
+            if (p / "package.json").is_file():
+                return str(p)
+        except OSError:
+            continue
+    return ""
+
+
+def acorn_lauffaehig(ort: str = "") -> bool:
+    """Laesst sich das acorn dort WIRKLICH laden und parst es? (wie lauffaehig)"""
+    ort = ort or acorn_pfad()
+    if not ort or not shutil.which("node"):
+        return False
+    try:
+        p = subprocess.run(
+            ["node", "-e",
+             "const a = require(process.argv[1]);"
+             " if (typeof a.parse !== 'function') process.exit(3);"
+             " a.parse('let x = 1', { ecmaVersion: 'latest' });",
+             ort],
+            capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return p.returncode == 0
+
+
+def alles_lauffaehig() -> bool:
+    """jsdom UND acorn ladbar – erst dann ist nichts zu tun."""
+    return lauffaehig() and acorn_lauffaehig()
 
 
 def vorhanden() -> bool:
@@ -125,11 +180,16 @@ def automatik_an() -> bool:
 
 
 def installieren(timeout: int = 300) -> tuple[bool, str]:
-    """jsdom nach ``ZIEL`` installieren. Rueckgabe (erfolg, meldung).
+    """jsdom und acorn nach ``ZIEL`` installieren. Rueckgabe (erfolg, meldung).
 
-    Idempotent: ist es schon da, wird nichts getan.
+    Idempotent: ist beides schon da, wird nichts getan.
+
+    ⚠ BEIDE PAKETE IN EINEM npm-AUFRUF: ``ZIEL`` hat keine package.json, und
+    ein ``npm install --no-save <paket>`` behandelt alles andere in
+    node_modules als ueberzaehlig und entfernt es. Ein Aufruf nur fuer acorn
+    haette jsdom weggeraeumt (und umgekehrt).
     """
-    if lauffaehig():
+    if alles_lauffaehig():
         return True, ""
     if not shutil.which("npm"):
         return False, ("npm ist nicht installiert – UI-Riegel (jsdom) koennen "
@@ -146,7 +206,7 @@ def installieren(timeout: int = 300) -> tuple[bool, str]:
     # Register), und ein npm ohne Cache-Verzeichnis bricht ab.
     cache = ZIEL.parent / ".npm-cache"
     cmd = ["npm", "install", "--no-save", "--no-fund", "--no-audit",
-           "--prefix", str(ZIEL.parent), "--cache", str(cache), PAKET]
+           "--prefix", str(ZIEL.parent), "--cache", str(cache), PAKET, ACORN_PAKET]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                            cwd=str(ZIEL.parent))
@@ -154,11 +214,11 @@ def installieren(timeout: int = 300) -> tuple[bool, str]:
         return False, f"npm-Installation nach {timeout}s abgebrochen (Netz zu langsam?)."
     except OSError as e:
         return False, f"npm nicht startbar: {e}"
-    if p.returncode != 0 or not lauffaehig():
+    if p.returncode != 0 or not lauffaehig() or not acorn_lauffaehig():
         ende = ((p.stderr or p.stdout or "").strip().splitlines() or [""])[-3:]
-        return False, ("jsdom-Installation fehlgeschlagen (rc=%d; kein Egress zu "
+        return False, ("jsdom/acorn-Installation fehlgeschlagen (rc=%d; kein Egress zu "
                        "registry.npmjs.org?): %s" % (p.returncode, " | ".join(ende)))
-    return True, f"jsdom installiert: {pfad()}"
+    return True, f"jsdom installiert: {pfad()}, acorn installiert: {acorn_pfad()}"
 
 
 def sicherstellen() -> str:
@@ -167,14 +227,14 @@ def sicherstellen() -> str:
     Leerer String = alles in Ordnung und nichts zu melden. Eine Zeile bei jedem
     Start, die immer dasselbe sagt, wird nach zwei Tagen nicht mehr gelesen.
     """
-    if lauffaehig():
+    if alles_lauffaehig():
         return ""
     # Liegt etwas da, das sich nicht laden laesst, ist das schlimmer als
     # nichts: der Riegel ueberspringt dann seinen jsdom-Abschnitt und meldet
     # gruen. Also austauschen, nicht daneben leben.
-    kaputt = pfad()
+    kaputt = (pfad() and not lauffaehig()) or (acorn_pfad() and not acorn_lauffaehig())
     if not automatik_an():
-        return ("[jsdom] fehlt und JARVIS_JSDOM_AUTO=0 – UI-Riegel der "
+        return ("[jsdom] jsdom/acorn fehlt und JARVIS_JSDOM_AUTO=0 – UI-Riegel der "
                 "Delegation koennen hier nicht laufen (bewusst abgeschaltet).")
     ok, meldung = installieren()
     if ok:
@@ -187,8 +247,12 @@ def sicherstellen() -> str:
 def bericht() -> str:
     """Einzeiler fuer Diagnose-Endpunkte (immer eine Aussage, auch die gute)."""
     p = pfad()
+    a = acorn_pfad()
     if p and lauffaehig(p):
-        return f"jsdom vorhanden: {p}"
+        if not (a and acorn_lauffaehig(a)):
+            return (f"jsdom vorhanden: {p}; acorn fehlt oder laesst sich nicht laden – "
+                    f"Waechter am Syntaxbaum koennen nicht laufen.")
+        return f"jsdom vorhanden: {p}; acorn vorhanden: {a}"
     if p:
         return (f"jsdom liegt in {p}, laesst sich aber nicht laden (Fassung passt "
                 f"nicht zur Node-Version?) – UI-Riegel wuerden ihren "

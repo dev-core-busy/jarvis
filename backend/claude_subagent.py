@@ -820,6 +820,11 @@ def riegel_laufen(work: Path, riegel: str) -> tuple[bool, str]:
             jp = jsdom_bereit.pfad()
             if jp:
                 umgebung["JSDOM_PATH"] = jp
+            # acorn ebenso (seit 2026-11-28): tests/lib/acorn_laden.js fragt
+            # zuerst ACORN_PATH, im Klon liegt sonst keines.
+            ap = jsdom_bereit.acorn_pfad()
+            if ap:
+                umgebung["ACORN_PATH"] = ap
         except Exception:  # noqa: BLE001
             pass          # fehlt es, faellt der Test auf seinen eigenen Weg zurueck
     rc, aus = _lauf(cmd, cwd=work, timeout=300, zusatz=umgebung)

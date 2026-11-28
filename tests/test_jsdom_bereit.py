@@ -12,6 +12,10 @@ DIE WICHTIGSTE PRUEFUNG IST DIE DRIFT-SCHRANKE: `installieren()` schreibt nach
 Orte auseinander, bleibt jeder UI-Riegel rot, und niemand sieht warum – genau
 die Fehlerklasse, die dieses Projekt schon mehrfach Stunden gekostet hat.
 
+Seit 2026-11-28 stellt dasselbe Modul auch **acorn** bereit (Abschnitt 8):
+Fassung wie in package.json, beide Pakete in EINEM npm-Aufruf (sonst raeumt npm
+das jeweils andere als ueberzaehlig weg), ACORN_PATH fuer den Riegel.
+
     python3 tests/test_jsdom_bereit.py
 """
 import ast
@@ -228,13 +232,13 @@ check("das Paket ist auf eine Fassung festgenagelt",
 check("und auf eine, die Node 18+ genuegt (jsdom 25)",
       jb.PAKET.startswith("jsdom@25"), jb.PAKET)
 check("installieren() benutzt PAKET, nicht 'jsdom'",
-      "PAKET]" in quelle and '"jsdom"]' not in quelle)
+      "PAKET, ACORN_PAKET]" in quelle and '"jsdom"]' not in quelle)
 # Der Kern: eine daliegende package.json ist KEIN Nachweis.
 check("es gibt eine Ladbarkeits-Pruefung", hasattr(jb, "lauffaehig"))
 check("sicherstellen() entscheidet an der LADBARKEIT, nicht am Dateisystem",
-      "if lauffaehig():" in quelle)
-check("installieren() prueft nach dem npm-Lauf ebenfalls die Ladbarkeit",
-      "or not lauffaehig()" in quelle)
+      "if alles_lauffaehig():" in quelle)
+check("installieren() prueft nach dem npm-Lauf ebenfalls die Ladbarkeit (beider Pakete)",
+      "or not lauffaehig() or not acorn_lauffaehig()" in quelle)
 with tempfile.TemporaryDirectory() as tmp:
     # Eine Attrappe mit package.json, die sich NICHT laden laesst.
     fake = Path(tmp) / "jsdom"
@@ -250,6 +254,110 @@ with tempfile.TemporaryDirectory() as tmp:
     (fake / "index.js").write_text("module.exports = {};", encoding="utf-8")
     check("ein Paket ohne JSDOM-Export ebenfalls nicht",
           jb.lauffaehig(str(fake)) is False)
+
+# ══════════════════════════════════════════════════════════════════════════
+abschnitt("8) acorn: Fassung, Ort, EIN npm-Aufruf, Riegel")
+# ══════════════════════════════════════════════════════════════════════════
+import json  # noqa: E402
+pin = json.loads((WURZEL / "package.json").read_text(encoding="utf-8")).get("devDependencies", {})
+check("Positivkontrolle: package.json nennt jsdom und acorn", "jsdom" in pin and "acorn" in pin, str(pin))
+check("PAKET entspricht package.json", jb.PAKET == "jsdom@" + str(pin.get("jsdom")), jb.PAKET)
+check("ACORN_PAKET entspricht package.json", getattr(jb, "ACORN_PAKET", "") == "acorn@" + str(pin.get("acorn")),
+      getattr(jb, "ACORN_PAKET", "(fehlt)"))
+_al = (WURZEL / "tests" / "lib" / "acorn_laden.js").read_text(encoding="utf-8")
+check("acorn_laden.js sucht dort, wo installieren() schreibt (data/node_modules/acorn) und fragt ACORN_PATH",
+      "data/node_modules/acorn" in _al and "ACORN_PATH" in _al
+      and jb.ZIEL == WURZEL / "data" / "node_modules")
+alt_ap = os.environ.get("ACORN_PATH")
+try:
+    with tempfile.TemporaryDirectory() as tmp:
+        eigen = Path(tmp) / "mein-acorn"
+        eigen.mkdir()
+        (eigen / "package.json").write_text("{}", encoding="utf-8")
+        os.environ["ACORN_PATH"] = str(eigen)
+        check("ACORN_PATH hat Vorrang", jb.acorn_pfad() == str(eigen), jb.acorn_pfad())
+        # Attrappen: nicht ladbar / ohne parse
+        (eigen / "index.js").write_text("throw new Error('kaputt');", encoding="utf-8")
+        (eigen / "package.json").write_text('{"name":"acorn","main":"index.js"}', encoding="utf-8")
+        check("nicht ladbares acorn gilt nicht als lauffaehig", jb.acorn_lauffaehig(str(eigen)) is False)
+        (eigen / "index.js").write_text("module.exports = {};", encoding="utf-8")
+        check("acorn ohne parse() ebenfalls nicht", jb.acorn_lauffaehig(str(eigen)) is False)
+finally:
+    if alt_ap is None:
+        os.environ.pop("ACORN_PATH", None)
+    else:
+        os.environ["ACORN_PATH"] = alt_ap
+_echt_acorn = jb.acorn_pfad()
+if _echt_acorn:
+    check("Positivkontrolle: das echte acorn dieses Rechners gilt als lauffaehig",
+          jb.acorn_lauffaehig(_echt_acorn) is True, _echt_acorn)
+
+# ⚠ EIN npm-AUFRUF FUER BEIDE – gemessen an einer npm-ATTRAPPE im PATH, die
+# ihre Argumente mitschreibt. Fall: jsdom ist da, acorn fehlt. Ein Aufruf nur
+# mit acorn liesse npm das jsdom als ueberzaehlig entfernen.
+_echt_jsdom = jb.pfad() if jb.lauffaehig() else ""
+alt_env = {k: os.environ.get(k) for k in ("PATH", "JSDOM_PATH", "ACORN_PATH", "JARVIS_JSDOM_AUTO")}
+try:
+    with tempfile.TemporaryDirectory() as tmp:
+        bin_ = Path(tmp) / "bin"
+        bin_.mkdir()
+        log = Path(tmp) / "npm.log"
+        attrappe = bin_ / "npm"
+        attrappe.write_text("#!/bin/sh\necho \"$*\" >> '%s'\nexit 0\n" % log, encoding="utf-8")
+        attrappe.chmod(0o755)
+        os.environ["PATH"] = str(bin_) + os.pathsep + (alt_env["PATH"] or "")
+        os.environ.pop("ACORN_PATH", None)
+        os.environ.pop("JARVIS_JSDOM_AUTO", None)
+        if _echt_jsdom:
+            os.environ["JSDOM_PATH"] = _echt_jsdom
+        else:
+            os.environ.pop("JSDOM_PATH", None)
+        echtes_ziel, echte_wurzel = jb.ZIEL, jb.WURZEL
+        jb.ZIEL = Path(tmp) / "data" / "node_modules"
+        jb.WURZEL = Path(tmp) / "kein-repo"
+        try:
+            check("Positivkontrolle: Ausgangslage acorn fehlt", jb.acorn_pfad() == "", jb.acorn_pfad())
+            ok_, meldung = jb.installieren(timeout=30)
+            aufrufe = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+            check("die npm-Attrappe wurde gerufen (Positivkontrolle)", len(aufrufe) >= 1, str(aufrufe))
+            check("GENAU EIN npm-Aufruf", len(aufrufe) == 1, str(aufrufe))
+            check("… mit BEIDEN Paketen in der festgenagelten Fassung",
+                  bool(aufrufe) and jb.PAKET in aufrufe[0].split() and jb.ACORN_PAKET in aufrufe[0].split(),
+                  aufrufe[0] if aufrufe else "")
+            check("… in das Ziel (--prefix data)", bool(aufrufe) and str(jb.ZIEL.parent) in aufrufe[0])
+            check("ohne ladbares acorn danach: KEIN Erfolg gemeldet", ok_ is False and "acorn" in meldung, meldung)
+            # WIRKUNG von sicherstellen(): jsdom da, acorn fehlt -> es MUSS
+            # installieren (eine Entscheidung nur an jsdom bliebe still).
+            if _echt_jsdom:
+                log.unlink(missing_ok=True)
+                text = jb.sicherstellen()
+                aufrufe = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+                check("sicherstellen(): jsdom da, acorn fehlt -> installiert (npm gerufen)",
+                      len(aufrufe) == 1, str(aufrufe))
+                check("… und meldet es (Startzeile nicht leer)", bool(text), repr(text))
+            else:
+                check("(uebersprungen: hier liegt kein ladbares jsdom fuer den Fall 'nur acorn fehlt')", True)
+        finally:
+            jb.ZIEL, jb.WURZEL = echtes_ziel, echte_wurzel
+finally:
+    for k, v in alt_env.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+# Am Syntaxbaum: eine ZUWEISUNG umgebung["ACORN_PATH"] = <Wert aus acorn_pfad()>
+# (ein Kommentar oder ein toter Aufruf zaehlt nicht).
+if fn:
+    _aus_acorn = {z.targets[0].id for z in ast.walk(fn) if isinstance(z, ast.Assign)
+                  and isinstance(z.targets[0], ast.Name) and isinstance(z.value, ast.Call)
+                  and getattr(z.value.func, "attr", "") == "acorn_pfad"}
+    _setzt = [z for z in ast.walk(fn) if isinstance(z, ast.Assign)
+              and isinstance(z.targets[0], ast.Subscript)
+              and isinstance(z.targets[0].slice, ast.Constant) and z.targets[0].slice.value == "ACORN_PATH"
+              and isinstance(z.value, ast.Name) and z.value.id in _aus_acorn]
+    check("riegel_laufen setzt ACORN_PATH aus acorn_pfad() (Zuweisung im Syntaxbaum)", len(_setzt) == 1,
+          str(len(_setzt)))
 
 print(f"\n{'═' * 52}")
 print(f"Ergebnis: {_ok}/{_ok + _fail} bestanden")

@@ -18,8 +18,52 @@ Befund K2: ``broker.policy_decide`` war "immer erlaubt". Seitdem gilt:
 """
 
 import os
+import re
+from pathlib import Path
 
 from backend.broker import freigabe, policy
+
+# Sicherheitsmeldungen (broker.mail_melden) nimmt der Broker nur vom laufenden
+# Dienst an. Befund DEV 2026-11-27 18:49: tests/test_bsi_m3.py lief als
+# Dienstbenutzer (runuser) auf DEV, schnitt _mail_sicherheit aus main.py und
+# erreichte damit den ECHTEN Broker – zwei Mails "Konto gesperrt" (Testkonten,
+# Adressen aus 203.0.113.0/24) an den Betreiber, ohne ein Ereignis im
+# Sicherheitsprotokoll des Dienstes. Die uid (SO_PEERCRED) traegt das nicht:
+# jeder Prozess unter dem Dienstbenutzer haette Alarme faelschen koennen.
+# Entschieden wird ueber die cgroup des Aufrufers laut Kernel.
+DIENST_EINHEIT = "jarvis.service"
+PROC = Path("/proc")  # Waechter lenken um
+
+
+def _peer_pid(peer: str) -> int | None:
+    """PID aus der Beschreibung von daemon._peer ("uid=… pid=N")."""
+    m = re.search(r"(?:^|\s)pid=(\d+)(?:\s|$)", str(peer or ""))
+    return int(m.group(1)) if m else None
+
+
+def vom_dienst(peer: str) -> tuple[bool, str]:
+    """(True, "") wenn der Aufrufer in der cgroup des Dienstes laeuft.
+
+    Fail-closed: ohne PID, ohne lesbare cgroup oder in einer anderen Einheit
+    (SSH-/runuser-Sitzung, ``systemd-run`` von deploy/als_dienst.sh, Sandbox-
+    Scope) nicht. Der root-Ausweichweg (broker_client._local_dispatch,
+    ``peer="lokal uid=…"``) ruft im EIGENEN Prozess – dort zaehlt dessen PID.
+    Verglichen wird der LETZTE Pfadteil exakt, nicht ein Suffix: sonst gaelte
+    ``nicht-jarvis.service`` als Dienst."""
+    pid = _peer_pid(peer)
+    if pid is None:
+        if not str(peer or "").startswith("lokal "):
+            return False, "Aufrufer ohne PID"
+        pid = os.getpid()
+    try:
+        zeilen = (PROC / str(pid) / "cgroup").read_text(encoding="utf-8").splitlines()
+    except OSError as e:
+        return False, "cgroup von pid %d nicht lesbar (%s)" % (pid, e.__class__.__name__)
+    pfade = [z.split(":", 2)[2] for z in zeilen if z.count(":") >= 2]
+    for p in pfade:
+        if p.rstrip("/").rsplit("/", 1)[-1] == DIENST_EINHEIT:
+            return True, ""
+    return False, "pid %d laeuft nicht im Dienst (%s)" % (pid, (pfade[0] if pfade else "?")[:120])
 
 
 def _stand() -> dict:
@@ -250,8 +294,16 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         return erg
     # Sicherheitsmeldung des Dienstes: nur feste Arten und wenige gekuerzte
     # Felder (mail_meldung.sicherheit baut den Text), gedrosselt, ohne Audit –
-    # das Ereignis selbst steht schon im Sicherheitsprotokoll.
+    # das Ereignis selbst steht schon im Sicherheitsprotokoll. Das gilt aber
+    # nur, wenn der DIENST fragt (vom_dienst): ein Testprozess hat ein eigenes
+    # Protokoll, und seine Mail haette kein Ereignis hinter sich.
     if op == "broker.mail_melden":
+        ok, grund = vom_dienst(peer)
+        if not ok:
+            print("[Broker] Sicherheitsmeldung abgewiesen (%s): %s" % (grund, peer), flush=True)
+            policy.audit(by, op, str(args.get("art", ""))[:40], "abgewiesen",
+                         detail="nicht vom Dienst: " + grund, peer=peer)
+            return {"ok": False, "gesendet": False, "error": "Sicherheitsmeldungen nur vom Dienst"}
         from backend import mail_meldung
         return mail_meldung.sicherheit(args)
     if op == "broker.policy_remove":

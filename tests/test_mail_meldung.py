@@ -301,6 +301,62 @@ try:
     pruefe("heuristic/persona" in txt and "Kanal:" in txt, "Metadaten stehen drin")
     pruefe(not mm.sicherheit({"art": "frei_erfunden"}).get("ok"), "unbekannte Art abgewiesen")
 
+    # ── 6b. Herkunft: nur der Dienst darf melden (Befund DEV 2026-11-27) ─────
+    # test_bsi_m3 lief als Dienstbenutzer auf DEV und schickte ueber den echten
+    # Broker zwei Mails "Konto gesperrt" fuer Testkonten. Gemessen ueber
+    # meta.behandeln mit nachgebauten /proc/<pid>/cgroup-Dateien.
+    print("[6b] Herkunft der Sicherheitsmeldung")
+    PROC = TMP / "proc"
+    meta.PROC = PROC
+
+    def cgroup(pid, text):
+        (PROC / str(pid)).mkdir(parents=True, exist_ok=True)
+        (PROC / str(pid) / "cgroup").write_text(text, encoding="utf-8")
+
+    cgroup(101, "0::/system.slice/jarvis.service\n")
+    cgroup(102, "0::/user.slice/user-0.slice/session-172.scope\n")
+    cgroup(103, "0::/system.slice/run-u4711.service\n")           # deploy/als_dienst.sh
+    cgroup(104, "0::/system.slice/nicht-jarvis.service\n")        # Suffix ist keine Identitaet
+    cgroup(105, "0::/system.slice/jarvis-sandbox-ab12.scope\n")
+    cgroup(106, "12:pids:/system.slice/jarvis.service\n1:name=systemd:/system.slice/jarvis.service\n")
+    ARGS = {"art": "konto_gesperrt_anmeldung", "benutzer": "bert", "ip": "203.0.113.5"}
+
+    def melden_von(peer):
+        mm._p(mm.ZUSTAND).unlink(missing_ok=True)
+        AUFRUFE.clear()
+        AUDIT.clear()
+        return meta.behandeln("broker.mail_melden", dict(ARGS), peer=peer)
+
+    r = melden_von("uid=1001(jarvis) pid=101")
+    if not (r.get("gesendet") and len(gesendet()) == 1):
+        abbruch("Positivkontrolle: Meldung aus dem Dienst geht nicht hinaus: %s" % r)
+    pruefe(True, "aus jarvis.service: Meldung geht hinaus (Positivkontrolle)")
+    pruefe(not AUDIT, "angenommene Meldung ohne Audit (Ereignis steht im Sicherheitsprotokoll)")
+    for peer, text in (("uid=1001(jarvis) pid=102", "aus einer SSH-/runuser-Sitzung (der Vorfall)"),
+                       ("uid=1001(jarvis) pid=103", "aus systemd-run (als_dienst.sh)"),
+                       ("uid=1001(jarvis) pid=104", "aus 'nicht-jarvis.service'"),
+                       ("uid=1001(jarvis) pid=105", "aus einem Sandbox-Scope"),
+                       ("uid=1001(jarvis) pid=999", "ohne lesbare cgroup"),
+                       ("unbekannt", "ohne PID")):
+        r = melden_von(peer)
+        pruefe(not r.get("ok") and not r.get("gesendet") and not gesendet(),
+               "%s: abgewiesen, nichts an sendmail" % text)
+        pruefe(any(a[1] == "broker.mail_melden" and a[3] == "abgewiesen" and "peer" in kw
+                   and kw["peer"] == peer for a, kw in AUDIT),
+               "%s: Abweisung steht mit Aufrufer im Audit" % text)
+    r = melden_von("uid=1001(jarvis) pid=106")
+    pruefe(r.get("gesendet") and len(gesendet()) == 1, "cgroup v1 (mehrere Zeilen) mit jarvis.service angenommen")
+    # root-Ausweichweg (broker_client._local_dispatch): der eigene Prozess fragt
+    cgroup(os.getpid(), "0::/system.slice/jarvis.service\n")
+    r = melden_von("lokal uid=0")
+    pruefe(r.get("gesendet") and len(gesendet()) == 1, "root-Ausweichweg im Dienst: angenommen")
+    cgroup(os.getpid(), "0::/user.slice/user-0.slice/session-9.scope\n")
+    r = melden_von("lokal uid=0")
+    pruefe(not r.get("gesendet") and not gesendet(), "root-Ausweichweg ausserhalb des Dienstes: abgewiesen")
+    z = json.loads(mm._p(mm.ZUSTAND).read_text()) if mm._p(mm.ZUSTAND).exists() else {}
+    pruefe(not (z.get("drossel") or {}).get("sicherheit"),
+           "Abweisung zaehlt nicht in die Drossel (verdraengt keine echte Meldung)")
+
     # ── 7. AIDE-Erklaerung ───────────────────────────────────────────────────
     print("[7] AIDE")
     pruefe(mm.erklaert(mm.MAIN_CF), "selbst geschriebene main.cf ist erklaert")

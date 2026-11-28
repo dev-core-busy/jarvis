@@ -125,6 +125,20 @@ PROBEN = [
      '"ReadWritePaths=-%s -%s\\n" % (MAILDROP, ZUSTAND_DIR))', '"ReadWritePaths=-%s\\n" % MAILDROP)', 1),
     ("Drop-in an der falschen Unit", MM, 'jarvis-ueberwachung.service.d/81-jarvis-mail.conf',
      'jarvis-ueberwachung.timer.d/81-jarvis-mail.conf', 1),
+    # Herkunft der Sicherheitsmeldung (Befund DEV 2026-11-27: Testlauf mailte echt)
+    ("Sicherheitsmeldung von jedem Prozess", "backend/broker/meta.py",
+     "        ok, grund = vom_dienst(peer)\n", '        ok, grund = True, ""\n', 1),
+    ("Einheit per Suffix statt exakt", "backend/broker/meta.py",
+     '        if p.rstrip("/").rsplit("/", 1)[-1] == DIENST_EINHEIT:', "        if p.endswith(DIENST_EINHEIT):", 1),
+    ("unlesbare cgroup gilt als Dienst", "backend/broker/meta.py",
+     '        return False, "cgroup von pid %d nicht lesbar', '        return True, "cgroup von pid %d nicht lesbar', 1),
+    ("Aufrufer ohne PID durchgelassen", "backend/broker/meta.py",
+     '            return False, "Aufrufer ohne PID"', '            return True, ""', 1),
+    ("root-Ausweichweg blind angenommen", "backend/broker/meta.py",
+     "        pid = os.getpid()\n", '        return True, ""\n', 1),
+    ("Abweisung ohne Audit", "backend/broker/meta.py",
+     '            policy.audit(by, op, str(args.get("art", ""))[:40], "abgewiesen",\n'
+     '                         detail="nicht vom Dienst: " + grund, peer=peer)\n', "", 1),
 ]
 
 

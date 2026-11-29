@@ -152,6 +152,13 @@ def list_groups(all_rel_paths=None) -> dict:
     return {"groups": out_groups, "ungrouped_count": ungrouped_count}
 
 
+def auswahlliste() -> list:
+    """Gruppen zum Auswaehlen (Kennung, Name, Anzahl) – OHNE die Editoren-Felder
+    (Berechtigungskonfiguration). Fuer die Quellenwahl der Mustererkennung."""
+    return [{"id": g["id"], "name": g["name"], "anzahl": g["count"]}
+            for g in list_groups().get("groups", [])]
+
+
 def ungrouped_files(all_rel_paths) -> list:
     """Relative Pfade aller indizierten Dateien OHNE Gruppen-Zuordnung
     (Gegenstueck zur ungrouped_count-Zahl aus list_groups)."""

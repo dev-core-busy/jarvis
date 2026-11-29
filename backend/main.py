@@ -2180,6 +2180,7 @@ _ACTION_DETAILS = [(m, re.compile(muster), label) for m, muster, label in _ACTIO
 _ACTION_LABELS = [
     ("/api/tracks/",           "Short Tracks"),
     ("/api/sql/",              "SQL-Assistent"),
+    ("/api/muster/",           "Mustererkennung"),
     ("/api/agent/keys",        "Einstellungen · API-Schlüssel"),
     ("/api/admin/",            "Einstellungen"),
     ("/api/agent/",            "Chat"),
@@ -2277,6 +2278,7 @@ _ACTIVITY_PAGES = {
     "supportagent": "Support-Agent",
     "tracks": "Short Tracks",
     "sql": "SQL-Assistent",
+    "muster": "Mustererkennung",
     "excel": "Excel",
     "ai-mouse": "AI-Maus",
     "feedback": "Feedback",
@@ -2924,6 +2926,51 @@ async def require_schema_access(request: Request, user: str = Depends(require_au
         detail="Kein Zugriff auf den SQL-Assistenten – nicht in der Benutzerliste/-Gruppe "
                "freigeschaltet (Einstellungen → Sicherheit → Berechtigungen, Spalte "
                "„SQL-Assistent“; ggf. neu einloggen für Gruppen-Aktualisierung)")
+
+
+_MUSTER_SKILL = "mustererkennung"
+
+
+def _user_may_use_muster(user: str) -> bool:
+    """Praedikat: Darf der Benutzer die Mustererkennung nutzen?
+
+    Zuschnitt 1:1 wie ``_user_may_use_schema``: ``muster_allowed_users`` ODER
+    ``muster_allowed_group``, **leer = niemand**, kein Admin-Bypass. Welche
+    ANALYSE jemand sieht, entscheidet danach der Besitz (``muster_ablage.darf``:
+    Ersteller oder Administrator).
+    """
+    u = (user or "").strip()
+    if not u:
+        return False
+    users_raw = config.get_setting("muster_allowed_users", "").strip()
+    grp = config.get_setting("muster_allowed_group", "").strip()
+    if not users_raw and not grp:
+        return False
+    plain = _norm_login(u)
+    if users_raw and plain in {_norm_login(x) for x in users_raw.split(",") if x.strip()}:
+        return True
+    if grp and _member_of_any_group(_user_group_dns_cache.get(plain, []), grp):
+        return True
+    return False
+
+
+def muster_zugang(user: str) -> dict:
+    """Fuer die Chat-Werkzeuge: dieselbe Schranke wie die Endpunkte (Freigabe
+    UND aktiver Skill) an EINER Stelle, dazu die Admin-Rolle fuer den Besitz."""
+    darf = bool(user) and _user_may_use_muster(user) and _skill_active(_MUSTER_SKILL)
+    return {"darf": darf, "admin": bool(user) and bool(_user_is_admin(user))}
+
+
+async def require_muster_access(request: Request, user: str = Depends(require_auth)) -> str:
+    """FastAPI Dependency: Mustererkennung (→ /api/muster/*)."""
+    if not _skill_active(_MUSTER_SKILL):
+        raise HTTPException(status_code=404, detail="Die Mustererkennung ist nicht aktiv.")
+    if _user_may_use_muster(user):
+        return user
+    raise HTTPException(status_code=403,
+        detail="Kein Zugriff auf die Mustererkennung – nicht in der Benutzerliste/-Gruppe "
+               "freigeschaltet (Einstellungen → Sicherheit → Berechtigungen, Spalte "
+               "„Mustererkennung“; ggf. neu einloggen für Gruppen-Aktualisierung)")
 
 
 def _user_may_use_jira_assist(user: str) -> bool:
@@ -10761,6 +10808,8 @@ async def get_me(user: str = Depends(require_auth)):
             # SQL-Assistent: Freigabe UND aktiver Skill (wie tracks). Was eine
             # Frage sieht, entscheidet die Schema-AUSWAHL des Benutzers.
             "schema": _user_may_use_schema(user) and _skill_active(_SCHEMA_SKILL),
+            # Mustererkennung: Freigabe UND aktiver Skill (wie schema).
+            "muster": _user_may_use_muster(user) and _skill_active(_MUSTER_SKILL),
             # Jira-Assistent der Browser-Erweiterung: Freigabe UND aktiver Skill.
             # Die Erweiterung fragt das beim Anmelden ab und blendet ihr Panel
             # sonst gar nicht erst ein – ein Knopf, der zuverlaessig 403 liefert,
@@ -13066,6 +13115,10 @@ async def save_settings(request: Request, user: str = Depends(require_local_auth
         config.save_setting("schema_allowed_users", body["schema_allowed_users"])
     if "schema_allowed_group" in body:
         config.save_setting("schema_allowed_group", body["schema_allowed_group"])
+    if "muster_allowed_users" in body:
+        config.save_setting("muster_allowed_users", body["muster_allowed_users"])
+    if "muster_allowed_group" in body:
+        config.save_setting("muster_allowed_group", body["muster_allowed_group"])
     if "jira_assist_allowed_users" in body:
         config.save_setting("jira_assist_allowed_users", body["jira_assist_allowed_users"])
     if "jira_assist_allowed_group" in body:
@@ -13331,6 +13384,8 @@ async def get_ad_status(user: str = Depends(require_local_auth)):
         "tracks_group": config.get_setting("tracks_allowed_group", ""),
         "schema_users": config.get_setting("schema_allowed_users", ""),
         "schema_group": config.get_setting("schema_allowed_group", ""),
+        "muster_users": config.get_setting("muster_allowed_users", ""),
+        "muster_group": config.get_setting("muster_allowed_group", ""),
         "excel_users": config.get_setting("excel_allowed_users", ""),
         "excel_group": config.get_setting("excel_allowed_group", ""),
         "claudesub_users": config.get_setting("claudesub_allowed_users", ""),
@@ -19981,6 +20036,275 @@ async def tracks_page():
         return HTMLResponse("<h1>404 – Seite nicht gefunden</h1>", status_code=404)
     return HTMLResponse(content=f.read_text(encoding="utf-8"),
                         headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Mustererkennung (/muster) – Quellen in Drop-Zonen, Muster ueber alle Quellen
+#
+# Logik in backend/muster_* (Ablage, Einlesen, Analyse); hier nur Rechte,
+# Rumpf und Antwortform. SCHRANKE: Freigabe (require_muster_access) UND Besitz
+# der Analyse (muster_ablage.holen: Ersteller oder Administrator). Eine fremde
+# Analyse antwortet wie eine fehlende (404) – sie verraet sich nicht.
+# ═══════════════════════════════════════════════════════════════════════════
+
+MUSTER_UPLOAD_MIN_FREI = 2 * 1024 ** 3
+
+
+@app.get("/muster", response_class=HTMLResponse)
+async def muster_page():
+    """Bereich Mustererkennung – nur bei aktivem Skill. Leere Huelle wie /sql,
+    jeder Datenabruf haengt an require_muster_access."""
+    if not _skill_active(_MUSTER_SKILL):
+        return HTMLResponse("<h1>404 – Die Mustererkennung ist nicht aktiv</h1>", status_code=404)
+    f = FRONTEND_DIR / "muster.html"
+    if not f.exists():
+        return HTMLResponse("<h1>404 – Seite nicht gefunden</h1>", status_code=404)
+    return HTMLResponse(content=f.read_text(encoding="utf-8"),
+                        headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+
+def _muster_antwort(fn, *args, **kw):
+    """Aufruf in die Ablage; ``AblageFehler`` -> (None, Meldung)."""
+    from backend import muster_ablage as _ma
+    try:
+        return fn(*args, **kw), None
+    except _ma.AblageFehler as e:
+        return None, str(e)
+
+
+def _muster_status(meldung: str) -> int:
+    return 404 if meldung.startswith("Unbekannte") else 400
+
+
+def _muster_sicht(meta: dict) -> dict:
+    """Meta fuer die Seite – mit Laufzustand aus dem Prozess."""
+    from backend import muster_analyse as _man
+    m = dict(meta)
+    lauf = dict(m.get("lauf") or {})
+    lauf["laeuft"] = _man.laeuft(m["id"])
+    m["lauf"] = lauf
+    return m
+
+
+@app.get("/api/muster/analysen")
+async def muster_liste(user: str = Depends(require_muster_access)):
+    from backend import muster_ablage as _ma
+    liste = await asyncio.to_thread(_ma.liste, user, _user_is_admin(user))
+    return JSONResponse({"ok": True, "analysen": [_muster_sicht(m) for m in liste],
+                         "ich": _norm_login(user)})
+
+
+@app.post("/api/muster/analysen")
+async def muster_anlegen(request: Request, user: str = Depends(require_muster_access)):
+    from backend import muster_ablage as _ma
+    body = await _json_objekt(request)
+    meta, fehler = await asyncio.to_thread(_muster_antwort, _ma.anlegen, body.get("name"), _norm_login(user))
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=400)
+    return JSONResponse({"ok": True, "analyse": _muster_sicht(meta)})
+
+
+@app.get("/api/muster/analysen/{aid}")
+async def muster_holen(aid: str, user: str = Depends(require_muster_access)):
+    from backend import muster_ablage as _ma
+    meta, fehler = await asyncio.to_thread(_muster_antwort, _ma.holen, aid, user, _user_is_admin(user))
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    return JSONResponse({"ok": True, "analyse": _muster_sicht(meta),
+                         "einstellungen_grenzen": {k: [v[1], v[2]] for k, v in _ma.EINSTELLUNGEN.items()}})
+
+
+@app.patch("/api/muster/analysen/{aid}")
+async def muster_aendern(aid: str, request: Request, user: str = Depends(require_muster_access)):
+    from backend import muster_ablage as _ma
+    body = await _json_objekt(request)
+    meta, fehler = await asyncio.to_thread(_muster_antwort, _ma.aendern, aid, user, _user_is_admin(user),
+                                           body.get("name"), body.get("einstellungen"))
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    return JSONResponse({"ok": True, "analyse": _muster_sicht(meta)})
+
+
+@app.delete("/api/muster/analysen/{aid}")
+async def muster_loeschen(aid: str, user: str = Depends(require_muster_access)):
+    from backend import muster_ablage as _ma
+    from backend import muster_analyse as _man
+    if _man.laeuft(aid):
+        return JSONResponse({"error": "Die Analyse läuft gerade – bitte erst abbrechen."}, status_code=409)
+    _, fehler = await asyncio.to_thread(_muster_antwort, _ma.loeschen, aid, user, _user_is_admin(user))
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/muster/analysen/{aid}/quellen")
+async def muster_quelle_anlegen(aid: str, request: Request, user: str = Depends(require_muster_access)):
+    from backend import muster_ablage as _ma
+    body = await _json_objekt(request)
+    q, fehler = await asyncio.to_thread(_muster_antwort, _ma.quelle_anlegen, aid, user,
+                                        _user_is_admin(user), body.get("name"))
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    return JSONResponse({"ok": True, "quelle": q})
+
+
+@app.patch("/api/muster/analysen/{aid}/quellen/{qid}")
+async def muster_quelle_aendern(aid: str, qid: str, request: Request,
+                                user: str = Depends(require_muster_access)):
+    """Name und/oder Wissensgruppen einer Quelle. Gruppen werden ERSETZT."""
+    from backend import knowledge_groups as _kg
+    from backend import muster_ablage as _ma
+    body = await _json_objekt(request)
+    admin = _user_is_admin(user)
+    meta = None
+    if "name" in body:
+        meta, fehler = await asyncio.to_thread(_muster_antwort, _ma.quelle_umbenennen, aid, user, admin,
+                                               qid, body.get("name"))
+        if fehler:
+            return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    if "gruppen" in body:
+        if not isinstance(body.get("gruppen"), list):
+            return JSONResponse({"error": "gruppen: Liste erwartet."}, status_code=400)
+        gruppen = _gruppen_normieren(body.get("gruppen"))
+        vorhanden = {g["id"] for g in await asyncio.to_thread(_kg.auswahlliste)}
+        fremd = [g for g in gruppen if g not in vorhanden]
+        if fremd:
+            return JSONResponse({"error": f"Unbekannte Wissensgruppe: {', '.join(fremd)}"}, status_code=400)
+        meta, fehler = await asyncio.to_thread(_muster_antwort, _ma.gruppe_setzen, aid, user, admin,
+                                               qid, gruppen)
+        if fehler:
+            return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    if meta is None:
+        return JSONResponse({"error": "Nichts zu ändern."}, status_code=400)
+    return JSONResponse({"ok": True, "analyse": _muster_sicht(meta)})
+
+
+@app.delete("/api/muster/analysen/{aid}/quellen/{qid}")
+async def muster_quelle_loeschen(aid: str, qid: str, user: str = Depends(require_muster_access)):
+    from backend import muster_ablage as _ma
+    meta, fehler = await asyncio.to_thread(_muster_antwort, _ma.quelle_loeschen, aid, user,
+                                           _user_is_admin(user), qid)
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    return JSONResponse({"ok": True, "analyse": _muster_sicht(meta)})
+
+
+@app.post("/api/muster/analysen/{aid}/quellen/{qid}/dateien")
+async def muster_quelle_dateien(aid: str, qid: str, files: list[UploadFile] = File(...),
+                                user: str = Depends(require_muster_access)):
+    """ZIP-Archive oder Einzeldateien auf eine Quelle legen (Drop-Zone).
+
+    Gelesen wird als STROM (``UploadFile.file``), abgelegt werden nur die
+    erkannten Dokumente – kein Dateibaum (Begruendung in muster_ablage).
+    """
+    import secrets as _secrets
+    import shutil as _sh
+    from backend import muster_ablage as _ma
+    from backend import muster_einlesen as _me
+    admin = _user_is_admin(user)
+    meta, fehler = await asyncio.to_thread(_muster_antwort, _ma.holen, aid, user, admin)
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    if not any(q.get("id") == qid for q in meta.get("quellen") or []):
+        return JSONResponse({"error": "Unbekannte Quelle."}, status_code=404)
+    await asyncio.to_thread(_ma._anlegen, _ma._basis())
+    frei = _sh.disk_usage(_ma._basis()).free
+    if frei < MUSTER_UPLOAD_MIN_FREI:
+        return JSONResponse({"error": f"Zu wenig freier Speicher auf dem Server ({frei // 1024 ** 2} MB frei)."},
+                            status_code=507)
+    ergebnisse, abgelehnt = [], []
+    for f in files or []:
+        name = str(f.filename or "datei")
+        arbeit = _ma._ordner(aid) / f".einlesen-{_secrets.token_hex(4)}"
+        doks, abgl = await asyncio.to_thread(_me.ablage_lesen, name, f.file, arbeit)
+        abgelehnt.extend({"name": f"{name}: {a['name']}" if a["name"] != name else name, "grund": a["grund"]}
+                         for a in abgl)
+        if not doks:
+            if not abgl:
+                abgelehnt.append({"name": name, "grund": "Keine lesbaren Dokumente gefunden."})
+            continue
+        erg, fehler = await asyncio.to_thread(_muster_antwort, _ma.dokumente_anhaengen, aid, user, admin, qid,
+                                              doks, {"art": "datei", "name": name[:200], "dokumente": len(doks)})
+        if fehler:
+            return JSONResponse({"error": fehler, "abgelehnt": abgelehnt}, status_code=_muster_status(fehler))
+        ergebnisse.append({"name": name, **erg})
+    meta2, _ = await asyncio.to_thread(_muster_antwort, _ma.holen, aid, user, admin)
+    return JSONResponse({"ok": True, "dateien": ergebnisse, "abgelehnt": abgelehnt[:200],
+                         "abgelehnt_gesamt": len(abgelehnt), "analyse": _muster_sicht(meta2 or meta)})
+
+
+@app.delete("/api/muster/analysen/{aid}/quellen/{qid}/dateien")
+async def muster_quelle_leeren(aid: str, qid: str, user: str = Depends(require_muster_access)):
+    from backend import muster_ablage as _ma
+    meta, fehler = await asyncio.to_thread(_muster_antwort, _ma.dokumente_leeren, aid, user,
+                                           _user_is_admin(user), qid)
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    return JSONResponse({"ok": True, "analyse": _muster_sicht(meta)})
+
+
+@app.post("/api/muster/analysen/{aid}/lauf")
+async def muster_lauf_starten(aid: str, request: Request, user: str = Depends(require_muster_access)):
+    from backend import muster_analyse as _man
+    body = await _json_objekt(request)
+    sprache = body.get("sprache") if body.get("sprache") in ("de", "en") else "de"
+    erg, fehler = _muster_antwort(_man.starten, aid, user, _user_is_admin(user), sprache)
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    return JSONResponse({"ok": True, **erg})
+
+
+@app.delete("/api/muster/analysen/{aid}/lauf")
+async def muster_lauf_abbrechen(aid: str, user: str = Depends(require_muster_access)):
+    from backend import muster_ablage as _ma
+    from backend import muster_analyse as _man
+    _, fehler = await asyncio.to_thread(_muster_antwort, _ma.holen, aid, user, _user_is_admin(user))
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    return JSONResponse({"ok": True, "abgebrochen": _man.abbrechen(aid)})
+
+
+@app.get("/api/muster/analysen/{aid}/ergebnis")
+async def muster_ergebnis(aid: str, user: str = Depends(require_muster_access)):
+    from backend import muster_ablage as _ma
+    from backend import muster_analyse as _man
+    _, fehler = await asyncio.to_thread(_muster_antwort, _ma.holen, aid, user, _user_is_admin(user))
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    erg = await asyncio.to_thread(_man.ergebnis_fuer_seite, aid)
+    return JSONResponse({"ok": True, "ergebnis": erg})
+
+
+@app.get("/api/muster/analysen/{aid}/dokument")
+async def muster_dokument(aid: str, q: str = "", d: str = "", user: str = Depends(require_muster_access)):
+    """Ein Beleg im Volltext (Klick auf einen Beleg in einem Befund)."""
+    from backend import muster_ablage as _ma
+    from backend import muster_analyse as _man
+    meta, fehler = await asyncio.to_thread(_muster_antwort, _ma.holen, aid, user, _user_is_admin(user))
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    if not any(x.get("id") == q for x in meta.get("quellen") or []):
+        return JSONResponse({"error": "Unbekannte Quelle."}, status_code=404)
+    dok = await asyncio.to_thread(_man.dokument_holen, aid, q, d)
+    if not dok:
+        return JSONResponse({"error": "Dokument nicht gefunden."}, status_code=404)
+    return JSONResponse({"ok": True, "dokument": dok})
+
+
+@app.get("/api/muster/gruppen")
+async def muster_gruppen(user: str = Depends(require_muster_access)):
+    """Wissensgruppen zur Auswahl als Quelle (nur Kennung, Name, Anzahl) – ohne
+    die Editoren-Felder (Berechtigungskonfiguration, siehe _kb_strip_editor_fields)."""
+    from backend import knowledge_groups as _kg
+    gruppen = await asyncio.to_thread(_kg.auswahlliste)
+    return JSONResponse({"ok": True, "gruppen": gruppen})
+
+
+@app.on_event("startup")
+async def startup_muster():
+    """Analysen, deren Lauf ein Neustart unterbrochen hat, wieder freigeben."""
+    from backend import muster_analyse as _man
+    await asyncio.to_thread(_man.beim_start)
 
 
 # ═══════════════════════════════════════════════════════════════════════════

@@ -2814,6 +2814,54 @@
    "en": "The company account no longer matches this user. Please inform the administrator.",
    "fr": "Le compte d'entreprise ne correspond plus à cet utilisateur. Veuillez informer l'administrateur.",
    "nl": "Het bedrijfsaccount past niet meer bij deze gebruiker. Informeer de beheerder."
+  },
+  {
+   "de": "Die Analyse läuft gerade – bitte erst abbrechen.",
+   "en": "The analysis is currently running – please cancel it first.",
+   "fr": "L’analyse est en cours – veuillez d’abord l’annuler.",
+   "nl": "De analyse loopt momenteel – breek deze eerst af."
+  },
+  {
+   "de": "Die Mustererkennung ist nicht aktiv.",
+   "en": "Pattern detection is not active.",
+   "fr": "La détection de motifs n’est pas active.",
+   "nl": "Patroonherkenning is niet actief."
+  },
+  {
+   "de": "Dokument nicht gefunden.",
+   "en": "Document not found.",
+   "fr": "Document introuvable.",
+   "nl": "Document niet gevonden."
+  },
+  {
+   "de": "gruppen: Liste erwartet.",
+   "en": "gruppen: list expected.",
+   "fr": "gruppen : liste attendue.",
+   "nl": "gruppen: lijst verwacht."
+  },
+  {
+   "de": "Kein Zugriff auf die Mustererkennung – nicht in der Benutzerliste/-Gruppe freigeschaltet (Einstellungen → Sicherheit → Berechtigungen, Spalte „Mustererkennung“; ggf. neu einloggen für Gruppen-Aktualisierung)",
+   "en": "No access to pattern detection – not enabled in the user list/group (Settings → Security → Permissions, column “Pattern Detection”; log in again if group membership changed)",
+   "fr": "Pas d’accès à la détection de motifs – non autorisé dans la liste/le groupe d’utilisateurs (Paramètres → Sécurité → Autorisations, colonne « Détection de motifs » ; reconnectez-vous si l’appartenance aux groupes a changé)",
+   "nl": "Geen toegang tot patroonherkenning – niet vrijgegeven in de gebruikerslijst/-groep (Instellingen → Beveiliging → Rechten, kolom „Patroonherkenning”; meld u opnieuw aan als het groepslidmaatschap is gewijzigd)"
+  },
+  {
+   "de": "Keine lesbaren Dokumente gefunden.",
+   "en": "No readable documents found.",
+   "fr": "Aucun document lisible trouvé.",
+   "nl": "Geen leesbare documenten gevonden."
+  },
+  {
+   "de": "Nichts zu ändern.",
+   "en": "Nothing to change.",
+   "fr": "Rien à modifier.",
+   "nl": "Niets te wijzigen."
+  },
+  {
+   "de": "Unbekannte Wissensgruppe: {w1}",
+   "en": "Unknown knowledge group: {w1}",
+   "fr": "Groupe de connaissances inconnu : {w1}",
+   "nl": "Onbekende kennisgroep: {w1}"
   }
  ]
 }

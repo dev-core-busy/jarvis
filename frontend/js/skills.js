@@ -549,6 +549,7 @@
                 if (typeof window.updateEmailTabVisibility === 'function') window.updateEmailTabVisibility();
                 if (typeof window.updateTracksSecVisibility === 'function') window.updateTracksSecVisibility();
                 if (typeof window.updateSchemaSecVisibility === 'function') window.updateSchemaSecVisibility();
+                if (typeof window.updateMusterSecVisibility === 'function') window.updateMusterSecVisibility();
                 if (typeof window.updateKundenverwaltungTabVisibility === 'function') window.updateKundenverwaltungTabVisibility();
                 if (typeof window.updateSupportTabVisibility === 'function') window.updateSupportTabVisibility();
                 // Messenger-Skill an/aus -> Abschnitt "Erinnerungen per Messenger" in Sicherheit
@@ -663,6 +664,7 @@
                 if (typeof window.updateEmailTabVisibility === 'function') window.updateEmailTabVisibility();
                 if (typeof window.updateTracksSecVisibility === 'function') window.updateTracksSecVisibility();
                 if (typeof window.updateSchemaSecVisibility === 'function') window.updateSchemaSecVisibility();
+                if (typeof window.updateMusterSecVisibility === 'function') window.updateMusterSecVisibility();
                 if (typeof window.updateKundenverwaltungTabVisibility === 'function') window.updateKundenverwaltungTabVisibility();
                 if (typeof window.updateSupportTabVisibility === 'function') window.updateSupportTabVisibility();
                 // Messenger-Skill an/aus -> Abschnitt "Erinnerungen per Messenger" in Sicherheit
@@ -779,6 +781,7 @@
                 if (typeof window.updateEmailTabVisibility === 'function') window.updateEmailTabVisibility();
                 if (typeof window.updateTracksSecVisibility === 'function') window.updateTracksSecVisibility();
                 if (typeof window.updateSchemaSecVisibility === 'function') window.updateSchemaSecVisibility();
+                if (typeof window.updateMusterSecVisibility === 'function') window.updateMusterSecVisibility();
                 if (typeof window.updateKundenverwaltungTabVisibility === 'function') window.updateKundenverwaltungTabVisibility();
                 if (typeof window.updateSupportTabVisibility === 'function') window.updateSupportTabVisibility();
                 // Messenger-Skill an/aus -> Abschnitt "Erinnerungen per Messenger" in Sicherheit

@@ -1415,6 +1415,20 @@
             }
         };
 
+        // ── Mustererkennung: Berechtigungs-Spalte nur bei aktivem Skill ──
+        // Wie beim SQL-Assistenten (Begruendung bei _rechteBereich).
+        window.updateMusterSecVisibility = async function updateMusterSecVisibility() {
+            try {
+                const skills = await _skillsOnce();
+                const sp = Array.isArray(skills)
+                    ? skills.find(s => s.dir_name === 'mustererkennung')
+                    : null;
+                _rechteBereich('muster', !!(sp && sp.enabled));
+            } catch (e) {
+                // Fehler ignorieren – die Spalte bleibt weg
+            }
+        };
+
         // ── Jira-Assistent: Berechtigungs-Spalte nur bei aktivem Skill ──
         // Begruendung bei _rechteBereich; ohne aktiven
         // Jira-Skill gibt es weder Adresse noch Token, die Freigabe waere eine
@@ -1677,6 +1691,7 @@
             await updateEmailTabVisibility();
             await updateTracksSecVisibility();
             await updateSchemaSecVisibility();
+            await updateMusterSecVisibility();
             await updateJiraAssistSecVisibility();
             await updateAimouseSecVisibility();
             await updateClaudesubSecVisibility();

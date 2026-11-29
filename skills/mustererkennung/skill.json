@@ -1,0 +1,53 @@
+{
+  "name": "Mustererkennung",
+  "description": "Erkennt Muster über mehrere Datenquellen hinweg – etwa Kundentickets, die sich nach einer Code-Änderung häufen. Quellen werden auf der Seite „Mustererkennung“ als ZIP-Archiv oder Datei in Drop-Zonen abgelegt oder als Wissensgruppe gewählt; daraus entsteht je Analyse ein eigener Graph aus Dokumenten, Begriffen und Themen, und die KI formuliert aus den Befunden prüfbare Hypothesen.",
+  "version": "1.0.0",
+  "author": "Jarvis",
+  "module": "main",
+  "tools": [
+    "muster_analysen",
+    "muster_befunde",
+    "muster_frage",
+    "muster_dokument"
+  ],
+  "category": "wissen",
+  "icon": "search",
+  "system": false,
+  "enabled": false,
+  "dependencies": [],
+  "permissions": [],
+  "knowledge_docs": [],
+  "config_schema": {},
+  "help": {
+    "details": "Eine Analyse besteht aus mehreren Quellen. Jede Quelle ist eine Drop-Zone auf der Seite „Mustererkennung“ (Portal-Kachel): Dort legt man ZIP-Archive oder einzelne Dateien ab, oder man wählt Wissensgruppen, deren Inhalt aus der Wissensdatenbank gelesen wird. Erkannt werden Jira-Exporte (CSV, JSON, XML – ein Dokument je Ticket mit Erstelldatum), git log (ein Dokument je Commit mit Datum und geänderten Dateien), E-Mails (.eml), Tabellen mit Datumsspalte (ein Dokument je Zeile) und sonst jede lesbare Datei (Text, Quelltext, PDF, Word, Excel, PowerPoint). Abgelegte Inhalte bleiben in der Analyse und landen NICHT in der allgemeinen Wissenssuche. Der Lauf rechnet vier Arten von Befunden: Begriffe, die in mehreren Quellen vorkommen (z. B. ein Modulname im Commit und in Tickets); zeitliche Häufungen, bei denen ein Begriff in einer Quelle nach einem Ereignis in einer anderen deutlich häufiger auftaucht (Vorher-Nachher-Vergleich gegen das Gesamtvolumen, statistisch geprüft); Themen-Cluster ähnlicher Dokumente; und Wellen, in denen ein Cluster plötzlich anschwillt, samt möglicher Auslöser davor. Anschließend formuliert die KI daraus Hypothesen mit Verweis auf die Befunde und benennt die Cluster. Wer die Mustererkennung benutzen darf, steht unter Sicherheit → Berechtigungen, Spalte „Mustererkennung“ (leer = niemand); jede Analyse sieht nur ihr Ersteller und Administratoren.",
+    "tools": [
+      {
+        "name": "muster_analysen",
+        "label": "Analysen",
+        "desc": "Listet die eigenen Analysen mit Quellen und Stand des letzten Laufs."
+      },
+      {
+        "name": "muster_befunde",
+        "label": "Befunde",
+        "desc": "Zeigt Hypothesen, zeitliche Häufungen, Wellen, quellübergreifende Begriffe und Cluster einer Analyse."
+      },
+      {
+        "name": "muster_frage",
+        "label": "Frage an den Graphen",
+        "desc": "Sucht die Begriffe einer Frage in allen Quellen der Analyse und liefert passende Befunde und Dokumente."
+      },
+      {
+        "name": "muster_dokument",
+        "label": "Beleg lesen",
+        "desc": "Liest einen Beleg aus einem Befund im Volltext."
+      }
+    ],
+    "use_cases": [
+      "Welche Muster hat die Analyse „Release 4.2“ gefunden?",
+      "Häufen sich Tickets nach einer bestimmten Code-Änderung?",
+      "Welche Tickets hängen mit der Änderung am Rechnungsdruck zusammen?",
+      "Zeig mir den Commit zu Befund z1."
+    ],
+    "notes": "Zeitliche Muster brauchen ein Datum je Dokument – bei Jira das Erstelldatum, bei git log das Commit-Datum, bei Dateien das Datum im Archiv. Eine zeitliche Folge belegt keine Ursache; die Befunde sind Hinweise, die man an den Belegen prüft. Die KI-Deutung benutzt dasselbe Sprachmodell wie der Wissensgraph. Die Analysen liegen auf dem Server in data/muster_analysen."
+  }
+}

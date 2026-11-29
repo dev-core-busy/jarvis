@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mustererkennung</title>
+    <link rel="stylesheet" href="/static/css/theme.css?v=85">
+    <link rel="stylesheet" href="/static/vendor/clippy/clippy.css?v=1">
+    <link rel="stylesheet" href="/static/css/avatar.css?v=11">
+    <link rel="stylesheet" href="/static/css/update_widget.css?v=10">
+    <link rel="icon" href="/static/favicon.png?v=6" type="image/png">
+    <style>
+        /* ═══════════════════════════════════════════════════════════════
+           Mustererkennung (/muster)
+           ───────────────────────────────────────────────────────────────
+           Titelleiste bewusst identisch zu /sql, /tracks und /email.
+           Praefix `mu-` fuer alles hier. Farben ausschliesslich ueber
+           Theme-Variablen; Signalfarben als Schrift je Thema gemischt
+           (Register: --danger haelt als Schrift in keinem Thema).
+           ═══════════════════════════════════════════════════════════════ */
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: var(--font-body); background: var(--bg-flaeche, var(--bg-primary));
+               color: var(--text-primary); min-height: 100vh; }
+        .hidden { display: none !important; }
+
+        .topbar { display: flex; align-items: center; justify-content: space-between;
+            padding: 10px 16px; border-bottom: 1px solid var(--border);
+            background: var(--bg-glass); backdrop-filter: blur(8px);
+            position: sticky; top: 0; z-index: 30; flex-wrap: wrap; gap: 6px; }
+        .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+        .topbar-right { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+        .topbar-avatar { width: 32px; height: 32px; border-radius: 50%;
+            background: var(--gradient); display: flex; align-items: center;
+            justify-content: center; font-size: 14px; font-weight: 700; color: #fff;
+            flex-shrink: 0; overflow: hidden; }
+        .topbar-title { font-size: 19px; font-weight: 600; white-space: nowrap; }
+        .btn-theme { background: none; border: none; color: var(--text-muted);
+            padding: 4px 8px; border-radius: 8px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            transition: color .2s, background .2s; }
+        .btn-theme:hover { background: rgba(var(--accent-rgb), .12); color: var(--accent); }
+        .btn-theme svg { width: 20px; height: 20px; }
+        .lang-toggle { display: flex; gap: 2px; background: rgba(var(--fg-rgb, 148,163,184), .05);
+            border: 1px solid rgba(var(--fg-rgb, 148,163,184), .1); border-radius: 8px; padding: 2px; }
+        .lang-toggle-btn { background: transparent; border: none; color: var(--text-secondary);
+            font-size: .72rem; font-weight: 700; letter-spacing: .04em; padding: 3px 10px;
+            border-radius: 6px; cursor: pointer; font-family: var(--font-body);
+            transition: background .15s, color .15s; }
+        .lang-toggle-btn:hover { color: var(--text-primary); }
+        .lang-toggle-btn.active { background: rgba(var(--accent-rgb), .35); color: var(--text-primary); }
+
+        .mu-wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 60px; }
+        .mu-card { background: var(--bg-glass); border: 1px solid var(--border);
+            border-radius: var(--radius-md); padding: 16px 18px; margin-bottom: 16px; }
+        .mu-card h2 { font-size: 1.02rem; font-weight: 600; margin-bottom: 0; }
+        .mu-card h3 { font-size: .9rem; font-weight: 600; margin: 16px 0 6px; }
+        .mu-card-head { display: flex; align-items: center; justify-content: space-between;
+            gap: 10px; cursor: pointer; user-select: none; }
+        .mu-card-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+        .mu-caret { color: var(--text-muted); font-size: .8rem; flex: 0 0 auto; transition: transform .15s; }
+        .mu-card.is-zu .mu-caret { transform: rotate(-90deg); }
+        .mu-card.is-zu .mu-card-body { display: none; }
+        .mu-card-body { padding-top: 8px; }
+        .mu-hint { color: var(--text-secondary); font-size: .82rem; line-height: 1.55; }
+        .mu-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+        .mu-status { font-size: .82rem; color: var(--text-secondary); }
+        .mu-status.is-fehler { color: color-mix(in srgb, var(--danger) 72%, #fff); }
+        .mu-status.is-ok { color: var(--success); }
+        body.light .mu-status.is-fehler { color: color-mix(in srgb, var(--danger) 72%, #000); }
+        body.light .mu-status.is-ok { color: color-mix(in srgb, var(--success) 60%, #000); }
+
+        .mu-btn { background: none; border: 1px solid var(--border); color: var(--text-secondary);
+            height: 32px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+            font-size: .85rem; display: inline-flex; align-items: center; gap: 6px;
+            font-family: var(--font-body); white-space: nowrap; }
+        .mu-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }
+        .mu-btn:disabled { opacity: .5; cursor: not-allowed; }
+        .mu-btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .mu-btn-primary:hover:not(:disabled) { color: #fff; filter: brightness(1.08); }
+        .mu-ico { background: none; border: none; color: var(--text-secondary); cursor: pointer;
+            padding: 4px; border-radius: 6px; display: inline-flex; align-items: center; line-height: 1; }
+        .mu-ico:hover { color: var(--text-primary); background: rgba(var(--accent-rgb), .12); }
+        .mu-ico.is-loeschen:hover { color: var(--danger); background: rgba(var(--danger-rgb), .12); }
+        .mu-ico:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+        .mu-ico svg { width: 16px; height: 16px; }
+        .mu-input, .mu-select { height: 32px; padding: 0 10px; border-radius: 8px;
+            border: 1px solid var(--border); background: var(--bg-secondary);
+            color: var(--text-primary); font-family: var(--font-body); font-size: .86rem; }
+        .mu-input:focus, .mu-select:focus { outline: none; border-color: var(--accent); }
+        .mu-input.is-zahl { width: 80px; }
+        .mu-lbl { font-size: .8rem; color: var(--text-secondary); }
+
+        /* ── Drop-Zonen: eine Kachel je Quelle ── */
+        .mu-zonen { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 12px; margin-top: 12px; }
+        .mu-zone { border: 2px dashed var(--border); border-radius: 12px; padding: 12px;
+            background: var(--bg-secondary); display: flex; flex-direction: column; gap: 8px;
+            min-height: 170px; transition: border-color .15s, background .15s; min-width: 0; }
+        .mu-zone.is-ueber { border-color: var(--accent); background: rgba(var(--accent-rgb), .08); }
+        .mu-zone-kopf { display: flex; align-items: center; gap: 4px; min-width: 0; }
+        .mu-zone-name { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: .92rem;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mu-zone-zahl { font-size: .8rem; color: var(--text-secondary); }
+        .mu-zone-ziel { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center;
+            justify-content: center; gap: 4px; text-align: center; cursor: pointer;
+            color: var(--text-secondary); font-size: .82rem; padding: 10px; border-radius: 8px; }
+        .mu-zone-ziel:hover, .mu-zone-ziel:focus-visible { background: rgba(var(--accent-rgb), .06);
+            color: var(--text-primary); outline: none; }
+        .mu-zone-ziel svg { width: 26px; height: 26px; }
+        .mu-zone-neu { align-items: stretch; justify-content: center; }
+        .mu-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+        .mu-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
+            border-radius: 999px; border: 1px solid var(--border); font-size: .75rem;
+            color: var(--text-secondary); max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+            white-space: nowrap; }
+        .mu-inhalt { font-size: .74rem; color: var(--text-secondary); line-height: 1.45;
+            max-height: 72px; overflow-y: auto; }
+        .mu-gruppen { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px;
+            max-height: 160px; overflow-y: auto; background: var(--bg-primary); }
+        .mu-gruppen label { display: flex; align-items: center; gap: 6px; font-size: .8rem;
+            padding: 2px 0; cursor: pointer; }
+
+        /* ── Ergebnis ── */
+        .mu-statistik { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+        .mu-stat { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px;
+            font-size: .8rem; color: var(--text-secondary); background: var(--bg-secondary); }
+        .mu-stat strong { color: var(--text-primary); display: block; font-size: .9rem; }
+        .mu-hinweise { margin-top: 8px; font-size: .8rem; color: var(--text-secondary); }
+        .mu-hinweise li { margin-left: 18px; }
+        .mu-befund { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+            margin-top: 8px; background: var(--bg-secondary); }
+        .mu-befund-kopf { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+        .mu-kennung { font-family: var(--font-mono, monospace); font-size: .74rem;
+            color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px;
+            padding: 0 5px; }
+        .mu-befund-titel { font-weight: 600; font-size: .9rem; }
+        .mu-befund-text { font-size: .83rem; color: var(--text-secondary); margin-top: 4px; line-height: 1.5; }
+        .mu-sicherheit { font-size: .72rem; padding: 1px 8px; border-radius: 999px;
+            border: 1px solid var(--border); color: var(--text-secondary); }
+        .mu-sicherheit.is-hoch { border-color: var(--success); }
+        .mu-sicherheit.is-mittel { border-color: var(--warning); }
+        .mu-belege { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+        .mu-beleg { background: none; border: none; text-align: left; cursor: pointer;
+            color: var(--text-primary); font-size: .8rem; font-family: var(--font-body);
+            padding: 2px 4px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis;
+            white-space: nowrap; max-width: 100%; }
+        .mu-beleg:hover, .mu-beleg:focus-visible { background: rgba(var(--accent-rgb), .1); outline: none; }
+        .mu-beleg-datum { color: var(--text-secondary); font-size: .74rem; margin-right: 6px; }
+        .mu-reihe { margin-top: 6px; }
+        .mu-reihe svg { width: 100%; height: 46px; display: block; }
+        .mu-reihe .is-balken { fill: rgba(var(--accent-rgb), .55); }
+        .mu-reihe .is-marke { stroke: var(--warning); stroke-width: 2; }
+        .mu-leer { font-size: .82rem; color: var(--text-secondary); padding: 6px 0; }
+        .mu-warnung { margin-top: 10px; padding: 8px 12px; border-radius: 8px; font-size: .8rem;
+            border: 1px solid var(--border); color: var(--text-secondary); background: var(--bg-secondary); }
+
+        /* ── Beleg-Fenster: deckend, liegt ueber Inhalt ── */
+        .mu-dialog-hg { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 80;
+            display: flex; align-items: center; justify-content: center; padding: 16px; }
+        .mu-dialog { background: var(--bg-secondary); border: 1px solid var(--border);
+            border-radius: var(--radius-md); box-shadow: var(--shadow-lg); width: 760px; max-width: 100%;
+            max-height: 86vh; display: flex; flex-direction: column; }
+        .mu-dialog-kopf { display: flex; align-items: center; gap: 8px; padding: 12px 14px;
+            border-bottom: 1px solid var(--border); }
+        .mu-dialog-kopf strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+        .mu-dialog-meta { padding: 8px 14px 0; font-size: .78rem; color: var(--text-secondary); }
+        .mu-dialog-text { padding: 10px 14px 16px; overflow-y: auto; white-space: pre-wrap;
+            font-size: .84rem; line-height: 1.5; overflow-wrap: anywhere; }
+    </style>
+</head>
+<body>
+<script src="/static/js/theme_frueh.js?v=1"></script>
+
+<div id="mu-app" class="hidden">
+    <header class="topbar">
+        <div class="topbar-left">
+            <div class="topbar-avatar">J</div>
+            <span class="topbar-title"><span class="brand-app-name">Jarvis</span>
+                <span data-i18n="mu.title">Mustererkennung</span></span>
+        </div>
+        <div class="topbar-right">
+            <div class="lang-toggle">
+                <button class="lang-toggle-btn" data-lang="de" data-setlang="de" title="Deutsch">DE</button>
+                <button class="lang-toggle-btn" data-lang="en" data-setlang="en" title="English">EN</button>
+                <button class="lang-toggle-btn" data-lang="fr" data-setlang="fr" title="Français">FR</button>
+                <button class="lang-toggle-btn" data-lang="nl" data-setlang="nl" title="Nederlands">NL</button>
+            </div>
+            <button class="btn-theme jv-issues-btn" id="mu-issues-btn" data-i18n-title="sup.issues" title="Issues / Feedback"
+                    data-issues-oeffnen>
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            </button>
+            <button class="btn-theme" id="btn-theme-toggle" title="Hell/Dunkel umschalten" data-i18n-title="chat.theme">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            </button>
+            <button class="btn-theme" id="mu-portal-btn" title="Zum Portal" data-i18n-title="nav.home">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            </button>
+            <!-- Einstellungen: nur fuer Admins, blendet settings_btn.js ein -->
+            <button class="btn-theme" id="mu-settings-btn" data-jarvis-settings="/muster" data-i18n-title="nav.settings" title="Einstellungen" style="display:none;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+            <button class="btn-theme" id="mu-logout-btn" title="Abmelden" data-i18n-title="chat.logout">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </button>
+        </div>
+    </header>
+
+    <div class="mu-wrap" data-jv-breit>
+        <div class="jv-max-row">
+            <button type="button" class="jv-max-btn" id="jv-max" data-seite="muster" aria-pressed="false"
+                    data-i18n-title="common.maximize" data-i18n-aria="common.maximize"
+                    title="Maximieren" aria-label="Maximieren">&#9974;</button>
+        </div>
+
+        <!-- ═══ Analyse waehlen / anlegen ═══ -->
+        <div class="mu-card">
+            <div class="mu-row" style="margin-top:0">
+                <label class="mu-lbl" for="mu-analyse" data-i18n="mu.analysis">Analyse</label>
+                <select class="mu-select" id="mu-analyse"></select>
+                <button class="mu-ico" id="mu-umbenennen" type="button" data-i18n-title="mu.rename" title="Umbenennen"></button>
+                <button class="mu-ico is-loeschen" id="mu-loeschen" type="button" data-i18n-title="mu.delete_analysis" title="Analyse löschen"></button>
+                <span style="flex:1 1 auto"></span>
+                <input data-tabfill-nein="Name einer neuen Analyse – der Platzhalter ist ein Beispiel" class="mu-input" id="mu-neu-name" maxlength="80" autocomplete="off"
+                       data-i18n-placeholder="mu.new_ph" placeholder="z. B. Release 4.2 – Kundenmeldungen">
+                <button class="mu-btn" id="mu-neu" type="button" data-i18n="mu.new_btn">Neue Analyse</button>
+            </div>
+            <div class="mu-status" id="mu-analyse-status" style="margin-top:6px"></div>
+            <p class="mu-hint hidden" id="mu-keine" data-i18n="mu.none">Noch keine Analyse. Lege oben eine an – danach erscheinen hier die Drop-Zonen für die Quellen.</p>
+        </div>
+
+        <!-- ═══ Quellen (Drop-Zonen) ═══ -->
+        <div class="mu-card hidden" id="mu-quellen-karte" data-klapp="quellen">
+            <div class="mu-card-head" role="button" tabindex="0" aria-expanded="true">
+                <h2 data-i18n="mu.sources_head">Quellen</h2>
+                <span class="mu-caret" aria-hidden="true">&#9662;</span>
+            </div>
+            <div class="mu-card-body">
+                <p class="mu-hint" data-i18n="mu.sources_hint">Jede Kachel ist eine Quelle. Ziehe ein ZIP-Archiv oder einzelne Dateien darauf (oder klicke darauf) – erkannt werden Jira-Exporte (CSV, JSON, XML), git log, E-Mails, Tabellen mit Datumsspalte und jede lesbare Datei. Alternativ liest eine Quelle Wissensgruppen aus der Wissensdatenbank. Abgelegte Inhalte bleiben in dieser Analyse und landen nicht in der allgemeinen Wissenssuche.</p>
+                <div class="mu-zonen" id="mu-zonen"></div>
+                <input type="file" id="mu-datei" multiple class="hidden"
+                       accept=".zip,.csv,.tsv,.json,.xml,.txt,.log,.patch,.diff,.md,.eml,.html,.htm,.pdf,.docx,.xlsx,.pptx">
+                <div class="mu-status" id="mu-quellen-status" style="margin-top:8px"></div>
+            </div>
+        </div>
+
+        <!-- ═══ Lauf ═══ -->
+        <div class="mu-card hidden" id="mu-lauf-karte" data-klapp="lauf">
+            <div class="mu-card-head" role="button" tabindex="0" aria-expanded="true">
+                <h2 data-i18n="mu.run_head">Muster suchen</h2>
+                <span class="mu-caret" aria-hidden="true">&#9662;</span>
+            </div>
+            <div class="mu-card-body">
+                <p class="mu-hint" data-i18n="mu.run_hint">Der Lauf liest alle Quellen, sucht Begriffe, die in mehreren Quellen vorkommen, zeitliche Häufungen nach einem Ereignis in einer anderen Quelle, Themen-Cluster und plötzliche Wellen darin. Danach formuliert die KI aus den Befunden prüfbare Hypothesen.</p>
+                <div class="mu-row">
+                    <label class="mu-lbl" for="mu-fenster" data-i18n="mu.window">Vergleichsfenster (Tage)</label>
+                    <input class="mu-input is-zahl" id="mu-fenster" type="number" min="1" max="180">
+                    <label class="mu-lbl" for="mu-min-treffer" data-i18n="mu.min_hits">Mindestanzahl danach</label>
+                    <input class="mu-input is-zahl" id="mu-min-treffer" type="number" min="2" max="1000">
+                    <label class="mu-lbl" for="mu-min-cluster" data-i18n="mu.min_cluster">Mindestgröße Cluster</label>
+                    <input class="mu-input is-zahl" id="mu-min-cluster" type="number" min="2" max="1000">
+                </div>
+                <div class="mu-row">
+                    <button class="mu-btn mu-btn-primary" id="mu-start" type="button" data-i18n="mu.start">Muster suchen</button>
+                    <button class="mu-btn hidden" id="mu-abbrechen" type="button" data-i18n="common.cancel">Abbrechen</button>
+                    <span class="jv-pkg-spin hidden" id="mu-spin" aria-hidden="true"></span>
+                    <span class="mu-status" id="mu-lauf-status"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ═══ Ergebnis ═══ -->
+        <div class="mu-card hidden" id="mu-ergebnis-karte" data-klapp="ergebnis">
+            <div class="mu-card-head" role="button" tabindex="0" aria-expanded="true">
+                <h2 data-i18n="mu.result_head">Befunde</h2>
+                <span class="mu-caret" aria-hidden="true">&#9662;</span>
+            </div>
+            <div class="mu-card-body">
+                <p class="mu-hint" data-i18n="mu.result_hint">Die Befunde sind rechnerische Auffälligkeiten. Eine zeitliche Folge belegt keine Ursache – ein Klick auf einen Beleg zeigt das Dokument im Volltext.</p>
+                <div class="mu-statistik" id="mu-statistik"></div>
+                <ul class="mu-hinweise" id="mu-hinweise"></ul>
+                <h3 data-i18n="mu.h_hyp">Hypothesen der KI</h3>
+                <div id="mu-hypothesen"></div>
+                <h3 data-i18n="mu.h_zeit">Zeitliche Häufungen nach einem Ereignis</h3>
+                <div id="mu-zeit"></div>
+                <h3 data-i18n="mu.h_welle">Wellen in Themen-Clustern</h3>
+                <div id="mu-welle"></div>
+                <h3 data-i18n="mu.h_quer">Begriffe in mehreren Quellen</h3>
+                <div id="mu-quer"></div>
+                <h3 data-i18n="mu.h_cluster">Themen-Cluster</h3>
+                <div id="mu-cluster"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Beleg im Volltext -->
+<div class="mu-dialog-hg hidden" id="mu-dialog" role="dialog" aria-modal="true" aria-labelledby="mu-dialog-titel">
+    <div class="mu-dialog">
+        <div class="mu-dialog-kopf">
+            <strong id="mu-dialog-titel"></strong>
+            <button class="mu-ico" id="mu-dialog-zu" type="button" data-i18n-title="common.close" title="Schließen"></button>
+        </div>
+        <div class="mu-dialog-meta" id="mu-dialog-meta"></div>
+        <div class="mu-dialog-text" id="mu-dialog-text"></div>
+    </div>
+</div>
+<script src="/static/js/sitzung.js?v=4"></script>
+<script src="/static/js/icons.js?v=11"></script>
+<script src="/static/js/sitzung_ablauf.js?v=1"></script>
+<script src="/static/js/kopfzeile.js?v=5"></script>
+<script src="/static/js/update_widget.js?v=11"></script>
+<script src="/static/js/sessions.js?v=12"></script>
+<script src="/static/js/dlkey.js?v=5"></script>
+<script src="/static/js/info_files.js?v=9"></script>
+<script src="/static/vendor/clippy/jquery-3.7.1.min.js"></script>
+<script src="/static/vendor/clippy/clippy.min.js"></script>
+<script src="/static/js/stt.js?v=3"></script>
+<script src="/static/js/avatar.js?v=20"></script>
+<script src="/static/js/konto_hinweise.js?v=4"></script>
+<script src="/static/js/pwreveal.js?v=5"></script>
+<script src="/static/js/auswahlliste.js?v=1"></script>
+<script src="/static/js/cpubar.js?v=4"></script>
+<script src="/static/js/syspackages.js?v=27"></script>
+<script src="/static/js/sysload.js?v=12"></script>
+<script src="/static/js/fusszeile.js?v=1"></script>
+<script src="/static/js/i18n.js?v=560"></script>
+<script src="/static/js/i18n_fr.js?v=34"></script>
+<script src="/static/js/i18n_nl.js?v=18"></script>
+<script src="/static/js/tabfill.js?v=5"></script>
+<script src="/static/js/theme.js?v=3"></script>
+<script src="/static/js/branding.js?v=31"></script>
+<script src="/static/js/logo_home.js?v=1"></script>
+<script src="/static/js/seite_breit.js?v=1"></script>
+<script src="/static/js/muster.js?v=1"></script>
+<script src="/static/js/settings_btn.js?v=15"></script>
+<script src="/static/js/activity.js?v=3"></script>
+<script src="/static/js/issues.js?v=17"></script>
+</body>
+</html>

@@ -1735,11 +1735,11 @@ body.light .ak-fehler { color: color-mix(in srgb, var(--danger) 78%, #000); }
    auf allen gemessenen dunklen Flaechen mindestens 4,68:1. Helles Thema:
    ``--accent`` pur (6,68:1). ``body`` im Selektor hebt die Spezifitaet ueber
    Seitenregeln, die NACH theme.css stehen. */
-body :is(.ja-card-head, .em-card-head, .st-card-head, .sq-card-head, .cs-card-head, .kb-collapse-header):hover > :is(h1, h2, h3, h4),
+body :is(.ja-card-head, .em-card-head, .st-card-head, .sq-card-head, .mu-card-head, .cs-card-head, .kb-collapse-header):hover > :is(h1, h2, h3, h4),
 body :is(.ja-sect, .sp-sect, .vm-sect, .chs-sect, .sec-sub) > summary:hover {
     color: color-mix(in srgb, var(--accent) 65%, #fff);
 }
-body.light :is(.ja-card-head, .em-card-head, .st-card-head, .sq-card-head, .cs-card-head, .kb-collapse-header):hover > :is(h1, h2, h3, h4),
+body.light :is(.ja-card-head, .em-card-head, .st-card-head, .sq-card-head, .mu-card-head, .cs-card-head, .kb-collapse-header):hover > :is(h1, h2, h3, h4),
 body.light :is(.ja-sect, .sp-sect, .vm-sect, .chs-sect, .sec-sub) > summary:hover {
     color: var(--accent);
 }

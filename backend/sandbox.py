@@ -320,6 +320,12 @@ _APP_DENY_REL = (
     # niemand ausser dem Backend; gesperrt ist es als GANZES (Lehre aus
     # data/google_auth, 2026-11-06).
     "data/sql_schema_graph",
+    # Mustererkennung (data/muster_analysen/<analyse>/): Dokumente aus
+    # abgelegten Jira-Exporten, Commit-Logs und Dateien SAMT dem Ergebnis –
+    # auch die Analysen anderer Benutzer. Wer welche Analyse sieht, entscheidet
+    # der Besitz (muster_ablage.darf); ein Lauf mit Dateiwerkzeug oder Shell
+    # ginge daran vorbei. Gesperrt als GANZES Verzeichnis.
+    "data/muster_analysen",
     # Claude Subagent (backend/claude_subagent.py): bildet Delegations-Schluessel
     # auf BENUTZER ab. Seit 2026-08-23 steht der Schluessel dort im KLARTEXT
     # (er wird dauerhaft angezeigt) – Lesen ist damit gleichbedeutend mit
@@ -408,6 +414,8 @@ PRIVATE_DIRS = ("data/documents", "data/chats", "data/logs",
                 "data/short_tracks_ref",
                 # Schema-Dateien und Graph des SQL-Assistenten (siehe _APP_DENY_REL)
                 "data/sql_schema_graph",
+                # Mustererkennung: Analysen aller Benutzer (siehe _APP_DENY_REL)
+                "data/muster_analysen",
                 # Gedaechtnisse je Benutzer, Dateiname = Klarname (Pentest
                 # "Hardening" F-14, siehe tools/memory.py). Erst der geschlossene
                 # Ordner verbirgt die NAMEN – die Dateien waren schon 0640.
@@ -971,6 +979,8 @@ SHELL_SECRET_PATHS = re.compile(
     # Schema-Dateien und Graph des SQL-Assistenten (siehe _APP_DENY_REL), auch
     # relativ (`cd data && ls sql_schema_graph`).
     r'sql_schema_graph\b|'
+    # Analysen der Mustererkennung (siehe _APP_DENY_REL), auch relativ.
+    r'muster_analysen\b|'
     # Claude Subagent: Delegations-Schluessel -> Benutzer. Ein eigener Eintrag
     # laesst kuenftige Laeufe unter fremder Kennung starten.
     r'claude_subagent\.json\b|'

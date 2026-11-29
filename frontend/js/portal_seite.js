@@ -123,6 +123,11 @@
             var sqCard = document.getElementById('pt-card-sql');
             if (sqCard) sqCard.classList.remove('hidden');
         }
+        // Mustererkennung: Freigabe UND aktiver Skill (wie schema).
+        if (d.permissions && d.permissions.muster) {
+            var muCard = document.getElementById('pt-card-muster');
+            if (muCard) muCard.classList.remove('hidden');
+        }
         // AI-Maus: Freigabe UND aktiver Skill.
         if (d.permissions && d.permissions.ai_mouse) {
             var amCard = document.getElementById('pt-card-aimouse');

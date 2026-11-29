@@ -101,6 +101,10 @@ PROBEN = [
      '                                <p id="ad-tls-uebergang" hidden style="margin:6px 0;font-size:0.82rem;color:var(--warning);"></p>\n',
      ''),
     # ── H11 ─────────────────────────────────────────────────────────────────
+    # ── Mythos 5.2, Punkt 7: Maschinenkonten ────────────────────────────────
+    ("Mythos 7: Maschinenkonto (PC01$) bekommt Bind-Namen", MAIN,
+     '    if plain.endswith("$"):\n        return ""\n    return f"{plain}@{dom}"\n',
+     '    return f"{plain}@{dom}"\n'),
     ("H11: websockify-Port 6080 nicht gesperrt", SKRIPT,
      '        oif "lo" tcp dport { 5900, 6080 } meta skuid != { $1 } reject with tcp reset\n',
      '        oif "lo" tcp dport { 5900 } meta skuid != { $1 } reject with tcp reset\n'),

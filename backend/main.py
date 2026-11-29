@@ -4641,13 +4641,19 @@ def _ad_bind_name(username: str, ad_domain: str) -> str:
     eigene Domaene aendert sich nichts – ``x@<ad_domain>`` ist der implizite
     UPN jedes Kontos und war schon immer der Weg fuer Namen ohne Zusatz.
     Leer, wenn danach nichts Verwendbares bleibt (leer, Steuerzeichen,
-    LDAP-/DN-Sonderzeichen, mehrfache Trenner)."""
+    LDAP-/DN-Sonderzeichen, mehrfache Trenner) – oder wenn der Name auf ``$``
+    endet: das ist im AD ein Maschinen- oder Dienstkonto (``PC01$``, gMSA), dessen
+    Kennwort auf jedem Rechner mit lokalem Admin auslesbar ist. Ein solches Konto
+    bekommt keine Sitzung, auch wenn eine Gruppe wie "Domaenencomputer"
+    freigegeben waere (Befund Mythos 5.2, Punkt 7)."""
     roh = (username or "").strip()
     dom = (ad_domain or "").strip().lower()
     if not roh or not dom or roh.count("@") > 1 or roh.count("\\") > 1:
         return ""
     plain = _norm_login(roh)
     if not plain or any(ord(z) < 0x20 or z in '@\\/,=+<>#;"*()' for z in plain):
+        return ""
+    if plain.endswith("$"):
         return ""
     return f"{plain}@{dom}"
 

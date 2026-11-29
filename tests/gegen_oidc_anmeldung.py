@@ -347,6 +347,12 @@ PROBEN = [
     ("6: Start ohne Gruppe", MAIN,
      '                                "client_id": cfg["client_id"], "app": app_daten},\n                                gruppe=ip)\n',
      '                                "client_id": cfg["client_id"], "app": app_daten})\n'),
+    ("Maschinenkonto ($) wieder zugeordnet", MOD,
+     '    if konto.endswith("$"):\n',
+     '    if False:\n'),
+    ("Zeichensatz nimmt wieder $ an", MOD,
+     '_KONTO_RE = re.compile(r"^[\\w.-]{1,64}$", re.UNICODE)\n',
+     '_KONTO_RE = re.compile(r"^[\\w.$-]{1,64}$", re.UNICODE)\n'),
 ]
 DATEIEN = sorted({p[1] for p in PROBEN})
 

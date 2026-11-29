@@ -470,6 +470,21 @@ _r = _auth("max.muster", KENNWORT, {})
 check("Positivkontrolle Login: mit Anker angemeldet, Bind im Tunnel",
       _r is True and srv.binds_tls >= 1 and srv.binds_klar == 0)
 
+# Maschinen-/Dienstkonten (Befund Mythos 5.2, Punkt 7): ``PC01$`` bekommt keine
+# Sitzung und sein Kennwort geht gar nicht erst zum DC. Positivkontrolle ist der
+# Login darueber (gleicher Aufbau, Personenkonto).
+_bn = _ns["_ad_bind_name"]
+check("Bind-Name Personenkonto unveraendert",
+      _bn("FIRMA\\Max.Muster", "firma.local") == "max.muster@firma.local")
+for _m in ("PC01$", "FIRMA\\pc01$", "svc-gmsa$@firma.local"):
+    check("Bind-Name fuer Maschinenkonto %r leer" % _m, _bn(_m, "firma.local") == "")
+srv = LdapAttrappe("starttls")
+_einst(srv)
+EINST[ldap_tls.ANKER_FELD] = dict(eintrag, port=srv.port)
+_r = _auth("PC01$", KENNWORT, {})
+check("Maschinenkonto: abgelehnt, kein Bind beim DC",
+      _r is False and srv.binds_tls == 0 and srv.binds_klar == 0)
+
 # Login-Endpunkt: 'ad_tls' wird VOR dem Fehlversuchszaehler beantwortet
 _login = None
 for n in ast.walk(BAUM):

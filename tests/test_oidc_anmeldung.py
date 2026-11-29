@@ -232,12 +232,19 @@ for roh, erw in (("M.Muster", "m.muster"), ("m.muster@firma.local", "m.muster"),
         pruefe(False, "%r angenommen (%s)" % (roh, e))
 for roh, warum in (("m.muster@fremd.de", "fremde Domaene"), ("FREMD\\m.muster", "fremde Domaene"),
                    ("", "keinen Namen"), ("a b", "unzulaessig"), ("a/b", "unzulaessig"),
-                   ("x@y@firma.local", "fremde Domaene")):
+                   ("x@y@firma.local", "fremde Domaene"),
+                   # Befund Mythos 5.2, Punkt 7: Maschinen-/Dienstkonten (``$``)
+                   ("PC01$", "Maschinenkonto"), ("pc01$@firma.local", "Maschinenkonto"),
+                   ("FIRMA\\svc-gmsa$", "Maschinenkonto")):
     try:
         O.konto_aus_claims({"preferred_username": roh}, "preferred_username", DOM)
         pruefe(False, "%r abgewiesen (%s)" % (roh, warum))
     except O.OidcFehler as e:
         pruefe(warum.lower() in str(e).lower(), "%r abgewiesen: %s" % (roh, e))
+# Zweite Linie: auch der Zeichensatz allein nimmt ``$`` nicht an (falls die
+# ausdrueckliche Pruefung je umgestellt wird). Positivkontrolle: Personenname passt.
+pruefe(bool(O._KONTO_RE.match("m.muster")) and not O._KONTO_RE.match("pc01$"),
+       "Zeichensatz der Kontonamen ohne '$'")
 try:
     O.konto_aus_claims({"name": "x"}, "name", DOM)
     pruefe(False, "nicht zugelassener Claim abgewiesen")

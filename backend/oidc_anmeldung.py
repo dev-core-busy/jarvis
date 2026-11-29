@@ -110,8 +110,9 @@ BINDUNG_DATEI = Path(__file__).resolve().parent.parent / "data" / "oidc_bindunge
 # Claims, aus denen der Kontoname kommen darf (feste Liste fuer die Maske).
 NAMENSCLAIMS = ("preferred_username", "sub", "upn", "email", "samaccountname", "username")
 # Erlaubte Zeichen eines Kontonamens NACH der Normierung (sAMAccountName ohne
-# die im AD verbotenen Zeichen; kein Leerzeichen, kein Pfadtrenner).
-_KONTO_RE = re.compile(r"^[\w.$-]{1,64}$", re.UNICODE)
+# die im AD verbotenen Zeichen; kein Leerzeichen, kein Pfadtrenner). Kein ``$``:
+# es kennzeichnet im AD Maschinen- und Dienstkonten (Befund Mythos 5.2, Punkt 7).
+_KONTO_RE = re.compile(r"^[\w.-]{1,64}$", re.UNICODE)
 
 
 class OidcFehler(Exception):
@@ -639,6 +640,12 @@ def konto_aus_claims(claims: dict, claim: str, erlaubte_domaenen: set[str]) -> s
         def norm_login(n):  # type: ignore[no-redef]
             return (n or "").split("@")[0].split("\\")[-1].strip().lower()
     konto = norm_login(name)
+    # Maschinen- und Dienstkonten (``PC01$``, gMSA ``svc$``) sind keine Menschen
+    # und bekommen nie eine Sitzung (Befund Mythos 5.2, Punkt 7). Eigene Pruefung
+    # VOR dem Zeichensatz, damit das Journal den Grund nennt.
+    if konto.endswith("$"):
+        raise OidcFehler("Maschinenkonto im id_token (%r) – nur Personenkonten "
+                         "werden zugeordnet." % roh, "name")
     if not _KONTO_RE.match(konto):
         raise OidcFehler("Unzulaessiger Kontoname im id_token (%r)." % roh, "name")
     return konto

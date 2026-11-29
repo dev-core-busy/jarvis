@@ -247,6 +247,10 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
             return erg
         if aktion == "einrichten":
             erg = mail_meldung.einrichten()
+        elif aktion == "aktiv":
+            # Schalter "E-Mail-Versand einschalten" (wie "RDP erlauben", 2026-11-29);
+            # nur ein echtes True schaltet ein – alles andere ist "aus".
+            erg = mail_meldung.aktiv_setzen(args.get("an") is True)
         elif aktion == "sprache":
             # Nur Sprache und Markenname (beim Umschalten der Oberflaechensprache)
             sprache = str(args.get("sprache", ""))

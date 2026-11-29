@@ -107,6 +107,13 @@ try:
     AUFRUFE.clear()
     e = mm.senden("ueberwachung", "B13 ALARM: Probe", "Zeile 1")
     if not (e.get("gesendet") and len(gesendet()) == 1):
+        # Zwei Ursachen trennen: "ausgeschaltet ohne MAIL_AKTIV" ist ein BEFUND
+        # (Bestandsinstallationen verloeren ihre Meldungen), kein kaputter Messaufbau.
+        if e.get("code") == "versand_aus":
+            pruefe(False, "Grundfall: ohne MAIL_AKTIV muss der Versand AN sein (Bestand unveraendert)")
+            print("\nERGEBNIS: %d OK, %d FAIL" % (OK, FAIL))
+            shutil.rmtree(TMP, ignore_errors=True)
+            sys.exit(1)
         abbruch("Grundfall sendet nicht: %s" % e)
     pruefe(True, "Grundfall: eine Meldung geht an sendmail")
     m = gesendet()[0]
@@ -285,6 +292,52 @@ try:
     e = mm.senden("aide", "x", "y")
     pruefe(not e.get("ok") and not gesendet(), "ohne Postfix: Fehler statt stiller Erfolg")
     postfix_da()
+
+    # ── 5c. Schalter "E-Mail-Versand einschalten" (2026-11-29) ─────────────
+    print("[5c] Schalter E-Mail-Versand")
+    konf_setzen("MAIL_EMPFAENGER=a@beispiel.de\n")
+    mm._p(mm.ZUSTAND).unlink(missing_ok=True)
+    pruefe(mm.konf()["aktiv"] is True, "ohne MAIL_AKTIV ist der Versand AN (Bestand unveraendert)")
+    AUFRUFE.clear()
+    e = mm.senden("aide", "an", "t")
+    pruefe(e.get("gesendet") and len(gesendet()) == 1, "Positivkontrolle: eingeschaltet geht die Meldung hinaus")
+    konf_setzen("MAIL_EMPFAENGER=a@beispiel.de\nMAIL_AKTIV=0\n")
+    AUFRUFE.clear()
+    ergebnisse = [mm.senden(q, "aus", "t") for q in ("ueberwachung", "aide", "sicherheit")]
+    e2 = mm.sicherheit({"art": "spruehangriff", "anzahl": "3"})
+    pruefe(not gesendet() and all(r.get("code") == "versand_aus" and r.get("gesendet") is False
+                                  for r in ergebnisse + [e2]),
+           "ausgeschaltet: keine Meldung jeder Art, Kennung versand_aus")
+    e = mm.test()
+    pruefe(e.get("gesendet") and len(gesendet()) == 1, "ausgeschaltet: die Testnachricht geht trotzdem (Admin-Handlung)")
+    k_aus = dict(mm.konf(), quellen=list(mm.QUELLEN))
+    pruefe("root: /dev/null" in mm.aliases("", k_aus), "ausgeschaltet: Systemmeldungen (root) ins Leere, auch mit Quelle system")
+    pruefe(mm.status().get("versand_an") is False, "Status meldet versand_an = False")
+    konf_setzen("MAIL_EMPFAENGER=a@beispiel.de\nMAIL_AKTIV=1\nMAIL_QUELLEN=system,aide\n")
+    pruefe(mm.konf()["aktiv"] is True and "root: a@beispiel.de" in mm.aliases("", mm.konf()),
+           "MAIL_AKTIV=1: an, root an die Empfaenger")
+    AUFRUFE.clear()
+    r = mm.aktiv_setzen(False)
+    al = mm._p(mm.ALIASES).read_text() if mm._p(mm.ALIASES).exists() else ""
+    pruefe(r.get("ok") and r.get("code") == "versand_aus" and "MAIL_AKTIV=0" in mm._p(mm.BROKER_CONF).read_text(),
+           "aktiv_setzen(False) speichert MAIL_AKTIV=0")
+    pruefe("root: /dev/null" in al, "aktiv_setzen(False) wendet an: der Alias leitet root ins Leere")
+    pruefe("MAIL_EMPFAENGER=a@beispiel.de" in mm._p(mm.BROKER_CONF).read_text()
+           and sorted(mm.konf()["quellen"]) == ["aide", "system"], "Empfaenger und Meldungsarten bleiben gespeichert")
+    r = mm.aktiv_setzen(True)
+    al = mm._p(mm.ALIASES).read_text() if mm._p(mm.ALIASES).exists() else ""
+    pruefe(r.get("ok") and r.get("code") == "versand_an" and mm.konf()["aktiv"] is True
+           and "root: a@beispiel.de" in al, "aktiv_setzen(True): wieder an, root wieder an die Empfaenger")
+    # Broker-Op: nur ein echtes True schaltet ein (am Syntaxbaum von meta.py)
+    meta_baum = ast.parse((REPO / "backend" / "broker" / "meta.py").read_text(encoding="utf-8"))
+    aufrufe = [n for n in ast.walk(meta_baum) if isinstance(n, ast.Call)
+               and getattr(n.func, "attr", "") == "aktiv_setzen"]
+    pruefe(len(aufrufe) == 1 and isinstance(aufrufe[0].args[0], ast.Compare) if aufrufe and aufrufe[0].args else False,
+           "meta.py ruft aktiv_setzen genau einmal, mit einem Vergleich als Argument")
+    pruefe(bool(aufrufe) and bool(aufrufe[0].args) and ast.unparse(aufrufe[0].args[0]) == "args.get('an') is True",
+           "… und zwar args.get('an') is True (ein 'ja' oder 1 schaltet nicht ein)")
+    # Grundzustand fuer die folgenden Abschnitte (alle Quellen, Versand an)
+    konf_setzen("MAIL_EMPFAENGER=a@beispiel.de\n")
 
     # ── 6. Sicherheitsmeldungen ──────────────────────────────────────────────
     print("[6] Sicherheitsmeldungen")

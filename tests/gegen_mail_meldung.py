@@ -33,6 +33,21 @@ MM = "backend/mail_meldung.py"
 
 # (Name, Datei relativ zum Repo, alt, neu, erwartete Trefferzahl von 'alt')
 PROBEN = [
+    # Schalter "E-Mail-Versand einschalten" (2026-11-29)
+    ("Versand aus: Meldungen gehen trotzdem", MM,
+     '    if quelle != "test" and not k.get("aktiv", True):', '    if False:', 1),
+    ("Versand aus: auch die Testnachricht gesperrt", MM,
+     '    if quelle != "test" and not k.get("aktiv", True):', '    if not k.get("aktiv", True):', 1),
+    ("Versand aus: Systemmeldungen (root) laufen weiter", MM,
+     '    an = k.get("aktiv", True) and "system" in k["quellen"]', '    an = "system" in k["quellen"]', 1),
+    ("ohne MAIL_AKTIV gilt aus", MM,
+     'aktiv = (roh.get("MAIL_AKTIV", "1") or "1").strip() != "0"',
+     'aktiv = (roh.get("MAIL_AKTIV", "0") or "0").strip() != "0"', 1),
+    ("Schalten wendet die Konfiguration nicht an", MM,
+     '    if installiert():\n        erg = anwenden()\n        if not erg.get("ok"):\n            return erg\n    erg = antwort(True, m)',
+     '    erg = antwort(True, m)', 1),
+    ("Broker schaltet bei jedem wahren Wert ein", "backend/broker/meta.py",
+     'mail_meldung.aktiv_setzen(args.get("an") is True)', 'mail_meldung.aktiv_setzen(bool(args.get("an")))', 1),
     ("Empfaengerpruefung offen", MM, 'if not _ADRESSE.match(t):', 'if False:', 1),
     ("Relay ohne Zeichenpruefung", MM, 'if not m or not _HOST.match(m.group(1)):', 'if not m:', 1),
     ("unbekannte Quelle erlaubt", MM, '        if w not in QUELLEN:\n            return [], Meldung("quelle_unbekannt"',
@@ -63,8 +78,9 @@ PROBEN = [
      'r2 = Erg_ok = type("E", (), {"returncode": 0, "stderr": ""})()', 1),
     ("Relay wird ignoriert", MM, '"relayhost = %s" % relay,', '"relayhost = ",', 1),
     ("root immer an die Empfaenger", MM,
-     'if ("system" in k["quellen"] and k["empfaenger"]) else "/dev/null"',
-     'if k["empfaenger"] else "/dev/null"', 1),
+     # seit 2026-11-29 steht die Bedingung in `an` (Schalter E-Mail-Versand)
+     'an = k.get("aktiv", True) and "system" in k["quellen"] and k["empfaenger"]',
+     'an = k.get("aktiv", True) and k["empfaenger"]', 1),
     ("fremde root-Zeile bleibt wirksam", MM, '            z = _AUSKOMMENTIERT + z\n', "            pass\n", 1),
     ("Quelle aus wird trotzdem gesendet", MM,
      '    if quelle != "test" and quelle not in k["quellen"]:', '    if False:', 1),

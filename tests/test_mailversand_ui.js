@@ -15,6 +15,10 @@
  *      stehen als Platzhalter.
  *   4. Ein Fehler des Servers bleibt als Meldung am Knopf stehen.
  *   5. Werte vom Server bleiben TEXT (eingeschleustes HTML wirkt nicht).
+ *   6. Schalter "E-Mail-Versand einschalten" (2026-11-29, wie "RDP erlauben"):
+ *      zeigt den Server-Stand, ohne Mailserver nicht bedienbar, Rueckfrage,
+ *      abgelehnt -> kein Aufruf und zurueck, sonst aktion 'aktiv' mit an:
+ *      true|false und danach der neu geladene Stand.
  *
  * Lauf:  timeout 60 node tests/test_mailversand_ui.js
  */
@@ -96,6 +100,8 @@ function baue(status, postAntwort) {
         rufe.push({ pfad: pfad, methode: (o && o.method) || 'GET', rumpf: rumpf });
         const antwort = postAntwort || { ok: true, meldung: '' };
         if (rumpf && rumpf.sprache && antwort.ok && ['sprache', 'speichern'].indexOf(rumpf.aktion) >= 0) stand.sprache = rumpf.sprache;
+        // Schalter: eine angenommene Aenderung steht danach im Status (wie im Broker)
+        if (rumpf && rumpf.aktion === 'aktiv' && antwort.ok) stand.versand_an = rumpf.an === true;
         const daten = pfad === '/api/broker/mailversand/status' ? Object.assign({}, stand) : antwort;
         // Antwort erst im naechsten Zeitgeber-Takt, wie ein echtes Netz: eine
         // Schleife aus Nachziehen und Neuladen haelt sonst als Mikrotask-Kette
@@ -286,6 +292,45 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms || 60));
     d.getElementById('mv-empfaenger').value = 'neu@beispiel.de';
     d.getElementById('mv-speichern').click(); await warte(150);
     pruefe(d.getElementById('mv-empfaenger').value === 'a@beispiel.de', 'nach Erfolg steht wieder der Server-Stand im Feld');
+    w.close();
+
+    abschnitt('6. Schalter "E-Mail-Versand einschalten"');
+    const sch = (dd) => dd.getElementById('mv-an');
+    const legeUm = (ww, dd, an) => { sch(dd).checked = an; sch(dd).dispatchEvent(new ww.Event('change')); };
+    ({ w, d, rufe } = baue(STATUS));
+    w.MailVersand.onShow(); await warte();
+    pruefe(!!sch(d), 'Schalter steht im Container (Positivkontrolle)');
+    if (!sch(d)) bilanz(2);
+    pruefe(sch(d).checked === true && sch(d).disabled === false, 'ohne MAIL_AKTIV (versand_an fehlt): an und bedienbar');
+    let posts = () => rufe.filter((r) => r.methode === 'POST' && r.rumpf && r.rumpf.aktion === 'aktiv');
+    w.confirm = () => false;
+    legeUm(w, d, false); await warte();
+    pruefe(posts().length === 0 && sch(d).checked === true, 'Rueckfrage abgelehnt: kein Aufruf, Schalter springt zurueck');
+    w.confirm = () => true;
+    const getsVor = rufe.filter((r) => r.methode === 'GET').length;
+    legeUm(w, d, false); await warte(150);
+    pruefe(posts().length === 1 && posts()[0].rumpf.an === false, 'aus: aktion aktiv mit an:false', JSON.stringify(posts()));
+    pruefe(rufe.filter((r) => r.methode === 'GET').length > getsVor && sch(d).checked === false && !sch(d).disabled,
+           'danach Stand neu geladen: Schalter aus und bedienbar');
+    pruefe(/^Ausgeschaltet/.test(d.getElementById('mv-status').textContent), 'Statuszeile sagt "Ausgeschaltet", nicht "Bereit"',
+           d.getElementById('mv-status').textContent.slice(0, 80));
+    legeUm(w, d, true); await warte(150);
+    pruefe(posts().length === 2 && posts()[1].rumpf.an === true && sch(d).checked === true, 'an: aktion aktiv mit an:true, danach an');
+    pruefe(codes() === 0, 'kein Freigabe-Code (wie der uebrige Mailversand)');
+    w.close();
+    ({ w, d, rufe } = baue(Object.assign({}, STATUS, { versand_an: true }), { ok: false, meldung: 'Broker weg' }));
+    w.MailVersand.onShow(); await warte();
+    legeUm(w, d, false); await warte(150);
+    pruefe(sch(d).checked === true && /Broker weg/.test(d.getElementById('mv-result').textContent),
+           'gescheitert: Schalter zeigt wieder den Server-Stand (an), Meldung am Schalter');
+    w.close();
+    ({ w, d } = baue(Object.assign({}, STATUS, { installiert: false, aktiv: false })));
+    w.MailVersand.onShow(); await warte();
+    pruefe(sch(d).disabled === true && sch(d).checked === false, 'ohne Mailserver: Schalter aus und nicht bedienbar');
+    w.close();
+    ({ w, d } = baue(null));
+    w.MailVersand.onShow(); await warte();
+    pruefe(sch(d).disabled === true, 'Zustand nicht abfragbar: Schalter nicht bedienbar');
 
     w.close();
     bilanz();

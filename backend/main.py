@@ -11592,15 +11592,16 @@ async def broker_mailversand_status(request: Request, user: str = Depends(requir
 @app.post("/api/broker/mailversand")
 async def broker_mailversand(request: Request, user: str = Depends(require_local_auth)):
     """E-Mail-Versand einrichten/speichern/testen (Admin, ohne Freigabe-Code).
-    Body: {aktion: einrichten|speichern|test|sprache, empfaenger, relay, quellen,
-    absender, absender_name, betreff, sprache, marke}. Geprueft wird im BROKER (meta.py)."""
+    Body: {aktion: einrichten|speichern|test|sprache|aktiv, empfaenger, relay, quellen,
+    absender, absender_name, betreff, sprache, marke, an}. Geprueft wird im BROKER (meta.py).
+    aktiv: Schalter "E-Mail-Versand einschalten" (an: true|false)."""
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
         body = {}
     aktion = str(body.get("aktion") or "").strip()
-    if aktion not in ("einrichten", "speichern", "test", "sprache"):
-        return JSONResponse({"ok": False, "error": "aktion: einrichten|speichern|test|sprache"}, status_code=400)
+    if aktion not in ("einrichten", "speichern", "test", "sprache", "aktiv"):
+        return JSONResponse({"ok": False, "error": "aktion: einrichten|speichern|test|sprache|aktiv"}, status_code=400)
     quellen = body.get("quellen")
     args = {"aktion": aktion, "by": user,
             "empfaenger": str(body.get("empfaenger") or "")[:2000],
@@ -11611,6 +11612,7 @@ async def broker_mailversand(request: Request, user: str = Depends(require_local
             "sprache": str(body.get("sprache") or "")[:5],
             "marke": str(body.get("marke") or "")[:300],
             "relay": str(body.get("relay") or "")[:300],
+            "an": body.get("an") is True,
             "quellen": [str(q)[:40] for q in quellen][:10] if isinstance(quellen, list) else []}
     from backend import broker_client
     res = await broker_client.call("broker.mailversand", args, user=user,

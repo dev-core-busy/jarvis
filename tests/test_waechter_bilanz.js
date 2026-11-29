@@ -46,15 +46,11 @@ const abschnitt = (t) => console.log('\n=== ' + t + ' ===');
 // Ohne Parser gibt es keine Aussage: Exit 2, nicht 0 – und die gesuchten
 // Orte werden GENANNT (eine falsche Begruendung sieht wie ein geklaerter
 // Fall aus und wird nicht nachgeprueft).
-const ORTE = ['acorn', '/usr/share/nodejs/acorn',
-              path.join(REPO, 'node_modules/acorn'),
-              path.join(REPO, 'data/node_modules/acorn')];
-let acorn = null;
-for (const p of ORTE) { try { acorn = require(p); break; } catch (e) { /* weiter */ } }
+// acorn_laden nennt die gesuchten Orte selbst und endet mit Exit 2.
+const acorn = require('./lib/acorn_laden').versuchen();
 if (!acorn) {
-    console.log('ABBRUCH (Exit 2): acorn nicht gefunden – gesucht in:\n  ' + ORTE.join('\n  '));
     fertig();
-    process.exit(2);
+    require('./lib/acorn_laden')();   // meldet die Orte und endet mit Exit 2
 }
 
 /* ── Baum-Werkzeug ──────────────────────────────────────────────────────── */

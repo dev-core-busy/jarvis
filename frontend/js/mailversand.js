@@ -48,6 +48,10 @@
             an('mv-speichern', function () { self.speichern(); });
             an('mv-test', function () { self.test(); });
             an('mv-einrichten', function () { self.einrichten(); });
+            // Schalter "E-Mail-Versand einschalten" (wie "RDP erlauben", 2026-11-29).
+            // Nur auf 'change' hoeren – das <label> schaltet selbst um.
+            var cb = $('mv-an');
+            if (cb) cb.addEventListener('change', function () { self.schalten(cb.checked); });
             // Mails in der Oberflaechensprache (gemeldet 2026-11-24): wer die
             // Sprache umschaltet, stellt die Mails mit um. i18n.js loest das
             // Ereignis am WINDOW aus – die erste Fassung hoerte am document und
@@ -80,7 +84,9 @@
             if (!d) return [T('mv.st_fehler', 'Der Zustand ließ sich nicht abfragen.')];
             if (!d.installiert) return [T('mv.st_fehlt', 'Auf diesem Server ist noch kein Mailserver eingerichtet – es werden keine E-Mails verschickt.')];
             var z = [];
-            if (!d.aktiv) z.push(T('mv.st_aus', 'Der Mailserver ist eingerichtet, läuft aber nicht.'));
+            // Schalter aus: das ist die Aussage – "Bereit" waere hier falsch.
+            if (d.versand_an === false) z.push(T('mv.st_versand_aus', 'Ausgeschaltet – es werden keine Meldungen per E-Mail verschickt. Empfänger und Meldungsarten bleiben gespeichert.'));
+            else if (!d.aktiv) z.push(T('mv.st_aus', 'Der Mailserver ist eingerichtet, läuft aber nicht.'));
             else if (!(d.empfaenger || []).length) z.push(T('mv.st_kein_empf', 'Bereit – aber es ist noch kein Empfänger eingetragen.'));
             else z.push(T('mv.st_ok', 'Bereit – Meldungen gehen an {empf}.', { empf: d.empfaenger.join(', ') }));
             if (d.konfig_aktuell === false) z.push(T('mv.st_veraltet', 'Die Konfiguration des Mailservers weicht von diesen Einstellungen ab – bitte einmal speichern.'));
@@ -126,6 +132,12 @@
             if (box) box.textContent = this.statusZeilen(d).join(' ');
             var ein = $('mv-einrichten');
             if (ein) ein.style.display = (d && !d.installiert) ? '' : 'none';
+            // Schalter: Stand des Servers; ohne Mailserver gibt es nichts einzuschalten
+            var sch = $('mv-an');
+            if (sch) {
+                sch.checked = !!(d && d.installiert && d.versand_an !== false);
+                sch.disabled = !d || !d.installiert || !!this._belegt;
+            }
             var e = $('mv-empfaenger'), r = $('mv-relay');
             if (d && !felderBehalten) {
                 if (e) e.value = (d.empfaenger || []).join(', ');
@@ -188,8 +200,9 @@
 
         _senden: function (body, okText) {
             var self = this;
-            var knoepfe = ['mv-speichern', 'mv-test', 'mv-einrichten'].map($).filter(Boolean);
+            var knoepfe = ['mv-speichern', 'mv-test', 'mv-einrichten', 'mv-an'].map($).filter(Boolean);
             var gelungen = false;
+            self._belegt = true;
             knoepfe.forEach(function (b) { b.disabled = true; });
             self._ergebnis(true, T('mv.laeuft', 'Wird ausgeführt …'));
             return fetch('/api/broker/mailversand', {
@@ -208,6 +221,7 @@
               })
               .catch(function (e) { self._ergebnis(false, T('mv.fehler', 'Fehlgeschlagen') + ': ' + (e && e.message || e)); })
               .then(function () {
+                  self._belegt = false;
                   knoepfe.forEach(function (b) { b.disabled = false; });
                   // Nur nach Erfolg zeigt das Formular wieder den Server-Stand;
                   // nach einem Fehler bleiben die Eingaben zum Korrigieren stehen.
@@ -229,6 +243,22 @@
         einrichten: function () {
             if (!window.confirm(T('mv.einrichten_frage', 'Den Mailserver installieren und einrichten? Er verschickt nur Meldungen dieses Servers und nimmt keine Verbindungen von außen an.'))) return;
             return this._senden({ aktion: 'einrichten' }, T('mv.ok_eingerichtet', 'Mailserver eingerichtet.'));
+        },
+
+        // Schalter: Rueckfrage, dann speichern; danach zeigt laden() den Stand
+        // des Servers (ein gescheiterter Klick springt dort zurueck). Kein
+        // Freigabe-Code – wie beim uebrigen Mailversand (Betreiberentscheid 2026-11-24).
+        schalten: function (an) {
+            var frage = an
+                ? T('mv.an_frage', 'E-Mail-Versand einschalten? Meldungen der eingeschalteten Arten gehen danach an die eingetragenen Empfänger.')
+                : T('mv.aus_frage', 'E-Mail-Versand ausschalten? Danach geht keine Meldung mehr per E-Mail hinaus, auch keine Systemmeldung. Empfänger und Meldungsarten bleiben gespeichert.');
+            if (!window.confirm(frage)) {
+                var cb = $('mv-an');
+                if (cb) cb.checked = !an;
+                return null;
+            }
+            return this._senden({ aktion: 'aktiv', an: !!an },
+                an ? T('mv.m_versand_an', 'E-Mail-Versand eingeschaltet') : T('mv.m_versand_aus', 'E-Mail-Versand ausgeschaltet'));
         },
 
         test: function () {

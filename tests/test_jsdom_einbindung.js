@@ -73,16 +73,7 @@ function kurz(liste, zeige = 6) {
 function abschnitt(t) { console.log("\n═══ " + t); }
 
 /* ── acorn: ohne Parser keine Aussage ueber den Syntaxbaum ─────────────────── */
-let acorn = null;
-for (const ort of ["acorn", "/usr/share/nodejs/acorn",
-                   path.join(WURZEL, "node_modules/acorn")]) {
-    try { acorn = require(ort); break; } catch (e) { /* naechster Ort */ }
-}
-if (!acorn) {
-    console.log("ABBRUCH: acorn nicht gefunden – ohne Parser ist die Einbindung nicht "
-                + "am Syntaxbaum messbar. Exit 2 = konnte nicht laufen.");
-    process.exit(2);
-}
+const acorn = require("./lib/acorn_laden")();   // eine Quelle (Abschnitt 5 prueft das fuer alle)
 
 function baum(quelle) {
     // allowReturnOutsideFunction: mehrere Waechter nutzen das CJS-Modulverhalten
@@ -524,6 +515,77 @@ for (const [was, wert] of pflicht) {
 }
 check(orte[0] === "/vorgabe/jsdom", "JSDOM_PATH hat Vorrang vor allen anderen Orten",
       "erster Ort: " + orte[0]);
+
+/* ═══ 5 · Regel: acorn ueber EINE Quelle (2026-11-29) ════════════════════ */
+abschnitt("5 · Kein Waechter sucht acorn an tests/lib/acorn_laden.js vorbei");
+
+// ⚠ WARUM: acht Waechter trugen eine eigene Ortsliste fuer acorn. Auf DEV lag
+// acorn laengst unter data/node_modules (jsdom_bereit.py), drei Listen kannten
+// den Ort nicht, und die Waechter meldeten "ABBRUCH: acorn nicht gefunden" bei
+// installiertem acorn – "konnte nicht laufen", also keine Messung.
+// Gemessen am Syntaxbaum: ein String-Literal, das einen acorn-ORT nennt
+// ('acorn', '.../node_modules/acorn', '/usr/share/nodejs/acorn'). Meldungstexte
+// ("acorn nicht gefunden") enden nicht auf /acorn und treffen nicht.
+const ACORN_ORT = /(^|\/)acorn$/;
+function acornOrte(quelle) {
+    let ast = null;
+    for (const art of ["script", "module"]) {
+        try {
+            ast = acorn.parse(quelle, { ecmaVersion: "latest", sourceType: art,
+                                        allowReturnOutsideFunction: true, allowHashBang: true,
+                                        allowAwaitOutsideFunction: true });
+            break;
+        } catch (e) { /* naechste Art */ }
+    }
+    if (!ast) return null;
+    const funde = [];
+    durchlaufen(ast, k => {
+        if (k.type === "Literal" && typeof k.value === "string" && ACORN_ORT.test(k.value)) funde.push(k.value);
+        if (k.type === "TemplateLiteral" && k.quasis.some(q => ACORN_ORT.test(q.value.cooked || ""))) funde.push("`…acorn`");
+    });
+    return funde;
+}
+// Positivkontrolle: die Sonde erkennt eine typische eigene Suchschleife
+const sondeFunde = acornOrte("for (const p of ['acorn', '/usr/share/nodejs/acorn', path.join(R, 'data/node_modules/acorn')]) {}"
+                             + "\nconsole.log('ABBRUCH: acorn nicht gefunden');");
+if (!sondeFunde || sondeFunde.length !== 3) {
+    console.log("ABBRUCH: Sonde fuer acorn-Orte trifft die Positivkontrolle nicht (" + JSON.stringify(sondeFunde) + ")");
+    process.exit(2);
+}
+check(true, "Positivkontrolle: die Sonde findet drei Orte in einer Suchschleife und keinen in einer Meldung");
+const testWurzel = path.join(WURZEL, "tests");
+const alleJs = [];
+(function sammle(ordner) {
+    for (const e of fs.readdirSync(ordner, { withFileTypes: true })) {
+        if (e.name === "node_modules" || e.name.startsWith(".")) continue;
+        const p = path.join(ordner, e.name);
+        if (e.isDirectory()) sammle(p);
+        else if (e.name.endsWith(".js")) alleJs.push(p);
+    }
+})(testWurzel);
+const quelleLader = path.join(testWurzel, "lib", "acorn_laden.js");
+const eigeneSuche = [], unlesbar = [];
+for (const datei of alleJs) {
+    // Ausgenommen: die Quelle selbst und DIESE Datei – sie nennt die Orte unten
+    // als ERWARTUNG an acorn_laden.orte(), sie sucht damit nicht.
+    if (datei === quelleLader || datei === __filename) continue;
+    const funde = acornOrte(fs.readFileSync(datei, "utf8"));
+    const rel = path.relative(WURZEL, datei);
+    if (funde === null) unlesbar.push(rel);
+    else if (funde.length) eigeneSuche.push(rel + " (" + funde.join(", ") + ")");
+}
+check(alleJs.length > 100, "Positivkontrolle: die JS-Waechter in tests/ wurden gelesen", alleJs.length + " Dateien");
+check(eigeneSuche.length === 0, "kein Waechter nennt selbst einen acorn-Ort (require('./lib/acorn_laden')() benutzen)",
+      kurz(eigeneSuche));
+check(unlesbar.length === 0, "jede Datei liess sich parsen (sonst waere sie hier blind)", kurz(unlesbar));
+const acornOrteGemessen = JSON.parse(execFileSync(process.execPath,
+    ["-e", "process.stdout.write(JSON.stringify(require('./tests/lib/acorn_laden').orte()))"],
+    { cwd: WURZEL, encoding: "utf8" }));
+for (const [was, wert] of [["der Serverort (jsdom_bereit.py legt acorn dorthin)", "/opt/jarvis/data/node_modules/acorn"],
+                           ["data/node_modules des Repos", path.join(WURZEL, "data/node_modules/acorn")],
+                           ["das Repo selbst", path.join(WURZEL, "node_modules/acorn")]]) {
+    check(acornOrteGemessen.indexOf(wert) >= 0, "acorn_laden sucht " + was, acornOrteGemessen.join(", "));
+}
 
 /* ── Bilanz ───────────────────────────────────────────────────────────────── */
 console.log("\n" + "═".repeat(70));

@@ -58,6 +58,9 @@ const SCHALTER = [
     ['ausgangsfilter', 'af-an', 'af.schalter'],
     ['sec-unatt-status', 'sec-unatt-an', 'security.ua_schalter'],
     ['sec-sect-broker-body', 'sec-broker-an', 'security.broker_schalter'],
+    // E-Mail-Versand (2026-11-29): aus = keine Meldung per E-Mail
+    // Hauptschalter UEBER Unteroptionen (die vier Meldungsarten): er steht zuerst
+    ['mv-block', 'mv-an', 'mv.schalter', 'zuerst'],
 ];
 // Knopf-Schluessel der alten Aus-/Ein-Knoepfe, die es nicht mehr geben darf
 // Kaestchen, die bewusst KEIN Schalter sind – je mit Grund
@@ -78,7 +81,7 @@ const ALTE_KNOEPFE = ['security.egress_teardown', 'security.unattended_teardown'
         console.log('ABBRUCH: Vorbild "RDP erlauben" (#rdp-erlaubt in label.toggle-switch) nicht gefunden');
         process.exit(2);
     }
-    for (const [cid, sid, key] of SCHALTER) {
+    for (const [cid, sid, key, art] of SCHALTER) {
         let c = doc.getElementById(cid);
         if (c && !c.classList.contains('tuning-group') && !c.classList.contains('kb-collapse-body')) c = c.closest('.tuning-group');
         const cb = doc.getElementById(sid);
@@ -87,7 +90,13 @@ const ALTE_KNOEPFE = ['security.egress_teardown', 'security.unattended_teardown'
         check(sid + ': in label.toggle-switch mit Schieber', !!label && label.matches('label.toggle-switch')
               && !!label.querySelector('span.toggle-slider'));
         const n = c ? c.querySelectorAll('label.toggle-switch').length : 0;
-        check(sid + ': genau EIN Schalter im Container', n === 1, n);
+        if (art === 'zuerst') {
+            const erster = c ? c.querySelector('label.toggle-switch input') : null;
+            check(sid + ': Hauptschalter steht als ERSTER Schalter im Container (vor ' + (n - 1) + ' Unteroptionen)',
+                  !!cb && erster === cb, erster && (erster.id || erster.outerHTML.slice(0, 60)));
+        } else {
+            check(sid + ': genau EIN Schalter im Container', n === 1, n);
+        }
         const besch = label ? label.nextElementSibling : null;
         check(sid + ': Beschriftung daneben mit Schluessel ' + key, !!besch && besch.getAttribute('data-i18n') === key
               && besch.textContent.trim().length > 0, besch && besch.outerHTML);

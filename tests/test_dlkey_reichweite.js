@@ -40,33 +40,10 @@ function pruefe(name, bedingung, detail) {
 }
 
 // Ohne Parser gibt es keine Aussage – und "konnte nicht laufen" darf NIE wie
-// "bestanden" aussehen (deshalb Exit 2, nicht 0). acorn kommt mit jsdom, das
-// die uebrigen UI-Tests ohnehin brauchen.
-/* Beide Module werden an zwei Orten gesucht: im Projekt (node_modules) und
- * unter /tmp/node_modules – das ist die historische Ablage, auf die die
- * uebrigen UI-Tests dieses Projekts ueber JSDOM_PATH zeigen. Ohne den zweiten
- * Ort laeuft der Test auf einem Rechner nicht, auf dem die anderen laufen. */
-function hole(name) {
-    // Reihenfolge: ausdrueckliche Vorgabe · normale Aufloesung · die drei Orte,
-    // an denen die Module in diesem Projekt tatsaechlich liegen (lokal
-    // node_modules, auf DEV data/node_modules bzw. /usr/share/nodejs).
-    const orte = [process.env[name.toUpperCase() + '_PATH'], name,
-                  path.join(ROOT, 'data/node_modules', name),
-                  '/tmp/node_modules/' + name,
-                  '/usr/share/nodejs/' + name];
-    for (const kandidat of orte) {
-        if (!kandidat) continue;
-        try { return require(kandidat); } catch (e) { /* naechster Ort */ }
-    }
-    return null;
-}
-
-const acorn = hole('acorn');
-if (!acorn) {
-    console.log('\x1b[31mABBRUCH\x1b[0m: acorn nicht verfuegbar – ohne Parser ist die '
-        + 'Reichweite nicht messbar (npm i acorn, oder jsdom installieren).');
-    process.exit(2);
-}
+// "bestanden" aussehen: acorn_laden endet ohne Parser mit Exit 2 und nennt die
+// gesuchten Orte (seit 2026-11-29 eine Quelle; die eigene Suche hier kannte
+// den Serverort nicht).
+const acorn = require('./lib/acorn_laden')();   // eine Quelle (tests/lib/acorn_laden.js)
 
 /* ── Werkzeug: Baum durchlaufen mit Elternkette ───────────────────────────── */
 const FUNKTIONEN = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'];
@@ -261,9 +238,8 @@ for (const datei of jsDateien()) {
  * keine Quelltext-Pruefung. */
 abschnitt('4. Der gemeldete Fall: das Dokumente-Panel zeichnet seine Eintraege');
 
-// jsdom ueber die gemeinsame Quelle (tests/lib/jsdom_laden.js) – `hole()` bleibt
-// fuer acorn, dessen Suchorte andere sind. Fehlt jsdom, bricht der Lader mit
-// Exit 2 ab; Teil 4 kann dann nicht messen.
+// jsdom ueber die gemeinsame Quelle (tests/lib/jsdom_laden.js). Fehlt jsdom,
+// bricht der Lader mit Exit 2 ab; Teil 4 kann dann nicht messen.
 const { JSDOM } = require('./lib/jsdom_laden')();
 
 const DATEIEN = [

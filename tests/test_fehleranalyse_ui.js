@@ -323,7 +323,7 @@ function waehle(w, sel, wert) {
            kopiert === MD_DOSSIER, kopiert && kopiert.slice(0, 60));
 
     console.log('\n6c. Das Modul setzt nirgends Markup (Syntaxbaum)');
-    const acornR = require(path.join(ROOT, 'node_modules/acorn'));
+    const acornR = require('./lib/acorn_laden')();   // eine Quelle, auch auf dem Server
     function markupStellen(code) {
         const baum = acornR.parse(code, { ecmaVersion: 'latest', sourceType: 'script' });
         const funde = [];
@@ -354,7 +354,7 @@ function waehle(w, sel, wert) {
     pruefe('⚠ fehleranalyse.js setzt kein innerHTML/outerHTML/insertAdjacentHTML', funde.length === 0, funde.join(','));
 
     console.log('\n7. Verdrahtung in app.js (Syntaxbaum) und i18n');
-    const acorn = require(path.join(ROOT, 'node_modules/acorn'));
+    const acorn = require('./lib/acorn_laden')();
     const app = lies('frontend/js/app.js');
     const baum = acorn.parse(app, { ecmaVersion: 'latest', sourceType: 'script', allowHashBang: true });
     let inListe = false, zweig = false;

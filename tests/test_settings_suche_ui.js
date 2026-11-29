@@ -28,12 +28,7 @@ const { JSDOM } = require('./lib/jsdom_laden')();
 
 const WURZEL = path.resolve(__dirname, '..');
 const FE = path.join(WURZEL, 'frontend');
-let acorn = null;
-for (const p of ['acorn', '/usr/share/nodejs/acorn',
-                 path.join(WURZEL, 'node_modules/acorn')]) {
-    try { acorn = require(p); break; } catch (e) { /* weiter */ }
-}
-if (!acorn) { console.log('ABBRUCH: acorn nicht gefunden'); process.exit(2); }
+const acorn = require('./lib/acorn_laden')();   // eine Quelle (tests/lib/acorn_laden.js)
 
 let ok = 0, fail = 0, bilanz = false;
 function pruefe(text, bedingung, zusatz) {

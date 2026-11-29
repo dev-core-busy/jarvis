@@ -9,8 +9,12 @@
  * seinen Parser nicht findet, sagt "ABBRUCH" und misst NICHTS, waehrend der
  * Sammellauf gruen aussieht.
  *
- * Fuer die bestehenden fuenf bleibt ihre eigene Schleife bis zu einer eigenen
- * Umstellung stehen (sie funktioniert); NEUE Waechter nehmen diese Quelle.
+ * Seit 2026-11-29 umgestellt: alle acht Waechter mit eigener Suche (die fuenf
+ * oben plus test_fehleranalyse_ui, test_totp_admin_ui, test_waechter_bilanz).
+ * Anlass: auf DEV lag acorn laengst unter data/node_modules (jsdom_bereit.py),
+ * und drei der eigenen Listen kannten den Ort nicht – "ABBRUCH: acorn nicht
+ * gefunden" bei installiertem acorn. Die Regel, dass kein Waechter mehr
+ * selbst sucht, steht in test_jsdom_einbindung.js Abschnitt 5.
  *
  * Aufruf (Regelfall, Exit 2 wenn acorn fehlt):
  *     const acorn = require('./lib/acorn_laden')();

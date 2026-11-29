@@ -245,9 +245,13 @@ def konf() -> dict:
     absender, _ = absender_pruefen(roh.get("MAIL_ABSENDER", ""))
     name, _ = text_pruefen(roh.get("MAIL_ABSENDER_NAME", ""), "Name")
     betreff, _ = text_pruefen(roh.get("MAIL_BETREFF", ""), "Betreff")
+    # Schalter "E-Mail-Versand einschalten" (2026-11-29, wie "RDP erlauben"):
+    # fehlt der Schluessel, ist der Versand AN – Bestandsinstallationen
+    # verhalten sich unveraendert. Nur "0" schaltet aus.
+    aktiv = (roh.get("MAIL_AKTIV", "1") or "1").strip() != "0"
     return {"empfaenger": empf, "relay": relay, "quellen": quellen,
             "absender": absender, "absender_name": name, "betreff": betreff,
-            "sprache": sprache, "marke": marke}
+            "sprache": sprache, "marke": marke, "aktiv": aktiv}
 
 
 def _absender_adresse(k: dict, fqdn: str) -> str:
@@ -421,7 +425,10 @@ def aliases(text_alt: str, k: dict) -> str:
         zeilen.append(z)
     while zeilen and not zeilen[-1].strip():
         zeilen.pop()
-    ziel = ", ".join(k["empfaenger"]) if ("system" in k["quellen"] and k["empfaenger"]) else "/dev/null"
+    # Ausgeschalteter Versand gilt auch fuer Systemmeldungen: die laufen nicht
+    # ueber _senden, sondern ueber diesen Alias.
+    an = k.get("aktiv", True) and "system" in k["quellen"] and k["empfaenger"]
+    ziel = ", ".join(k["empfaenger"]) if an else "/dev/null"
     if not any(re.match(r"\s*postmaster\s*:", z) for z in zeilen):
         zeilen.append("postmaster: root")
     zeilen += ["", _MARKE_AN, "root: %s" % ziel, ALIAS_ABSENDER, _MARKE_AUS, ""]
@@ -615,7 +622,7 @@ def status() -> dict:
             "warteschlange": _warteschlange() if aktiv else {"anzahl": None},
             "empfaenger": k["empfaenger"], "relay": k["relay"], "quellen": k["quellen"],
             "absender": k["absender"], "absender_name": k["absender_name"], "betreff": k["betreff"],
-            "sprache": k["sprache"],
+            "sprache": k["sprache"], "versand_an": k["aktiv"],
             "vorgabe": {"absender": "%s@%s" % (ABSENDER_LOKAL, _fqdn()),
                         "absender_name": VORGABE_NAME, "betreff": VORGABE_BETREFF},
             "alle_quellen": list(QUELLEN), "letzte": (z.get("letzte") or [])[-10:],
@@ -815,6 +822,11 @@ def _senden(quelle: str, betreff: str, text: str) -> dict:
     if quelle not in QUELLEN and quelle != "test":
         return antwort(False, Meldung("quelle_unbekannt", "Unbekannte Quelle", wert=quelle), gesendet=False)
     k = konf()
+    # Ausgeschaltet: keine Meldung geht hinaus. Die Testnachricht bleibt
+    # moeglich – sie ist eine ausdrueckliche Handlung des Administrators und
+    # prueft den Weg, bevor der Versand eingeschaltet wird.
+    if quelle != "test" and not k.get("aktiv", True):
+        return antwort(True, Meldung("versand_aus", "E-Mail-Versand ausgeschaltet"), gesendet=False)
     if not k["empfaenger"]:
         return antwort(True, Meldung("kein_empfaenger", "Kein Empfänger eingetragen"), gesendet=False)
     if quelle != "test" and quelle not in k["quellen"]:
@@ -841,6 +853,22 @@ def _senden(quelle: str, betreff: str, text: str) -> dict:
     m = Meldung("uebergeben", "An die Warteschlange übergeben") if ok else \
         Meldung("sendmail", "sendmail: %s" % eintrag["fehler"], fehler=eintrag["fehler"])
     return antwort(ok, m, gesendet=ok)
+
+
+def aktiv_setzen(an: bool) -> dict:
+    """Schalter "E-Mail-Versand einschalten": Wert speichern und – ist der
+    Mailserver da – die Konfiguration neu anwenden, damit auch der Alias fuer
+    Systemmeldungen (root) dem Schalter folgt."""
+    _konf_schreiben({"MAIL_AKTIV": "1" if an else "0"})
+    m = Meldung("versand_an", "E-Mail-Versand eingeschaltet") if an else \
+        Meldung("versand_aus", "E-Mail-Versand ausgeschaltet")
+    if installiert():
+        erg = anwenden()
+        if not erg.get("ok"):
+            return erg
+    erg = antwort(True, m)
+    erg["gespeichert"] = {"aktiv": bool(an)}
+    return erg
 
 
 def test() -> dict:

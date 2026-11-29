@@ -23,17 +23,7 @@
 require('./lib/bilanz')();   // Absturz -> Exit 2, nicht 1 (test_waechter_bilanz.js)
 const fs = require('fs'), path = require('path');
 const REPO = path.resolve(__dirname, '..');
-let acorn = null;
-for (const p of ['acorn', '/usr/share/nodejs/acorn',
-                 path.join(REPO, 'node_modules/acorn'),
-                 path.join(REPO, 'data/node_modules/acorn'),
-                 '/tmp/node_modules/acorn']) {
-    try { acorn = require(p); break; } catch (e) { /* weiter */ }
-}
-if (!acorn) {
-    console.log('\x1b[31mABBRUCH: acorn nicht gefunden - ohne Parser keine Aussage.\x1b[0m');
-    process.exit(2);
-}
+const acorn = require('./lib/acorn_laden')();   // eine Quelle (tests/lib/acorn_laden.js)
 let OK = 0, FAIL = 0;
 const check = (n, b) => { console.log((b ? '  \x1b[32m✓\x1b[0m ' : '  \x1b[31m✗\x1b[0m ') + n); b ? OK++ : FAIL++; };
 

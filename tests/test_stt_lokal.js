@@ -26,14 +26,7 @@ const fs = require('fs'), path = require('path');
 const REPO = path.resolve(__dirname, '..');
 const JS = path.join(REPO, 'frontend', 'js');
 
-let acorn = null;
-for (const p of ['acorn', '/usr/share/nodejs/acorn',
-                 path.join(REPO, 'node_modules/acorn'),
-                 path.join(REPO, 'data/node_modules/acorn'),
-                 '/tmp/node_modules/acorn']) {
-    try { acorn = require(p); break; } catch (e) { /* weiter */ }
-}
-if (!acorn) { console.log('ABBRUCH (Exit 2): acorn nicht gefunden'); process.exit(2); }
+const acorn = require('./lib/acorn_laden')();   // eine Quelle (tests/lib/acorn_laden.js)
 const { JSDOM } = require('./lib/jsdom_laden')();
 
 let ok = 0, fail = 0, bilanz = false;

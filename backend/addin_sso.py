@@ -36,6 +36,11 @@ WAS GEPRUEFT WIRD – UND WARUM JEDER PUNKT NOETIG IST
    einloesen.
 4. **Laufzeit** (``nbf``/``exp``) mit kleiner Toleranz fuer Uhrenversatz.
 5. ``appctx.version`` muss ``ExIdTok.V1`` sein.
+6. **Einmalig** (``einloesen``, seit 2026-11-29): ein Token wird hoechstens
+   EINMAL gegen eine Sitzung getauscht. Vorher galt es bis ``exp`` beliebig
+   oft – wer es einmal mitgelesen hatte, bekam bis zum Ablauf jederzeit neue
+   Sitzungen (Befund 2026-11-29). Gemerkt wird nur der SHA-256 des Tokens bis
+   ``exp`` + Toleranz, im Speicher des Dienstes.
 
 WAS DIESES MODUL NICHT TUT
 ---------------------------
@@ -53,6 +58,7 @@ import base64
 import hashlib
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -396,6 +402,38 @@ def pruefe_token(token: str, erwartete_aud: str) -> dict[str, Any]:
 
     return {"kennung": kennung(msexchuid, amurl), "amurl": amurl,
             "msexchuid": msexchuid, "exp": exp}
+
+
+# ── Einmalverwendung ────────────────────────────────────────────────────────
+# Obergrenze, damit eine Flut gueltiger Token den Speicher nicht fuellt: ist sie
+# erreicht, werden zuerst die abgelaufenen verworfen; bleibt es voll, wird
+# ABGEWIESEN (fail-closed) statt einen Eintrag zu vergessen – ein vergessener
+# Eintrag waere wieder einloesbar.
+EINGELOEST_MAX = 50_000
+_eingeloest: dict[str, int] = {}
+_eingeloest_sperre = threading.Lock()
+
+
+def einloesen(token: str, exp: int, jetzt: float | None = None) -> bool:
+    """True genau beim ERSTEN Einloesen dieses Tokens, danach False.
+
+    Aufruf erst NACH ``pruefe_token`` – sonst koennte jeder mit beliebigem
+    Muell die Liste fuellen. Der Eintrag lebt bis ``exp`` + ``UHR_TOLERANZ_SEK``;
+    danach weist ``pruefe_token`` das Token ohnehin als abgelaufen ab.
+    """
+    t = time.time() if jetzt is None else jetzt
+    schluessel = hashlib.sha256((token or "").strip().encode("utf-8")).hexdigest()
+    bis = int(exp or 0) + UHR_TOLERANZ_SEK
+    with _eingeloest_sperre:
+        if schluessel in _eingeloest and _eingeloest[schluessel] >= t:
+            return False
+        if len(_eingeloest) >= EINGELOEST_MAX:
+            for k in [k for k, v in _eingeloest.items() if v < t]:
+                del _eingeloest[k]
+            if len(_eingeloest) >= EINGELOEST_MAX:
+                return False
+        _eingeloest[schluessel] = bis
+    return True
 
 
 # ── Verknuepfung Postfach ↔ Jarvis-Konto ────────────────────────────────────

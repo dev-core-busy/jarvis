@@ -323,6 +323,127 @@ _del = MAIN.split('@app.delete("/api/addin/links/{username}")', 1)
 pruefe(len(_del) == 2 and "require_local_auth" in _del[1].split("@app.", 1)[0],
        "das Loesen einer Verknuepfung ist Administratoren vorbehalten")
 
+# ═══ 6b. Befund 2026-11-29: Zieladresse, Einmalverwendung, AD-Freigabe ══════
+abschnitt("6b. Zieladresse nicht aus fremdem Host-Kopf, Token einmalig, AD neu fragen")
+import ast  # noqa: E402
+import os  # noqa: E402
+
+from backend import addin as _addin  # noqa: E402
+
+
+class _Anfrage:
+    """Attrappe mit der Form einer Starlette-Request (headers, base_url)."""
+
+    def __init__(self, host):
+        self.headers = {"host": host}
+        self.base_url = "https://%s/" % host
+
+
+_bekannt = {"jarvis.firma.local", "192.0.2.10", "localhost", "127.0.0.1"}
+os.environ.pop("JARVIS_ADDIN_BASE", None)
+# Positivkontrolle: ohne sie waeren die Abweisungen unten trivial wahr.
+_pk = _addin.sso_basis(_Anfrage("jarvis.firma.local"), lambda h: h.split(":")[0] in _bekannt)
+if _pk != "https://jarvis.firma.local":
+    print("ABBRUCH: Positivkontrolle sso_basis liefert %r" % _pk, file=sys.stderr)
+    sys.exit(2)
+pruefe(True, "Positivkontrolle: bekannter Servername ergibt seine Basis")
+pruefe(_addin.sso_basis(_Anfrage("jarvis.firma.local:443"),
+                        lambda h: h.split(":")[0] in _bekannt) == "https://jarvis.firma.local:443",
+       "bekannter Name mit Port bleibt verwendbar")
+pruefe(_addin.sso_basis(_Anfrage("fremd.example"), lambda h: h.split(":")[0] in _bekannt) == "",
+       "FREMDER Host-Kopf ergibt KEINE Zieladresse (Token eines fremden Add-ins)")
+pruefe(_addin.sso_basis(_Anfrage("localhost"), lambda h: h.split(":")[0] in _bekannt) == "",
+       "localhost ist kein SSO-Ziel (nur auf dem Server selbst erreichbar)")
+pruefe(_addin.sso_basis(_Anfrage(""), lambda h: True) == "", "ohne Host-Kopf kein SSO")
+
+
+def _wirft(_h):
+    raise RuntimeError("Namensliste kaputt")
+
+
+pruefe(_addin.sso_basis(_Anfrage("jarvis.firma.local"), _wirft) == "",
+       "unlesbare Namensliste = kein SSO (fail-closed)")
+pruefe(_addin.sso_basis(None, lambda h: True) == "", "ohne Anfrage kein SSO")
+os.environ["JARVIS_ADDIN_BASE"] = "https://addin.firma.local"
+pruefe(_addin.sso_basis(_Anfrage("fremd.example"), lambda h: True) == "https://addin.firma.local",
+       "feste Basis gilt – der Host-Kopf spielt dann keine Rolle")
+os.environ.pop("JARVIS_ADDIN_BASE", None)
+
+# Einmalverwendung – an der Funktion gemessen, mit Uhr von aussen.
+_t0 = 1_800_000_000
+sso._eingeloest.clear()
+pruefe(sso.einloesen("tok-A", _t0 + 600, jetzt=_t0) is True, "erstes Einloesen gelingt")
+pruefe(sso.einloesen("tok-A", _t0 + 600, jetzt=_t0 + 1) is False, "zweites Einloesen desselben Tokens scheitert")
+pruefe(sso.einloesen(" tok-A ", _t0 + 600, jetzt=_t0 + 2) is False, "auch mit Leerraum drumherum")
+pruefe(sso.einloesen("tok-B", _t0 + 600, jetzt=_t0 + 3) is True, "ein anderes Token ist unberuehrt")
+pruefe(not any("tok-A" in k for k in sso._eingeloest), "gemerkt wird ein Hash, nicht das Token")
+_alt_max = sso.EINGELOEST_MAX
+sso.EINGELOEST_MAX = 2
+pruefe(sso.einloesen("tok-C", _t0 + 600, jetzt=_t0 + 4) is False,
+       "volle Liste ohne Abgelaufene: ABWEISEN statt vergessen (fail-closed)")
+pruefe(sso.einloesen("tok-C", _t0 + 600, jetzt=_t0 + 600 + sso.UHR_TOLERANZ_SEK + 1) is True,
+       "abgelaufene Eintraege machen Platz")
+sso.EINGELOEST_MAX = _alt_max
+sso._eingeloest.clear()
+
+# Verdrahtung in main.py – am Syntaxbaum, nicht am Text.
+_baum = ast.parse(MAIN)
+_fn = {n.name: n for n in ast.walk(_baum) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+
+def _aufrufe(knoten):
+    """(Name, Zeile) jedes VERWEISES (Name oder Attribut) – auch als Argument,
+    denn ``asyncio.to_thread(f, …)`` ruft f nicht im Syntaxbaum auf."""
+    erg = []
+    for n in ast.walk(knoten):
+        if isinstance(n, ast.Attribute):
+            erg.append((n.attr, n.lineno))
+        elif isinstance(n, ast.Name):
+            erg.append((n.id, n.lineno))
+    return erg
+
+
+_ab = _fn.get("_addin_sso_ablauf")
+if _ab is None:
+    print("ABBRUCH: _addin_sso_ablauf nicht gefunden", file=sys.stderr)
+    sys.exit(2)
+_a = _aufrufe(_ab)
+_z = {}
+for _n, _l in _a:
+    _z.setdefault(_n, _l)
+_NIE = 10**9
+pruefe("basis_url" not in _z, "SSO-Endpunkt baut die Zieladresse NICHT mehr per basis_url(request)")
+pruefe(_z.get("sso_basis", _NIE) < _z.get("pruefe_token", -1),
+       "SSO-Endpunkt holt die Zieladresse ueber sso_basis vor der Tokenpruefung")
+_sb = [n for n in ast.walk(_ab) if isinstance(n, ast.Call)
+       and isinstance(n.func, ast.Attribute) and n.func.attr == "sso_basis"]
+pruefe(bool(_sb) and len(_sb[0].args) == 2 and isinstance(_sb[0].args[1], ast.Attribute)
+       and _sb[0].args[1].attr == "erlaubt",
+       "sso_basis bekommt die Namensliste der Host-Pruefung (erlaubt), unabhaengig vom Modus")
+pruefe(_z.get("pruefe_token", _NIE) < _z.get("einloesen", _NIE) < _z.get("benutzer_fuer", -1),
+       "Token wird nach der Pruefung und VOR der Verknuepfung verbraucht")
+pruefe("_ad_freigabe_dienstkonto" in _z and "_konto_sperre_antwort" in _z,
+       "SSO-Endpunkt fragt AD-Freigabe (Dienstkonto) und Fehlversuch-Sperre")
+pruefe(_z.get("_ad_freigabe_dienstkonto", 10**9) < _z.get("generate_token", 0)
+       and _z.get("_konto_sperre_antwort", 10**9) < _z.get("generate_token", 0),
+       "beides VOR dem Ausstellen der Sitzung")
+# Nur "ja" darf durch – "fehler" UND "nein" muessen abweisen.
+_vergl = [n for n in ast.walk(_ab) if isinstance(n, ast.Compare)
+          and any(isinstance(c, ast.Constant) and c.value == "ja" for c in n.comparators)
+          and isinstance(n.ops[0], ast.NotEq)]
+pruefe(bool(_vergl), "AD-Freigabe: alles ausser \"ja\" weist ab (fail-closed)")
+
+_lg = _fn.get("_login_ablauf")
+_lg_auf = {n for n, _ in _aufrufe(_lg)} if _lg else set()
+pruefe("sso_basis" in _lg_auf and "basis_url" not in _lg_auf,
+       "Verknuepfung bei /api/login prueft das Token ebenfalls gegen sso_basis")
+
+# Aufgabenfenster: vor einem zweiten SSO-Versuch ein FRISCHES Token holen.
+_sv = ADDINJS.split("function ssoVersuch()", 1)
+pruefe(len(_sv) == 2 and "idTokenHolen(" in _sv[1].split("function ", 1)[0]
+       and "_idTokenGesendet" in _sv[1].split("function ", 1)[0],
+       "addin.js holt vor einem erneuten SSO-Versuch ein frisches Token")
+
 # ═══ 7. Aufgabenfenster ═════════════════════════════════════════════════════
 abschnitt("7. Aufgabenfenster")
 pruefe("getUserIdentityTokenAsync" in ADDINJS, "das Fenster holt das Exchange-Token")

@@ -70,6 +70,8 @@
                              // trotzdem in Outlook. Genau diese Unterscheidung
                              // braucht `versionPruefen()`.
     var _idToken = '';       // Exchange-Identity-Token (fuer die Anmeldung)
+    var _idTokenMb = null;   // Postfach, von dem es kam (fuer ein frisches Token)
+    var _idTokenGesendet = false; // schon an /api/addin/sso geschickt = verbraucht
     var _ssoGrund = '';      // warum SSO nicht griff – nur zur Anzeige
     var _ssoProbiert = false; // Endlosschleife-Bremse: hoechstens EIN
                               // kennwortloser Versuch je Fensterlauf
@@ -444,6 +446,7 @@
        durchschlagen zu lassen. Eigene Zeitgrenze, weil die aeussere zu diesem
        Zeitpunkt schon abgeraeumt ist. */
     function idTokenHolen(mb) {
+        _idTokenMb = mb || null;
         return new Promise(function (fertig) {
             var fertigGemeldet = false;
             function ende(grund) {
@@ -465,6 +468,7 @@
                 mb.getUserIdentityTokenAsync(function (r) {
                     if (r && r.status === 'succeeded' && r.value) {
                         _idToken = String(r.value);
+                        _idTokenGesendet = false;
                         ende('');
                     } else {
                         ende((r && r.error && r.error.message) ||
@@ -481,8 +485,19 @@
        Ein Fehlschlag ist der NORMALFALL beim ersten Start (das Postfach ist
        noch keinem Konto zugeordnet) – deshalb keine Fehlermeldung, sondern
        ein Hinweis auf dem Anmeldebildschirm. */
+    /* Der Server loest jedes Token nur EINMAL ein (seit 2026-11-29). Wurde
+       das gemerkte schon geschickt (z. B. beim Start, jetzt kommt ein 401),
+       wird vorher ein frisches beim Exchange geholt – sonst schluege der
+       zweite Versuch immer fehl. */
     function ssoVersuch() {
+        var vorher = (_idTokenGesendet && _idTokenMb)
+            ? idTokenHolen(_idTokenMb) : Promise.resolve();
+        return vorher.then(ssoSenden);
+    }
+
+    function ssoSenden() {
         if (!_idToken) return Promise.resolve(false);
+        _idTokenGesendet = true;
         return fetch('/api/addin/sso', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

@@ -6128,7 +6128,11 @@ async def _login_ablauf(request: Request):
     if _addin_tok:
         try:
             from backend import addin as _addin_mod, addin_sso as _sso
-            _erw = "%s/addin/taskpane.html" % _addin_mod.basis_url(request)
+            _basis = _addin_mod.sso_basis(request, _host_pruefung.erlaubt)
+            if not _basis:
+                raise ValueError("Servername der Anfrage ist dem Server nicht bekannt "
+                                 "(und keine addin_base_url gesetzt)")
+            _erw = "%s/addin/taskpane.html" % _basis
             _info = _sso.pruefe_token(_addin_tok, _erw)
             _sso.verknuepfe(_info["kennung"], username)
             print("[Add-in] Postfach mit '%s' verknuepft (kennwortlose Anmeldung "
@@ -17843,8 +17847,10 @@ async def _addin_sso_ablauf(request: Request):
 
     **Bewusst ohne Dependency** – das ist ein Anmeldeweg, es gibt hier noch
     keine Sitzung. Die Pruefungen sind deshalb dieselben wie in ``/api/login``,
-    in derselben Reihenfolge: Ratenbegrenzung → Token → Verknuepfung →
-    Login-Freigabe → Lizenzgrenze → Anwesenheit → Kontosperre.
+    in derselben Reihenfolge: Ratenbegrenzung → Token (Zieladresse nur aus
+    festem Wert oder bekanntem Servernamen) → Einmalverwendung → Verknuepfung →
+    Login-Freigabe → Fehlversuch-Sperre → AD-Freigabe (Dienstkonto, frisch) →
+    2FA → Lizenzgrenze → Anwesenheit → Kontosperre.
 
     Die kryptografische Arbeit macht ``addin_sso.pruefe_token``; hier steht die
     Rechtelage. Diese Trennung ist Absicht (siehe Modulkopf dort).
@@ -17866,7 +17872,18 @@ async def _addin_sso_ablauf(request: Request):
         return JSONResponse({"ok": False, "error": "Kein Token uebergeben."}, status_code=400)
 
     from backend import addin as _addin_mod, addin_sso as _sso
-    erwartet = "%s/addin/taskpane.html" % _addin_mod.basis_url(request)
+    # Erwartete Zieladresse NIE ungeprueft aus dem Host-Kopf (Befund 2026-11-29,
+    # siehe addin.sso_basis): sonst passte das Token eines fremden Add-ins.
+    _basis = _addin_mod.sso_basis(request, _host_pruefung.erlaubt)
+    if not _basis:
+        print("[Add-in] SSO abgewiesen (%s): Servername %r ist dem Server nicht "
+              "bekannt und keine addin_base_url gesetzt"
+              % (client_ip, str(request.headers.get("host") or "")[:80]), flush=True)
+        return JSONResponse({"ok": False,
+                             "error": "Die automatische Anmeldung ist nicht möglich. "
+                                      "Bitte melde dich mit Kennwort an."},
+                            status_code=401)
+    erwartet = "%s/addin/taskpane.html" % _basis
     try:
         # Im Thread: der Abruf des Metadaten-Dokuments blockiert bis 10 s.
         info = await asyncio.to_thread(_sso.pruefe_token, token_roh, erwartet)
@@ -17885,6 +17902,17 @@ async def _addin_sso_ablauf(request: Request):
                                       "Bitte melde dich mit Kennwort an."},
                             status_code=401)
 
+    # Jedes Token genau EINMAL (Befund 2026-11-29): vorher galt es bis zum
+    # Ablauf beliebig oft. Verbraucht wird VOR den Rechtepruefungen – ein
+    # abgewiesenes Token soll auch beim zweiten Versuch nichts mehr bewirken.
+    if not _sso.einloesen(token_roh, info.get("exp") or 0):
+        print("[Add-in] SSO abgewiesen (%s): Token bereits eingeloest" % client_ip,
+              flush=True)
+        return JSONResponse({"ok": False,
+                             "error": "Die automatische Anmeldung ist nicht möglich. "
+                                      "Bitte melde dich mit Kennwort an."},
+                            status_code=401)
+
     username = _sso.benutzer_fuer(info["kennung"])
     if not username:
         return JSONResponse({"ok": False, "unbekannt": True,
@@ -17897,6 +17925,32 @@ async def _addin_sso_ablauf(request: Request):
         print("[Add-in] SSO abgewiesen (keine Anmeldeberechtigung): %s" % username, flush=True)
         return JSONResponse({"ok": False, "error": "Keine Anmeldeberechtigung"},
                             status_code=403)
+
+    # AD NEU FRAGEN – wie Kennwort- und IdP-Anmeldung (Befund 2026-11-29).
+    # ``_login_still_allowed`` kennt eine Gruppenfreigabe nur aus dem Cache;
+    # ein aus der Gruppe entferntes, deaktiviertes oder nach Fehlversuchen
+    # gesperrtes Konto bekam ueber das Postfach weiter neue Sitzungen.
+    # Lokale Konten (ALLOWED_USERS) haben kein AD-Konto – fuer sie bleibt es
+    # bei ``_login_still_allowed``. FAIL-CLOSED wie beim IdP.
+    if username not in ALLOWED_USERS:
+        _sperre = _konto_sperre_antwort(username)
+        if _sperre is not None:
+            print("[Add-in] SSO abgewiesen (Konto nach Fehlversuchen gesperrt): %s"
+                  % username, flush=True)
+            return _sperre
+        _freigabe = await asyncio.to_thread(_ad_freigabe_dienstkonto, username)
+        if _freigabe == "fehler":
+            print("[Add-in] SSO abgewiesen (AD-Freigabe nicht pruefbar): %s" % username,
+                  flush=True)
+            return JSONResponse({"ok": False,
+                                 "error": "Die Anmeldeberechtigung ist gerade nicht "
+                                          "prüfbar. Bitte mit Kennwort anmelden."},
+                                status_code=503)
+        if _freigabe != "ja":
+            print("[Add-in] SSO abgewiesen (keine Freigabe im AD): %s" % username,
+                  flush=True)
+            return JSONResponse({"ok": False, "error": "Keine Anmeldeberechtigung"},
+                                status_code=403)
 
     # 2FA: wer einen zweiten Faktor eingeschaltet hat, bekommt KEIN SSO. Das
     # Exchange-Token stammt vom selben Arbeitsplatz und ist damit kein zweiter

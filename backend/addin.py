@@ -107,13 +107,7 @@ def basis_url(request=None) -> str:
     Ein Manifest mit ``http://`` wird stillschweigend nicht geladen, deshalb
     wird das Schema hier hart gesetzt statt uebernommen.
     """
-    fest = (os.environ.get("JARVIS_ADDIN_BASE") or "").strip()
-    if not fest:
-        try:
-            from backend.config import config  # noqa: PLC0415
-            fest = str(config.get_setting("addin_base_url", "") or "").strip()
-        except Exception:  # noqa: BLE001
-            fest = ""
+    fest = _feste_basis()
     if fest:
         roh = fest
     elif request is not None:
@@ -128,6 +122,56 @@ def basis_url(request=None) -> str:
     elif not roh.startswith("https://"):
         roh = "https://" + roh
     return roh
+
+
+def _feste_basis() -> str:
+    """Ausdruecklich eingestellte Basis (``JARVIS_ADDIN_BASE`` > ``addin_base_url``)."""
+    fest = (os.environ.get("JARVIS_ADDIN_BASE") or "").strip()
+    if not fest:
+        try:
+            from backend.config import config  # noqa: PLC0415
+            fest = str(config.get_setting("addin_base_url", "") or "").strip()
+        except Exception:  # noqa: BLE001
+            fest = ""
+    return fest
+
+
+def sso_basis(request, host_erlaubt) -> str:
+    """Basis-URL, gegen die das ``aud`` eines Exchange-Tokens geprueft wird.
+
+    Leer heisst: KEIN SSO (fail-closed).
+
+    BEFUND 2026-11-29: ohne feste ``addin_base_url`` kam die erwartete
+    Zieladresse aus dem Host-Kopf der Anfrage – und den waehlt der Absender.
+    Die Host-Pruefung steht bei selbst signiertem Zertifikat nur auf "melden"
+    und hielt die Anfrage nicht auf. Ein Token, das ein FREMDES Add-in
+    (``https://fremd.example/addin/taskpane.html``) im Outlook des Opfers
+    geholt hat, passte dann mit ``Host: fremd.example`` und wurde angenommen.
+
+    Jetzt: feste Basis → die gilt. Sonst nur, wenn der Host-Kopf ein Name ist,
+    den der Server von sich kennt (``host_erlaubt``, die Namensliste aus
+    ``host_pruefung`` – UNABHAENGIG von deren Modus) und kein Name, unter dem
+    nur der Server selbst erreichbar ist (``localhost`` …).
+    """
+    if _feste_basis():
+        return basis_url(None)
+    if request is None:
+        return ""
+    try:
+        host = str(request.headers.get("host") or "")
+    except Exception:  # noqa: BLE001
+        host = ""
+    if not host:
+        return ""
+    try:
+        if not host_erlaubt(host):
+            return ""
+    except Exception:  # noqa: BLE001
+        return ""
+    basis = basis_url(request)
+    if not basis or ist_lokale_basis(basis):
+        return ""
+    return basis
 
 
 # Hostnamen, unter denen NUR der Server selbst erreichbar ist. Ein Manifest mit

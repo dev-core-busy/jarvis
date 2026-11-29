@@ -45,6 +45,7 @@ internal static class IdpAnmeldung
         "nicht_eingerichtet", "zu_viele", "abgelaufen", "abgebrochen",
         "nicht_erreichbar", "konfiguration", "idp", "token", "schluessel", "name",
         "lokal", "gesperrt", "keine_freigabe", "pruefung", "lizenz",
+        "bindung", "zwei_faktor",
     ];
 
     // ── reine Hilfsfunktionen (ohne Netz, im Waechter nachgerechnet) ──────────
@@ -128,6 +129,8 @@ internal static class IdpAnmeldung
         "keine_freigabe" => Texte.IdpKeineFreigabe,
         "pruefung" => Texte.IdpPruefung,
         "lizenz" => Texte.IdpLizenz,
+        "bindung" => Texte.IdpBindung,
+        "zwei_faktor" => Texte.IdpZweiFaktor,
         "zustand" => Texte.IdpZustand,
         "zeit" => Texte.IdpZeit,
         _ => Texte.IdpUnbekannt(kennung),

@@ -731,6 +731,8 @@ const IDP_FEHLER = {
   keine_freigabe: "Keine Anmeldeberechtigung.",
   pruefung: "Die Anmeldeberechtigung ist gerade nicht prüfbar. Bitte mit Kennwort anmelden.",
   lizenz: "Die Zahl der Benutzer für diese Lizenz ist erreicht.",
+  bindung: "Das Firmenkonto passt nicht mehr zu diesem Benutzer. Bitte den Administrator informieren.",
+  zwei_faktor: "Für dieses Konto ist eine Zwei-Faktor-Anmeldung eingerichtet. Bitte mit Benutzername, Kennwort und Code anmelden.",
 };
 
 function idpFehlerText(kennung) {

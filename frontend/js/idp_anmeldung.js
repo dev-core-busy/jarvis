@@ -8,8 +8,13 @@
       Schein im HttpOnly-Cookie. Diese Datei tauscht ihn per fetch gegen die
       Sitzung (/api/login/oidc/einloesen) – auf demselben Weg wie die
       Kennwortanmeldung (Sitzungs-Cookie + CSRF-Token in der Antwort).
-      Einen Zwei-Faktor-Code fragt der Server dabei nie ab (Betreiberentscheid
-      2026-11-20); Administratoren holen ihre Rechte am Zahnrad.
+      Zwei-Faktor-Code (Betreiberentscheid 2026-11-29, Befund Mythos 5.2
+      Punkt 5 – loest den vom 2026-11-20 ab): hat ein Nicht-Admin eine eigene
+      2FA, antwortet der Server mit requires_totp; dann erscheint
+      #idp-totp-bereich, und der Code geht mit demselben Schein erneut an
+      /einloesen (totp_code). Der Schein bleibt dafuer gueltig (2 min,
+      hoechstens 3 falsche Codes). Administratoren werden nicht gefragt, sie
+      holen ihre Rechte am Zahnrad.
    3. Fehler (/?idp_fehler=<kennung>) stehen in #login-error, uebersetzt.
    4. Kennwortanmeldung (AD, #kennwort-bereich) neben dem IdP: der Server
       meldet ad_modus (die Vorgabe entscheidet der Server, seit 2026-11-20
@@ -76,6 +81,8 @@
         abgelaufen: 'Die Anmeldung über das Firmenkonto ist abgelaufen. Bitte erneut versuchen.',
         abgebrochen: 'Die Anmeldung beim Firmenkonto wurde abgebrochen.',
         nicht_erreichbar: 'Der Anmeldedienst des Unternehmens ist gerade nicht erreichbar.',
+        bindung: 'Das Firmenkonto passt nicht mehr zu diesem Benutzer. Bitte den Administrator informieren.',
+        zwei_faktor: 'Für dieses Konto ist eine Zwei-Faktor-Anmeldung eingerichtet. Bitte mit Benutzername, Kennwort und Code anmelden.',
         konfiguration: 'Die Anmeldung über das Firmenkonto ist falsch eingerichtet. Bitte den Administrator informieren.',
         idp: 'Der Anmeldedienst des Unternehmens hat die Anmeldung abgelehnt.',
         token: 'Die Bestätigung des Anmeldedienstes war ungültig. Bitte den Administrator informieren.',
@@ -294,21 +301,59 @@
         window.location.replace(window.JarvisSitzung.rueckkehrZiel('/portal'));
     }
 
+    // Code-Feld nach der IdP-Rueckkehr (nur bei requires_totp).
+    function codeFeld(an) {
+        var b = $('idp-totp-bereich');
+        if (b) b.hidden = !an;
+        var i = $('idp-totp');
+        if (i) {
+            i.value = '';
+            if (an) { try { i.focus(); } catch (e) { /* ohne Fokus */ } }
+        }
+    }
+    function codeVerdrahten() {
+        var i = $('idp-totp'), k = $('idp-totp-senden');
+        function senden() {
+            var c = i ? i.value.replace(/\D/g, '') : '';
+            if (c.length === 6) einloesen(c);
+        }
+        if (i) {
+            i.addEventListener('input', function () {
+                var c = i.value.replace(/\D/g, '');
+                if (c.length === 6 && !laeuft) { i.value = c; senden(); }
+            });
+            // Enter darf nicht das Kennwortformular absenden, in dem das Feld steht.
+            i.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter') { ev.preventDefault(); senden(); }
+            });
+        }
+        if (k) k.addEventListener('click', senden);
+    }
+
     var laeuft = false;
-    async function einloesen() {
+    async function einloesen(code) {
         if (laeuft) return;
         laeuft = true;
+        var fe = $('login-error');
+        if (fe) fe.hidden = true;
         try {
             var res = await fetch('/api/login/oidc/einloesen', {
                 method: 'POST',
                 headers: window.JarvisSitzung.anmeldeKopf({ 'Content-Type': 'application/json' }),
-                body: '{}'
+                body: code ? JSON.stringify({ totp_code: code }) : '{}'
             });
             var data = {};
             try { data = await res.json(); } catch (e) { data = {}; }
             if (data.success && data.token) {
+                codeFeld(false);
                 await erfolg(data);
+            } else if (data.requires_totp) {
+                // Der Schein gilt weiter: nur den Code abfragen. Ein Text steht
+                // nur bei falschem Code da (nicht beim ersten "Code noetig").
+                codeFeld(true);
+                if (code) fehlerZeigen('login-error', data.error || T('login.failed', 'Anmeldung fehlgeschlagen.'));
             } else {
+                codeFeld(false);
                 ausweichen();
                 fehlerZeigen('login-error', data.error || T('login.failed', 'Anmeldung fehlgeschlagen.'));
             }
@@ -346,6 +391,7 @@
         autoLage.maske = autoLage.maske || !window.JarvisSitzung.token();
         autoHakenVerdrahten();
         aufklappVerdrahten();
+        codeVerdrahten();
         knopfZeigen();
         if (!q) return;
         if (fehler) {

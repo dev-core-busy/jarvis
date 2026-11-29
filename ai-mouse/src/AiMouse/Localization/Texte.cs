@@ -117,6 +117,13 @@ internal static class Texte
         "Sign-in permission cannot be checked right now. Please sign in with your password.");
     public static string IdpLizenz => T("Die Zahl der Benutzer für diese Lizenz ist erreicht.",
                                         "The number of users for this licence has been reached.");
+    public static string IdpBindung => T(
+        "Das Firmenkonto passt nicht mehr zu diesem Benutzer. Bitte den Administrator informieren.",
+        "The company account no longer matches this user. Please inform the administrator.");
+    // Konto mit eigener 2FA: die AI-Maus kann den Code nicht abfragen (Befund Mythos 5.2, Punkt 5).
+    public static string IdpZweiFaktor => T(
+        "Für dieses Konto ist eine Zwei-Faktor-Anmeldung eingerichtet. Die Anmeldung über das Firmenkonto ist hier nicht möglich.",
+        "Two-factor sign-in is set up for this account. Signing in with the company account is not possible here.");
     public static string IdpZustand => T(
         "Die Rückmeldung aus dem Browser gehört nicht zu dieser Anmeldung und wurde verworfen.",
         "The response from the browser does not belong to this sign-in and was discarded.");

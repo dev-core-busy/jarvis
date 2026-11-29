@@ -2155,6 +2155,7 @@ _ACTION_DETAILS = [
     ("POST",   r"/api/login/oidc/app-einloesen",        "Konto · Anmeldung über den IdP (App)"),
     ("POST",   r"/api/admin/oidc",                      "Einstellungen · IdP-Anmeldung geändert"),
     ("POST",   r"/api/admin/oidc/test",                 "Einstellungen · IdP-Verbindung getestet"),
+    ("DELETE", r"/api/admin/oidc/bindungen/[^/]+",      "Einstellungen · IdP-Bindung gelöst"),
     # Fehleranalyse (Einstellungen -> Fehleranalyse)
     ("POST",   r"/api/fehleranalyse/dossier",           "Einstellungen · Fehleranalyse · Dossier erstellt"),
     ("POST",   r"/api/fehleranalyse/analyse",           "Einstellungen · Fehleranalyse · Analyse angefordert"),
@@ -6524,9 +6525,12 @@ async def oidc_start(request: Request):
     nonce = _secrets.token_urlsafe(32)
     cookie_wert, bindung = _oidc.browser_bindung()
     redirect_uri = _oidc_redirect_uri(request, cfg)
+    # Gruppe = Client-Adresse (Befund Mythos 5.2, Punkt 6): wer /start flutet,
+    # verdraengt nur die eigenen Vorgaenge, nicht laufende Anmeldungen anderer.
     state = _oidc.VORGAENGE.neu({"nonce": nonce, "verifier": verifier, "bindung": bindung,
                                  "redirect_uri": redirect_uri, "issuer": cfg["issuer"],
-                                 "client_id": cfg["client_id"], "app": app_daten})
+                                 "client_id": cfg["client_id"], "app": app_daten},
+                                gruppe=ip)
     # Ohne Merkmal (Browser seit der letzten IdP-Anmeldung geschlossen, oder
     # ausdruecklich abgemeldet, oder nie angemeldet): der IdP muss neu
     # anmelden, statt eine noch offene Sitzung still weiterzubenutzen.
@@ -6634,16 +6638,46 @@ async def oidc_callback(request: Request):
     if not _lic_ok:
         return _z(request, "lizenz", konto, _lic_grund)
 
+    # Bindung iss+sub <-> Konto (Befund Mythos 5.2, Punkt 4): der Name allein
+    # bestimmt das Konto nicht mehr. Hier nur PRUEFEN – festgeschrieben wird
+    # erst beim erfolgreichen Einloesen (sonst bände ein Fremder mit
+    # umbenanntem IdP-Konto sein sub schon vor der 2FA an das Opfer).
+    anker = _oidc.anker(cfg["issuer"], claims.get("sub"))
+    try:
+        urteil = await asyncio.to_thread(_oidc.bindung_pruefen, konto, cfg["issuer"], anker)
+    except _oidc.OidcFehler as e:
+        return _z(request, e.code, konto, str(e))
+    if urteil not in ("ok", "neu"):
+        _sicherheits_log.ereignis("oidc_bindung", benutzer=konto, ip=ip,
+                                  ergebnis="abgewiesen", grund=urteil)
+        return _z(request, "bindung", konto,
+                  "IdP-Konto passt nicht zur Bindung (%s)" % urteil)
+
+    # Konten mit eigener 2FA (Befund Mythos 5.2, Punkt 5, Betreiberentscheid
+    # 2026-11-29): im Portal fragt das Einloesen den Code ab; die Clients
+    # (Outlook, Excel, Browser, AI-Maus) koennen das nicht – dort KEINE
+    # IdP-Anmeldung, wie beim Outlook-SSO. Administratoren werden bei der
+    # Anmeldung nie gefragt (Rechte erst am Zahnrad, App-Sitzungen ohne Admin).
+    if _app:
+        try:
+            _zf = _oidc_braucht_2fa(konto)
+        except AuthStateUnlesbar:
+            return _z(request, "pruefung", konto, "Anmeldedaten des Servers nicht lesbar")
+        if _zf:
+            return _z(request, "zwei_faktor", konto, "Konto mit eigener 2FA (App ohne Code)")
+
     # Zugangsdaten erst NACH allen Pruefungen holen: ein abgewiesenes Konto
     # bekommt keine Anfrage an userinfo und keinen Schein mit Geheimnissen.
     zugaenge = await _oidc_zugaenge_holen(claims, doc, tausch.get("access_token", ""), ctx)
     if _app:
         app_code = _oidc.APP_CODES.neu({"konto": konto, "zugaenge": zugaenge,
-                                        "art": _app["art"], "challenge": _app["challenge"]})
+                                        "art": _app["art"], "challenge": _app["challenge"],
+                                        "issuer": cfg["issuer"], "anker": anker})
         print(f"[AUTH] IdP-Anmeldung geprueft, Einmal-Code fuer {_app['art']} ausgestellt: "
               f"{konto} ({ip})", flush=True)
         return _z(request, code=app_code)
-    schein = _oidc.SCHEINE.neu({"konto": konto, "zugaenge": zugaenge})
+    schein = _oidc.SCHEINE.neu({"konto": konto, "zugaenge": zugaenge,
+                                "issuer": cfg["issuer"], "anker": anker})
     resp = _z(request)
     _oidc_cookie(resp, _OIDC_COOKIE_SCHEIN, schein, _oidc.SCHEIN_TTL_S)
     print(f"[AUTH] IdP-Anmeldung geprueft, Schein ausgestellt: {konto} ({ip})", flush=True)
@@ -6655,11 +6689,13 @@ async def oidc_callback(request: Request):
 async def oidc_einloesen(request: Request):
     """Einloese-Schein gegen eine Sitzung tauschen (fetch von der Anmeldeseite).
 
-    2FA (Betreiberentscheid 2026-11-20): bei der Anmeldung ueber das
-    Firmenkonto wird fuer NIEMANDEN ein Code abgefragt. Die Sitzung beginnt
-    ohne Admin-Rechte; ein Administrator holt sie am Zahnrad, IMMER mit dem
-    eigenen Code. Den Schalter "MFA des IdP zaehlt als zweiter Faktor" samt
-    Nachweis gibt es seit 2026-11-20 nicht mehr – er haette nichts mehr bewirkt."""
+    2FA (Betreiberentscheid 2026-11-29, Befund Mythos 5.2 Punkt 5 – loest den
+    vom 2026-11-20 ab): Nicht-Admins mit eigener 2FA geben hier ihren Code ein,
+    wie bei der Kennwortanmeldung (Rumpf ``{"totp_code": …}``; ohne Code
+    ``requires_totp``, der Schein bleibt dann gueltig). Administratoren werden
+    nicht gefragt: die Sitzung beginnt ohne Admin-Rechte, geholt werden sie am
+    Zahnrad, IMMER mit dem eigenen Code. Die MFA des IdP zaehlt nirgends als
+    zweiter Faktor (Schalter seit 2026-11-20 entfernt)."""
     try:
         resp = await _oidc_einloesen_ablauf(request)
     except AuthStateUnlesbar:
@@ -6693,12 +6729,43 @@ async def _oidc_einloesen_ablauf(request: Request):
         _oidc_cookie_weg(_gesperrt, _OIDC_COOKIE_SCHEIN)
         return _gesperrt
 
+    # Eigene 2FA eines Nicht-Admins: Code wie bei der Kennwortanmeldung. Der
+    # Schein bleibt bis zum richtigen Code gueltig, hoechstens
+    # SCHEIN_MAX_VERSUCHE falsche Codes (danach neu ueber den IdP).
+    _mit_2fa = False
+    if _oidc_braucht_2fa(konto):
+        body = await _json_objekt(request)
+        totp_code = str((body or {}).get("totp_code") or "").strip() \
+            if isinstance(body, dict) else ""
+        if not totp_code:
+            return JSONResponse({"success": False, "requires_totp": True,
+                                 "error": "2FA-Code erforderlich"})
+        _totp_fehler = await _totp_code_pruefen(konto, _get_user_auth_state(konto)["totp_secret"],
+                                                totp_code)
+        if _totp_fehler is not None:
+            _text, _status, _zaehlt = _totp_fehler
+            rest = _oidc.SCHEIN_MAX_VERSUCHE
+            if _zaehlt:
+                _record_login_attempt(ip, konto)
+                rest = _oidc.SCHEINE.fehlversuch(schein_id, _oidc.SCHEIN_MAX_VERSUCHE)
+            resp = JSONResponse({"success": False, "requires_totp": rest > 0,
+                                 "abgelaufen": rest <= 0, "error": _text},
+                                status_code=_status)
+            if rest <= 0:
+                _oidc_cookie_weg(resp, _OIDC_COOKIE_SCHEIN)
+            return resp
+        _mit_2fa = True
+
     # Ab hier ist die Anmeldung entschieden: Schein verbrauchen (einmalig).
     if _oidc.SCHEINE.nehmen(schein_id) is None:
         return JSONResponse({"success": False, "abgelaufen": True,
                              "error": "Die Anmeldung über das Firmenkonto ist abgelaufen. "
                                       "Bitte erneut anmelden."}, status_code=401)
-    token = generate_token(konto)
+    _abgelehnt = await _oidc_bindung_festschreiben(konto, schein, ip)
+    if _abgelehnt is not None:
+        _oidc_cookie_weg(_abgelehnt, _OIDC_COOKIE_SCHEIN)
+        return _abgelehnt
+    token = generate_token(konto, mit_2fa=_mit_2fa)
     _anmelde_schutz.erfolg(konto)
     try:
         _user_sessions.record_login(konto, ip, display=_display_name(konto))
@@ -6790,6 +6857,9 @@ async def _oidc_app_einloesen_ablauf(request: Request):
         return JSONResponse({"success": False, "abgelaufen": True,
                              "error": "Die Anmeldung über das Firmenkonto ist abgelaufen. "
                                       "Bitte erneut anmelden."}, status_code=401)
+    _abgelehnt = await _oidc_bindung_festschreiben(konto, eintrag, ip)
+    if _abgelehnt is not None:
+        return _abgelehnt
     art = _oidc.app_art(eintrag.get("art"))
     nur_maus = art == "ai-maus"
     token = generate_token(konto, ohne_admin=True, nur_ai_maus=nur_maus)
@@ -6811,6 +6881,50 @@ async def _oidc_app_einloesen_ablauf(request: Request):
         daten["idp_zugaenge"] = await _idp_zugaenge_uebernehmen(
             konto, eintrag.get("zugaenge") or {})
     return JSONResponse(daten)
+
+
+def _oidc_braucht_2fa(konto: str) -> bool:
+    """Nicht-Admin mit eingerichteter eigener 2FA – dieselbe Bedingung wie bei
+    der Kennwortanmeldung (Administratoren: Code erst am Zahnrad). Wirft
+    ``AuthStateUnlesbar`` (fail-closed), statt "keine 2FA" anzunehmen."""
+    if _konto_ist_admin(konto):
+        return False
+    st = _get_user_auth_state(konto)
+    return bool(st.get("totp_enabled") and st.get("totp_secret"))
+
+
+async def _oidc_bindung_festschreiben(konto: str, eintrag: dict, ip: str):
+    """Bindung iss+sub <-> Konto beim erfolgreichen Einloesen anlegen bzw.
+    bestaetigen (Befund Mythos 5.2, Punkt 4). ``None`` = weiter, sonst die
+    Abweisung (403). Ein Schein ohne Anker (vor diesem Stand ausgestellt,
+    hoechstens zwei Minuten alt) gilt als abgelaufen."""
+    from backend import oidc_anmeldung as _oidc  # noqa: PLC0415
+    abgelaufen = JSONResponse({"success": False, "abgelaufen": True,
+                               "error": "Die Anmeldung über das Firmenkonto ist abgelaufen. "
+                                        "Bitte erneut anmelden."}, status_code=401)
+    anker = str(eintrag.get("anker") or "")
+    issuer = str(eintrag.get("issuer") or "")
+    if not anker or not issuer:
+        return abgelaufen
+    try:
+        urteil = await asyncio.to_thread(_oidc.bindung_festschreiben, konto, issuer, anker)
+    except _oidc.OidcFehler as e:
+        print(f"[AUTH] IdP-Bindung fuer {konto} nicht pruefbar: {e}", flush=True)
+        return JSONResponse({"success": False,
+                             "error": "Die Anmeldeberechtigung ist gerade nicht prüfbar. "
+                                      "Bitte mit Kennwort anmelden."}, status_code=503)
+    if urteil == "neu":
+        _sicherheits_log.ereignis("oidc_bindung", benutzer=konto, ip=ip, ergebnis="angelegt")
+        print(f"[AUTH] IdP-Konto an {konto} gebunden (erste Anmeldung)", flush=True)
+    if urteil in ("ok", "neu"):
+        return None
+    _sicherheits_log.ereignis("oidc_bindung", benutzer=konto, ip=ip, ergebnis="abgewiesen",
+                              grund=urteil)
+    print(f"[AUTH] IdP-Anmeldung abgewiesen ({ip}): {konto} – Bindung passt nicht ({urteil})",
+          flush=True)
+    return JSONResponse({"success": False,
+                         "error": "Das Firmenkonto passt nicht mehr zu diesem Benutzer. "
+                                  "Bitte den Administrator informieren."}, status_code=403)
 
 
 async def _oidc_zugaenge_holen(claims: dict, doc: dict, access_token: str, ctx) -> dict:
@@ -6998,6 +7112,36 @@ async def oidc_einstellungen_setzen(request: Request, user: str = Depends(requir
     print(f"[AUTH] IdP-Einstellungen geaendert durch {user}: "
           f"{', '.join(sorted(neu)) or 'nichts'}", flush=True)
     return await oidc_einstellungen_lesen(request, user)
+
+
+@app.get("/api/admin/oidc/bindungen")
+async def oidc_bindungen_lesen(user: str = Depends(require_local_auth)):
+    """Konten, deren IdP-Konto gebunden ist (Befund Mythos 5.2, Punkt 4) – ohne Hashes."""
+    from backend import oidc_anmeldung as _oidc
+    try:
+        liste = await asyncio.to_thread(_oidc.bindungen_uebersicht)
+    except _oidc.OidcFehler as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    return JSONResponse({"ok": True, "bindungen": liste})
+
+
+@app.delete("/api/admin/oidc/bindungen/{konto}")
+async def oidc_bindung_loesen(konto: str, request: Request,
+                              user: str = Depends(require_local_auth)):
+    """Bindung eines Kontos loesen – wenn sein IdP-Konto neu angelegt wurde.
+    Die naechste erfolgreiche IdP-Anmeldung bindet neu."""
+    from backend import oidc_anmeldung as _oidc
+    _note_activity(user, request)
+    k = _norm_login(konto)
+    try:
+        n = await asyncio.to_thread(_oidc.bindung_loesen, k)
+    except _oidc.OidcFehler as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    ip = request.client.host if request.client else ""
+    _sicherheits_log.ereignis("oidc_bindung", benutzer=k, ip=ip, ergebnis="geloest",
+                              durch=_norm_login(user), anzahl=n)
+    print(f"[AUTH] IdP-Bindung von {k} geloest durch {user} ({n})", flush=True)
+    return JSONResponse({"ok": True, "entfernt": n})
 
 
 @app.post("/api/admin/oidc/test")

@@ -100,6 +100,21 @@
                     <span class="btn-text" data-i18n="login.submit">ANMELDEN</span>
                 </button>
                 </div>
+                <!-- Zwei-Faktor-Code nach der Rueckkehr vom IdP (Befund Mythos 5.2, Punkt 5,
+                     Betreiberentscheid 2026-11-29): nur fuer Nicht-Admins mit eigener 2FA,
+                     sichtbar erst, wenn /api/login/oidc/einloesen requires_totp meldet.
+                     Bewusst NICHT #totp-row: die liegt in der (evtl. eingeklappten)
+                     Kennwortanmeldung. Logik: idp_anmeldung.js -->
+                <div id="idp-totp-bereich" class="form-group" hidden style="text-align:left;margin-bottom:14px;">
+                    <p class="kb-hint" data-i18n="login.idp_totp_hinweis" style="margin:0 0 8px;">Für dieses Konto ist eine Zwei-Faktor-Anmeldung eingerichtet. Bitte den Code aus der Authenticator-App eingeben.</p>
+                    <label for="idp-totp" style="display:block;font-size:0.8rem;color:var(--text-muted);margin-bottom:6px;font-weight:500;letter-spacing:0.05em;" data-i18n="login.totp.label">2FA-CODE</label>
+                    <input data-tabfill-nein="Einmalcode – nur das Format, kein Wert" type="text" id="idp-totp" placeholder="6-stelliger Code" data-i18n-placeholder="login.totp.ph"
+                        autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+                        style="width:100%;box-sizing:border-box;background:rgba(var(--fg-rgb),0.05);border:1px solid var(--border);border-radius:var(--radius-md);padding:11px 14px;color:var(--text-primary);font-size:1.2rem;font-family:var(--font-mono);text-align:center;letter-spacing:8px;font-weight:600;outline:none;margin-bottom:10px;">
+                    <button type="button" class="btn-login" id="idp-totp-senden" style="width:100%;">
+                        <span class="btn-text" data-i18n="login.idp_totp_senden">Bestätigen</span>
+                    </button>
+                </div>
                 <p id="login-error" class="login-error" hidden></p>
 
                 <!-- Anmeldung ueber den IdP (OpenID Connect). Ein LINK, kein Formular:
@@ -6502,6 +6517,14 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <button type="button" id="idp-testen" class="sec-btn" data-i18n="security.idp_testen">Verbindung testen</button>
                                 </div>
                                 <div id="idp-msg" role="status" style="font-size:0.85rem;margin-top:8px;color:var(--text-primary);white-space:pre-line;"></div>
+                                <!-- Gebundene Firmenkonten (Befund Mythos 5.2, Punkt 4): iss+sub je Konto,
+                                     GET/DELETE /api/admin/oidc/bindungen. Logik: settings_idp.js -->
+                                <div id="idp-bindungen-block" style="margin-top:14px;">
+                                    <div style="font-weight:600;font-size:0.9rem;margin-bottom:4px;" data-i18n="security.idp_bindungen_titel">Gebundene Firmenkonten</div>
+                                    <div class="kb-hint" style="margin:0 0 6px;" data-i18n="security.idp_bindungen_hinweis">Bei der ersten Anmeldung über den IdP wird das Firmenkonto fest an den Benutzer gebunden. Ein anderes Firmenkonto mit demselben Namen wird danach abgewiesen. Wurde ein Firmenkonto beim IdP neu angelegt, hier die Bindung lösen – die nächste Anmeldung bindet neu.</div>
+                                    <ul id="idp-bindungen" style="list-style:none;margin:0;padding:0;font-size:0.85rem;"></ul>
+                                    <div id="idp-bindungen-msg" role="status" style="font-size:0.85rem;margin-top:4px;color:var(--text-primary);"></div>
+                                </div>
                                     </div>
                                 </details>
 
@@ -6517,7 +6540,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <!-- BSI H4 (CSP ohne Inline-Skript, 2026-10-04): ausgelagert nach js/settings_ad.js,
                                      synchron an derselben Stelle – Zeitpunkt unveraendert. -->
                                 <script src="/static/js/settings_ad.js?v=11"></script>
-                                <script src="/static/js/settings_idp.js?v=10"></script>
+                                <script src="/static/js/settings_idp.js?v=11"></script>
                             </div>
                         </div>
 
@@ -6988,9 +7011,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=557"></script>
-    <script src="/static/js/i18n_fr.js?v=31"></script>
-    <script src="/static/js/i18n_nl.js?v=15"></script>
+    <script src="/static/js/i18n.js?v=558"></script>
+    <script src="/static/js/i18n_fr.js?v=32"></script>
+    <script src="/static/js/i18n_nl.js?v=16"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7051,7 +7074,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/sysload.js?v=12"></script>
     <script src="/static/js/syspackages.js?v=27"></script>
     <script src="/static/js/zugang_anmeldung.js?v=2"></script>
-    <script src="/static/js/idp_anmeldung.js?v=8"></script>
+    <script src="/static/js/idp_anmeldung.js?v=9"></script>
     <script src="/static/js/agent_roles.js?v=5"></script>
     <script src="/static/js/model_caps.js?v=9"></script>
     <script src="/static/js/alpha_sort.js?v=2"></script>

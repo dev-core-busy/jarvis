@@ -326,7 +326,7 @@ for (const wurzel of ["chrome", "browser", "gemischt"]) {
   // Alle vom Server vereinbarten Kennungen haben einen eigenen Text.
   const kennungen = ["nicht_eingerichtet", "zu_viele", "abgelaufen", "abgebrochen", "nicht_erreichbar",
                      "konfiguration", "idp", "token", "schluessel", "name", "lokal", "gesperrt",
-                     "keine_freigabe", "pruefung", "lizenz"];
+                     "keine_freigabe", "pruefung", "lizenz", "bindung", "zwei_faktor"];
   const fehlend = [];
   for (const k of kennungen) {
     const ux = umgebung({ flow: (url, rueck) => rueck + "?fehler=" + k + "&zustand="

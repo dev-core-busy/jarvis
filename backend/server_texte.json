@@ -2808,6 +2808,12 @@
    "en": "Build the AI Mouse application (provide .NET SDK and compile)",
    "fr": "Compiler l'application AI Mouse (fournir le SDK .NET et compiler)",
    "nl": "AI Mouse-toepassing bouwen (.NET SDK beschikbaar maken en compileren)"
+  },
+  {
+   "de": "Das Firmenkonto passt nicht mehr zu diesem Benutzer. Bitte den Administrator informieren.",
+   "en": "The company account no longer matches this user. Please inform the administrator.",
+   "fr": "Le compte d'entreprise ne correspond plus à cet utilisateur. Veuillez informer l'administrateur.",
+   "nl": "Het bedrijfsaccount past niet meer bij deze gebruiker. Informeer de beheerder."
   }
  ]
 }

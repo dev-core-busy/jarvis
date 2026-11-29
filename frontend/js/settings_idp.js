@@ -13,9 +13,12 @@
      leer, darunter steht nur, ob eines hinterlegt ist; leer speichern laesst
      es unveraendert.
    Den Schalter "Die Anmeldung ueber den IdP zaehlt als zweiter Faktor" samt
-   Nachweis gibt es seit 2026-11-20 nicht mehr: die IdP-Anmeldung fragt nie
-   einen Code ab, und Admin-Rechte gibt es nur am Zahnrad mit dem eigenen Code
-   – er haette nichts mehr bewirkt.
+   Nachweis gibt es seit 2026-11-20 nicht mehr: Admin-Rechte gibt es nur am
+   Zahnrad mit dem eigenen Code – er haette nichts mehr bewirkt.
+   * Liste "Gebundene Firmenkonten" (Befund Mythos 5.2, Punkt 4, 2026-11-29):
+     GET /api/admin/oidc/bindungen beim Aufklappen, Muelleimer je Zeile ->
+     DELETE /api/admin/oidc/bindungen/<konto> nach Rueckfrage. Gebraucht,
+     wenn ein Firmenkonto beim IdP neu angelegt wurde (neues sub).
    ═══════════════════════════════════════════════════════════════════ */
 (function () {
     'use strict';
@@ -190,9 +193,72 @@
         });
     }
 
+    // ── Gebundene Firmenkonten ──────────────────────────────────────────
+    function datum(ts) {
+        if (!ts) return '';
+        try { return new Date(ts * 1000).toLocaleDateString(window._lang || undefined); }
+        catch (e) { return ''; }
+    }
+    function bindungenZeigen(liste) {
+        var ul = $('idp-bindungen');
+        if (!ul) return;
+        ul.textContent = '';
+        if (!liste.length) {
+            meldung('idp-bindungen-msg', T('security.idp_bindungen_leer', 'Noch keine Bindungen.'));
+            return;
+        }
+        meldung('idp-bindungen-msg', '');
+        liste.forEach(function (b) {
+            var li = document.createElement('li');
+            li.style.cssText = 'display:flex;align-items:center;gap:8px;padding:3px 0;border-bottom:1px solid var(--border);';
+            var name = document.createElement('span');
+            name.style.flex = '1';
+            name.textContent = b.konto + (b.seit ? ' · ' + T('security.idp_bindung_seit', 'seit') + ' ' + datum(b.seit) : '');
+            var knopf = document.createElement('button');
+            knopf.type = 'button';
+            knopf.className = 'sec-btn';
+            knopf.title = T('security.idp_bindung_loesen', 'Bindung lösen');
+            knopf.setAttribute('aria-label', knopf.title);
+            if (window.JarvisIcons) window.JarvisIcons.setTrash(knopf);
+            knopf.addEventListener('click', function () { bindungLoesen(b.konto); });
+            li.appendChild(name);
+            li.appendChild(knopf);
+            ul.appendChild(li);
+        });
+    }
+    function bindungenLaden() {
+        anfrage('/api/admin/oidc/bindungen').then(function (res) {
+            if (!res.ok || !res.d.ok) {
+                meldung('idp-bindungen-msg', res.d.detail || res.d.error ||
+                    T('security.idp_laden_fehler', 'Die Einstellungen konnten nicht geladen werden.'), true);
+                return;
+            }
+            bindungenZeigen(res.d.bindungen || []);
+        }).catch(function () {
+            meldung('idp-bindungen-msg', T('security.idp_laden_fehler', 'Die Einstellungen konnten nicht geladen werden.'), true);
+        });
+    }
+    function bindungLoesen(konto) {
+        var frage = T('security.idp_bindung_frage', 'Bindung von {konto} lösen?').replace('{konto}', konto);
+        if (!window.confirm(frage)) return;
+        anfrage('/api/admin/oidc/bindungen/' + encodeURIComponent(konto), 'DELETE').then(function (res) {
+            if (!res.ok || !res.d.ok) {
+                meldung('idp-bindungen-msg', res.d.detail || res.d.error ||
+                    T('security.idp_speichern_fehler', 'Die Einstellungen konnten nicht gespeichert werden.'), true);
+                return;
+            }
+            bindungenLaden();
+        }).catch(function () {
+            meldung('idp-bindungen-msg', T('security.idp_speichern_fehler', 'Die Einstellungen konnten nicht gespeichert werden.'), true);
+        });
+    }
+
     function containerVerdrahten() {
         var det = document.querySelector('details.sec-sub[data-sub="idp"]');
-        if (det) det.addEventListener('toggle', function () { if (det.open && !geladen) laden(); });
+        if (det) det.addEventListener('toggle', function () {
+            if (det.open && !geladen) laden();
+            if (det.open) bindungenLaden();
+        });
         if ($('idp-speichern')) $('idp-speichern').addEventListener('click', speichern);
         if ($('idp-testen')) $('idp-testen').addEventListener('click', testen);
         if ($('idp-aktiv')) $('idp-aktiv').addEventListener('change', modusZeile);
@@ -211,5 +277,6 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
 
-    window.IdpEinstellungen = { _zeigen: zeigen, _laden: laden };
+    window.IdpEinstellungen = { _zeigen: zeigen, _laden: laden, _bindungenZeigen: bindungenZeigen,
+                                _bindungenLaden: bindungenLaden };
 })();

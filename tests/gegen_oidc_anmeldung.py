@@ -31,6 +31,7 @@ WAECHTER = ROOT / "tests" / "test_oidc_anmeldung.py"
 MOD = "backend/oidc_anmeldung.py"
 MAIN = "backend/main.py"
 SAP = "backend/sap_accounts.py"
+SBX = "backend/sandbox.py"
 VEM = "backend/vemas_accounts.py"
 FERTIG = "frontend/addin/idp-fertig.html"
 SICHERUNG = Path.home() / ".gegen_oidc_sicherung"
@@ -102,10 +103,11 @@ PROBEN = [
     ("Schein nicht verbraucht", MAIN,
      "    if _oidc.SCHEINE.nehmen(schein_id) is None:\n",
      "    if _oidc.SCHEINE.lesen(schein_id) is None:\n"),
-    # Seit 2026-11-20 zaehlt die IdP-Anmeldung nie als zweiter Faktor (Schalter
-    # und Nachweis entfernt) – die Sabotage stellt ein Token "mit 2FA" aus.
+    # Die MFA des IdP zaehlt nie als zweiter Faktor (Schalter und Nachweis seit
+    # 2026-11-20 entfernt); "mit 2FA" nur nach dem EIGENEN Code (seit
+    # 2026-11-29) – die Sabotage stellt ein Token "mit 2FA" ohne Code aus.
     ("IdP-Sitzung wieder 'mit 2FA'", MAIN,
-     "    token = generate_token(konto)\n    _anmelde_schutz.erfolg(konto)\n",
+     "    token = generate_token(konto, mit_2fa=_mit_2fa)\n    _anmelde_schutz.erfolg(konto)\n",
      "    token = generate_token(konto, mit_2fa=True)\n    _anmelde_schutz.erfolg(konto)\n"),
     # Zahnrad (2026-11-20): die IdP-Anmeldung fragt keinen Code mehr ab; die
     # Sitzung beginnt ohne Admin-Rechte, das Zahnrad wird angeboten.
@@ -215,8 +217,8 @@ PROBEN = [
      "        _oidc_cookie_weg(resp, _OIDC_COOKIE_SITZUNG)\n",
      "        pass\n"),
     ("id_token wieder im Schein", MAIN,
-     '    schein = _oidc.SCHEINE.neu({"konto": konto, "zugaenge": zugaenge})\n',
-     '    schein = _oidc.SCHEINE.neu({"konto": konto, "zugaenge": zugaenge, "id_token": id_token})\n'),
+     '    schein = _oidc.SCHEINE.neu({"konto": konto, "zugaenge": zugaenge,\n',
+     '    schein = _oidc.SCHEINE.neu({"konto": konto, "zugaenge": zugaenge, "id_token": id_token,\n'),
     ("logout leitet wieder zum IdP", MAIN,
      '    resp = JSONResponse({"ok": True})\n    kennung = request.cookies.get(_OIDC_COOKIE_SITZUNG)\n',
      '    resp = JSONResponse({"ok": True, "idp_abmeldung": "https://idp.beispiel.de/logout"})\n    kennung = request.cookies.get(_OIDC_COOKIE_SITZUNG)\n'),
@@ -279,14 +281,72 @@ PROBEN = [
      '    werte = [(k, v) for k, v in request.query_params.items()\n             if k not in ("umgeleitet", "ursprung", "usig")]\n',
      '    werte = []\n'),
     ("App: Vorgang ohne App-Angaben", MAIN,
-     '"client_id": cfg["client_id"], "app": app_daten})',
-     '"client_id": cfg["client_id"]})'),
+     '"client_id": cfg["client_id"], "app": app_daten},',
+     '"client_id": cfg["client_id"]},'),
     ("App: Rueckkehr ohne zustand", MAIN,
      '                                              "zustand": app.get("zustand", "")})\n',
      '                                              })\n'),
     ("App: Fertigseite gibt Referer weiter", FERTIG,
      '    <meta name="referrer" content="no-referrer">\n',
      ''),
+    # ── Befund Mythos 5.2 (2026-11-29), Punkte 4, 5, 6 ──
+    ("4: email ohne email_verified angenommen", MOD,
+     '    if claim == "email" and claims.get("email_verified") is not True:\n',
+     '    if False:\n'),
+    ("4: email_verified als Text 'true' genuegt", MOD,
+     '    if claim == "email" and claims.get("email_verified") is not True:\n',
+     '    if claim == "email" and not claims.get("email_verified"):\n'),
+    ("4: Callback prueft die Bindung nicht", MAIN,
+     '    if urteil not in ("ok", "neu"):\n        _sicherheits_log.ereignis("oidc_bindung", benutzer=konto, ip=ip,\n                                  ergebnis="abgewiesen", grund=urteil)\n        return _z(',
+     '    if False:\n        _sicherheits_log.ereignis("oidc_bindung", benutzer=konto, ip=ip,\n                                  ergebnis="abgewiesen", grund=urteil)\n        return _z('),
+    ("4: Callback schreibt die Bindung schon fest", MAIN,
+     '        urteil = await asyncio.to_thread(_oidc.bindung_pruefen, konto, cfg["issuer"], anker)\n',
+     '        urteil = await asyncio.to_thread(_oidc.bindung_festschreiben, konto, cfg["issuer"], anker)\n'),
+    ("4: Einloesen schreibt die Bindung nicht fest", MAIN,
+     '    _abgelehnt = await _oidc_bindung_festschreiben(konto, schein, ip)\n    if _abgelehnt is not None:\n        _oidc_cookie_weg(',
+     '    _abgelehnt = None\n    if _abgelehnt is not None:\n        _oidc_cookie_weg('),
+    ("4: App-Einloesen ohne Bindung", MAIN,
+     '    _abgelehnt = await _oidc_bindung_festschreiben(konto, eintrag, ip)\n',
+     '    _abgelehnt = None\n'),
+    ("4: Schein ohne Anker gilt", MAIN,
+     '    if not anker or not issuer:\n        return abgelaufen\n',
+     '    if not anker or not issuer:\n        return None\n'),
+    ("4: festschreiben ueberschreibt fremde Bindung", MOD,
+     '        if urteil not in ("ok", "neu"):\n            return urteil\n        jetzt',
+     '        if False:\n            return urteil\n        jetzt'),
+    ("4: Rueckrichtung (sub an anderem Konto) fehlt", MOD,
+     '            return "anderes_konto"\n',
+     '            pass\n'),
+    ("4: beschaedigte Bindungsdatei = keine Bindungen", MOD,
+     '        raise OidcFehler("Bindungen nicht lesbar (%s)." % type(e).__name__, "pruefung") from e\n',
+     '        return {}\n'),
+    ("4: Bindungsdatei nicht in der Sandbox gesperrt", SBX,
+     '    "data/oidc_bindungen.json",\n',
+     ''),
+    ("5: Einloesen ohne 2FA-Code", MAIN,
+     '    _mit_2fa = False\n    if _oidc_braucht_2fa(konto):\n',
+     '    _mit_2fa = False\n    if False:\n'),
+    ("5: falscher Code zaehlt nicht", MAIN,
+     '            if _zaehlt:\n                _record_login_attempt(ip, konto)\n                rest = _oidc.SCHEINE.fehlversuch(',
+     '            if False:\n                _record_login_attempt(ip, konto)\n                rest = _oidc.SCHEINE.fehlversuch('),
+    ("5: App mit 2FA-Konto bekommt Code", MAIN,
+     '        if _zf:\n',
+     '        if False:\n'),
+    ("5: Admins doch nach Code gefragt", MAIN,
+     '    if _konto_ist_admin(konto):\n        return False\n    st = _get_user_auth_state(konto)\n',
+     '    st = _get_user_auth_state(konto)\n'),
+    ("5: Sitzung nach dem Code ohne Merkmal 'mit 2FA'", MAIN,
+     '    token = generate_token(konto, mit_2fa=_mit_2fa)\n    _anmelde_schutz.erfolg(konto)\n',
+     '    token = generate_token(konto, mit_2fa=False)\n    _anmelde_schutz.erfolg(konto)\n'),
+    ("6: kein Kontingent je Gruppe", MOD,
+     '            while sum(1 for g in self._gruppe.values() if g == gruppe) >= self.max_gruppe:\n',
+     '            while False:\n'),
+    ("6: volle Ablage verdraengt global den Aeltesten", MOD,
+     '            self._weg(self._aeltester(groesste))\n',
+     '            self._weg(self._aeltester(None))\n'),
+    ("6: Start ohne Gruppe", MAIN,
+     '                                "client_id": cfg["client_id"], "app": app_daten},\n                                gruppe=ip)\n',
+     '                                "client_id": cfg["client_id"], "app": app_daten})\n'),
 ]
 DATEIEN = sorted({p[1] for p in PROBEN})
 

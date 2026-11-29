@@ -50,17 +50,36 @@ Lizenz, 2FA und Sitzung entscheidet ``main.py`` – dieselbe Trennung wie bei
 ``addin_sso.py``. Bewusst ohne Import von
 ``backend.config``: die Einstellungen kommen als Argument, damit ein Test das
 Modul ohne Live-``settings.json`` pruefen kann.
+
+BEFUND MYTHOS 5.2 (2026-11-29), PUNKTE 4 UND 6
+------------------------------------------------
+* **Kontozuordnung nicht mehr nur ueber den Namen.** Der Name aus dem Token
+  (``konto_aus_claims``) bestimmt das Konto, aber das unveraenderliche
+  Merkmal ``iss``+``sub`` wird beim ersten ERFOLGREICHEN Einloesen an das
+  Konto gebunden (``bindung_pruefen``/``bindung_festschreiben``, Datei
+  ``data/oidc_bindungen.json``, nur Hashes). Danach gilt: ein anderes ``sub``
+  mit demselben Namen (jemand hat beim IdP den Namen umvergeben) und
+  dasselbe ``sub`` mit einem anderen Namen werden abgewiesen. Geloest wird
+  eine Bindung nur vom Administrator (IdP-Konto neu angelegt).
+* **``email`` nur mit ``email_verified: true``** – eine unbestaetigte Adresse
+  kann sich jeder selbst eintragen.
+* **Anmeldevorgaenge nicht verdraengbar.** ``Ablage`` fuehrt je Gruppe (die
+  Client-Adresse beim Start) ein Kontingent; ist die Ablage voll, faellt der
+  aelteste Eintrag der GROESSTEN Gruppe heraus – wer mit vielen ``/start``-
+  Aufrufen flutet, verdraengt nur die eigenen Vorgaenge.
 """
 from __future__ import annotations
 
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
 import ssl
 import threading
 import time
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urlparse, urlsplit, quote
 
@@ -81,6 +100,13 @@ APP_CODE_TTL_S = 120
 # Wie lange der Eintrag einer IdP-Anmeldung je Browser vorgehalten wird.
 IDP_SITZUNG_TTL_S = 24 * 3600
 MAX_EINTRAEGE = 2000
+# Hoechstzahl offener Eintraege je Gruppe (Client-Adresse beim Start). Grosszuegig,
+# weil hinter einem NAT viele Benutzer dieselbe Adresse teilen; entscheidend ist,
+# dass bei voller Ablage zuerst die groesste Gruppe Eintraege verliert.
+MAX_JE_GRUPPE = 100
+# Bindung iss+sub <-> Konto (siehe Modulkopf). Ohne config-Import: Pfad relativ
+# zum Repo, ein Test setzt ihn um.
+BINDUNG_DATEI = Path(__file__).resolve().parent.parent / "data" / "oidc_bindungen.json"
 # Claims, aus denen der Kontoname kommen darf (feste Liste fuer die Maske).
 NAMENSCLAIMS = ("preferred_username", "sub", "upn", "email", "samaccountname", "username")
 # Erlaubte Zeichen eines Kontonamens NACH der Normierung (sAMAccountName ohne
@@ -589,6 +615,13 @@ def konto_aus_claims(claims: dict, claim: str, erlaubte_domaenen: set[str]) -> s
     roh = claims.get(claim)
     if not isinstance(roh, str) or not roh.strip():
         raise OidcFehler("Das id_token enthaelt keinen Namen im Claim %r." % claim, "name")
+    # Eine E-Mail-Adresse traegt beim IdP oft der Benutzer selbst ein; ohne
+    # Bestaetigung (``email_verified`` streng true, kein "true"-Text) ist sie
+    # kein Beleg fuer das Konto (Befund Mythos 5.2, Punkt 4).
+    if claim == "email" and claims.get("email_verified") is not True:
+        raise OidcFehler("Der Claim 'email' ist nicht bestaetigt (email_verified fehlt oder "
+                         "ist nicht true) – fuer die Zuordnung upn/preferred_username "
+                         "verwenden.", "name")
     roh = roh.strip()
     if "\\" in roh:
         dom, _, name = roh.partition("\\")
@@ -620,25 +653,54 @@ class Ablage:
     erneut. Obergrenze, damit ein Angreifer mit vielen ``/start``-Aufrufen den
     Speicher nicht fuellt (die aeltesten fallen zuerst heraus)."""
 
-    def __init__(self, ttl_s: int, max_eintraege: int = MAX_EINTRAEGE):
+    def __init__(self, ttl_s: int, max_eintraege: int = MAX_EINTRAEGE,
+                 max_je_gruppe: int = MAX_JE_GRUPPE):
         self.ttl_s = ttl_s
         self.max = max_eintraege
+        self.max_gruppe = max_je_gruppe
         self._d: dict[str, tuple[float, dict]] = {}
+        # Schluessel -> Gruppe (nur fuer Eintraege, die mit Gruppe angelegt wurden)
+        self._gruppe: dict[str, str] = {}
         self._lock = threading.Lock()
 
-    def _aufraeumen(self, jetzt: float) -> None:
-        for k in [k for k, (t, _) in self._d.items() if jetzt - t > self.ttl_s]:
-            del self._d[k]
-        while len(self._d) >= self.max:
-            aeltester = min(self._d, key=lambda k: self._d[k][0])
-            del self._d[aeltester]
+    def _weg(self, k: str) -> None:
+        self._d.pop(k, None)
+        self._gruppe.pop(k, None)
 
-    def neu(self, daten: dict) -> str:
+    def _aeltester(self, gruppe: str | None) -> str:
+        kand = [k for k in self._d if gruppe is None or self._gruppe.get(k, "") == gruppe]
+        return min(kand, key=lambda k: self._d[k][0])
+
+    def _aufraeumen(self, jetzt: float, gruppe: str) -> None:
+        for k in [k for k, (t, _) in self._d.items() if jetzt - t > self.ttl_s]:
+            self._weg(k)
+        # Kontingent der eigenen Gruppe: wer viele Vorgaenge anlegt, verliert
+        # zuerst seine eigenen aeltesten.
+        if gruppe:
+            while sum(1 for g in self._gruppe.values() if g == gruppe) >= self.max_gruppe:
+                self._weg(self._aeltester(gruppe))
+        # Volle Ablage: der aelteste Eintrag der GROESSTEN Gruppe faellt heraus
+        # (Befund Mythos 5.2, Punkt 6 – vorher der global aelteste, also ein
+        # fremder, laufender Anmeldevorgang). Eintraege ohne Gruppe zaehlen
+        # gemeinsam als Gruppe "".
+        while len(self._d) >= self.max:
+            zahl: dict[str, int] = {}
+            for k in self._d:
+                g = self._gruppe.get(k, "")
+                zahl[g] = zahl.get(g, 0) + 1
+            groesste = max(zahl, key=lambda g: zahl[g])
+            self._weg(self._aeltester(groesste))
+
+    def neu(self, daten: dict, gruppe: str = "") -> str:
+        """Eintrag anlegen. ``gruppe``: wer ihn veranlasst hat (Client-Adresse)."""
         schluessel = secrets.token_urlsafe(32)
         jetzt = time.time()
+        gruppe = str(gruppe or "")
         with self._lock:
-            self._aufraeumen(jetzt)
+            self._aufraeumen(jetzt, gruppe)
             self._d[schluessel] = (jetzt, dict(daten))
+            if gruppe:
+                self._gruppe[schluessel] = gruppe
         return schluessel
 
     def lesen(self, schluessel: str) -> dict | None:
@@ -647,7 +709,7 @@ class Ablage:
             if not ein:
                 return None
             if time.time() - ein[0] > self.ttl_s:
-                del self._d[schluessel]
+                self._weg(schluessel)
                 return None
             return dict(ein[1])
 
@@ -655,6 +717,7 @@ class Ablage:
         """Lesen UND entfernen – ein zweiter Aufruf liefert None."""
         with self._lock:
             ein = self._d.pop(str(schluessel or ""), None)
+            self._gruppe.pop(str(schluessel or ""), None)
         if not ein or time.time() - ein[0] > self.ttl_s:
             return None
         return dict(ein[1])
@@ -669,7 +732,7 @@ class Ablage:
             t, daten = ein
             n = int(daten.get("versuche", 0)) + 1
             if n >= maximal:
-                del self._d[schluessel]
+                self._weg(schluessel)
                 return 0
             daten = dict(daten, versuche=n)
             self._d[schluessel] = (t, daten)
@@ -682,6 +745,131 @@ SCHEINE = Ablage(SCHEIN_TTL_S)
 APP_CODES = Ablage(APP_CODE_TTL_S)
 # Je Browser, der sich ueber den IdP angemeldet hat: das Konto. Schluessel steht im Sitzungs-Cookie ``__Host-jarvis_idp`` (main.py).
 IDP_SITZUNGEN = Ablage(IDP_SITZUNG_TTL_S)
+
+
+# ── Bindung iss+sub <-> Konto (Befund Mythos 5.2, Punkt 4) ───────────────────
+#
+# Gespeichert werden nur Hashes: ``konto -> {sha256(issuer): {"sub":
+# sha256(issuer|sub), "seit", "zuletzt"}}``. Je Issuer eine eigene Bindung –
+# ein Wechsel des IdP bindet beim ersten Einloesen neu, statt alle Konten zu
+# sperren. **Wer die Datei beschreiben kann, loest die Bindung eines fremden
+# Kontos** – deshalb steht sie in den Sperrlisten der Sandbox wie
+# ``addin_links.json``.
+
+_BINDUNG_LOCK = threading.Lock()
+
+
+def _iss_norm(issuer: str) -> str:
+    return str(issuer or "").strip().rstrip("/").lower()
+
+
+def anker(issuer: str, sub: Any) -> str:
+    """Hash des unveraenderlichen Merkmals – ``""``, wenn ``sub`` fehlt."""
+    s = sub if isinstance(sub, str) else ""
+    if not s.strip():
+        return ""
+    return hashlib.sha256(("%s|%s" % (_iss_norm(issuer), s)).encode("utf-8")).hexdigest()
+
+
+def _iss_schluessel(issuer: str) -> str:
+    return hashlib.sha256(_iss_norm(issuer).encode("utf-8")).hexdigest()[:32]
+
+
+def _bindungen_laden() -> dict:
+    """Fail-closed: eine unlesbare Datei wirft (``OidcFehler``), statt als
+    "keine Bindungen" zu gelten – sonst loeste eine beschaedigte Datei alle."""
+    try:
+        if not BINDUNG_DATEI.exists():
+            return {}
+        daten = json.loads(BINDUNG_DATEI.read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001
+        raise OidcFehler("Bindungen nicht lesbar (%s)." % type(e).__name__, "pruefung") from e
+    if not isinstance(daten, dict):
+        raise OidcFehler("Bindungen nicht lesbar (kein Objekt).", "pruefung")
+    return daten
+
+
+def _bindungen_speichern(daten: dict) -> None:
+    BINDUNG_DATEI.parent.mkdir(parents=True, exist_ok=True)
+    tmp = BINDUNG_DATEI.with_suffix(".tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(daten, f, indent=1, sort_keys=True)
+    os.replace(tmp, BINDUNG_DATEI)
+
+
+def _bindung_urteil(daten: dict, konto: str, iss_k: str, ank: str) -> str:
+    eigen = ((daten.get(konto) or {}).get(iss_k) or {}).get("sub")
+    if eigen:
+        return "ok" if secrets.compare_digest(str(eigen), ank) else "anderes_sub"
+    for k, v in daten.items():
+        if k != konto and isinstance(v, dict) \
+                and secrets.compare_digest(str((v.get(iss_k) or {}).get("sub") or ""), ank):
+            return "anderes_konto"
+    return "neu"
+
+
+def bindung_pruefen(konto: str, issuer: str, ank: str) -> str:
+    """``ok`` (gebunden, passt), ``neu`` (noch keine Bindung), ``anderes_sub``
+    (Konto gehoert einem anderen IdP-Konto), ``anderes_konto`` (dieses
+    IdP-Konto ist schon an ein anderes Jarvis-Konto gebunden). Ohne Anker
+    (kein ``sub``) wirft es – ein Token ohne ``sub`` ist nach OIDC Core ungueltig."""
+    if not ank:
+        raise OidcFehler("Das id_token enthaelt kein 'sub'.", "token")
+    with _BINDUNG_LOCK:
+        return _bindung_urteil(_bindungen_laden(), konto, _iss_schluessel(issuer), ank)
+
+
+def bindung_festschreiben(konto: str, issuer: str, ank: str) -> str:
+    """Wie ``bindung_pruefen``, legt bei ``neu`` die Bindung an und schreibt bei
+    ``ok`` den Zeitpunkt fort – beides unter EINER Sperre (zwei gleichzeitige
+    Erstanmeldungen koennen nicht beide binden)."""
+    if not ank:
+        raise OidcFehler("Das id_token enthaelt kein 'sub'.", "token")
+    iss_k = _iss_schluessel(issuer)
+    with _BINDUNG_LOCK:
+        daten = _bindungen_laden()
+        urteil = _bindung_urteil(daten, konto, iss_k, ank)
+        if urteil not in ("ok", "neu"):
+            return urteil
+        jetzt = int(time.time())
+        eintrag = dict((daten.get(konto) or {}).get(iss_k) or {"sub": ank, "seit": jetzt})
+        eintrag["zuletzt"] = jetzt
+        daten.setdefault(konto, {})[iss_k] = eintrag
+        try:
+            _bindungen_speichern(daten)
+        except OSError as e:
+            if urteil == "neu":
+                raise OidcFehler("Bindung nicht speicherbar (%s)." % e, "pruefung") from e
+        return urteil
+
+
+def bindung_loesen(konto: str) -> int:
+    """Alle Bindungen eines Kontos entfernen (Administrator, IdP-Konto neu
+    angelegt). Liefert die Zahl der entfernten Issuer-Eintraege."""
+    with _BINDUNG_LOCK:
+        daten = _bindungen_laden()
+        weg = daten.pop(konto, None)
+        if weg is None:
+            return 0
+        _bindungen_speichern(daten)
+        return len(weg) if isinstance(weg, dict) else 1
+
+
+def bindungen_uebersicht() -> list[dict]:
+    """Gebundene Konten fuer die Verwaltung – ohne Hashes."""
+    with _BINDUNG_LOCK:
+        daten = _bindungen_laden()
+    raus = []
+    for konto, v in daten.items():
+        if not isinstance(v, dict):
+            continue
+        zeiten = [e for e in v.values() if isinstance(e, dict)]
+        raus.append({"konto": konto,
+                     "seit": min((int(e.get("seit") or 0) for e in zeiten), default=0),
+                     "zuletzt": max((int(e.get("zuletzt") or 0) for e in zeiten), default=0)})
+    raus.sort(key=lambda e: e["konto"])
+    return raus
 
 
 def browser_bindung() -> tuple[str, str]:

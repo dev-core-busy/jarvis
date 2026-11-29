@@ -9,8 +9,9 @@
  *     echten Modulen i18n.js, sitzung.js, idp_anmeldung.js:
  *     Knopf nur bei aktiv:true, Fehlerkennung -> uebersetzter Text und
  *     Adresse aufgeraeumt, anmeldung=idp -> POST einloesen mit Sitzungs-Kopf,
- *     requires_totp -> Code-Block statt Formular, 6 Ziffern -> zweiter POST
- *     mit Code, Erfolg -> Token gespeichert + Weiterleitung auf /portal.
+ *     requires_totp -> Code-Feld #idp-totp-bereich (seit 2026-11-29 wieder,
+ *     Befund Mythos 5.2 Punkt 5), 6 Ziffern -> zweiter POST mit Code, Erfolg
+ *     -> Token gespeichert + Weiterleitung auf /portal.
  *  C  TEXTE: jeder login.idp_* / security.idp_* / security.sub_idp*-Schluessel
  *     aus Markup und Modulen steht in DE und EN; der Knopf nennt "(SSO)".
  *  D  AUTOMATISCH ANMELDEN (Haken #idp-auto, 2026-11-19): startet die
@@ -80,10 +81,21 @@ const knopf = SETTINGS.match(/<a id="btn-idp-login"[^>]*>/);
 check('Knopf ist ein Link auf /api/login/oidc/start', !!knopf && /href="\/api\/login\/oidc\/start"/.test(knopf[0]));
 const formStart = SETTINGS.indexOf('<form id="login-form"');
 const formEnde = SETTINGS.indexOf('</form>', formStart);
-// Die Code-Maske nach der IdP-Anmeldung ist seit 2026-11-20 entfernt (der
-// Server fragt dort nie mehr nach dem Code); das Formular selbst bleibt.
-check('Anmeldeformular vorhanden, keine IdP-Code-Maske mehr',
-      formStart > 0 && formEnde > formStart && !SETTINGS.includes('id="idp-totp"'));
+// Code-Feld nach der IdP-Anmeldung: seit 2026-11-29 wieder da (Befund Mythos
+// 5.2, Punkt 5) – fuer Nicht-Admins mit eigener 2FA, anfangs verborgen und
+// AUSSERHALB von #kennwort-bereich (der kann eingeklappt sein).
+{
+    const d1 = new JSDOM(SETTINGS.replace(/<script[\s\S]*?<\/script>/g, '')).window.document;
+    const tb = d1.getElementById('idp-totp-bereich');
+    check('Anmeldeformular vorhanden, Code-Feld der IdP-Anmeldung anfangs verborgen',
+          formStart > 0 && formEnde > formStart && !!tb && tb.hidden
+          && !!d1.getElementById('idp-totp') && !!d1.getElementById('idp-totp-senden'));
+    check('Code-Feld liegt NICHT in der (einklappbaren) Kennwortanmeldung',
+          !!tb && tb.closest('#kennwort-bereich') === null);
+    const kn = d1.getElementById('idp-totp-senden');
+    check('Bestaetigen-Knopf sendet das Kennwortformular nicht ab (type=button)',
+          !!kn && kn.getAttribute('type') === 'button');
+}
 check('Knopf-Bereich ist anfangs verborgen', /<div id="idp-login" hidden>/.test(SETTINGS));
 {
     // Struktur am DOM, nicht am Text: was gehoert zur Kennwortanmeldung?
@@ -205,22 +217,42 @@ function seite(url, antworten) {
     check('anmeldung=idp -> POST einloesen ohne Code', s.z.posts.length === 1 && !('totp_code' in s.z.posts[0]));
     check('Einloesen mit Sitzungs-Kopf (Cookie-Verfahren)', (s.z.koepfe[0] || {})['X-Jarvis-Sitzung'] === 'cookie',
           JSON.stringify(s.z.koepfe[0]));
-    check('keine Code-Maske mehr im Markup', s.d.getElementById('idp-totp') === null
-          && s.d.getElementById('idp-totp-code') === null);
+    check('ohne 2FA bleibt das Code-Feld verborgen', s.d.getElementById('idp-totp-bereich').hidden === true);
     check('Erfolg -> Token gespeichert', s.w.localStorage.getItem('jarvis_token') === 'CSRF'
           && s.w.localStorage.getItem('jarvis_user') === 'm.muster');
     check('Erfolg -> Weiterleitung (Navigation) ausgeloest', s.z.nav.length >= 1);
     s.w.close();
 
-    // Ein (veralteter) Server, der doch nach dem Code fragt: kein toter Zustand,
-    // sondern die Kennwortmaske mit der Meldung des Servers.
+    // Eigene 2FA (Befund Mythos 5.2, Punkt 5): Code-Feld, dann zweiter POST mit Code.
     s = seite('https://jarvis.test/?anmeldung=idp', { aktiv: true, einloesen: [
-        { status: 200, body: { success: false, requires_totp: true, error: '2FA-Code erforderlich' } }] });
+        { status: 200, body: { success: false, requires_totp: true, error: '2FA-Code erforderlich' } },
+        { status: 401, body: { success: false, requires_totp: true, error: 'Code falsch' } },
+        { status: 200, body: { success: true, token: 'CSRF', username: 'm.muster' } }] });
     await warte(80);
-    check('Code-Anforderung -> Kennwortmaske sichtbar, Meldung steht da, nichts gespeichert',
-          s.d.getElementById('login-form').hidden === false
-          && /2FA-Code/.test(s.d.getElementById('login-error').textContent)
-          && !s.w.localStorage.getItem('jarvis_token'));
+    check('requires_totp -> Code-Feld sichtbar, noch nichts gespeichert, kein Fehltext',
+          s.d.getElementById('idp-totp-bereich').hidden === false
+          && !s.w.localStorage.getItem('jarvis_token')
+          && s.d.getElementById('login-error').hidden !== false);
+    const ti = s.d.getElementById('idp-totp');
+    ti.value = '12345';
+    ti.dispatchEvent(new s.w.Event('input'));
+    await warte(30);
+    check('5 Ziffern -> noch kein zweiter POST', s.z.posts.length === 1);
+    ti.value = '000000';
+    ti.dispatchEvent(new s.w.Event('input'));
+    await warte(80);
+    check('6 Ziffern -> zweiter POST mit totp_code', s.z.posts.length === 2 && s.z.posts[1].totp_code === '000000',
+          JSON.stringify(s.z.posts));
+    check('falscher Code -> Meldung, Code-Feld bleibt, Feld geleert',
+          /Code falsch/.test(s.d.getElementById('login-error').textContent)
+          && s.d.getElementById('idp-totp-bereich').hidden === false && ti.value === '');
+    ti.value = '123456';
+    s.d.getElementById('idp-totp-senden').click();
+    await warte(80);
+    check('Knopf Bestaetigen -> dritter POST mit Code, Erfolg -> Token gespeichert, Weiterleitung',
+          s.z.posts.length === 3 && s.z.posts[2].totp_code === '123456'
+          && s.w.localStorage.getItem('jarvis_token') === 'CSRF' && s.z.nav.length >= 1,
+          JSON.stringify(s.z.posts));
     s.w.close();
 
     s = seite('https://jarvis.test/?anmeldung=idp', { aktiv: true, einloesen: [

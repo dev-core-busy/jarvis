@@ -268,6 +268,11 @@ _APP_DENY_REL = (
     # administrativen – Benutzer eintragen und sich anschliessend als dieser
     # anmelden. Das ist die direkteste Rechteerhoehung im ganzen Verzeichnis.
     "data/addin_links.json",
+    # Anmeldung ueber den IdP (backend/oidc_anmeldung.py, Befund Mythos 5.2):
+    # bindet das unveraenderliche IdP-Merkmal iss+sub an das Jarvis-Konto.
+    # SCHREIBEN heisst: die Bindung eines fremden Kontos loesen oder auf das
+    # eigene IdP-Konto umtragen – dann genuegt wieder der Name beim IdP.
+    "data/oidc_bindungen.json",
     # Keytab der entfallenen Windows-Anmeldung (Kerberos, bis 2026-11-27): sie
     # traegt den Dienstschluessel von HTTP/<server> und kann auf Servern noch
     # liegen. Jarvis nimmt keine Tickets mehr an, der Schluessel gilt aber im AD
@@ -466,7 +471,8 @@ PRIVATE_FILES = ("data/scheduled_jobs.json", "data/file_watchers.json",
                  "data/email_accounts.json", "data/email_rules.json",
                  "data/email_state.json", "data/email_log.jsonl",
                  "data/email_vorlagen.json",
-                 "data/addin_links.json", "data/sap_accounts.json",
+                 "data/addin_links.json", "data/oidc_bindungen.json",
+                 "data/sap_accounts.json",
                  "data/jira_accounts.json", "data/vemas_accounts.json",
                  "data/confluence_accounts.json",
                  "data/short_tracks.json", "data/short_tracks_log.jsonl",
@@ -922,6 +928,8 @@ SHELL_SECRET_PATHS = re.compile(
     # Outlook-Add-in: Postfach → Jarvis-Konto. Beschreibbar waere das die
     # kuerzeste Rechteerhoehung im Verzeichnis (siehe _APP_DENY_REL).
     r'addin_links\.json\b|'
+    # IdP-Anmeldung: Bindung iss+sub -> Konto (siehe _APP_DENY_REL).
+    r'oidc_bindungen\.json\b|'
     # Keytab (Altbestand der entfallenen Windows-Anmeldung, siehe
     # _APP_DENY_REL): bleibt gesperrt, solange sie auf einem Server liegen kann.
     r'\.keytab\b|/kerberos/http\b|'

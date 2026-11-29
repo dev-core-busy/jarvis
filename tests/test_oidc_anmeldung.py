@@ -64,6 +64,10 @@ except Exception as e:  # noqa: BLE001
     sys.exit(2)
 
 from backend import oidc_anmeldung as O  # noqa: E402
+import tempfile  # noqa: E402
+# Bindungen (Befund Mythos 5.2, Punkt 4) nie in data/ des Arbeitsbaums schreiben.
+_SAND = Path(tempfile.mkdtemp(prefix="oidc_bindung_"))
+O.BINDUNG_DATEI = _SAND / "oidc_bindungen.json"
 
 if getattr(sys.modules.get("backend.config"), "__file__", None):
     print("ABBRUCH: backend.config wurde geladen (schriebe die Live-settings.json).",
@@ -543,7 +547,8 @@ NOETIG = ("_oidc_schalter", "_oidc_konfig", "_oidc_redirect_uri",
           "oidc_einloesen", "_oidc_einloesen_ablauf", "oidc_start", "oidc_status",
           "_oidc_ad_modus", "oidc_einstellungen_lesen", "oidc_einstellungen_setzen",
           "_oidc_ursprung", "_oidc_ursprung_adresse", "_oidc_start_umleitung",
-          "logout")
+          "logout", "_oidc_braucht_2fa", "_oidc_bindung_festschreiben", "_totp_code_pruefen",
+          "oidc_bindungen_lesen", "oidc_bindung_loesen")
 for n in NOETIG:
     pruefe(n in FUNK, "%s existiert in main.py" % n)
 if not all(n in FUNK for n in NOETIG):
@@ -704,7 +709,9 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
               "_oidc_zugaenge_holen", "_idp_zugaenge_uebernehmen",
               "_oidc_ursprung", "_oidc_ursprung_adresse", "_oidc_start_umleitung",
               "_oidc_ursprung_sig", "_oidc_app_ursprung", "_oidc_app_parameter",
-              "_oidc_app_einloesen_ablauf", "logout", "oidc_start"):
+              "_oidc_app_einloesen_ablauf", "logout", "oidc_start",
+              "_oidc_braucht_2fa", "_oidc_bindung_festschreiben", "_totp_code_pruefen",
+              "oidc_bindungen_lesen", "oidc_bindung_loesen"):
         fn = FUNK[n]
         fn2 = ast.FunctionDef(name=fn.name, args=fn.args, body=fn.body, decorator_list=[],
                               returns=None, type_params=[]) if isinstance(fn, ast.FunctionDef) else \
@@ -869,42 +876,87 @@ pruefe(any(a == "anmeldung_fehlgeschlagen" and kw.get("weg") == "oidc" for a, kw
        "Fehlschlag steht im Sicherheitsprotokoll (weg=oidc)")
 
 
+def _mit_anker(daten):
+    """Schein/Code wie aus dem Callback: traegt Issuer und Anker. ``sub`` des
+    Pruefstands: "x1" fuer m.muster (wie claims()), sonst je Konto eigen."""
+    daten = dict(daten)
+    if "anker" not in daten:
+        k = daten.get("konto", "")
+        daten.update(issuer=ISS, anker=O.anker(ISS, "x1" if k == "m.muster" else "sub-" + k))
+    return daten
+
+
 def _einloesen(schein_daten=None, body=None, einst=None, schein_id=None, **kw):
     ns, log = _ns(einst or EINST, **kw)
-    sid = schein_id or O.SCHEINE.neu(schein_daten or {"konto": "m.muster"})
+    sid = schein_id or O.SCHEINE.neu(_mit_anker(schein_daten or {"konto": "m.muster"}))
     resp = asyncio.run(ns["_oidc_einloesen_ablauf"](
         _Req(cookies={"__Host-jarvis_oidc_schein": sid}, body=body)))
     return resp, json.loads(resp.body), log, sid
 
 
-r, d, log, sid = _einloesen()
-pruefe(r.status_code == 200 and d.get("success") and log["token"] == [("m.muster", {})],
+def _schein(konto="m.muster", sub="x1", **extra):
+    """Schein wie aus dem Callback: mit Issuer und Anker (Befund Mythos 5.2, Punkt 4)."""
+    d = {"konto": konto, "issuer": ISS, "anker": O.anker(ISS, sub)}
+    d.update(extra)
+    return d
+
+
+r, d, log, sid = _einloesen(_schein())
+pruefe(r.status_code == 200 and d.get("success")
+       and log["token"] == [("m.muster", {"mit_2fa": False})],
        "Sitzung ohne jedes Merkmal (kein 'mit 2FA', kein 'erhoeht')")
 r, d, log, _ = _einloesen(schein_id=sid)
 pruefe(r.status_code == 401 and d.get("abgelaufen") and not log["token"], "Schein ist einmalig")
 r, d, log, _ = _einloesen(schein_id="erfunden")
 pruefe(r.status_code == 401 and not log["token"], "unbekannter Schein -> 401")
 
-# Betreiberentscheid 2026-11-20: bei der Anmeldung ueber das Firmenkonto wird fuer
-# NIEMANDEN ein Code abgefragt, und sie zaehlt nie als zweiter Faktor – auch
-# nicht mit einem alten Eintrag "oidc_mfa_anerkennen" in settings.json oder
-# einem alten Schein mit "mfa_belegt" (Vorfall DEV: ein Admin ohne 2FA kam
-# darueber mit einem Klick am Zahnrad an die Rechte).
+# Betreiberentscheid 2026-11-29 (Befund Mythos 5.2, Punkt 5 – loest den vom
+# 2026-11-20 ab): Nicht-Admins mit eigener 2FA geben nach der IdP-Rueckkehr
+# ihren Code ein, wie bei der Kennwortanmeldung. Administratoren werden nicht
+# gefragt (Rechte erst am Zahnrad). Die MFA des IdP zaehlt nie als Faktor –
+# auch nicht mit altem "oidc_mfa_anerkennen" oder altem Schein "mfa_belegt".
 TOTP = {"totp_enabled": True, "totp_secret": "S"}
-r, d, log, sid = _einloesen(auth_state=TOTP)
-pruefe(d.get("success") and not d.get("requires_totp") and log["token"] == [("m.muster", {})],
-       "Konto mit eigener 2FA: KEIN Code, Sitzung ohne Merkmal")
-r, d, log, _ = _einloesen(auth_state=TOTP, body={"totp_code": "000000"})
-pruefe(d.get("success") and not log["versuche"],
-       "ein mitgeschickter (falscher) Code wird nicht ausgewertet – kein Fehlversuch")
+r, d, log, sid = _einloesen(_schein(), auth_state=TOTP)
+pruefe(not d.get("success") and d.get("requires_totp") and not log["token"],
+       "Konto mit eigener 2FA ohne Code: requires_totp, KEINE Sitzung")
+pruefe(O.SCHEINE.lesen(sid) is not None, "... der Schein bleibt fuer die Code-Eingabe gueltig")
+r, d, log, _ = _einloesen(schein_id=sid, auth_state=TOTP, body={"totp_code": "000000"})
+pruefe(not d.get("success") and r.status_code == 401 and d.get("requires_totp")
+       and log["versuche"] == ["m.muster"] and not log["token"],
+       "falscher Code: 401, Fehlversuch des Kontos, keine Sitzung")
+r, d, log, _ = _einloesen(schein_id=sid, auth_state=TOTP, body={"totp_code": "123456"})
+pruefe(d.get("success") and log["token"] == [("m.muster", {"mit_2fa": True})],
+       "richtiger Code: Sitzung mit Merkmal 'mit 2FA'")
+r, d, log, _ = _einloesen(schein_id=sid, auth_state=TOTP, body={"totp_code": "123456"})
+pruefe(r.status_code == 401 and not log["token"], "... und der Schein ist danach verbraucht")
+_sid3 = O.SCHEINE.neu(_schein())
+for _i in range(O.SCHEIN_MAX_VERSUCHE):
+    r, d, log, _ = _einloesen(schein_id=_sid3, auth_state=TOTP, body={"totp_code": "000000"})
+pruefe(d.get("abgelaufen") and not d.get("requires_totp") and O.SCHEINE.lesen(_sid3) is None,
+       "nach SCHEIN_MAX_VERSUCHE falschen Codes ist der Schein verbraucht (neu ueber den IdP)")
+r, d, log, _ = _einloesen(schein_id=_sid3, auth_state=TOTP, body={"totp_code": "123456"})
+pruefe(not log["token"], "... auch der richtige Code hilft dann nicht mehr")
+ns_u, _lg = _ns(EINST, auth_state=TOTP)
+
+
+def _unlesbar(u):
+    raise AuthStateUnlesbar("kaputt")
+
+
+ns_u["_get_user_auth_state"] = _unlesbar
+_sid4 = O.SCHEINE.neu(_schein())
+try:
+    asyncio.run(ns_u["_oidc_einloesen_ablauf"](_Req(cookies={"__Host-jarvis_oidc_schein": _sid4})))
+    pruefe(False, "unlesbarer Anmeldestand -> fail-closed (durchgegangen!)")
+except AuthStateUnlesbar:
+    pruefe(not _lg["token"], "unlesbarer Anmeldestand -> fail-closed (keine Sitzung, 503 aussen)")
 ALT = dict(EINST, oidc_mfa_anerkennen=True, oidc_mfa_nachweis="")
-r, d, log, _ = _einloesen({"konto": "m.muster", "mfa_belegt": True}, einst=ALT, auth_state=TOTP,
-                          admin=True)
-pruefe(d.get("success") and log["token"] == [("m.muster", {})]
+r, d, log, _ = _einloesen(_schein(mfa_belegt=True), einst=ALT, auth_state=TOTP, admin=True)
+pruefe(d.get("success") and log["token"] == [("m.muster", {"mit_2fa": False})]
        and d.get("is_admin") is False and d.get("admin_konto") is True
        and log["kontext"] == [("m.muster", False, False)],
-       "alter Schalter + alter Schein 'mfa_belegt': trotzdem KEIN 'mit 2FA', keine Admin-Rechte")
-r, d, log, _ = _einloesen(admin=True)
+       "Admin + alter Schalter + alter Schein 'mfa_belegt': kein Code, KEIN 'mit 2FA', keine Admin-Rechte")
+r, d, log, _ = _einloesen(_schein(), admin=True)
 pruefe(d.get("success") and d.get("is_admin") is False and d.get("admin_konto") is True
        and not d.get("requires_totp") and not d.get("requires_totp_setup")
        and log["kontext"] == [("m.muster", False, False)],
@@ -1084,9 +1136,13 @@ pruefe(d.get("idp_zugaenge") == ["sap"] and ("liste", "m.muster") not in log["zu
 r, d, log, _ = _mit_zug(anmeldungen=ALLE, block={"reason": "x", "incidents": []})
 pruefe(d.get("account_blocked") and not log["zugang"], "gesperrter Account: keine Zugangsdaten uebernommen")
 r, d, log, sid = _einloesen({"konto": "m.muster", "zugaenge": ZUG},
-                            auth_state=TOTP, anmeldungen=ALLE)
+                            auth_state=TOTP, anmeldungen=ALLE, body={"totp_code": "123456"})
 pruefe(d.get("success") and len(d.get("idp_zugaenge") or []) == 4,
-       "Konto mit eigener 2FA: ohne Code-Abfrage, Zugangsdaten aus dem Schein angemeldet")
+       "Konto mit eigener 2FA: nach dem Code Zugangsdaten aus dem Schein angemeldet")
+r, d, log, sid = _einloesen({"konto": "m.muster", "zugaenge": ZUG},
+                            auth_state=TOTP, anmeldungen=ALLE)
+pruefe(d.get("requires_totp") and not log["zugang"],
+       "Konto mit eigener 2FA ohne Code: noch KEINE Zugangsdaten uebernommen")
 
 
 # ═══ 2c. App-Anmeldung aus den Clients (2026-11-27) ══════════════════════════
@@ -1255,7 +1311,8 @@ def _app_einloesen(body, einst=None, **kw):
 
 
 def _code_neu(art="ai-maus"):
-    return O.APP_CODES.neu({"konto": "m.muster", "zugaenge": {}, "art": art, "challenge": CHA})
+    return O.APP_CODES.neu(_mit_anker({"konto": "m.muster", "zugaenge": {}, "art": art,
+                                       "challenge": CHA}))
 
 
 c = _code_neu()
@@ -1301,6 +1358,177 @@ pruefe('name="referrer" content="no-referrer"' in _fs, "Fertigseite: Adresse mit
 pruefe(not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", _fs), "Fertigseite: kein Inline-Skript (Inhaltsrichtlinie)")
 pruefe("messageParent(" in _fj and "replaceState(" in _fj and "fetch(" not in _fj,
        "Fertigseite: reicht weiter, leert die Adresse, ruft den Server NICHT selbst")
+
+
+# ═══ 2d. Befund Mythos 5.2 (2026-11-29): Punkte 4, 5, 6 ═══════════════════════
+abschnitt("2d. Befund Mythos 5.2: Bindung iss+sub, email_verified, 2FA in Apps, Kontingent")
+
+# ── Punkt 4a: email nur bestaetigt ────────────────────────────────────────────
+_dom = {"firma.local", "firma"}
+try:
+    _k = O.konto_aus_claims({"email": "m.muster@firma.local", "email_verified": True}, "email", _dom)
+    pruefe(_k == "m.muster", "Positivkontrolle: bestaetigte E-Mail ergibt das Konto")
+except O.OidcFehler as e:
+    print("ABBRUCH: bestaetigte E-Mail abgewiesen (%s) – Rest nicht deutbar" % e, file=sys.stderr)
+    sys.exit(2)
+for _ev, _txt in ((None, "fehlt"), (False, "false"), ("true", "Text 'true'"), (1, "Zahl 1")):
+    _c = {"email": "m.muster@firma.local"}
+    if _ev is not None:
+        _c["email_verified"] = _ev
+    try:
+        O.konto_aus_claims(_c, "email", _dom)
+        pruefe(False, "email_verified %s -> abgewiesen (durchgegangen!)" % _txt)
+    except O.OidcFehler as e:
+        pruefe(e.code == "name", "email_verified %s -> abgewiesen (%s)" % (_txt, e.code))
+pruefe(O.konto_aus_claims({"preferred_username": "m.muster"}, "preferred_username", _dom) == "m.muster",
+       "andere Namensclaims brauchen kein email_verified")
+
+# ── Punkt 4b: Bindung im Modul ────────────────────────────────────────────────
+_alt_datei = O.BINDUNG_DATEI
+O.BINDUNG_DATEI = _SAND / "bindung_modul.json"
+_a1, _a2 = O.anker(ISS, "s-1"), O.anker(ISS, "s-2")
+pruefe(_a1 and _a1 != _a2 and O.anker(ISS + "/", "s-1") == _a1 and O.anker(ISS, "") == ""
+       and O.anker(ISS, None) == "", "anker: Hash aus iss+sub, leer ohne sub")
+pruefe(O.bindung_pruefen("k1", ISS, _a1) == "neu" and not O.BINDUNG_DATEI.exists(),
+       "Positivkontrolle: unbekannt -> neu, und PRUEFEN schreibt nichts")
+pruefe(O.bindung_festschreiben("k1", ISS, _a1) == "neu" and O.BINDUNG_DATEI.exists(),
+       "festschreiben legt die Bindung an")
+pruefe(oct(O.BINDUNG_DATEI.stat().st_mode & 0o777) in ("0o640", "0o600"),
+       "Bindungsdatei nicht fuer alle lesbar (%s)" % oct(O.BINDUNG_DATEI.stat().st_mode & 0o777))
+_roh = O.BINDUNG_DATEI.read_text()
+pruefe("s-1" not in _roh and ISS not in _roh, "Datei traegt nur Hashes (weder sub noch Issuer im Klartext)")
+pruefe(O.bindung_pruefen("k1", ISS, _a1) == "ok", "gleiches sub -> ok")
+pruefe(O.bindung_pruefen("k1", ISS, _a2) == "anderes_sub",
+       "gleicher Name, anderes sub (Name beim IdP umvergeben) -> anderes_sub")
+pruefe(O.bindung_festschreiben("k1", ISS, _a2) == "anderes_sub"
+       and O.bindung_pruefen("k1", ISS, _a1) == "ok", "festschreiben ueberschreibt eine Bindung NIE")
+pruefe(O.bindung_pruefen("k2", ISS, _a1) == "anderes_konto",
+       "gebundenes sub mit anderem Namen -> anderes_konto")
+pruefe(O.bindung_festschreiben("k2", ISS, _a1) == "anderes_konto"
+       and O.bindung_pruefen("k2", ISS, O.anker(ISS, "s-3")) == "neu",
+       "festschreiben bindet ein schon gebundenes sub NICHT an ein zweites Konto")
+pruefe(O.bindung_pruefen("k1", "https://anderer-idp.beispiel/", O.anker("https://anderer-idp.beispiel/", "z"))
+       == "neu", "anderer Issuer: eigene Bindung (IdP-Wechsel sperrt nicht alle)")
+try:
+    O.bindung_pruefen("k1", ISS, "")
+    pruefe(False, "Token ohne sub -> abgewiesen (durchgegangen!)")
+except O.OidcFehler:
+    pruefe(True, "Token ohne sub -> abgewiesen")
+pruefe([e["konto"] for e in O.bindungen_uebersicht()] == ["k1"]
+       and "sub" not in json.dumps(O.bindungen_uebersicht()), "Uebersicht nennt Konten, keine Hashes")
+pruefe(O.bindung_loesen("k1") == 1 and O.bindung_pruefen("k1", ISS, _a2) == "neu",
+       "loesen: danach bindet die naechste Anmeldung neu")
+O.BINDUNG_DATEI.write_text("{kaputt")
+try:
+    O.bindung_pruefen("k9", ISS, _a1)
+    pruefe(False, "beschaedigte Datei -> fail-closed (galt als 'keine Bindungen'!)")
+except O.OidcFehler as e:
+    pruefe(e.code == "pruefung", "beschaedigte Datei -> fail-closed (pruefung)")
+O.BINDUNG_DATEI = _alt_datei
+
+# ── Punkt 4c: Bindung im Ablauf (Callback prueft, Einloesen schreibt fest) ────
+r, log = _callback(tok=signieren(claims(preferred_username="n.neu", sub="sub-n.neu-1")))
+pruefe(_ziel(r) == "/?anmeldung=idp", "Positivkontrolle: neues Konto kommt durch den Callback")
+pruefe(O.bindung_pruefen("n.neu", ISS, O.anker(ISS, "sub-n.neu-1")) == "neu",
+       "Callback schreibt die Bindung NICHT (erst nach bestandener 2FA beim Einloesen)")
+_sch = O.SCHEINE.lesen((r.cookies.get("__Host-jarvis_oidc_schein") or ("",))[0]) or {}
+pruefe(_sch.get("anker") == O.anker(ISS, "sub-n.neu-1") and _sch.get("issuer") == ISS,
+       "Schein traegt Issuer und Anker")
+r, d, log, _ = _einloesen(_sch)
+pruefe(d.get("success") and O.bindung_pruefen("n.neu", ISS, O.anker(ISS, "sub-n.neu-1")) == "ok",
+       "erfolgreiches Einloesen bindet iss+sub an das Konto")
+pruefe(any(a == "oidc_bindung" and kw.get("ergebnis") == "angelegt" for a, kw in log["sicherheit"]),
+       "erste Bindung steht im Sicherheitsprotokoll")
+r, log = _callback(tok=signieren(claims(preferred_username="n.neu", sub="fremd-2")))
+pruefe(_ziel(r) == "/?idp_fehler=bindung" and "__Host-jarvis_oidc_schein" not in r.cookies,
+       "fremdes IdP-Konto mit dem Namen eines gebundenen Kontos -> bindung, KEIN Schein")
+pruefe(any(a == "oidc_bindung" and kw.get("grund") == "anderes_sub" for a, kw in log["sicherheit"]),
+       "Abweisung steht im Sicherheitsprotokoll (anderes_sub)")
+r, log = _callback(tok=signieren(claims(preferred_username="o.anders", sub="sub-n.neu-1")))
+pruefe(_ziel(r) == "/?idp_fehler=bindung", "gebundenes IdP-Konto mit neuem Namen -> bindung")
+r, d, log, _ = _einloesen({"konto": "n.neu", "issuer": ISS, "anker": O.anker(ISS, "fremd-3")})
+pruefe(r.status_code == 403 and not log["token"],
+       "Einloesen mit fremdem Anker (Bindung entstand zwischen Callback und Einloesen) -> 403")
+r, d, log, _ = _einloesen({"konto": "m.muster", "anker": ""})
+pruefe(r.status_code == 401 and not log["token"], "Schein ohne Anker (alter Stand) -> abgelaufen")
+_c = O.APP_CODES.neu({"konto": "n.neu", "zugaenge": {}, "art": "outlook", "challenge": CHA,
+                      "issuer": ISS, "anker": O.anker(ISS, "fremd-4")})
+r, d, log = _app_einloesen({"code": _c, "verifier": VER})
+pruefe(r.status_code == 403 and not log["token"], "App-Einloesen mit fremdem Anker -> 403")
+_c = O.APP_CODES.neu({"konto": "n.neu", "zugaenge": {}, "art": "outlook", "challenge": CHA,
+                      "issuer": ISS, "anker": O.anker(ISS, "sub-n.neu-1")})
+r, d, log = _app_einloesen({"code": _c, "verifier": VER})
+pruefe(d.get("success") and log["token"], "Gegenkontrolle: App-Einloesen mit passendem Anker -> Sitzung")
+
+# Verwaltung: Uebersicht und Loesen nur ueber require_local_auth
+for _n in ("oidc_bindungen_lesen", "oidc_bindung_loesen"):
+    _deps = [ast.unparse(d) for d in ast.walk(FUNK[_n]) if isinstance(d, ast.Call)
+             and getattr(d.func, "id", "") == "Depends"]
+    pruefe(_deps == ["Depends(require_local_auth)"], "%s nur fuer Administratoren (%s)" % (_n, _deps))
+ns_v, log_v = _ns(EINST)
+_rq = _Req()
+r = asyncio.run(ns_v["oidc_bindung_loesen"]("N.Neu", _rq, "admin1"))
+pruefe(json.loads(r.body).get("entfernt") == 1
+       and O.bindung_pruefen("n.neu", ISS, O.anker(ISS, "fremd-2")) == "neu"
+       and any(a == "oidc_bindung" and kw.get("ergebnis") == "geloest" for a, kw in log_v["sicherheit"]),
+       "Loesen (Name normiert) entfernt die Bindung und protokolliert es")
+
+# ── Punkt 5: Apps und eigene 2FA ──────────────────────────────────────────────
+APP_O = {"art": "outlook", "rueck": "https://jarvis.beispiel.de/addin/idp-fertig.html",
+         "challenge": CHA, "zustand": ZUS}
+r, log = _callback_app(APP_O)
+pruefe("code" in parse_qs(urlparse(_ziel(r)).query), "Positivkontrolle: App ohne 2FA bekommt einen Code")
+r, log = _callback_app(APP_O, auth_state=TOTP)
+_cq = parse_qs(urlparse(_ziel(r)).query)
+pruefe(_cq.get("fehler") == ["zwei_faktor"] and "code" not in _cq,
+       "App, Nicht-Admin mit eigener 2FA -> zwei_faktor, KEIN Code")
+r, log = _callback_app(APP_O, auth_state=TOTP, admin=True)
+pruefe("code" in parse_qs(urlparse(_ziel(r)).query),
+       "App, Admin mit 2FA -> Code (Sitzung ohnehin ohne Admin-Rechte, wie Kennwortanmeldung)")
+r, log = _callback(auth_state=TOTP)
+pruefe(_ziel(r) == "/?anmeldung=idp", "Portal: 2FA-Konto kommt durch den Callback (Code beim Einloesen)")
+
+# ── Punkt 6: Anmeldevorgaenge nicht verdraengbar ──────────────────────────────
+_ab = O.Ablage(600, max_eintraege=10, max_je_gruppe=4)
+_legit = [_ab.neu({"n": i}, gruppe="198.51.100.%d" % i) for i in range(3)]
+pruefe(all(_ab.lesen(k) for k in _legit), "Positivkontrolle: drei Vorgaenge verschiedener Adressen")
+for _i in range(500):
+    _ab.neu({"flut": _i}, gruppe="203.0.113.9")
+pruefe(all(_ab.lesen(k) for k in _legit), "500 Starts EINER Adresse verdraengen keinen fremden Vorgang")
+pruefe(sum(1 for k in _ab._gruppe.values() if k == "203.0.113.9") <= 4,
+       "Kontingent je Adresse greift (hoechstens max_je_gruppe)")
+# Zwei weitere Angreifer-Adressen: zusammen mehr als die Ablage fasst. Grenze
+# der Massnahme: wer mehr Adressen hat als die Ablage Plaetze (im Betrieb 2000
+# in zehn Minuten), ist von einem Benutzer nicht zu unterscheiden.
+for _g in range(2):
+    for _i in range(50):
+        _ab.neu({"flut": _i}, gruppe="203.0.113.%d" % (100 + _g))
+pruefe(len(_ab._d) <= 10 and all(_ab.lesen(k) for k in _legit),
+       "volle Ablage: es faellt zuerst die GROESSTE Gruppe, nicht der aelteste fremde Vorgang")
+_ab2 = O.Ablage(600, max_eintraege=3)
+_x = [_ab2.neu({"n": i}) for i in range(5)]
+pruefe(len(_ab2._d) <= 3 and _ab2.lesen(_x[-1]), "ohne Gruppe weiter begrenzt (Altverhalten)")
+_kw = [k.arg for c in ast.walk(FUNK["oidc_start"]) if isinstance(c, ast.Call)
+       and ast.unparse(c.func).endswith("VORGAENGE.neu") for k in c.keywords]
+pruefe(_kw == ["gruppe"], "oidc_start legt den Vorgang mit Gruppe (Client-Adresse) an")
+_alt_v = O.VORGAENGE
+O.VORGAENGE = O.Ablage(O.VORGANG_TTL_S, max_eintraege=20, max_je_gruppe=5)
+ns_s, _ = _ns(EINST)
+_rq = _Req()
+_rq.client = types.SimpleNamespace(host="198.51.100.20")
+_st_legit = parse_qs(urlparse(asyncio.run(ns_s["oidc_start"](_rq)).headers.get("location", "")).query)["state"][0]
+for _i in range(200):
+    _rq = _Req()
+    _rq.client = types.SimpleNamespace(host="203.0.113.66")
+    asyncio.run(ns_s["oidc_start"](_rq))
+pruefe(O.VORGAENGE.lesen(_st_legit) is not None,
+       "ausgefuehrt: 200 /start einer Adresse lassen den laufenden Vorgang einer anderen stehen")
+O.VORGAENGE = _alt_v
+
+# Sandbox: wer die Bindungsdatei beschreibt, loest fremde Bindungen
+_SBX = (ROOT / "backend" / "sandbox.py").read_text(encoding="utf-8")
+pruefe(_SBX.count('"data/oidc_bindungen.json"') >= 2 and "oidc_bindungen\\.json" in _SBX,
+       "oidc_bindungen.json in den Sperrlisten der Sandbox (_APP_DENY_REL, PRIVATE_FILES, Shell)")
 
 
 # ═══ 3. Bestandsschutz und Begleitstellen ════════════════════════════════════

@@ -641,6 +641,36 @@ def quelle_nachziehen() -> dict:
     return {"ok": True, "stand": soll[:12], "nachgezogen": True, "von": ist[:12]}
 
 
+# Stand von logrotate: je Protokoll der Zeitpunkt der letzten Rotation
+LOGROTATE_STATUS = "/var/lib/logrotate/status"
+_LOGROTATE_ZEILE = re.compile(r'^"(/var/log/[^"]+)"\s+(\d{4})-(\d{1,2})-(\d{1,2})-(\d{1,2}):(\d{1,2}):(\d{1,2})\s*$')
+
+
+def logrotate_laden() -> dict:
+    """{protokoll: rotiert_um (Epoche)} aus dem Status von logrotate – nur
+    Protokolle unter /var/log. Die Datei gehoert root und wird nur von
+    logrotate geschrieben; fehlt oder ist sie fremd beschreibbar: leer."""
+    import stat as _st
+    pfad = _p(LOGROTATE_STATUS)
+    try:
+        st = os.lstat(pfad)
+        if not _st.S_ISREG(st.st_mode) or not _root_konto(st.st_uid) or st.st_mode & 0o022:
+            return {}
+        zeilen = pfad.read_text(errors="replace").splitlines()
+    except OSError:
+        return {}
+    aus = {}
+    for z in zeilen:
+        m = _LOGROTATE_ZEILE.match(z)
+        if m is None or "/../" in m.group(1) + "/":
+            continue
+        try:
+            aus[m.group(1)] = time.mktime(tuple(int(x) for x in m.groups()[1:]) + (0, 0, -1))
+        except (OverflowError, ValueError):
+            continue
+    return aus
+
+
 def kontext_laden(basis_zeit: float | None) -> dict:
     dp = dpkg_laden()
     qn = quelle_nachziehen()
@@ -660,7 +690,7 @@ def kontext_laden(basis_zeit: float | None) -> dict:
         if basis_zeit is not None and e >= basis_zeit:
             seit |= pakete
     return {"dpkg": dp, "baum": baum, "baum_info": baum_info, "kopie": kopie, "basis": basis, "quelle_nachziehen": qn,
-            "basis_zeit": basis_zeit, "laeufe": laeufe, "pakete_seit": seit,
+            "basis_zeit": basis_zeit, "laeufe": laeufe, "pakete_seit": seit, "logrotate": logrotate_laden(),
             "dpkg_seit_basis": basis_zeit is not None and any(e >= basis_zeit for _, e in laeufe)}
 
 
@@ -997,6 +1027,25 @@ def _root_gruppe(gid: int) -> bool:
     return gid == (os.getgid() if W else 0)
 
 
+def _logrotate_erklaert(pfad: str, k: dict) -> str | None:
+    """Ein von logrotate gedrehtes Protokoll (aktuelle Datei oder eine
+    nummerierte Fassung) – nur wenn logrotate es laut Status NACH dem letzten
+    Pruefstand gedreht hat. Wochenrotation von sudo.log und Broker-Audit
+    meldete sonst jeden Sonntag 9 Funde (ECHT 29.11.2026). Rechte/Eigentuemer
+    hat einteilen vorher ausgeschlossen; hier zusaetzlich: root, kein x-Bit,
+    fuer niemanden sonst beschreibbar."""
+    basis = k.get("basis_zeit")
+    if basis is None:
+        return None
+    for protokoll, um in (k.get("logrotate") or {}).items():
+        if pfad != protokoll and not re.fullmatch(re.escape(protokoll) + r"\.\d+(?:\.gz)?", pfad):
+            continue
+        if um < basis or um > _jetzt() + 60 or not _root_ablage(pfad):
+            return None
+        return "Protokollrotation (logrotate %s)" % time.strftime("%d.%m. %H:%M", time.localtime(um))
+    return None
+
+
 def _root_ablage(pfad: str) -> bool:
     """Gewoehnliche Datei von root, ohne x-/s-Bit, fuer niemanden sonst
     beschreibbar – so legen dpkg-db-backup und dev_reset ihre Sicherungen an."""
@@ -1236,6 +1285,10 @@ def einteilen(e: dict, k: dict) -> str | None:
             return _konten_erklaert(pfad, k)
         if art == "geaendert" and _LOG_ROTATION.match(pfad):
             return "Protokoll neu geschrieben/rotiert"
+        if art == "geaendert":
+            lr = _logrotate_erklaert(pfad, k)
+            if lr:
+                return lr
         if art == "neu" and _LOG_SERIE.match(pfad) and _ohne_ausfuehrung(pfad):
             return "Protokollrotation (neue Fassung)"
         if art == "entfernt" and _LOG_SERIE.match(pfad):

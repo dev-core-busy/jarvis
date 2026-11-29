@@ -236,6 +236,19 @@ def _utc(text: str, fmt: str) -> float:
     return float(calendar.timegm(time.strptime(text, fmt)))
 
 
+def _ausgang_sperre() -> bool | None:
+    """Sperrt der Ausgangsfilter (D1) JETZT? True = Sperrmodus geladen,
+    False = Protokollmodus oder gar nicht geladen (entfernt), None = nicht
+    feststellbar (dann bleibt alles wie gemessen)."""
+    rc, out = _befehl(["nft", "list", "chain", "inet", "jarvis_ausgang", "out"], timeout=15)
+    if rc == 0:
+        return bool(re.search(r"\bpolicy drop\b", out))
+    if rc == 1:
+        # nft meldet eine fehlende Tabelle mit Exit 1 ("No such file or directory")
+        return False
+    return None
+
+
 def sammeln(konf: dict, vorher: dict) -> dict:
     """Alle Eingaben eines Laufs. Getrennt von ``auswerten``, damit die
     Auswertung ohne System pruefbar ist (tests/test_ueberwachung.py)."""
@@ -262,6 +275,7 @@ def sammeln(konf: dict, vorher: dict) -> dict:
     eing["cursor"] = {"ssh": c_ssh, "kern": c_kern}
     eing["uid_dienst"] = _uid(konf["DIENSTBENUTZER"])
     eing["uid_sandbox"] = _sandbox_uids(konf["SANDBOX_PRAEFIX"])
+    eing["ausgang_sperre"] = _ausgang_sperre()
     try:
         eing["aide_eingerichtet"] = AIDE_DROPIN.stat().st_mtime
     except OSError:
@@ -440,6 +454,12 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
         if z["uid"] and z["uid"] not in e["uids"]:
             e["uids"].append(z["uid"])
     ereignisse.extend(zaehl.values())
+    # Sperrt der Ausgangsfilter nicht mehr (entfernt oder Protokollmodus), sind
+    # seine Verwuerfe Vergangenheit: nichts wird mehr abgewiesen. Sonst blieb
+    # das Zahnrad nach dem Abschalten 24 h rot (ECHT 2026-11-28) – der Alarm
+    # meldete einen Ausfall, den es nicht mehr gab. Das Journal behaelt sie.
+    if eing.get("ausgang_sperre") is False:
+        ereignisse = [e for e in ereignisse if e.get("art") not in ("aus_dienst", "aus_drop")]
 
     def summe(art):
         es = [e for e in ereignisse if e["art"] == art]

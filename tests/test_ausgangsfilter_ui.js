@@ -164,6 +164,9 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
     for (const [teil, muster, name] of [
         [{ konfiguration: false, text: '', geladen: false }, /Nicht eingerichtet/, 'nicht eingerichtet'],
         [{ geladen: false }, /nicht geladen/, 'gespeichert, nicht geladen'],
+        // Entfernt = AUS, kein Fehlerzustand (ECHT 2026-11-28)
+        [{ geladen: false, unit: 'not-found' }, /^Ausgeschaltet/, 'entfernt -> ausgeschaltet'],
+        [{ geladen: false, unit: 'fehlt' }, /^Ausgeschaltet/, 'entfernt (Unit fehlt) -> ausgeschaltet'],
         [{ policy: 'drop' }, /Sperrmodus/, 'Sperrmodus'],
         [{ geladen: null }, /ließ sich nicht prüfen/, 'unbekannt'],
         [{ unit: 'disabled' }, /NICHT geladen/, 'nicht beim Start'],

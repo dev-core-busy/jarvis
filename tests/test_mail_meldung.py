@@ -566,6 +566,17 @@ try:
     pruefe(r.get("ok") and mm.konf()["sprache"] == "nl", "Niederlaendisch wird als Mailsprache angenommen")
     pruefe(mm.text("mvm.ue_warnung", "x", "nl") == alle["nl"].get("mvm.ue_warnung") != alle["en"].get("mvm.ue_warnung"),
            "Mailtext in NL kommt aus i18n_nl.js (nicht der englische Rueckfall)")
+    # Dienstnamen mit MARKE statt "jarvis-...service" (Meldung 2026-11-28)
+    pruefe(all(alle[sp].get("ue.unit_jarvis_ausgang") for sp in ("de", "en", "fr", "nl")),
+           "Positivkontrolle: Dienstnamen ue.unit_* in allen vier Sprachen geladen")
+    for sp in ("de", "en", "fr", "nl"):
+        t1 = mm.befund_text({"art": "dienst_aus", "werte": {"unit": "jarvis-ausgang.service", "zustand": "inactive"}}, sp, "Fabrikam")
+        t2 = mm.befund_text({"art": "dienst_aus", "werte": {"unit": "jarvis.service", "zustand": "failed"}}, sp, "Fabrikam")
+        pruefe("jarvis" not in (t1 + t2).lower() and alle[sp]["ue.unit_jarvis_ausgang"] in t1 and "Fabrikam" in t2,
+               "Dienst-Befund %s nennt Namen/Marke, nie 'jarvis': %s | %s" % (sp, t1, t2))
+    t3 = mm.befund_text({"art": "units_failed", "werte": {"units": ["jarvis-neu.service", "ssh.service"]}}, "de", "Fabrikam")
+    pruefe("Fabrikam-neu.service" in t3 and "ssh.service" in t3 and "jarvis" not in t3,
+           "unbekannte eigene Unit: Marke statt 'jarvis', fremde Unit unveraendert (%s)" % t3)
     bi = (REPO / "deploy/security/broker_installieren.sh").read_text()
     pruefe('I18N_DATEIEN="frontend/js/i18n.js frontend/js/i18n_fr.js frontend/js/i18n_nl.js"' in bi and "$I18N_DATEIEN 2>/dev/null" in bi,
            "Broker-Kopie enthaelt die Uebersetzungen (root liest nicht die Datei des Dienstes)")

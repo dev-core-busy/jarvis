@@ -196,6 +196,22 @@ pruefe(ids(s) == {"aus_drop": "warnung"}, "nft-aus-drop eines anderen Benutzers:
 s, _ = ue.auswerten(eingabe(kern=j(*[AUS % ("frei", 0, 0)] * 3)), {}, KONF, JETZT)
 pruefe(ids(s) == {"aus_frei": "info"} and next((b["werte"]["anzahl"] for b in s["befunde"] if b["id"] == "aus_frei"), 0) == 3,
        "nft-aus-frei (nur aufgezeichnet): Hinweis mit Zaehler")
+# Abgeschaltet/Protokollmodus: alte Verwuerfe halten das Zahnrad nicht mehr rot
+# (ECHT 2026-11-28: Filter entfernt, Alarm blieb 24 h stehen)
+s1, _ = ue.auswerten(eingabe(kern=j(AUS % ("drop", 1001, 1001), AUS % ("drop", 4242, 4242)),
+                             ausgang_sperre=True), {}, KONF, JETZT)
+pruefe(ids(s1).get("aus_dienst") == "alarm" and ids(s1).get("aus_drop") == "warnung",
+       "Positivkontrolle: Filter sperrt -> Verwuerfe gemeldet (%s)" % ids(s1))
+for stand, wort in ((False, "entfernt/Protokollmodus"), (None, "unbekannt")):
+    s2, _ = ue.auswerten(eingabe(ausgang_sperre=stand), s1, KONF, JETZT + 300)
+    if stand is False:
+        pruefe(not ({"aus_dienst", "aus_drop"} & set(ids(s2))),
+               "Filter %s: gehaltene Verwuerfe verschwinden (%s)" % (wort, ids(s2)))
+    else:
+        pruefe(ids(s2).get("aus_dienst") == "alarm",
+               "Filter-Zustand %s: Verwuerfe bleiben (nichts verschluckt) (%s)" % (wort, ids(s2)))
+s3, _ = ue.auswerten(eingabe(kern=j(*[AUS % ("frei", 0, 0)] * 2), ausgang_sperre=False), s1, KONF, JETZT + 300)
+pruefe(ids(s3).get("aus_frei") == "info", "Protokollmodus: Aufzeichnungen bleiben als Hinweis (%s)" % ids(s3))
 
 # ── 3. Dienste ───────────────────────────────────────────────────────────────
 print("[3] Dienste")

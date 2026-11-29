@@ -695,7 +695,7 @@ def _texte_laden() -> dict:
     if _TEXTE_CACHE.get("stempel") == stempel:
         return _TEXTE_CACHE["texte"]
     texte: dict = {s: {} for s in SPRACHEN}
-    wichtig = re.compile(r"^(?:mvm\.|ue\.art_)")
+    wichtig = re.compile(r"^(?:mvm\.|ue\.art_|ue\.unit_)")
     try:
         js = I18N_JS.read_text(encoding="utf-8")
         de_an, en_an = js.find("\n    de: {"), js.find("\n    en: {")
@@ -740,6 +740,16 @@ def zeitpunkt(sek, sprache: str, mit_uhr: bool = True) -> str:
     return datum + (time.strftime(" %H:%M", t) if mit_uhr else "")
 
 
+def unit_name(unit: str, sprache: str, marke: str = "Jarvis") -> str:
+    """Lesbarer Name einer systemd-Unit (Vorlage ``ue.unit_*``, dieselbe Regel
+    wie settings_btn.js ueUnit): eigene Dienste tragen die Marke, nie den
+    technischen Namen "jarvis-...service" (Meldung 2026-11-28)."""
+    unit = str(unit or "")
+    stamm = re.sub(r"[^A-Za-z0-9]", "_", re.sub(r"\.(service|timer)$", "", unit))
+    vorgabe = re.sub(r"^jarvis(?=[-.]|$)", "{marke}", unit)
+    return text("ue.unit_" + stamm, vorgabe, sprache, marke=marke)
+
+
 def befund_text(b: dict, sprache: str, marke: str = "Jarvis") -> str:
     """Text eines Ueberwachungs-Befunds in ``sprache`` – dieselben Vorlagen und
     Werte wie die Anzeige am Zahnrad (sysload.js ueText). Ohne Vorlage: der
@@ -755,6 +765,10 @@ def befund_text(b: dict, sprache: str, marke: str = "Jarvis") -> str:
         art = "in_drop_voll"
     werte = {}
     for k_, v in w.items():
+        if k_ == "unit":
+            v = unit_name(v, sprache, marke)
+        elif k_ == "units":
+            v = [unit_name(u, sprache, marke) for u in (v if isinstance(v, (list, tuple)) else [v])]
         if k_ == "zuletzt":
             v = zeitpunkt(v, sprache)
         elif k_ == "ablauf":

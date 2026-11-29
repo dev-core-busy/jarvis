@@ -154,6 +154,13 @@
             if (!d.skript) return T('af.st_ohne_skript', 'Dieser Server hat das Programm für den Ausgangsfilter noch nicht – erst ein Update einspielen.');
             if (!d.konfiguration) return T('af.st_keine', 'Nicht eingerichtet – ausgehende Verbindungen werden nicht gefiltert. Lege Freigaben an und schalte den Filter ein.');
             var n = (d.freigaben || []).length;
+            // Entfernt (nicht geladen, kein Start-Eintrag) ist AUS, kein Fehler: der
+            // Satz "nicht geladen – Speichern laedt ihn" liess das Entfernen wie
+            // einen Defekt aussehen, und es wurde gleich wieder eingeschaltet
+            // (ECHT 2026-11-28).
+            if (d.geladen === false && d.unit !== 'enabled')
+                return T('af.st_aus', 'Ausgeschaltet – ausgehende Verbindungen werden weder gefiltert noch aufgezeichnet. Die Freigaben bleiben gespeichert; der Schalter schaltet den Filter wieder ein.')
+                    + ' ' + T('af.st_anzahl', '{n} Freigaben.').replace('{n}', n);
             var teile = [];
             if (d.geladen === null) teile.push(T('af.st_unbekannt', 'Ob der Filter geladen ist, ließ sich nicht prüfen.'));
             else if (!d.geladen) teile.push(T('af.st_nicht_geladen', 'Die Freigaben sind gespeichert, der Filter ist aber nicht geladen – der Schalter lädt ihn wieder.'));

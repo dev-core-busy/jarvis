@@ -964,6 +964,44 @@ try:
     pruefe(g6("neu", "f++++++++++++++++++", "/var/log/boese.sh") is None, "neue Datei ohne Rotationsnamen: nicht erklaert")
     pruefe(g6("entfernt", "f------------------", "/var/log/aide/aide.log.5.gz") is not None,
            "aelteste Fassung entfernt: erklaert")
+    # Wochenrotation per logrotate (ECHT 29.11.2026: sudo.log + Broker-Audit = 9 Funde)
+    def lr_status(zeilen, modus=0o644):
+        schreibe("/var/lib/logrotate/status", "logrotate state -- version 2\n" + "".join(zeilen), modus)
+
+    def lr_zeit(t):
+        return time.strftime("%Y-%-m-%-d-%-H:%M:%S", time.localtime(t))
+
+    AU = "/var/log/jarvis-broker-audit.jsonl"
+    for f in (AU, AU + ".1", AU + ".2.gz", "/var/log/sudo.log", "/var/log/andere.log"):
+        schreibe(f, "x\n", 0o600)
+    lr_status(['"%s" %s\n' % (AU, lr_zeit(JETZT - 3600)), '"/var/log/sudo.log" %s\n' % lr_zeit(JETZT - 3600),
+               '"/var/log/andere.log" %s\n' % lr_zeit(JETZT - 3 * 86400)])
+    klr = dict(k6, logrotate=A.logrotate_laden())
+    pruefe(klr["logrotate"].get(AU) and len(klr["logrotate"]) == 3,
+           "Positivkontrolle: logrotate-Status gelesen (%d Protokolle)" % len(klr["logrotate"]))
+    ok_lr = [g6("geaendert", a, f, klr) or "" for a, f in (("f < ...    . .. .", AU), ("f <b... mci.H.. .", AU + ".1"),
+                                                          ("f >b... mci.H.. .", AU + ".2.gz"), ("f < ...    . .. .", "/var/log/sudo.log"))]
+    pruefe(all(x.startswith("Protokollrotation (logrotate") for x in ok_lr),
+           "nach dem Pruefstand gedreht: aktuelle Datei und Fassungen erklaert (%s)" % ok_lr)
+    pruefe(g6("geaendert", "f <b... mci.H.. .", "/var/log/andere.log", klr) is None,
+           "VOR dem Pruefstand gedreht: nicht erklaert")
+    pruefe(g6("geaendert", "f <b... mci.H.. .", AU + ".1", dict(klr, basis_zeit=None)) is None,
+           "ohne Pruefstand-Zeit: nicht erklaert")
+    pruefe(g6("geaendert", "f <bp.. mci.H.. .", AU + ".1", klr) is None, "gedreht, aber Rechte geaendert: nicht erklaert")
+    schreibe(AU + ".x", "x\n", 0o600)
+    schreibe(AU + "-boese", "x\n", 0o600)
+    pruefe(g6("geaendert", "f <b... mci.H.. .", AU + ".x", klr) is None
+           and g6("geaendert", "f <b... mci.H.. .", AU + "-boese", klr) is None,
+           "fremder Name neben dem Protokoll: nicht erklaert")
+    schreibe(AU + ".2.gz", "x\n", 0o700)
+    pruefe(g6("geaendert", "f >b... mci.H.. .", AU + ".2.gz", klr) is None, "Fassung mit x-Bit: nicht erklaert")
+    schreibe(AU + ".2.gz", "x\n", 0o666)
+    pruefe(g6("geaendert", "f >b... mci.H.. .", AU + ".2.gz", klr) is None, "fuer alle beschreibbare Fassung: nicht erklaert")
+    lr_status(['"%s" %s\n' % (AU, lr_zeit(JETZT - 3600))], 0o666)
+    pruefe(A.logrotate_laden() == {}, "fremd beschreibbarer logrotate-Status: ignoriert")
+    os.unlink(W / "var/lib/logrotate/status")
+    pruefe(A.logrotate_laden() == {}, "ohne logrotate-Status: nichts erklaert")
+
     (W / "var/lib/aide/dailyaidecheck.old.oSYHT2jW94/dailyaidecheck").mkdir(parents=True)
     pruefe(g6("neu", "d++++++++++++++++++", "/var/lib/aide/dailyaidecheck.old.oSYHT2jW94/dailyaidecheck")
            == "Arbeitsordner der AIDE-Pruefung", "umbenannter Arbeitsordner von dailyaidecheck: erklaert")

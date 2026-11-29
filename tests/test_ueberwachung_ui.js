@@ -253,6 +253,10 @@ const ANTW = (stufe, befunde) => ({ ok: true, eingerichtet: true, stufe, zeit: 1
         const z_marke = zeilen.find(z => /(wollte ins Netz|tried to reach the network)/.test(z));
         // Fehlt die Zeile, ist das ein Produktbefund (FAIL), kein Messaufbau-Fehler.
         pruefe(!!z_marke && /Fabrikam (selbst|itself)/.test(z_marke), lang + ': out_dienst nennt den gebrandeten Namen', z_marke || 'Zeile fehlt');
+        // Dienstname mit Marke, nie "jarvis.service" (Meldung 2026-11-28)
+        const z_dienst = zeilen.find(z => /(läuft aber nicht|not running)/.test(z));
+        pruefe(!!z_dienst && /Fabrikam/.test(z_dienst) && !/jarvis/i.test(z_dienst),
+               lang + ': dienst_aus nennt den Dienst mit Marke, nicht "jarvis"', z_dienst || 'Zeile fehlt');
         const z_platz = zeilen.find(z => /3[.,]0 %/.test(z) && /(frei|free)/.test(z));
         pruefe(z_platz && (lang === 'de' ? /nur noch .* frei/ : /Only .* free on/).test(z_platz),
                lang + ': Zeile steht wirklich in dieser Sprache', z_platz || zeilen.join(' | '));

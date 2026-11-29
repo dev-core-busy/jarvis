@@ -205,6 +205,24 @@
         } catch (e) { return Number(n).toFixed(stellen); }
     }
 
+    function ueMarke() {
+        var m = 'Jarvis';
+        try { if (window.jarvisMarke) m = window.jarvisMarke() || m; } catch (e) { /* Rueckfall bleibt */ }
+        return m;
+    }
+
+    /** Lesbarer Name einer systemd-Unit (Vorlage `ue.unit_*`, dieselbe Regel wie
+     *  mail_meldung.unit_name): eigene Dienste tragen die MARKE, nie den
+     *  technischen Namen "jarvis-…service" (Meldung 2026-11-28). */
+    function ueUnit(u) {
+        u = String(u == null ? '' : u);
+        var stamm = u.replace(/\.(service|timer)$/, '').replace(/[^A-Za-z0-9]/g, '_');
+        var schluessel = 'ue.unit_' + stamm;
+        var name = T(schluessel, '');
+        if (!name || name === schluessel) name = u.replace(/^jarvis(?=[-.]|$)/, '{marke}');
+        return name.replace(/\{marke\}/g, ueMarke());
+    }
+
     /** Text eines Befunds in der Oberflaechensprache (Vorlage `ue.art_*`, dieselbe
      *  wie in den Mails); ohne Vorlage der Text des Servers. Aus sysload.js
      *  hierher umgezogen (2026-11-25) – EINE Fassung. */
@@ -219,11 +237,9 @@
         return vorlage.replace(/\{(\w+)\}/g, function (_, k) {
             var v = w[k];
             // {marke} kommt nicht vom Server: der Name der Oberflaeche (branding.js)
-            if (k === 'marke') {
-                var m = 'Jarvis';
-                try { if (window.jarvisMarke) m = window.jarvisMarke() || m; } catch (e) { /* Rueckfall bleibt */ }
-                return m;
-            }
+            if (k === 'marke') return ueMarke();
+            if (k === 'unit') return ueUnit(v);
+            if (k === 'units') return (Array.isArray(v) ? v : [v]).map(ueUnit).join(', ');
             if (k === 'zuletzt') return ueZeit(v);
             if (k === 'ablauf') return ueZeit(v).split(',')[0];
             if (Array.isArray(v)) return v.join(', ');

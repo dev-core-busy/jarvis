@@ -695,6 +695,8 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
         "_sitzung_antwort": lambda req, daten, **kw: (log.setdefault("sitzung_kw", []).append(kw),
                                                       JSONResponse(daten))[1],
         "_OIDC_COOKIE_SITZUNG": "__Host-jarvis_idp",
+        "_OIDC_COOKIE_ABGEMELDET": "__Host-jarvis_idp_ab",
+        "_OIDC_ABGEMELDET_S": _konstante("_OIDC_ABGEMELDET_S"),
         "require_auth": None,
         "_sitzung": types.SimpleNamespace(widerrufe=lambda sig, ts: log.setdefault("widerrufen", []).append(sig)),
         "_sitzung_cookie": types.SimpleNamespace(loeschen=lambda resp: None),
@@ -893,11 +895,11 @@ def _mit_anker(daten):
     return daten
 
 
-def _einloesen(schein_daten=None, body=None, einst=None, schein_id=None, **kw):
+def _einloesen(schein_daten=None, body=None, einst=None, schein_id=None, cookies=None, **kw):
     ns, log = _ns(einst or EINST, **kw)
     sid = schein_id or O.SCHEINE.neu(_mit_anker(schein_daten or {"konto": "m.muster"}))
     resp = asyncio.run(ns["_oidc_einloesen_ablauf"](
-        _Req(cookies={"__Host-jarvis_oidc_schein": sid}, body=body)))
+        _Req(cookies=dict(cookies or {}, **{"__Host-jarvis_oidc_schein": sid}), body=body)))
     return resp, json.loads(resp.body), log, sid
 
 
@@ -978,7 +980,7 @@ r, d, log, _ = _einloesen(block={"reason": "x", "incidents": []}, admin=True)
 pruefe(d.get("account_blocked") and d.get("is_admin") is False, "gesperrter Account (Sicherheit): nur Sperrhinweis")
 
 
-abschnitt("2a. Abmelden ohne IdP-Abmeldeseite, Ende mit dem Browser (2026-11-27)")
+abschnitt("2a. Abmelden ohne IdP-Abmeldeseite, prompt=login nur nach Abmelden (2026-11-27/-29)")
 r, log = _callback()
 sch = O.SCHEINE.lesen((r.cookies.get("__Host-jarvis_oidc_schein") or ("",))[0]) or {}
 pruefe(sch.get("konto") and "id_token" not in sch,
@@ -994,6 +996,14 @@ pruefe((O.IDP_SITZUNGEN.lesen(_mk[0]) or {}) == {"konto": "m.muster"},
        "Merkmal verweist nur auf das Konto (kein id_token)")
 r, d, log, _ = _einloesen(schein_id="erfunden")
 pruefe("__Host-jarvis_idp" not in r.cookies, "abgewiesenes Einloesen setzt kein Merkmal")
+pruefe("__Host-jarvis_idp_ab" not in r.cookies,
+       "abgewiesenes Einloesen laesst die Abmelde-Marke unberuehrt")
+r, d, log, _ = _einloesen(schein_id="erfunden", cookies={"__Host-jarvis_idp_ab": "1"})
+pruefe("__Host-jarvis_idp_ab" not in r.cookies,
+       "abgewiesenes Einloesen mit Abmelde-Marke: Marke bleibt (naechster Versuch wieder prompt=login)")
+r, d, log, _ = _einloesen({"konto": "m.muster"}, cookies={"__Host-jarvis_idp_ab": "1"})
+pruefe(d.get("success") and (r.cookies.get("__Host-jarvis_idp_ab") or ("x",))[0] is None,
+       "erfolgreiches Einloesen entfernt die Abmelde-Marke (2026-11-29)")
 
 _disc_aufrufe = []
 
@@ -1020,9 +1030,17 @@ pruefe(not _disc_aufrufe, "/api/logout fragt den IdP nicht (keine Abmeldung dort
 pruefe((r.cookies.get("__Host-jarvis_idp") or ("x",))[0] is None,
        "/api/logout loescht das IdP-Merkmal (naechste IdP-Anmeldung mit prompt=login)")
 pruefe(O.IDP_SITZUNGEN.lesen(k7) is None, "/api/logout raeumt den Eintrag des Merkmals ab")
+_ab = r.cookies.get("__Host-jarvis_idp_ab") or (None, {})
+pruefe(_ab[0] and _ab[1].get("httponly") and _ab[1].get("secure"),
+       "/api/logout setzt die Abmelde-Marke (naechste IdP-Anmeldung mit prompt=login)")
+pruefe(isinstance(_ab[1].get("max_age"), int) and _ab[1]["max_age"] >= 86400,
+       "Abmelde-Marke ueberlebt das Schliessen des Browsers (Max-Age >= 1 Tag): %r"
+       % (_ab[1].get("max_age"),))
 r, d, log = _abmelden()
 pruefe(d.get("ok") and set(d) == {"ok"} and "__Host-jarvis_idp" not in r.cookies,
-       "Kennwortanmeldung: Abmeldung wie bisher, ohne IdP")
+       "Kennwortanmeldung: Abmeldung wie bisher, ohne IdP-Merkmal")
+pruefe(bool((r.cookies.get("__Host-jarvis_idp_ab") or (None,))[0]),
+       "Kennwortanmeldung: Abmelden setzt die Abmelde-Marke ebenso (fruehere IdP-Sitzung im Browser)")
 O.discovery = lambda issuer, ctx, neu=False: DOC
 
 
@@ -1032,12 +1050,19 @@ def _start(cookies=None):
     return parse_qs(urlparse(r.headers.get("location", "")).query)
 
 
-qs = _start()
+# Mittelweg (Betreiberentscheid 2026-11-29): prompt=login NUR nach Abmelden.
+qs = _start({"__Host-jarvis_idp_ab": "1"})
 pruefe(qs.get("state") and qs.get("prompt") == ["login"],
-       "Start ohne Merkmal (Browser geschlossen / abgemeldet): IdP muss neu anmelden (prompt=login)")
+       "Positivkontrolle: Start nach Abmelden (Marke da): IdP muss neu anmelden (prompt=login)")
+qs = _start()
+pruefe(qs.get("state") and "prompt" not in qs,
+       "Start ohne Marke (erster Besuch / Browser geschlossen): offene IdP-Sitzung darf gelten")
 qs = _start({"__Host-jarvis_idp": "irgendwas"})
 pruefe(qs.get("state") and "prompt" not in qs,
-       "Start mit Merkmal (Browser offen, nur Jarvis-Sitzung abgelaufen): IdP-Sitzung darf weiter gelten")
+       "Start mit IdP-Merkmal, ohne Marke: IdP-Sitzung darf weiter gelten")
+qs = _start({"__Host-jarvis_idp": "irgendwas", "__Host-jarvis_idp_ab": "1"})
+pruefe(qs.get("prompt") == ["login"],
+       "Start mit IdP-Merkmal UND Marke: die Abmeldung entscheidet (prompt=login)")
 
 
 abschnitt("2b. Zugangsdaten aus dem IdP: Callback und Einloesen")

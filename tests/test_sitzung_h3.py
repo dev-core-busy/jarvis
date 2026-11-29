@@ -235,6 +235,9 @@ NS = {
     # gemessen in test_oidc_anmeldung.py.
     "_OIDC_COOKIE_SITZUNG": "__Host-jarvis_idp",
     "_oidc_cookie_weg": lambda resp, name: None,
+    "_OIDC_COOKIE_ABGEMELDET": "__Host-jarvis_idp_ab",
+    "_OIDC_ABGEMELDET_S": 86400,
+    "_oidc_cookie": lambda resp, name, wert, max_alter: None,
 }
 exec(_funktionen("generate_token", "verify_token", "_epoche_widerrufen", "logout",
                  "_sitzungen_nach_kennwortwechsel", "_save_revocations",

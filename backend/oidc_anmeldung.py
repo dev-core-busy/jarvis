@@ -19,8 +19,10 @@ VERFAHREN: Authorization Code mit PKCE (S256), vertraulicher Client
 5. Abmelden (2026-11-27): Jarvis leitet NICHT zur Abmeldeseite des IdP
    weiter, der Browser landet auf der Jarvis-Anmeldemaske. Die Sitzung am IdP
    bleibt damit bestehen; ``prompt=login`` beim naechsten Start sorgt dafuer,
-   dass der IdP neu anmeldet statt sie still weiterzubenutzen – nach dem
-   Abmelden ebenso wie nach dem Schliessen des Browsers. Welcher Browser ueber
+   dass der IdP neu anmeldet statt sie still weiterzubenutzen. Seit
+   2026-11-29 NUR nach ausdruecklichem Abmelden (Marke im Browser); beim
+   ersten Besuch und nach dem Schliessen des Browsers darf eine offene
+   IdP-Sitzung gelten (z. B. aus der VPN-Anmeldung). Welcher Browser ueber
    den IdP angemeldet ist, steht in ``IDP_SITZUNGEN``.
 
 WAS GEPRUEFT WIRD – UND WARUM JEDER PUNKT NOETIG IST

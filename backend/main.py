@@ -6298,13 +6298,21 @@ _OIDC_COOKIE_VORGANG = "__Host-jarvis_oidc"
 _OIDC_COOKIE_SCHEIN = "__Host-jarvis_oidc_schein"
 # Merkmal "dieser Browser hat sich ueber den IdP angemeldet" (2026-11-27):
 # Sitzungs-Cookie OHNE Max-Age, also weg, sobald der Browser geschlossen wird.
-# Wert = Schluessel in ``oidc_anmeldung.IDP_SITZUNGEN``. Fehlt es beim Start,
-# verlangt Jarvis vom IdP eine NEUE Anmeldung (prompt=login) – nach dem
-# Abmelden (/api/logout loescht das Merkmal, leitet aber bewusst nicht zur
-# Abmeldeseite des IdP) ebenso wie nach dem Schliessen des Browsers: beim
-# Schliessen selbst kann der Browser nichts mehr senden, und ein
-# pagehide-Signal waere von einem Seitenwechsel nicht zu unterscheiden.
+# Wert = Schluessel in ``oidc_anmeldung.IDP_SITZUNGEN``; /api/logout raeumt
+# Eintrag und Cookie ab. Ueber prompt=login entscheidet es NICHT mehr.
 _OIDC_COOKIE_SITZUNG = "__Host-jarvis_idp"
+# Merkmal "in diesem Browser wurde ausdruecklich abgemeldet" (2026-11-29,
+# Betreiberentscheid, loest "prompt=login ohne IdP-Merkmal" vom 2026-11-27 ab):
+# Nur dann verlangt Jarvis vom IdP eine NEUE Anmeldung (prompt=login). Beim
+# ersten Besuch und nach dem Schliessen des Browsers darf eine bestehende
+# IdP-Sitzung gelten (z. B. die der VPN-Anmeldung, sofern der IdP sie im
+# selben Browser fuehrt) – sonst fragte der IdP Kennwort und Token ein
+# zweites Mal ab. Dauerhaftes Cookie (ueberlebt das Schliessen), gesetzt bei
+# JEDEM /api/logout (auch nach Kennwortanmeldung: eine fruehere IdP-Sitzung
+# im Browser kann noch leben), entfernt erst nach erfolgreicher IdP-Anmeldung.
+# Laufzeit: laenger als jede uebliche IdP-Sitzung.
+_OIDC_COOKIE_ABGEMELDET = "__Host-jarvis_idp_ab"
+_OIDC_ABGEMELDET_S = 2592000   # 30 Tage (Literal: Waechter lesen es per literal_eval)
 
 
 def _oidc_schalter(name: str, vorgabe: bool = False) -> bool:
@@ -6584,10 +6592,9 @@ async def oidc_start(request: Request):
                                  "redirect_uri": redirect_uri, "issuer": cfg["issuer"],
                                  "client_id": cfg["client_id"], "app": app_daten},
                                 gruppe=ip)
-    # Ohne Merkmal (Browser seit der letzten IdP-Anmeldung geschlossen, oder
-    # ausdruecklich abgemeldet, oder nie angemeldet): der IdP muss neu
-    # anmelden, statt eine noch offene Sitzung still weiterzubenutzen.
-    prompt = "" if request.cookies.get(_OIDC_COOKIE_SITZUNG) else "login"
+    # Nur nach ausdruecklichem Abmelden muss der IdP neu anmelden (siehe
+    # _OIDC_COOKIE_ABGEMELDET); sonst darf eine offene IdP-Sitzung gelten.
+    prompt = "login" if request.cookies.get(_OIDC_COOKIE_ABGEMELDET) else ""
     ziel = _oidc.autorisierungs_url(doc, cfg["client_id"], redirect_uri, state, nonce, challenge,
                                     prompt=prompt)
     resp = RedirectResponse(ziel, status_code=302)
@@ -6846,6 +6853,9 @@ async def _oidc_einloesen_ablauf(request: Request):
     _oidc_cookie_weg(resp, _OIDC_COOKIE_SCHEIN)
     kennung = _oidc.IDP_SITZUNGEN.neu({"konto": konto})
     _oidc_cookie(resp, _OIDC_COOKIE_SITZUNG, kennung, None)
+    # Neu am IdP angemeldet: die Abmelde-Marke hat ihren Zweck erfuellt.
+    if request.cookies.get(_OIDC_COOKIE_ABGEMELDET):
+        _oidc_cookie_weg(resp, _OIDC_COOKIE_ABGEMELDET)
     return resp
 
 
@@ -7262,14 +7272,16 @@ async def logout(request: Request, user: str = Depends(require_auth)):
                               ergebnis="erfolg")
     # Ueber den IdP angemeldet: KEINE Weiterleitung zur Abmeldeseite des IdP
     # (Festlegung 2026-11-27) – der Browser landet wie jede Abmeldung auf der
-    # Jarvis-Anmeldemaske. Das Merkmal faellt weg, die naechste IdP-Anmeldung
-    # verlangt damit am IdP eine neue Anmeldung (prompt=login).
+    # Jarvis-Anmeldemaske. Statt dessen setzt sie die Abmelde-Marke: die
+    # naechste IdP-Anmeldung aus diesem Browser verlangt am IdP eine neue
+    # Anmeldung (prompt=login) – bei JEDER Abmeldung, siehe _OIDC_COOKIE_ABGEMELDET.
     resp = JSONResponse({"ok": True})
     kennung = request.cookies.get(_OIDC_COOKIE_SITZUNG)
     if kennung:
         from backend import oidc_anmeldung as _oidc
         _oidc.IDP_SITZUNGEN.nehmen(kennung)
         _oidc_cookie_weg(resp, _OIDC_COOKIE_SITZUNG)
+    _oidc_cookie(resp, _OIDC_COOKIE_ABGEMELDET, "1", _OIDC_ABGEMELDET_S)
     # Das Cookie gehoert mit weg (BSI H4) – das Token darin ist oben widerrufen,
     # aber ein stehengebliebenes Cookie wuerde beim naechsten Anmelden auf einer
     # Seite ohne Cookie-Verfahren nur verwirren.

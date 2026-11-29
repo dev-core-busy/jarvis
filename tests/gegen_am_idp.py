@@ -3,8 +3,8 @@
 Kerberos (AI-Maus 1.0.17, 2026-11-27).
 
 Jede Probe nimmt genau EINE Zusage weg (nur Loopback, Zustand vor dem Code, nur
-der Hash der Prueffolge im Browser, kein Browser beim Start, Kennwort als
-Notweg, Hoehe aus dem Inhalt …) und muss den Waechter rot machen.
+der Hash der Prueffolge im Browser, kein Browser beim Start, mit IdP keine
+Kennwortfelder (seit 2026-11-27), Hoehe aus dem Inhalt …) und muss den Waechter rot machen.
 
 ⚠ SICHERUNG AUF PLATTE + atexit + SIGTERM: ein per Timeout GEKILLTER Lauf laesst
    den Arbeitsbaum sonst sabotiert zurueck, und der naechste Testlauf meldet
@@ -207,14 +207,22 @@ PROBEN = [
      'ai-mouse/src/AiMouse/TrayApplicationContext.cs',
      '            _startAnmeldung = SicherstellenAngemeldetAsync(CancellationToken.None);',
      '            _ = FirmenkontoAnmeldenAsync(CancellationToken.None);\n            _startAnmeldung = SicherstellenAngemeldetAsync(CancellationToken.None);'),
-    ('nach Fehlschlag kein Notweg',
+    ('nach Fehlschlag keine Maske mit Grund',
      'ai-mouse/src/AiMouse/TrayApplicationContext.cs',
-     '                kennwortOffen = true;',
-     '                kennwortOffen = false;'),
+     '                    hinweis = ex.Message;\n                    continue;\n',
+     '                    return false;\n'),
+    ('Abweisung fuehrt nicht zur Firmenkonto-Maske',
+     'ai-mouse/src/AiMouse/TrayApplicationContext.cs',
+     '                idp = new IdpStatus(true, idp.AdModus);\n',
+     ''),
+    ('Einstellungen zeigen Fehler statt Maske',
+     'ai-mouse/src/AiMouse/TrayApplicationContext.cs',
+     '            await MaskeNachEinstellungenAsync().ConfigureAwait(true);\n',
+     '            ShowTrayError("x");\n'),
     ('Firmenkonto ohne Wahl in der Maske',
      'ai-mouse/src/AiMouse/TrayApplicationContext.cs',
-     '            if (!firmenkonto)\n',
-     '            if (firmenkonto && false)\n'),
+     '            if (firmenkonto)\n',
+     '            if (false)\n'),
     ('Benutzer nach Firmenkonto nicht gemerkt',
      'ai-mouse/src/AiMouse/TrayApplicationContext.cs',
      '            _settings.Benutzer = name;\n',
@@ -231,18 +239,14 @@ PROBEN = [
      'ai-mouse/src/AiMouse/Ui/LoginWindow.cs',
      'Dock = DockStyle.Fill, DialogResult = DialogResult.Yes,',
      'Dock = DockStyle.Fill, DialogResult = DialogResult.OK,'),
-    ('eingeklappt trotz Fehlschlag',
+    ('Kennwortfelder trotz IdP',
      'ai-mouse/src/AiMouse/Ui/LoginWindow.cs',
-     'idp!.KennwortEingeklappt && !kennwortOffen;',
-     'idp!.KennwortEingeklappt;'),
-    ('Modus-Deutung umgedreht',
+     '        if (mitIdp)\n        {\n            KennwortZeigen(false);',
+     '        if (false)\n        {\n            KennwortZeigen(false);'),
+    ('idp_erforderlich nicht erkannt',
      'ai-mouse/src/AiMouse/Vision/JarvisClient.cs',
-     'Aktiv && AdModus != "zusaetzlich"',
-     'Aktiv && AdModus == "fallback"'),
-    ('Link rechnet die Hoehe nicht neu',
-     'ai-mouse/src/AiMouse/Ui/LoginWindow.cs',
-     '                HoeheAnInhalt();\n',
-     ''),
+     'throw new IdpErforderlichException(Fehlertext(wurzel, Texte.IdpErforderlich));',
+     'throw new VisionException(Fehlertext(wurzel, Texte.IdpErforderlich));'),
     ('Hoehe wieder fest',
      'ai-mouse/src/AiMouse/Ui/LoginWindow.cs',
      '_layout.GetPreferredSize(new Size(ClientSize.Width, 0)).Height',

@@ -69,8 +69,10 @@ internal static class Texte
     // Wortlaut wie 'login.idp_*' in frontend/js/i18n.js – dieselbe Anmeldung,
     // derselbe Name im Portal und hier.
     public static string IdpKnopf => T("Mit Firmenkonto anmelden (SSO)", "Sign in with company account (SSO)");
-    public static string IdpKennwortZeigen => T("Mit Benutzername und Kennwort anmelden",
-                                                "Sign in with user name and password");
+    // Rueckfall, falls der Server bei der Abweisung keinen Text mitschickt.
+    public static string IdpErforderlich => T(
+        "Dieser Server nimmt für die AI-Maus nur die Anmeldung über das Firmenkonto an.",
+        "This server only accepts sign-in with the company account for the AI Mouse.");
     public static string IdpOder => T("oder", "or");
     public static string IdpWarten => T(
         "Die Anmeldung läuft im Browser. Bitte dort anmelden – danach geht es hier von selbst weiter.",

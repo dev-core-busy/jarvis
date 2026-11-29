@@ -163,7 +163,16 @@
          per Kerberos aus 1.0.12 ist ENTFERNT (Betreiberentscheid): der Server
          bietet `/api/login/windows` nicht mehr an. Eine 1.0.16 versucht sie
          still weiter und zeigt danach wie gewohnt die Kennwortmaske. -->
-    <Version>1.0.17</Version>
+    <!-- 1.0.18 (2026-11-27): Bietet der Server das Firmenkonto an, zeigt die
+         Anmeldemaske NUR noch dessen Knopf – keine Kennwortfelder, auch nicht
+         nach einem Fehlschlag (externer Befund "2FA per Client-Kennung
+         umgehbar", Betreiberentscheid 2026-11-27: der Server weist die
+         Kennwortanmeldung der AI-Maus bei eingerichtetem IdP ab). Weist er
+         eine Kennwortanmeldung mit `idp_erforderlich` ab (z. B. aus den
+         Einstellungen), oeffnet sich die Maske mit dem Knopf. Ohne IdP fragt
+         der Server jetzt nach dem Einmal-Code wie im Browser. Eine 1.0.17
+         zeigt den Notweg noch und bekommt beim Kennwort die Abweisung. -->
+    <Version>1.0.18</Version>
     <!-- DPI awareness is owned by app.manifest, not by ApplicationHighDpiMode: it has to
          be in effect from process start, before any screen coordinate is read.
          WFAC010 asks for the opposite; suppressed because that trade-off is intentional. -->

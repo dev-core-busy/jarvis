@@ -336,6 +336,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
             await FragenNachladenAsync().ConfigureAwait(true);
             _trayIcon.ShowBalloonTip(3000, Texte.Marke, Texte.Angemeldet, ToolTipIcon.Info);
         }
+        catch (IdpErforderlichException)
+        {
+            // Der Server nimmt fuer die AI-Maus nur das Firmenkonto an
+            // (2026-11-27): statt eines Fehlers gleich die Maske mit dem Knopf.
+            await MaskeNachEinstellungenAsync().ConfigureAwait(true);
+        }
         catch (Exception ex)
         {
             // Der Grund gehoert dem Benutzer: er hat gerade Zugangsdaten
@@ -965,10 +971,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
     /// <summary>Anmeldemaske mit Firmenkonto-Knopf. <c>Firmenkonto = true</c>:
     /// der Benutzer will ueber den IdP anmelden. Benutzer leer = abgebrochen.</summary>
     private (bool Firmenkonto, string Benutzer, string Kennwort, string Totp) FrageAnmeldungMaske(
-        AppSettings settings, IdpStatus idp, bool kennwortOffen, string hinweis)
+        AppSettings settings, IdpStatus idp, string hinweis)
     {
-        using var dlg = new LoginWindow(settings, idp: idp, kennwortOffen: kennwortOffen,
-                                        hinweis: hinweis);
+        using var dlg = new LoginWindow(settings, idp: idp, hinweis: hinweis);
         DialogResult r = AufBildschirmDerMaus(() => dlg.ShowDialog(_owner));
         if (r == DialogResult.Yes)
         {
@@ -1049,7 +1054,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         return await MaskeAnmeldenAsync(ct).ConfigureAwait(true);
     }
 
-    /// <summary>Die Anmeldemaske samt Firmenkonto (IdP) und Kennwort-Notweg.
+    /// <summary>Die Anmeldemaske: Firmenkonto (IdP) oder – ohne IdP – Kennwort.
     /// <c>false</c> = abgebrochen.
     ///
     /// ⚠ EINE EIGENE METHODE, damit der Einstellungsdialog sie nach dem
@@ -1058,54 +1063,65 @@ internal sealed class TrayApplicationContext : ApplicationContext
     /// und `SicherstellenAngemeldetAsync` schickte ihn immer wieder in die
     /// Einstellungen statt in die Maske mit dem Firmenkonto-Knopf.
     ///
-    /// Scheitert die Firmenkonto-Anmeldung, erscheint die Maske ERNEUT – mit
-    /// dem Grund oben und offenen Kennwortfeldern (Notweg, wie im Portal).
+    /// Scheitert die Firmenkonto-Anmeldung, erscheint die Maske ERNEUT mit dem
+    /// Grund oben – ohne Kennwortfelder: der Server nimmt fuer die AI-Maus bei
+    /// eingerichtetem IdP kein Kennwort an (Betreiberentscheid 2026-11-27).
+    /// Weist er eine Kennwortanmeldung so ab (Statusabruf war gescheitert und
+    /// galt als „kein IdP"), kommt ebenfalls die Maske mit dem Knopf.
     /// </summary>
     private async Task<bool> MaskeAnmeldenAsync(CancellationToken ct)
     {
         IdpStatus idp = await _client.IdpStatusAsync(ct).ConfigureAwait(true);
-        bool kennwortOffen = false;
         string hinweis = string.Empty;
         string benutzer, kennwort, totp;
         while (true)
         {
             (bool firmenkonto, benutzer, kennwort, totp) =
-                FrageAnmeldungMaske(_settings, idp, kennwortOffen, hinweis);
-            if (!firmenkonto)
+                FrageAnmeldungMaske(_settings, idp, hinweis);
+            if (firmenkonto)
             {
-                break;
+                try
+                {
+                    await FirmenkontoAnmeldenAsync(ct).ConfigureAwait(true);
+                    return true;
+                }
+                catch (VisionException ex)
+                {
+                    hinweis = ex.Message;
+                    continue;
+                }
             }
-            try
-            {
-                await FirmenkontoAnmeldenAsync(ct).ConfigureAwait(true);
-                return true;
-            }
-            catch (VisionException ex)
-            {
-                hinweis = ex.Message;
-                kennwortOffen = true;
-            }
-        }
 
-        // Die Adresse wird hier NICHT abgefragt: sie steht in den
-        // Einstellungen.
-        if (benutzer.Length == 0)
-        {
-            return false;
-        }
-
-        try
-        {
-            await _client.AnmeldenAsync(benutzer, kennwort, totp, ct).ConfigureAwait(true);
-        }
-        catch (TotpNoetigException)
-        {
-            (_, _, string code) = FrageAnmeldung(_settings, totpNoetig: true, benutzer: benutzer);
-            if (code.Length == 0)
+            // Die Adresse wird hier NICHT abgefragt: sie steht in den
+            // Einstellungen.
+            if (benutzer.Length == 0)
             {
                 return false;
             }
-            await _client.AnmeldenAsync(benutzer, kennwort, code, ct).ConfigureAwait(true);
+
+            try
+            {
+                try
+                {
+                    await _client.AnmeldenAsync(benutzer, kennwort, totp, ct).ConfigureAwait(true);
+                }
+                catch (TotpNoetigException)
+                {
+                    (_, _, string code) = FrageAnmeldung(_settings, totpNoetig: true, benutzer: benutzer);
+                    if (code.Length == 0)
+                    {
+                        return false;
+                    }
+                    await _client.AnmeldenAsync(benutzer, kennwort, code, ct).ConfigureAwait(true);
+                }
+            }
+            catch (IdpErforderlichException ex)
+            {
+                idp = new IdpStatus(true, idp.AdModus);
+                hinweis = ex.Message;
+                continue;
+            }
+            break;
         }
 
         // ⚠ ERST JETZT SCHREIBEN – nach der GELUNGENEN Anmeldung.

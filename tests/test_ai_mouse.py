@@ -4938,6 +4938,8 @@ check("kein Kerberos-Rest im Quellbaum (%s)" % (_reste35[:3] or "sauber"), not _
 _proj35 = (_SRC35 / "AiMouse.csproj").read_text(encoding="utf-8")
 check("Version 1.0.17 oder hoeher (sonst kein Update auf den Arbeitsplaetzen)",
       re.search(r"<Version>1\.0\.(1[7-9]|[2-9]\d)</Version>", _proj35) is not None)
+check("Version 1.0.18 oder hoeher (Maske ohne Kennwortfelder bei IdP, 2026-11-27)",
+      re.search(r"<Version>1\.0\.(1[8-9]|[2-9]\d)</Version>", _proj35) is not None)
 
 # (b) Lauschen NUR auf Loopback.
 check("Lauscher auf IPAddress.Loopback, Port vom System",
@@ -5011,7 +5013,7 @@ check("Idp-Texte sind in DE und EN verschieden (%s)" % (_gleich35 or "ja"), not 
 # (f) Der Browser oeffnet sich NIE von selbst – nur nach dem Klick.
 _maske35 = cs_block(_tr35, "private async Task<bool> MaskeAnmeldenAsync")
 _i_frage = _maske35.find("FrageAnmeldungMaske(")
-_i_break = _maske35.find("if (!firmenkonto)")
+_i_break = _maske35.find("if (firmenkonto)")
 _i_idp = _maske35.find("FirmenkontoAnmeldenAsync(")
 check("Firmenkonto-Anmeldung erst NACH der Wahl in der Maske",
       0 <= _i_frage < _i_break < _i_idp)
@@ -5027,10 +5029,23 @@ check("Browser/Firmenkonto nur aus der Maske bzw. ihrem Helfer erreichbar",
 _start35 = cs_block(_tr35, "private async Task StartAnmeldungAsync")
 check("der Programmstart oeffnet keinen Browser",
       "Firmenkonto" not in _start35 and "BrowserOeffnen" not in _start35)
-# Gescheitert -> Maske wieder, mit Grund und offenen Kennwortfeldern.
-check("nach gescheitertem Firmenkonto: Grund oben, Kennwortfelder offen",
-      re.search(r"catch \(VisionException ex\)\s*\{\s*hinweis = ex\.Message;\s*kennwortOffen = true;",
+# Gescheitert -> Maske wieder, mit Grund – OHNE Kennwortfelder (seit 2026-11-27
+# nimmt der Server fuer die AI-Maus bei eingerichtetem IdP kein Kennwort an).
+check("nach gescheitertem Firmenkonto: Maske erneut mit dem Grund oben",
+      re.search(r"catch \(VisionException ex\)\s*\{\s*hinweis = ex\.Message;\s*continue;",
                 _maske35) is not None)
+check("Abweisung 'idp_erforderlich' fuehrt in die Maske mit Firmenkonto-Knopf",
+      re.search(r"catch \(IdpErforderlichException ex\)\s*\{\s*idp = new IdpStatus\(true, idp\.AdModus\);"
+                r"\s*hinweis = ex\.Message;\s*continue;", _maske35) is not None)
+_kw35 = cs_block(_tr35, "private async Task AnmeldenMitKennwortAsync(")
+check("Einstellungen: Abweisung 'idp_erforderlich' oeffnet die Maske statt eines Fehlers",
+      re.search(r"catch \(IdpErforderlichException\)\s*\{[^}]*await MaskeNachEinstellungenAsync\(\)",
+                _kw35) is not None)
+_an35 = cs_block(_cl35, "public async Task AnmeldenAsync(")
+check("Client erkennt 'idp_erforderlich' an der Antwort",
+      re.search(r'TryGetProperty\("idp_erforderlich", out JsonElement idp\)\s*&&\s*'
+                r'idp\.ValueKind == JsonValueKind\.True\)\s*\{\s*throw new IdpErforderlichException\(',
+                _an35) is not None)
 check("Erfolg: Benutzer und Sitzung gemerkt, Fragen geholt",
       "ConfigStore.SaveToken(_client.Token)" in _fk_tr
       and "await FragenNachladenAsync()" in _fk_tr and "_settings.Benutzer = name" in _fk_tr)
@@ -5043,16 +5058,12 @@ check("Einstellungen ohne Kennwort und ohne Einrichtung fuehren in die Maske",
 # (g) Die Maske: Knopf oben, Kennwort als Notweg, Hoehe aus dem Inhalt.
 check("der Firmenkonto-Knopf schliesst mit DialogResult.Yes",
       "DialogResult = DialogResult.Yes" in _lw35 and "Firmenkonto => DialogResult == DialogResult.Yes" in _lw35)
-check("eingeklappt nur bei IdP + Modus fallback und nicht nach einem Fehlschlag",
-      "bool eingeklappt = mitIdp && idp!.KennwortEingeklappt && !kennwortOffen;" in _lw35)
+check("mit IdP: Kennwortzeilen verborgen, Enter startet das Firmenkonto",
+      re.search(r"if \(mitIdp\)\s*\{\s*KennwortZeigen\(false\);\s*AcceptButton = idpKnopf;", _lw35) is not None)
 check("beim Einmal-Code gibt es keinen Firmenkonto-Knopf",
       "bool mitIdp = idp is { Aktiv: true } && !totpNoetig;" in _lw35)
-check("KennwortEingeklappt: alles ausser 'zusaetzlich' (Vorgabe des Servers)",
-      'Aktiv && AdModus != "zusaetzlich"' in _cl35)
-_link35 = re.search(r"_zeigen\.LinkClicked \+= \(_, _\) =>\s*\{(.*?)\};", _lw35, re.S)
-check("der Link klappt auf und rechnet die Hoehe neu",
-      _link35 is not None and "KennwortZeigen(true)" in _link35.group(1)
-      and "HoeheAnInhalt()" in _link35.group(1))
+check("mit IdP gibt es keinen Weg, die Kennwortfelder aufzuklappen",
+      "KennwortZeigen(true)" not in _lw35 and "LinkClicked" not in _lw35)
 _h35 = cs_block(_lw35, "private void HoeheAnInhalt()")
 check("Hoehe aus dem Inhalt, gedeckelt auf den Bildschirm, fail-safe",
       "GetPreferredSize(" in _h35 and "WorkingArea" in _h35

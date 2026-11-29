@@ -232,6 +232,42 @@ PROBEN = [
     ("RDP: Status-Route ohne Admin-Pflicht", MAIN, PY,
      "async def broker_rdp_status(request: Request, user: str = Depends(require_local_auth)):\n",
      "async def broker_rdp_status(request: Request, user: str = Depends(require_auth)):\n"),
+    # ── SSH-Fehlanmeldungen zuruecksetzen (2026-11-29) ──
+    ("Zuruecksetzen: ohne Freigabe-Code", META, PY,
+     "    if op == \"broker.ssh_fehl_zuruecksetzen\":\n        from backend import ueberwachung\n        audit_key = op\n"
+     "        fehler = _nachweis(args, by, op, audit_key, peer)\n",
+     "    if op == \"broker.ssh_fehl_zuruecksetzen\":\n        from backend import ueberwachung\n        audit_key = op\n"
+     "        fehler = None\n"),
+    ("Zuruecksetzen: kein Audit", META, PY,
+     "        erg = ueberwachung.quittieren(\"ssh\", by)\n        policy.audit(",
+     "        erg = ueberwachung.quittieren(\"ssh\", by)\n        (lambda *a, **k: None)("),
+    ("Zuruecksetzen: Endpunkt ohne Admin-Pflicht", MAIN, PY,
+     "async def broker_ssh_fehlversuche_zuruecksetzen(request: Request, user: str = Depends(require_local_auth)):\n",
+     "async def broker_ssh_fehlversuche_zuruecksetzen(request: Request, user: str = Depends(require_auth)):\n"),
+    ("Zuruecksetzen: Endpunkt reicht den Code nicht durch", MAIN, PY,
+     "    args = {\"by\": user, \"nachweis\": str(body.get(\"nachweis\") or \"\").strip()[:12]}\n"
+     "    from backend import broker_client\n    res = await broker_client.call(\"broker.ssh_fehl_zuruecksetzen\"",
+     "    args = {\"by\": user}\n"
+     "    from backend import broker_client\n    res = await broker_client.call(\"broker.ssh_fehl_zuruecksetzen\""),
+    ("Zuruecksetzen-UI: ohne Rueckfrage", UI, JS,
+     "                .replace('{n}', String(n)))) return;\n            var c = this._code();",
+     "                .replace('{n}', String(n))) && false) return;\n            var c = this._code();"),
+    ("Zuruecksetzen-UI: ohne Code", UI, JS,
+     "            return this._senden('/api/broker/ssh/fehlversuche-zuruecksetzen', { nachweis: c },",
+     "            return this._senden('/api/broker/ssh/fehlversuche-zuruecksetzen', {},"),
+    ("Zuruecksetzen-UI: Knopf auch ohne Befund", UI, JS,
+     "            if (knopf) knopf.style.display = befund ? '' : 'none';",
+     "            if (knopf) knopf.style.display = '';"),
+    ("Zuruecksetzen-UI: Benutzer unmaskiert", UI, JS,
+     "                + esc(txt) + '</span></div>';", "                + txt + '</span></div>';"),
+    ("Zuruecksetzen-UI: Fehler gilt als 'keine Fehlanmeldungen'", UI, JS,
+     "            if (!d || !d.ok) {\n                txt = T('security.ssh_fehl_unbekannt'",
+     "            if (false) {\n                txt = T('security.ssh_fehl_unbekannt'"),
+    ("Zuruecksetzen-UI: Badge nicht nachgezogen", UI, JS,
+     "window.JarvisSettingsBtn.aktualisiere) window.JarvisSettingsBtn.aktualisiere();",
+     "window.JarvisSettingsBtn.aktualisiere) void 0;"),
+    ("Zuruecksetzen-UI: Brokertext statt Uebersetzung", UI, JS,
+     "text = (erfolgText && erfolgText(d)) || d.meldung", "text = d.meldung"),
 ]
 
 DATEIEN = sorted({p[1] for p in PROBEN} | {"tests/test_fernzugang.py", "tests/test_fernzugang_ui.js"})

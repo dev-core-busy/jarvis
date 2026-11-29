@@ -327,9 +327,10 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     check('Eingabefeld und Datei-Feld im Abschnitt', /<textarea[^>]*id="sec-ssh-schl-text"/.test(sek) && /type="file"[^>]*id="sec-ssh-schl-datei"|id="sec-ssh-schl-datei"[^>]*type="file"/.test(sek));
     const js = lies('js/fernzugang.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     const ziele = js.match(/['"]\/api\/[^'"]+['"]/g) || [];
-    // Seit 2026-11-17 zusaetzlich der RDP-Schalter (window.RdpSchalter, Abschnitt 10)
-    check('fernzugang.js ruft nur ssh/(status|haertung|netze|schluessel) und rdp(/status)',
-          ziele.length > 0 && ziele.every(z => /\/api\/broker\/(ssh\/(status|haertung|netze|schluessel)|rdp(\/status)?)['"]/.test(z)), ziele.join(' '));
+    // Seit 2026-11-17 zusaetzlich der RDP-Schalter (window.RdpSchalter, Abschnitt 10),
+    // seit 2026-11-29 die Fehlanmeldungen (Zustand der Ueberwachung + Zuruecksetzen, Abschnitt 11)
+    check('fernzugang.js ruft nur ssh/(status|haertung|netze|schluessel|fehlversuche-zuruecksetzen), rdp(/status) und den Ueberwachungszustand',
+          ziele.length > 0 && ziele.every(z => /\/api\/(broker\/(ssh\/(status|haertung|netze|schluessel|fehlversuche-zuruecksetzen)|rdp(\/status)?)|system\/ueberwachung)['"]/.test(z)), ziele.join(' '));
 
     // Testschluessel: ECHTES ed25519-Paar, Fingerabdruck vom ECHTEN ssh-keygen
     const cp = require('child_process'), os = require('os'), nc = require('crypto');
@@ -523,6 +524,69 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     // Statusfehler
     s = await rdpSeite({ ok: false, error: 'Broker nicht erreichbar' });
     check('Status nicht abfragbar: Schalter gesperrt + Text', s.cb.disabled === true && /ließ sich nicht abfragen/.test(text(s.w, 'rdp-status')), text(s.w, 'rdp-status'));
+    s.w.close();
+
+    console.log('\n── 11. Fehlgeschlagene Anmeldungen zuruecksetzen (2026-11-29)');
+    const UE_URL = '/api/system/ueberwachung', ZURUECK = '/api/broker/ssh/fehlversuche-zuruecksetzen';
+    const ueMit = (werte, extra) => Object.assign({ ok: true, eingerichtet: true, stufe: 'warnung', befunde: [
+        { id: 'in_drop', art: 'in_drop', stufe: 'info', text: 'x', werte: { anzahl: 3 } },
+        { id: 'ssh', art: 'ssh_fehl', stufe: 'warnung', text: 'roh', seit: 1800000000,
+          werte: Object.assign({ anzahl: 8, ip: '198.51.100.15', user: 'admin', zuletzt: 1800000000 }, werte || {}) }] }, extra || {});
+    const markup = sek.indexOf('id="sec-ssh-fehl"') > 0 && /id="sec-ssh-fehl-weg"[^>]*data-i18n="security\.ssh_fehl_weg"/.test(sek);
+    check('Markup: Anzeige und Knopf "Warnung zurücksetzen" im Abschnitt Fernzugang (SSH)', markup);
+    // Positivkontrolle: ohne Befund steht "keine", der Knopf fehlt
+    s = await seite(stand(), { [UE_URL]: { ok: true, eingerichtet: true, stufe: 'ok', befunde: [] } });
+    check('Positivkontrolle: Zustand der Ueberwachung abgerufen', s.aufrufe.some(a => a.pfad === UE_URL && a.auth === 'Bearer TOKEN'));
+    check('ohne Befund: "Keine fehlgeschlagenen Anmeldungen", kein Knopf',
+          /Keine fehlgeschlagenen Anmeldungen/.test(text(s.w, 'sec-ssh-fehl')) && !sichtbar(s.w, 'sec-ssh-fehl-weg'), text(s.w, 'sec-ssh-fehl'));
+    s.w.close();
+    s = await seite(stand(), { [UE_URL]: { ok: true, eingerichtet: false, stufe: 'ok', befunde: [] } });
+    check('nicht eingerichtet: gesagt, kein Knopf',
+          /nicht eingerichtet/.test(text(s.w, 'sec-ssh-fehl')) && !sichtbar(s.w, 'sec-ssh-fehl-weg'), text(s.w, 'sec-ssh-fehl'));
+    s.w.close();
+    s = await seite(stand(), { [UE_URL]: { ok: false, error: 'x' } });
+    check('Zustand nicht abrufbar: gesagt (keine Entwarnung), kein Knopf',
+          /nicht abrufbar/.test(text(s.w, 'sec-ssh-fehl')) && !/Keine/.test(text(s.w, 'sec-ssh-fehl')) && !sichtbar(s.w, 'sec-ssh-fehl-weg'), text(s.w, 'sec-ssh-fehl'));
+    s.w.close();
+    // Mit Befund: Anzahl, Adresse, Benutzer (maskiert), Knopf, letzte Ruecksetzung
+    s = await seite(stand(), { [UE_URL]: ueMit({ user: '<b>gast</b>' },
+        { quittiert: { ssh: { zeit: 1799990000, wer: 'admin', anzahl: 3 } } }),
+        [ZURUECK]: { ok: true, entfernt: 8, meldung: 'deutsch vom Broker' } });
+    const ft = text(s.w, 'sec-ssh-fehl');
+    check('mit Befund: Anzahl und Quelladresse', /8 fehlgeschlagene Anmeldungen in 24 Stunden/.test(ft) && /198\.51\.100\.15/.test(ft), ft);
+    check('Benutzer aus dem Journal maskiert', /<b>gast<\/b>/.test(ft) && !s.w.document.querySelector('#sec-ssh-fehl b'), ft);
+    check('Knopf sichtbar', sichtbar(s.w, 'sec-ssh-fehl-weg'));
+    check('letzte Ruecksetzung genannt (wer, wie viele)', /Zuletzt zurückgesetzt am .* von admin \(3 Fehlanmeldungen\)/.test(text(s.w, 'sec-ssh-fehl-quittung')),
+          text(s.w, 'sec-ssh-fehl-quittung'));
+    let badgeNeu = 0;
+    s.w.JarvisSettingsBtn = { aktualisiere: () => { badgeNeu++; return Promise.resolve(null); } };
+    s.w.__confirm = false;
+    s.w.document.getElementById('sec-ssh-fehl-weg').click();
+    await warte(10);
+    check('Rueckfrage abgelehnt -> kein POST', !s.aufrufe.some(a => a.pfad === ZURUECK));
+    s.w.__confirm = true; s.w.__prompt = null;
+    s.w.document.getElementById('sec-ssh-fehl-weg').click();
+    await warte(10);
+    check('Code-Abfrage abgebrochen -> kein POST', !s.aufrufe.some(a => a.pfad === ZURUECK));
+    const ueVorher = s.aufrufe.filter(a => a.pfad === UE_URL).length;
+    s.w.__prompt = '65 43 21';
+    s.w.document.getElementById('sec-ssh-fehl-weg').click();
+    await warte(20);
+    const pz = s.aufrufe.find(a => a.pfad === ZURUECK);
+    check('POST an ' + ZURUECK + ' mit Code (nur Ziffern)', pz && pz.methode === 'POST' && pz.body && pz.body.nachweis === '654321'
+          && Object.keys(pz.body).length === 1, pz && JSON.stringify(pz.body));
+    check('Erfolg in der Oberflaechensprache, nicht der Brokertext', /8 Fehlanmeldungen zurückgesetzt/.test(text(s.w, 'sec-ssh-fehl-result'))
+          && !/deutsch vom Broker/.test(text(s.w, 'sec-ssh-fehl-result')), text(s.w, 'sec-ssh-fehl-result'));
+    check('Zahnrad-Badge sofort nachgezogen', badgeNeu === 1, String(badgeNeu));
+    check('Zustand danach neu geholt', s.aufrufe.filter(a => a.pfad === UE_URL).length > ueVorher);
+    s.w.close();
+    s = await seite(stand(), { [UE_URL]: ueMit(), [ZURUECK]: { ok: false, grund: 'nachweis_falsch', error: 'x' } });
+    badgeNeu = 0;
+    s.w.JarvisSettingsBtn = { aktualisiere: () => { badgeNeu++; } };
+    s.w.document.getElementById('sec-ssh-fehl-weg').click();
+    await warte(20);
+    check('abgewiesener Code: Klartext, Badge unberuehrt', /Freigabe-Code ist falsch/.test(text(s.w, 'sec-ssh-fehl-result')) && badgeNeu === 0,
+          text(s.w, 'sec-ssh-fehl-result'));
     s.w.close();
 
     fertig();

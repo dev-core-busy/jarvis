@@ -55,6 +55,8 @@
         broker:    { hdr: 'sec-sect-broker-hdr',    body: 'sec-sect-broker-body' },
         incidents: { hdr: 'sec-sect-incidents-hdr', body: 'sec-sect-incidents-body' },
         pakete:    { hdr: 'prof-sect-pakete-hdr',   body: 'prof-sect-pakete-body' },
+        // Fernzugang (SSH): dort setzt man die SSH-Fehlanmeldungen zurueck (2026-11-29)
+        ssh:       { hdr: 'sec-sect-ssh-hdr',       body: 'sec-sect-ssh-body' },
     };
     function _oeffneAbschnitt(name) {
         const s = _SETTINGS_SECTIONS[name];

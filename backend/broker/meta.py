@@ -149,6 +149,21 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         policy.audit(by, op, audit_key, "executed", rc=erg.get("rc"),
                      detail=str(erg.get("meldung", ""))[:200], info=info, peer=peer)
         return erg
+    # SSH-Fehlanmeldungen am Zahnrad zuruecksetzen (Betreiberentscheid
+    # 2026-11-29). IMMER mit Code: ein Befund, der verschwindet, ist eine
+    # gelockerte Ueberwachung – ein eingeschleuster Prozess des Dienstbenutzers
+    # koennte sonst die Spur eines Durchprobierens verwischen (K2).
+    if op == "broker.ssh_fehl_zuruecksetzen":
+        from backend import ueberwachung
+        audit_key = op
+        fehler = _nachweis(args, by, op, audit_key, peer)
+        if fehler:
+            return fehler
+        erg = ueberwachung.quittieren("ssh", by)
+        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
+                     detail=str(erg.get("meldung", ""))[:200],
+                     info=f"entfernt={erg.get('entfernt', 0)}", peer=peer)
+        return erg
     # ── RDP erlauben (xrdp/3389, Schalter unter KI & System) ──
     if op == "broker.rdp_status":
         from backend.broker import fernzugang

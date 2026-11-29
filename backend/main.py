@@ -11815,6 +11815,34 @@ async def broker_ssh_schluessel(request: Request, user: str = Depends(require_lo
                         status_code=200 if res.get("ok") else 409)
 
 
+@app.post("/api/broker/ssh/fehlversuche-zuruecksetzen")
+async def broker_ssh_fehlversuche_zuruecksetzen(request: Request, user: str = Depends(require_local_auth)):
+    """Fehlgeschlagene SSH-Anmeldungen der Serverueberwachung zuruecksetzen
+    (Zahnrad-Badge; Admin, immer mit Freigabe-Code). Body: {nachweis}. Den Code
+    prueft der BROKER, Befund und Ereignisse entfernt ``ueberwachung.quittieren``
+    (Journal ``B13 QUITTIERT``, Broker-Audit). Betreiberentscheid 2026-11-29."""
+    try:
+        body = await _json_objekt(request)
+    except Exception:  # noqa: BLE001
+        body = {}
+    args = {"by": user, "nachweis": str(body.get("nachweis") or "").strip()[:12]}
+    from backend import broker_client
+    res = await broker_client.call("broker.ssh_fehl_zuruecksetzen", args, user=user, timeout=90)
+    if not res.get("ok") and res.get("grund"):
+        return JSONResponse({"ok": False, "grund": res.get("grund"),
+                             "error": res.get("error", "")}, status_code=403)
+    if res.get("ok"):
+        # Die Badge sofort neu messen statt bis zum Ablauf des gemerkten Stands
+        _admin_badge_stand["ts"] = 0.0
+    try:
+        entfernt = max(0, int(res.get("entfernt") or 0))
+    except (TypeError, ValueError):
+        entfernt = 0
+    return JSONResponse({"ok": bool(res.get("ok")), "entfernt": entfernt,
+                         "meldung": res.get("meldung") or res.get("error", "")},
+                        status_code=200 if res.get("ok") else 409)
+
+
 @app.get("/api/broker/audit")
 async def broker_audit(n: int = 100, user: str = Depends(require_local_auth)):
     """Letzte n Eintraege des Broker-Audit-Logs (Admin, max 1000).

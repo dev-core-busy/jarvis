@@ -44,6 +44,11 @@
  * oeffnen" stand – gemeldet als "ein Klick hat keine Wirkung". Der Hinweis
  * nennt jetzt, was der Klick bei welcher Zeile tut. Ein SSH-Alarm
  * (Durchprobieren) faerbt die Badge wie eine Sperre.
+ * Seit 2026-11-29 (Betreiberentscheid) laesst sich die Warnung unter
+ * Einstellungen > Sicherheit > Fernzugang (SSH) zuruecksetzen. Die Zeile bleibt
+ * ein Knopf zum Aufklappen; AUFGEKLAPPT steht darunter ein eigener Knopf, der
+ * dorthin springt (neben der Zeile, nicht in ihr – ein Knopf im Knopf ist
+ * kein gueltiges HTML und faengt den Klick der Zeile ab).
  *
  * SERVERUEBERWACHUNG (B13, Betreiberentscheid 2026-11-25): ALLE Warnungen und
  * Alarme stehen hier, nicht an der CPU-Anzeige – gemeldet als "'Serverüberwachung
@@ -331,8 +336,9 @@
                     if (neu) neu.focus();
                 });
             });
-        // Nur Zeilen MIT Abschnitt fuehren nach /settings.
-        Array.prototype.forEach.call(el.querySelectorAll('.jv-gear-tip-row[data-fokus]'),
+        // Nur Zeilen MIT Abschnitt fuehren nach /settings (dazu der Sprung zum
+        // Zuruecksetzen unter der aufgeklappten SSH-Zeile).
+        Array.prototype.forEach.call(el.querySelectorAll('.jv-gear-tip-row[data-fokus], .jv-gear-tip-link[data-fokus]'),
             function (b) {
                 b.addEventListener('click', function () {
                     nachSettings(b.getAttribute('data-fokus'), b.getAttribute('data-reiter') || '');
@@ -362,7 +368,12 @@
             + '</div>'
             + (unten ? '<div class="jv-gear-tip-sub">' + unten + '</div>' : '')
             + (_sshOffen ? sshVerlauf(verlauf, Number(it.verlauf_gesamt) || verlauf.length) : '')
-            + '</button>';
+            + '</button>'
+            + (_sshOffen
+                ? '<button type="button" class="jv-gear-tip-link" data-fokus="ssh" data-reiter="security">'
+                  + esc(T('security.gear_ssh_zuruecksetzen', 'Warnung zurücksetzen unter „Fernzugang (SSH)“ …'))
+                  + '</button>'
+                : '');
     }
 
     /* Die einzelnen Laeufe mit Fehlversuchen, juengster zuerst. Adressen und

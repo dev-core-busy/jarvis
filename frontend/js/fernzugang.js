@@ -10,7 +10,13 @@
    Oeffentliche Schluessel hinterlegen/entfernen (seit 2026-10-20, vorher
    bewusst nur Anleitung): immer mit Freigabe-Code, Pruefen, Schreiben und
    Rechte macht der BROKER (fernzugang.schluessel). Der Fingerabdruck hier ist
-   nur die VORSCHAU zum Abgleich mit dem eigenen Rechner. */
+   nur die VORSCHAU zum Abgleich mit dem eigenen Rechner.
+
+   Fehlgeschlagene Anmeldungen (seit 2026-11-29, Betreiberentscheid): der
+   SSH-Befund der Serverueberwachung (/api/system/ueberwachung, derselbe, den das
+   Zahnrad zaehlt) mit Knopf "Warnung zuruecksetzen" – immer mit Freigabe-Code,
+   den der BROKER prueft (broker.ssh_fehl_zuruecksetzen). Danach wird die
+   Zahnrad-Badge sofort nachgezogen (JarvisSettingsBtn.aktualisiere). */
 (function () {
     'use strict';
 
@@ -148,6 +154,7 @@
             var self = this;
             function an(id, fn) { var el = $(id); if (el) el.addEventListener('click', fn); }
             an('sec-ssh-refresh', function () { self.laden(); });
+            an('sec-ssh-fehl-weg', function () { self.fehlZuruecksetzen(); });
             an('sec-ssh-h-test', function () { self.haertung('test'); });
             an('sec-ssh-h-ok', function () { self.haertung('bestaetigen'); });
             an('sec-ssh-h-weg', function () { self.haertung('verwerfen'); });
@@ -201,10 +208,83 @@
 
         laden: function () {
             var self = this;
-            return fetch('/api/broker/ssh/status', { headers: authHeaders() })
+            var fehl = fetch('/api/system/ueberwachung', { headers: authHeaders() })
+                .then(function (r) { return r.ok ? r.json().catch(function () { return null; }) : null; })
+                .then(function (d) { self.fehlZeigen(d); })
+                .catch(function () { self.fehlZeigen(null); });
+            var stand = fetch('/api/broker/ssh/status', { headers: authHeaders() })
                 .then(function (r) { return r.json().catch(function () { return null; }); })
                 .then(function (d) { self.zeigen(d); })
                 .catch(function () { self.zeigen(null); });
+            return Promise.all([fehl, stand]);
+        },
+
+        // ── Fehlgeschlagene Anmeldungen (Serverueberwachung) ─────────────────
+        _datum: function (sek) {
+            if (!sek) return '';
+            try {
+                return new Date(sek * 1000).toLocaleString(({ en: 'en-GB', fr: 'fr-FR', nl: 'nl-NL' }[window._lang] || 'de-DE'),
+                    { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+            } catch (e) { return ''; }
+        },
+
+        fehlZeigen: function (d) {
+            var box = $('sec-ssh-fehl');
+            var knopf = $('sec-ssh-fehl-weg');
+            var quit = $('sec-ssh-fehl-quittung');
+            if (!box) return;
+            this._fehl = null;
+            var befund = null;
+            if (d && d.ok && Array.isArray(d.befunde)) {
+                d.befunde.forEach(function (b) { if (b && b.art === 'ssh_fehl' && !befund) befund = b; });
+            }
+            var txt, art;
+            if (!d || !d.ok) {
+                txt = T('security.ssh_fehl_unbekannt', 'Zustand der Serverüberwachung nicht abrufbar.'); art = 'warn';
+            } else if (d.eingerichtet === false) {
+                txt = T('security.ssh_fehl_aus', 'Die Serverüberwachung ist auf diesem Server nicht eingerichtet.'); art = 'warn';
+            } else if (befund) {
+                var w = befund.werte || {};
+                this._fehl = { anzahl: Number(w.anzahl) || 0 };
+                // Adresse und Benutzer stammen aus dem sshd-Journal: Fremdtext, maskiert (esc unten)
+                txt = T('security.ssh_fehl_n', '{n} fehlgeschlagene Anmeldungen in 24 Stunden, zuletzt {t} von {ip}')
+                    .replace('{n}', String(Number(w.anzahl) || 0))
+                    .replace('{t}', this._datum(Number(w.zuletzt) || 0))
+                    .replace('{ip}', String(w.ip || '?'));
+                if (w.user) txt += ' (' + String(w.user) + ')';
+                art = 'warn';
+            } else {
+                txt = T('security.ssh_fehl_keine', 'Keine fehlgeschlagenen Anmeldungen in den letzten 24 Stunden.'); art = 'ok';
+            }
+            box.innerHTML = '<div class="sec-ssh-zeile sec-ssh-' + art + '"><span class="sec-ssh-v">'
+                + esc(txt) + '</span></div>';
+            if (knopf) knopf.style.display = befund ? '' : 'none';
+            var q = d && d.quittiert && d.quittiert.ssh;
+            if (quit) {
+                quit.textContent = (q && q.zeit)
+                    ? T('security.ssh_fehl_quittiert', 'Zuletzt zurückgesetzt am {t} von {wer} ({n} Fehlanmeldungen).')
+                        .replace('{t}', this._datum(Number(q.zeit) || 0))
+                        .replace('{wer}', String(q.wer || '?'))
+                        .replace('{n}', String(Number(q.anzahl) || 0))
+                    : '';
+            }
+        },
+
+        fehlZuruecksetzen: function () {
+            var n = (this._fehl && this._fehl.anzahl) || 0;
+            if (!window.confirm(T('security.ssh_fehl_confirm',
+                '{n} fehlgeschlagene SSH-Anmeldungen zurücksetzen? Die Warnung am Zahnrad verschwindet; neue Fehlversuche erscheinen sofort wieder.')
+                .replace('{n}', String(n)))) return;
+            var c = this._code();
+            if (c === null) return;
+            return this._senden('/api/broker/ssh/fehlversuche-zuruecksetzen', { nachweis: c },
+                'sec-ssh-fehl-result', 'sec-ssh-fehl-weg', function () {
+                    // Zahnrad-Badge sofort nachziehen statt bis zum naechsten Takt
+                    try { if (window.JarvisSettingsBtn && window.JarvisSettingsBtn.aktualisiere) window.JarvisSettingsBtn.aktualisiere(); } catch (e) { /* Takt holt es nach */ }
+                }, function (d) {
+                    return T('security.ssh_fehl_ok', '{n} Fehlanmeldungen zurückgesetzt.')
+                        .replace('{n}', String(Number(d.entfernt) || 0));
+                });
         },
 
         // ── Anzeige ────────────────────────────────────────────────────────
@@ -532,7 +612,9 @@
             }[grund] || '';
         },
 
-        _senden: function (url, body, ergebnisId, knopfId, beiErfolg) {
+        // ``erfolgText(d)``: eigener Satz in der Oberflaechensprache statt der
+        // (deutschen) Meldung des Brokers.
+        _senden: function (url, body, ergebnisId, knopfId, beiErfolg, erfolgText) {
             var self = this;
             var knopf = $(knopfId);
             if (knopf) knopf.disabled = true;
@@ -544,7 +626,7 @@
               .then(function (d) {
                   var text;
                   if (d && d.grund) text = self._codeText(d.grund) || d.error;
-                  else if (d && d.ok) text = d.meldung || T('security.ssh_erledigt', 'Erledigt.');
+                  else if (d && d.ok) text = (erfolgText && erfolgText(d)) || d.meldung || T('security.ssh_erledigt', 'Erledigt.');
                   else text = (d && (d.meldung || d.error)) || T('security.ssh_fehler', 'Fehlgeschlagen.');
                   if (d && d.ok && beiErfolg) beiErfolg();
                   self._ergebnis(ergebnisId, !!(d && d.ok), text);

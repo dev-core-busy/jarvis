@@ -659,6 +659,41 @@ check("Audit: Vorgang mit Konto und Fingerabdruck",
 check("Audit: abgewiesener Versuch steht drin",
       any(a.get("op") == "broker.ssh_schluessel" and a.get("decision") == "abgewiesen" for a in audit))
 
+# SSH-Fehlanmeldungen am Zahnrad zuruecksetzen (2026-11-29): immer mit Code, auditiert
+ueberw = importlib.import_module("backend.ueberwachung")
+UE_Z = SK / "ueberw" / "zustand.json"
+UE_Z.parent.mkdir()
+_ue_alt = (ueberw.ZUSTAND_DATEI, ueberw.melden)
+ueberw.ZUSTAND_DATEI = UE_Z
+ueberw.melden = lambda m: None          # kein echtes syslog im Sandkasten
+_t = time.time()
+UE_Z.write_text(json.dumps({"version": 1, "zeit": _t, "stufe": "warnung", "befunde": [
+    {"id": "ssh", "art": "ssh_fehl", "stufe": "warnung", "text": "8 fehlgeschlagene", "werte": {"anzahl": 8}}],
+    "ereignisse": [{"zeit": _t - 60, "art": "ssh", "anzahl": 8, "ip": "198.51.100.15"}],
+    "ssh_gezaehlt": {}, "cursor": {}}))
+ue_vorher = UE_Z.read_text()
+freigabe.ZUSTAND.unlink(missing_ok=True)
+r = meta.behandeln("broker.ssh_fehl_zuruecksetzen", {"by": "admin"})
+check("meta: Zuruecksetzen ohne Code abgewiesen, Zustand unberuehrt",
+      r.get("grund") == "nachweis_fehlt" and UE_Z.read_text() == ue_vorher, r)
+r = meta.behandeln("broker.ssh_fehl_zuruecksetzen", {"by": "admin", "nachweis": "000000"})
+check("meta: Zuruecksetzen mit falschem Code abgewiesen", r.get("ok") is False and r.get("grund")
+      and UE_Z.read_text() == ue_vorher, r)
+freigabe.ZUSTAND.unlink(missing_ok=True)
+code = freigabe._code(schluessel, int(time.time() // freigabe.SCHRITT_S))
+r = meta.behandeln("broker.ssh_fehl_zuruecksetzen", {"by": "admin", "nachweis": code})
+_nach = json.loads(UE_Z.read_text())
+check("meta: mit gueltigem Code zurueckgesetzt (Befund und Ereignisse weg)",
+      r.get("ok") is True and r.get("entfernt") == 8 and not _nach["befunde"] and not _nach["ereignisse"]
+      and _nach["quittiert"]["ssh"]["wer"] == "admin", r)
+audit = [json.loads(z) for z in (SK / "audit.jsonl").read_text().splitlines() if z.strip()]
+check("Audit: Zuruecksetzen mit Anzahl, abgewiesene Versuche ebenfalls",
+      any(a.get("op") == "broker.ssh_fehl_zuruecksetzen" and a.get("decision") == "executed"
+          and "entfernt=8" in (a.get("info") or "") for a in audit)
+      and any(a.get("op") == "broker.ssh_fehl_zuruecksetzen" and a.get("decision") == "abgewiesen" for a in audit),
+      audit[-1:])
+ueberw.ZUSTAND_DATEI, ueberw.melden = _ue_alt
+
 # ════════════════════════════════════════════════════════════════════════════
 abschnitt("7. API und Broker-Prozess (AST)")
 baum = ast.parse((ROOT / "backend" / "main.py").read_text(encoding="utf-8"))
@@ -681,6 +716,7 @@ def admin_pflicht(f: ast.AsyncFunctionDef) -> bool:
 
 for meth, pfad in (("get", "/api/broker/ssh/status"), ("post", "/api/broker/ssh/haertung"),
                    ("post", "/api/broker/ssh/netze"), ("post", "/api/broker/ssh/schluessel"),
+                   ("post", "/api/broker/ssh/fehlversuche-zuruecksetzen"),
                    ("get", "/api/broker/rdp/status"), ("post", "/api/broker/rdp")):
     f = routen.get((meth, pfad))
     check(f"{meth.upper()} {pfad} vorhanden und nur fuer Admins", f is not None and admin_pflicht(f))
@@ -689,6 +725,13 @@ gesetzt = f is not None and any(
     isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Subscript)
     and getattr(n.targets[0].slice, "value", None) == "deine_adresse" for n in ast.walk(f))
 check("Status-Endpunkt liefert die Adresse der Web-Sitzung (deine_adresse)", gesetzt)
+f = routen.get(("post", "/api/broker/ssh/fehlversuche-zuruecksetzen"))
+_ops = [n.args[0].value for n in ast.walk(f) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "call"
+        and n.args and isinstance(n.args[0], ast.Constant)] if f else []
+_nachweis_durch = f is not None and any(isinstance(n, ast.Dict) and any(
+    isinstance(k, ast.Constant) and k.value == "nachweis" for k in n.keys) for n in ast.walk(f))
+check("Zuruecksetzen geht ueber broker.ssh_fehl_zuruecksetzen und reicht den Code durch",
+      _ops == ["broker.ssh_fehl_zuruecksetzen"] and _nachweis_durch, _ops)
 dm = ast.parse((ROOT / "backend" / "broker" / "daemon.py").read_text(encoding="utf-8"))
 # Seit 2026-11-25 laeuft im Pool ein Wrapper (_meta_mit_vermerk, AIDE-Register),
 # der meta.behandeln SYNCHRON ruft. Gemessen wird deshalb die Eigenschaft: im

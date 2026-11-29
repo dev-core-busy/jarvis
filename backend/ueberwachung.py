@@ -27,9 +27,28 @@ EREIGNISSE BLEIBEN 24 STUNDEN SICHTBAR
 Eine Fehlanmeldung oder ein verworfenes Paket ist kein Zustand, der anhaelt:
 im naechsten Lauf ist er vorbei. Damit ein Administrator ihn trotzdem sieht,
 fuehrt der Zustand die Ereignisse ``HALTE_S`` lang mit und leitet daraus den
-Befund ab. Es gibt bewusst KEIN Quittieren ueber die Oberflaeche – ein
-Web-Weg, Befunde verschwinden zu lassen, waere ein Weg, Spuren wegzuerklaeren
-(dieselbe Ueberlegung wie in ``sicherheits_log.py``).
+Befund ab.
+
+ZURUECKSETZEN DER SSH-FEHLANMELDUNGEN (Betreiberentscheid 2026-11-29)
+---------------------------------------------------------------------
+Bis 2026-11-29 gab es bewusst KEIN Quittieren ueber die Oberflaeche – ein
+Web-Weg, Befunde verschwinden zu lassen, waere ein Weg, Spuren wegzuerklaeren.
+Anlass der Aenderung: eigene Fehlanmeldungen des Betreibers (ECHT 2026-11-28)
+hielten das Zahnrad 24 h lang gelb, ohne dass es etwas zu tun gab. Jetzt geht
+es fuer GENAU diesen Befund (``QUITTIERBAR``) mit diesen Schranken:
+
+* nur ueber den Broker mit Freigabe-Code (meta.py) – eine Web-Sitzung allein
+  oder ein eingeschleuster Prozess des Dienstbenutzers reicht nicht;
+* jede Ruecksetzung steht im Journal (``B13 QUITTIERT ssh: …``, wer, wie viele)
+  und im Broker-Audit; die sshd-Zeilen selbst bleiben im Journal unberuehrt;
+* geloescht werden nur die Ereignisse BIS zum Zeitpunkt der Ruecksetzung – ein
+  Versuch danach erscheint sofort wieder. Die Zaehlschluessel (``ssh_gezaehlt``)
+  bleiben, damit derselbe Versuch nicht erneut gezaehlt wird.
+
+Lauf und Ruecksetzung schreiben denselben Zustand. Beide nehmen deshalb eine
+Sperre (``flock`` auf das Verzeichnis, ``_gesperrt``) vom Lesen bis zum
+Schreiben – sonst schriebe ein Lauf, der vor der Ruecksetzung gelesen hat, die
+alten Ereignisse zurueck.
 
 WOHIN GEMELDET WIRD
 -------------------
@@ -37,6 +56,7 @@ WOHIN GEMELDET WIRD
    einer AENDERUNG (neu, Stufe geaendert, behoben) und fuer einen anhaltenden
    Alarm einmal je ``ERINNERN_S``. Jede Zeile beginnt mit ``B13 ALARM``,
    ``B13 WARNUNG`` oder ``B13 BEHOBEN`` – danach sucht eine zentrale Auswertung.
+   Eine Ruecksetzung durch einen Administrator steht als ``B13 QUITTIERT``.
    Bei jedem Lauf zu schreiben wuerde das Journal fuellen und die eine wichtige
    Zeile unter tausend gleichen verstecken.
 2. ``ZUSTAND_DATEI`` (root:jarvis 0640) – der Dienst liest sie (``lesen``) und
@@ -58,6 +78,8 @@ Aufruf (root):  python3 -I ueberwachung.py --lauf | --zeigen
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -79,6 +101,11 @@ VERALTET_S = 3 * TAKT_S      # drei verpasste Laeufe = der Waechter steht
 HALTE_S = 24 * 3600          # so lange bleibt ein Ereignis sichtbar
 VERLAUF_MAX = 10             # so viele Laeufe mit SSH-Fehlversuchen nennt der Befund
 ERINNERN_S = 24 * 3600       # anhaltender Alarm: Erinnerung im Journal
+SPERRE_S = 60                # so lange wartet ein Lauf/eine Ruecksetzung auf die Sperre
+# Befunde, die ein Administrator zuruecksetzen darf: Befund-ID -> Ereignisart.
+# NUR Ereignisse, keine Zustaende (ein Dienst, der nicht laeuft, kaeme im
+# naechsten Lauf wieder – ein Zuruecksetzen waere dort eine Taeuschung).
+QUITTIERBAR = {"ssh": "ssh"}
 
 # Vorgaben – ueberschreibbar in KONF_DATEI (root-eigen, siehe konf_laden)
 VORGABE = {
@@ -418,8 +445,13 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
                                    % time.strftime("%d.%m.%Y", time.localtime(ab)),
                                    tage=int(tage), ablauf=ab))
 
-    # Ereignisse: neue anhaengen, alte (> HALTE_S) verwerfen
-    ereignisse = [e for e in (vorher.get("ereignisse") or []) if jetzt - e.get("zeit", 0) <= HALTE_S]
+    # Ereignisse: neue anhaengen, alte (> HALTE_S) verwerfen. Zurueckgesetzte
+    # Arten (``quittieren``) verlieren alles bis zum Zeitpunkt der Ruecksetzung –
+    # die Quittung selbst wird HALTE_S lang mitgefuehrt.
+    quittiert = {k: q for k, q in (vorher.get("quittiert") or {}).items()
+                 if k in QUITTIERBAR and isinstance(q, dict) and jetzt - float(q.get("zeit") or 0) <= HALTE_S}
+    ereignisse = [e for e in (vorher.get("ereignisse") or []) if jetzt - e.get("zeit", 0) <= HALTE_S
+                  and not _vor_quittung(e, quittiert)]
     gezaehlt = {k: t for k, t in (vorher.get("ssh_gezaehlt") or {}).items() if jetzt - t <= HALTE_S}
     ssh_neu = [v for v in ssh_fehlversuche(eing.get("ssh") or []) if v["schluessel"] not in gezaehlt]
     for v in ssh_neu:
@@ -566,8 +598,18 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
         "stufe": befunde[0]["stufe"] if befunde else "ok",
         "befunde": befunde, "ereignisse": ereignisse, "ssh_gezaehlt": gezaehlt,
         "cursor": eing.get("cursor") or vorher.get("cursor") or {},
+        "quittiert": quittiert,
     }
     return zustand, meldungen
+
+
+def _vor_quittung(ereignis: dict, quittiert: dict) -> bool:
+    """Liegt das Ereignis vor der Ruecksetzung seiner Art?"""
+    for bid, art in QUITTIERBAR.items():
+        q = quittiert.get(bid)
+        if q and ereignis.get("art") == art and float(ereignis.get("zeit") or 0) <= float(q.get("zeit") or 0):
+            return True
+    return False
 
 
 # ── Ablage ───────────────────────────────────────────────────────────────────
@@ -597,7 +639,8 @@ def schreiben(zustand: dict, pfad: Path = ZUSTAND_DATEI, gruppe: str = "jarvis")
 
 def melden(meldungen: list[tuple[str, str]]) -> None:
     import syslog
-    prio = {"alarm": syslog.LOG_CRIT, "warnung": syslog.LOG_WARNING, "behoben": syslog.LOG_NOTICE}
+    prio = {"alarm": syslog.LOG_CRIT, "warnung": syslog.LOG_WARNING, "behoben": syslog.LOG_NOTICE,
+            "quittiert": syslog.LOG_NOTICE}
     syslog.openlog("jarvis-ueberwachung", 0, syslog.LOG_DAEMON)
     for stufe, text in meldungen:
         syslog.syslog(prio.get(stufe, syslog.LOG_INFO), text)
@@ -669,18 +712,83 @@ def mail_melden(meldungen: list[tuple[str, str]], zustand: dict | None = None,
         return None
 
 
+@contextlib.contextmanager
+def _gesperrt(pfad: Path, warten_s: float | None = None):
+    """Exklusive Sperre fuer Lesen-bis-Schreiben des Zustands.
+
+    ``flock`` auf das VERZEICHNIS, nicht auf die Datei: ``schreiben`` ersetzt
+    die Datei per ``os.replace`` – eine Sperre auf der alten Datei schuetzte
+    danach nichts mehr. Kein eigenes Sperrdatei-Objekt, damit AIDE keine neue
+    Datei unter /var/lib/jarvis-ueberwachung meldet."""
+    pfad.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(pfad.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        ende = time.monotonic() + (SPERRE_S if warten_s is None else warten_s)
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= ende:
+                    raise TimeoutError("Zustand der Ueberwachung ist gesperrt (laufender Lauf?)")
+                time.sleep(0.2)
+        yield
+    finally:
+        os.close(fd)        # gibt die Sperre frei
+
+
 def lauf(pfad: Path = ZUSTAND_DATEI) -> int:
     konf = konf_laden()
-    vorher = _lesen_roh(pfad)
-    jetzt = time.time()
-    zustand, meldungen = auswerten(sammeln(konf, vorher), vorher, konf, jetzt)
-    schreiben(zustand, pfad)
+    with _gesperrt(pfad):
+        vorher = _lesen_roh(pfad)
+        jetzt = time.time()
+        zustand, meldungen = auswerten(sammeln(konf, vorher), vorher, konf, jetzt)
+        schreiben(zustand, pfad)
     melden(meldungen)
     mail_melden(meldungen, zustand, vorher)
     for stufe, text in meldungen:
         print(text)
     print("Stufe: %s, %d Befund(e)" % (zustand["stufe"], len(zustand["befunde"])))
     return 0
+
+
+def quittieren(bid: str, wer: str, pfad: Path | None = None, jetzt: float | None = None) -> dict:
+    """Einen Ereignis-Befund zuruecksetzen (Broker-Op ``broker.ssh_fehl_zuruecksetzen``,
+    Freigabe-Code prueft meta.py). Entfernt Befund und Ereignisse bis JETZT,
+    vermerkt die Quittung im Zustand und meldet sie ins Journal. Ohne Befund
+    ist es kein Fehler (der Administrator sah einen Stand von vor dem Lauf),
+    es wird dann auch nichts gemeldet."""
+    if bid not in QUITTIERBAR:
+        return {"ok": False, "meldung": "Dieser Befund laesst sich nicht zuruecksetzen"}
+    wer = re.sub(r"[^\w.@$-]", "_", str(wer or ""))[:64] or "?"
+    art = QUITTIERBAR[bid]
+    pfad = ZUSTAND_DATEI if pfad is None else pfad
+    try:
+        with _gesperrt(pfad):
+            z = _lesen_roh(pfad)
+            if not z or "zeit" not in z:
+                return {"ok": False, "meldung": "Zustand der Ueberwachung nicht lesbar"}
+            jetzt = time.time() if jetzt is None else jetzt
+            befund = next((b for b in z.get("befunde") or [] if isinstance(b, dict) and b.get("id") == bid), None)
+            try:
+                anzahl = int(((befund or {}).get("werte") or {}).get("anzahl") or 0)
+            except (TypeError, ValueError):
+                anzahl = 0
+            z["ereignisse"] = [e for e in z.get("ereignisse") or []
+                               if not (isinstance(e, dict) and e.get("art") == art)]
+            z["befunde"] = [b for b in z.get("befunde") or [] if not (isinstance(b, dict) and b.get("id") == bid)]
+            z["stufe"] = max((b.get("stufe", "ok") for b in z["befunde"]), key=_rang, default="ok")
+            q = dict(z.get("quittiert") or {})
+            q[bid] = {"zeit": jetzt, "wer": wer, "anzahl": anzahl}
+            z["quittiert"] = q
+            schreiben(z, pfad)
+    except TimeoutError as e:
+        return {"ok": False, "meldung": str(e)}
+    if befund is not None:
+        melden([("quittiert", "B13 QUITTIERT %s: %s – zurueckgesetzt von %s"
+                 % (bid, befund.get("text", ""), wer))])
+    return {"ok": True, "entfernt": anzahl, "befund": befund is not None,
+            "meldung": "%d Fehlanmeldung(en) zurueckgesetzt" % anzahl}
 
 
 # ── Abgleich mit dem AIDE-Zustand (Dienst) ───────────────────────────────────
@@ -756,9 +864,19 @@ def lesen(pfad: Path = ZUSTAND_DATEI, jetzt: float | None = None) -> dict:
                                        "Die Ueberwachung laeuft nicht: letzter Lauf vor %d Minuten" % (alter // 60),
                                        minuten=int(alter // 60)), seit=z.get("zeit")))
     stufe = max((b["stufe"] for b in befunde), key=_rang, default="ok")
+    # Letzte Ruecksetzung je Befund (Abschnitt "Fernzugang (SSH)"): nur Zeit,
+    # Konto und Anzahl, Typen hart gesetzt.
+    quittiert = {}
+    for bid, q in (z.get("quittiert") or {}).items():
+        if bid in QUITTIERBAR and isinstance(q, dict):
+            try:
+                quittiert[bid] = {"zeit": float(q.get("zeit") or 0), "wer": str(q.get("wer") or "")[:64],
+                                  "anzahl": int(q.get("anzahl") or 0)}
+            except (TypeError, ValueError):
+                continue
     return {"ok": True, "eingerichtet": True, "stufe": stufe, "zeit": z.get("zeit"),
             "alter_s": int(alter), "veraltet": alter > VERALTET_S, "takt_s": z.get("takt_s", TAKT_S),
-            "befunde": befunde}
+            "befunde": befunde, "quittiert": quittiert}
 
 
 def main(argv: list[str]) -> int:

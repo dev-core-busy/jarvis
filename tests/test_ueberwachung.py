@@ -386,6 +386,97 @@ try:
            and "203.0.113.%d" % (ue.VERLAUF_MAX + 1) in vl[0].get("ips", []),
            "juengster Lauf zuerst, mit Anzahl und allen Quelladressen %s" % str(vl[:1]))
 
+    # ── 6b. Zuruecksetzen der SSH-Fehlanmeldungen (Betreiberentscheid 2026-11-29) ──
+    print("[6b] SSH-Fehlanmeldungen zuruecksetzen")
+    if not (callable(getattr(ue, "quittieren", None)) and callable(getattr(ue, "_gesperrt", None))):
+        pruefe(False, "quittieren/_gesperrt fehlen")
+    else:
+        gemeldet = []
+        ue.melden = lambda m: gemeldet.extend(m)      # kein echtes syslog im Test
+        qd = tmp / "q" / "zustand.json"
+        qd.parent.mkdir()
+        aus = {"jarvis.service": {"enabled": "enabled", "active": "inactive"}}
+        ZWEI = j(FEHL % 801, FEHL % 802)
+        q1, _ = ue.auswerten(eingabe(ssh=ZWEI, dienste=aus), {}, KONF, JETZT)
+        ue.schreiben(q1, qd)
+        # Positivkontrolle: vorher steht der SSH-Befund da (sonst waere "weg" trivial)
+        pruefe(ids(q1).get("ssh") == "warnung" and ids(q1).get("dienst:jarvis.service") == "alarm"
+               and any(e.get("art") == "ssh" for e in q1["ereignisse"]),
+               "Positivkontrolle: SSH-Warnung und ein Dienst-Alarm stehen im Zustand")
+        roh_vorher = qd.read_text(encoding="utf-8")
+        try:
+            r = ue.quittieren("dienst:jarvis.service", "admin", qd, jetzt=JETZT + 60)
+        except Exception as e:      # noqa: BLE001 – eine Ausnahme ist hier ein Befund, kein Abbruch
+            r = {"ok": "Ausnahme %s" % e.__class__.__name__}
+        pruefe(r.get("ok") is False and qd.read_text(encoding="utf-8") == roh_vorher and not gemeldet,
+               "ein ZUSTANDS-Befund (Dienst aus) laesst sich nicht zuruecksetzen, Datei unveraendert")
+        r = ue.quittieren("ssh", "ad<min>", qd, jetzt=JETZT + 60)
+        qz = json.loads(qd.read_text(encoding="utf-8"))
+        pruefe(r.get("ok") is True and r.get("entfernt") == 2, "zurueckgesetzt, Anzahl genannt (%s)" % r)
+        pruefe("ssh" not in ids(qz) and not any(e.get("art") == "ssh" for e in qz["ereignisse"]),
+               "SSH-Befund und SSH-Ereignisse sind weg")
+        pruefe(ids(qz).get("dienst:jarvis.service") == "alarm" and qz["stufe"] == "alarm",
+               "andere Befunde bleiben, Stufe neu berechnet")
+        pruefe(qz["ssh_gezaehlt"] == q1["ssh_gezaehlt"] and qz["cursor"] == q1["cursor"],
+               "Zaehlschluessel und Journal-Cursor bleiben (derselbe Versuch zaehlt nicht erneut)")
+        qq = (qz.get("quittiert") or {}).get("ssh") or {}
+        pruefe(qq.get("zeit") == JETZT + 60 and qq.get("anzahl") == 2 and qq.get("wer") == "ad_min_",
+               "Quittung im Zustand: Zeit, Anzahl, Konto (Sonderzeichen ersetzt) %s" % qq)
+        pruefe(len(gemeldet) == 1 and gemeldet[0][0] == "quittiert"
+               and gemeldet[0][1].startswith("B13 QUITTIERT ssh: ") and "ad_min_" in gemeldet[0][1],
+               "Journal: genau eine Zeile 'B13 QUITTIERT ssh: … zurueckgesetzt von <konto>'")
+        gemeldet.clear()
+        q2, m2 = ue.auswerten(eingabe(ssh=ZWEI, dienste=aus), qz, KONF, JETZT + 300)
+        pruefe("ssh" not in ids(q2) and not [m for m in m2 if " ssh:" in m[1]],
+               "naechster Lauf liest dieselben Versuche: kein neuer Befund, kein BEHOBEN")
+        q3, _ = ue.auswerten(eingabe(ssh=j(FEHL % 900, t=JETZT + 500), dienste=aus), q2, KONF, JETZT + 600)
+        w3 = ([b for b in q3["befunde"] if b["id"] == "ssh"] or [{}])[0].get("werte", {})
+        pruefe(ids(q3).get("ssh") == "warnung" and w3.get("anzahl") == 1,
+               "ein Versuch NACH der Ruecksetzung erscheint sofort wieder (nur dieser)")
+        # Ein Lauf, der VOR der Ruecksetzung gelesen hat, darf die alten Ereignisse
+        # nicht zurueckbringen: die Quittung filtert sie (die Sperre verhindert den Fall).
+        alt_mit = dict(q1, quittiert={"ssh": {"zeit": JETZT + 60, "wer": "admin", "anzahl": 2}})
+        q4, _ = ue.auswerten(eingabe(dienste=aus), alt_mit, KONF, JETZT + 300)
+        pruefe("ssh" not in ids(q4), "Ereignisse vor der Quittung zaehlen nicht mehr, auch wenn sie noch im Zustand stehen")
+        q5, _ = ue.auswerten(eingabe(dienste=aus), q2, KONF, JETZT + 60 + ue.HALTE_S + 1)
+        pruefe("ssh" not in (q5.get("quittiert") or {}), "Quittung faellt nach HALTE_S weg")
+        # Nur der SSH-Befund war eine Warnung: danach muss die Stufe sinken
+        nur = tmp / "q2" / "zustand.json"; nur.parent.mkdir()
+        n1, _ = ue.auswerten(eingabe(ssh=j(FEHL % 950)), {}, KONF, JETZT)
+        ue.schreiben(n1, nur)
+        ue.quittieren("ssh", "admin", nur, jetzt=JETZT + 60)
+        nz = json.loads(nur.read_text(encoding="utf-8"))
+        pruefe(n1["stufe"] == "warnung" and nz["stufe"] == "ok",
+               "nur SSH-Warnung: Stufe danach ok (%s -> %s)" % (n1["stufe"], nz["stufe"]))
+        gemeldet.clear()
+        rl = ue.lesen(qd, jetzt=JETZT + 120)
+        pruefe((rl.get("quittiert") or {}).get("ssh", {}).get("wer") == "ad_min_"
+               and set(rl["quittiert"]["ssh"]) == {"zeit", "wer", "anzahl"},
+               "lesen liefert die letzte Ruecksetzung (nur Zeit, Konto, Anzahl)")
+        # Sperre: haelt ein Lauf den Zustand, wartet die Ruecksetzung und gibt auf
+        ue.schreiben(q1, qd)
+        roh = qd.read_text(encoding="utf-8")
+        alt_s = ue.SPERRE_S
+        ue.SPERRE_S = 0.4
+        try:
+            with ue._gesperrt(qd):
+                t0 = time.monotonic()
+                rg = ue.quittieren("ssh", "admin", qd, jetzt=JETZT + 60)
+                gewartet = time.monotonic() - t0
+        finally:
+            ue.SPERRE_S = alt_s
+        pruefe(rg.get("ok") is False and qd.read_text(encoding="utf-8") == roh and gewartet >= 0.35,
+               "gesperrter Zustand: Ruecksetzung wartet, gibt auf und schreibt nichts (%.2f s)" % gewartet)
+        # Der Lauf nimmt die Sperre vom Lesen bis zum Schreiben (Syntaxbaum)
+        lf = next((n for n in ast.walk(baum) if isinstance(n, ast.FunctionDef) and n.name == "lauf"), None)
+        mit = [w for w in ast.walk(lf) if isinstance(w, ast.With)] if lf else []
+        def _ruft(knoten, name):
+            return any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == name for c in ast.walk(knoten))
+        pruefe(any(any(isinstance(i.context_expr, ast.Call) and getattr(i.context_expr.func, "id", "") == "_gesperrt"
+                       for i in w.items) and _ruft(w, "_lesen_roh") and _ruft(w, "schreiben") for w in mit),
+               "lauf(): Lesen und Schreiben des Zustands unter _gesperrt")
+        del ue.melden
+
     # ── 7. Meldungen nur bei Aenderung ────────────────────────────────────────
     print("[7] Journal-Meldungen")
     aus = {"jarvis.service": {"enabled": "enabled", "active": "inactive"}}

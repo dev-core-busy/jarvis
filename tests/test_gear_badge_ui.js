@@ -434,6 +434,13 @@ const badge = (d) => d.querySelector('[data-jarvis-settings] .jv-gear-badge');
                && offen && !offen.querySelector('.jv-gear-tip-sub b'),
                'Benutzername aus dem Journal wird maskiert');
         pruefe(tip(d) && tip(d).style.display === 'block', 'das Panel bleibt nach dem Klick offen');
+        // Seit 2026-11-29: aufgeklappt fuehrt ein EIGENER Knopf neben der Zeile zum
+        // Zuruecksetzen unter "Fernzugang (SSH)" (kein Knopf im Knopf).
+        const link = el.querySelector('.jv-gear-tip-link[data-fokus="ssh"]');
+        pruefe(link && link.tagName === 'BUTTON' && !offen.contains(link) && link.getAttribute('data-reiter') === 'security'
+               && /zurücksetzen/.test(link.textContent),
+               'aufgeklappt: Knopf "Warnung zurücksetzen …" neben der Zeile, Ziel Sicherheit/ssh', link && link.outerHTML.slice(0, 120));
+        pruefe(el.querySelectorAll('.jv-gear-tip-row').length === 2, 'der Knopf zaehlt nicht als Posten-Zeile');
         // Neuzeichnen im Takt darf die Zeile nicht zuklappen
         const vorher = tip(d) && tip(d).querySelector('.jv-gear-tip-row[data-ssh]');
         w.dispatchEvent(new w.Event('jarvis-lang-changed'));
@@ -447,9 +454,30 @@ const badge = (d) => d.querySelector('[data-jarvis-settings] .jv-gear-badge');
         const zu = el.querySelector('.jv-gear-tip-row[data-ssh]');
         pruefe(zu && zu.getAttribute('aria-expanded') === 'false' && !zu.querySelector('.jv-gear-tip-detail'),
                'zweiter Klick klappt wieder zu');
+        pruefe(!el.querySelector('.jv-gear-tip-link'), 'zugeklappt: kein Knopf zum Zuruecksetzen');
         pruefe(!w.sessionStorage.getItem('jarvis_settings_focus') && !w.sessionStorage.getItem('jarvis_settings_tab'),
                'ein Klick auf die SSH-Zeile wechselt nirgendwohin', JSON.stringify([w.sessionStorage.getItem('jarvis_settings_focus'), w.sessionStorage.getItem('jarvis_settings_tab'), w.location.href]));
         w.close();
+        {   // Der Sprung selbst: Reiter Sicherheit, Abschnitt ssh (WIRKUNG)
+            const s9 = starte('portal.html', SSH);
+            await gleich(); await gleich();
+            const e9 = hover(s9.w, s9.d);
+            const z9 = e9 && e9.querySelector('.jv-gear-tip-row[data-ssh]');
+            if (z9) z9.dispatchEvent(new s9.w.MouseEvent('click', { bubbles: true }));
+            const l9 = e9 && e9.querySelector('.jv-gear-tip-link[data-fokus="ssh"]');
+            if (l9) l9.dispatchEvent(new s9.w.MouseEvent('click', { bubbles: true }));
+            pruefe(l9 && s9.w.sessionStorage.getItem('jarvis_settings_focus') === 'ssh'
+                   && s9.w.sessionStorage.getItem('jarvis_settings_tab') === 'security',
+                   'Klick auf den Knopf fuehrt nach Sicherheit > Fernzugang (SSH)',
+                   JSON.stringify([s9.w.sessionStorage.getItem('jarvis_settings_focus'), s9.w.sessionStorage.getItem('jarvis_settings_tab')]));
+            s9.w.close();
+            // Das Ziel muss app.js kennen (unbekannte Abschnitte verwirft es) und settings.html tragen
+            const appJs = fs.readFileSync(path.join(ROOT, 'frontend/js/app.js'), 'utf8');
+            const setHtml = fs.readFileSync(path.join(ROOT, 'frontend/settings.html'), 'utf8');
+            pruefe(/ssh:\s*\{\s*hdr:\s*'sec-sect-ssh-hdr',\s*body:\s*'sec-sect-ssh-body'\s*\}/.test(appJs)
+                   && setHtml.indexOf('id="sec-sect-ssh-hdr"') > 0 && setHtml.indexOf('id="sec-sect-ssh-body"') > 0,
+                   'app.js kennt den Abschnitt ssh, settings.html traegt Kopf und Rumpf');
+        }
         const alarm = JSON.parse(JSON.stringify(SSH));
         alarm.admin_badge.ssh_alarm = true; alarm.admin_badge.items[0].alarm = true;
         const s2 = starte('portal.html', alarm);

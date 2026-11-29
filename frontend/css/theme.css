@@ -689,6 +689,20 @@ body.light .jv-hinweis-err { color: color-mix(in srgb, var(--danger) 78%, #000);
 .jv-gear-tip-auf { margin-left: auto; color: var(--text-secondary); flex: 0 0 auto; }
 .jv-gear-tip-detail { margin: 5px 0 1px 4px; padding-left: 8px; border-left: 2px solid var(--border); }
 .jv-gear-tip-dz { font-size: 11px; color: var(--text-secondary); padding: 1px 0; overflow-wrap: anywhere; }
+/* Sprung zum Zuruecksetzen unter der aufgeklappten SSH-Zeile (2026-11-29) */
+.jv-gear-tip-link {
+    display: block;
+    background: none;
+    border: none;
+    padding: 2px 8px 6px 22px;
+    font: inherit;
+    font-size: 11px;
+    color: var(--accent);
+    cursor: pointer;
+    text-align: left;
+}
+.jv-gear-tip-link:hover,
+.jv-gear-tip-link:focus-visible { text-decoration: underline; outline: none; }
 .jv-gear-tip-top { display: flex; align-items: center; gap: 6px; }
 /* `min-width: 0` ist Pflicht, nicht Kosmetik: ein Flex-Kind schrumpft von sich
  * aus nicht unter seine Inhaltsbreite – ohne die Zeile schiebt ein langer

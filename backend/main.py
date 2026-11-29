@@ -7419,8 +7419,13 @@ async def totp_verify(request: Request, username: str = Depends(require_auth)):
                             status_code=401)
 
     # 2FA aktivieren: vorgemerktes Secret wird das aktive
+    # ``totp_kennwort: False``: dieser Faktor ist OHNE Kennwort eingetragen
+    # worden. Am Zahnrad gilt er deshalb erst zusammen mit dem Kennwort
+    # (``admin_erhoehen``) – sonst holte sich eine Sitzung ohne Kennwort
+    # (OIDC, uebernommen, offener Browser) Admin-Rechte mit einem Faktor, den
+    # sie gerade selbst eingetragen hat (Befund 2026-11-29, nachgestellt).
     _set_user_auth_state(username, {"totp_secret": secret, "totp_enabled": True,
-                                    "totp_pending_secret": None})
+                                    "totp_pending_secret": None, "totp_kennwort": False})
     # Ein offener Ruecksetz-Hinweis ist damit erledigt – in JEDER Schreibweise,
     # sonst kaeme er wieder, sobald die 2FA spaeter einmal abgeschaltet wird.
     _konto_hinweis_abraeumen(username)
@@ -7541,7 +7546,7 @@ async def totp_disable(request: Request, username: str = Depends(require_auth)):
     _anmelde_schutz.erfolg(_norm_login(username))
 
     _set_user_auth_state(username, {"totp_enabled": False, "totp_secret": None,
-                                    "totp_pending_secret": None})
+                                    "totp_pending_secret": None, "totp_kennwort": None})
     return JSONResponse({"success": True, "message": "2FA deaktiviert"})
 
 
@@ -7599,21 +7604,42 @@ async def admin_erhoehen(request: Request, username: str = Depends(require_auth)
     # eingetragenen Nachweis galt JEDE IdP-Anmeldung als MFA – ein Admin ohne
     # 2FA kam mit einem Klick an die Rechte.
     if st.get("totp_enabled") and st.get("totp_secret"):
+        # Ein Faktor, der nie zusammen mit dem Kennwort bestaetigt wurde
+        # (/totp/verify, Altbestand, Broker-Einrichtung), reicht allein NICHT:
+        # einmal Code UND Kennwort, danach gilt der Code allein (Befund
+        # 2026-11-29: eigener Faktor ueber /totp/setup+verify, dann erhoehen –
+        # null Kennwortpruefungen bis "erhoeht").
+        mit_kennwort = st.get("totp_kennwort") is not True
+        password = str(body.get("password") or "")
         if not code:
             return JSONResponse({"ok": False, "requires_totp": True,
+                                 "requires_password": mit_kennwort,
                                  "error": "Bitte den Zwei-Faktor-Code eingeben."})
+        if mit_kennwort and not password:
+            return JSONResponse({"ok": False, "requires_totp": True, "requires_password": True,
+                                 "error": "Bitte zur Bestätigung auch das Kennwort eingeben."},
+                                status_code=400)
         schranke = _kennwort_schranke(request, username)
         if schranke is not None:
             return schranke
+        if mit_kennwort and not await asyncio.to_thread(authenticate_linux_user,
+                                                        username, password):
+            _kennwort_fehlversuch(request, username, "admin_erhoehung")
+            return JSONResponse({"ok": False, "requires_totp": True, "requires_password": True,
+                                 "error": "Falsches Kennwort"}, status_code=401)
         fehler = await _totp_code_pruefen(username, st["totp_secret"], code)
         if fehler is not None:
             text, status, zaehlt = fehler
             if zaehlt:
                 _record_login_attempt(ip, username)
                 _erhoehung_protokoll(username, ip, "fehlgeschlagen", weg="code")
-            return JSONResponse({"ok": False, "requires_totp": True, "error": text},
+            return JSONResponse({"ok": False, "requires_totp": True,
+                                 "requires_password": mit_kennwort, "error": text},
                                 status_code=status)
         weg = "code"
+        if mit_kennwort:
+            _set_user_auth_state(username, {"totp_kennwort": True})
+            weg = "code+kennwort"
     else:
         vorgemerkt = st.get("totp_pending_secret")
         password = str(body.get("password") or "")
@@ -7640,7 +7666,7 @@ async def admin_erhoehen(request: Request, username: str = Depends(require_auth)
             return JSONResponse({"ok": False, "requires_totp_setup": True,
                                  "error": _totp_fehlertext(erg)}, status_code=401)
         _set_user_auth_state(username, {"totp_secret": vorgemerkt, "totp_enabled": True,
-                                        "totp_pending_secret": None})
+                                        "totp_pending_secret": None, "totp_kennwort": True})
         _konto_hinweis_abraeumen(username)
         weg = "einrichtung"
     _anmelde_schutz.erfolg(_norm_login(username))

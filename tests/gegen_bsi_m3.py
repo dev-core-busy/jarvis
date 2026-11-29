@@ -121,8 +121,8 @@ PROBEN = [
      "            if zaehlt:\n                pass\n"),
     ("Zahnrad ohne Sperr-Schranke vor dem Code", MAIN,
      "        schranke = _kennwort_schranke(request, username)\n        if schranke is not None:\n"
-     "            return schranke\n        fehler = await _totp_code_pruefen(",
-     "        fehler = await _totp_code_pruefen("),
+     "            return schranke\n        if mit_kennwort and not await asyncio.to_thread(",
+     "        if mit_kennwort and not await asyncio.to_thread("),
     ("Zahnrad-Einrichtung ohne Kennwort-Pflicht", MAIN,
      "        if not password:\n            return JSONResponse({\"ok\": False, \"requires_totp_setup\": True,\n",
      "        if False:\n            return JSONResponse({\"ok\": False, \"requires_totp_setup\": True,\n"),
@@ -139,12 +139,18 @@ PROBEN = [
     # Der Vorfall vom 2026-11-20 (DEV) als Sabotage: die IdP-MFA ersetzt den
     # Code wieder.
     ("Zahnrad: IdP-MFA ersetzt den Code wieder", MAIN,
-     "    if st.get(\"totp_enabled\") and st.get(\"totp_secret\"):\n        if not code:\n"
-     "            return JSONResponse({\"ok\": False, \"requires_totp\": True,\n",
+     "    if st.get(\"totp_enabled\") and st.get(\"totp_secret\"):\n",
      "    if _sitzung.mit_2fa(request.headers.get(\"Authorization\", \"\").rsplit(\":\", 1)[-1]):\n"
      "        weg = \"code\"\n"
-     "    elif st.get(\"totp_enabled\") and st.get(\"totp_secret\"):\n        if not code:\n"
-     "            return JSONResponse({\"ok\": False, \"requires_totp\": True,\n"),
+     "    elif st.get(\"totp_enabled\") and st.get(\"totp_secret\"):\n"),
+    # Befund 2026-11-29: ein ohne Kennwort eingetragener Faktor (/totp/verify)
+    # genuegte am Zahnrad allein – null Kennwortpruefungen bis "erhoeht"
+    ("Zahnrad: unbestaetigter Faktor reicht ohne Kennwort", MAIN,
+     "        mit_kennwort = st.get(\"totp_kennwort\") is not True\n",
+     "        mit_kennwort = False\n"),
+    ("/totp/verify vermerkt den Faktor als kennwortbestaetigt", MAIN,
+     "\"totp_pending_secret\": None, \"totp_kennwort\": False})",
+     "\"totp_pending_secret\": None, \"totp_kennwort\": True})"),
     ("Beenden nimmt die Rechte nicht zurueck", MAIN,
      "    _sitzung.setze_admin_erhoeht(kennung, ts, False)\n", ""),
     # ── Apps ──

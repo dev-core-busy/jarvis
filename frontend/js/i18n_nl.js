@@ -1731,6 +1731,7 @@ _I18N.nl = {
     "gear.title_aktiv": "Beheer actief – klik voor opties",
     "gear.dlg_titel": "Beheer starten",
     "gear.code_text": "Voer de 6-cijferige code uit uw authenticator-app in om beheerdersrechten voor deze sessie te ontgrendelen.",
+    "gear.code_pw_text": "Voer de 6-cijferige code uit uw authenticator-app en, eenmalig, ter bevestiging uw wachtwoord in om beheerdersrechten voor deze sessie te ontgrendelen.",
     "gear.setup_text": "Tweestapsaanmelding is verplicht voor beheerders. Scan de code met uw authenticator-app en voer de 6-cijferige code die deze toont plus uw wachtwoord ter bevestiging in.",
     "gear.manual": "Of voer de sleutel handmatig in:",
     "gear.qr_alt": "QR-code voor de authenticator-app",

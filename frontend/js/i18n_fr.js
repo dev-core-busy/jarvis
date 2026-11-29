@@ -1730,6 +1730,7 @@ _I18N.fr = {
     "gear.title_aktiv": "Administration active – cliquer pour les options",
     "gear.dlg_titel": "Démarrer l'administration",
     "gear.code_text": "Saisissez le code à 6 chiffres de votre application d'authentification pour déverrouiller les droits d'administrateur pour cette session.",
+    "gear.code_pw_text": "Saisissez le code à 6 chiffres de votre application d'authentification et, une seule fois, votre mot de passe pour confirmer, afin de déverrouiller les droits d'administrateur pour cette session.",
     "gear.setup_text": "La connexion à deux facteurs est obligatoire pour les administrateurs. Scannez le code avec votre application d'authentification et saisissez le code à 6 chiffres qu'elle affiche ainsi que votre mot de passe pour confirmer.",
     "gear.manual": "Ou saisissez la clé manuellement :",
     "gear.qr_alt": "Code QR pour l'application d'authentification",

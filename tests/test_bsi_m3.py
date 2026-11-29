@@ -316,7 +316,7 @@ exec(_funktionen("generate_token", "verify_token", "_epoche_widerrufen", "_konto
                  # betreten - fehlt er aber, stirbt der Lauf an einem NameError,
                  # und der Folgefehler nennt eine voellig andere Zeile.
                  "_totp_im_broker", "_totp_broker_pruefen", "_totp_broker_fehlertext",
-                 "_antwort_json", "totp_disable", "_totp_fehlertext",
+                 "_antwort_json", "totp_disable", "totp_setup", "totp_verify", "_totp_fehlertext",
                  "_sitzung_ist_app", "_totp_app_sperre",
                  "_kennwort_schranke", "_kennwort_fehlversuch",
                  "_sitzungen_nach_kennwortwechsel", "_sitzung_antwort"), NS)
@@ -802,7 +802,8 @@ def _versuche(konto):
 
 _neu()
 NS["_revoked_logins"].clear()
-STATE["andreas"] = {"totp_enabled": True, "totp_secret": "AS"}
+STATE["andreas"] = {"totp_enabled": True, "totp_secret": "AS",
+                    "totp_kennwort": True}
 _jetzt = int(time.time())
 t1 = NS["generate_token"]("andreas", ts=_jetzt - 10)
 t2 = NS["generate_token"]("andreas", ts=_jetzt - 9)
@@ -838,7 +839,8 @@ check("zweites Beenden ohne Rechte: kein weiterer Protokolleintrag", len(EREIGNI
 
 # Fehlversuche am Zahnrad sperren wie an der Anmeldung
 _neu()
-STATE["andreas"] = {"totp_enabled": True, "totp_secret": "AS"}
+STATE["andreas"] = {"totp_enabled": True, "totp_secret": "AS",
+                    "totp_kennwort": True}
 t3 = NS["generate_token"]("andreas", ts=int(time.time()) - 5)
 for i in range(AS.KONTO_MAX):
     zahnrad(t3, {"code": "code-FALSCH%d" % i})
@@ -871,12 +873,82 @@ check("richtiger Code + Kennwort: eingerichtet und erhoeht",
       and _get_state("andreas").get("totp_enabled")
       and _get_state("andreas").get("totp_secret") == geheim
       and not _get_state("andreas").get("totp_pending_secret"))
+check("…der Faktor gilt als mit Kennwort bestaetigt (totp_kennwort)",
+      _get_state("andreas").get("totp_kennwort") is True)
+
+# Befund 2026-11-29 (nachgestellt): eigener Faktor ueber /totp/setup +
+# /totp/verify OHNE Kennwort, dann Zahnrad mit dem Code allein -> erhoeht,
+# null Kennwortpruefungen. Betroffen: Sitzungen ohne Kennwort (OIDC,
+# uebernommene Sitzung, offener Browser).
+_neu()
+AUTH_AUFRUFE = []
+_auth_echt = NS["authenticate_linux_user"]
+NS["authenticate_linux_user"] = lambda u, pw, details=None: (AUTH_AUFRUFE.append(u),
+                                                              _auth_echt(u, pw, details))[1]
+t7 = NS["generate_token"]("andreas", ts=int(time.time()) - 5)
+
+
+def totp_ep(name, tok, body=None):
+    async def f():
+        u = verify(tok)
+        return await NS[name](_Req(body or {}, token=tok), u)
+    return in_kontext(lambda: asyncio.run(f()))
+
+
+r = totp_ep("totp_setup", t7)
+geheim7 = str(r.inhalt.get("secret") or "") if isinstance(r.inhalt, dict) else ""
+check("Kette: /totp/setup ohne Kennwort liefert ein Secret (Positivkontrolle der Kette)",
+      bool(geheim7))
+r = totp_ep("totp_verify", t7, {"code": "code-" + geheim7})
+check("Kette: /totp/verify ohne Kennwort schaltet die 2FA ein",
+      r.inhalt.get("success") is True and _get_state("andreas").get("totp_enabled"))
+check("…der Faktor ist als NICHT kennwortbestaetigt vermerkt",
+      _get_state("andreas").get("totp_kennwort") is False)
+check("…bis hierher keine Kennwortpruefung (so beschreibt es der Befund)", AUTH_AUFRUFE == [])
+# "Den naechsten Code abwarten": /totp/verify hat den Code verbraucht (BSI N3),
+# die Attrappe kennt pro Secret nur einen Code – also nur die Einmal-Sperre leeren.
+TS._zuruecksetzen_fuer_test()
+TS.STORE_PATH.unlink(missing_ok=True)
+TS._zuruecksetzen_fuer_test()
+r = zahnrad(t7)
+check("Zahnrad ohne Code: verlangt Code UND Kennwort",
+      r.inhalt.get("requires_totp") is True and r.inhalt.get("requires_password") is True)
+r = zahnrad(t7, {"code": "code-" + geheim7})
+check("Zahnrad mit dem Code allein: KEINE Rechte (400, Kennwort verlangt)",
+      r.status_code == 400 and r.inhalt.get("requires_password") is True and not admin_in(t7))
+r = zahnrad(t7, {"code": "code-" + geheim7, "password": "falsch"})
+check("…mit falschem Kennwort: 401, keine Rechte, Faktor bleibt unbestaetigt",
+      r.status_code == 401 and not admin_in(t7)
+      and _get_state("andreas").get("totp_kennwort") is False)
+# Derselbe Code gleich danach mit richtigem Kennwort: gelingt nur, wenn der
+# Fehlversuch oben den Code NICHT verbraucht hat (BSI N3 sperrt ihn sonst).
+r = zahnrad(t7, {"code": "code-" + geheim7, "password": "richtig"})
+check("…mit Code UND richtigem Kennwort: erhoeht, Faktor jetzt bestaetigt "
+      "(und das falsche Kennwort davor hat den Code nicht verbraucht)",
+      r.inhalt.get("erhoeht") is True and admin_in(t7)
+      and _get_state("andreas").get("totp_kennwort") is True)
+check("…Protokoll: weg=code+kennwort",
+      any(a == "admin_erhoehung" and k.get("ergebnis") == "ok" and k.get("weg") == "code+kennwort"
+          for a, k in EREIGNISSE))
+t9 = NS["generate_token"]("andreas", ts=int(time.time()) - 3)
+r = zahnrad(t9)
+check("…danach genuegt in einer neuen Sitzung wieder der Code allein",
+      r.inhalt.get("requires_totp") is True and not r.inhalt.get("requires_password"))
+# Altbestand ohne Vermerk (vor dem Fix eingerichtet): gilt als unbestaetigt
+_neu()
+STATE["andreas"] = {"totp_enabled": True, "totp_secret": "AS"}
+t10 = NS["generate_token"]("andreas", ts=int(time.time()) - 2)
+r = zahnrad(t10, {"code": "code-AS"})
+check("Altbestand ohne totp_kennwort: Code allein reicht nicht",
+      r.status_code == 400 and r.inhalt.get("requires_password") is True and not admin_in(t10))
+NS["authenticate_linux_user"] = _auth_echt
 
 # IdP-MFA ersetzt den Code NICHT (Vorfall DEV 2026-11-20: ein Admin ohne 2FA
 # kam nach der Firmenkonto-Anmeldung mit einem Klick an die Rechte – das Token
 # trug keinen MFA-Nachweis, die Sitzung galt trotzdem als "mit 2FA").
 _neu()
-STATE["andreas"] = {"totp_enabled": True, "totp_secret": "AS"}
+STATE["andreas"] = {"totp_enabled": True, "totp_secret": "AS",
+                    "totp_kennwort": True}
 t5 = NS["generate_token"]("andreas", ts=int(time.time()) - 5, mit_2fa=True)
 r = zahnrad(t5)
 check("Sitzung mit IdP-MFA, 2FA eingerichtet: Zahnrad verlangt trotzdem den Code",
@@ -913,7 +985,7 @@ check("Nicht-Admin: 403, Code wird nicht verbraucht",
 check("…Protokoll: abgewiesen (kein_admin)",
       any(a == "admin_erhoehung" and k.get("grund") == "kein_admin" for a, k in EREIGNISSE))
 t_j = NS["generate_token"]("jarvis", ts=int(time.time()) - 5)
-STATE["jarvis"] = {"totp_enabled": True, "totp_secret": "JS"}
+STATE["jarvis"] = {"totp_enabled": True, "totp_secret": "JS", "totp_kennwort": True}
 r = zahnrad(t_j, {"code": "code-JS"})
 check("lokaler jarvis: gleiche Regel, mit Code erhoeht", r.inhalt.get("erhoeht") is True
       and admin_in(t_j, "jarvis"))

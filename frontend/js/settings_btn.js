@@ -695,9 +695,13 @@
     function dialogAuf(b, d) {
         _dlgKnopf = b || _dlgKnopf;
         var einrichten = !!d.requires_totp_setup;
+        // Code-Modus mit Kennwort: der Faktor wurde nie zusammen mit dem
+        // Kennwort bestaetigt (Befund 2026-11-29) – einmal beides.
+        var mitPw = !einrichten && !!d.requires_totp && !!d.requires_password;
+        var modus = einrichten ? 'einrichten' : (mitPw ? 'code-pw' : 'code');
         // Ein offener Dialog bleibt stehen (der QR darf bei einem falschen Code
         // nicht verschwinden) – nur die Meldung wechselt.
-        if (_dlg && _dlg.getAttribute('data-modus') === (einrichten ? 'einrichten' : 'code')
+        if (_dlg && _dlg.getAttribute('data-modus') === modus
                 && !d.qr_code) {
             meldung(d.error || '');
             var c = _dlg.querySelector('#jv-erh-code');
@@ -707,7 +711,7 @@
         dialogZu();
         var ov = document.createElement('div');
         ov.className = 'jv-erh-overlay';
-        ov.setAttribute('data-modus', einrichten ? 'einrichten' : (d.requires_totp ? 'code' : 'fehler'));
+        ov.setAttribute('data-modus', (einrichten || d.requires_totp) ? modus : 'fehler');
         var box = document.createElement('div');
         box.className = 'jv-erh-dlg';
         box.setAttribute('role', 'dialog');
@@ -752,6 +756,8 @@
                 man.appendChild(code);
                 box.appendChild(man);
             }
+        } else if (mitPw) {
+            text.textContent = T('gear.code_pw_text', 'Gib den 6-stelligen Code aus deiner Authenticator-App und einmalig zur Bestätigung dein Kennwort ein, um die Administrator-Rechte für diese Sitzung freizuschalten.');
         } else if (d.requires_totp) {
             text.textContent = T('gear.code_text', 'Gib den 6-stelligen Code aus deiner Authenticator-App ein, um die Administrator-Rechte für diese Sitzung freizuschalten.');
         }
@@ -762,7 +768,7 @@
                   pattern: '[0-9]*' });
             box.appendChild(zc);
             codeFeld = zc.querySelector('input');
-            if (einrichten) {
+            if (einrichten || mitPw) {
                 var zp = feld('jv-erh-pw', 'password', T('gear.pw_label', 'Kennwort'),
                     { autocomplete: 'current-password' });
                 box.appendChild(zp);

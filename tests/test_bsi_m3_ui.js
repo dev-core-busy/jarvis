@@ -286,6 +286,42 @@ function tippen(w, feld, wert) {
     check('Escape schliesst den Dialog', vorEsc && !dialog(d));
     w.close();
 
+    // Faktor nie mit Kennwort bestaetigt (Befund 2026-11-29): Code UND Kennwort,
+    // ohne QR. Ohne Kennwortfeld kaeme der Administrator hier nie weiter.
+    ({ w, z, d } = zahnradSeite('portal.html', 'https://jarvis.test/portal', KONTO, [
+        { status: 200, body: { ok: false, requires_totp: true, requires_password: true,
+                               error: 'Bitte den Zwei-Faktor-Code eingeben.' } },
+        { status: 401, body: { ok: false, requires_totp: true, requires_password: true,
+                               error: 'Falsches Kennwort' } },
+        { status: 200, body: { ok: true, erhoeht: true } }]));
+    await warte(60);
+    knopf(d).click(); await warte(60);
+    dlg = dialog(d);
+    check('requires_password -> Code- UND Kennwortfeld (type=password), kein QR',
+          !!dlg && !!dlg.querySelector('#jv-erh-code') && !!dlg.querySelector('#jv-erh-pw')
+          && dlg.querySelector('#jv-erh-pw').type === 'password' && !dlg.querySelector('.jv-erh-qr'));
+    if (dlg && dlg.querySelector('#jv-erh-code') && dlg.querySelector('#jv-erh-pw')) {
+        tippen(w, dlg.querySelector('#jv-erh-code'), '123456');
+        await warte(40);
+        check('…sechs Ziffern schicken OHNE Kennwort nicht ab', z.posts.length === 1);
+        dlg.querySelector('#jv-erh-pw').value = 'geheim';
+        dlg.querySelector('.jv-erh-btn-haupt').click(); await warte(60);
+        check('…POST mit Code und Kennwort',
+              z.posts.length === 2 && z.posts[1].body.code === '123456' && z.posts[1].body.password === 'geheim',
+              JSON.stringify(z.posts.map(p => p.body)));
+        dlg = dialog(d);
+        check('…falsches Kennwort: Dialog bleibt mit Kennwortfeld, Meldung steht da',
+              !!dlg && !!dlg.querySelector('#jv-erh-pw')
+              && /Falsches Kennwort/.test(dlg.querySelector('.jv-erh-fehler').textContent));
+        if (dlg && dlg.querySelector('#jv-erh-pw')) {
+            tippen(w, dlg.querySelector('#jv-erh-code'), '222222');
+            dlg.querySelector('#jv-erh-pw').value = 'richtig';
+            dlg.querySelector('.jv-erh-btn-haupt').click(); await warte(60);
+        }
+        check('…erfolgreich: Dialog zu, Wechsel ausgeloest', !dialog(d) && z.nav >= 1);
+    }
+    w.close();
+
     // Einrichtung: QR, Code UND Kennwort
     ({ w, z, d } = zahnradSeite('portal.html', 'https://jarvis.test/portal',
         { is_admin: false, admin_konto: true, admin_erhoehung: { einrichten: true } }, [

@@ -308,7 +308,29 @@
             var nb = el.nextElementSibling;
             if (!nb || /^(INPUT|SELECT|TEXTAREA|BUTTON|LABEL)$/.test(nb.tagName)) return null;
             if (nb.querySelector && nb.querySelector('input, select, textarea, button')) return null;
-            return teileAuf(nb);
+            return langenTitelTeilen(teileAuf(nb));
+        }
+
+        // ⚠ EIN SCHALTERTEXT IST OFT EIN GANZER SATZ – UND DANN KEIN TITEL.
+        // Seit 2026-11-29 ist jedes Ein/Aus der Einstellungen ein Schalter mit
+        // dem Text daneben (vorher ein Kaestchen im <label>). Texte wie
+        // „Serverüberwachung – Alarme und Warnungen zu …“ liegen ueber der
+        // Titelgrenze von 90 Zeichen und fielen aus dem Index. Ein solcher Text
+        // wird an seiner ersten Gliederungsstelle (Gedankenstrich, Klammer,
+        // Semikolon, Doppelpunkt) geteilt: davor ist der Titel, der Rest bleibt
+        // als Erlaeuterung durchsuchbar. Kurze Texte bleiben unveraendert.
+        function langenTitelTeilen(z) {
+            if (!z || z.titel.length <= 90) return z;
+            var t = z.titel, best = -1;
+            [' – ', ' — ', ' (', '; ', ': '].forEach(function (trenner) {
+                var i = t.indexOf(trenner);
+                if (i >= 3 && i <= 90 && (best < 0 || i < best)) best = i;
+            });
+            if (best < 0) return z;
+            return {
+                titel: saeubere(t.slice(0, best)),
+                zusatz: saeubere(t.slice(best) + (z.zusatz ? ' ' + z.zusatz : ''))
+            };
         }
 
         // Name des umschliessenden Klappabschnitts (fuer den Pfad).

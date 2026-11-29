@@ -94,6 +94,16 @@ async function seite(status, antworten) {
 }
 function text(w, id) { const el = w.document.getElementById(id); return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; }
 function klick(w, id) { w.document.getElementById(id).click(); }
+// Schalter "Ausgangsfilter einschalten" wie ein Benutzer umlegen (der Browser
+// setzt checked selbst und feuert 'change')
+function schalte(w, an) {
+    const cb = w.document.getElementById('af-an');
+    if (!cb) return false;
+    cb.checked = an; cb.dispatchEvent(new w.Event('change'));
+    return true;
+}
+function schalter(w) { return w.document.getElementById('af-an') || { checked: null, disabled: null }; }
+function sichtbar(w, id) { const el = w.document.getElementById(id); return !!el && el.style.display !== 'none'; }
 function zeilen(w) { return Array.from(w.document.querySelectorAll('#af-freigaben tr[data-af-zeile]')); }
 function feld(tr, f) { return tr.querySelector('[data-f="' + f + '"]'); }
 function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
@@ -146,7 +156,10 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
     check('Notiz im Feld', zs.length && feld(zs[0], 'notiz').value === 'DNS intern');
     check('Loeschknopf mit Muelleimer', !!s.w.document.querySelector('#af-freigaben [data-af-weg] .jv-ico-trash, #af-freigaben [data-af-weg] svg'));
     check('Modus-Auswahl steht auf protokoll', s.w.document.getElementById('af-modus').value === 'protokoll');
-    check('Entfernen sichtbar, wenn geladen', s.w.document.getElementById('af-entfernen').style.display !== 'none');
+    check('Schalter steht im Markup (Positivkontrolle)', !!s.w.document.getElementById('af-an'));
+    check('geladen: Schalter an und bedienbar', schalter(s.w).checked === true && schalter(s.w).disabled === false);
+    check('geladen: "Speichern und anwenden" sichtbar', sichtbar(s.w, 'af-speichern'));
+    check('kein Knopf "Filter entfernen" mehr (Aus nur ueber den Schalter)', !s.w.document.getElementById('af-entfernen'));
     s.w.close();
     for (const [teil, muster, name] of [
         [{ konfiguration: false, text: '', geladen: false }, /Nicht eingerichtet/, 'nicht eingerichtet'],
@@ -159,7 +172,13 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
     ]) {
         s = await seite(stand(teil));
         check('Status ' + name, muster.test(text(s.w, 'af-status')), text(s.w, 'af-status'));
-        if (name === 'gespeichert, nicht geladen') check('Entfernen verborgen, wenn nicht geladen', s.w.document.getElementById('af-entfernen').style.display === 'none');
+        if (name === 'gespeichert, nicht geladen' || name.indexOf('entfernt') === 0 || name === 'nicht eingerichtet') {
+            check(name + ': Schalter aus, aber bedienbar', schalter(s.w).checked === false && schalter(s.w).disabled === false);
+            check(name + ': "Speichern und anwenden" verborgen (schaltete sonst still ein)', !sichtbar(s.w, 'af-speichern'));
+        }
+        if (name === 'unbekannt' || name === 'ohne Skript') {
+            check(name + ': Schalter nicht bedienbar', schalter(s.w).disabled === true);
+        }
         s.w.close();
     }
     s = await seite(null);
@@ -213,11 +232,45 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
     klick(s.w, 'af-speichern'); await warte(20);
     check('Fehlschlag mit zurueck: sagt, dass die alten Freigaben gelten', /vorherigen Freigaben gelten weiter: nft: Fehler/.test(text(s.w, 'af-result')), text(s.w, 'af-result'));
     s.w.close();
+
+    console.log('\n── 4b. Schalter (wie "RDP erlauben")');
     s = await seite(stand());
-    klick(s.w, 'af-entfernen'); await warte(20);
+    schalte(s.w, false); await warte(20);
     p = posts(s);
-    check('Entfernen: Rueckfrage, Code, kein Text', p.length === 1 && p[0].body.aktion === 'entfernen' && p[0].body.nachweis === '123456'
-          && p[0].body.text === undefined && /entfernen\?/.test(s.w.__fragen.join(' ')), JSON.stringify(p));
+    check('Ausschalten: Rueckfrage, Code, kein Text', p.length === 1 && p[0].body.aktion === 'entfernen' && p[0].body.nachweis === '123456'
+          && p[0].body.text === undefined && /ausschalten\?/.test(s.w.__fragen.join(' ')), JSON.stringify(p));
+    s.w.close();
+    s = await seite(stand());
+    s.w.__confirm = false;
+    schalte(s.w, false); await warte(10);
+    check('Ausschalten abgelehnt: kein Aufruf, Schalter springt zurueck', posts(s).length === 0 && schalter(s.w).checked === true);
+    s.w.__confirm = true; s.w.__prompt = null;
+    schalte(s.w, false); await warte(10);
+    check('Code abgebrochen: kein Aufruf, Schalter springt zurueck', posts(s).length === 0 && schalter(s.w).checked === true);
+    s.w.close();
+    s = await seite(stand({ geladen: false, unit: 'not-found' }));
+    feld(zeilen(s.w)[1], 'ports').value = '22,443';
+    const getVor = s.aufrufe.filter(a => a.methode === 'GET').length;
+    s.setze(stand());
+    schalte(s.w, true); await warte(20);
+    p = posts(s);
+    check('Einschalten: speichern mit den Freigaben der Tabelle und Code', p.length === 1 && p[0].body.aktion === 'speichern'
+          && /erlaube root tcp 22,443 \*/.test(p[0].body.text) && p[0].body.nachweis === '123456', JSON.stringify(p));
+    check('Einschalten: eigene Rueckfrage', /einschalten\?/.test(s.w.__fragen[s.w.__fragen.length - 1] || ''), s.w.__fragen.join(' | '));
+    check('danach Stand des Servers: neu geladen, Schalter an', s.aufrufe.filter(a => a.methode === 'GET').length === getVor + 1
+          && schalter(s.w).checked === true && sichtbar(s.w, 'af-speichern'));
+    s.w.close();
+    s = await seite(stand({ geladen: false, unit: 'not-found' }), { '/api/broker/ausgang': { ok: false, zurueck: true, meldung: 'nft: Fehler' } });
+    feld(zeilen(s.w)[1], 'ports').value = '22,443';
+    schalte(s.w, true); await warte(20);
+    check('Einschalten gescheitert: Schalter springt zurueck, Meldung am Schalter',
+          schalter(s.w).checked === false && schalter(s.w).disabled === false && /nft: Fehler/.test(text(s.w, 'af-result')), text(s.w, 'af-result'));
+    check('… und die Eingaben in der Tabelle bleiben stehen', feld(zeilen(s.w)[1], 'ports').value === '22,443');
+    s.w.close();
+    s = await seite(stand({ geladen: false, unit: 'not-found' }));
+    feld(zeilen(s.w)[2], 'ziele').value = '';
+    schalte(s.w, true); await warte(10);
+    check('Einschalten mit leerem Feld: kein Aufruf, Schalter springt zurueck', posts(s).length === 0 && schalter(s.w).checked === false);
     s.w.close();
 
     console.log('\n── 5. Leeres Feld');

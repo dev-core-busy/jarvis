@@ -836,10 +836,13 @@ function baueReiter(opt) {
     // Wegfall des Hakens "Serverzertifikat pruefen" waere das eine
     // Falschmeldung geworden): JEDES Kontrollkaestchen im Reiter sitzt in
     // einem .checkbox-group-Label – und es gibt ueberhaupt welche.
+    // Seit 2026-11-29 (Einheitlichkeit, Betreiber) ist jedes Ein/Aus der
+    // Einstellungen ein Schalter wie "RDP erlauben": Zeile .jv-schalter-zeile
+    // mit label.toggle-switch (Regel ueber die ganze Seite: test_schalter_einheitlich.js).
     const _kaestchen = (panel.match(/<input type="checkbox"/g) || []).length;
     pruefe(_kaestchen > 0
-        && (panel.match(/<label class="checkbox-group"><input type="checkbox"/g) || []).length === _kaestchen,
-        'Kontrollkaestchen nutzen .checkbox-group (Muster des SAP-Reiters)', String(_kaestchen));
+        && (panel.match(/<div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox"/g) || []).length === _kaestchen,
+        'Kontrollkaestchen sind Schalter in der Schalterzeile (wie im SAP-Reiter)', String(_kaestchen));
     const CSS = fs.readFileSync(path.join(ROOT, 'frontend/css/style.css'), 'utf8');
     // GLOBAL (Vorgabe des Nutzers 2026-08-12): `.form-group label.checkbox-group`
     // ohne Reiter-Praefix. Der Wirkungsbereich bleibt der Konfliktfall –
@@ -877,10 +880,10 @@ function baueReiter(opt) {
         'der SAP-Schnitt enthaelt den SAP-Reiter und keinen fremden');
     const sapAlle = (SAP_PANEL.match(/type="checkbox"/g) || []).length;
     const sapMuster = (SAP_PANEL.match(
-        /<label class="checkbox-group"[^>]*>\s*<input[^>]*type="checkbox"/g) || []).length;
+        /<div class="jv-schalter-zeile"[^>]*>\s*<label class="toggle-switch">\s*<input[^>]*type="checkbox"/g) || []).length;
     pruefe(sapAlle > 0, 'der SAP-Reiter hat ueberhaupt Kontrollkaestchen', String(sapAlle));
     pruefe(sapAlle === sapMuster,
-        'im SAP-Reiter nutzt JEDES Kaestchen .checkbox-group',
+        'im SAP-Reiter ist JEDES Kaestchen ein Schalter in der Schalterzeile',
         sapMuster + ' von ' + sapAlle);
     // Inline gesetzte Werte muessen weiter gewinnen, sonst rutschen die
     // Branding-Radios untereinander bzw. verlieren die Profil-Kaestchen ihr flex:1.

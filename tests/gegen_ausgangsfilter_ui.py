@@ -29,7 +29,7 @@ VERFAELSCHUNGEN = {
     "Kopf geht verloren": ("        (stand.kopf || []).forEach(function (z) { aus.push(z); });\n", ""),
     "unbekannte Zeile faellt weg": ("            if (r.roh != null) { aus.push(r.roh); return; }", "            if (r.roh != null) { return; }"),
     "Pruefen fragt nach dem Code": ("            if (aktion !== 'pruefen') {\n", "            if (true) {\n"),
-    "keine Rueckfrage": ("                if (!window.confirm(frage)) return;\n", ""),
+    "keine Rueckfrage": ("                if (!window.confirm(frage)) { abbruch(); return; }\n", ""),
     "Code wird nicht mitgeschickt": ("                body.nachweis = String(c).replace(/\\D/g, '');", "                body.nachweis = '';"),
     "leeres Feld wird gesendet": ("                if (leer) {\n", "                if (false) {\n"),
     "Loeschen verwirft Eingaben": ("                self._ausTabelle();\n                self._stand.zeilen.splice(i, 1);", "                self._stand.zeilen.splice(i, 1);"),
@@ -38,7 +38,12 @@ VERFAELSCHUNGEN = {
                              "            el.textContent = text || '';"),
     "Sprachwechsel verwirft Bearbeitung": ("            Af._ausTabelle();\n            var st = $('af-status');", "            Af.zeigen(Af._daten);\n            var st = $('af-status');"),
     "Startzustand verkehrt": ("            teile.push(d.unit === 'enabled'", "            teile.push(d.unit !== 'enabled'"),
-    "Entfernen immer sichtbar": ("            if (weg) weg.style.display = d && d.geladen ? '' : 'none';", "            if (weg) weg.style.display = '';"),
+    # Seit 2026-11-29 Ein/Aus ueber den Schalter (wie "RDP erlauben")
+    "Speichern auch bei ausgeschaltetem Filter": ("            if (sp) sp.style.display = an ? '' : 'none';", "            if (sp) sp.style.display = '';"),
+    "Schalter zeigt den geladenen Filter nicht": ("        _an: function (d) { return !!(d && d.geladen === true); },", "        _an: function (d) { return false; },"),
+    "Schalter springt nach Abbruch nicht zurueck": ("            function abbruch() { if (vomSchalter) self._schalterZurueck(); }", "            function abbruch() {}"),
+    "Schalter falsch herum verdrahtet": ("self.senden(cb.checked ? 'speichern' : 'entfernen', true)", "self.senden(cb.checked ? 'entfernen' : 'speichern', true)"),
+    "Schalter ohne Skript bedienbar": ("                cb.disabled = this._belegt || !d || !d.skript || d.geladen === null;", "                cb.disabled = this._belegt || !d;"),
     "kein Neuladen nach Speichern": ("                  if (aktion !== 'pruefen' && d && d.ok) return self.laden();\n", ""),
 }
 

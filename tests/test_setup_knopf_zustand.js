@@ -14,6 +14,12 @@
  *    alten Doppeltext zurueck) – geprueft ueber applyTranslations auf EN.
  * 4. nach einer Aktion steht die Beschriftung des NEUEN Zustands auf dem
  *    Knopf, nicht der Text vom Klickzeitpunkt.
+ *
+ * SEIT 2026-11-29 (Einheitlichkeit mit "RDP erlauben"): Sicherheitsupdates
+ * und Internet-Sperre schalten ueber einen Schalter ein und aus. Ihr Knopf
+ * heisst immer "Reparieren" und steht nur im eingeschalteten Zustand da –
+ * der Zustand steht am Schalter, nicht mehr in der Beschriftung. Die Sandbox
+ * ist nicht abschaltbar (BSI H10) und behaelt "Aktivieren"/"Reparieren".
  */
 'use strict';
 const fs = require('fs');
@@ -39,17 +45,19 @@ function check(text, bed, zusatz) {
   else { fail++; console.log('  \x1b[31m✗\x1b[0m ' + text + (zusatz ? '  [' + zusatz + ']' : '')); }
 }
 
-// Knoepfe wie in settings.html (Ausgangstext = der kombinierte Platzhalter)
+// Knoepfe wie in settings.html; Schalter (5. Feld) bei den abschaltbaren
 const KNOEPFE = [
-  ['sec-unatt-setup', 'security.unattended_setup', 'sec-unatt-status', 'sec-unatt-result'],
-  ['sec-egress-setup', 'security.egress_setup', 'sec-egress-status', 'sec-egress-result'],
-  ['sec-sandbox-setup', 'security.sandbox_setup', 'sec-sandbox-status', 'sec-sandbox-result'],
+  ['sec-unatt-setup', 'security.setup_repair', 'sec-unatt-status', 'sec-unatt-result', 'sec-unatt-an'],
+  ['sec-egress-setup', 'security.setup_repair', 'sec-egress-status', 'sec-egress-result', 'sec-egress-an'],
+  ['sec-sandbox-setup', 'security.sandbox_setup', 'sec-sandbox-status', 'sec-sandbox-result', null],
 ];
 const HTML_SETTINGS = lies('frontend/settings.html');
 
 let SETUP_ANTWORT = null;
 function welt() {
-  const body = KNOEPFE.map(k => '<button id="' + k[0] + '" data-i18n="' + k[1] + '">x / y</button>'
+  const body = KNOEPFE.map(k => (k[4] ? '<input type="checkbox" id="' + k[4] + '" disabled>' : '')
+    // Reparieren-Knoepfe tragen wie im Markup ihren festen Text, die Sandbox den Doppeltext
+    + '<button id="' + k[0] + '" data-i18n="' + k[1] + '">' + (k[4] ? 'Reparieren' : 'x / y') + '</button>'
     + '<div id="' + k[2] + '"></div><div id="' + k[3] + '"></div>').join('');
   const dom = new JSDOM('<!doctype html><html><body>' + body + '</body></html>',
     { url: 'https://example.invalid/settings', runScripts: 'outside-only' });
@@ -60,6 +68,10 @@ function welt() {
     if (u === '/api/security/unattended/setup') {
       return Promise.resolve({ ok: true, json: () => Promise.resolve(SETUP_ANTWORT) });
     }
+    // Der Schalter laedt nach der Aktion den Stand des Servers neu
+    if (u === '/api/security/unattended' && SETUP_ANTWORT) {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(SETUP_ANTWORT.status) });
+    }
     return Promise.resolve({ ok: false, json: () => Promise.resolve(null) });
   };
   w.fetch = f; global.fetch = f;
@@ -67,6 +79,8 @@ function welt() {
   return w;
 }
 const txt = (w, id) => (w.document.getElementById(id).textContent || '').trim();
+const zu_sehen = (w, id) => w.document.getElementById(id).style.display !== 'none';
+const an = (w, id) => w.document.getElementById(id).checked;
 const warte = (ms) => new Promise(r => setTimeout(r, ms || 0));
 
 (async function () {
@@ -77,32 +91,42 @@ const warte = (ms) => new Promise(r => setTimeout(r, ms || 0));
     !!(M && M.renderUnattended && M.renderEgress && M.renderSandbox));
   check('die drei Knoepfe stehen so in settings.html',
     KNOEPFE.every(k => HTML_SETTINGS.indexOf('id="' + k[0] + '" data-i18n="' + k[1] + '"') >= 0));
+  check('die beiden Schalter stehen in settings.html',
+    KNOEPFE.every(k => !k[4] || HTML_SETTINGS.indexOf('<input type="checkbox" id="' + k[4] + '"') >= 0));
   if (fail) { console.log('ABBRUCH: Positivkontrolle fehlgeschlagen'); process.exit(2); }
 
   console.log('\x1b[1m1. Ausgeschaltet\x1b[0m');
   M.renderUnattended({ ok: false, enabled: false, timers: {} });
   M.renderEgress({ ok: false, configured: false, nft_active: false });
   M.renderSandbox({ ok: false, active: false, h10: {} });
-  check('Sicherheitsupdates aus -> "Einschalten"', txt(w, 'sec-unatt-setup') === 'Einschalten', txt(w, 'sec-unatt-setup'));
-  check('Egress-Sperre aus -> "Einrichten"', txt(w, 'sec-egress-setup') === 'Einrichten', txt(w, 'sec-egress-setup'));
+  check('Sicherheitsupdates aus -> Schalter aus, bedienbar, Reparieren verborgen',
+    !an(w, 'sec-unatt-an') && !w.document.getElementById('sec-unatt-an').disabled && !zu_sehen(w, 'sec-unatt-setup'));
+  check('Egress-Sperre aus -> Schalter aus, bedienbar, Reparieren verborgen',
+    !an(w, 'sec-egress-an') && !w.document.getElementById('sec-egress-an').disabled && !zu_sehen(w, 'sec-egress-setup'));
   check('Sandbox aus -> "Aktivieren"', txt(w, 'sec-sandbox-setup') === 'Aktivieren', txt(w, 'sec-sandbox-setup'));
 
   console.log('\x1b[1m2. Eingeschaltet\x1b[0m');
   M.renderUnattended({ ok: true, enabled: true, timers: {} });
   M.renderEgress({ ok: true, configured: true, nft_active: true });
   M.renderSandbox({ ok: true, active: true, user_exists: true, secrets_locked: true, h10: {} });
-  KNOEPFE.forEach(k => check(k[0] + ' an -> "Reparieren"', txt(w, k[0]) === 'Reparieren', txt(w, k[0])));
+  KNOEPFE.forEach(k => check(k[0] + ' an -> "Reparieren" sichtbar', txt(w, k[0]) === 'Reparieren' && zu_sehen(w, k[0]), txt(w, k[0])));
+  check('Schalter an', an(w, 'sec-unatt-an') && an(w, 'sec-egress-an'));
   M.renderUnattended({ ok: false, enabled: true, timers: {} });
-  check('eingeschaltet, aber unvollstaendig -> ebenfalls "Reparieren"', txt(w, 'sec-unatt-setup') === 'Reparieren');
+  check('eingeschaltet, aber unvollstaendig -> Schalter an, "Reparieren" sichtbar',
+    an(w, 'sec-unatt-an') && zu_sehen(w, 'sec-unatt-setup') && txt(w, 'sec-unatt-setup') === 'Reparieren');
+  M.renderEgress({ ok: false, configured: false, nft_active: true });
+  check('Egress halb (Regel greift, Einstellung fehlt) -> an, reparieren', an(w, 'sec-egress-an') && zu_sehen(w, 'sec-egress-setup'));
+  M.renderEgress(null);
+  check('Egress ohne Zustand -> Schalter nicht bedienbar', w.document.getElementById('sec-egress-an').disabled === true);
 
   console.log('\x1b[1m3. Sprachwechsel behaelt den Zustand\x1b[0m');
   if (typeof w.setLang === 'function') {
     w.setLang('en');
     if (typeof w.applyTranslations === 'function') w.applyTranslations();
     check('EN, eingeschaltet -> "Repair"', txt(w, 'sec-unatt-setup') === 'Repair', txt(w, 'sec-unatt-setup'));
-    M.renderEgress({ ok: false, configured: false });
+    M.renderSandbox({ ok: false, active: false, h10: {} });
     if (typeof w.applyTranslations === 'function') w.applyTranslations();
-    check('EN, Egress aus -> "Set up"', txt(w, 'sec-egress-setup') === 'Set up', txt(w, 'sec-egress-setup'));
+    check('EN, Sandbox aus -> "Activate"', txt(w, 'sec-sandbox-setup') === 'Activate', txt(w, 'sec-sandbox-setup'));
     w.setLang('de');
     if (typeof w.applyTranslations === 'function') w.applyTranslations();
   } else {
@@ -111,12 +135,15 @@ const warte = (ms) => new Promise(r => setTimeout(r, ms || 0));
 
   console.log('\x1b[1m4. Nach der Aktion gilt der NEUE Zustand\x1b[0m');
   M.renderUnattended({ ok: false, enabled: false, timers: {} });
-  check('vorher "Einschalten"', txt(w, 'sec-unatt-setup') === 'Einschalten');
+  check('vorher aus, Reparieren verborgen', !an(w, 'sec-unatt-an') && !zu_sehen(w, 'sec-unatt-setup'));
   SETUP_ANTWORT = { ok: true, steps: [], status: { ok: true, enabled: true, timers: {} } };
-  M.setupUnattended();
+  w.confirm = () => true;
+  M.schaltenUnattended(true);
   await warte(20);
-  check('nach erfolgreichem Einschalten -> "Reparieren"', txt(w, 'sec-unatt-setup') === 'Reparieren', txt(w, 'sec-unatt-setup'));
-  check('und der Knopf ist wieder bedienbar', !w.document.getElementById('sec-unatt-setup').disabled);
+  check('nach erfolgreichem Einschalten -> Schalter an, "Reparieren" sichtbar',
+    an(w, 'sec-unatt-an') && zu_sehen(w, 'sec-unatt-setup') && txt(w, 'sec-unatt-setup') === 'Reparieren', txt(w, 'sec-unatt-setup'));
+  check('Schalter und Knopf wieder bedienbar',
+    !w.document.getElementById('sec-unatt-setup').disabled && !w.document.getElementById('sec-unatt-an').disabled);
 
   fertig();
   console.log('\n\x1b[1mErgebnis: ' + ok + ' OK, ' + fail + ' FAIL\x1b[0m');

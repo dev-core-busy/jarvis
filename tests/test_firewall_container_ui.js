@@ -61,9 +61,10 @@ const I18N = quelle('JARVIS_I18N_PRUEFLING', 'frontend/js/i18n.js');
 
 // Die Bedienelemente je Gruppe (ids, die die Module verdrahten)
 const GRUPPEN = {
-    'fw-egress': ['sec-egress-status', 'sec-egress-setup', 'sec-egress-verify', 'sec-egress-teardown',
+    // Ein/Aus seit 2026-11-29 ueber den Schalter (sec-egress-an, af-an) wie bei RDP
+    'fw-egress': ['sec-egress-an', 'sec-egress-status', 'sec-egress-setup', 'sec-egress-verify',
                   'sec-egress-result', 'sec-fwdoc-btn'],
-    'ausgangsfilter': ['af-status', 'af-modus', 'af-freigaben', 'af-pruefen', 'af-speichern', 'af-result'],
+    'ausgangsfilter': ['af-an', 'af-status', 'af-modus', 'af-freigaben', 'af-pruefen', 'af-speichern', 'af-result'],
     'rdp-schalter': ['rdp-erlaubt', 'rdp-status', 'rdp-schliessen', 'rdp-result'],
 };
 

@@ -88,7 +88,8 @@ const APP = lies('frontend/js/app.js');
               naechstes ? (naechstes.id || naechstes.className || naechstes.tagName) : 'kein Nachfolger');
         check(!!cb && cb.type === 'checkbox' && cb.hasAttribute('checked'),
               name + ': Haken ist im Markup vorbelegt (Vorgabe = erlaubt)');
-        const span = cb && cb.closest('label') && cb.closest('label').querySelector('span');
+        // Seit 2026-11-29 ein Schalter: die Beschriftung steht NEBEN dem label.toggle-switch
+        const span = cb && cb.closest('.jv-schalter-zeile') && cb.closest('.jv-schalter-zeile').querySelector('.jv-schalter-text');
         if (span) schalterTexte.add(span.textContent.trim());
         // REGEL: jede .kb-section des Reiters ist in app.js gebunden.
         const i = APP.indexOf('function ' + r.init + '(');

@@ -126,13 +126,12 @@
                 if (e.key === 'Escape' && fwModal && fwModal.classList.contains('open')) Mgr._showFwDoc(false);
             });
 
-            // Internet-Egress-Sperre: Einrichten / Live-Prüfung
+            // Internet-Egress-Sperre: Schalter (an/aus), Reparieren, Live-Pruefung
+            Mgr._schalterBinden('sec-egress-an', function (an) { Mgr.schaltenEgress(an); });
             var egSetup = $('sec-egress-setup');
             if (egSetup) egSetup.addEventListener('click', function () { Mgr.setupEgress(); });
             var egVerify = $('sec-egress-verify');
             if (egVerify) egVerify.addEventListener('click', function () { Mgr.loadEgress(true); });
-            var egDown = $('sec-egress-teardown');
-            if (egDown) egDown.addEventListener('click', function () { Mgr.teardownEgress(); });
             // OS-Sandbox: Aktivieren / Isolation testen. Ein "Deaktivieren" gibt
             // es seit BSI H10 nicht mehr – die Sandbox ist Pflicht.
             var sbSetup = $('sec-sandbox-setup');
@@ -151,13 +150,12 @@
                     cpu_prozent: parseInt(($('sec-sandbox-cpu') || {}).value, 10)
                 });
             });
-            // Automatische Sicherheitsupdates: Ein / Trockenlauf / Aus
+            // Automatische Sicherheitsupdates: Schalter (an/aus), Reparieren, Trockenlauf
+            Mgr._schalterBinden('sec-unatt-an', function (an) { Mgr.schaltenUnattended(an); });
             var uuSetup = $('sec-unatt-setup');
             if (uuSetup) uuSetup.addEventListener('click', function () { Mgr.setupUnattended(); });
             var uuVerify = $('sec-unatt-verify');
             if (uuVerify) uuVerify.addEventListener('click', function () { Mgr.loadUnattended(true); });
-            var uuDown = $('sec-unatt-teardown');
-            if (uuDown) uuDown.addEventListener('click', function () { Mgr.teardownUnattended(); });
             // Manueller Lauf (Dreieck): spielt die Sicherheitsupdates sofort ein
             var uuJetzt = $('sec-unatt-jetzt');
             if (uuJetzt) {
@@ -189,11 +187,10 @@
             // Root-Broker: Freigabeliste aktualisieren / Audit-Log
             var brRefresh = $('sec-broker-refresh');
             if (brRefresh) brRefresh.addEventListener('click', function () { Mgr.loadBroker(); });
-            // Root-Broker: Betriebsart per Klick umschalten (getrennt <-> Alt-Betrieb)
-            var brSetup = $('sec-broker-setup');
-            if (brSetup) brSetup.addEventListener('click', function () { Mgr.setupBrokerMode(); });
-            var brDown = $('sec-broker-teardown');
-            if (brDown) brDown.addEventListener('click', function () { Mgr.teardownBrokerMode(); });
+            // Root-Broker: Betriebsart per Schalter umschalten (getrennt <-> Alt-Betrieb)
+            Mgr._schalterBinden('sec-broker-an', function (an) {
+                if (an) Mgr.setupBrokerMode(); else Mgr.teardownBrokerMode();
+            });
             var brAudit = $('sec-broker-audit-btn');
             if (brAudit) brAudit.addEventListener('click', function () { Mgr.toggleBrokerAudit(); });
             // Root-Broker-Funktionsanalyse-Popup (❓) + PDF-Druck
@@ -339,7 +336,7 @@
         renderBrokerStatus: function (d) {
             var box = $('sec-broker-status');
             if (!box) return;
-            if (!d || !d.ok) { box.innerHTML = ''; return; }
+            if (!d || !d.ok) { box.innerHTML = ''; Mgr._schalterZeigen('sec-broker-an', false, false); return; }
             var head;
             if (d.mode === 'broker' && d.separated) {
                 head = _P('ok') + '<b>' + esc(T('security.broker_separated', 'Getrennter Betrieb aktiv')) + '</b> – '
@@ -347,7 +344,7 @@
                     + esc(T('security.broker_via', 'Root-Operationen laufen über den Broker')) + '.';
             } else if (d.mode === 'local-root') {
                 head = _P('warn') + '<b>' + esc(T('security.broker_legacy', 'Alt-Betrieb (Backend läuft als root)')) + '</b> – '
-                    + esc(T('security.broker_legacy_hint', 'Freigabeliste + Audit sind aktiv, aber ohne Prozess-Trennung. Empfehlung: getrennten Betrieb aktivieren (Button unten).'));
+                    + esc(T('security.broker_legacy_hint', 'Freigabeliste + Audit sind aktiv, aber ohne Prozess-Trennung. Empfehlung: getrennten Betrieb einschalten (Schalter oben).'));
             } else if (d.mode === 'broker') {
                 head = _P('warn') + '<b>' + esc(T('security.broker_root_still', 'Broker erreichbar, Backend läuft aber noch als root.')) + '</b>';
             } else {
@@ -372,13 +369,10 @@
             // vorgeschaltete `if` stillschweigend verschluckt hat. Nach dem
             // Entscheiden einer Freigabe ist die Badge beim naechsten Aufbau der
             // Bereichsseite aktuell, spaetestens nach ihrem 60-Sekunden-Takt.
-            // Umschalt-Buttons je Betriebsart: im getrennten Betrieb nur den
-            // Rueckweg anbieten, sonst die Aktivierung/Reparatur.
-            var isSep = (d.mode === 'broker' && d.separated);
-            var bSetup = $('sec-broker-setup');
-            if (bSetup) bSetup.style.display = isSep ? 'none' : '';
-            var bDown = $('sec-broker-teardown');
-            if (bDown) bDown.style.display = isSep ? '' : 'none';
+            // Schalter "Getrennten Betrieb einschalten": an = getrennt, alles andere
+            // (Alt-Betrieb, halb umgestellt, Broker fehlt) ist aus – Einschalten
+            // ist dort zugleich die Reparatur.
+            Mgr._schalterZeigen('sec-broker-an', d.mode === 'broker' && !!d.separated, true);
         },
 
         // ── Betriebsart umschalten (Ein-Klick, analog Sandbox/Egress-Panel) ──
@@ -388,8 +382,8 @@
                 + 'Das Backend wird auf einen unprivilegierten Dienst-Benutzer umgestellt, '
                 + 'Root-Operationen laufen danach über den Root-Broker. '
                 + 'jarvis.service und jarvis-broker.service starten dabei NEU – die '
-                + 'Oberfläche ist für einige Sekunden nicht erreichbar.'))) return;
-            Mgr._brokerModeAction('/api/broker/setup', 'sec-broker-setup', 'broker',
+                + 'Oberfläche ist für einige Sekunden nicht erreichbar.'))) { Mgr._schalterZurueck('sec-broker-an'); return; }
+            Mgr._brokerModeAction('/api/broker/setup', 'sec-broker-an', 'broker',
                 T('security.broker_mode_ok_sep', 'Getrennter Betrieb aktiv – Oberfläche läuft unprivilegiert.'));
         },
 
@@ -398,17 +392,18 @@
                 'Wirklich in den Alt-Betrieb zurückschalten?\n\n'
                 + 'Das Backend läuft danach wieder MIT root-Rechten (keine Prozess-Trennung); '
                 + 'der Broker-Dienst wird deaktiviert. Freigabeliste + Audit bleiben aktiv. '
-                + 'jarvis.service startet dabei NEU – die Oberfläche ist kurz nicht erreichbar.'))) return;
-            Mgr._brokerModeAction('/api/broker/teardown', 'sec-broker-teardown', 'local-root',
+                + 'jarvis.service startet dabei NEU – die Oberfläche ist kurz nicht erreichbar.'))) { Mgr._schalterZurueck('sec-broker-an'); return; }
+            Mgr._brokerModeAction('/api/broker/teardown', 'sec-broker-an', 'local-root',
                 T('security.broker_mode_ok_legacy', 'Alt-Betrieb wiederhergestellt (Backend läuft als root).'));
         },
 
         // Startet die Umstellung und pollt den Status, bis der Ziel-Modus
         // erreicht ist (die Dienste starten waehrenddessen neu).
         _brokerModeAction: function (url, btnId, expectMode, okMsg) {
-            var btn = $(btnId), out = $('sec-broker-mode-result');
-            var orig = btn ? btn.textContent : '';
-            var finish = function () { if (btn) { btn.disabled = false; btn.textContent = orig; } };
+            // btnId ist seit 2026-11-29 der Schalter: belegt bis zum Ende der
+            // Umstellung, danach zeigt loadBroker den Stand des Servers.
+            var out = $('sec-broker-mode-result');
+            var finish = function () { Mgr._schalterFrei(btnId); Mgr.loadBroker(); };
             var show = function (html, good) {
                 if (!out) return;
                 out.style.display = 'block';
@@ -418,7 +413,7 @@
                     : (good ? 'rgba(var(--success-rgb),0.1)' : 'rgba(var(--fg-rgb),0.06)');
                 out.innerHTML = html;
             };
-            if (btn) { btn.disabled = true; btn.textContent = T('security.busy_setup', 'Wird eingerichtet…'); }
+            Mgr._schalterBelegt(btnId);
             fetch(url, { method: 'POST', headers: authHeaders() })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
@@ -441,12 +436,10 @@
                                     && (expectMode !== 'broker' || s.separated)) {
                                     clearInterval(iv); finish();
                                     show('✓ ' + esc(okMsg), true);
-                                    Mgr.loadBroker();
                                 } else if (tries >= 30) {   // ~2 Minuten
                                     clearInterval(iv); finish();
                                     show('⚠ ' + esc(T('security.broker_mode_timeout',
                                         'Zeitüberschreitung – Status bitte über „Aktualisieren“ prüfen; Details: journalctl -u jarvis-broker-migrate bzw. -u jarvis-broker-restore.')), false);
-                                    Mgr.loadBroker();
                                 }
                             })
                             .catch(function () { /* Dienst startet gerade neu – weiter pollen */ });
@@ -722,7 +715,12 @@
         renderEgress: function (d) {
             var box = $('sec-egress-status');
             if (!box) return;
-            if (!d) { box.innerHTML = '<span style="color:var(--text-muted);">' + esc(T('security.status_na', 'Status nicht verfügbar.')) + '</span>'; return; }
+            if (!d) {
+                box.innerHTML = '<span style="color:var(--text-muted);">' + esc(T('security.status_na', 'Status nicht verfügbar.')) + '</span>';
+                Mgr._schalterZeigen('sec-egress-an', false, false);
+                Mgr._reparierKnopf('sec-egress-setup', false);
+                return;
+            }
             function row(ok, label) {
                 var mark = ok === true ? '✓' : (ok === false ? '✗' : '?');
                 return '<div>' + mark + ' ' + esc(label) + '</div>';
@@ -769,16 +767,43 @@
             var res = (d.resolvers && d.resolvers.length)
                 ? '<div style="color:var(--text-muted);font-size:0.75rem;margin-top:4px;">' + esc(T('security.eg_resolver', 'Erlaubte DNS-Resolver')) + ': ' + esc(d.resolvers.join(', ')) + '</div>' : '';
             box.innerHTML = '<div style="margin-bottom:6px;">' + head + '</div>' + rows + res;
-            Mgr._setupKnopf('sec-egress-setup', !!(d.configured || d.nft_active),
-                'security.egress_einrichten', 'Einrichten');
+            // Schalter wie "RDP erlauben": an, sobald eingerichtet ODER die Regel
+            // greift (ein halber Zustand ist "an, reparieren"), nicht "aus".
+            var an = !!(d.configured || d.nft_active);
+            Mgr._schalterZeigen('sec-egress-an', an, true);
+            Mgr._reparierKnopf('sec-egress-setup', an);
         },
 
-        setupEgress: function () {
-            var btn = $('sec-egress-setup');
+        // Schalter Internet-Sperre: Einschalten = Einrichten, Ausschalten = Abbau.
+        // Danach immer den Stand des Servers laden (ein freigabepflichtiges
+        // Ausschalten springt so sichtbar zurueck).
+        schaltenEgress: function (an) {
+            var frage = an
+                ? T('security.eg_an_frage', 'Internet-Sperre einschalten? Shell-Befehle von Benutzern ohne Internet-Freigabe erreichen danach nur noch das interne Netz.')
+                : T('security.eg_teardown_confirm', 'Harte Egress-Sperre wirklich deaktivieren?\n\n'
+                    + 'Benutzer ohne Internet-Freigabe können danach per Shell (curl, rohe Sockets) '
+                    + 'wieder ins öffentliche Internet. Die Tool-Sperre (Bildersuche, Browser, Google) '
+                    + 'bleibt aktiv.');
+            if (!window.confirm(frage)) { Mgr._schalterZurueck('sec-egress-an'); return; }
+            Mgr._schalterBelegt('sec-egress-an');
+            return (an ? Mgr.setupEgress(true) : Mgr.teardownEgress())
+                .then(function () { Mgr._schalterFrei('sec-egress-an'); Mgr.loadEgress(false); });
+        },
+
+        // vomSchalter: der Reparieren-Knopf ist dann ausgeblendet – "laeuft"
+        // steht im Ergebniskasten statt auf dem Knopf.
+        setupEgress: function (vomSchalter) {
+            var btn = vomSchalter ? null : $('sec-egress-setup');
             var out = $('sec-egress-result');
             var orig = btn ? btn.textContent : '';
             if (btn) { btn.disabled = true; btn.textContent = T('security.busy_setup', 'Wird eingerichtet…'); }
-            fetch('/api/security/egress/setup', { method: 'POST', headers: authHeaders() })
+            if (vomSchalter && out) {
+                out.style.display = 'block';
+                out.style.borderColor = 'var(--border)';
+                out.style.background = 'transparent';
+                out.innerHTML = _kreisel() + esc(T('security.busy_setup', 'Wird eingerichtet…'));
+            }
+            return fetch('/api/security/egress/setup', { method: 'POST', headers: authHeaders() })
                 .then(function (r) { return r.json().then(function (j) { return j; }); })
                 .then(function (d) {
                     d = d || {};
@@ -805,16 +830,16 @@
                 });
         },
 
+        // Rueckfrage stellt der Schalter (schaltenEgress)
         teardownEgress: function () {
-            if (!window.confirm(T('security.eg_teardown_confirm', 'Harte Egress-Sperre wirklich deaktivieren?\n\n'
-                + 'Benutzer ohne Internet-Freigabe können danach per Shell (curl, rohe Sockets) '
-                + 'wieder ins öffentliche Internet. Die Tool-Sperre (Bildersuche, Browser, Google) '
-                + 'bleibt aktiv.'))) return;
-            var btn = $('sec-egress-teardown');
             var out = $('sec-egress-result');
-            var orig = btn ? btn.textContent : '';
-            if (btn) { btn.disabled = true; btn.textContent = T('security.busy_teardown', 'Wird deaktiviert…'); }
-            fetch('/api/security/egress/teardown', { method: 'POST', headers: authHeaders() })
+            if (out) {
+                out.style.display = 'block';
+                out.style.borderColor = 'var(--border)';
+                out.style.background = 'transparent';
+                out.innerHTML = _kreisel() + esc(T('security.busy_teardown', 'Wird deaktiviert…'));
+            }
+            return fetch('/api/security/egress/teardown', { method: 'POST', headers: authHeaders() })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     d = d || {};
@@ -838,9 +863,6 @@
                 })
                 .catch(function () {
                     if (out) { out.style.display = 'block'; out.innerHTML = esc(T('security.teardown_error', 'Fehler bei der Deaktivierung.')); }
-                })
-                .then(function () {
-                    if (btn) { btn.disabled = false; btn.textContent = orig || T('security.egress_teardown', 'Deaktivieren'); }
                 });
         },
 
@@ -912,6 +934,43 @@
             return d.uid != null ? ' (uid ' + d.uid + ')' : ' ' + T('security.row_uid_fehlt', '— fehlt');
         },
 
+        // ── Ein/Aus-Schalter (2026-11-29, Einheitlichkeit mit "RDP erlauben") ──
+        // Jede abschaltbare Funktion hat EINEN Schalter (.toggle-switch), der den
+        // Stand des SERVERS zeigt: Klick -> Rueckfrage -> Aktion -> neu laden;
+        // ein abgebrochener Klick springt zurueck. data-an merkt den letzten
+        // Server-Stand, data-belegt sperrt den Schalter waehrend einer Aktion
+        // (ein Neuladen dazwischen gibt ihn sonst zu frueh frei).
+        // Nur auf 'change' hoeren – das <label> schaltet selbst um.
+        _schalterBinden: function (id, fn) {
+            var cb = $(id);
+            if (cb) cb.addEventListener('change', function () { fn(!!cb.checked); });
+        },
+        _schalterZeigen: function (id, an, bedienbar) {
+            var cb = $(id);
+            if (!cb) return;
+            cb.setAttribute('data-an', an ? '1' : '0');
+            cb.checked = !!an;
+            cb.disabled = !bedienbar || cb.getAttribute('data-belegt') === '1';
+        },
+        _schalterZurueck: function (id) {
+            var cb = $(id);
+            if (cb) cb.checked = cb.getAttribute('data-an') === '1';
+        },
+        _schalterBelegt: function (id) {
+            var cb = $(id);
+            if (cb) { cb.setAttribute('data-belegt', '1'); cb.disabled = true; }
+        },
+        _schalterFrei: function (id) {
+            var cb = $(id);
+            if (cb) { cb.removeAttribute('data-belegt'); cb.disabled = false; }
+        },
+        // "Reparieren" gibt es nur, solange die Funktion eingeschaltet ist –
+        // Einschalten ist Sache des Schalters.
+        _reparierKnopf: function (id, an) {
+            var btn = $(id);
+            if (btn) btn.style.display = an ? '' : 'none';
+        },
+
         // Einrichtungs-Knopf nach Zustand beschriften: "Einschalten" o. ae., solange
         // die Funktion aus ist, "Reparieren", sobald sie eingeschaltet ist. Der
         // i18n-Schluessel wandert mit, damit ein Sprachwechsel die richtige
@@ -944,7 +1003,7 @@
                 out.style.background = 'transparent';
                 out.innerHTML = _kreisel() + esc(o.busy);
             }
-            fetch(o.url, { method: 'POST', headers: authHeaders() })
+            return fetch(o.url, { method: 'POST', headers: authHeaders() })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     d = d || {};
@@ -1142,7 +1201,12 @@
         renderUnattended: function (d) {
             var box = $('sec-unatt-status');
             if (!box) return;
-            if (!d) { box.innerHTML = '<span style="color:var(--text-muted);">' + esc(T('security.status_na', 'Status nicht verfügbar.')) + '</span>'; return; }
+            if (!d) {
+                box.innerHTML = '<span style="color:var(--text-muted);">' + esc(T('security.status_na', 'Status nicht verfügbar.')) + '</span>';
+                Mgr._schalterZeigen('sec-unatt-an', false, false);
+                Mgr._reparierKnopf('sec-unatt-setup', false);
+                return;
+            }
             function row(ok, label) {
                 var mark = ok === true ? '✓' : (ok === false ? '✗' : '?');
                 return '<div>' + mark + ' ' + esc(label) + '</div>';
@@ -1151,7 +1215,8 @@
             if (d.ok) head = _P('ok') + '<b>' + esc(T('security.unatt_on', 'Aktiv – Sicherheitspatches werden automatisch eingespielt')) + '</b>';
             else if (d.enabled) head = _P('warn') + '<b>' + esc(T('security.unatt_partial', 'Eingeschaltet, aber nicht vollständig eingerichtet')) + '</b>';
             else head = _P('aus') + '<b>' + esc(T('security.unatt_off', 'Aus – Sicherheitspatches müssen von Hand eingespielt werden')) + '</b>';
-            Mgr._setupKnopf('sec-unatt-setup', !!d.enabled, 'security.unattended_einschalten', 'Einschalten');
+            Mgr._schalterZeigen('sec-unatt-an', !!d.enabled, true);
+            Mgr._reparierKnopf('sec-unatt-setup', !!d.enabled);
             var timers = d.timers || {};
             var rows = ''
                 + row(d.package_installed, T('security.ua_row_pkg', 'Paket unattended-upgrades installiert'))
@@ -1200,9 +1265,24 @@
                 + '<div style="line-height:1.75;">' + rows + '</div>' + extra;
         },
 
-        setupUnattended: function () {
-            Mgr._runAction({
-                url: '/api/security/unattended/setup', btn: 'sec-unatt-setup', result: 'sec-unatt-result',
+        // Schalter wie "RDP erlauben": Rueckfrage, Aktion, danach Stand des Servers
+        schaltenUnattended: function (an) {
+            var frage = an
+                ? T('security.ua_an_frage', 'Automatische Sicherheitsupdates einschalten? Debian-Sicherheitspatches werden danach täglich automatisch eingespielt – ohne Neustart und ohne Aufräumen von Paketen.')
+                : T('security.ua_teardown_confirm', 'Automatische Sicherheitsupdates wirklich ausschalten?\n\n'
+                    + 'Debian-Sicherheitspatches müssen danach von Hand eingespielt werden. '
+                    + 'Die tägliche Aktualisierung des Paketindex bleibt aktiv.');
+            if (!window.confirm(frage)) { Mgr._schalterZurueck('sec-unatt-an'); return; }
+            Mgr._schalterBelegt('sec-unatt-an');
+            return Promise.resolve(an ? Mgr.setupUnattended(true) : Mgr.teardownUnattended())
+                .then(function () { Mgr._schalterFrei('sec-unatt-an'); Mgr.loadUnattended(false); });
+        },
+
+        // vomSchalter: Knopf ausgeblendet -> "laeuft" im Ergebniskasten (symbol)
+        setupUnattended: function (vomSchalter) {
+            return Mgr._runAction({
+                url: '/api/security/unattended/setup', btn: vomSchalter ? null : 'sec-unatt-setup',
+                symbol: !!vomSchalter, result: 'sec-unatt-result',
                 busy: T('security.busy_setup', 'Wird eingerichtet…'),
                 okMsg: T('security.ua_setup_ok', 'Automatische Sicherheitsupdates aktiv & geprüft.'),
                 failMsg: T('security.setup_partial', 'Einrichtung unvollständig – Details:'),
@@ -1226,16 +1306,15 @@
             });
         },
 
+        // Rueckfrage stellt der Schalter (schaltenUnattended); ohne Knopf steht
+        // "laeuft" im Ergebniskasten (symbol: true).
         teardownUnattended: function () {
-            Mgr._runAction({
-                url: '/api/security/unattended/teardown', btn: 'sec-unatt-teardown', result: 'sec-unatt-result',
+            return Mgr._runAction({
+                url: '/api/security/unattended/teardown', result: 'sec-unatt-result', symbol: true,
                 busy: T('security.busy_teardown', 'Wird ausgeschaltet…'),
                 okMsg: T('security.ua_teardown_ok', 'Automatische Sicherheitsupdates ausgeschaltet.'),
                 failMsg: T('security.ua_teardown_partial', 'Ausschalten unvollständig – Details:'),
-                render: function (s) { Mgr.renderUnattended(s); },
-                confirm: T('security.ua_teardown_confirm', 'Automatische Sicherheitsupdates wirklich ausschalten?\n\n'
-                    + 'Debian-Sicherheitspatches müssen danach von Hand eingespielt werden. '
-                    + 'Die tägliche Aktualisierung des Paketindex bleibt aktiv.')
+                render: function (s) { Mgr.renderUnattended(s); }
             });
         },
 

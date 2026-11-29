@@ -24,7 +24,7 @@
     <link rel="stylesheet" href="/static/css/update_widget.css?v=10">
     <link rel="stylesheet" href="/static/vendor/clippy/clippy.css?v=1">
     <link rel="stylesheet" href="/static/css/avatar.css?v=11">
-    <link rel="stylesheet" href="/static/css/style.css?v=245">
+    <link rel="stylesheet" href="/static/css/style.css?v=246">
     <link rel="stylesheet" href="/static/css/chat-bubbles.css?v=7">
     <!-- Feedback-Reiter. EINE Datei fuer /settings und /feedback: Tabelle,
          Sterne und Abgabe-Karte werden an beiden Orten gebraucht, zwei
@@ -1101,9 +1101,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
 
                 <h3 data-i18n-html="fwdoc.b18">5. Einrichtung &amp; Verifikation (in dieser Oberfläche)</h3>
                 <ul>
-                    <li data-i18n-html="fwdoc.b19"><b>Einrichten / Reparieren</b> (<code>POST /api/security/egress/setup</code>): legt den OS-Benutzer an, schreibt die nftables-Regel + den Autostart-Dienst und setzt die Einstellung. Idempotent.</li>
+                    <li data-i18n-html="fwdoc.b19"><b>Einschalten / Reparieren</b> (<code>POST /api/security/egress/setup</code>): legt den OS-Benutzer an, schreibt die nftables-Regel + den Autostart-Dienst und setzt die Einstellung. Idempotent.</li>
                     <li data-i18n-html="fwdoc.b20"><b>Status prüfen (Live-Test)</b> (<code>GET /api/security/egress?live=1</code>): führt als gesperrter Benutzer einen echten Verbindungsversuch aus und zeigt, ob öffentliches Internet blockiert ist.</li>
-                    <li data-i18n-html="fwdoc.b21"><b>Deaktivieren</b> (<code>POST /api/security/egress/teardown</code>): entfernt Regel + Autostart und leert die Einstellung. Die Tool-Ebenen-Sperre bleibt aktiv.</li>
+                    <li data-i18n-html="fwdoc.b21"><b>Ausschalten</b> (<code>POST /api/security/egress/teardown</code>): entfernt Regel + Autostart und leert die Einstellung. Die Tool-Ebenen-Sperre bleibt aktiv.</li>
                 </ul>
 
                 <h3 data-i18n-html="fwdoc.b22">6. Grenzen &amp; Restrisiko</h3>
@@ -1580,8 +1580,8 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
 
                 <h3>6. Betriebsarten &amp; Migration</h3>
                 <ul>
-                    <li><b>Getrennt (empfohlen):</b> Ein-Klick-Aktivierung unter <i>Sicherheit → Root-Freigaben</i> („Getrennten Betrieb aktivieren / reparieren") oder manuell mit <code>bash deploy/security/setup_broker.sh</code> (Eigentümerschaft, systemd-Units, Dienste, Verifikation). Beide Wege sind idempotent; die Dienste starten dabei neu.</li>
-                    <li><b>Alt-Betrieb:</b> Nicht migrierte Installationen funktionieren unverändert – der Broker-Client führt Operationen dann lokal aus, inklusive Freigabeliste und Audit. Rückweg per Klick („Deaktivieren (Alt-Betrieb)") oder <code>bash deploy/security/teardown_broker.sh</code>.</li>
+                    <li><b>Getrennt (empfohlen):</b> Ein-Klick-Aktivierung unter <i>Sicherheit → Root-Freigaben</i> (Schalter „Getrennten Betrieb einschalten") oder manuell mit <code>bash deploy/security/setup_broker.sh</code> (Eigentümerschaft, systemd-Units, Dienste, Verifikation). Beide Wege sind idempotent; die Dienste starten dabei neu.</li>
+                    <li><b>Alt-Betrieb:</b> Nicht migrierte Installationen funktionieren unverändert – der Broker-Client führt Operationen dann lokal aus, inklusive Freigabeliste und Audit. Rückweg per Schalter („Getrennten Betrieb einschalten" aus) oder <code>bash deploy/security/teardown_broker.sh</code>.</li>
                     <li>API (nur lokale Administratoren): <code>GET /api/broker/status</code>, <code>POST /api/broker/setup</code>, <code>POST /api/broker/teardown</code>, <code>GET /api/broker/ops</code>, <code>POST /api/broker/ops/decide</code>, <code>POST /api/broker/ops/remove</code>, <code>GET /api/broker/audit</code>.</li>
                 </ul>
 
@@ -1883,10 +1883,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                                 <td>
                                                     <div class="systab-zeile">
                                                         <input type="number" id="setting-docs-retention" class="systab-feld systab-zahl" min="15" max="90" step="1" value="30">
-                                                        <label class="systab-check">
-                                                            <input type="checkbox" id="setting-docs-retention-forever">
-                                                            <span data-i18n="profile.docsret_forever">dauerhaft</span>
-                                                        </label>
+                                                        <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="setting-docs-retention-forever" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="profile.docsret_forever">dauerhaft</span></div>
                                                     </div>
                                                     <small class="systab-bereich" data-i18n="profile.systab_docsret_bereich">15–90 Tage · Vorgabe 30</small>
                                                 </td>
@@ -2096,10 +2093,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                         <option value="ab_mittel" data-i18n="cve.schwelle_ab_mittel">ohne „unwichtig“ und „niedrig“</option>
                                     </select>
                                     <small class="tab-note" style="opacity:0.7;display:block;margin:4px 0 8px;" data-i18n="cve.schwelle_hint">Debian stuft die meisten Lücken nicht ein – darunter fast alle, für die es eine Sicherheitsmeldung gibt. Nicht eingestufte Lücken werden deshalb immer behoben. Für Lücken, die laut der US-Behörde CISA aktiv ausgenutzt werden (KEV), gilt die Schwelle nicht.</small>
-                                    <label style="display:flex;gap:6px;align-items:flex-start;font-size:0.8rem;color:var(--text-primary);cursor:pointer;">
-                                        <input type="checkbox" id="cve-regulaer" style="margin-top:2px;">
-                                        <span data-i18n="cve.regulaer">Behebungen auch aus der regulären Debian-Quelle einspielen</span>
-                                    </label>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="cve-regulaer" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="cve.regulaer">Behebungen auch aus der regulären Debian-Quelle einspielen</span></div>
                                     <small class="tab-note" style="opacity:0.7;display:block;margin:4px 0 8px 22px;" data-i18n="cve.regulaer_hint">Lücken, die Debian ohne Sicherheitsmeldung behebt, kommen erst mit dem nächsten Zwischenrelease – und zwar über die reguläre Quelle, die die automatischen Sicherheitsupdates oben bewusst nicht anfassen. Eingeschaltet hebt die Behebung genau die betroffenen Pakete von dort, ohne Aufräumen und ohne Neustart.</small>
                                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                                         <button class="btn-secondary btn-small" id="cve-speichern" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="profile.save_btn">Speichern</button>
@@ -2180,11 +2174,19 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                      gebrochen. -->
                                 <div class="tuning-group">
                                     <h4 class="tuning-group-title" data-i18n="security.section_unattended">Automatische Sicherheitsupdates (System)</h4>
+                                    <!-- Schalter wie "RDP erlauben" (Einheitlichkeit, 2026-11-29): zeigt den
+                                         Stand des Servers, Reparieren nur im eingeschalteten Zustand. -->
+                                    <div class="jv-schalter-zeile">
+                                        <label class="toggle-switch">
+                                            <input type="checkbox" id="sec-unatt-an" disabled />
+                                            <span class="toggle-slider"></span>
+                                        </label>
+                                        <span class="jv-schalter-text" data-i18n="security.ua_schalter">Automatische Sicherheitsupdates einschalten</span>
+                                    </div>
                                     <div id="sec-unatt-status" class="kb-hint" style="margin:0 0 4px;">Status wird geladen…</div>
                                     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-                                        <button type="button" id="sec-unatt-setup" data-i18n="security.unattended_setup" class="sec-btn primary">Einschalten / Reparieren</button>
+                                        <button type="button" id="sec-unatt-setup" data-i18n="security.setup_repair" class="sec-btn" style="display:none;">Reparieren</button>
                                         <button type="button" id="sec-unatt-verify" data-i18n="security.unattended_verify" class="sec-btn">Status prüfen (Trockenlauf)</button>
-                                        <button type="button" id="sec-unatt-teardown" data-i18n="security.unattended_teardown" class="sec-btn danger">Ausschalten</button>
                                         <!-- Manueller Lauf: Symbol (Dreieck) setzt security_incidents.js
                                              aus icons.js ein; der Text steht nur im Tooltip. -->
                                         <button type="button" id="sec-unatt-jetzt" class="sec-btn" data-i18n-title="security.unattended_jetzt" data-i18n-aria="security.unattended_jetzt" title="Sicherheitsupdates jetzt einspielen" aria-label="Sicherheitsupdates jetzt einspielen"></button>
@@ -2247,14 +2249,20 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                      (onShowFirewall). -->
                                 <div class="tuning-group" id="fw-egress">
                                     <h4 class="tuning-group-title" data-i18n="fw.egress_titel">Internet-Sperre für Benutzer ohne Internet-Freigabe</h4>
+                                    <div class="jv-schalter-zeile">
+                                        <label class="toggle-switch">
+                                            <input type="checkbox" id="sec-egress-an" disabled />
+                                            <span class="toggle-slider"></span>
+                                        </label>
+                                        <span class="jv-schalter-text" data-i18n="security.eg_schalter">Internet-Sperre einschalten</span>
+                                    </div>
                                     <p class="kb-hint" style="margin:0 0 10px;" data-i18n-html="security.eg_intro">Ergänzt die Internet-Freigabe (Sicherheit → Berechtigungen zuweisen, Spalte „Internet“) um eine <b>Betriebssystem-Firewall</b>: Shell-Befehle von Benutzern <b>ohne</b> Internet-Freigabe laufen als gesperrter OS-Benutzer, der nur internes Netz (LAN, Jira/Confluence), Loopback und DNS erreicht – öffentliches Internet wird verworfen. Das ist die harte Grenze und fängt auch ab, was die Muster-Erkennung verpasst (z. B. rohe Sockets). Einmalige Einrichtung pro Server.</p>
                                     <button type="button" id="sec-fwdoc-btn" class="sec-btn"
                                             style="margin:0 0 10px;">❓ <span data-i18n="security.eg_doc_btn">Funktionsweise &amp; Sicherheitsfeatures</span></button>
                                     <div id="sec-egress-status" style="font-size:0.82rem;line-height:1.75;margin-bottom:10px;color:var(--text-secondary,#cbd5e1);"><span class="jv-pkg-spin" aria-hidden="true"></span><span data-i18n="security.status_laedt">Status wird geladen…</span></div>
                                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                                        <button type="button" id="sec-egress-setup" data-i18n="security.egress_setup" class="sec-btn primary">Einrichten / Reparieren</button>
+                                        <button type="button" id="sec-egress-setup" data-i18n="security.setup_repair" class="sec-btn" style="display:none;">Reparieren</button>
                                         <button type="button" id="sec-egress-verify" data-i18n="security.egress_verify" class="sec-btn">Status prüfen (Live-Test)</button>
-                                        <button type="button" id="sec-egress-teardown" data-i18n="security.egress_teardown" class="sec-btn danger">Deaktivieren</button>
                                     </div>
                                     <div id="sec-egress-result" style="display:none;font-size:0.78rem;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid;"></div>
                                 </div>
@@ -2266,12 +2274,12 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                      den Freigabe-Code, Ausschalten nicht. -->
                                 <div class="tuning-group" id="rdp-schalter">
                                     <h4 class="tuning-group-title" data-i18n="rdp.titel">Fernzugriff auf den Desktop (RDP)</h4>
-                                    <div style="display:flex;align-items:center;gap:10px;margin:4px 0 6px;">
+                                    <div class="jv-schalter-zeile">
                                         <label class="toggle-switch">
                                             <input type="checkbox" id="rdp-erlaubt" disabled />
                                             <span class="toggle-slider"></span>
                                         </label>
-                                        <span style="font-size:0.82rem;color:var(--text-secondary);" data-i18n="rdp.schalter">RDP erlauben</span>
+                                        <span class="jv-schalter-text" data-i18n="rdp.schalter">RDP erlauben</span>
                                     </div>
                                     <div id="rdp-status" class="kb-hint" style="margin:0 0 4px;" data-i18n="rdp.laedt">Status wird geladen…</div>
                                     <button type="button" id="rdp-schliessen" class="sec-btn danger" style="display:none;margin-top:4px;" data-i18n="rdp.schliessen">Jetzt schließen</button>
@@ -2283,9 +2291,18 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                      nach aussen ansehen und bearbeiten. Logik: ausgangsfilter.js
                                      (window.Ausgangsfilter), Broker: backend/broker/ausgang.py,
                                      Regeln: deploy/security/ausgang.sh. Speichern und Entfernen
-                                     brauchen den Freigabe-Code, Pruefen nicht. -->
+                                     brauchen den Freigabe-Code, Pruefen nicht. Ein/Aus ueber den Schalter wie
+                                     bei RDP (2026-11-29); "Speichern und anwenden" nur bei eingeschaltetem
+                                     Filter, sonst schaltete Speichern ihn still mit ein. -->
                                 <div class="tuning-group" id="ausgangsfilter">
                                     <h4 class="tuning-group-title" data-i18n="af.titel">Verbindungen nach außen (Ausgangsfilter)</h4>
+                                    <div class="jv-schalter-zeile">
+                                        <label class="toggle-switch">
+                                            <input type="checkbox" id="af-an" disabled />
+                                            <span class="toggle-slider"></span>
+                                        </label>
+                                        <span class="jv-schalter-text" data-i18n="af.schalter">Ausgangsfilter einschalten</span>
+                                    </div>
                                     <div id="af-status" class="kb-hint" style="margin:0 0 6px;" data-i18n="af.laedt">Status wird geladen…</div>
                                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 8px;">
                                         <label for="af-modus" style="font-size:0.82rem;color:var(--text-secondary);" data-i18n="af.modus">Modus</label>
@@ -2301,12 +2318,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <div id="af-treffer" class="af-box"></div>
                                     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
                                         <button type="button" id="af-pruefen" class="sec-btn" data-i18n="af.pruefen">Prüfen</button>
-                                        <button type="button" id="af-speichern" class="sec-btn primary" data-i18n="af.speichern">Speichern und anwenden</button>
-                                        <button type="button" id="af-entfernen" class="sec-btn danger" style="display:none;" data-i18n="af.entfernen">Filter entfernen</button>
+                                        <button type="button" id="af-speichern" class="sec-btn primary" style="display:none;" data-i18n="af.speichern">Speichern und anwenden</button>
                                         <button type="button" id="af-neu-laden" class="sec-btn" data-i18n="af.neu_laden">Neu laden</button>
                                     </div>
                                     <div id="af-result" class="sec-ssh-result" style="display:none;margin-top:8px;"></div>
-                                    <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n-html="af.hinweis">Legt fest, wohin der Server Verbindungen aufbauen darf – je Benutzerkonto, Protokoll, Port und Ziel. <b>Benutzer</b>: Kontoname, uid oder „alle“ (nötig für Netzlaufwerke, die der Kernel selbst verbindet). <b>Ports</b>: z. B. „443“, „22,443“, „8000-8100“ oder „-“ für alle. <b>Ziele</b>: IPv4-Adressen oder Netze, kommagetrennt, oder „*“ für jedes Ziel. Zuerst im Modus „Nur aufzeichnen“ betreiben und die Liste darunter leeren, erst dann sperren. Speichern und Entfernen brauchen den Freigabe-Code der Root-Freigaben.</small>
+                                    <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n-html="af.hinweis">Legt fest, wohin der Server Verbindungen aufbauen darf – je Benutzerkonto, Protokoll, Port und Ziel. <b>Benutzer</b>: Kontoname, uid oder „alle“ (nötig für Netzlaufwerke, die der Kernel selbst verbindet). <b>Ports</b>: z. B. „443“, „22,443“, „8000-8100“ oder „-“ für alle. <b>Ziele</b>: IPv4-Adressen oder Netze, kommagetrennt, oder „*“ für jedes Ziel. Zuerst im Modus „Nur aufzeichnen“ betreiben und die Liste darunter leeren, erst dann sperren. Einschalten, Ausschalten und Speichern brauchen den Freigabe-Code der Root-Freigaben.</small>
                                 </div>
 
                             </div>
@@ -2339,10 +2355,10 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <small class="tab-note" style="opacity:0.7;display:block;margin:2px 0 10px;" data-i18n="mv.absender_hint">Leere Felder nehmen die angezeigte Vorgabe – Tab übernimmt sie ins Feld. {server} wird durch den Namen dieses Servers ersetzt.</small>
                                     <div class="systab-label" data-i18n="mv.quellen_titel">Diese Meldungen verschicken</div>
                                     <div id="mv-quellen">
-                                        <label class="kb-form-checkbox-label" style="display:flex;gap:8px;align-items:flex-start;margin:4px 0;"><input type="checkbox" data-quelle="ueberwachung" style="width:auto;margin-top:3px;"><span data-i18n="mv.q_ueberwachung">Serverüberwachung – Alarme und Warnungen zu Diensten, Speicherplatz, Zertifikat, Anmeldeversuchen und Firewall</span></label>
-                                        <label class="kb-form-checkbox-label" style="display:flex;gap:8px;align-items:flex-start;margin:4px 0;"><input type="checkbox" data-quelle="aide" style="width:auto;margin-top:3px;"><span data-i18n="mv.q_aide">Integritätsprüfung (AIDE) – nicht erklärte Dateiänderungen und Fehler der Prüfung</span></label>
-                                        <label class="kb-form-checkbox-label" style="display:flex;gap:8px;align-items:flex-start;margin:4px 0;"><input type="checkbox" data-quelle="sicherheit" style="width:auto;margin-top:3px;"><span data-i18n="mv.q_sicherheit">Sicherheitsverletzungen – gesperrte Konten, Angriffsversuche, Sprühangriffe auf die Anmeldung</span></label>
-                                        <label class="kb-form-checkbox-label" style="display:flex;gap:8px;align-items:flex-start;margin:4px 0;"><input type="checkbox" data-quelle="system" style="width:auto;margin-top:3px;"><span data-i18n="mv.q_system">System – Meldungen des Betriebssystems (automatische Updates, Neustart-Hinweise, geplante Aufgaben)</span></label>
+                                        <div class="jv-schalter-zeile" style="margin:4px 0;"><label class="toggle-switch"><input type="checkbox" data-quelle="ueberwachung" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="mv.q_ueberwachung">Serverüberwachung – Alarme und Warnungen zu Diensten, Speicherplatz, Zertifikat, Anmeldeversuchen und Firewall</span></div>
+                                        <div class="jv-schalter-zeile" style="margin:4px 0;"><label class="toggle-switch"><input type="checkbox" data-quelle="aide" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="mv.q_aide">Integritätsprüfung (AIDE) – nicht erklärte Dateiänderungen und Fehler der Prüfung</span></div>
+                                        <div class="jv-schalter-zeile" style="margin:4px 0;"><label class="toggle-switch"><input type="checkbox" data-quelle="sicherheit" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="mv.q_sicherheit">Sicherheitsverletzungen – gesperrte Konten, Angriffsversuche, Sprühangriffe auf die Anmeldung</span></div>
+                                        <div class="jv-schalter-zeile" style="margin:4px 0;"><label class="toggle-switch"><input type="checkbox" data-quelle="system" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="mv.q_system">System – Meldungen des Betriebssystems (automatische Updates, Neustart-Hinweise, geplante Aufgaben)</span></div>
                                     </div>
                                     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
                                         <button type="button" id="mv-speichern" class="sec-btn primary" data-i18n="mv.speichern">Speichern</button>
@@ -2371,11 +2387,8 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <input data-tabfill-nein="Beschreibung dessen, was hineingehoert – kein Wert" type="text" id="agent-key-newname" placeholder="Name des neuen Keys" style="flex:1;">
                                     <button class="btn-secondary btn-small" id="btn-agent-key-add" data-i18n="settings.agentkey_create" style="flex-shrink:0;padding:4px 10px;font-size:0.75rem;">🔑 Key erstellen</button>
                                 </div>
-                                <label class="kb-form-checkbox-label" style="margin-top:12px;display:flex;gap:8px;align-items:center;">
-                                    <input type="checkbox" id="agent-api-aussen" style="width:auto;">
-                                    <span data-i18n="settings.agent_api_aussen">Aufträge über die Agent-API dürfen nach außen wirken und löschen</span>
-                                </label>
-                                <p class="kb-hint" style="margin:2px 0 0 24px;" data-i18n="settings.agent_api_aussen_hint">Ohne Häkchen werden in solchen Aufträgen E-Mails senden, Nachrichten verschicken, in Confluence/Jira schreiben, Löschen und Befehle ohne geschützte Umgebung abgewiesen und im Ergebnis genannt.</p>
+                                <div class="jv-schalter-zeile" style="margin-top:12px;"><label class="toggle-switch"><input type="checkbox" id="agent-api-aussen" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="settings.agent_api_aussen">Aufträge über die Agent-API dürfen nach außen wirken und löschen</span></div>
+                                <p class="kb-hint" style="margin:2px 0 0 50px;" data-i18n="settings.agent_api_aussen_hint">Ohne Häkchen werden in solchen Aufträgen E-Mails senden, Nachrichten verschicken, in Confluence/Jira schreiben, Löschen und Befehle ohne geschützte Umgebung abgewiesen und im Ergebnis genannt.</p>
                             </div>
                         </div>
 
@@ -2509,10 +2522,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
 
                     <!-- Prompt-Tool-Calling (nur openai_compatible) -->
                     <div class="form-group" id="prompt-tool-group" style="display: none;">
-                        <label class="checkbox-group" style="cursor: pointer;">
-                            <input type="checkbox" id="profile-prompt-tool-calling">
-                            <span>Prompt-basiertes Tool-Calling</span>
-                        </label>
+                        <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="profile-prompt-tool-calling" /><span class="toggle-slider"></span></label><span class="jv-schalter-text">Prompt-basiertes Tool-Calling</span></div>
                         <small class="tab-note" style="margin-top: 4px; opacity: 0.7; display: block;">
                             Für Modelle ohne native Function-Calling-API (z.B. Liquid LFM2, Phi-3).
                             Tools werden im System-Prompt beschrieben, Aufrufe per &lt;tool_call&gt;-Tag geparst.
@@ -2727,10 +2737,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                         </button>
                                     </div>
                                     <div class="wa-logs-controls" style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
-                                        <label class="wa-debug-toggle" data-i18n-title="wa.debug_title" title="Debug-Modus aktivieren">
-                                            <input type="checkbox" id="wa-debug-toggle">
-                                            <span>Debug</span>
-                                        </label>
+                                        <div class="jv-schalter-zeile" title="Debug-Modus aktivieren" data-i18n-title="wa.debug_title"><label class="toggle-switch"><input type="checkbox" id="wa-debug-toggle" /><span class="toggle-slider"></span></label><span class="jv-schalter-text">Debug</span></div>
                                         <select id="wa-log-filter" class="wa-log-select">
                                             <option value="" data-i18n="wa.filter_all">Alle</option>
                                             <option value="ERROR" data-i18n="wa.filter_errors">Fehler</option>
@@ -2835,14 +2842,10 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
 
                                 <h4 data-i18n="wissensgraph.settings_h">Schalter</h4>
                                 <div class="kbwg-schalter">
-                                    <label class="kbwg-haken"><input type="checkbox" data-wg-einstellung="aktiv">
-                                        <span data-i18n="wissensgraph.set_active">Wissensgraph an (liest neue und geänderte Dokumente; nur dann sehen Wissenseditoren die Kachel)</span></label>
-                                    <label class="kbwg-haken"><input type="checkbox" data-wg-einstellung="expansion">
-                                        <span data-i18n="wissensgraph.set_expansion">Wissenssuche nutzt den Graphen (findet zusammengehörige Dokumente)</span></label>
-                                    <label class="kbwg-haken"><input type="checkbox" data-wg-einstellung="widersprueche">
-                                        <span data-i18n="wissensgraph.set_contra">Quellen auf widersprüchliche Aussagen prüfen</span></label>
-                                    <label class="kbwg-haken"><input type="checkbox" data-wg-einstellung="wiki_sammellauf">
-                                        <span data-i18n="wissensgraph.set_wiki">Wiki-Seiten im Hintergrund erzeugen (Begriffe mit mehreren Quellen)</span></label>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="aktiv" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_active">Wissensgraph an (liest neue und geänderte Dokumente; nur dann sehen Wissenseditoren die Kachel)</span></div>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="expansion" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_expansion">Wissenssuche nutzt den Graphen (findet zusammengehörige Dokumente)</span></div>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="widersprueche" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_contra">Quellen auf widersprüchliche Aussagen prüfen</span></div>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="wiki_sammellauf" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_wiki">Wiki-Seiten im Hintergrund erzeugen (Begriffe mit mehreren Quellen)</span></div>
                                 </div>
 
                                 <h4 data-i18n="wissensgraph.rate_h">Modell-Last</h4>
@@ -2866,8 +2869,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <select id="wg-umfang-gruppe" class="kbwg-feld" style="display:none;" data-i18n-aria="wissensgraph.filter_group" aria-label="Wissensgruppe"></select>
                                     <input data-tabfill-nein="Formmuster mit Platzhalterteilen – uebernommen waere es falsch" type="text" id="wg-umfang-ordner" class="kbwg-feld" style="display:none;" autocomplete="off"
                                            placeholder="data/rag/…" data-i18n-aria="wissensgraph.filter_folder" aria-label="Ordner">
-                                    <label class="kbwg-haken"><input type="checkbox" id="wg-voll">
-                                        <span data-i18n="wissensgraph.rebuild_full">Auch Unverändertes neu lesen</span></label>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="wg-voll" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.rebuild_full">Auch Unverändertes neu lesen</span></div>
                                 </div>
                                 <div class="kbwg-knoepfe">
                                     <button type="button" class="sec-btn primary" id="wg-start"
@@ -2937,12 +2939,12 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <span class="sk-sektion-toggle" id="kb-sect-webdav-tog">▶</span>
                             </div>
                             <div id="kb-sect-webdav-body" class="kb-collapse-body" style="display:none;">
-                            <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+                            <div class="jv-schalter-zeile" style="margin-bottom:12px;">
                                 <label class="toggle-switch">
                                     <input type="checkbox" id="kb-webdav-toggle" />
                                     <span class="toggle-slider"></span>
                                 </label>
-                                <span style="font-size:0.82rem;color:var(--text-secondary);" data-i18n="knowledge.webdav_enable">WebDAV aktivieren</span>
+                                <span class="jv-schalter-text" data-i18n="knowledge.webdav_enable">WebDAV aktivieren</span>
                             </div>
                             <p class="kb-hint" data-i18n="knowledge.webdav_hint">Wissensdatenbank als Netzlaufwerk einbinden (Windows/Mac/Linux Dateimanager).</p>
                             <div id="kb-webdav-details" style="display:none;">
@@ -3035,8 +3037,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                             <div class="kbsync-field">
                                                 <label data-i18n="kbsync.f_auto">Automatisch synchronisieren</label>
                                                 <div class="kbsync-row">
-                                                    <label class="kbsync-check"><input type="checkbox" id="kbsync-f-auto" />
-                                                        <span data-i18n="kbsync.f_auto_on">aktiv, alle</span></label>
+                                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="kbsync-f-auto" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="kbsync.f_auto_on">aktiv, alle</span></div>
                                                     <input type="number" id="kbsync-f-interval" class="kb-input kbsync-num" min="1" value="24" />
                                                     <select id="kbsync-f-unit" class="kb-input kbsync-unit">
                                                         <option value="minutes" data-i18n="kbsync.unit_minutes">Minuten</option>
@@ -3255,11 +3256,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                         </div>
                                         <div class="vis-setting-row">
                                             <label data-i18n="vis.autostart">Auto-Start</label>
-                                            <label class="vis-checkbox"><input type="checkbox" id="vis-set-autostart"> <span data-i18n="vis.autostart_hint">Bei Skill-Aktivierung starten</span></label>
+                                            <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="vis-set-autostart" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="vis.autostart_hint">Bei Skill-Aktivierung starten</span></div>
                                         </div>
                                         <div class="vis-setting-row">
                                             <label data-i18n="vis.tls">Zertifikat</label>
-                                            <label class="vis-checkbox" data-i18n-title="vis.tls_aus_hint" title="Nur für eine Kamera mit selbst ausgestelltem Zertifikat. Jeder Start ohne Prüfung wird im Sicherheitsprotokoll vermerkt."><input type="checkbox" id="vis-set-tls-aus"> <span data-i18n="vis.tls_aus">Zertifikat der Kamera nicht prüfen</span></label>
+                                            <div class="jv-schalter-zeile" title="Nur für eine Kamera mit selbst ausgestelltem Zertifikat. Jeder Start ohne Prüfung wird im Sicherheitsprotokoll vermerkt." data-i18n-title="vis.tls_aus_hint"><label class="toggle-switch"><input type="checkbox" id="vis-set-tls-aus" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="vis.tls_aus">Zertifikat der Kamera nicht prüfen</span></div>
                                         </div>
                                     </div>
                                     <div class="vis-controls" style="margin-top:0.75rem;">
@@ -3469,10 +3470,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <label data-i18n="branding.pptx_upload">Vorlage hochladen (.pptx oder .potx)</label>
                                     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
                                         <input type="file" id="br-pptx-file" accept=".pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.presentationml.template">
-                                        <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;color:var(--text-secondary);">
-                                            <input type="checkbox" id="br-pptx-default" checked>
-                                            <span data-i18n="branding.pptx_as_default">Als Hausvorlage verwenden</span>
-                                        </label>
+                                        <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="br-pptx-default" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="branding.pptx_as_default">Als Hausvorlage verwenden</span></div>
                                         <button class="btn-secondary" id="br-pptx-regen" type="button" data-i18n="branding.pptx_regen">Aus Branding-Farben neu erzeugen</button>
                                     </div>
                                     <p class="kb-hint" style="margin:4px 0 0;" data-i18n="branding.pptx_default_hint">„Hausvorlage" heißt: sie gilt für jede Präsentation. Ohne Haken liegt die Datei unter ihrem eigenen Namen und wird nur auf ausdrückliche Anforderung benutzt. Wer die Markenfarbe geändert hat, erzeugt die Hausvorlage neu – eine hochgeladene Firmenvorlage wird dabei überschrieben.</p>
@@ -3492,10 +3490,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <label data-i18n="branding.docx_upload">Vorlage hochladen (.docx oder .dotx)</label>
                                     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
                                         <input type="file" id="br-docx-file" accept=".docx,.dotx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.wordprocessingml.template">
-                                        <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;color:var(--text-secondary);">
-                                            <input type="checkbox" id="br-docx-default" checked>
-                                            <span data-i18n="branding.docx_as_default">Als Hausvorlage verwenden</span>
-                                        </label>
+                                        <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="br-docx-default" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="branding.docx_as_default">Als Hausvorlage verwenden</span></div>
                                         <button class="btn-secondary" id="br-docx-regen" type="button" data-i18n="branding.docx_regen">Aus Branding neu erzeugen</button>
                                     </div>
                                     <p class="kb-hint" style="margin:4px 0 0;" data-i18n="branding.docx_default_hint">„Hausvorlage" heißt: sie gilt für jedes Word-Dokument. Ohne Haken liegt die Datei unter ihrem eigenen Namen und wird nur auf ausdrückliche Anforderung benutzt. Mustertext einer hochgeladenen Vorlage wird nicht übernommen. Wer Markenfarbe oder Logo geändert hat, erzeugt die Hausvorlage neu – eine hochgeladene Firmenvorlage wird dabei überschrieben.</p>
@@ -3543,10 +3538,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                              Durchgesetzt in backend/confluence_client.py (_request
                              laesst nur GET durch); einzige Ausnahme ist das Destillat. -->
                         <div class="form-group">
-                            <label class="checkbox-group" style="opacity:.85;cursor:not-allowed;">
-                                <input type="checkbox" id="cf-read-only" checked disabled>
-                                <span data-i18n="cf.read_only">Nur-Lesen erzwingen (immer aktiv, nicht abschaltbar)</span>
-                            </label>
+                            <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="cf-read-only" checked disabled /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="cf.read_only">Nur-Lesen erzwingen (immer aktiv, nicht abschaltbar)</span></div>
                             <span class="kb-hint" data-i18n-html="cf.read_only_hint">Die KI und alle Bereiche lesen Confluence nur – Seiten anlegen, ändern, löschen, kommentieren und Anhänge hochladen sind gesperrt. Der Token braucht deshalb nur <b>Leserechte</b>. Einzige Ausnahme: „Als neue Confluence-Seite“ beim Destillat im Bereich Wissen legt auf Klick eine neue Seite an (nie überschreibend) – dafür braucht der benutzte Token Schreibrecht im Zielbereich.</span>
                         </div>
                         <div class="form-group">
@@ -3567,10 +3559,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                              (main.update_skill_config -> alle_entfernen) und blendet den
                              Container "Persoenliche Confluence-Zugaenge" aus. -->
                         <div class="form-group">
-                            <label class="checkbox-group">
-                                <input type="checkbox" id="cf-persoenlich" checked>
-                                <span data-i18n="cf.persoenlich">Speichern persönlicher Zugänge auf Server erlauben</span>
-                            </label>
+                            <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="cf-persoenlich" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="cf.persoenlich">Speichern persönlicher Zugänge auf Server erlauben</span></div>
                             <span class="kb-hint" data-i18n-html="cf.persoenlich_hint">An: Benutzer können im Bereich <b>Confluence → Mein Confluence-Zugang</b> einen eigenen Token hinterlegen und arbeiten dann mit ihren eigenen Rechten. Aus: Alle Abfragen laufen über den gemeinsamen Zugang; <b>beim Abschalten werden alle gespeicherten persönlichen Zugänge gelöscht.</b></span>
                         </div>
                         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px;">
@@ -3657,16 +3646,10 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                             </datalist>
                         </div>
                         <div class="form-group">
-                            <label class="checkbox-group" style="opacity:.85;cursor:not-allowed;">
-                                <input type="checkbox" id="sap-read-only" checked disabled>
-                                <span>Nur-Lesen erzwingen (immer aktiv, nicht abschaltbar)</span>
-                            </label>
+                            <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sap-read-only" checked disabled /><span class="toggle-slider"></span></label><span class="jv-schalter-text">Nur-Lesen erzwingen (immer aktiv, nicht abschaltbar)</span></div>
                         </div>
                         <div class="form-group">
-                            <label class="checkbox-group">
-                                <input type="checkbox" id="sap-hana-allowed">
-                                <span data-i18n="sap.hana_allowed">Direkten SQL-Zugriff auf die HANA-Datenbank zulassen</span>
-                            </label>
+                            <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sap-hana-allowed" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="sap.hana_allowed">Direkten SQL-Zugriff auf die HANA-Datenbank zulassen</span></div>
                             <span class="kb-hint" data-i18n="sap.hana_allowed_hint">Aus: Abfragen laufen nur über OData bzw. RFC. Die KI bekommt die SQL-Werkzeuge gar nicht angeboten, und auch ein eigener SAP-Zugang kann HANA-SQL nicht benutzen.</span>
                         </div>
 
@@ -3716,7 +3699,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label class="checkbox-group"><input type="checkbox" id="sap-verify-ssl" checked><span>SSL-Zertifikat prüfen</span></label>
+                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sap-verify-ssl" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text">SSL-Zertifikat prüfen</span></div>
                                 <!-- Der Baustein rendert sich selbst (js/sapcert.js) – hier steht
                                      bewusst nur der Anker, damit beide Oberflaechen dieselbe
                                      Fassung benutzen. -->
@@ -3754,8 +3737,8 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <input data-tabfill type="text" id="sap-hana-schema" class="config-input" placeholder="SAPHANADB" style="width:100%;box-sizing:border-box;">
                             </div>
                             <div class="form-group">
-                                <label class="checkbox-group"><input type="checkbox" id="sap-hana-encrypt" checked><span>Verbindung verschlüsseln (TLS)</span></label>
-                                <label class="checkbox-group"><input type="checkbox" id="sap-hana-validate" checked><span>Serverzertifikat prüfen</span></label>
+                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sap-hana-encrypt" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text">Verbindung verschlüsseln (TLS)</span></div>
+                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sap-hana-validate" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text">Serverzertifikat prüfen</span></div>
                                 <div class="sapcert" id="sapcert-hana"></div>
                             </div>
                         </div>
@@ -3824,10 +3807,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                              persoenlichen Zugaenge. Steht wie bei Jira/Confluence
                              direkt ueber "Speichern" (Betreiber 2026-11-15). -->
                         <div class="form-group">
-                            <label class="checkbox-group">
-                                <input type="checkbox" id="sap-persoenlich" checked>
-                                <span data-i18n="sap.persoenlich">Speichern persönlicher Zugänge auf Server erlauben</span>
-                            </label>
+                            <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sap-persoenlich" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="sap.persoenlich">Speichern persönlicher Zugänge auf Server erlauben</span></div>
                             <span class="kb-hint" data-i18n-html="sap.persoenlich_hint">An: Jeder Benutzer kann im Bereich <b>SAP → Mein SAP-Zugang</b> seinen eigenen Zugang samt Kennwort hinterlegen und arbeitet dann mit seinen eigenen Rechten; wer keinen hat, arbeitet über den gemeinsamen Zugang. Aus: Von den persönlichen Zugängen liegt auf dem Server nur der Benutzername, kein Kennwort – jeder Benutzer meldet sich im Bereich <b>SAP</b> mit seinem Kennwort an (bei der Anmeldung über das Firmenkonto kommt es von dort); es gilt nur für die laufende Sitzung, der Browser kann es sich merken. Wer nicht angemeldet ist, arbeitet über den gemeinsamen Zugang, sofern er vollständig eingetragen ist. <b>Beim Abschalten werden alle persönlichen SAP-Kennwörter gelöscht</b>; Zugänge und Benutzernamen bleiben, ebenso der gemeinsame Zugang.</span>
                         </div>
 
@@ -4041,7 +4021,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                         </div>
 
                         <div class="form-group">
-                            <label class="checkbox-group"><input type="checkbox" id="vemas-verify-ssl" checked><span>SSL-Zertifikat prüfen</span></label>
+                            <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="vemas-verify-ssl" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text">SSL-Zertifikat prüfen</span></div>
                             <span class="kb-hint">Nur hier abschaltbar. Benutzer können die Prüfung an ihrem eigenen Zugang <b>nicht</b> deaktivieren.</span>
                         </div>
 
@@ -4050,7 +4030,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                              einem PERSÖNLICHEN Zugang. Ohne diesen Satz hielte ein
                              Administrator den Haken für „der Agent darf jetzt buchen". -->
                         <div class="form-group">
-                            <label class="checkbox-group"><input type="checkbox" id="vemas-read-only" checked><span>Nur lesend (empfohlen)</span></label>
+                            <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="vemas-read-only" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text">Nur lesend (empfohlen)</span></div>
                             <span class="kb-hint">Abgewählt darf der Agent auch anlegen und ändern (POST/PUT/PATCH; <b>gelöscht wird nie</b>). <b>Zweite Schranke:</b> geschrieben wird ausschließlich mit dem <b>persönlichen</b> Zugang eines Benutzers – über den gemeinsamen Zugang bleibt es beim Lesen, damit jeder Vorgang in VEMAS zuzuordnen ist. Bedenken Sie, dass der Agent Fremdtext verarbeitet (E-Mails, Tickets); ein Schreibwerkzeug ist darüber erreichbar.</span>
                         </div>
 
@@ -4078,10 +4058,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                              persoenlichen Zugaenge. Steht wie bei Jira/Confluence
                              direkt ueber "Speichern" (Betreiber 2026-11-15). -->
                         <div class="form-group">
-                            <label class="checkbox-group">
-                                <input type="checkbox" id="vemas-persoenlich" checked>
-                                <span data-i18n="vemas.persoenlich">Speichern persönlicher Zugänge auf Server erlauben</span>
-                            </label>
+                            <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="vemas-persoenlich" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="vemas.persoenlich">Speichern persönlicher Zugänge auf Server erlauben</span></div>
                             <span class="kb-hint" data-i18n-html="vemas.persoenlich_hint">An: Jeder Benutzer kann im Bereich <b>VEMAS → Mein VEMAS-Zugang</b> seinen eigenen Zugang samt Kennwort hinterlegen und arbeitet dann mit seinen eigenen Rechten; wer keinen hat, arbeitet über den gemeinsamen Zugang. Aus: Von den persönlichen Zugängen liegt auf dem Server nur der Benutzername, kein Kennwort – jeder Benutzer meldet sich im Bereich <b>VEMAS</b> mit seinem Kennwort an (bei der Anmeldung über das Firmenkonto kommt es von dort); es gilt nur für die laufende Sitzung, der Browser kann es sich merken. Wer nicht angemeldet ist, arbeitet über den gemeinsamen Zugang, sofern er vollständig eingetragen ist. <b>Beim Abschalten werden alle persönlichen VEMAS-Kennwörter gelöscht</b>; Zugänge und Benutzernamen bleiben, ebenso der gemeinsame Zugang.</span>
                         </div>
 
@@ -4192,10 +4169,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                      kein Schalter. Durchgesetzt in backend/jira_client.py
                                      (_request laesst ohne schreiben=True nur GET durch). -->
                                 <div class="form-group">
-                                    <label class="checkbox-group" style="opacity:.85;cursor:not-allowed;">
-                                        <input type="checkbox" id="jira-read-only" checked disabled>
-                                        <span data-i18n="jira.read_only">Gemeinsamer Zugang: Nur-Lesen erzwingen (immer aktiv, nicht abschaltbar)</span>
-                                    </label>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="jira-read-only" checked disabled /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="jira.read_only">Gemeinsamer Zugang: Nur-Lesen erzwingen (immer aktiv, nicht abschaltbar)</span></div>
                                     <span class="kb-hint" data-i18n-html="jira.read_only_hint">Der oben hinterlegte Token wird nur zum <b>Lesen</b> benutzt – er braucht deshalb nur Leserechte. Tickets anlegen oder kommentieren geht ausschließlich mit einem persönlichen Zugang, unter dem Namen seines Besitzers.</span>
                                 </div>
                                 <!-- Persoenliche Zugaenge erlauben (2026-11-05). Abschalten loescht
@@ -4203,10 +4177,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                      -> jira_accounts.alle_entfernen) und blendet den Container
                                      "Persoenliche Jira-Zugaenge" aus (jira.js _applyPersoenlich). -->
                                 <div class="form-group">
-                                    <label class="checkbox-group">
-                                        <input type="checkbox" id="jira-persoenlich" checked>
-                                        <span data-i18n="jira.persoenlich">Speichern persönlicher Zugänge auf Server erlauben</span>
-                                    </label>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="jira-persoenlich" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="jira.persoenlich">Speichern persönlicher Zugänge auf Server erlauben</span></div>
                                     <span class="kb-hint" data-i18n-html="jira.persoenlich_hint">An: Benutzer können unter <b>Jira → Mein Jira-Zugang</b> einen eigenen Token hinterlegen und arbeiten dann mit ihren eigenen Rechten. Aus: Alle Abfragen laufen über den gemeinsamen Lesezugang; <b>beim Abschalten werden alle gespeicherten persönlichen Token gelöscht.</b></span>
                                 </div>
                                 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px;">
@@ -4404,7 +4375,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                         <div id="jvorl-bereiche"></div>
                                     </div>
                                     <div class="form-group" id="jvorl-global-zeile">
-                                        <label class="checkbox-group"><input type="checkbox" id="jvorl-global"><span data-i18n="jvorl.global">Für alle Benutzer (gemeinsame Vorlage)</span></label>
+                                        <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="jvorl-global" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="jvorl.global">Für alle Benutzer (gemeinsame Vorlage)</span></div>
                                     </div>
                                     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
                                         <button class="btn-primary" id="jvorl-save" type="button" data-i18n="common.save" style="flex:0 0 auto;">Speichern</button>
@@ -4434,7 +4405,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                             <div class="kb-collapse-body" id="ji-sect-larch-body">
                                 <p class="kb-hint" data-i18n-html="jlarch.intro">Wertet die <b>geschlossenen und gelösten</b> Tickets eines Jira-Bereichs nach Zeitplan aus: Problem und Lösungsweg werden <b>ohne Personen- und Kundendaten</b> herausgezogen, gleichartige Fälle in einem Eintrag gesammelt und gezählt. Erst wenn ein Problem den <b>Schwellwert</b> erreicht, wandert die Lösung in die Wissensdatenbank – und, falls eingeschaltet, in den Wissensgraphen. Einzelfälle bleiben draußen.</p>
                                 <div class="form-group">
-                                    <label class="checkbox-group"><input type="checkbox" id="jlarch-aktiv"><span data-i18n="jlarch.aktiv">Lösungsarchiv einschalten</span></label>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="jlarch-aktiv" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="jlarch.aktiv">Lösungsarchiv einschalten</span></div>
                                 </div>
                                 <!-- Eigener Zugang des Archivs (backend/dienst_zugang.py,
                                      js/dienst_zugang.js, Betreiber 2026-11-17). Eigene
@@ -4600,7 +4571,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
 
                                 <h4 style="margin:16px 0 8px;" data-i18n="mailadm.h_ews">EWS (Exchange Web Services)</h4>
                                 <div class="form-group">
-                                    <label class="checkbox-group"><input type="checkbox" id="em-autodiscover"><span data-i18n="mailadm.autodiscover">Autodiscover benutzen</span></label>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="em-autodiscover" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="mailadm.autodiscover">Autodiscover benutzen</span></div>
                                     <p class="kb-hint" style="margin:4px 0 0;" data-i18n-html="mailadm.autodiscover_hint">Ermittelt die EWS-Adresse selbst. Gilt nur, wenn unten <b>keine</b> URL eingetragen ist – eine eingetragene Adresse wird immer benutzt.</p>
                                 </div>
                                 <div class="form-group">
@@ -4636,7 +4607,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     </div>
                                 </div>
                                 <div class="form-group">
-                                    <label class="checkbox-group"><input type="checkbox" id="em-imap-ssl"><span data-i18n="mailadm.imap_ssl">IMAP über TLS</span></label>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="em-imap-ssl" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="mailadm.imap_ssl">IMAP über TLS</span></div>
                                     <div class="sapcert" id="em-cert-imap" style="margin-top:6px;"></div>
                                 </div>
                                 <div class="role-grid role-grid-2">
@@ -4650,7 +4621,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     </div>
                                 </div>
                                 <div class="form-group">
-                                    <label class="checkbox-group"><input type="checkbox" id="em-smtp-starttls"><span data-i18n="mailadm.smtp_starttls">SMTP mit STARTTLS</span></label>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="em-smtp-starttls" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="mailadm.smtp_starttls">SMTP mit STARTTLS</span></div>
                                     <div class="sapcert" id="em-cert-smtp" style="margin-top:6px;"></div>
                                 </div>
 
@@ -4792,7 +4763,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <!-- Start-Diagnose des Aufgabenfensters (backend/addin_diag.py):
                                      schaltet Journalzeilen UND die Auslieferung von diag.js. -->
                                 <div class="form-group" style="margin-top:14px;">
-                                    <label class="checkbox-group"><input type="checkbox" id="em-addin-diag"><span data-i18n="mailadm.addin_diag">Start des Add-ins protokollieren (Fehlersuche)</span></label>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="em-addin-diag" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="mailadm.addin_diag">Start des Add-ins protokollieren (Fehlersuche)</span></div>
                                     <p class="kb-hint" style="margin:4px 0 0;" data-i18n-html="mailadm.addin_diag_hint">Schreibt bei jedem Öffnen des Add-ins in Outlook mit, wie weit der Start kommt und woran er scheitert – ins Server-Protokoll, ohne IP-Adressen und ohne Inhalte. Nur für die Fehlersuche einschalten, wenn Outlook „Add-In-Fehler“ meldet; danach wieder aus.</p>
                                     <span class="kb-hint" id="em-addin-diag-status"></span>
                                 </div>
@@ -5287,7 +5258,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <div class="form-group">
                                     <label for="nfadm-anzahl" data-i18n="nfadm.anzahl">Anzahl der Meldungen im Portal</label>
                                     <input type="number" id="nfadm-anzahl" min="1" max="100" step="1">
-                                    <label class="checkbox-group" style="margin-top:8px;"><input type="checkbox" id="nfadm-anzahl-alle"><span data-i18n="nfadm.anzahl_alle">Alle aktiven Meldungen zeigen</span></label>
+                                    <div class="jv-schalter-zeile" style="margin-top:8px;"><label class="toggle-switch"><input type="checkbox" id="nfadm-anzahl-alle" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="nfadm.anzahl_alle">Alle aktiven Meldungen zeigen</span></div>
                                     <span class="kb-hint" data-i18n="nfadm.anzahl_hint">Die neuesten aktiven Meldungen laufen nacheinander durch; bei einer einzigen steht die Kachel still. Vorgabe: 3.</span>
                                 </div>
                                 <div class="form-group">
@@ -5353,7 +5324,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <input type="number" id="sqadm-prozesse" class="config-input" min="0" max="32" step="1">
                                     <span class="kb-hint" data-i18n="sqladm.procs_hint">0 = automatisch (alle Kerne außer zwei).</span>
                                 </div>
-                                <label class="checkbox-group"><input type="checkbox" id="sqadm-chat"><span data-i18n="sqladm.chat">Erfassen aus dem Chat erlauben (nur Administratoren; erfasst werden die im Chat gewählten Schemata)</span></label>
+                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sqadm-chat" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="sqladm.chat">Erfassen aus dem Chat erlauben (nur Administratoren; erfasst werden die im Chat gewählten Schemata)</span></div>
                                 <div class="sqadm-aktionen" style="margin-top:12px;">
                                     <button class="btn-primary" id="sqadm-save2" type="button" data-i18n="common.save">Speichern</button>
                                     <span id="sqadm-status2" style="font-size:0.9em;"></span>
@@ -5719,10 +5690,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                         </div>
                                     </div>
                                     <small id="role-profile-note" style="display:none;font-size:.72rem;color:var(--warning);margin-bottom:8px;"></small>
-                                    <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;margin:6px 0 12px;">
-                                        <input type="checkbox" id="role-f-enabled" checked>
-                                        <span data-i18n="roles.f_enabled">Aktiv (nur aktive Rollen kann der Hauptagent beauftragen)</span>
-                                    </label>
+                                    <div class="jv-schalter-zeile" style="margin:6px 0 12px;"><label class="toggle-switch"><input type="checkbox" id="role-f-enabled" checked /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="roles.f_enabled">Aktiv (nur aktive Rollen kann der Hauptagent beauftragen)</span></div>
                                     <div style="display:flex;gap:8px;align-items:center;">
                                         <button class="btn-primary btn-small" id="btn-role-save" style="flex:0 0 auto;padding:5px 12px;font-size:0.78rem;" data-i18n="roles.save">Speichern</button>
                                         <button class="btn-secondary btn-small" id="btn-role-cancel2" style="flex:0 0 auto;padding:5px 12px;font-size:0.78rem;" data-i18n="roles.cancel">Abbrechen</button>
@@ -6396,12 +6364,12 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                      ("ldaps://dc…"), und genau so liest sie ldap_tls.ziel. Die
                                      Beschriftung wechselt mit dem Zustand (zwei Spans, damit
                                      applyLang beide uebersetzt). -->
-                                <div style="display:flex;align-items:center;gap:10px;margin:0 0 4px;">
+                                <div class="jv-schalter-zeile" style="margin:0 0 4px;">
                                     <label class="toggle-switch">
                                         <input type="checkbox" id="ad-ldaps" />
                                         <span class="toggle-slider"></span>
                                     </label>
-                                    <span style="font-size:0.82rem;color:var(--text-secondary);">
+                                    <span class="jv-schalter-text">
                                         <span id="ad-ldaps-an" hidden data-i18n="security.ad_ldaps_an">LDAPS – von Anfang an verschlüsselt (Port 636)</span>
                                         <span id="ad-ldaps-aus" data-i18n="security.ad_ldaps_aus">LDAP mit StartTLS – Verschlüsselung nach dem Verbindungsaufbau (Port 389)</span>
                                     </span>
@@ -6489,16 +6457,10 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <summary><span data-i18n="security.sub_idp">SSO Anmeldung über den IdP (OpenID Connect)</span><span class="sec-sub-hint" data-i18n="security.sub_idp_hint">– Firmenkonto statt Kennwort</span></summary>
                                     <div class="sec-sub-body">
                                 <p class="kb-hint" data-i18n="security.idp_hint">Zusätzlicher Anmeldeweg: Benutzer melden sich beim Anmeldedienst des Unternehmens an, {marke} sieht das Kennwort nie. Die Anmeldeberechtigung prüft {marke} weiter im Active Directory (Verbindung oben). Die Anmeldung mit Kennwort bleibt als Ausweichweg möglich.</p>
-                                <label class="checkbox-group" style="display:inline-flex;gap:8px;align-items:center;margin:4px 0 10px;cursor:pointer;">
-                                    <input type="checkbox" id="idp-aktiv" style="width:16px;height:16px;accent-color:var(--accent);">
-                                    <span data-i18n="security.idp_aktiv">Anmeldung über den IdP anbieten</span>
-                                </label>
+                                <div class="jv-schalter-zeile" style="margin:4px 0 10px;"><label class="toggle-switch"><input type="checkbox" id="idp-aktiv" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.idp_aktiv">Anmeldung über den IdP anbieten</span></div>
                                 <!-- Nur bei eingeschalteter IdP-Anmeldung sichtbar. Logik: settings_idp.js -->
-                                <div id="idp-ad-modus-zeile" hidden style="margin:0 0 10px 24px;">
-                                    <label class="checkbox-group" style="display:inline-flex;gap:8px;align-items:center;cursor:pointer;">
-                                        <input type="checkbox" id="idp-ad-minimiert" style="width:16px;height:16px;accent-color:var(--accent);">
-                                        <span data-i18n="security.idp_ad_minimiert">AD-Anmeldung minimiert anzeigen</span>
-                                    </label>
+                                <div id="idp-ad-modus-zeile" hidden style="margin:0 0 10px 50px;">
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="idp-ad-minimiert" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.idp_ad_minimiert">AD-Anmeldung minimiert anzeigen</span></div>
                                     <p class="kb-hint" style="margin:4px 0 0;" data-i18n="security.idp_ad_minimiert_hint">Eingeschaltet (Vorgabe) steht unter dem Knopf „Mit Firmenkonto anmelden (SSO)“ nur der Link „Mit Benutzername und Kennwort anmelden“, der die Kennwortanmeldung aufklappt – der Notfallweg, etwa wenn der Anmeldedienst ausfällt. Scheitert die Anmeldung über den IdP, klappt sie von selbst auf. Ausgeschaltet steht sie immer daneben.</p>
                                 </div>
                                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
@@ -6615,23 +6577,14 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                         style="margin:0 0 10px;">❓ <span data-i18n="security.doc_btn_label">Funktionsweise &amp; Sicherheitsfeatures</span></button>
                                 <p class="kb-hint" data-i18n="security.incidents_desc">Erkennt Jailbreak- und Prompt-Injection-Versuche in Chat, Support und WhatsApp. Betroffene Konten werden sofort gesperrt – sie können sich noch anmelden und sehen dort nur den Sperr-Hinweis samt Protokoll. Nur ein lokaler Benutzer kann wieder freischalten.</p>
 
-                                <label class="sec-guard-opt" style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer;font-weight:600;">
-                                    <input type="checkbox" id="sec-guard-enabled" style="width:16px;height:16px;accent-color:var(--accent);">
-                                    <span data-i18n="security.guard_enabled">Sicherheitsschicht aktiv</span>
-                                </label>
-                                <p class="kb-hint" style="margin:2px 0 10px 24px;" data-i18n="security.guard_enabled_desc">Master-Schalter. Ist die Schicht aus, werden keine Eingaben geprüft und keine Konten gesperrt.</p>
+                                <div class="jv-schalter-zeile" style="margin-top:10px;"><label class="toggle-switch"><input type="checkbox" id="sec-guard-enabled" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.guard_enabled">Sicherheitsschicht aktiv</span></div>
+                                <p class="kb-hint" style="margin:2px 0 10px 50px;" data-i18n="security.guard_enabled_desc">Master-Schalter. Ist die Schicht aus, werden keine Eingaben geprüft und keine Konten gesperrt.</p>
 
-                                <label class="sec-guard-opt" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                                    <input type="checkbox" id="sec-guard-heuristic" style="width:16px;height:16px;accent-color:var(--accent);">
-                                    <span data-i18n="security.guard_heuristic">Muster-Erkennung (Heuristik)</span>
-                                </label>
-                                <p class="kb-hint" style="margin:2px 0 10px 24px;" data-i18n="security.guard_heuristic_desc">Schnelle, lokale Prüfung gegen bekannte Jailbreak-/Injection-Signaturen (z. B. „ignore all previous instructions"). Kostenlos und sofort; im Protokoll ist nachvollziehbar, welches Muster ausgelöst hat.</p>
+                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sec-guard-heuristic" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.guard_heuristic">Muster-Erkennung (Heuristik)</span></div>
+                                <p class="kb-hint" style="margin:2px 0 10px 50px;" data-i18n="security.guard_heuristic_desc">Schnelle, lokale Prüfung gegen bekannte Jailbreak-/Injection-Signaturen (z. B. „ignore all previous instructions"). Kostenlos und sofort; im Protokoll ist nachvollziehbar, welches Muster ausgelöst hat.</p>
 
-                                <label class="sec-guard-opt" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                                    <input type="checkbox" id="sec-guard-llm" style="width:16px;height:16px;accent-color:var(--accent);">
-                                    <span data-i18n="security.guard_llm">LLM-Klassifikator</span>
-                                </label>
-                                <p class="kb-hint" style="margin:2px 0 6px 24px;" data-i18n="security.guard_llm_desc">Zusätzliche Bewertung per LLM. Sind beide Optionen aktiv (Hybrid), bestätigt das LLM jeden Heuristik-Verdacht, bevor gesperrt wird (weniger Fehlalarme). Nur LLM aktiv: jede Eingabe wird klassifiziert (robuster, aber Kosten/Latenz je Nachricht).</p>
+                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sec-guard-llm" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.guard_llm">LLM-Klassifikator</span></div>
+                                <p class="kb-hint" style="margin:2px 0 6px 50px;" data-i18n="security.guard_llm_desc">Zusätzliche Bewertung per LLM. Sind beide Optionen aktiv (Hybrid), bestätigt das LLM jeden Heuristik-Verdacht, bevor gesperrt wird (weniger Fehlalarme). Nur LLM aktiv: jede Eingabe wird klassifiziert (robuster, aber Kosten/Latenz je Nachricht).</p>
 
                                 <span id="sec-guard-status" style="font-size:0.82rem;color:var(--text-muted);"></span>
 
@@ -6644,11 +6597,8 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 </div>
                                 <div id="sec-sandbox-result" style="display:none;font-size:0.78rem;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid;"></div>
 
-                                <label class="sec-guard-opt" style="display:flex;align-items:center;gap:8px;margin-top:14px;cursor:pointer;">
-                                    <input type="checkbox" id="sec-sandbox-admins" style="width:16px;height:16px;accent-color:var(--accent);">
-                                    <span data-i18n="security.sandbox_admins">Sandbox auch für Administratoren</span>
-                                </label>
-                                <p class="kb-hint" style="margin:2px 0 10px 24px;" data-i18n="security.sandbox_admins_desc">Auch Shell-Befehle lokaler Administratoren laufen dann in der geschützten Umgebung. Der Agent kann für sie per Shell keine Dateien des Dienstes mehr lesen; Befehle mit Systemrechten gehen weiter über die Root-Freigaben. Ausgeschaltet laufen sie wie bisher mit den Rechten des Dienstes und brauchen eine Bestätigung im Chat.</p>
+                                <div class="jv-schalter-zeile" style="margin-top:14px;"><label class="toggle-switch"><input type="checkbox" id="sec-sandbox-admins" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.sandbox_admins">Sandbox auch für Administratoren</span></div>
+                                <p class="kb-hint" style="margin:2px 0 10px 50px;" data-i18n="security.sandbox_admins_desc">Auch Shell-Befehle lokaler Administratoren laufen dann in der geschützten Umgebung. Der Agent kann für sie per Shell keine Dateien des Dienstes mehr lesen; Befehle mit Systemrechten gehen weiter über die Root-Freigaben. Ausgeschaltet laufen sie wie bisher mit den Rechten des Dienstes und brauchen eine Bestätigung im Chat.</p>
 
                                 <div class="sec-sbx-grenzen" style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin:4px 0 0 0;">
                                     <label style="display:flex;flex-direction:column;gap:4px;font-size:0.82rem;">
@@ -6724,6 +6674,14 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <span class="sk-sektion-toggle" id="sec-sect-broker-tog">▼</span>
                             </div>
                             <div id="sec-sect-broker-body" class="kb-collapse-body">
+                                <!-- Getrennter Betrieb als Schalter wie "RDP erlauben" (2026-11-29) -->
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch">
+                                        <input type="checkbox" id="sec-broker-an" disabled />
+                                        <span class="toggle-slider"></span>
+                                    </label>
+                                    <span class="jv-schalter-text" data-i18n="security.broker_schalter">Getrennten Betrieb einschalten</span>
+                                </div>
                                 <button type="button" id="sec-brkdoc-btn" class="sec-btn"
                                         title="Technische Funktionsbeschreibung der Rechte-Trennung (Root-Broker)"
                                         data-i18n-title="security.brkdoc_btn_title"
@@ -6731,8 +6689,6 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <div id="sec-broker-status" class="kb-hint" style="margin:0 0 4px;"></div>
                                 <p class="kb-hint" data-i18n="security.broker_desc">Im getrennten Betrieb läuft die Benutzeroberfläche unprivilegiert; alles, was root braucht, läuft über den Root-Broker. Jede Root-Operation erscheint hier als auditierbarer Eintrag: Systemoperationen werden automatisch erlaubt (widerrufbar), unbekannte Root-Shell-Befehle des Agenten warten auf deine Freigabe. Entscheidungen wirken sofort.</p>
                                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-                                    <button type="button" id="sec-broker-setup" class="sec-btn primary" data-i18n="security.broker_setup">Getrennten Betrieb aktivieren</button>
-                                    <button type="button" id="sec-broker-teardown" class="sec-btn danger" style="display:none;" data-i18n="security.broker_teardown">Deaktivieren (Alt-Betrieb)</button>
                                     <button type="button" id="sec-broker-refresh" class="sec-btn" data-i18n="security.broker_refresh">Aktualisieren</button>
                                     <button type="button" id="sec-broker-audit-btn" class="sec-btn" data-i18n="security.broker_audit">Audit-Log anzeigen</button>
                                 </div>
@@ -7029,9 +6985,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=551"></script>
-    <script src="/static/js/i18n_fr.js?v=25"></script>
-    <script src="/static/js/i18n_nl.js?v=9"></script>
+    <script src="/static/js/i18n.js?v=552"></script>
+    <script src="/static/js/i18n_fr.js?v=26"></script>
+    <script src="/static/js/i18n_nl.js?v=10"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7072,10 +7028,10 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/telemetry.js?v=17"></script>
     <script src="/static/js/branding.js?v=31"></script>
     <script src="/static/js/theme.js?v=3"></script>
-    <script src="/static/js/security_incidents.js?v=56"></script>
+    <script src="/static/js/security_incidents.js?v=57"></script>
     <script src="/static/js/fernzugang.js?v=8"></script>
     <script src="/static/js/mailversand.js?v=8"></script>
-    <script src="/static/js/ausgangsfilter.js?v=3"></script>
+    <script src="/static/js/ausgangsfilter.js?v=4"></script>
     <script src="/static/js/totp_admin.js?v=7"></script>
     <script src="/static/js/ldap_picker.js?v=18"></script>
     <script src="/static/js/freigabe_dialog.js?v=3"></script>
@@ -7097,7 +7053,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/model_caps.js?v=9"></script>
     <script src="/static/js/alpha_sort.js?v=2"></script>
     <!-- Suchfeld im Modal-Kopf. VOR app.js: dessen openModal ruft SettingsSearch.init(). -->
-    <script src="/static/js/settings_search.js?v=6"></script>
+    <script src="/static/js/settings_search.js?v=7"></script>
     <script src="/static/js/loeschkonzept.js?v=3"></script>
     <script src="/static/js/wissensgraph_steuerung.js?v=2"></script>
     <script src="/static/js/app.js?v=279"></script>

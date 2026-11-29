@@ -7,8 +7,11 @@
  *   - Modus: protokollieren oder sperren
  *   - Verbindungen OHNE Freigabe der letzten 24 h, je Ziel ein Knopf
  *     "Freigeben", der die Zeile in die Tabelle uebernimmt
- *   - Pruefen (ohne Code, schreibt nichts), Speichern und anwenden bzw.
- *     Filter entfernen (beides mit Freigabe-Code)
+ *   - Schalter "Ausgangsfilter einschalten" wie "RDP erlauben" (2026-11-29):
+ *     an = mit den Freigaben der Tabelle laden, aus = entfernen (beides mit
+ *     Freigabe-Code); er zeigt immer den Stand des Servers
+ *   - Pruefen (ohne Code, schreibt nichts); Speichern und anwenden (mit Code)
+ *     nur bei eingeschaltetem Filter – sonst schaltete Speichern ihn still ein
  *
  * Kommentare der Datei bleiben erhalten: Kopfzeilen vor der ersten Regel
  * unveraendert, Kommentarzeilen direkt ueber einer Freigabe als deren Notiz.
@@ -114,7 +117,9 @@
             an('af-neu', function () { self._zeileHinzu({ benutzer: '', proto: 'tcp', ports: '', ziele: '', notiz: '' }); });
             an('af-pruefen', function () { self.senden('pruefen'); });
             an('af-speichern', function () { self.senden('speichern'); });
-            an('af-entfernen', function () { self.senden('entfernen'); });
+            // Nur auf 'change' hoeren – das <label> schaltet selbst um
+            var cb = $('af-an');
+            if (cb) cb.addEventListener('change', function () { self.senden(cb.checked ? 'speichern' : 'entfernen', true); });
             an('af-neu-laden', function () { self.laden(); });
             var tab = $('af-freigaben');
             if (tab) tab.addEventListener('click', function (e) {
@@ -147,11 +152,11 @@
         statusText: function (d) {
             if (!d) return T('af.st_fehler', 'Der Zustand ließ sich nicht abfragen.');
             if (!d.skript) return T('af.st_ohne_skript', 'Dieser Server hat das Programm für den Ausgangsfilter noch nicht – erst ein Update einspielen.');
-            if (!d.konfiguration) return T('af.st_keine', 'Nicht eingerichtet – ausgehende Verbindungen werden nicht gefiltert. Lege Freigaben an und speichere, um den Filter einzurichten.');
+            if (!d.konfiguration) return T('af.st_keine', 'Nicht eingerichtet – ausgehende Verbindungen werden nicht gefiltert. Lege Freigaben an und schalte den Filter ein.');
             var n = (d.freigaben || []).length;
             var teile = [];
             if (d.geladen === null) teile.push(T('af.st_unbekannt', 'Ob der Filter geladen ist, ließ sich nicht prüfen.'));
-            else if (!d.geladen) teile.push(T('af.st_nicht_geladen', 'Die Freigaben sind gespeichert, der Filter ist aber nicht geladen – „Speichern und anwenden“ lädt ihn.'));
+            else if (!d.geladen) teile.push(T('af.st_nicht_geladen', 'Die Freigaben sind gespeichert, der Filter ist aber nicht geladen – der Schalter lädt ihn wieder.'));
             else if (d.policy === 'drop') teile.push(T('af.st_sperre', 'Sperrmodus: Verbindungen ohne Freigabe werden verworfen.'));
             else teile.push(T('af.st_protokoll', 'Protokollmodus: nichts wird gesperrt, Verbindungen ohne Freigabe werden nur aufgezeichnet.'));
             teile.push(T('af.st_anzahl', '{n} Freigaben.').replace('{n}', n));
@@ -173,8 +178,22 @@
             if (m) m.value = z.modus === 'sperre' ? 'sperre' : 'protokoll';
             this._tabelle();
             this._trefferZeigen(d);
-            var weg = $('af-entfernen');
-            if (weg) weg.style.display = d && d.geladen ? '' : 'none';
+            // Schalter: an = Kette geladen. Unbekannt (nicht lesbar) wird nicht zu
+            // "aus" gemacht, sondern nicht bedienbar; ohne Skript gibt es nichts.
+            var an = this._an(d);
+            var cb = $('af-an');
+            if (cb) {
+                cb.checked = an;
+                cb.disabled = this._belegt || !d || !d.skript || d.geladen === null;
+            }
+            var sp = $('af-speichern');
+            if (sp) sp.style.display = an ? '' : 'none';
+        },
+
+        _an: function (d) { return !!(d && d.geladen === true); },
+        _schalterZurueck: function () {
+            var cb = $('af-an');
+            if (cb) cb.checked = this._an(this._daten);
         },
 
         _tabelle: function () {
@@ -286,30 +305,37 @@
             return 0;
         },
 
-        senden: function (aktion) {
+        // vomSchalter: Einschalten ('speichern') bzw. Ausschalten ('entfernen')
+        // ueber den Schalter – jeder Abbruch stellt ihn auf den Server-Stand zurueck.
+        senden: function (aktion, vomSchalter) {
             var self = this;
+            function abbruch() { if (vomSchalter) self._schalterZurueck(); }
             self._ausTabelle();
             var body = { aktion: aktion };
             if (aktion !== 'entfernen') {
                 var leer = self._leereZeile();
                 if (leer) {
                     self._ergebnis('fehler', T('af.leeres_feld', 'Freigabe {n}: Benutzer, Protokoll, Ports und Ziele müssen ausgefüllt sein („-“ = alle Ports, „*“ = jedes Ziel).').replace('{n}', leer));
+                    abbruch();
                     return;
                 }
                 body.text = zusammensetzen(self._stand);
             }
             if (aktion !== 'pruefen') {
                 var frage = aktion === 'entfernen'
-                    ? T('af.frage_entfernen', 'Ausgangsfilter entfernen? Danach werden ausgehende Verbindungen weder gefiltert noch aufgezeichnet. Die Freigaben bleiben gespeichert.')
+                    ? T('af.frage_entfernen', 'Ausgangsfilter ausschalten? Danach werden ausgehende Verbindungen weder gefiltert noch aufgezeichnet. Die Freigaben bleiben gespeichert.')
                     : (self._stand.modus === 'sperre'
                         ? T('af.frage_sperre', 'Im Sperrmodus speichern? Jede Verbindung ohne Freigabe wird ab sofort verworfen – fehlt eine Freigabe, fällt die betroffene Funktion aus.')
-                        : T('af.frage_speichern', 'Freigaben speichern und anwenden?'));
-                if (!window.confirm(frage)) return;
+                        : (vomSchalter
+                            ? T('af.frage_an', 'Ausgangsfilter mit den Freigaben aus der Tabelle einschalten?')
+                            : T('af.frage_speichern', 'Freigaben speichern und anwenden?')));
+                if (!window.confirm(frage)) { abbruch(); return; }
                 var c = fz() ? fz()._code() : window.prompt(T('security.broker_code_prompt', 'Freigabe-Code:'), '');
-                if (c === null) return;
+                if (c === null) { abbruch(); return; }
                 body.nachweis = String(c).replace(/\D/g, '');
             }
-            ['af-pruefen', 'af-speichern', 'af-entfernen'].forEach(function (id) { var b = $(id); if (b) b.disabled = true; });
+            self._belegt = true;
+            ['af-pruefen', 'af-speichern', 'af-an'].forEach(function (id) { var b = $(id); if (b) b.disabled = true; });
             self._ergebnis('laeuft', aktion === 'pruefen' ? T('af.prueft', 'Wird geprüft …') : T('af.laeuft', 'Wird angewendet …'));
             return fetch('/api/broker/ausgang', {
                 method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
@@ -319,7 +345,7 @@
                   if (d && d.ok) {
                       self._ergebnis('ok', aktion === 'pruefen'
                           ? T('af.ok_pruefen', 'Die Freigaben sind gültig ({n} Regeln). Gespeichert ist noch nichts.').replace('{n}', d.regeln == null ? '?' : d.regeln)
-                          : (aktion === 'entfernen' ? T('af.ok_entfernen', 'Der Ausgangsfilter ist entfernt.') : T('af.ok_speichern', 'Gespeichert und angewendet.')));
+                          : (aktion === 'entfernen' ? T('af.ok_entfernen', 'Der Ausgangsfilter ist ausgeschaltet.') : T('af.ok_speichern', 'Gespeichert und angewendet.')));
                   } else {
                       var text = (d && d.grund && fz() && fz()._codeText(d.grund)) || (d && (d.meldung || d.error)) || '';
                       var vorsatz = d && d.zurueck ? T('af.zurueck', 'Nicht angewendet, die vorherigen Freigaben gelten weiter') : T('af.fehler', 'Fehlgeschlagen');
@@ -329,9 +355,15 @@
               })
               .catch(function (e) { self._ergebnis('fehler', T('af.fehler', 'Fehlgeschlagen') + ': ' + (e && e.message || e)); })
               .then(function (d) {
-                  ['af-pruefen', 'af-speichern', 'af-entfernen'].forEach(function (id) { var b = $(id); if (b) b.disabled = false; });
-                  // Nach Pruefen bleibt die Bearbeitung stehen; sonst den Server-Stand zeigen
+                  self._belegt = false;
+                  ['af-pruefen', 'af-speichern'].forEach(function (id) { var b = $(id); if (b) b.disabled = false; });
+                  // Nach Pruefen bleibt die Bearbeitung stehen; sonst den Server-Stand zeigen.
+                  // Ein gescheiterter Schalter-Klick behaelt die Tabelle (die Eingaben
+                  // gingen sonst verloren) und springt nur selbst zurueck.
                   if (aktion !== 'pruefen' && d && d.ok) return self.laden();
+                  var cb = $('af-an');
+                  if (cb) cb.disabled = !self._daten || !self._daten.skript || self._daten.geladen === null;
+                  abbruch();
               });
         }
     };

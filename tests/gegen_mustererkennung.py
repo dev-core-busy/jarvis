@@ -44,7 +44,8 @@ ZR = "backend/zugang_regel.py"
 NL = "frontend/js/i18n_nl.js"
 SK = "skills/mustererkennung/main.py"
 JS = "frontend/js/muster.js"
-DATEIEN = [AB, EI, AN, MAIN, SB, ZR, NL, SK, JS]
+PR = "backend/muster_einlesen_prozess.py"
+DATEIEN = [AB, EI, AN, MAIN, SB, ZR, NL, SK, JS, PR]
 
 W = [sys.executable, str(ROOT / "tests" / "test_mustererkennung.py")]
 W_UI = ["node", str(ROOT / "tests" / "test_muster_ui.js")]
@@ -94,6 +95,35 @@ def bewerte(cmd) -> tuple[bool, str]:
 
 PROBEN = [
     # (Name, Datei, alt, neu)
+    # ── Befund N2: Grenzen beim Einlesen ──
+    ("N2: HTML wieder ueber quadratische Ausdruecke", EI,
+     "def _html_text(s: str) -> str:\n    p = _HtmlText()",
+     "def _html_text(s: str) -> str:\n    s = re.sub(r\"(?is)<(script|style)\\b.*?</\\1>\", \" \", s)\n"
+     "    s = re.sub(r\"(?s)<[^>]+>\", \" \", s)\n    import html as _h\n"
+     "    return re.sub(r\"[ \\t]+\", \" \", _h.unescape(s))\n    p = _HtmlText()"),
+    ("N2: Spaltenkopf nicht gekuerzt", EI,
+     'str(kopf or "")[:MAX_KOPF_ZEICHEN].lower()', 'str(kopf or "").lower()'),
+    ("N2: Pfad-Ausdruck wieder mit Start an jedem '-'", AN,
+     'r"(?<![\\w/.-])(?:[\\w-]++/)+[\\w-]++', 'r"(?<![\\w/.])(?:[\\w-]+/)+[\\w-]+'),
+    ("N2: Textformate wieder mit 200 MB", EI,
+     "    return MAX_EINTRAG_BYTES if endung in BINAER_ENDUNGEN else MAX_TEXT_EINTRAG_BYTES",
+     "    return MAX_EINTRAG_BYTES"),
+    ("N2: kein Summendeckel", EI,
+     "                rest = MAX_SUMME_BYTES - summe", "                rest = MAX_EINTRAG_BYTES"),
+    ("N2: kein Adressraum-Deckel im Kind", PR,
+     "    resource.setrlimit(resource.RLIMIT_AS, (speicher, speicher))\n", ""),
+    ("N2: keine Wanduhr", PR,
+     "proc.communicate(), timeout=ZEIT_S)", "proc.communicate(), timeout=None)"),
+    ("N2: drei gleichzeitig", PR, "GLEICHZEITIG = 2", "GLEICHZEITIG = 3"),
+    ("N2: Ueberzaehliges still verworfen", PR,
+     "    if len(aus) < len(doks):\n        abgelehnt.append(", "    if False:\n        abgelehnt.append("),
+    ("N2: Upload wieder im Thread des Dienstes zerlegt", MAIN,
+     "                doks, abgl = await _mp.ablage_lesen(name, f.file, arbeit)",
+     "                from backend import muster_einlesen as _me\n"
+     "                doks, abgl = await asyncio.to_thread(_me.ablage_lesen, name, f.file, arbeit)"),
+    ("N2: Repo-Abruf ohne Platz", MAIN,
+     "        async with _mp.platz():\n            doks = await _mp.gitlog_zerlegen(",
+     "        if True:\n            doks = await _mp.gitlog_zerlegen("),
     ("Besitz: jede Analyse fuer jeden sichtbar", AB,
      "    b = _norm_benutzer(meta.get(\"besitzer\", \"\"))\n    return bool(b) and b == _norm_benutzer(benutzer)",
      "    return True"),

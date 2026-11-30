@@ -15,10 +15,18 @@ Commit, eine E-Mail, eine Datei. Je Format eine Zerlegung:
   Dokument je Datei, Datum aus dem Archiveintrag.
 
 ⚠ GELESEN WIRD ALS STROM UND GEDECKELT: je Eintrag hoechstens
-``MAX_EINTRAG_BYTES``, je Archiv hoechstens ``MAX_EINTRAEGE``. Ein Eintrag, der
+``MAX_EINTRAG_BYTES`` (Textformate ``MAX_TEXT_EINTRAG_BYTES``), je Archiv
+hoechstens ``MAX_EINTRAEGE`` und in der SUMME hoechstens ``MAX_SUMME_BYTES``
+entpackt (ein 40-KB-ZIP mit 40 MB JSON belegte sonst ueber 1 GB). Ein Eintrag, der
 groesser ist, wird BENANNT abgelehnt (nicht still gekuerzt – sonst fehlten in
 einem grossen Export Tickets, und das Muster waere eine Folge des Deckels).
 Abgelegt wird nur der erkannte Text; Pfade aus dem Archiv sind reine Anzeige.
+
+⚠ LAEUFT IM EIGENEN PROZESS (``backend/muster_einlesen_prozess.py``): die
+Zerlegung haelt den GIL, ``asyncio.to_thread`` hilft dagegen nicht (Befund
+Mythos 5.2, N2: 78 KB HTML = 3,1 s Stillstand der Ereignisschleife). Dort gelten
+Zeit- und Speichergrenze; die Ausdruecke hier sind zusaetzlich linear gebaut
+(``_html_text`` ueber html.parser, ``_feld_art`` gekuerzt, Zeilen gedeckelt).
 
 ⚠ Binaerformate (PDF, Word …) gehen ueber die Extraktion der Wissenssuche
 (``knowledge._extract_text``), dafuer braucht es eine Datei: sie wird in einen
@@ -38,6 +46,7 @@ import shutil
 import tempfile
 import zipfile
 from datetime import date, datetime, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -45,6 +54,13 @@ from backend import muster_ablage as A
 
 MAX_EINTRAEGE = 50000
 MAX_EINTRAG_BYTES = 200 * 1024 * 1024
+# Textformate werden komplett dekodiert und zerlegt (JSON/XML als Baum) – der
+# Speicher waechst um ein Vielfaches der Eingabe, deshalb ein engerer Deckel.
+MAX_TEXT_EINTRAG_BYTES = 20 * 1024 * 1024
+MAX_SUMME_BYTES = 400 * 1024 * 1024
+# Laenger ist kein Spaltenkopf und keine Pfadzeile – gekuerzt VOR den Ausdruecken.
+MAX_KOPF_ZEICHEN = 200
+MAX_ZEILE_ZEICHEN = 2000
 MAX_GRUPPEN_DATEIEN = 20000
 
 TEXT_ENDUNGEN = {
@@ -160,11 +176,38 @@ def _dekodieren(roh: bytes) -> str:
     return roh.decode("utf-8", errors="replace")
 
 
+class _HtmlText(HTMLParser):
+    """Sichtbarer Text eines HTML-Dokuments – ohne script/style.
+
+    Bewusst html.parser statt Ausdruecken: ``<(script|style)\b.*?</\1>`` und
+    ``<[^>]+>`` liefen bei vielen offenen ``<`` quadratisch (Befund N2)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.teile: list[str] = []
+        self._weg = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self._weg += 1
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style") and self._weg:
+            self._weg -= 1
+
+    def handle_data(self, data):
+        if not self._weg:
+            self.teile.append(data)
+
+
 def _html_text(s: str) -> str:
-    s = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", s)
-    s = re.sub(r"(?s)<[^>]+>", " ", s)
-    import html as _h
-    return re.sub(r"[ \t]+", " ", _h.unescape(s))
+    p = _HtmlText()
+    try:
+        p.feed(s)
+        p.close()
+    except Exception:  # noqa: BLE001 – kaputtes Markup: was bis dahin lesbar war
+        pass
+    return re.sub(r"[ \t]+", " ", " ".join(p.teile))
 
 
 # ─── Spalten erkennen (Jira-CSV, JSON, beliebige Tabellen) ─────────────────
@@ -185,7 +228,8 @@ _FELD = {
 
 
 def _feld_art(kopf: str) -> str | None:
-    k = " ".join(str(kopf or "").lower().replace("_", " ").split())
+    # Erst kuerzen: der Klammer-Ausdruck lief auf langen Koepfen quadratisch (N2).
+    k = " ".join(str(kopf or "")[:MAX_KOPF_ZEICHEN].lower().replace("_", " ").split())
     k = re.sub(r"\s*\(.*\)$", "", k)
     for art in ("schluessel", "titel", "datum", "text", "zusatz"):
         if k in _FELD[art]:
@@ -353,6 +397,7 @@ def gitlog_zerlegen(text: str, herkunft: str) -> list[dict] | None:
         # geaenderte Bezeichner sind oft genau das, was in Tickets wieder auftaucht.
         pfade = []
         for z in zeilen:
+            z = z[:MAX_ZEILE_ZEICHEN]
             s = re.match(r"^ (\S[^|]*?)\s+\|\s+\d+", z) or re.match(r"^[AMDRC]\d*\t(?:\S+\t)?(\S+)$", z) \
                 or re.match(r"^diff --git a/(\S+) b/", z)
             if s:
@@ -439,6 +484,15 @@ def eintrag_zerlegen(name: str, roh: bytes, datum_datei: str | None,
     return [d] if d else []
 
 
+def eintrag_grenze(endung: str) -> int:
+    """Hoechstgroesse eines Eintrags: Textformate enger als Binaerformate."""
+    return MAX_EINTRAG_BYTES if endung in BINAER_ENDUNGEN else MAX_TEXT_EINTRAG_BYTES
+
+
+def _mb(n: int) -> str:
+    return f"{n // (1024 * 1024)} MB"
+
+
 def ablage_lesen(dateiname: str, quelle, arbeitsordner: Path) -> tuple[list[dict], list[dict]]:
     """Abgelegte Datei (ZIP oder Einzeldatei, seekbares Datei-Objekt) zerlegen.
 
@@ -451,15 +505,17 @@ def ablage_lesen(dateiname: str, quelle, arbeitsordner: Path) -> tuple[list[dict
         if endung != ".zip":
             if endung not in ALLE_ENDUNGEN:
                 return [], [{"name": name, "grund": f"Format „{endung or '(ohne Endung)'}“ wird nicht gelesen."}]
-            roh = quelle.read(MAX_EINTRAG_BYTES + 1)
-            if len(roh) > MAX_EINTRAG_BYTES:
-                return [], [{"name": name, "grund": "Datei ist zu groß (höchstens 200 MB)."}]
+            grenze = eintrag_grenze(endung)
+            roh = quelle.read(grenze + 1)
+            if len(roh) > grenze:
+                return [], [{"name": name, "grund": f"Datei ist zu groß (höchstens {_mb(grenze)})."}]
             heute = date.today().isoformat()
             return eintrag_zerlegen(name, roh, heute, arbeitsordner), []
         try:
             zf = zipfile.ZipFile(quelle)
         except (zipfile.BadZipFile, OSError) as e:
             return [], [{"name": name, "grund": f"Kein gültiges ZIP-Archiv ({e})"}]
+        summe = 0
         with zf:
             infos = [i for i in zf.infolist() if not i.is_dir()]
             if len(infos) > MAX_EINTRAEGE:
@@ -479,14 +535,28 @@ def ablage_lesen(dateiname: str, quelle, arbeitsordner: Path) -> tuple[list[dict
                 if e not in ALLE_ENDUNGEN:
                     abgelehnt.append({"name": roh_name, "grund": f"Format „{e or '(ohne Endung)'}“ wird nicht gelesen."})
                     continue
-                if info.file_size > MAX_EINTRAG_BYTES:
-                    abgelehnt.append({"name": roh_name, "grund": "Eintrag ist zu groß (höchstens 200 MB)."})
+                grenze = eintrag_grenze(e)
+                if info.file_size > grenze:
+                    abgelehnt.append({"name": roh_name, "grund": f"Eintrag ist zu groß (höchstens {_mb(grenze)})."})
+                    continue
+                # Summendeckel ueber die WIRKLICH entpackten Bytes. Ueber ``file_size``
+                # hinaus liest zipfile nie (kuerzer gelogen -> BadZipFile/CRC, gemessen),
+                # deshalb genuegt fuer den Einzeldeckel die Pruefung oben.
+                rest = MAX_SUMME_BYTES - summe
+                if rest <= 0:
+                    abgelehnt.append({"name": roh_name, "grund": "Archiv entpackt zu groß "
+                                      f"(höchstens {_mb(MAX_SUMME_BYTES)} insgesamt) – übersprungen."})
                     continue
                 try:
                     with zf.open(info) as f:
-                        roh = f.read(MAX_EINTRAG_BYTES + 1)
+                        roh = f.read(min(grenze, rest) + 1)
                 except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError) as ex:
                     abgelehnt.append({"name": roh_name, "grund": f"Entpacken fehlgeschlagen: {ex}"})
+                    continue
+                summe += len(roh)
+                if len(roh) > rest:
+                    abgelehnt.append({"name": roh_name, "grund": "Archiv entpackt zu groß "
+                                      f"(höchstens {_mb(MAX_SUMME_BYTES)} insgesamt) – übersprungen."})
                     continue
                 try:
                     doks.extend(eintrag_zerlegen("/".join(stuecke), roh, _zip_datum(info), arbeitsordner))

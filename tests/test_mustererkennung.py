@@ -277,6 +277,188 @@ jd = E.json_zerlegen(rest, "r.json") or [{}]
 check("Jira-REST-JSON: Ticket mit Datum und Komponente",
       jd[0].get("datum") == "2026-02-01" and "Druck" in jd[0].get("text", "") and jd[0].get("schluessel") == "ticket:PRJA-7", jd[0])
 
+# ═══ [2b] Grenzen beim Einlesen (Befund Mythos 5.2, N2) ═══════════════════
+print("\n\033[1m[2b] Grenzen beim Einlesen (N2)\033[0m")
+import time  # noqa: E402
+
+from backend import muster_einlesen_prozess as P  # noqa: E402
+
+
+def _dauer(fn, arg):
+    """Beste von drei Laufzeiten – eine Einzelmessung misst die Maschine."""
+    best = None
+    for _ in range(3):
+        t0 = time.perf_counter()
+        fn(arg)
+        d = time.perf_counter() - t0
+        best = d if best is None else min(best, d)
+    return best
+
+
+def _wachstum(name, fn, bau, n):
+    """Laufzeit bei 2n gegen n: linear ~2, quadratisch ~4. Keine feste Sekundenzahl
+    (Register: feste Zahlen sind Zeitbomben) – das VERHAELTNIS ist die Eigenschaft."""
+    klein, gross = _dauer(fn, bau(n)), _dauer(fn, bau(2 * n))
+    # Unter 5 ms ist das Verhaeltnis Rauschen – dann ist es auch nicht quadratisch.
+    check(f"{name} waechst nicht quadratisch (2n/n = {gross / max(klein, 1e-9):.1f})",
+          gross < 0.005 or gross / max(klein, 1e-9) < 3.0, f"{klein:.4f}s -> {gross:.4f}s")
+
+
+_wachstum("_html_text bei vielen offenen '<'", E._html_text, lambda n: "<a" * n, 20000)
+_wachstum("_html_text bei vielen '<script>'", E._html_text, lambda n: "<script>" * n, 2500)
+_wachstum("_feld_art bei langem Kopf aus '('", E._feld_art, lambda n: "(" * n, 10000)
+_wachstum("begriffe() bei 'a-a-a-…'", M.begriffe, lambda n: "a-" * n, 5000)
+# Guertel: die Zeilenausdruecke in gitlog_zerlegen waren schon vorher linear
+# (gemessen) – die Zeilenkuerzung ist Vorsorge, keine Behebung; keine Gegenprobe.
+_wachstum("git log mit langer Pfadzeile", lambda t: E.gitlog_zerlegen(t, "x"),
+          lambda n: "commit " + "a" * 40 + "\nDate: 2024-01-01\n\n    x\n " + "a" * n + " ", 20000)
+
+ht = E._html_text("<p>Login &amp; Druck</p><script>geheim()</script><style>.x{}</style><b>ok</b>")
+check("HTML: Text und Entitaeten bleiben, script/style fallen weg",
+      "Login & Druck" in ht and "ok" in ht and "geheim" not in ht and ".x" not in ht, ht)
+check("Spaltenkopf mit Ueberlaenge wird noch erkannt, Unsinn nicht",
+      E._feld_art("Created" + " " * 500) == "datum" and E._feld_art("Erstellt (UTC)") == "datum"
+      and E._feld_art("x" * 5000) is None)
+bg = M.begriffe("Fehler in src/billing/InvoiceService.java und lib-x/core-y/Helfer.py")
+check("Pfade werden weiter erkannt (auch mit '-' im Namen)",
+      {"invoiceservice", "billing", "helfer", "lib-x", "core-y"} <= bg, sorted(bg))
+
+# Deckel je Eintrag und in der Summe – an kleinen Werten gemessen, die Logik ist dieselbe.
+check("Textformate enger gedeckelt als Binaerformate",
+      E.eintrag_grenze(".json") == E.MAX_TEXT_EINTRAG_BYTES < E.eintrag_grenze(".pdf") == E.MAX_EINTRAG_BYTES
+      and E.MAX_TEXT_EINTRAG_BYTES <= 20 * 1024 * 1024)
+_alt_t, _alt_s = E.MAX_TEXT_EINTRAG_BYTES, E.MAX_SUMME_BYTES
+E.MAX_TEXT_EINTRAG_BYTES, E.MAX_SUMME_BYTES = 1000, 2500
+zb = io.BytesIO()
+with zipfile.ZipFile(zb, "w", zipfile.ZIP_DEFLATED) as zf_:
+    zf_.writestr("a.txt", "Login " * 150)          # 900 B
+    zf_.writestr("gross.json", "[" + "1," * 800 + "1]")  # > 1000 B
+    zf_.writestr("b.txt", "Druck " * 150)          # 900 B -> Summe 1800
+    zf_.writestr("c.txt", "Netz " * 180)           # 900 B -> Summe 2700 > 2500
+zb.seek(0)
+ad = SANDKASTEN / "deckel"
+dk, ab = E.ablage_lesen("d.zip", zb, ad)
+E.MAX_TEXT_EINTRAG_BYTES, E.MAX_SUMME_BYTES = _alt_t, _alt_s
+gr = {a["name"]: a["grund"] for a in ab}
+check("Positivkontrolle: kleine Eintraege werden gelesen", {d["titel"] for d in dk} == {"a.txt", "b.txt"},
+      [d["titel"] for d in dk])
+check("Texteintrag ueber dem Deckel BENANNT abgelehnt", "zu groß" in gr.get("gross.json", ""), gr)
+check("Summendeckel ueber die entpackten Bytes greift", "insgesamt" in gr.get("c.txt", ""), gr)
+eb = io.BytesIO(b"x" * 1200)
+E.MAX_TEXT_EINTRAG_BYTES = 1000
+dk1, ab1 = E.ablage_lesen("einzeln.txt", eb, SANDKASTEN / "deckel1")
+E.MAX_TEXT_EINTRAG_BYTES = _alt_t
+check("Einzeldatei ueber dem Textdeckel abgelehnt", not dk1 and "zu groß" in (ab1[:1] or [{}])[0].get("grund", ""), ab1)
+
+# Eigener Prozess: Ereignisschleife frei, Zeit- und Speichergrenze, hoechstens zwei.
+grosse_csv = ("Key,Summary,Created\n" + "".join(f"PRJA-{i},Login Druck Netz,2024-01-02\n"
+                                                for i in range(300000))).encode()
+
+
+async def _prozess_pruefen():
+    erg = {}
+    d0, a0 = await P.ablage_lesen("klein.csv", io.BytesIO(b"Key,Summary,Created\nPRJA-1,Login,2024-01-02\n"),
+                                  SANDKASTEN / "p0")
+    erg["positiv"] = (len(d0), a0, (SANDKASTEN / "p0").exists())
+    # Waehrend das Kind rechnet, muss die Schleife weiterticken.
+    luecke, fertig = 0.0, False
+
+    async def ticker():
+        nonlocal luecke
+        letzt = time.monotonic()
+        while not fertig:
+            await asyncio.sleep(0.02)
+            jetzt = time.monotonic()
+            luecke = max(luecke, jetzt - letzt)
+            letzt = jetzt
+    tk = asyncio.create_task(ticker())
+    t0 = time.monotonic()
+    d1, a1 = await P.ablage_lesen("gross.csv", io.BytesIO(grosse_csv), SANDKASTEN / "p1")
+    erg["dauer"] = time.monotonic() - t0
+    fertig = True
+    await tk
+    erg["luecke"], erg["gross"] = luecke, (len(d1), a1)
+    # Zeitgrenze
+    alt_z = P.ZEIT_S
+    P.ZEIT_S = 1
+    t0 = time.monotonic()
+    d2, a2 = await P.ablage_lesen("zeit.csv", io.BytesIO(grosse_csv), SANDKASTEN / "p2")
+    erg["zeit"] = (time.monotonic() - t0, d2, a2, (SANDKASTEN / "p2").exists())
+    P.ZEIT_S = alt_z
+    # Speichergrenze
+    alt_s = P.SPEICHER_BYTES
+    P.SPEICHER_BYTES = 250 * 1024 ** 2
+    js = ("[" + ",".join(['{"created":"2024-01-01","title":"Login"}'] * 400000) + "]").encode()
+    d3, a3 = await P.ablage_lesen("speicher.json", io.BytesIO(js), SANDKASTEN / "p3")
+    P.SPEICHER_BYTES = alt_s
+    erg["speicher"] = (d3, a3)
+    # Hoechstens zwei gleichzeitig
+    belegt = False
+    async with P.platz():
+        async with P.platz():
+            try:
+                async with P.platz():
+                    pass
+            except P.Belegt:
+                belegt = True
+    erg["belegt"] = belegt
+    async with P.platz():
+        erg["wieder_frei"] = True
+    erg["gitlog"] = await P.gitlog_zerlegen(
+        "commit " + "b" * 40 + "\nAuthor: x\nDate:   Tue Mar 5 10:22:01 2024 +0100\n\n    Fix Login\n\n"
+        " src/a/B.java | 3 ++-\n", "repo", SANDKASTEN / "p4")
+    return erg
+
+pe, pf = versuch(lambda: asyncio.run(_prozess_pruefen()))
+if pe is None:
+    abbruch(f"Prozesspruefung konnte nicht laufen: {pf}")
+check("Positivkontrolle: Kindprozess liest eine Datei, Arbeitsordner wieder weg",
+      pe["positiv"][0] == 1 and not pe["positiv"][1] and not pe["positiv"][2], pe["positiv"])
+# > 1,5 s: sonst sagt weder die Luecke etwas noch die Zeitgrenze von 1 s weiter unten.
+if pe["dauer"] <= 1.5:
+    abbruch(f"das grosse Einlesen dauert nur {pe['dauer']:.2f}s – Zeit- und Schleifenpruefung waeren trivial")
+check("Positivkontrolle: das grosse Einlesen liefert so viele Dokumente, wie eine Quelle fasst",
+       pe["gross"][0] == A.MAX_DOKUMENTE_JE_QUELLE, (pe["dauer"], pe["gross"][0]))
+check("Ereignisschleife steht waehrend des Einlesens nicht still",
+      pe["luecke"] < max(0.25, pe["dauer"] / 4), f"Luecke {pe['luecke']:.2f}s bei {pe['dauer']:.2f}s Einlesen")
+check("mehr Dokumente als eine Quelle fasst: Rest BENANNT, nicht still",
+      any("weitere Dokumente" in a["grund"] for a in pe["gross"][1]), pe["gross"][1])
+dz, dzd, dza, dzrest = pe["zeit"]
+# "Sekunden" steht nur im Grund der WANDUHR – der CPU-Deckel im Kind (Guertel fuer
+# einen gestorbenen Dienst) braeche sonst ebenso ab und die Probe waere stumm.
+check("Zeitgrenze (Wanduhr) bricht ab (mit Grund, ohne Rest im Arbeitsordner)",
+      not dzd and "Sekunden" in (dza[:1] or [{}])[0].get("grund", "") and dz < pe["dauer"] and not dzrest,
+      (round(dz, 2), dza, dzrest))
+check("Speichergrenze bricht ab (mit Grund)",
+      not pe["speicher"][0] and "Speicher" in (pe["speicher"][1][:1] or [{}])[0].get("grund", ""), pe["speicher"])
+check("hoechstens zwei Einlese-Laeufe gleichzeitig, danach wieder frei", pe["belegt"] and pe.get("wieder_frei"))
+check("git log laeuft ueber den Kindprozess", [d.get("titel") for d in pe["gitlog"]] == ["Fix Login"], pe["gitlog"])
+
+# Verdrahtung: beide Endpunkte zerlegen NUR ueber den begrenzten Prozess.
+_mb_baum = ast.parse((ROOT / "backend" / "main.py").read_text(encoding="utf-8"))
+_mb_fn = {n.name: n for n in ast.walk(_mb_baum) if isinstance(n, ast.AsyncFunctionDef)}
+
+
+def _ueber_prozess(fname, aufruf):
+    f = _mb_fn.get(fname)
+    if f is None:
+        return None, None
+    roh = [c for c in ast.walk(f) if isinstance(c, ast.Call)
+           and ast.unparse(c).startswith(("_me.ablage_lesen", "_me.gitlog_zerlegen", "asyncio.to_thread(_me."))]
+    im_platz = [w for w in ast.walk(f) if isinstance(w, ast.AsyncWith)
+                and any(ast.unparse(i.context_expr) == "_mp.platz()" for i in w.items)
+                and any(isinstance(a, ast.Await) and isinstance(a.value, ast.Call)
+                        and ast.unparse(a.value.func) == aufruf for a in ast.walk(w))]
+    return roh, im_platz
+
+
+for fname, aufruf in (("muster_quelle_dateien", "_mp.ablage_lesen"), ("muster_quelle_repo", "_mp.gitlog_zerlegen")):
+    roh, im_platz = _ueber_prozess(fname, aufruf)
+    if roh is None:
+        abbruch(f"Endpunkt {fname} nicht gefunden")
+    check(f"{fname}: kein Zerlegen im Dienstprozess", not roh, [ast.unparse(c)[:60] for c in roh])
+    check(f"{fname}: {aufruf} unter einem Platz (_mp.platz())", bool(im_platz))
+
 # ═══ [3] Analyse ════════════════════════════════════════════════════════════
 print("\n\033[1m[3] Analyse\033[0m")
 

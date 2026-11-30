@@ -20217,7 +20217,7 @@ async def muster_quelle_dateien(aid: str, qid: str, files: list[UploadFile] = Fi
     import secrets as _secrets
     import shutil as _sh
     from backend import muster_ablage as _ma
-    from backend import muster_einlesen as _me
+    from backend import muster_einlesen_prozess as _mp
     admin = _user_is_admin(user)
     meta, fehler = await asyncio.to_thread(_muster_antwort, _ma.holen, aid, user, admin)
     if fehler:
@@ -20230,21 +20230,31 @@ async def muster_quelle_dateien(aid: str, qid: str, files: list[UploadFile] = Fi
         return JSONResponse({"error": f"Zu wenig freier Speicher auf dem Server ({frei // 1024 ** 2} MB frei)."},
                             status_code=507)
     ergebnisse, abgelehnt = [], []
-    for f in files or []:
-        name = str(f.filename or "datei")
-        arbeit = _ma._ordner(aid) / f".einlesen-{_secrets.token_hex(4)}"
-        doks, abgl = await asyncio.to_thread(_me.ablage_lesen, name, f.file, arbeit)
-        abgelehnt.extend({"name": f"{name}: {a['name']}" if a["name"] != name else name, "grund": a["grund"]}
-                         for a in abgl)
-        if not doks:
-            if not abgl:
-                abgelehnt.append({"name": name, "grund": "Keine lesbaren Dokumente gefunden."})
-            continue
-        erg, fehler = await asyncio.to_thread(_muster_antwort, _ma.dokumente_anhaengen, aid, user, admin, qid,
-                                              doks, {"art": "datei", "name": name[:200], "dokumente": len(doks)})
-        if fehler:
-            return JSONResponse({"error": fehler, "abgelehnt": abgelehnt}, status_code=_muster_status(fehler))
-        ergebnisse.append({"name": name, **erg})
+    # Zerlegt wird im eigenen Prozess mit Zeit- und Speichergrenze, hoechstens
+    # zwei Uploads gleichzeitig (Befund N2: die Zerlegung haelt den GIL, im
+    # Thread stand die Ereignisschleife fuer alle still).
+    try:
+        async with _mp.platz():
+            for f in files or []:
+                name = str(f.filename or "datei")
+                arbeit = _ma._ordner(aid) / f".einlesen-{_secrets.token_hex(4)}"
+                doks, abgl = await _mp.ablage_lesen(name, f.file, arbeit)
+                abgelehnt.extend({"name": f"{name}: {a['name']}" if a["name"] != name else name,
+                                  "grund": a["grund"]} for a in abgl)
+                if not doks:
+                    if not abgl:
+                        abgelehnt.append({"name": name, "grund": "Keine lesbaren Dokumente gefunden."})
+                    continue
+                erg, fehler = await asyncio.to_thread(_muster_antwort, _ma.dokumente_anhaengen, aid, user, admin,
+                                                      qid, doks,
+                                                      {"art": "datei", "name": name[:200], "dokumente": len(doks)})
+                if fehler:
+                    return JSONResponse({"error": fehler, "abgelehnt": abgelehnt},
+                                        status_code=_muster_status(fehler))
+                ergebnisse.append({"name": name, **erg})
+    except _mp.Belegt:
+        return JSONResponse({"error": "Gerade werden schon zwei Uploads eingelesen – bitte gleich noch einmal "
+                                      "versuchen."}, status_code=429)
     meta2, _ = await asyncio.to_thread(_muster_antwort, _ma.holen, aid, user, admin)
     return JSONResponse({"ok": True, "dateien": ergebnisse, "abgelehnt": abgelehnt[:200],
                          "abgelehnt_gesamt": len(abgelehnt), "analyse": _muster_sicht(meta2 or meta)})
@@ -20262,8 +20272,10 @@ async def muster_quelle_repo(aid: str, qid: str, request: Request,
     oeffentliche Ziele nur mit Internet-Freigabe des Benutzers (sonst waere das
     Feld ein Umweg um die Sperre). Regeln und Deckel in backend/muster_repo."""
     import shutil as _sh
+    import secrets as _secrets
     from backend import muster_ablage as _ma
     from backend import muster_einlesen as _me
+    from backend import muster_einlesen_prozess as _mp
     from backend import muster_repo as _mr
     body = await _json_objekt(request)
     admin = _user_is_admin(user)
@@ -20298,7 +20310,15 @@ async def muster_quelle_repo(aid: str, qid: str, request: Request,
         except _mr.RepoFehler as e:
             print(f"[MUSTER] Repository-Abruf {name} durch {user} abgewiesen: {e}", flush=True)
             return JSONResponse({"error": str(e)}, status_code=400)
-    doks = await asyncio.to_thread(_me.gitlog_zerlegen, text, name) or []
+    # Zerlegen im begrenzten Prozess (Befund N2), wie beim Upload.
+    try:
+        async with _mp.platz():
+            doks = await _mp.gitlog_zerlegen(text, name, _ma._ordner(aid) / f".einlesen-{_secrets.token_hex(4)}")
+    except _mp.Belegt:
+        return JSONResponse({"error": "Gerade werden schon zwei Uploads eingelesen – bitte gleich noch einmal "
+                                      "versuchen."}, status_code=429)
+    except _me.EinlesenFehler as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
     if not doks:
         return JSONResponse({"error": "Im Repository wurden keine Commits gefunden."}, status_code=400)
     erg, fehler = await asyncio.to_thread(_muster_antwort, _ma.dokumente_anhaengen, aid, user, admin, qid,

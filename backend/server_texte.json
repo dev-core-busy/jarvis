@@ -2876,6 +2876,12 @@
    "nl": "Er lopen al twee ophaalacties – probeer het zo meteen opnieuw."
   },
   {
+   "de": "Gerade werden schon zwei Uploads eingelesen – bitte gleich noch einmal versuchen.",
+   "en": "Two uploads are already being processed – please try again shortly.",
+   "fr": "Deux téléversements sont déjà en cours de lecture – veuillez réessayer dans un instant.",
+   "nl": "Er worden al twee uploads ingelezen – probeer het zo meteen opnieuw."
+  },
+  {
    "de": "Höchstens 50 Server.",
    "en": "At most 50 servers.",
    "fr": "50 serveurs au maximum.",

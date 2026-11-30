@@ -72,7 +72,10 @@ tickets summary description created updated status priority resolution comment c
 null none true false undefined
 """.split())
 
-_RE_PFAD = re.compile(r"(?<![\w/.])(?:[\w-]+/)+[\w-]+(?:\.[A-Za-z0-9]{1,6})?")
+# Linear gebaut (Befund N2): ein Pfad beginnt nur am ANFANG eines [\w-]-Laufs
+# (``-`` steht deshalb im Lookbehind), und ``[\w-]++`` gibt nichts zurueck. Vorher
+# begann bei ``a-a-a-…`` an jedem ``-`` ein Versuch bis zum Laufende (20 KB = 1,5 s).
+_RE_PFAD = re.compile(r"(?<![\w/.-])(?:[\w-]++/)+[\w-]++(?:\.[A-Za-z0-9]{1,6})?")
 _RE_PUNKT = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){1,5}\b")
 _RE_CAMEL = re.compile(r"\b[A-Za-z][a-z0-9]+[A-Z][A-Za-z0-9]*\b|\b[A-Z]{2,}[a-z][A-Za-z0-9]*\b")
 _RE_SNAKE = re.compile(r"\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b")

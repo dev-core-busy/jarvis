@@ -9,8 +9,9 @@ Gemessen wird die WIRKUNG an einer echten Starlette-App mit der echten Weiche:
 - POST, kleine Antworten, Bilder: unkomprimiert
 - Regel am AST: ``main.py`` registriert die Weiche als LETZTE Middleware
   (aeusserste Schicht – sonst saehe no_cache_static einen gepackten Rumpf).
-  Ausgenommen ist allein die Host-Pruefung (Haertung B12): sie liegt noch
-  weiter aussen, fasst aber keinen Rumpf an – sie weist nur ab oder reicht durch.
+  Ausgenommen sind die Host-Pruefung (Haertung B12) und der Rumpf-Deckel
+  (Speicher-DoS, 2026-11-27): sie liegen weiter aussen, schreiben aber keinen
+  Antwort-Rumpf um – sie weisen nur ab oder reichen durch.
 
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 """
@@ -225,11 +226,14 @@ for k in ast.parse(MAIN).body:
                 registriert.append(k.name)
 check("Positivkontrolle: mehrere Middlewares gefunden", len(registriert) >= 5, registriert)
 check("KompressionsWeiche ist registriert", any("KompressionsWeiche" in r for r in registriert), registriert)
-# Die Host-Pruefung liegt bewusst noch aussen (tests/test_host_pruefung.py) und
-# fasst keinen Rumpf an; jede ANDERE Middleware muss innen liegen.
-AUSSEN_ERLAUBT = {"_host_pruefung.HostPruefung"}
+# Aussen duerfen nur Schichten liegen, die keinen ANTWORT-Rumpf umschreiben:
+# die Host-Pruefung (tests/test_host_pruefung.py) und der Rumpf-Deckel
+# (tests/test_rumpf_deckel.py) – er liest nur den ANFRAGE-Rumpf und muss vor
+# jeder anderen Middleware sitzen; seine eigenen 413 betreffen nur /api/-Pfade,
+# die die Weiche ohnehin nie packt. Jede ANDERE Middleware muss innen liegen.
+AUSSEN_ERLAUBT = {"_host_pruefung.HostPruefung", "_rumpf_deckel.RumpfDeckel"}
 innen = [r for r in registriert if r not in AUSSEN_ERLAUBT]
-check("…und zwar als LETZTE (= aeusserste Schicht, ausser der Host-Pruefung)",
+check("…und zwar als LETZTE (= aeusserste Schicht, ausser Host-Pruefung und Rumpf-Deckel)",
       bool(innen) and "KompressionsWeiche" in innen[-1], registriert[-3:])
 check("main.py benutzt GZipMiddleware nicht direkt (nur ueber die Weiche)",
       "GZipMiddleware" not in MAIN.replace("# ", ""))

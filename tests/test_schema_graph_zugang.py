@@ -1091,7 +1091,15 @@ chatjs = (F / "js/chat.js").read_text()
 check("chat.js schickt sql_schemata nur bei Auswahl und speichert sie je Sitzung",
       "if (_sq.length) msg.sql_schemata = _sq;" in chatjs and "body.sql_schemata = _sqlFilter.getSelection();" in chatjs
       and "_sqlFilter.setSelection((_sdata && _sdata.sql_schemata) || []);" in chatjs)
-panel = settings[settings.find('id="settings-tab-sql"'):settings.find('id="settings-tab-tracks"')]
+# Ende = das NAECHSTE Reiter-Panel, nicht ein fest benannter Nachbar: seit dem
+# Reiter "Mustererkennung" (2026-11-30) liegt zwischen SQL und Tracks ein
+# weiteres Panel, dessen Felder sonst dem SQL-Reiter zugerechnet wurden.
+_sql_anf = settings.find('id="settings-tab-sql"')
+_sql_end = settings.find('class="settings-tab-content"', _sql_anf + len('id="settings-tab-sql" class="settings-tab-content"'))
+_sql_end = settings.rfind('<', 0, _sql_end) if _sql_end > _sql_anf else -1   # Anfang des naechsten Tags
+panel = settings[_sql_anf:_sql_end if _sql_end > _sql_anf else len(settings)] if _sql_anf >= 0 else ""
+check("Positivkontrolle: SQL-Reiter-Panel gefunden und begrenzt",
+      _sql_anf >= 0 and _sql_end > _sql_anf and 'id="settings-tab-muster"' not in panel)
 check("Reiter: keine Ordner- und Gruppenfelder mehr", "sqadm-ordner" not in panel and "sqadm-grp" not in panel
       and "sqladm.groups" not in panel and 'id="sqadm-schemata"' in panel)
 feste_felder = sorted(set(re.findall(r'<(?:input|select|textarea)\b[^>]*\bid="([\w-]+)"', panel)))

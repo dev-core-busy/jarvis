@@ -76,7 +76,7 @@
                 var b = ev.target.closest ? ev.target.closest('button[data-loeschen]') : null;
                 if (b) self.loeschen(b.getAttribute('data-loeschen'), b.getAttribute('data-name') || '');
             });
-            document.addEventListener('jarvis-lang-changed', function () {
+            window.addEventListener('jarvis-lang-changed', function () {
                 if (self._daten) self._zeichnen();
             });
         },

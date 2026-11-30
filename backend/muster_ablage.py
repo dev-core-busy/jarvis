@@ -259,6 +259,43 @@ def loeschen(aid: str, benutzer: str, admin: bool) -> None:
         shutil.rmtree(o)
 
 
+def _ordner_groesse(o: Path) -> int:
+    """Belegter Platz einer Analyse in Bytes (Symlinks zaehlen nicht)."""
+    n = 0
+    for p in o.rglob("*"):
+        try:
+            if p.is_file() and not p.is_symlink():
+                n += p.stat().st_size
+        except OSError:
+            continue
+    return n
+
+
+def uebersicht() -> list[dict]:
+    """Alle Analysen aller Benutzer fuer die Verwaltung – NUR Metadaten.
+
+    Bewusst ohne Quellnamen, Dateinamen und Befunde: die Verwaltung soll
+    Platz und Besitz sehen, nicht den Inhalt fremder Analysen.
+    """
+    aus = []
+    for m in liste("", True):
+        quellen = m.get("quellen") or []
+        lauf = m.get("lauf") or {}
+        aus.append({
+            "id": m.get("id"),
+            "name": m.get("name", ""),
+            "besitzer": m.get("besitzer", ""),
+            "angelegt": m.get("angelegt"),
+            "geaendert": m.get("geaendert"),
+            "quellen": len(quellen),
+            "dokumente": sum(int(q.get("dokumente") or 0) for q in quellen),
+            "groesse": _ordner_groesse(_ordner(m["id"])),
+            "lauf": {"laeuft": bool(lauf.get("laeuft")), "ende": lauf.get("ende"),
+                     "phase": lauf.get("phase", ""), "fehler": bool(lauf.get("fehler"))},
+        })
+    return aus
+
+
 # ─── Quellen ────────────────────────────────────────────────────────────────
 
 def _quelle_finden(m: dict, qid: str) -> dict:

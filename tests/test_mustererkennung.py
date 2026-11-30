@@ -488,11 +488,162 @@ skt = ast.unparse(sk)
 check("Werkzeuge pruefen Zugang ueber muster_zugang und den gebundenen Auftraggeber",
       "_m.muster_zugang(user)" in skt and "_actor_cv.get()" in skt)
 
+# ═══ [4b] Verwaltung (Einstellungen -> Mustererkennung) ═════════════════════
+print("\n\033[1m[4b] Verwaltung\033[0m")
+mv = A.anlegen("Geheimprojekt Verwaltung", "dora")
+qv = A.quelle_anlegen(mv["id"], "dora", False, "QUELLNAME-NICHT-ZEIGEN")
+uebs = A.uebersicht()
+eintrag = [e for e in uebs if e.get("id") == mv["id"]]
+check("Positivkontrolle: Uebersicht kennt die Analyse eines anderen Benutzers", len(eintrag) == 1, len(eintrag))
+e0 = eintrag[0] if eintrag else {}
+check("Uebersicht nennt Ersteller und Zahl der Quellen", e0.get("besitzer") == "dora" and e0.get("quellen") == 1, e0)
+check("Uebersicht nennt belegten Platz (> 0, meta.json liegt dort)", isinstance(e0.get("groesse"), int) and e0.get("groesse", 0) > 0, e0.get("groesse"))
+check("Uebersicht gibt KEINE Quellnamen/Inhalte heraus", "QUELLNAME-NICHT-ZEIGEN" not in json.dumps(uebs, ensure_ascii=False), "")
+adm = []
+for n in ast.walk(baum):
+    if isinstance(n, ast.AsyncFunctionDef):
+        for dek in n.decorator_list:
+            if (isinstance(dek, ast.Call) and isinstance(dek.func, ast.Attribute) and isinstance(dek.func.value, ast.Name)
+                    and dek.func.value.id == "app" and dek.args and isinstance(dek.args[0], ast.Constant)
+                    and str(dek.args[0].value).startswith("/api/admin/muster")):
+                deps = {d.args[0].id for d in n.args.defaults + n.args.kw_defaults
+                        if isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "Depends"
+                        and d.args and isinstance(d.args[0], ast.Name)}
+                adm.append((dek.func.attr.upper(), dek.args[0].value, deps, n))
+check("Positivkontrolle: drei Verwaltungsrouten /api/admin/muster/*", len(adm) == 3, [(a_[0], a_[1]) for a_ in adm])
+check("Verwaltungsrouten haengen an require_local_auth (Admin)", all(d_ == {"require_local_auth"} for _, _, d_, _ in adm),
+      [(a_[1], a_[2]) for a_ in adm])
+get_fn = [n_ for m_, _, _, n_ in adm if m_ == "GET"]
+check("Liste geht ueber muster_ablage.uebersicht (nur Metadaten)",
+      bool(get_fn) and any(isinstance(c, ast.Attribute) and c.attr == "uebersicht" for c in ast.walk(get_fn[0])))
+del_fn = [n_ for m_, _, _, n_ in adm if m_ == "DELETE"]
+check("Loeschen prueft den laufenden Lauf VOR dem Loeschen",
+      bool(del_fn) and "_man.laeuft(aid)" in ast.unparse(del_fn[0]).split("_ma.loeschen")[0])
+
+# ═══ [4c] Repository-Abruf (backend/muster_repo) ════════════════════════════
+print("\n\033[1m[4c] Repository-Abruf\033[0m")
+import subprocess  # noqa: E402
+from backend import muster_repo as RP  # noqa: E402
+H = ["github.com", "gitlab.firma.local"]
+check("Positivkontrolle: gueltige Adresse geht durch",
+      RP.adresse_pruefen("https://github.com/firma/projekt", H) == ("https://github.com/firma/projekt", "github.com"))
+def _abgewiesen(adr, hosts=H):
+    try:
+        RP.adresse_pruefen(adr, hosts)
+        return False
+    except RP.RepoFehler:
+        return True
+for adr, warum in [("http://github.com/a/b", "nur https"), ("git://github.com/a/b", "kein git://"),
+                   ("ssh://github.com/a/b", "kein ssh"), ("file:///etc/passwd", "kein file"),
+                   ("https://u:p@github.com/a/b", "keine Anmeldedaten"), ("https://tok@github.com/a/b", "kein Token"),
+                   ("https://github.com.evil.example/a/b", "kein Suffix-Vergleich"), ("https://evil.example/a/b", "fremder Host"),
+                   ("https://github.com/", "ohne Pfad"), ("https://github.com/a/../b", "kein .."),
+                   ("https://github.com/a/b?x=1", "keine Parameter"), ("https://github.com/a/b c", "kein Leerzeichen"),
+                   ("-c x https://github.com/a/b", "kein Optionsschmuggel")]:
+    check(f"abgewiesen: {warum}", _abgewiesen(adr), adr)
+check("leere Freigabeliste = Abruf aus", _abgewiesen("https://github.com/a/b", []))
+check("Freigabeliste wird normiert", RP.hosts_lesen("GitHub.com, https://gitlab.firma.local/x\n github.com")
+      == ["github.com", "gitlab.firma.local"])
+_echt_adr = RP._adressen
+def _ziel(ips):
+    import ipaddress as _ip
+    RP._adressen = lambda h: [_ip.ip_address(x) for x in ips]
+    try:
+        return RP.ziel_pruefen("x"), None
+    except RP.RepoFehler as e:
+        return None, str(e)
+    finally:
+        RP._adressen = _echt_adr
+check("Ziel auf Loopback gesperrt", _ziel(["127.0.0.1"])[0] is None)
+check("Ziel auf Metadaten-Dienst (Link-Local) gesperrt", _ziel(["169.254.169.254"])[0] is None)
+check("Ziel IPv6-Loopback gesperrt", _ziel(["::1"])[0] is None)
+check("internes Ziel braucht kein Internet", _ziel(["10.1.2.3"])[0] is False)
+check("oeffentliches Ziel braucht Internet", _ziel(["140.82.121.3"])[0] is True)
+kb = RP.klon_befehl("https://github.com/a/b", "/tmp/x")
+for flag in ["protocol.allow=never", "protocol.https.allow=always", "http.followRedirects=false",
+             "credential.helper=", "--filter=blob:none", "--bare", "--single-branch", "--no-tags"]:
+    check(f"Klon mit {flag}", flag in kb, kb)
+check("Adresse steht hinter '--' (kein Optionsschmuggel)", kb.index("--") < kb.index("https://github.com/a/b")
+      if "--" in kb else False)
+lb = RP.log_befehl("/tmp/x")
+check("Log ohne Inhalte: --name-status und --no-renames (kein Nachladen)",
+      "--name-status" in lb and "--no-renames" in lb and "--stat" not in lb and "-p" not in lb)
+um = RP._umgebung("/tmp/h")
+check("Umgebung: keine Kennwortabfrage, keine fremde Konfiguration, kein Nachladen",
+      um.get("GIT_TERMINAL_PROMPT") == "0" and um.get("GIT_CONFIG_NOSYSTEM") == "1"
+      and um.get("GIT_CONFIG_GLOBAL") == "/dev/null" and um.get("GIT_NO_LAZY_FETCH") == "1")
+# Echte git-Laeufe gegen ein lokales Repository (kein Netz)
+quell = SANDKASTEN / "quellrepo"
+quell.mkdir()
+_genv = {"PATH": "/usr/bin:/bin", "HOME": str(SANDKASTEN), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+         "GIT_AUTHOR_NAME": "Probe", "GIT_AUTHOR_EMAIL": "probe@beispiel.de", "GIT_COMMITTER_NAME": "Probe",
+         "GIT_COMMITTER_EMAIL": "probe@beispiel.de", "GIT_AUTHOR_DATE": "2026-03-01T10:00:00+01:00",
+         "GIT_COMMITTER_DATE": "2026-03-01T10:00:00+01:00"}
+def _g(*a):
+    return subprocess.run(["git", "-C", str(quell), *a], env=_genv, capture_output=True, text=True)
+_g("init", "-q", "-b", "main")
+(quell / "modul_kasse.py").write_text("x = 1\n")
+_g("add", "."); _g("commit", "-q", "-m", "Kasse: Rundung korrigiert")
+(quell / "modul_kasse.py").write_text("x = 2\n"); (quell / "lager.py").write_text("y\n")
+_genv["GIT_AUTHOR_DATE"] = _genv["GIT_COMMITTER_DATE"] = "2026-03-05T09:00:00+01:00"
+_g("add", "."); r_ = _g("commit", "-q", "-m", "Lager angebunden")
+if r_.returncode != 0:
+    abbruch(f"lokales Test-Repository nicht anlegbar: {r_.stderr[:200]}")
+arb = SANDKASTEN / "arbeit-file"
+try:
+    RP.historie_holen("file://" + str(quell), arb)
+    file_ok = True
+except RP.RepoFehler:
+    file_ok = False
+check("git verweigert file:// (protocol.allow=never wirkt im echten Lauf)", file_ok is False)
+check("Arbeitsordner nach Fehlschlag entfernt", not arb.exists())
+# Positivweg: lokaler bare-Klon + der ECHTE log_befehl -> Zerlegung
+bare = SANDKASTEN / "bare.git"
+subprocess.run(["git", "clone", "-q", "--bare", str(quell), str(bare)], env=_genv, capture_output=True)
+code_, aus_, _ = RP._ausfuehren(RP.log_befehl(str(bare)), RP._umgebung(str(SANDKASTEN)), 30, RP.MAX_LOG_BYTES)
+doks_ = E.gitlog_zerlegen(aus_.decode(), "probe/repo") or []
+check("Positivkontrolle: echter log_befehl liefert beide Commits", code_ == 0 and len(doks_) == 2, (code_, len(doks_)))
+check("Commit-Datum und geaenderte Pfade kommen an",
+      any(d_.get("datum") == "2026-03-05" and "lager.py" in d_.get("text", "") for d_ in doks_), doks_[:1])
+fn_repo = fn.get("muster_quelle_repo")
+src_repo = ast.unparse(fn_repo) if fn_repo is not None else ""
+check("Positivkontrolle: Endpunkt muster_quelle_repo gefunden", bool(src_repo))
+i_net = src_repo.find("_user_has_internet_access(user)")
+i_hol = src_repo.find("_mr.historie_holen")
+def _ist_internet_riegel(n):
+    """``if oeffentlich and not _user_has_internet_access(user): return …`` am Syntaxbaum."""
+    if not (isinstance(n, ast.If) and isinstance(n.test, ast.BoolOp) and isinstance(n.test.op, ast.And)):
+        return False
+    namen = [w.id for w in n.test.values if isinstance(w, ast.Name)]
+    nicht = [w for w in n.test.values if isinstance(w, ast.UnaryOp) and isinstance(w.op, ast.Not)
+             and isinstance(w.operand, ast.Call) and isinstance(w.operand.func, ast.Name)
+             and w.operand.func.id == "_user_has_internet_access"]
+    # GENAU zwei Glieder: ein vorangestelltes ``False and`` o. ae. machte den
+    # Riegel wirkungslos und liesse beide Teile trotzdem stehen.
+    return (len(n.test.values) == 2 and namen == ["oeffentlich"] and len(nicht) == 1
+            and isinstance(n.body[0], ast.Return))
+riegel = [n for n in ast.walk(fn_repo) if _ist_internet_riegel(n)] if fn_repo is not None else []
+check("Internet-Freigabe wird VOR dem Abruf geprueft (oeffentliche Ziele, Abbruch mit return)",
+      len(riegel) == 1 and 0 <= i_net < i_hol, (len(riegel), i_net, i_hol))
+check("Adresse und Ziel werden VOR dem Abruf geprueft",
+      0 <= src_repo.find("_mr.adresse_pruefen") < i_hol and 0 <= src_repo.find("_mr.ziel_pruefen") < i_hol)
+check("Freigabeliste kommt aus der Einstellung muster_repo_hosts",
+      "config.get_setting('muster_repo_hosts'" in src_repo)
+
 # ═══ [5] Oberflaeche ════════════════════════════════════════════════════════
 print("\n\033[1m[5] Oberflaeche\033[0m")
 html = (ROOT / "frontend" / "muster.html").read_text(encoding="utf-8")
 js = (ROOT / "frontend" / "js" / "muster.js").read_text(encoding="utf-8")
 check("Seite bindet muster.js ein", re.search(r'<script src="/static/js/muster\.js\?v=\d+"></script>', html) is not None)
+acc = re.search(r'id="mu-datei"[^>]*accept="([^"]*)"', html)
+check("Dateiauswahl nimmt genau die Endungen an, die das Einlesen liest",
+      acc is not None and set(acc.group(1).split(",")) == set(E.ALLE_ENDUNGEN),
+      sorted(set(E.ALLE_ENDUNGEN) ^ set(acc.group(1).split(","))) if acc else "kein accept")
+check("Liste der angenommenen Quellen steht auf der Seite (aufklappbar)",
+      re.search(r'<details class="mu-formate" id="mu-formate">\s*<summary data-i18n="mu\.formats_head">', html) is not None
+      and 'data-i18n-html="mu.formats_body"' in html)
+check("Kachel 'Quelle hinzufuegen' verweist auf die Liste und oeffnet sie",
+      "data-aktion=\"formate\"" in js and "a === 'formate'" in js and "f.open = true" in js)
 check("Seite fragt permissions.muster (fail-closed zum Portal)", "!d.permissions.muster) { toPortal(); return; }" in js)
 portal = (ROOT / "frontend" / "portal.html").read_text(encoding="utf-8")
 check("Portal-Kachel vorhanden und versteckt vorbelegt", 'class="pt-card hidden" id="pt-card-muster" href="/muster"' in portal)
@@ -505,8 +656,28 @@ check("Freigabefelder lesen/schreiben", "lesen: 'muster_users',            schre
       and "lesen: 'muster_group',            schreiben: 'muster_allowed_group'" in sad)
 app = (ROOT / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
 check("Skill-Schalter meldet die Spalte", "dir_name === 'mustererkennung'" in app and "_rechteBereich('muster'" in app)
+st_html = (ROOT / "frontend" / "settings.html").read_text(encoding="utf-8")
+madm = (ROOT / "frontend" / "js" / "muster_admin.js").read_text(encoding="utf-8")
+check("Einstellungen: Reiter-Knopf + Inhalt vorhanden",
+      'id="settings-tab-btn-muster"' in st_html and 'id="settings-tab-muster"' in st_html)
+check("Einstellungen: muster_admin.js eingebunden",
+      re.search(r'<script src="/static/js/muster_admin\.js\?v=\d+"></script>', st_html) is not None)
+check("Reiter-Knopf haengt am Skill (TAB_BUTTONS)", re.search(r"mustererkennung:\s*'settings-tab-btn-muster'",
+      (ROOT / "frontend" / "js" / "skillcfg.js").read_text(encoding="utf-8")) is not None)
+check("app.js zeigt den Reiter und ruft MusterAdmin.onShow",
+      "target === 'muster' && tabMuster" in app and "window.MusterAdmin.onShow()" in app and "tabSql, tabMuster," in app)
+check("Reiter fragt die Verwaltungsroute ab", "'/api/admin/muster/analysen'" in madm)
+check("Einstellungen: Feld fuer die Repository-Server, gespeichert per PUT",
+      'id="muadm-repo-hosts"' in st_html and "'/api/admin/muster/einstellungen'" in madm and "method: 'PUT'" in madm)
+check("Seite: Repository-Abruf nur, wenn Server freigegeben sind",
+      "_repoHosts = d.repo_hosts || [];" in js and "if (_repoHosts.length) {" in js
+      and 'data-aktion="repo-holen"' in js and "/repo', { adresse: adresse }" in js)
+keys_adm = set(re.findall(r'data-i18n(?:-title|-placeholder|-html)?="(muadm\.\w+|settings\.tab\.muster)"', st_html)) \
+    | set(re.findall(r"t\('(muadm\.\w+)'", madm))
+check("Positivkontrolle: muadm.*-Schluessel gefunden", len(keys_adm) > 20, len(keys_adm))
 keys = set(re.findall(r'data-i18n(?:-title|-placeholder|-html)?="(mu\.\w+)"', html)) | set(re.findall(r"T\('(mu\.\w+)'", js)) \
-    | set(re.findall(r"\['(mu\.\w+)'", js)) | {"portal.card_muster", "portal.card_muster_desc", "rmx.col_muster"}
+    | set(re.findall(r"\['(mu\.\w+)'", js)) | {"portal.card_muster", "portal.card_muster_desc", "rmx.col_muster"} \
+    | keys_adm
 check("Positivkontrolle: mu.*-Schluessel gefunden", len(keys) > 50, len(keys))
 i18n = (ROOT / "frontend" / "js" / "i18n.js").read_text(encoding="utf-8")
 fr = (ROOT / "frontend" / "js" / "i18n_fr.js").read_text(encoding="utf-8")

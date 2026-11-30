@@ -29,6 +29,9 @@
     var _zielQuelle = null;
     var _offeneGruppen = null;   // Quelle, deren Gruppenauswahl offen ist
     var _laedtHoch = {};         // qid -> true, solange ein Upload laeuft
+    var _repoHosts = [];         // freigegebene Repository-Server (leer = Abruf aus)
+    var _offenesRepo = null;     // Quelle, deren Repository-Feld offen ist
+    var _holtRepo = {};          // qid -> true, solange ein Repository-Abruf laeuft
 
     function $(id) { return document.getElementById(id); }
     function token() {
@@ -97,6 +100,7 @@
     function ladeListe(waehle) {
         return api('GET', '/api/muster/analysen').then(function (d) {
             _analysen = d.analysen || [];
+            _repoHosts = d.repo_hosts || [];
             var sel = $('mu-analyse');
             sel.innerHTML = _analysen.map(function (m) {
                 return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>';
@@ -193,6 +197,25 @@
                     '</div><div class="mu-row" style="margin-top:4px">' +
                     '<button class="mu-btn" type="button" data-aktion="gruppen-speichern" data-q="' + esc(q.id) + '">' + esc(T('mu.apply', 'Übernehmen')) + '</button></div>';
             }
+            // Repository abrufen: nur wenn ein Administrator Server freigegeben hat.
+            var repoTeil = '';
+            if (_repoHosts.length) {
+                var holt = !!_holtRepo[q.id];
+                if (_offenesRepo === q.id || holt) {
+                    repoTeil = '<div class="mu-repo" data-repo-fuer="' + esc(q.id) + '">' +
+                        '<input class="mu-input" type="url" data-repo-adresse="' + esc(q.id) + '" maxlength="500" autocomplete="off"' +
+                            ' data-tabfill-nein="Adresse eines oeffentlichen Repositories – der Platzhalter ist ein Beispiel"' +
+                            ' placeholder="https://' + esc(_repoHosts[0]) + '/firma/projekt"' + (holt ? ' disabled' : '') + '>' +
+                        '<div class="mu-row" style="margin-top:4px">' +
+                            (holt ? '<span class="mu-zone-zahl"><span class="jv-pkg-spin" aria-hidden="true"></span> ' + esc(T('mu.repo_fetching', 'Historie wird geholt …')) + '</span>'
+                                  : '<button class="mu-btn" type="button" data-aktion="repo-holen" data-q="' + esc(q.id) + '"' + (laeuft ? ' disabled' : '') + '>' + esc(T('mu.repo_fetch', 'Historie holen')) + '</button>') +
+                        '</div>' +
+                        '<div class="mu-zone-zahl">' + esc(T('mu.repo_hint', 'Nur öffentliche Repositories, nur von: {h}', { h: _repoHosts.join(', ') })) + '</div>' +
+                    '</div>';
+                } else {
+                    repoTeil = '<button class="mu-beleg mu-repo-link" type="button" data-aktion="repo" data-q="' + esc(q.id) + '">' + esc(T('mu.repo_open', 'Repository abrufen …')) + '</button>';
+                }
+            }
             var laedt = !!_laedtHoch[q.id];
             return '<div class="mu-zone" data-zone="' + esc(q.id) + '">' +
                 '<div class="mu-zone-kopf">' +
@@ -206,6 +229,7 @@
                 (chips ? '<div class="mu-chips">' + chips + '</div>' : '') +
                 (inh ? '<div class="mu-inhalt">' + inh + '</div>' : '') +
                 gruppenAuswahl +
+                repoTeil +
                 '<div class="mu-zone-ziel" role="button" tabindex="0" data-aktion="waehlen" data-q="' + esc(q.id) + '">' +
                     (laedt ? '<span class="jv-pkg-spin" aria-hidden="true"></span><span>' + esc(T('mu.reading', 'Wird gelesen …')) + '</span>'
                            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>' +
@@ -218,6 +242,7 @@
             html += '<div class="mu-zone mu-zone-neu">' +
                 '<input data-tabfill-nein="Name einer neuen Quelle – der Platzhalter ist ein Beispiel" class="mu-input" id="mu-q-neu-name" maxlength="80" autocomplete="off" placeholder="' + esc(T('mu.source_ph', 'z. B. Jira-Tickets oder Code-Änderungen')) + '">' +
                 '<button class="mu-btn" type="button" data-aktion="q-neu">' + esc(T('mu.add_source', 'Quelle hinzufügen')) + '</button>' +
+                '<button class="mu-beleg mu-formate-link" type="button" data-aktion="formate" aria-controls="mu-formate">' + esc(T('mu.formats_head', 'Welche Quellen werden angenommen?')) + '</button>' +
             '</div>';
         }
         box.innerHTML = html;
@@ -264,6 +289,35 @@
         api('PATCH', '/api/muster/analysen/' + _meta.id + '/quellen/' + qid, { gruppen: ids })
             .then(function () { _offeneGruppen = null; return ladeAnalyse(_meta.id); })
             .catch(function (e) { melde('mu-quellen-status', e.message, 'fehler'); });
+    }
+
+    function repoHolen(qid) {
+        if (!_meta || _holtRepo[qid]) return;
+        var feld = document.querySelector('[data-repo-adresse="' + qid + '"]');
+        var adresse = feld ? feld.value.trim() : '';
+        if (!adresse) { melde('mu-quellen-status', T('mu.repo_empty', 'Bitte die Adresse des Repositories angeben.'), 'fehler'); return; }
+        _holtRepo[qid] = true;
+        zeichneZonen();
+        // Der Wert ueberlebt das Neuzeichnen nicht von selbst.
+        var neu = document.querySelector('[data-repo-adresse="' + qid + '"]');
+        if (neu) neu.value = adresse;
+        melde('mu-quellen-status', '');
+        api('POST', '/api/muster/analysen/' + _meta.id + '/quellen/' + qid + '/repo', { adresse: adresse }).then(function (d) {
+            var r = d.repo || {};
+            var text = T('mu.repo_ok', '{name}: {neu} Commits aufgenommen, {ers} ersetzt.', { name: r.name || adresse, neu: r.neu || 0, ers: r.ersetzt || 0 });
+            if (r.gekappt) text += ' ' + T('mu.upload_capped', '{n} wegen der Obergrenze der Quelle nicht aufgenommen.', { n: r.gekappt });
+            melde('mu-quellen-status', text, r.gekappt ? '' : 'ok');
+            _meta = d.analyse || _meta;
+            _offenesRepo = null;
+        }).catch(function (e) {
+            melde('mu-quellen-status', e.message, 'fehler');
+        }).then(function () {
+            delete _holtRepo[qid];
+            zeichneAlles();
+            // Nach einem Fehler steht das Feld wieder mit der Adresse da.
+            var f = document.querySelector('[data-repo-adresse="' + qid + '"]');
+            if (f && !f.value) f.value = adresse;
+        });
     }
 
     function hochladen(qid, dateien) {
@@ -565,13 +619,29 @@
                 ladeGruppen().then(zeichneZonen);
             }
             else if (a === 'gruppen-speichern') gruppenSpeichern(q);
+            else if (a === 'repo') {
+                _offenesRepo = _offenesRepo === q ? null : q;
+                zeichneZonen();
+                var rf = document.querySelector('[data-repo-adresse="' + q + '"]');
+                if (rf) rf.focus();
+            }
+            else if (a === 'repo-holen') repoHolen(q);
             else if (a === 'beleg') belegOeffnen(q, z.getAttribute('data-d'));
+            else if (a === 'formate') {
+                // Die Liste steht direkt unter den Zonen; oeffnen und den Fokus auf
+                // ihre Kopfzeile setzen (kein scrollIntoView – Register).
+                var f = $('mu-formate');
+                if (f) { f.open = true; var s = f.querySelector('summary'); if (s) s.focus({ preventScroll: true }); }
+            }
         });
         document.addEventListener('keydown', function (e) {
             if (e.key !== 'Enter' && e.key !== ' ') return;
             var z = e.target.closest ? e.target.closest('[data-aktion="waehlen"]') : null;
             if (z) { e.preventDefault(); _zielQuelle = z.getAttribute('data-q'); $('mu-datei').click(); }
             if (e.key === 'Enter' && e.target.id === 'mu-q-neu-name') { e.preventDefault(); quelleNeu(); }
+            if (e.key === 'Enter' && e.target.getAttribute && e.target.getAttribute('data-repo-adresse')) {
+                e.preventDefault(); repoHolen(e.target.getAttribute('data-repo-adresse'));
+            }
         });
         var zonen = $('mu-zonen');
         ['dragenter', 'dragover'].forEach(function (typ) {

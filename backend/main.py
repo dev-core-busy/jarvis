@@ -2156,6 +2156,9 @@ _ACTION_DETAILS = [
     ("POST",   r"/api/admin/oidc",                      "Einstellungen · IdP-Anmeldung geändert"),
     ("POST",   r"/api/admin/oidc/test",                 "Einstellungen · IdP-Verbindung getestet"),
     ("DELETE", r"/api/admin/oidc/bindungen/[^/]+",      "Einstellungen · IdP-Bindung gelöst"),
+    ("DELETE", r"/api/admin/muster/analysen/[^/]+",     "Einstellungen · Mustererkennung · Analyse gelöscht"),
+    ("PUT",    r"/api/admin/muster/einstellungen",      "Einstellungen · Mustererkennung · Repository-Server geändert"),
+    ("POST",   r"/api/muster/analysen/[^/]+/quellen/[^/]+/repo", "Mustererkennung · Repository abgerufen"),
     # Fehleranalyse (Einstellungen -> Fehleranalyse)
     ("POST",   r"/api/fehleranalyse/dossier",           "Einstellungen · Fehleranalyse · Dossier erstellt"),
     ("POST",   r"/api/fehleranalyse/analyse",           "Einstellungen · Fehleranalyse · Analyse angefordert"),
@@ -20101,9 +20104,11 @@ def _muster_sicht(meta: dict) -> dict:
 @app.get("/api/muster/analysen")
 async def muster_liste(user: str = Depends(require_muster_access)):
     from backend import muster_ablage as _ma
+    from backend import muster_repo as _mr
     liste = await asyncio.to_thread(_ma.liste, user, _user_is_admin(user))
     return JSONResponse({"ok": True, "analysen": [_muster_sicht(m) for m in liste],
-                         "ich": _norm_login(user)})
+                         "ich": _norm_login(user),
+                         "repo_hosts": _mr.hosts_lesen(config.get_setting("muster_repo_hosts", ""))})
 
 
 @app.post("/api/muster/analysen")
@@ -20245,6 +20250,66 @@ async def muster_quelle_dateien(aid: str, qid: str, files: list[UploadFile] = Fi
                          "abgelehnt_gesamt": len(abgelehnt), "analyse": _muster_sicht(meta2 or meta)})
 
 
+# Hoechstens zwei Repository-Abrufe gleichzeitig (Netz, Platte, git-Prozesse).
+_MUSTER_REPO_SEM = asyncio.Semaphore(2)
+
+
+@app.post("/api/muster/analysen/{aid}/quellen/{qid}/repo")
+async def muster_quelle_repo(aid: str, qid: str, request: Request,
+                             user: str = Depends(require_muster_access)):
+    """Commit-Historie eines OEFFENTLICHEN Repositories selbst holen (statt
+    ``git log`` von Hand abzulegen). Nur Server aus ``muster_repo_hosts``;
+    oeffentliche Ziele nur mit Internet-Freigabe des Benutzers (sonst waere das
+    Feld ein Umweg um die Sperre). Regeln und Deckel in backend/muster_repo."""
+    import shutil as _sh
+    from backend import muster_ablage as _ma
+    from backend import muster_einlesen as _me
+    from backend import muster_repo as _mr
+    body = await _json_objekt(request)
+    admin = _user_is_admin(user)
+    meta, fehler = await asyncio.to_thread(_muster_antwort, _ma.holen, aid, user, admin)
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    if not any(q.get("id") == qid for q in meta.get("quellen") or []):
+        return JSONResponse({"error": "Unbekannte Quelle."}, status_code=404)
+    if (meta.get("lauf") or {}).get("laeuft"):
+        return JSONResponse({"error": "Die Analyse läuft gerade – bitte erst abbrechen."}, status_code=409)
+    hosts = _mr.hosts_lesen(config.get_setting("muster_repo_hosts", ""))
+    try:
+        adresse, host = _mr.adresse_pruefen(body.get("adresse"), hosts)
+        oeffentlich = await asyncio.to_thread(_mr.ziel_pruefen, host)
+    except _mr.RepoFehler as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    if oeffentlich and not _user_has_internet_access(user):
+        return JSONResponse({"error": "Für Repositories im Internet fehlt dir die Internet-Freigabe "
+                                      "(Sicherheit → Berechtigungen, Spalte „Internet“)."}, status_code=403)
+    frei = _sh.disk_usage(_ma._basis()).free
+    if frei < MUSTER_UPLOAD_MIN_FREI:
+        return JSONResponse({"error": f"Zu wenig freier Speicher auf dem Server ({frei // 1024 ** 2} MB frei)."},
+                            status_code=507)
+    if _MUSTER_REPO_SEM.locked():
+        return JSONResponse({"error": "Gerade laufen schon zwei Abrufe – bitte gleich noch einmal versuchen."},
+                            status_code=429)
+    _note_activity(user, request)
+    name = _mr.name_aus_adresse(adresse)
+    async with _MUSTER_REPO_SEM:
+        try:
+            text = await asyncio.to_thread(_mr.historie_holen, adresse, _mr.arbeitsordner_neu(_ma._ordner(aid)))
+        except _mr.RepoFehler as e:
+            print(f"[MUSTER] Repository-Abruf {name} durch {user} abgewiesen: {e}", flush=True)
+            return JSONResponse({"error": str(e)}, status_code=400)
+    doks = await asyncio.to_thread(_me.gitlog_zerlegen, text, name) or []
+    if not doks:
+        return JSONResponse({"error": "Im Repository wurden keine Commits gefunden."}, status_code=400)
+    erg, fehler = await asyncio.to_thread(_muster_antwort, _ma.dokumente_anhaengen, aid, user, admin, qid,
+                                          doks, {"art": "repo", "name": name, "dokumente": len(doks)})
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    print(f"[MUSTER] Repository {name} durch {user} abgerufen: {len(doks)} Commits", flush=True)
+    meta2, _ = await asyncio.to_thread(_muster_antwort, _ma.holen, aid, user, admin)
+    return JSONResponse({"ok": True, "repo": {"name": name, **erg}, "analyse": _muster_sicht(meta2 or meta)})
+
+
 @app.delete("/api/muster/analysen/{aid}/quellen/{qid}/dateien")
 async def muster_quelle_leeren(aid: str, qid: str, user: str = Depends(require_muster_access)):
     from backend import muster_ablage as _ma
@@ -20310,6 +20375,55 @@ async def muster_gruppen(user: str = Depends(require_muster_access)):
     from backend import knowledge_groups as _kg
     gruppen = await asyncio.to_thread(_kg.auswahlliste)
     return JSONResponse({"ok": True, "gruppen": gruppen})
+
+
+@app.get("/api/admin/muster/analysen")
+async def muster_admin_liste(user: str = Depends(require_local_auth)):
+    """Einstellungen -> Mustererkennung: alle Analysen (nur Metadaten). Haengt
+    an der Admin-Rolle, NICHT an der Freigabe – die Verwaltung muss auch ohne
+    eigene Freigabe aufraeumen koennen."""
+    from backend import muster_ablage as _ma
+    from backend import muster_analyse as _man
+    from backend import muster_repo as _mr
+    liste = await asyncio.to_thread(_ma.uebersicht)
+    for e in liste:
+        e["lauf"]["laeuft"] = bool(e["lauf"].get("laeuft")) or _man.laeuft(e["id"])
+    return JSONResponse({
+        "ok": True,
+        "analysen": liste,
+        "skill_aktiv": _skill_active(_MUSTER_SKILL),
+        "repo_hosts": _mr.hosts_lesen(config.get_setting("muster_repo_hosts", "")),
+    })
+
+
+@app.put("/api/admin/muster/einstellungen")
+async def muster_admin_einstellungen(request: Request, user: str = Depends(require_local_auth)):
+    """Server, von denen die Mustererkennung oeffentliche Repositories holen
+    darf (leer = Abruf aus). Gespeichert wird die normierte Liste."""
+    from backend import muster_repo as _mr
+    body = await _json_objekt(request)
+    _note_activity(user, request)
+    hosts = _mr.hosts_lesen(body.get("repo_hosts"))
+    if len(hosts) > 50:
+        return JSONResponse({"error": "Höchstens 50 Server."}, status_code=400)
+    await asyncio.to_thread(config.save_setting, "muster_repo_hosts", ", ".join(hosts))
+    print(f"[MUSTER] Repository-Server durch {user} gesetzt: {', '.join(hosts) or '(keine)'}", flush=True)
+    return JSONResponse({"ok": True, "repo_hosts": hosts})
+
+
+@app.delete("/api/admin/muster/analysen/{aid}")
+async def muster_admin_loeschen(aid: str, request: Request, user: str = Depends(require_local_auth)):
+    """Analyse eines beliebigen Benutzers loeschen (Verwaltung)."""
+    from backend import muster_ablage as _ma
+    from backend import muster_analyse as _man
+    _note_activity(user, request)
+    if _man.laeuft(aid):
+        return JSONResponse({"error": "Die Analyse läuft gerade – bitte erst abbrechen."}, status_code=409)
+    _, fehler = await asyncio.to_thread(_muster_antwort, _ma.loeschen, aid, user, True)
+    if fehler:
+        return JSONResponse({"error": fehler}, status_code=_muster_status(fehler))
+    print(f"[MUSTER] Analyse {aid} durch {user} in den Einstellungen gelöscht", flush=True)
+    return JSONResponse({"ok": True})
 
 
 @app.on_event("startup")

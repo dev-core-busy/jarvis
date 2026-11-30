@@ -876,6 +876,13 @@
             ]);
         }
 
+        function _initMusterCollapse() {
+            _collapseInit([
+                { hdr: 'mu-sect-repo-hdr',   body: 'mu-sect-repo-body',   tog: 'mu-sect-repo-tog'   },
+                { hdr: 'mu-sect-liste-hdr',  body: 'mu-sect-liste-body',  tog: 'mu-sect-liste-tog'  },
+            ]);
+        }
+
         function _initFeedbackCollapse() {
             _collapseInit([
                 { hdr: 'fb-sect-form-hdr', body: 'fb-sect-form-body', tog: 'fb-sect-form-tog' },
@@ -922,6 +929,7 @@
         const tabFeedback = document.getElementById('settings-tab-feedback');
         const tabNewsfeed = document.getElementById('settings-tab-newsfeed');
         const tabSql = document.getElementById('settings-tab-sql');
+        const tabMuster = document.getElementById('settings-tab-muster');
         const tabSap     = document.getElementById('settings-tab-sap');
         const tabVemas   = document.getElementById('settings-tab-vemas');
         const tabKundenverwaltung = document.getElementById('settings-tab-kundenverwaltung');
@@ -943,7 +951,7 @@
             Array.from(document.querySelectorAll('.settings-tab-content'))
                 .concat([tabProfiles, tabInstructions, tabSkills, tabWhatsApp, tabKnowledge, tabGoogle,
                          tabVision, tabBranding, tabConfluence, tabJira, tabSap, tabVemas, tabEmail,
-                         tabTracks, tabExcel, tabAimouse, tabFeedback, tabNewsfeed, tabSql,
+                         tabTracks, tabExcel, tabAimouse, tabFeedback, tabNewsfeed, tabSql, tabMuster,
                          tabKundenverwaltung, tabSupport, tabMcp, tabTelemetry, tabFehleranalyse,
                          tabSecurity, tabCron], tabsSkillCfg)
                 .filter(Boolean)));
@@ -1096,6 +1104,11 @@
                     tabSql.classList.add('active');
                     _initSqlCollapse();
                     if (window.SqlAdmin) window.SqlAdmin.onShow();
+                } else if (target === 'muster' && tabMuster) {
+                    tabMuster.style.display = '';
+                    tabMuster.classList.add('active');
+                    _initMusterCollapse();
+                    if (window.MusterAdmin) window.MusterAdmin.onShow();
                 } else if (target === 'sap' && tabSap) {
                     tabSap.style.display = '';
                     tabSap.classList.add('active');

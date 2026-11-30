@@ -2862,6 +2862,30 @@
    "en": "Unknown knowledge group: {w1}",
    "fr": "Groupe de connaissances inconnu : {w1}",
    "nl": "Onbekende kennisgroep: {w1}"
+  },
+  {
+   "de": "Für Repositories im Internet fehlt dir die Internet-Freigabe (Sicherheit → Berechtigungen, Spalte „Internet“).",
+   "en": "You lack internet permission for repositories on the internet (Security → Permissions, column “Internet”).",
+   "fr": "Il vous manque l’autorisation Internet pour les dépôts sur Internet (Sécurité → Autorisations, colonne « Internet »).",
+   "nl": "U mist de internetmachtiging voor repositories op internet (Beveiliging → Rechten, kolom ‘Internet’)."
+  },
+  {
+   "de": "Gerade laufen schon zwei Abrufe – bitte gleich noch einmal versuchen.",
+   "en": "Two downloads are already running – please try again shortly.",
+   "fr": "Deux récupérations sont déjà en cours – veuillez réessayer dans un instant.",
+   "nl": "Er lopen al twee ophaalacties – probeer het zo meteen opnieuw."
+  },
+  {
+   "de": "Höchstens 50 Server.",
+   "en": "At most 50 servers.",
+   "fr": "50 serveurs au maximum.",
+   "nl": "Hoogstens 50 servers."
+  },
+  {
+   "de": "Im Repository wurden keine Commits gefunden.",
+   "en": "No commits were found in the repository.",
+   "fr": "Aucun commit n’a été trouvé dans le dépôt.",
+   "nl": "Er zijn geen commits in de repository gevonden."
   }
  ]
 }

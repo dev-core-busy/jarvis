@@ -8966,6 +8966,16 @@ body.light .cp-karte .kb-btn-danger { color: color-mix(in srgb, var(--danger) 78
    an Namensfeld, Titel und Dateiname, damit ein langer Name nichts aus der
    Zeile schiebt. */
 .sqadm-schema { margin-bottom: 1rem; }
+/* Einstellungen -> Mustererkennung: Uebersicht aller Analysen */
+.muadm-tab-wrap { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.muadm-tab td { padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--border); vertical-align: middle;
+                color: var(--text-primary); overflow-wrap: anywhere; }
+.muadm-tab .muadm-zahl { text-align: right; white-space: nowrap; }
+.muadm-tab .muadm-akt { width: 1%; white-space: nowrap; text-align: right; }
+.muadm-del { background: none; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px;
+             color: var(--text-secondary); cursor: pointer; line-height: 0; }
+.muadm-del:hover { color: var(--danger); border-color: var(--border); }
+.muadm-del:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sqadm-schema > .kb-collapse-header { gap: 12px; }
 .sqadm-titel { min-width: 0; overflow-wrap: anywhere; }
 .sqadm-kopf-re { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }

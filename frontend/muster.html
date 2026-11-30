@@ -62,6 +62,7 @@
         .mu-card.is-zu .mu-card-body { display: none; }
         .mu-card-body { padding-top: 8px; }
         .mu-hint { color: var(--text-secondary); font-size: .82rem; line-height: 1.55; }
+        .mu-intro { margin: 0 0 12px; font-size: .88rem; max-width: 900px; }
         .mu-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
         .mu-status { font-size: .82rem; color: var(--text-secondary); }
         .mu-status.is-fehler { color: color-mix(in srgb, var(--danger) 72%, #fff); }
@@ -108,6 +109,19 @@
             color: var(--text-primary); outline: none; }
         .mu-zone-ziel svg { width: 26px; height: 26px; }
         .mu-zone-neu { align-items: stretch; justify-content: center; }
+        .mu-formate-link { align-self: center; font-size: .8rem; }
+        .mu-repo-link { align-self: flex-start; font-size: .8rem; }
+        .mu-repo { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px;
+            display: flex; flex-direction: column; gap: 4px; }
+        .mu-repo .mu-input { width: 100%; box-sizing: border-box; }
+        .mu-formate { margin-top: 12px; border: 1px solid var(--border); border-radius: 10px;
+            background: var(--bg-secondary); padding: 8px 12px; }
+        .mu-formate > summary { cursor: pointer; font-size: .85rem; font-weight: 600; color: var(--text-primary); }
+        .mu-formate-body { color: var(--text-secondary); font-size: .82rem; line-height: 1.55; }
+        .mu-formate-body p { margin: 10px 0 4px; }
+        .mu-formate-body ul { margin: 0; padding-left: 1.2rem; }
+        .mu-formate-body li { margin: 2px 0; }
+        .mu-formate-body code { font-size: .78rem; }
         .mu-chips { display: flex; flex-wrap: wrap; gap: 4px; }
         .mu-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
             border-radius: 999px; border: 1px solid var(--border); font-size: .75rem;
@@ -214,7 +228,8 @@
 
         <!-- ═══ Analyse waehlen / anlegen ═══ -->
         <div class="mu-card">
-            <div class="mu-row" style="margin-top:0">
+            <p class="mu-hint mu-intro" data-i18n="mu.intro">Die Mustererkennung sucht Zusammenhänge, die in keiner einzelnen Quelle sichtbar sind. Du legst Material wie Ticket-Exporte, Code-Änderungen oder E-Mails nebeneinander ab, und die Analyse zeigt, welche Begriffe quellübergreifend auftauchen, wo sich Meldungen nach einem Ereignis häufen und welche Themen plötzlich zunehmen. Daraus formuliert die KI Hypothesen, die du über die verlinkten Belege selbst prüfen kannst.</p>
+            <div class="mu-row">
                 <label class="mu-lbl" for="mu-analyse" data-i18n="mu.analysis">Analyse</label>
                 <select class="mu-select" id="mu-analyse"></select>
                 <button class="mu-ico" id="mu-umbenennen" type="button" data-i18n-title="mu.rename" title="Umbenennen"></button>
@@ -237,8 +252,16 @@
             <div class="mu-card-body">
                 <p class="mu-hint" data-i18n="mu.sources_hint">Jede Kachel ist eine Quelle. Ziehe ein ZIP-Archiv oder einzelne Dateien darauf (oder klicke darauf) – erkannt werden Jira-Exporte (CSV, JSON, XML), git log, E-Mails, Tabellen mit Datumsspalte und jede lesbare Datei. Alternativ liest eine Quelle Wissensgruppen aus der Wissensdatenbank. Abgelegte Inhalte bleiben in dieser Analyse und landen nicht in der allgemeinen Wissenssuche.</p>
                 <div class="mu-zonen" id="mu-zonen"></div>
+                <!-- Angenommene Quellen: geoeffnet auch ueber den Verweis in der Kachel
+                     „Quelle hinzufuegen" (muster.js, data-aktion="formate"). Statisch,
+                     damit das Neuzeichnen der Zonen sie nicht zuklappt. -->
+                <details class="mu-formate" id="mu-formate">
+                    <summary data-i18n="mu.formats_head">Welche Quellen werden angenommen?</summary>
+                    <div class="mu-formate-body" data-i18n-html="mu.formats_body"><p><b>Angenommen</b> – je Quelle ein ZIP-Archiv oder einzelne Dateien:</p><ul><li><b>Jira-Exporte</b> als CSV, JSON (REST-Suche) oder XML (RSS-Export) – ein Dokument je Ticket, Datum = Erstellt.</li><li><b>git log</b> als .txt, .log oder .patch – im Standardformat, gern mit <code>--stat</code>, <code>--name-status</code> oder <code>-p</code>, nicht mit <code>--oneline</code>. Ein Dokument je Commit.</li><li><b>E-Mails</b> als .eml.</li><li><b>Tabellen</b> (CSV, TSV) mit einer Datumsspalte – ein Dokument je Zeile.</li><li><b>Sonstige lesbare Dateien</b>: Text, Markdown, Quelltext, Konfiguration, HTML, PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx) – ein Dokument je Datei.</li><li><b>Wissensgruppen</b> aus der Wissensdatenbank – über das Etikett-Symbol an der Quelle.</li></ul><p><b>Nicht direkt</b>:</p><ul><li><b>Öffentliche Repositories</b> holt {marke} selbst: an der Quelle „Repository abrufen …“ wählen und die Adresse eintragen – sofern ein Administrator den Server freigegeben hat. <b>Private Repositories</b> nicht: dafür im ausgecheckten Repository <code>git log --stat &gt; git-log.txt</code> ausführen und die Datei ablegen. Ein als ZIP heruntergeladenes Repository liefert nur den Dateistand ohne Historie – als Datum gilt dann das Dateidatum im Archiv.</li><li>Übersprungen werden alte Office-Formate (.doc, .xls, .ppt), Outlook-Nachrichten (.msg), Bilder, Dateien ohne Endung (z. B. Dockerfile), versteckte Ordner wie .git oder .github und ZIP-Archive in einem ZIP-Archiv.</li><li>Höchstens 200 MB je Datei, 50.000 Einträge je Archiv und 20.000 Dokumente je Quelle.</li></ul></div>
+                </details>
+                <!-- accept = muster_einlesen.ALLE_ENDUNGEN (Waechter test_mustererkennung [5]) -->
                 <input type="file" id="mu-datei" multiple class="hidden"
-                       accept=".zip,.csv,.tsv,.json,.xml,.txt,.log,.patch,.diff,.md,.eml,.html,.htm,.pdf,.docx,.xlsx,.pptx">
+                       accept=".abap,.adoc,.bat,.c,.cfg,.conf,.cpp,.cs,.css,.csv,.diff,.docx,.eml,.go,.gradle,.h,.hpp,.htm,.html,.ini,.java,.js,.json,.jsx,.kt,.log,.m,.md,.pas,.patch,.pdf,.php,.pl,.pptx,.properties,.ps1,.py,.r,.rb,.rs,.rst,.scala,.scss,.sh,.sql,.swift,.toml,.ts,.tsv,.tsx,.txt,.vb,.vue,.xlsx,.xml,.yaml,.yml,.zip">
                 <div class="mu-status" id="mu-quellen-status" style="margin-top:8px"></div>
             </div>
         </div>
@@ -323,15 +346,15 @@
 <script src="/static/js/syspackages.js?v=27"></script>
 <script src="/static/js/sysload.js?v=12"></script>
 <script src="/static/js/fusszeile.js?v=1"></script>
-<script src="/static/js/i18n.js?v=560"></script>
-<script src="/static/js/i18n_fr.js?v=34"></script>
-<script src="/static/js/i18n_nl.js?v=18"></script>
+<script src="/static/js/i18n.js?v=565"></script>
+<script src="/static/js/i18n_fr.js?v=39"></script>
+<script src="/static/js/i18n_nl.js?v=23"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
 <script src="/static/js/theme.js?v=3"></script>
 <script src="/static/js/branding.js?v=31"></script>
 <script src="/static/js/logo_home.js?v=1"></script>
 <script src="/static/js/seite_breit.js?v=1"></script>
-<script src="/static/js/muster.js?v=1"></script>
+<script src="/static/js/muster.js?v=3"></script>
 <script src="/static/js/settings_btn.js?v=15"></script>
 <script src="/static/js/activity.js?v=3"></script>
 <script src="/static/js/issues.js?v=17"></script>

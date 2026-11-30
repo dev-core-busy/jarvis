@@ -68,6 +68,8 @@
         newsfeed:           'settings-tab-btn-newsfeed',
         // Wie newsfeed: handgebaute Oberflaeche (sql_admin.js).
         schema_graph:       'settings-tab-btn-sql',
+        // Wie schema_graph: handgebaute Oberflaeche (muster_admin.js).
+        mustererkennung:    'settings-tab-btn-muster',
     };
 
 

@@ -100,6 +100,9 @@ SCHEIN_MAX_VERSUCHE = 3
 # Einmal-Code der App-Anmeldung: der Client tauscht ihn sofort nach der
 # Rueckkehr ein – zwei Minuten sind reichlich und halten das Fenster klein.
 APP_CODE_TTL_S = 120
+# Offene Bestaetigung einer App-Anmeldung (Befund Mythos 5.2, N5): der Benutzer
+# liest die Seite und klickt – fuenf Minuten, danach von vorn.
+APP_FREIGABE_TTL_S = 300
 # Wie lange der Eintrag einer IdP-Anmeldung je Browser vorgehalten wird.
 IDP_SITZUNG_TTL_S = 24 * 3600
 MAX_EINTRAEGE = 2000
@@ -759,6 +762,9 @@ VORGAENGE = Ablage(VORGANG_TTL_S)
 SCHEINE = Ablage(SCHEIN_TTL_S)
 # Einmal-Codes der App-Anmeldung (siehe "Anmeldung aus den Clients" unten).
 APP_CODES = Ablage(APP_CODE_TTL_S)
+# Bestaetigte App-Anmeldungen warten hier auf den Klick (N5); Schluessel steht
+# nur im Cookie des Browsers, in dem die Anmeldung lief.
+APP_FREIGABEN = Ablage(APP_FREIGABE_TTL_S)
 # Je Browser, der sich ueber den IdP angemeldet hat: das Konto. Schluessel steht im Sitzungs-Cookie ``__Host-jarvis_idp`` (main.py).
 IDP_SITZUNGEN = Ablage(IDP_SITZUNG_TTL_S)
 
@@ -1019,6 +1025,13 @@ def verbindung_testen(issuer: str, ca_cert: str | None) -> dict[str, Any]:
 # wertlos – und nach zwei Minuten ohnehin verfallen.
 
 APP_ARTEN = ("outlook", "excel", "browser", "ai-maus")
+# Arten, deren Rueckkehr NICHT der Server bestimmt (Befund Mythos 5.2, N5):
+# ein Loopback-Port gehoert irgendeinem Benutzer des Rechners (Terminalserver),
+# eine Erweiterung irgendeinem Profil. Hier stellt der Server den Code erst
+# nach einem Klick auf einer Bestaetigungsseite aus ("<Client> meldet sich als
+# <Konto> an") – ein zugeschickter Start-Link allein reicht nicht mehr. Outlook
+# und Excel brauchen das nicht: ihre Fertigseite liegt auf dem Server selbst.
+APP_ARTEN_MIT_BESTAETIGUNG = ("browser", "ai-maus")
 # Fertigseite der Office-Add-ins (relativ zum Ursprung der Rueckkehr).
 OFFICE_FERTIG_PFAD = "/addin/idp-fertig.html"
 # PKCE S256: base64url(SHA-256) ohne Auffuellung ist immer 43 Zeichen lang.
@@ -1030,9 +1043,22 @@ _ZUSTAND_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 _PFAD_RE = r"/[A-Za-z0-9._~/-]{0,200}"
 # Chrome/Edge: Erweiterungskennung = 32 Buchstaben a–p; Firefox: 40 Hex-Zeichen.
 _RUECK_BROWSER = (
-    re.compile(r"^https://[a-p]{32}\.chromiumapp\.org" + _PFAD_RE + r"$"),
-    re.compile(r"^https://[0-9a-f]{40}\.extensions\.allizom\.org" + _PFAD_RE + r"$"),
+    re.compile(r"^https://([a-p]{32})\.chromiumapp\.org" + _PFAD_RE + r"$"),
+    re.compile(r"^https://([0-9a-f]{40})\.extensions\.allizom\.org" + _PFAD_RE + r"$"),
 )
+# Befund Mythos 5.2, N5 (2026-11-30): jede Kennung galt – eine FREMDE
+# Erweiterung mit identity bekam ueber einen zugeschickten Start-Link den
+# Code. Jetzt nur noch die eigene:
+#   Chrome/Edge: Kennung aus dem oeffentlichen Schluessel key in
+#     browser-addon/manifest.json (sha256 des DER, erste 32 Hex-Zeichen auf
+#     a–p abgebildet) – ohne key hinge sie am Installationsordner.
+#   Firefox: identity.getRedirectURL() ist sha1(Add-on-ID) als Hex, die ID
+#     steht fest in browser-addon/manifest.firefox.json (gecko.id).
+# Waechter test_oidc_anmeldung.py rechnet beide aus den Manifesten nach.
+BROWSER_KENNUNGEN = frozenset({
+    "ebaakmblfkohgobiloljcpommakipbcd",                         # Chrome/Edge
+    "73c2705eebd2a0cdcc633521567c0a6414f7a283",                 # Firefox
+})
 _RUECK_LOOPBACK = re.compile(r"^http://(?:127\.0\.0\.1|\[::1\]):(\d{4,5})" + _PFAD_RE + r"$")
 
 
@@ -1054,7 +1080,11 @@ def app_rueck(art: str, rueck: str, ursprung: str) -> str:
             return ""
         return ursprung.rstrip("/") + OFFICE_FERTIG_PFAD
     if art == "browser":
-        return rueck if any(m.match(rueck) for m in _RUECK_BROWSER) else ""
+        for m in _RUECK_BROWSER:
+            t = m.match(rueck)
+            if t and t.group(1) in BROWSER_KENNUNGEN:
+                return rueck
+        return ""
     if art == "ai-maus":
         m = _RUECK_LOOPBACK.match(rueck)
         if not m or not 1024 <= int(m.group(1)) <= 65535:

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="no-referrer">
+    <title data-i18n="idpok.titel">Anmeldung bestätigen</title>
+    <link rel="stylesheet" href="/static/css/theme.css?v=85">
+    <!--
+        Bestaetigungsseite der IdP-Anmeldung aus AI-Maus und Browser-Erweiterung
+        (Befund Mythos 5.2, N5). Der Einmal-Code entsteht erst nach dem Klick auf
+        "Anmelden" – ein zugeschickter Start-Link allein fuehrt nur bis hierher.
+        Kein Inline-Skript (Inhaltsrichtlinie), siehe js/idp_bestaetigen.js.
+    -->
+    <style>
+        body { font-family: var(--font-body); background: var(--bg-primary);
+               color: var(--text-primary); display: flex; align-items: center;
+               justify-content: center; min-height: 100vh; margin: 0; padding: 16px;
+               box-sizing: border-box; font-size: 14px; }
+        .ib-karte { background: var(--bg-secondary); border: 1px solid var(--border);
+                    border-radius: 12px; padding: 24px; max-width: 440px; width: 100%;
+                    box-sizing: border-box; }
+        .ib-karte h1 { font-size: 18px; margin: 0 0 16px; }
+        .ib-feld { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px;
+                   margin-bottom: 16px; }
+        .ib-feld dt { color: var(--text-secondary); }
+        .ib-feld dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+        .ib-hinweis { color: var(--text-secondary); line-height: 1.5; margin: 0 0 20px; }
+        .ib-knoepfe { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+        .ib-knopf { font: inherit; padding: 9px 18px; border-radius: 8px; cursor: pointer;
+                    border: 1px solid var(--border); background: var(--bg-input);
+                    color: var(--text-primary); }
+        .ib-knopf-haupt { background: var(--accent); border-color: var(--accent);
+                          color: var(--text-on-accent); }
+        .ib-knopf:disabled { opacity: 0.6; cursor: default; }
+        .ib-zeile { display: flex; align-items: center; gap: 10px; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+<script src="/static/js/theme_frueh.js?v=1"></script>
+    <div class="ib-karte">
+        <div class="ib-zeile" id="ib-laedt">
+            <span class="jv-pkg-spin" aria-hidden="true"></span>
+            <span data-i18n="idpok.laedt">Anmeldung wird geprüft …</span>
+        </div>
+        <div class="hidden" id="ib-frage">
+            <h1 data-i18n="idpok.titel">Anmeldung bestätigen</h1>
+            <dl class="ib-feld">
+                <dt data-i18n="idpok.programm">Programm</dt>
+                <dd>
+                    <span class="hidden" id="ib-client-browser" data-i18n="idpok.client_browser">Browser-Erweiterung</span>
+                    <span class="hidden" id="ib-client-ai-maus" data-i18n="idpok.client_ai_maus">AI-Maus</span>
+                </dd>
+                <dt data-i18n="idpok.konto">Konto</dt>
+                <dd id="ib-konto"></dd>
+            </dl>
+            <p class="ib-hinweis" data-i18n="idpok.hinweis">Nur bestätigen, wenn diese Anmeldung gerade selbst in diesem Programm gestartet wurde. Kam der Link von jemand anderem: abbrechen.</p>
+            <div class="ib-knoepfe">
+                <button type="button" class="ib-knopf" id="ib-nein" data-i18n="idpok.abbrechen">Abbrechen</button>
+                <button type="button" class="ib-knopf ib-knopf-haupt" id="ib-ja" data-i18n="idpok.anmelden">Anmelden</button>
+            </div>
+        </div>
+        <div class="ib-zeile hidden" id="ib-weiter">
+            <span class="jv-pkg-spin" aria-hidden="true"></span>
+            <span data-i18n="idpok.weiter">Anmeldung wird an das Programm übergeben …</span>
+        </div>
+        <p class="hidden" id="ib-abgelaufen" data-i18n="idpok.abgelaufen">Diese Anmeldung ist abgelaufen oder bereits abgeschlossen. Bitte im Programm erneut anmelden.</p>
+        <p class="hidden" id="ib-fehler" data-i18n="idpok.fehler">Die Anmeldung konnte nicht abgeschlossen werden. Bitte im Programm erneut anmelden.</p>
+    </div>
+<script src="/static/js/sitzung.js?v=4"></script>
+<script src="/static/js/konto_hinweise.js?v=4"></script>
+<script src="/static/js/icons.js?v=11"></script>
+<script src="/static/js/pwreveal.js?v=5"></script>
+<script src="/static/js/auswahlliste.js?v=1"></script>
+<script src="/static/js/i18n.js?v=567"></script>
+<script src="/static/js/i18n_fr.js?v=41"></script>
+<script src="/static/js/i18n_nl.js?v=25"></script>
+<script src="/static/js/idp_bestaetigen.js?v=1"></script>
+</body>
+</html>

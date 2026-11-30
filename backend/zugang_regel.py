@@ -87,6 +87,7 @@ AUSNAHMEN: dict[tuple[str, str], tuple[str, str]] = {
     ("GET", "/addin/manifest.xml"): ("seite", "Outlook-Add-in-Manifest (wird von Office ohne Sitzung geladen)"),
     ("GET", "/addin/taskpane.html"): ("seite", "Outlook-Aufgabenbereich (Rahmen)"),
     ("GET", "/addin/idp-fertig.html"): ("seite", "Fertigseite der IdP-Anmeldung im Office-Dialog (ohne Daten)"),
+    ("GET", "/idp-bestaetigen"): ("seite", "Bestaetigungsseite der App-Anmeldung (ohne Daten)"),
     ("GET", "/addin/icon-{groesse}.png"): ("seite", "Add-in-Symbol"),
     ("GET", "/excel-addin/manifest.xml"): ("seite", "Excel-Add-in-Manifest"),
     ("GET", "/excel-addin/taskpane.html"): ("seite", "Excel-Aufgabenbereich (Rahmen)"),
@@ -102,6 +103,8 @@ AUSNAHMEN: dict[tuple[str, str], tuple[str, str]] = {
     ("GET", "/api/login/oidc/callback"): ("anmeldung", "Rueckkehr vom IdP (state + Browser-Cookie)"),
     ("POST", "/api/login/oidc/einloesen"): ("anmeldung", "Einloese-Schein der IdP-Anmeldung gegen Sitzung"),
     ("POST", "/api/login/oidc/app-einloesen"): ("anmeldung", "Einmal-Code + PKCE eines Clients gegen Bearer-Token"),
+    ("GET", "/api/login/oidc/app-bestaetigung"): ("anmeldung", "Bestaetigungsseite: Client und Konto (nur mit Cookie aus dem Callback)"),
+    ("POST", "/api/login/oidc/app-bestaetigen"): ("anmeldung", "App-Anmeldung bestaetigen/ablehnen, erst dann Einmal-Code"),
     ("GET", "/api/security/my-block"): ("selbst", "eigene Sperr-Info – auch fuer gesperrte Konten, prueft das Token selbst"),
     # ── oeffentlich ──
     ("GET", "/api/health"): ("oeffentlich", "Zustandsabfrage, liefert nur ok"),

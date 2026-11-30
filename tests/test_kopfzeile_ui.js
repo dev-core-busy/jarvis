@@ -52,7 +52,13 @@ const THEME = lies('frontend/css/theme.css');
 // Seiten: alle HTML-Dateien mit Anmeldung (sitzung.js) – ausser der reinen
 // API-Beschreibung fuer Support-Systeme, die keine Titelleiste hat. Die Liste
 // wird GEMESSEN, nicht gepflegt: eine neue Seite ist von selbst dabei.
-const OHNE_LEISTE = { 'support-api.html': 'Doku-Seite ohne Titelleiste und ohne Anmeldung' };
+const OHNE_LEISTE = {
+    'support-api.html': 'Doku-Seite ohne Titelleiste und ohne Anmeldung',
+    // Zwischenschritt der IdP-Anmeldung aus AI-Maus/Browser (Befund N5): noch
+    // keine Sitzung, nur Frage und zwei Knoepfe – eine Titelleiste haette
+    // nichts anzuzeigen. sitzung.js laedt sie nur fuer pwreveal.js.
+    'idp-bestaetigen.html': 'Bestaetigungsseite der App-Anmeldung, vor jeder Sitzung',
+};
 const SEITEN = fs.readdirSync(path.join(ROOT, 'frontend'))
     .filter((f) => f.endsWith('.html'))
     .filter((f) => /\/static\/js\/sitzung\.js/.test(lies('frontend/' + f)))

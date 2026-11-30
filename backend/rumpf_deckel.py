@@ -35,6 +35,7 @@ GRENZEN: dict[str, int] = {
     "/api/verify-token": KLEIN,
     "/api/login/oidc/einloesen": KLEIN,
     "/api/login/oidc/app-einloesen": KLEIN,
+    "/api/login/oidc/app-bestaetigen": KLEIN,
     "/api/addin/diag": KLEIN,
     "/api/addin/sso": KLEIN,
     "/api/csp-report": KLEIN,

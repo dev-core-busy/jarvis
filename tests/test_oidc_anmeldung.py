@@ -636,6 +636,8 @@ class _Req:
         self.query_params = dict(query or {})
         self.cookies = dict(cookies or {})
         self.headers = dict(headers or {})
+        # Host-Kopf passend zu base_url (wie bei uvicorn); N1-Proben setzen ihn selbst.
+        self.headers.setdefault("host", "jarvis.beispiel.de")
         self.scope = {}
         self.client = types.SimpleNamespace(host="192.0.2.7")
         self.base_url = "https://jarvis.beispiel.de/"
@@ -723,8 +725,12 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
         "_user_sessions": types.SimpleNamespace(record_login=lambda *a, **k: None,
                                                 record_logout=lambda *a, **k: None),
         "AuthStateUnlesbar": AuthStateUnlesbar,
+        # Namensliste der Host-Pruefung (Befund N1): nur diese Namen gehoeren dem Server.
+        "_host_pruefung": types.SimpleNamespace(
+            erlaubt=lambda h: str(h or "").lower().rsplit(":", 1)[0] in SERVER_NAMEN),
         "_OIDC_COOKIE_VORGANG": "__Host-jarvis_oidc",
         "_OIDC_COOKIE_SCHEIN": "__Host-jarvis_oidc_schein",
+        "_OIDC_COOKIE_APP_FREIGABE": "__Host-jarvis_app_ok",
         "_OIDC_AD_MODI": AD_MODI,
         "_OIDC_TEXTFELDER": _konstante("_OIDC_TEXTFELDER"),
         "Depends": lambda f=None: None, "require_local_auth": None,
@@ -738,6 +744,8 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
               "_oidc_zugaenge_holen", "_idp_zugaenge_uebernehmen",
               "_oidc_ursprung", "_oidc_ursprung_adresse", "_oidc_start_umleitung",
               "_oidc_ursprung_sig", "_oidc_app_ursprung", "_oidc_app_parameter",
+              "_oidc_office_ursprung", "_oidc_office_ursprung_zulaessig",
+              "_oidc_app_freigabe", "oidc_app_bestaetigung", "oidc_app_bestaetigen",
               "_oidc_app_einloesen_ablauf", "logout", "oidc_start",
               "_oidc_braucht_2fa", "_oidc_bindung_festschreiben", "_totp_code_pruefen",
               "oidc_bindungen_lesen", "oidc_bindung_loesen", "_oidc_ad_claim"):
@@ -777,6 +785,13 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
         setattr(backend, mod.__name__.rsplit(".", 1)[1], mod)
     return ns, log
 
+
+# Namen, die der Server von sich kennt (Attrappe der Host-Pruefung), und das
+# ECHTE addin-Modul mit steuerbarer fester Basis (statt backend.config).
+SERVER_NAMEN = {"jarvis.beispiel.de", "192.0.2.30", "localhost", "127.0.0.1"}
+from backend import addin as _addin_echt  # noqa: E402
+_ADDIN_FEST = {"basis": ""}
+_addin_echt._feste_basis = lambda: _ADDIN_FEST["basis"]
 
 EINST = {"oidc_aktiv": True, "oidc_issuer": ISS, "oidc_client_id": CID,
          "oidc_client_secret": "geheim", "ad_server": "dc.beispiel", "ad_domain": "firma.local"}
@@ -1219,8 +1234,8 @@ def _pkce(verifier):
 VER = "v" * 20 + "Abc123_-.~" + "w" * 20          # 50 Zeichen, RFC 7636
 CHA = _pkce(VER)
 ZUS = "zustand_1234"
-CHROME = "https://" + "abcdefghijklmnopabcdefghijklmnop" + ".chromiumapp.org/"
-FIREFOX = "https://" + "0123456789abcdef0123456789abcdef01234567" + ".extensions.allizom.org/"
+CHROME = "https://" + "ebaakmblfkohgobiloljcpommakipbcd" + ".chromiumapp.org/"
+FIREFOX = "https://" + "73c2705eebd2a0cdcc633521567c0a6414f7a283" + ".extensions.allizom.org/"
 LOOP = "http://127.0.0.1:53111/jarvis-anmeldung/x1/"
 
 # Positivkontrolle: die Rechnung des Pruefstands entspricht der des Moduls –
@@ -1243,7 +1258,10 @@ pruefe(O.app_rueck("browser", CHROME, U) == CHROME and O.app_rueck("browser", FI
        and O.app_rueck("browser", CHROME + "anmeldung", U) == CHROME + "anmeldung",
        "Browser: chromiumapp.org und extensions.allizom.org der Erweiterung")
 _schlecht_browser = [
-    "https://boese.example/", "http://" + CHROME[8:], CHROME.replace("abcd", "ABCD"),
+    "https://boese.example/", "http://" + CHROME[8:], CHROME.replace("ebaak", "EBAAK"),
+    # N5: wohlgeformt, aber FREMDE Erweiterung
+    "https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/",
+    "https://0123456789abcdef0123456789abcdef01234567.extensions.allizom.org/",
     "https://abcdefghijklmnopabcdefghijklmno.chromiumapp.org/",      # 31 Zeichen
     "https://" + "q" * 32 + ".chromiumapp.org/",                    # q liegt nicht in a-p
     CHROME[:-1] + ".boese.example/", CHROME + "?x=1", CHROME + "#x",
@@ -1252,6 +1270,21 @@ _schlecht_browser = [
 pruefe_d(all(O.app_rueck("browser", r, U) == "" for r in _schlecht_browser),
        "Browser: fremde Hosts, http, falsche Kennung, Anhaengsel, Abfrageteil -> abgewiesen",
        str([r for r in _schlecht_browser if O.app_rueck("browser", r, U)]))
+# N5: die erlaubten Kennungen sind die der EIGENEN Erweiterung – aus den
+# Manifesten nachgerechnet (Chrome/Edge: sha256 des oeffentlichen Schluessels,
+# Firefox: sha1 der gecko-ID, so bildet Firefox identity.getRedirectURL()).
+_mf_c = json.loads((ROOT / "browser-addon" / "manifest.json").read_text(encoding="utf-8"))
+_mf_f = json.loads((ROOT / "browser-addon" / "manifest.firefox.json").read_text(encoding="utf-8"))
+_kid = "".join(chr(ord("a") + int(c, 16)) for c in
+               hashlib.sha256(base64.b64decode(_mf_c.get("key", ""))).hexdigest()[:32]) \
+    if _mf_c.get("key") else ""
+_fid = hashlib.sha1(str(((_mf_f.get("browser_specific_settings") or {}).get("gecko") or {})
+                        .get("id", "")).encode()).hexdigest()
+pruefe_d(bool(_kid) and O.BROWSER_KENNUNGEN == frozenset({_kid, _fid}),
+         "N5: erlaubte Kennungen == Kennung aus manifest.json-key + sha1(gecko-ID)",
+         "%s / %s gegen %s" % (_kid, _fid, sorted(O.BROWSER_KENNUNGEN)))
+pruefe(CHROME[8:40] == _kid and FIREFOX[8:48] == _fid,
+       "N5: Proben-Adressen sind die der eigenen Erweiterung (sonst Positivkontrolle wertlos)")
 pruefe(O.app_rueck("ai-maus", LOOP, U) == LOOP
        and O.app_rueck("ai-maus", "http://[::1]:5000/a", U) == "http://[::1]:5000/a",
        "AI-Maus: Loopback 127.0.0.1 und [::1]")
@@ -1322,6 +1355,65 @@ _rq3.base_url = "https://192.0.2.30/"
 pruefe(ns["_oidc_app_ursprung"](_rq3) == "https://192.0.2.30",
        "gefaelschter Ursprung (Signatur passt nicht) -> der eigene, nie der fremde")
 
+# ── N1 (Befund Mythos 5.2, 2026-11-30): der Ursprung kommt nie aus dem Host-Kopf ──
+# Positivkontrolle: der Aufbau unterscheidet bekannte und fremde Namen, sonst
+# waeren die Abweisungen unten trivial wahr.
+pruefe(ns["_oidc_office_ursprung"](_Req()) == "https://jarvis.beispiel.de",
+       "N1 Positivkontrolle: bekannter Host-Kopf -> sein Ursprung")
+
+
+def _boese_req(query, host="boese.example"):
+    r = _Req(query=query, headers={"host": host})
+    r.base_url = "https://%s/" % host
+    return r
+
+
+_u_b = ns["_oidc_start_umleitung"](_boese_req(_app_q("outlook")), "https://192.0.2.30/cb")
+_uq_b = parse_qs(urlparse(_u_b or "").query)
+pruefe_d(_u_b is not None and _uq_b.get("app") == ["outlook"]
+         and "ursprung" not in _uq_b and "usig" not in _uq_b,
+         "N1: Umleitung mit fremdem Host-Kopf signiert KEINEN Ursprung", str(_uq_b))
+_rq_b = _boese_req({k: v[0] for k, v in _uq_b.items()}, host="192.0.2.30")
+_rq_b.base_url = "https://192.0.2.30/"
+pruefe(ns["_oidc_app_ursprung"](_rq_b) == "https://192.0.2.30",
+       "N1: nach so einer Umleitung gilt der Name der Rueckkehradresse, nie der fremde")
+pruefe(ns["_oidc_app_ursprung"](_boese_req(_app_q("outlook"))) == "",
+       "N1: ohne Umleitung und mit fremdem Host-Kopf -> kein Ursprung")
+_p_b, _g_b = ns["_oidc_app_parameter"](_boese_req(_app_q("outlook")))
+pruefe(_p_b is None and "nicht erlaubt" in _g_b,
+       "N1: Office-Anmeldung unter fremdem Namen -> abgewiesen (keine Rueckkehr)")
+_p_m, _g_m = ns["_oidc_app_parameter"](_boese_req(_app_q("ai-maus", rueck=LOOP)))
+pruefe(_p_m is not None and _p_m.get("rueck") == LOOP,
+       "N1: AI-Maus/Browser haengen nicht am Host-Kopf (Loopback bleibt erlaubt)")
+pruefe(ns["_oidc_app_ursprung"](_boese_req(_app_q("outlook"), host="localhost")) == "",
+       "N1: nur lokal gueltiger Name (localhost) -> kein Ursprung")
+# Eine Signatur ueber einen fremden Ursprung (alter Link, vor der Korrektur
+# ausgestellt, oder kuenftig ein anderer Fehler) traegt allein nicht.
+_sig_b = ns["_oidc_ursprung_sig"]("https://boese.example")
+_rq_s = _Req(query=dict(_app_q("outlook"), ursprung="https://boese.example", usig=_sig_b),
+             headers={"host": "192.0.2.30"})
+_rq_s.base_url = "https://192.0.2.30/"
+pruefe(ns["_oidc_app_ursprung"](_rq_s) == "https://192.0.2.30",
+       "N1: gueltig signierter, aber fremder Ursprung -> abgewiesen")
+_alt_sig = hmac.new(b"pruefstand-geheimnis", b"oidc-ursprung:https://jarvis.beispiel.de",
+                    hashlib.sha256).hexdigest()[:32]
+_rq_alt = _Req(query=dict(_app_q("outlook"), ursprung="https://jarvis.beispiel.de", usig=_alt_sig),
+               headers={"host": "192.0.2.30"})
+_rq_alt.base_url = "https://192.0.2.30/"
+pruefe(ns["_oidc_app_ursprung"](_rq_alt) == "https://192.0.2.30",
+       "N1: Signatur im alten Format (vor der Korrektur) gilt nicht mehr")
+# Feste Add-in-Basis: sie gilt, der Host-Kopf spielt keine Rolle.
+_ADDIN_FEST["basis"] = "https://addin.beispiel.de"
+try:
+    pruefe(ns["_oidc_app_ursprung"](_boese_req(_app_q("outlook"))) == "https://addin.beispiel.de",
+           "N1: feste Add-in-Basis gilt auch bei fremdem Host-Kopf")
+    _sig_f = ns["_oidc_ursprung_sig"]("https://jarvis.beispiel.de")
+    _rq_f = _Req(query=dict(_app_q("outlook"), ursprung="https://jarvis.beispiel.de", usig=_sig_f))
+    pruefe(ns["_oidc_app_ursprung"](_rq_f) == "https://addin.beispiel.de",
+           "N1: mit fester Basis gilt ein anderer mitgereichter Ursprung nicht")
+finally:
+    _ADDIN_FEST["basis"] = ""
+
 
 def _callback_app(app, **kw):
     _tok = kw.pop("tok", None)
@@ -1337,16 +1429,83 @@ def _callback_app(app, **kw):
 
 
 APP = {"art": "ai-maus", "rueck": LOOP, "challenge": CHA, "zustand": ZUS}
+# ── N5 (Befund Mythos 5.2, 2026-11-30): AI-Maus und Browser erst nach Bestaetigung ──
+pruefe(O.APP_ARTEN_MIT_BESTAETIGUNG == ("browser", "ai-maus"),
+       "N5: Bestaetigung fuer die Arten, deren Rueckkehr nicht der Server bestimmt")
+_codes_vorher = set(O.APP_CODES._d)
 r, log = _callback_app(APP)
-_cq = parse_qs(urlparse(_ziel(r)).query)
-_code = (_cq.get("code") or [""])[0]
-pruefe(r.status_code == 303 and _ziel(r).startswith(LOOP + "?") and _cq.get("zustand") == [ZUS]
-       and _code and "fehler" not in _cq,
-       "Callback (App): 303 an die Rueckkehr des Clients mit Einmal-Code und zustand")
+_ok_cookie = (r.cookies.get("__Host-jarvis_app_ok") or (None,))[0]
+pruefe_d(r.status_code == 303 and _ziel(r) == "/idp-bestaetigen" and bool(_ok_cookie),
+         "N5: Callback (AI-Maus) -> Bestaetigungsseite, Schluessel nur im Cookie",
+         "%s %s" % (r.status_code, _ziel(r)))
+pruefe(set(O.APP_CODES._d) == _codes_vorher and "code" not in _ziel(r),
+       "N5: vor dem Klick gibt es KEINEN Einmal-Code")
 pruefe("__Host-jarvis_oidc_schein" not in r.cookies, "Callback (App): kein Einloese-Schein im Cookie")
+
+
+def _bestaetigung(cookie, einst=None):
+    ns, _ = _ns(EINST if einst is None else einst)
+    r = asyncio.run(ns["oidc_app_bestaetigung"](_Req(cookies={"__Host-jarvis_app_ok": cookie})))
+    return r, json.loads(bytes(r.body).decode() or "{}")
+
+
+def _bestaetigen(cookie, body, einst=None):
+    ns, log = _ns(EINST if einst is None else einst)
+    r = asyncio.run(ns["oidc_app_bestaetigen"](
+        _Req(cookies={"__Host-jarvis_app_ok": cookie} if cookie else {}, body=body)))
+    return r, json.loads(bytes(r.body).decode() or "{}"), log
+
+
+r, d = _bestaetigung(_ok_cookie)
+pruefe(r.status_code == 200 and d.get("art") == "ai-maus" and d.get("konto") == "m.muster"
+       and set(d) == {"success", "art", "konto"},
+       "N5: Seite erfaehrt Client und Konto – und sonst nichts (kein challenge, keine Zugaenge)")
+r, d = _bestaetigung("geraten")
+pruefe(r.status_code == 401, "N5: ohne passendes Cookie nichts zu bestaetigen")
+r, d, log = _bestaetigen("", {"bestaetigt": True})
+pruefe(r.status_code == 401 and set(O.APP_CODES._d) == _codes_vorher,
+       "N5: Bestaetigen ohne Cookie (fremde Seite, zugeschickter Link) -> kein Code")
+r, d, log = _bestaetigen(_ok_cookie, {"bestaetigt": True}, einst={})
+pruefe(r.status_code == 401 and set(O.APP_CODES._d) == _codes_vorher,
+       "N5: IdP inzwischen aus -> kein Code")
+r, log = _callback_app(APP)
+_ok_cookie = (r.cookies.get("__Host-jarvis_app_ok") or (None,))[0]
+r, d, log = _bestaetigen(_ok_cookie, {"bestaetigt": True})
+_cq = parse_qs(urlparse(d.get("ziel", "")).query)
+_code = (_cq.get("code") or [""])[0]
+pruefe(r.status_code == 200 and d.get("ziel", "").startswith(LOOP + "?") and _cq.get("zustand") == [ZUS]
+       and _code and "fehler" not in _cq,
+       "Bestaetigt: Ziel ist die Rueckkehr des Clients mit Einmal-Code und zustand")
+pruefe((r.cookies.get("__Host-jarvis_app_ok") or ("x",))[0] is None,
+       "N5: Cookie der Bestaetigung wird danach geloescht")
 _eintrag = O.APP_CODES.lesen(_code)
 pruefe(bool(_eintrag) and _eintrag.get("konto") == "m.muster" and _eintrag.get("challenge") == CHA
        and _eintrag.get("art") == "ai-maus", "Einmal-Code traegt Konto, Art und challenge")
+pruefe("rueck" not in (_eintrag or {}) and "zustand" not in (_eintrag or {}),
+       "N5: Einmal-Code traegt nur, was das Einloesen braucht")
+r, d, log = _bestaetigen(_ok_cookie, {"bestaetigt": True})
+pruefe(r.status_code == 401, "N5: eine Bestaetigung gilt EINMAL")
+for _rumpf, _fall in (({"bestaetigt": False}, "Abbrechen"), ({"bestaetigt": "true"}, "Text 'true'"),
+                      ({}, "leerer Rumpf"), (["x"], "kein Objekt")):
+    r, log = _callback_app(APP)
+    _k = (r.cookies.get("__Host-jarvis_app_ok") or (None,))[0]
+    _vor = set(O.APP_CODES._d)
+    r, d, log = _bestaetigen(_k, _rumpf)
+    _cq = parse_qs(urlparse(d.get("ziel", "")).query)
+    pruefe_d(r.status_code == 200 and _cq.get("fehler") == ["abgebrochen"] and "code" not in _cq
+             and set(O.APP_CODES._d) == _vor,
+             "N5: %s -> fehler=abgebrochen an den Client, KEIN Code" % _fall, str(d))
+pruefe(any(a == "anmeldung_fehlgeschlagen" and kw.get("ergebnis") == "abgebrochen"
+           for a, kw in log["sicherheit"]), "N5: Ablehnung steht im Sicherheitsprotokoll")
+_BR = dict(APP, art="browser", rueck=CHROME)
+r, log = _callback_app(_BR)
+pruefe(_ziel(r) == "/idp-bestaetigen", "N5: Browser-Erweiterung ebenfalls ueber die Bestaetigung")
+_vor = set(O.APP_CODES._d)
+r, log = _callback_app({"art": "outlook", "rueck": "https://jarvis.beispiel.de/addin/idp-fertig.html",
+                        "challenge": CHA, "zustand": ZUS})
+pruefe(_ziel(r).startswith("https://jarvis.beispiel.de/addin/idp-fertig.html?")
+       and "code=" in _ziel(r) and "__Host-jarvis_app_ok" not in r.cookies,
+       "N5: Office (Rueckkehr setzt der Server) ohne Zwischenschritt")
 pruefe(log.get("freigabe") == ["m.muster"], "Callback (App): dieselbe Freigabepruefung wie im Portal")
 r, log = _callback_app(APP, freigabe="nein")
 _cq = parse_qs(urlparse(_ziel(r)).query)
@@ -1411,6 +1570,18 @@ pruefe('name="referrer" content="no-referrer"' in _fs, "Fertigseite: Adresse mit
 pruefe(not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", _fs), "Fertigseite: kein Inline-Skript (Inhaltsrichtlinie)")
 pruefe("messageParent(" in _fj and "replaceState(" in _fj and "fetch(" not in _fj,
        "Fertigseite: reicht weiter, leert die Adresse, ruft den Server NICHT selbst")
+pruefe(all(e in _zr for e in ('("GET", "/api/login/oidc/app-bestaetigung")',
+                              '("POST", "/api/login/oidc/app-bestaetigen")',
+                              '("GET", "/idp-bestaetigen")')),
+       "N5: Zugangsregel kennt Bestaetigungsseite und ihre zwei Endpunkte")
+_bs = (ROOT / "frontend" / "idp-bestaetigen.html").read_text(encoding="utf-8")
+_bj = (ROOT / "frontend" / "js" / "idp_bestaetigen.js").read_text(encoding="utf-8")
+pruefe(not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", _bs) and 'content="no-referrer"' in _bs,
+       "N5: Bestaetigungsseite ohne Inline-Skript, ohne Referer")
+pruefe("textContent = String(d.konto" in _bj and "innerHTML" not in _bj,
+       "N5: Kontoname kommt als Text auf die Seite, nie als Markup")
+pruefe("bestaetigt: ja === true" in _bj and "/api/login/oidc/app-bestaetigen" in _bj,
+       "N5: Seite schickt die Entscheidung als echten Wahrheitswert")
 
 
 # ═══ 2d. Befund Mythos 5.2 (2026-11-29): Punkte 4, 5, 6 ═══════════════════════

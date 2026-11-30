@@ -2231,6 +2231,7 @@ _ACTION_DETAILS = [
     ("POST",   r"/api/auth/hinweise/gelesen",           "Konto · Hinweis gelesen"),
     ("POST",   r"/api/login/oidc/einloesen",            "Konto · Anmeldung über den IdP"),
     ("POST",   r"/api/login/oidc/app-einloesen",        "Konto · Anmeldung über den IdP (App)"),
+    ("POST",   r"/api/login/oidc/app-bestaetigen",      "Konto · Anmeldung über den IdP (App bestätigen)"),
     ("POST",   r"/api/admin/oidc",                      "Einstellungen · IdP-Anmeldung geändert"),
     ("POST",   r"/api/admin/oidc/test",                 "Einstellungen · IdP-Verbindung getestet"),
     ("DELETE", r"/api/admin/oidc/bindungen/[^/]+",      "Einstellungen · IdP-Bindung gelöst"),
@@ -6385,6 +6386,9 @@ def _ad_freigabe_dienstkonto(plain: str) -> str:
 
 _OIDC_COOKIE_VORGANG = "__Host-jarvis_oidc"
 _OIDC_COOKIE_SCHEIN = "__Host-jarvis_oidc_schein"
+# Offene Bestaetigung einer App-Anmeldung (Befund Mythos 5.2, N5): der Schluessel
+# steht NUR hier, also nur im Browser, in dem die IdP-Anmeldung lief.
+_OIDC_COOKIE_APP_FREIGABE = "__Host-jarvis_app_ok"
 # Merkmal "dieser Browser hat sich ueber den IdP angemeldet" (2026-11-27):
 # Sitzungs-Cookie OHNE Max-Age, also weg, sobald der Browser geschlossen wird.
 # Wert = Schluessel in ``oidc_anmeldung.IDP_SITZUNGEN``; /api/logout raeumt
@@ -6621,8 +6625,11 @@ def _oidc_start_umleitung(request: Request, redirect_uri: str) -> str | None:
     werte = [(k, v) for k, v in request.query_params.items()
              if k not in ("umgeleitet", "ursprung", "usig")]
     if any(k == "app" for k, _ in werte):
-        hier_adr = _oidc_ursprung_adresse(str(request.base_url))
-        werte += [("ursprung", hier_adr), ("usig", _oidc_ursprung_sig(hier_adr))]
+        # Nur ein Ursprung, den der Server von sich KENNT (Befund Mythos 5.2,
+        # N1): der Host-Kopf waehlt der Absender eines Links frei.
+        hier_adr = _oidc_office_ursprung(request)
+        if hier_adr:
+            werte += [("ursprung", hier_adr), ("usig", _oidc_ursprung_sig(hier_adr))]
     rest = ("&" + urlencode(werte, quote_via=quote)) if werte else ""
     return f"{adresse}/api/login/oidc/start?umgeleitet=1{rest}"
 
@@ -6630,20 +6637,57 @@ def _oidc_start_umleitung(request: Request, redirect_uri: str) -> str | None:
 def _oidc_ursprung_sig(ursprung: str) -> str:
     """Signatur des mitgereichten Ursprungs – damit die Umleitung keinen Weg
     oeffnet, den Einmal-Code an eine frei gewaehlte Adresse zu schicken."""
-    return hmac.new(config.SECRET_KEY.encode(), ("oidc-ursprung:" + ursprung).encode(),
+    # "-v2": Signaturen aus der Zeit vor N1 (Ursprung aus dem Host-Kopf)
+    # gelten nicht mehr.
+    return hmac.new(config.SECRET_KEY.encode(), ("oidc-ursprung-v2:" + ursprung).encode(),
                     hashlib.sha256).hexdigest()[:32]
+
+
+def _oidc_office_ursprung(request: Request) -> str:
+    """Ursprung, unter dem ein Office-Add-in dieses Servers laeuft – leer, wenn
+    er nicht feststeht (dann KEINE App-Anmeldung fuer Outlook/Excel).
+
+    BEFUND Mythos 5.2, N1 (2026-11-30): hier stand ``request.base_url``, also
+    der Host-Kopf der Anfrage. Ein Link auf den echten Server mit
+    ``Host: boese.example`` (Host-Pruefung bei selbst signiertem Zertifikat
+    nur "melden") bekam bei der Umleitung einen GUELTIG signierten Ursprung
+    ``https://boese.example`` – der Einmal-Code des Opfers ging an die fremde
+    Fertigseite, eingeloest mit dem PKCE-Verifier des Angreifers. Jetzt
+    dieselbe Regel wie fuer das Exchange-SSO (``addin.sso_basis``): feste
+    Add-in-Basis, sonst nur ein Name aus der Namensliste der Host-Pruefung
+    (unabhaengig von deren Modus), nie ein nur lokal gueltiger."""
+    from backend import addin as _addin_mod
+    return _oidc_ursprung_adresse(_addin_mod.sso_basis(request, _host_pruefung.erlaubt))
+
+
+def _oidc_office_ursprung_zulaessig(ursprung: str) -> bool:
+    """Dieselbe Regel fuer einen MITGEREICHTEN Ursprung (nach der Umleitung):
+    die Signatur belegt nur, dass der Server ihn ausgestellt hat – ob der Name
+    heute noch zum Server gehoert, entscheidet die Namensliste."""
+    from urllib.parse import urlsplit
+    from backend import addin as _addin_mod
+    if _oidc_ursprung_adresse(ursprung) != ursprung or not ursprung.startswith("https://"):
+        return False
+    if _addin_mod._feste_basis():
+        return ursprung == _oidc_ursprung_adresse(_addin_mod.basis_url(None))
+    try:
+        erlaubt = bool(_host_pruefung.erlaubt(urlsplit(ursprung).netloc))
+    except Exception:  # noqa: BLE001
+        return False
+    return erlaubt and not _addin_mod.ist_lokale_basis(ursprung)
 
 
 def _oidc_app_ursprung(request: Request) -> str:
     """Ursprung der Fertigseite der Office-Add-ins: der, unter dem der Dialog
     BEGANN (``messageParent`` geht nur von dort) – nach einer Umleitung der
-    signiert mitgereichte, sonst der eigene."""
+    signiert mitgereichte, sonst der eigene. Beide nur, wenn der Name zum
+    Server gehoert (N1); sonst leer, und ``app_rueck`` weist ab."""
     q = request.query_params
     u, sig = str(q.get("ursprung") or ""), str(q.get("usig") or "")
     if u and sig and hmac.compare_digest(sig, _oidc_ursprung_sig(u)) \
-            and _oidc_ursprung_adresse(u) == u:
+            and _oidc_office_ursprung_zulaessig(u):
         return u
-    return _oidc_ursprung_adresse(str(request.base_url))
+    return _oidc_office_ursprung(request)
 
 
 def _oidc_app_parameter(request: Request) -> tuple[dict | None, str]:
@@ -6873,10 +6917,24 @@ async def oidc_callback(request: Request):
     # bekommt keine Anfrage an userinfo und keinen Schein mit Geheimnissen.
     zugaenge = await _oidc_zugaenge_holen(claims, doc, tausch.get("access_token", ""), ctx)
     if _app:
-        app_code = _oidc.APP_CODES.neu({"konto": konto, "zugaenge": zugaenge,
-                                        "art": _app["art"], "challenge": _app["challenge"],
-                                        "issuer": cfg["issuer"], "anker": anker,
-                                        "ad_geprueft": ad_geprueft})
+        app_daten = {"konto": konto, "zugaenge": zugaenge,
+                     "art": _app["art"], "challenge": _app["challenge"],
+                     "issuer": cfg["issuer"], "anker": anker,
+                     "ad_geprueft": ad_geprueft}
+        if _app["art"] in _oidc.APP_ARTEN_MIT_BESTAETIGUNG:
+            # N5: erst bestaetigen lassen, dann Code (oidc_app_bestaetigen).
+            freigabe = _oidc.APP_FREIGABEN.neu(
+                dict(app_daten, rueck=_app["rueck"], zustand=_app.get("zustand", "")),
+                gruppe=ip)
+            from fastapi.responses import RedirectResponse
+            resp = RedirectResponse("/idp-bestaetigen", status_code=303)
+            resp.headers["Cache-Control"] = "no-store"
+            _oidc_cookie_weg(resp, _OIDC_COOKIE_VORGANG)
+            _oidc_cookie(resp, _OIDC_COOKIE_APP_FREIGABE, freigabe, _oidc.APP_FREIGABE_TTL_S)
+            print(f"[AUTH] IdP-Anmeldung geprueft, wartet auf Bestaetigung ({_app['art']}): "
+                  f"{konto} ({ip})", flush=True)
+            return resp
+        app_code = _oidc.APP_CODES.neu(app_daten)
         print(f"[AUTH] IdP-Anmeldung geprueft, Einmal-Code fuer {_app['art']} ausgestellt: "
               f"{konto} ({ip})", flush=True)
         return _z(request, code=app_code)
@@ -6886,6 +6944,82 @@ async def oidc_callback(request: Request):
     resp = _z(request)
     _oidc_cookie(resp, _OIDC_COOKIE_SCHEIN, schein, _oidc.SCHEIN_TTL_S)
     print(f"[AUTH] IdP-Anmeldung geprueft, Schein ausgestellt: {konto} ({ip})", flush=True)
+    return resp
+
+
+def _oidc_app_freigabe(request: Request, nehmen: bool) -> dict | None:
+    """Offene Bestaetigung aus dem Cookie – ``None``, wenn es sie nicht (mehr)
+    gibt oder die IdP-Anmeldung inzwischen aus ist."""
+    from backend import oidc_anmeldung as _oidc
+    k = request.cookies.get(_OIDC_COOKIE_APP_FREIGABE, "")
+    # Ohne Cookie ist k leer – die Ablage kennt "" nie, das genuegt als Schranke.
+    if _oidc_konfig() is None:
+        return None
+    return _oidc.APP_FREIGABEN.nehmen(k) if nehmen else _oidc.APP_FREIGABEN.lesen(k)
+
+
+@app.get("/api/login/oidc/app-bestaetigung")
+async def oidc_app_bestaetigung(request: Request):
+    """Fuer die Bestaetigungsseite: welcher Client meldet sich als welches Konto
+    an (Befund Mythos 5.2, N5). Nur mit dem Cookie aus dem Callback."""
+    eintrag = _oidc_app_freigabe(request, nehmen=False)
+    if eintrag is None:
+        return JSONResponse({"success": False, "abgelaufen": True,
+                             "error": "Die Anmeldung über das Firmenkonto ist abgelaufen. "
+                                      "Bitte erneut anmelden."}, status_code=401)
+    return JSONResponse({"success": True, "art": eintrag.get("art", ""),
+                         "konto": eintrag.get("konto", "")},
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/login/oidc/app-bestaetigen")
+@_sprot_keine_aenderung
+async def oidc_app_bestaetigen(request: Request):
+    """Bestaetigung (oder Ablehnung) einer App-Anmeldung – erst JETZT entsteht
+    der Einmal-Code (Befund Mythos 5.2, N5). Rumpf ``{"bestaetigt": true}``;
+    alles andere gilt als Ablehnung. Antwort ``{"ziel": …}``: die Seite geht
+    dorthin (Rueckkehr des Clients mit ``code`` bzw. ``fehler=abgebrochen``).
+
+    Ohne das Cookie aus dem Callback gibt es nichts zu bestaetigen: eine fremde
+    Seite kann die Anfrage nicht mit dem Cookie schicken (``SameSite=Lax``,
+    POST), ein zugeschickter Link fuehrt nur bis zur Seite mit der Frage."""
+    from backend import oidc_anmeldung as _oidc
+    ip = request.client.host if request.client else "unknown"
+    if not _check_rate_limit(ip):
+        return JSONResponse({"success": False,
+                             "error": "Zu viele Login-Versuche. Bitte warte 5 Minuten."},
+                            status_code=429)
+    body = await _json_objekt(request)
+    ja = isinstance(body, dict) and body.get("bestaetigt") is True
+    eintrag = _oidc_app_freigabe(request, nehmen=True)
+    if eintrag is None:
+        resp = JSONResponse({"success": False, "abgelaufen": True,
+                             "error": "Die Anmeldung über das Firmenkonto ist abgelaufen. "
+                                      "Bitte erneut anmelden."}, status_code=401)
+        _oidc_cookie_weg(resp, _OIDC_COOKIE_APP_FREIGABE)
+        return resp
+    konto, art = eintrag.get("konto", ""), eintrag.get("art", "")
+    if ja:
+        code = _oidc.APP_CODES.neu({k: eintrag.get(k) for k in
+                                    ("konto", "zugaenge", "art", "challenge", "issuer",
+                                     "anker", "ad_geprueft")})
+        werte = {"code": code}
+        print(f"[AUTH] App-Anmeldung bestaetigt, Einmal-Code fuer {art} ausgestellt: "
+              f"{konto} ({ip})", flush=True)
+    else:
+        werte = {"fehler": "abgebrochen"}
+        print(f"[AUTH] App-Anmeldung abgelehnt ({art}): {konto} ({ip})", flush=True)
+        try:
+            _sicherheits_log.ereignis("anmeldung_fehlgeschlagen", benutzer=konto, ip=ip,
+                                      ergebnis="abgebrochen", weg="oidc",
+                                      grund="App-Anmeldung (%s) auf der Bestaetigungsseite "
+                                            "abgelehnt" % art)
+        except Exception:  # noqa: BLE001
+            pass
+    werte["zustand"] = eintrag.get("zustand", "")
+    resp = JSONResponse({"success": True, "ziel": _oidc.rueck_mit(eintrag["rueck"], werte)},
+                        headers={"Cache-Control": "no-store"})
+    _oidc_cookie_weg(resp, _OIDC_COOKIE_APP_FREIGABE)
     return resp
 
 
@@ -18507,6 +18641,18 @@ async def addin_icon(groesse: int):
     Logo ohnehin offen heraus.
     """
     return _addin_icon_response(groesse, "addin")
+
+
+@app.get("/idp-bestaetigen", response_class=HTMLResponse)
+async def idp_bestaetigen_seite():
+    """Bestaetigungsseite einer App-Anmeldung (AI-Maus, Browser-Erweiterung) –
+    Befund Mythos 5.2, N5. Ohne Daten: was bestaetigt wird, holt die Seite mit
+    dem Cookie aus ``/api/login/oidc/app-bestaetigung``."""
+    f = FRONTEND_DIR / "idp-bestaetigen.html"
+    if not f.exists():
+        return HTMLResponse("<h1>404</h1>", status_code=404)
+    return HTMLResponse(content=f.read_text(encoding="utf-8"),
+                        headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
 @app.get("/addin/idp-fertig.html", response_class=HTMLResponse)

@@ -2892,6 +2892,18 @@
    "en": "No commits were found in the repository.",
    "fr": "Aucun commit n’a été trouvé dans le dépôt.",
    "nl": "Er zijn geen commits in de repository gevonden."
+  },
+  {
+   "de": "Die Anfrage ist zu groß (höchstens {w1} MB).",
+   "en": "The request is too large (at most {w1} MB).",
+   "fr": "La requête est trop volumineuse ({w1} Mo au maximum).",
+   "nl": "Het verzoek is te groot (hoogstens {w1} MB)."
+  },
+  {
+   "de": "Zu wenig freier Speicher auf dem Server für diesen Upload.",
+   "en": "Not enough free storage on the server for this upload.",
+   "fr": "Espace de stockage libre insuffisant sur le serveur pour cet envoi.",
+   "nl": "Te weinig vrije opslagruimte op de server voor deze upload."
   }
  ]
 }

@@ -58,7 +58,7 @@ PROBEN = [
     ("Route faellt aus der Ausnahmeliste", ZR,
      '    ("GET", "/api/health"): ("oeffentlich", "Zustandsabfrage, liefert nur ok"),\n', ''),
     ("Middleware in main.py nicht eingehaengt", MA,
-     'app.add_middleware(_zugang_regel.ZugangsMiddleware,\n                   anmelde_funktionen=_anmelde_funktionen, pruefen=_zugang_pruefen,\n                   vorab=_zugang_vorab)\n',
+     'app.add_middleware(_zugang_regel.ZugangsMiddleware,\n                   anmelde_funktionen=_anmelde_funktionen, pruefen=_zugang_pruefen,\n                   vorab=_zugang_vorab, rumpf_grenze=_rumpf_grenze)\n',
      ''),
     ("Pruefung ist nicht require_auth", MA,
      'async def _zugang_pruefen(request):\n    await require_auth(request)\n',

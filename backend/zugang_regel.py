@@ -46,6 +46,8 @@ Es gilt also derselbe Nachweis wie an der Route selbst (Sitzung,
 Agent-Schluessel, Delegations-Schluessel, Abruf-Schluessel) – keine zweite
 Liste, die auseinanderlaufen kann. Die Bereichs-Pruefung darueber laeuft
 danach wie bisher in der Route. Abgewiesen wird ohne ein Byte zu lesen.
+Besteht die Vorabpruefung, liest die Route ihren Rumpf gedeckelt
+(``rumpf_grenze``: feste Grenze je Route + Plattenplatz im Temp-Ordner).
 """
 from __future__ import annotations
 
@@ -220,14 +222,18 @@ class ZugangsMiddleware:
     ``vorab``: ``async (Request, wurzeln) -> None``, ruft die Wurzel-Pruefungen
     einer Route mit Rumpf vor dem Einlesen auf und wirft deren HTTPException
     (Befund N3). ``None`` = keine Vorabpruefung.
+    ``rumpf_grenze``: ``(route) -> int | None`` – feste Grenze des Rumpfs
+    dieser Route (``None`` = nur Plattenplatz). Wirkt nur zusammen mit
+    ``vorab``, also nach bestandener Anmeldung.
     """
 
     def __init__(self, app, anmelde_funktionen: Callable[[], set] = lambda: set(),
-                 pruefen=None, vorab=None):
+                 pruefen=None, vorab=None, rumpf_grenze=None):
         self.app = app
         self._funktionen_quelle = anmelde_funktionen
         self._pruefen = pruefen
         self._vorab = vorab
+        self._rumpf_grenze = rumpf_grenze
         self._stufe: dict = {}          # id(route) -> Einstufung (Routen aendern sich kaum)
         self._wurzeln: dict = {}        # id(route) -> Wurzel-Pruefungen, () = keine Vorabpruefung
         self._gemeldet: set = set()
@@ -282,6 +288,11 @@ class ZugangsMiddleware:
                         # connection: close – der ungelesene Rumpf soll nicht
                         # noch als naechste Anfrage gedeutet werden.
                         await _abweisen(send, e, schliessen=True)
+                        return
+                    if self._rumpf_grenze is not None:
+                        from backend import rumpf_grenze as _rg
+                        await _rg.deckeln(self.app, scope, receive, send,
+                                          self._rumpf_grenze(route))
                         return
             return await self.app(scope, receive, send)
         if stufe != "ohne_regel":

@@ -168,9 +168,70 @@ async def _zugang_vorab(request, wurzeln) -> None:
         await asyncio.create_task(w(request), context=ctx)
 
 
+# Feste Rumpf-Grenze je Upload-Route (Befund N3, Teil 2) – Schluessel ist der
+# Name der Endpunkt-Funktion, Wert eine Funktion (spaet ausgewertet: Einstellungen
+# und Konstanten weiter unten) oder None = keine feste Grenze, nur Plattenplatz
+# (backend/rumpf_grenze.py). Dieselbe Zahl, die der Endpunkt selbst prueft, plus
+# Multipart-Aufschlag. Jede Route mit File(...) MUSS hier stehen
+# (tests/test_zugang_rumpf_vorab.py).
+def _tracks_grenze(anzahl, je_datei) -> int:
+    return anzahl * je_datei + _rumpf_grenze_mod.aufschlag(anzahl)
+
+
+def _st_mod():
+    from backend import short_tracks as _st_m
+    return _st_m
+
+
+def _konst(modul: str, name: str) -> int:
+    """Konstante aus ``backend.<modul>`` (erst beim Aufruf importiert)."""
+    import importlib
+    return getattr(importlib.import_module("backend." + modul), name)
+
+
+from backend import rumpf_grenze as _rumpf_grenze_mod  # noqa: E402
+
+_RUMPF_GRENZEN: dict = {
+    # bewusst ohne feste Grenze (Endpunkt hat keine bzw. ist fuer Editoren/Admins
+    # unbegrenzt) – nur der Plattenplatz-Deckel:
+    "upload_branding_logo": None,
+    "upload_branding_portal_video": None,
+    "muster_quelle_dateien": None,
+    "sql_admin_upload": None,
+    "upload_knowledge_files": None,
+    "wissen_upload": None,
+    # feste Grenze wie im Endpunkt:
+    "upload_branding_pptx_template": lambda: _PPTX_TPL_MAX_BYTES + _rumpf_grenze_mod.aufschlag(),
+    "upload_branding_docx_template": lambda: _DOCX_TPL_MAX_BYTES + _rumpf_grenze_mod.aufschlag(),
+    "upload_branding_font": lambda: _konst("branding_schriften", "MAX_BYTES") + _rumpf_grenze_mod.aufschlag(),
+    "tracks_ref_upload": lambda: _tracks_grenze(_st_mod().MAX_REFERENZEN, _st_mod().ref_max_bytes()),
+    "tracks_drop": lambda: _tracks_grenze(_st_mod().max_dateien_je_drop(), _st_mod().max_datei_bytes()),
+    "ai_mouse_signatur_setzen": lambda: _konst("ai_mouse_signatur", "MAX_PFX_BYTES") + _rumpf_grenze_mod.aufschlag(),
+    "wissen_extract_upload": lambda: _EXTRAKT_MAX_BYTES + _rumpf_grenze_mod.aufschlag(),
+    "knowledge_extract_upload": lambda: _EXTRAKT_MAX_BYTES + _rumpf_grenze_mod.aufschlag(),
+    "info_files_upload": lambda: _konst("info_files", "MAX_UPLOAD_BYTES") + _rumpf_grenze_mod.aufschlag(),
+    "api_issues_attach": lambda: _konst("issues", "MAX_ATTACHMENT_SIZE") + _rumpf_grenze_mod.aufschlag(),
+}
+
+
+def _rumpf_grenze(route) -> "int | None":
+    """Feste Rumpf-Grenze der Route oder None (nur Plattenplatz). Ein Fehler beim
+    Ausrechnen (z. B. Einstellung unlesbar) laesst nur den Platz-Deckel stehen –
+    eine kaputte Zahl darf einen Upload nicht sperren."""
+    name = getattr(getattr(route, "endpoint", None), "__name__", "")
+    f = _RUMPF_GRENZEN.get(name)
+    if f is None:
+        return None
+    try:
+        return int(f())
+    except Exception as e:  # noqa: BLE001
+        print(f"[Upload] Grenze fuer {name} nicht bestimmbar ({e}) – nur Platz-Deckel", flush=True)
+        return None
+
+
 app.add_middleware(_zugang_regel.ZugangsMiddleware,
                    anmelde_funktionen=_anmelde_funktionen, pruefen=_zugang_pruefen,
-                   vorab=_zugang_vorab)
+                   vorab=_zugang_vorab, rumpf_grenze=_rumpf_grenze)
 
 app.add_middleware(
     CORSMiddleware,
@@ -29020,6 +29081,11 @@ async def wissen_extract(request: Request, user: str = Depends(require_auth)):
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+# Obergrenze einer Datei fuer die Extraktion (beide Upload-Routen; dieselbe
+# Zahl deckelt den Rumpf in _RUMPF_GRENZEN).
+_EXTRAKT_MAX_BYTES = 50 * 1024 * 1024
+
+
 @app.post("/api/wissen/extract/upload")
 async def wissen_extract_upload(request: Request, file: UploadFile = File(...),
                                 user: str = Depends(require_auth)):
@@ -29027,7 +29093,7 @@ async def wissen_extract_upload(request: Request, file: UploadFile = File(...),
     if not _editable_groups_for(user):
         return JSONResponse({"error": "Dir ist kein Wissensbereich zugewiesen."}, status_code=403)
     content = await file.read()
-    if len(content) > 50 * 1024 * 1024:
+    if len(content) > _EXTRAKT_MAX_BYTES:
         return JSONResponse({"error": "Datei zu groß (max. 50 MB)"}, status_code=413)
     try:
         from backend.web_extractor import extract_from_file, update_pending
@@ -30652,7 +30718,7 @@ async def knowledge_extract_upload(
             status_code=415,
         )
     content = await file.read()
-    if len(content) > 50 * 1024 * 1024:
+    if len(content) > _EXTRAKT_MAX_BYTES:
         return JSONResponse({"error": "Datei zu groß (max. 50 MB)"}, status_code=413)
     try:
         from backend.web_extractor import extract_from_file

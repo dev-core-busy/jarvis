@@ -32,6 +32,7 @@ MARKE = ROOT / "tests" / ".gegen_zugang_rumpf_vorab.laufmarke"
 ZR = "backend/zugang_regel.py"
 MA = "backend/main.py"
 T = "tests/test_zugang_rumpf_vorab.py"
+RG = "backend/rumpf_grenze.py"
 
 PROBEN = [
     ("Vorabpruefung wird nie aufgerufen", ZR,
@@ -49,7 +50,7 @@ PROBEN = [
     ("Abweisung ohne connection: close", ZR,
      '        kopf.append((b"connection", b"close"))\n', '        pass\n'),
     ("vorab in main.py nicht verdrahtet", MA,
-     'pruefen=_zugang_pruefen,\n                   vorab=_zugang_vorab)\n', 'pruefen=_zugang_pruefen)\n'),
+     'vorab=_zugang_vorab, rumpf_grenze=_rumpf_grenze)\n', 'rumpf_grenze=_rumpf_grenze)\n'),
     ("Wurzel laeuft ohne Kontextkopie", MA,
      '        await asyncio.create_task(w(request), context=ctx)\n',
      '        _vorab_lauf.set(True)\n        await w(request)\n'),
@@ -63,9 +64,44 @@ PROBEN = [
     ("Wurzel mit zusaetzlichem Parameter", MA,
      'async def require_claudesub_key(request: Request) -> str:\n',
      'async def require_claudesub_key(request: Request, extra: str = "") -> str:\n'),
+    # ── Teil 2: Rumpf-Grenzen ──
+    ("angekuendigte Laenge ueber der Grenze nicht abgewiesen", RG,
+     '    if grenze is not None and laenge is not None and laenge > grenze:\n'
+     '        await _antwort(send, 413, _text_zu_gross(grenze))\n        return\n', ''),
+    ("Zaehlung ohne Ankuendigung greift nicht", RG,
+     '                if grenze is not None and z["n"] > grenze:\n',
+     '                if False:\n'),
+    ("Antwort der Anwendung wird nicht verworfen", RG,
+     '            if z["verstoss"]:\n                return                  # Antwort',
+     '            if False:\n                return                  # Antwort'),
+    ("Platz fuer die Ankuendigung nicht geprueft", RG,
+     '        if laenge is not None and not buch.reicht(schluessel, laenge):\n',
+     '        if False:\n'),
+    ("fremde laufende Uploads nicht mitgerechnet", RG,
+     '        return frei - self.reserve - self._fremd_offen(schluessel) >= max(0, noch)\n',
+     '        return frei - self.reserve >= max(0, noch)\n'),
+    ("Platz waehrend des Empfangs nie nachgesehen", RG,
+     '                    if not buch.reicht(schluessel, 0):\n',
+     '                    if False:\n'),
+    ("Ankuendigung bleibt nach dem Upload im Buch", RG,
+     '        buch.abmelden(schluessel)\n', '        pass\n'),
+    ("Middleware ruft deckeln nicht", ZR,
+     '                    if self._rumpf_grenze is not None:\n',
+     '                    if False:\n'),
+    ("rumpf_grenze in main.py nicht verdrahtet", MA,
+     'vorab=_zugang_vorab, rumpf_grenze=_rumpf_grenze)\n', 'vorab=_zugang_vorab)\n'),
+    ("Upload-Route fehlt in der Tabelle", MA,
+     '    "wissen_upload": None,\n', ''),
+    ("Tabelle nimmt die falsche Konstante", MA,
+     '_konst("issues", "MAX_ATTACHMENT_SIZE")', '_konst("issues", "MAX_BODY_LEN")'),
+    ("Extraktions-Grenze und Tabelle laufen auseinander", MA,
+     '_EXTRAKT_MAX_BYTES = 50 * 1024 * 1024\n', '_EXTRAKT_MAX_BYTES = 5 * 1024 * 1024\n'),
+    ("Fehler beim Ausrechnen der Grenze nicht abgefangen", MA,
+     '    try:\n        return int(f())\n    except Exception as e:  # noqa: BLE001\n',
+     '    return int(f())\n    try:\n        pass\n    except Exception as e:  # noqa: BLE001\n'),
 ]
 
-DATEIEN = [ZR, MA, T]
+DATEIEN = [ZR, MA, T, RG]
 
 WAECHTER = [
     (["python3", T], r"Bilanz: (\d+) OK, (\d+) FAIL"),

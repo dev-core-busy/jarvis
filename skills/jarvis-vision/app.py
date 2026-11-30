@@ -201,4 +201,6 @@ def cleanup():
     return jsonify({"status": "cleaned"})
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=False)
+    # Nur lokal lauschen: die API hat keine Anmeldung (Kamerabild, Training,
+    # Loeschen des Datensatzes). Zugriff von aussen nur ueber SSH-Tunnel/Proxy.
+    app.run(host='127.0.0.1', port=5000, debug=False)

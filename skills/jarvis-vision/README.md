@@ -5,7 +5,7 @@ Ein leichtgewichtiges Gesichtserkennungssystem, das für den Raspberry Pi Zero o
 ## Features
 
 - **Echtzeit-Gesichtserkennung:** Nutzt die Kamera (inkl. Mock-Kamera für Tests) zur Erkennung.
-- **Web-Dashboard:** Flask-Webserver zur Live-Anzeige des Kamerabilds und Systemstatus (`http://<ip>:5000`).
+- **Web-Dashboard:** Flask-Webserver zur Live-Anzeige des Kamerabilds und Systemstatus (`http://127.0.0.1:5000`, nur lokal).
 - **Profilverwaltung:** Gesichter können erfasst, trainiert und mit Aktionen (z. B. Webhooks) verknüpft werden.
 - **Dynamisches Training:** Asynchrones Training des Modells im Hintergrund, ohne die Kamera aufzuhalten.
 - **Automatisches Logging:** Erkannte Personen lösen Log-Einträge mit einstellbarem Cooldown (10s) aus, um Spam zu vermeiden.
@@ -27,7 +27,8 @@ Ein leichtgewichtiges Gesichtserkennungssystem, das für den Raspberry Pi Zero o
    ```bash
    python app.py
    ```
-   Das Dashboard ist dann unter `http://localhost:5000` (bzw. der IP des Pi) erreichbar.
+   Das Dashboard ist dann unter `http://127.0.0.1:5000` erreichbar – nur lokal, weil die API keine
+   Anmeldung kennt. Von einem anderen Rechner aus per SSH-Tunnel: `ssh -L 5000:127.0.0.1:5000 <pi>`.
 
 ## Projektstruktur
 

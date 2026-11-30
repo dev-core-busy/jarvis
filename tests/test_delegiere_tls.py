@@ -13,9 +13,14 @@ per openssl erzeugt), Wegwerf-HOME fuer Schluessel/Adresse/Fingerabdruck:
   * von einer vertrauten CA ausgestellt (SSL_CERT_FILE) → geht OHNE Fingerabdruck
   * CA-Zertifikat, aber falscher Name → kein Rueckfall ohne Fingerabdruck
   * http:// → Abbruch (Exit 2), keine Verbindung
-  * ``vertrauen --fingerabdruck`` richtig → Datei 0600 mit dem Abdruck; falsch → nichts
+  * ``vertrauen --fingerabdruck`` richtig + "ja" am Terminal → Datei 0600; falsch → nichts
+  * Befund 2026-11-30 – Bestaetigung nur durch den Menschen am Terminal:
+    Agenten-Merkmal gesetzt → nichts (auch mit richtigem Abdruck); kein Terminal →
+    nichts; "nein" → nichts; ECHTER Unterprozess ohne steuerndes Terminal mit
+    ``vertrauen --fingerabdruck <richtig>`` und "ja" auf stdin → nichts hinterlegt
 Regel (AST): ``_ungeprueft`` (CERT_NONE) wird nur in ``verbindung`` und
-``cmd_vertrauen`` gerufen, und beide vergleichen danach per ``compare_digest``.
+``cmd_vertrauen`` gerufen, und beide vergleichen danach per ``compare_digest``;
+``cmd_vertrauen`` liest weder ``input()`` noch ``sys.stdin``.
 
     python3 tests/test_delegiere_tls.py   Exit 0 gruen, 1 rot, 2 konnte nicht laufen
 """
@@ -212,13 +217,86 @@ class _A:
         self.fingerabdruck = fp
 
 
+MERKMALE = getattr(dlg, "_AGENT_MERKMALE", None)
+check(bool(MERKMALE), f"Client kennt Agenten-Merkmale ({MERKMALE})")
+MERKMALE = MERKMALE or ("CLAUDECODE",)
+AGENT_ENV = {k: os.environ.pop(k) for k in list(os.environ) if k in MERKMALE}
+_echte_frage = getattr(dlg, "_terminal_frage", None)
+FRAGEN = []
+
+
+def _vertrauen(fp, antwort="ja", agent=None):
+    """cmd_vertrauen mit vorgegebener Terminal-Antwort (None = kein Terminal)."""
+    def lauf():
+        def frage(text):
+            FRAGEN.append(text)
+            return antwort
+        dlg._terminal_frage = frage
+        if agent:
+            os.environ[agent] = "1"
+        try:
+            return dlg.cmd_vertrauen(_A(fp))
+        finally:
+            dlg._terminal_frage = _echte_frage
+            if agent:
+                os.environ.pop(agent, None)
+    return lauf
+
+
 print("Bestaetigen (vertrauen)")
-erg, code, anf, gesp = _lauf(U_SELBST, aufruf=lambda: dlg.cmd_vertrauen(_A(_fp("selbst"))))
-check(code == 0 and gesp and gesp[0] == _fp("selbst") and gesp[1] == "0o600",
-      f"richtiger Abdruck → hinterlegt, 0600 ({gesp})")
+FRAGEN.clear()
+erg, code, anf, gesp = _lauf(U_SELBST, aufruf=_vertrauen(_fp("selbst")))
+if not (code == 0 and gesp):
+    print(f"ABBRUCH: Positivkontrolle – richtiger Abdruck + 'ja' am Terminal wird "
+          f"nicht hinterlegt (code {code}, {gesp})")
+    sys.exit(2)
+check(gesp[0] == _fp("selbst") and gesp[1] == "0o600",
+      f"Positivkontrolle: richtiger Abdruck + 'ja' → hinterlegt, 0600 ({gesp})")
+check(len(FRAGEN) == 1, f"auch mit --fingerabdruck wird am Terminal gefragt ({len(FRAGEN)})")
 check(not anf, "vertrauen sendet keinen Schluessel")
-erg, code, anf, gesp = _lauf(U_SELBST, aufruf=lambda: dlg.cmd_vertrauen(_A(_fp("blatt"))))
+erg, code, anf, gesp = _lauf(U_SELBST, aufruf=_vertrauen(None, "ja"))
+check(code == 0 and gesp and gesp[0] == _fp("selbst"), "ohne --fingerabdruck: 'ja' → hinterlegt")
+erg, code, anf, gesp = _lauf(U_SELBST, aufruf=_vertrauen(_fp("blatt")))
 check(code == 3 and gesp is None, f"falscher Abdruck → nichts hinterlegt (code {code})")
+
+print("Bestaetigen nur durch den Menschen am Terminal (Befund 2026-11-30)")
+erg, code, anf, gesp = _lauf(U_SELBST, aufruf=_vertrauen(_fp("selbst"), antwort=None))
+check(code == 2 and gesp is None,
+      f"kein Terminal, richtiger --fingerabdruck → nichts hinterlegt (code {code})")
+erg, code, anf, gesp = _lauf(U_SELBST, aufruf=_vertrauen(_fp("selbst"), antwort="nein"))
+check(code == 3 and gesp is None, f"'nein' am Terminal → nichts hinterlegt (code {code})")
+for merkmal in MERKMALE:
+    FRAGEN.clear()
+    erg, code, anf, gesp = _lauf(U_SELBST, aufruf=_vertrauen(_fp("selbst"), agent=merkmal))
+    check(code == 3 and gesp is None and not FRAGEN,
+          f"Agenten-Merkmal {merkmal} → nichts hinterlegt, nicht gefragt (code {code})")
+
+# Der Weg aus dem Befund, als ECHTER Prozess: eigene Sitzung (kein steuerndes
+# Terminal), Agenten-Merkmale entfernt, "ja" auf stdin, richtiger Abdruck.
+with tempfile.TemporaryDirectory() as home:
+    Path(home, ".probe-csa-key").write_text("PROBE-CSA-1.geheim")
+    Path(home, ".probe-csa-url").write_text(U_SELBST)
+    umg = {k: v for k, v in os.environ.items()
+           if "_CSA_" not in k.upper() and k not in MERKMALE}
+    umg.update(HOME=home, SSL_CERT_FILE=str(ARBEIT / "leer.pem"),
+               SSL_CERT_DIR=str(ARBEIT / "leerdir"))
+    r = subprocess.run([sys.executable, str(CLIENT), "vertrauen",
+                        "--fingerabdruck", _fp("selbst")],
+                       input="ja\nja\n", capture_output=True, text=True, env=umg,
+                       start_new_session=True, timeout=60)
+    check(r.returncode == 2 and not Path(home, ".probe-csa-cert").exists(),
+          f"Unterprozess ohne Terminal, 'ja' auf stdin → nichts hinterlegt "
+          f"(code {r.returncode})")
+    check("Fingerabdruck:" in r.stdout,
+          "Unterprozess erreichte den Server (sonst misst der Fall nichts)")
+    umg["CLAUDECODE"] = "1"
+    r = subprocess.run([sys.executable, str(CLIENT), "vertrauen",
+                        "--fingerabdruck", _fp("selbst")],
+                       input="ja\n", capture_output=True, text=True, env=umg,
+                       start_new_session=True, timeout=60)
+    check(r.returncode == 3 and not Path(home, ".probe-csa-cert").exists(),
+          f"Unterprozess mit CLAUDECODE=1 → nichts hinterlegt (code {r.returncode})")
+os.environ.update(AGENT_ENV)
 
 print("Regel am Syntaxbaum")
 baum = ast.parse(CLIENT.read_text(encoding="utf-8"))
@@ -233,6 +311,18 @@ for fn in ast.walk(baum):
                 vergleicht.add(fn.name)
 check(rufer == {"verbindung", "cmd_vertrauen"}, f"CERT_NONE nur in verbindung/cmd_vertrauen ({rufer})")
 check(rufer <= vergleicht, "beide vergleichen den Abdruck per compare_digest")
+vertrauen_fn = [f for f in ast.walk(baum)
+                if isinstance(f, ast.FunctionDef) and f.name == "cmd_vertrauen"]
+check(len(vertrauen_fn) == 1, "cmd_vertrauen gefunden")
+for f in vertrauen_fn:
+    liest_stdin = [k.lineno for k in ast.walk(f)
+                   if (isinstance(k, ast.Call) and isinstance(k.func, ast.Name)
+                       and k.func.id == "input")
+                   or (isinstance(k, ast.Attribute) and k.attr == "stdin")]
+    check(not liest_stdin, f"cmd_vertrauen liest nie stdin/input() ({liest_stdin})")
+    fragt = any(isinstance(k, ast.Call) and isinstance(k.func, ast.Name)
+                and k.func.id == "_terminal_frage" for k in ast.walk(f))
+    check(fragt, "cmd_vertrauen fragt ueber _terminal_frage")
 cert_none = [k.lineno for k in ast.walk(baum)
              if isinstance(k, ast.Attribute) and k.attr == "CERT_NONE"]
 check(len(cert_none) == 1, f"CERT_NONE steht genau einmal (in _ungeprueft) ({cert_none})")

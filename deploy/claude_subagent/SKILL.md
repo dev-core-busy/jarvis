@@ -114,8 +114,12 @@ chmod 600 ~/.{marke_slug}-csa-key
   selbst ausgestelltes Zertifikat), bestaetigt der **Benutzer** den
   angezeigten Fingerabdruck einmalig selbst – nach Vergleich mit dem
   Zertifikat im Browser: `python3 deploy/claude_subagent/delegiere.py vertrauen`.
-  Nicht selbst bestaetigen und nicht umgehen – das waere genau der Angriff,
-  gegen den die Pruefung steht. Abdruck abweichend: Abbruch, Benutzer fragen.
+  Der Client erzwingt das: aus einer Agenten-Sitzung verweigert er die
+  Bestaetigung, und die Zustimmung kommt nur vom Terminal des Benutzers, nie
+  von stdin – auch `--fingerabdruck` ersetzt die Rueckfrage nicht.
+  Nicht selbst bestaetigen und nicht umgehen (etwa die Ablagedatei schreiben) –
+  das waere genau der Angriff, gegen den die Pruefung steht. Abdruck
+  abweichend: Abbruch, Benutzer fragen.
 - Der lokale Stand muss auf `origin/master` liegen und die Zieldateien duerfen
   keine ungespeicherten Aenderungen haben – der Client prueft beides und bricht
   sonst ab.

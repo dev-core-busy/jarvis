@@ -21,7 +21,8 @@ ZUGANG – je Jarvis-Installation zu setzen, es gibt KEINE Vorgabe
 ZERTIFIKAT
     Geprueft wird wie im Browser (Systemspeicher, Name). Vertraut das System
     dem Serverzertifikat nicht (selbst ausgestellt, Zugriff per IP), gilt nur
-    ein bestaetigter Fingerabdruck: einmalig `delegiere.py vertrauen` – er
+    ein bestaetigter Fingerabdruck: einmalig `delegiere.py vertrauen`, vom
+    Benutzer selbst am Terminal (aus einer Agenten-Sitzung verweigert) – er
     landet in ~/.<marke>-csa-cert (bzw. <MARKE>_CSA_CERT). http:// wird
     abgelehnt: der Schluessel geht in jeder Anfrage mit.
 
@@ -208,7 +209,8 @@ def verbindung() -> http.client.HTTPSConnection:
                f"({grund}) und nicht bestaetigt.\n"
                f"  Fingerabdruck (SHA-256): {fp}\n"
                f"Vergleiche ihn mit dem Zertifikat, das dein Browser fuer diese "
-               f"Adresse zeigt (Schloss-Symbol), und bestaetige ihn mit:\n"
+               f"Adresse zeigt (Schloss-Symbol), und bestaetige ihn selbst in "
+               f"deinem Terminal (nicht durch einen Agenten) mit:\n"
                f"  python3 deploy/claude_subagent/delegiere.py vertrauen\n"
                f"Der Schluessel wurde NICHT gesendet.", 3)
     if not hmac.compare_digest(pin, _norm_fp(fp)):
@@ -251,13 +253,61 @@ def ruf(pfad: str, methode: str = "GET", rumpf: dict | None = None) -> dict:
         return {"ok": False, "error": f"HTTP {status}"}
 
 
+# ── Bestaetigung nur durch einen Menschen am Terminal (Befund 2026-11-30) ──
+# Bis hierher verankerte `vertrauen --fingerabdruck <Wert>` den Abdruck ganz
+# ohne Terminal – den Wert lieferte die Fehlermeldung gleich mit. SKILL.md
+# verbot das dem Agenten nur in Worten. Jetzt:
+#   * in einer erkennbaren Agenten-Sitzung (Umgebungsmerkmale unten) wird
+#     gar nicht erst bestaetigt;
+#   * die Zustimmung kommt IMMER vom steuernden Terminal (/dev/tty bzw.
+#     CONIN$), nie von stdin – `echo ja | …` und ein Werkzeugaufruf ohne
+#     Terminal scheitern; ``--fingerabdruck`` ist nur noch ein zusaetzlicher
+#     Abgleich, kein Ersatz fuer die Rueckfrage.
+# Grenze, ehrlich benannt: wer beliebige Befehle ausfuehren darf, kann die
+# Ablagedatei auch direkt schreiben oder ein Pseudo-Terminal vortaeuschen.
+# Geschlossen ist der dokumentierte Weg, der wie ein legitimer Aufruf aussah.
+
+_AGENT_MERKMALE = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "AI_AGENT")
+
+
+def _agenten_sitzung() -> list:
+    """Namen der gesetzten Agenten-Merkmale (leer = keine erkannt)."""
+    return [n for n in _AGENT_MERKMALE if os.environ.get(n, "").strip()]
+
+
+def _terminal_frage(frage: str):
+    """Antwort vom steuernden Terminal oder None, wenn es keines gibt.
+
+    Absichtlich NICHT stdin: das laesst sich umlenken (Pipe, Datei), das
+    steuernde Terminal eines Prozesses ohne Sitzung dagegen nicht."""
+    ein, aus = ("CONIN$", "CONOUT$") if os.name == "nt" else ("/dev/tty", "/dev/tty")
+    try:
+        with open(ein, "r", encoding="utf-8") as t_ein, \
+                open(aus, "w", encoding="utf-8") as t_aus:
+            t_aus.write(frage)
+            t_aus.flush()
+            zeile = t_ein.readline()
+    except OSError:
+        return None
+    return zeile.strip() if zeile else None
+
+
 def cmd_vertrauen(a) -> None:
     """Fingerabdruck des Servers anzeigen und nach Bestaetigung hinterlegen.
 
     Nicht automatisch beim ersten Kontakt (trust on first use): sonst wuerde
     genau der erste Abruf durch einen Angreifer dessen Zertifikat verankern.
-    Bestaetigt wird interaktiv oder mit ``--fingerabdruck`` (aus dem Browser
-    abgeschrieben) – beides vergleicht mit dem, was der Server vorlegt."""
+    Bestaetigt wird IMMER am Terminal durch den Benutzer; ``--fingerabdruck``
+    (aus dem Browser abgeschrieben) wird zusaetzlich mit dem vorgelegten
+    Zertifikat verglichen."""
+    agent = _agenten_sitzung()
+    if agent:
+        fehler("Der Fingerabdruck wird nur vom Benutzer selbst bestaetigt, nicht "
+               f"aus einer Agenten-Sitzung ({', '.join(agent)} gesetzt). Bitte "
+               "den Benutzer, in seinem eigenen Terminal\n"
+               "  python3 deploy/claude_subagent/delegiere.py vertrauen\n"
+               "auszufuehren und den Abdruck mit dem Browser zu vergleichen – "
+               "nichts hinterlegt.", 3)
     try:
         _oeffne(ssl.create_default_context()).close()
         print(f"Das Zertifikat von {basis_url()} wird bereits vom System als "
@@ -280,14 +330,16 @@ def cmd_vertrauen(a) -> None:
         if not hmac.compare_digest(_norm_fp(a.fingerabdruck), _norm_fp(fp)):
             fehler("Der angegebene Fingerabdruck stimmt NICHT mit dem vorgelegten "
                    "Zertifikat ueberein – nichts hinterlegt.", 3)
+        frage = "Er stimmt mit --fingerabdruck ueberein. Hinterlegen? [ja/nein] "
     else:
-        if not sys.stdin.isatty():
-            fehler("Keine Eingabe moeglich. Bestaetige mit --fingerabdruck "
-                   "<AA:BB:…> (aus dem Zertifikat im Browser abgeschrieben).", 2)
-        antwort = input("Stimmt er mit dem Fingerabdruck im Browser ueberein? "
-                        "[ja/nein] ").strip().lower()
-        if antwort not in ("ja", "j", "yes", "y"):
-            fehler("Nicht bestaetigt – nichts hinterlegt.", 3)
+        frage = "Stimmt er mit dem Fingerabdruck im Browser ueberein? [ja/nein] "
+    antwort = _terminal_frage(frage)
+    if antwort is None:
+        fehler("Kein Terminal – bestaetigen kann nur der Benutzer selbst, in "
+               "seinem eigenen Terminal (auch mit --fingerabdruck). Nichts "
+               "hinterlegt.", 2)
+    if antwort.lower() not in ("ja", "j", "yes", "y"):
+        fehler("Nicht bestaetigt – nichts hinterlegt.", 3)
     ziel = _pin_datei()
     alt = os.umask(0o077)
     try:
@@ -537,7 +589,8 @@ def main() -> None:
                        help="Serverzertifikat per Fingerabdruck bestaetigen "
                             "(nur noetig, wenn das System ihm nicht vertraut)")
     v.add_argument("--fingerabdruck",
-                   help="SHA-256 aus dem Browser (AA:BB:…) – statt der Rueckfrage")
+                   help="SHA-256 aus dem Browser (AA:BB:…) – zusaetzlicher Abgleich, "
+                        "die Rueckfrage am Terminal bleibt")
     v.set_defaults(fn=cmd_vertrauen)
 
     a = p.parse_args()

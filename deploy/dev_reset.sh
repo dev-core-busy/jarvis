@@ -40,6 +40,20 @@
 #                --kein-neustart (weder Broker noch Dienst)
 # Exit: 0 = zurueckgesetzt (oder nichts zu tun) · 2 = falscher Aufruf/Umgebung
 #       3 = Abweichungen vorhanden, NICHT zurueckgesetzt · 1 = Fehler
+#
+# ⚠ SICHERUNGEN RAEUMT DAS SKRIPT SELBST AUF (seit 2026-11-30). Bis dahin legte
+# jedes --uebernehmen ein Archiv lose in /root ab und loeschte nie eines: auf DEV
+# lagen 337 Stueck (218 MB, seit 12.10.), gefunden nur durch Zufall. Im
+# Regelfall von c+p waren sie wertlos – per scp ausgerollt, dann committet: die
+# Abweichungen auf DEV SIND der neue Commit (von Hand nachgeprueft: 7.325 von
+# 7.762 Dateien byte-gleich, der Rest Zwischenstaende). Jetzt:
+#   · Ablage in einem eigenen Ordner ($ABLAGE, 0700), nicht lose in /root;
+#   · nach dem Reset: steht JEDE gesicherte Datei byte-gleich im neuen HEAD,
+#     ist die Sicherung entbehrlich und wird entfernt (benannt, mit Commit);
+#     weicht auch nur eine ab, bleibt sie, und die Dateien werden GENANNT;
+#   · Frist: Sicherungen, die aelter sind als $FRIST_TAGE Tage, entfallen bei
+#     jedem Lauf (ausser --pruefen, das verspricht "nichts aendern");
+#   · jeder Lauf nennt den Bestand – sehen statt stolpern.
 
 set -u
 
@@ -60,9 +74,37 @@ BROKER="jarvis-broker.service"
 QUELLE_DIR="${JARVIS_BROKER_CACHE:-/var/lib/jarvis-broker/quelle}"
 BROKER_SOCK="${JARVIS_BROKER_SOCK:-/run/jarvis-broker.sock}"
 INSTALLIERT="/usr/local/sbin/jarvis-dev-reset"   # feste, root-eigene Kopie
+# Ablage der Sicherungen (ueberschreibbar fuer die Sandkasten-Probe) und Frist.
+# Nicht /tmp: das wird geleert, und eine Sicherung soll den Neustart ueberleben.
+ABLAGE="${JARVIS_DEV_RESET_ABLAGE:-/root/jarvis-dev-reset}"
+FRIST_TAGE=30
 
 meldung() { echo "[DEV-Reset] $*"; }
 fehler()  { echo "[DEV-Reset] FEHLER: $*" >&2; exit 1; }
+
+# Nur Archive mit dem Namensmuster DIESES Skripts – eine fremde Datei in der
+# Ablage wird nie geloescht.
+sicherungen() {
+    find "$ABLAGE" -maxdepth 1 -type f \( -name 'abweichungen-*.tgz' -o -name 'vor-wiederherstellen-*.tgz' \) "$@" 2>/dev/null
+}
+bestand() {
+    local n aelteste
+    n=$(sicherungen | grep -c . || true)
+    if [ "$n" -gt 0 ]; then
+        aelteste="$(sicherungen -printf '%T@ %TY-%Tm-%Td\n' | sort -n | head -1 | cut -d' ' -f2)"
+        meldung "Sicherungen in $ABLAGE: $n (aelteste vom $aelteste, entfallen nach $FRIST_TAGE Tagen)"
+    else
+        meldung "Sicherungen in $ABLAGE: keine"
+    fi
+}
+# Frist: aelter als FRIST_TAGE Tage -> weg, jede Datei benannt.
+frist_aufraeumen() {
+    local f
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        rm -f -- "$f" && meldung "Frist abgelaufen ($FRIST_TAGE Tage), entfernt: $f"
+    done < <(sicherungen -mmin +$((FRIST_TAGE * 24 * 60)))
+}
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -95,6 +137,7 @@ for p in "$SELF" "$(dirname "$SELF")"; do
     fi
 done
 [[ "$DIR" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "--dir ungueltig" >&2; exit 2; }
+[[ "$ABLAGE" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "Ablage ungueltig" >&2; exit 2; }
 [ -d "$DIR/.git" ] || { echo "$DIR ist kein git-Arbeitsbaum" >&2; exit 2; }
 
 # ⚠ DIE INSTALLIERTE FASSUNG WIRD NIE AUTOMATISCH AUS DEM REPO ERNEUERT: das
@@ -118,6 +161,7 @@ id "$NUTZER" >/dev/null 2>&1 || { echo "Eigentuemer '$NUTZER' von $DIR ist kein 
 g() { runuser -u "$NUTZER" -- git -C "$DIR" "$@"; }
 
 meldung "Arbeitsbaum $DIR, Dienstbenutzer $NUTZER"
+[ "$MODUS" = "pruefen" ] || frist_aufraeumen
 VORHER="$(g rev-parse --short HEAD)" || fehler "HEAD nicht lesbar"
 meldung "HEAD vorher: $VORHER"
 
@@ -169,16 +213,18 @@ if [ "$NUR_WIEDERHER" = "0" ] && [ "$ANZ" -gt 0 ]; then
     if [ "$MODUS" = "pruefen" ]; then
         meldung "--pruefen: keine Sicherung angelegt, nichts geaendert."
         meldung "Zum Sichern ohne Reset: $0${DIR:+ --dir $DIR}"
+        bestand
         exit 3
     fi
 
-    # Sichern, bevor irgendetwas angefasst wird. Ins HOME von root (0700),
-    # nicht nach /tmp: /tmp wird geleert (Register).
+    # Sichern, bevor irgendetwas angefasst wird. In die eigene Ablage (0700,
+    # root), nicht nach /tmp: /tmp wird geleert (Register).
     # ⚠ Sekundengenauer Name KOLLIDIERT: zwei Laeufe in derselben Sekunde
     # schrieben am 2026-10-11 im Sandkasten dieselbe Datei, der zweite hat die
     # Sicherung des ersten UEBERSCHRIEBEN. Eine Sicherung, die eine Sicherung
     # zerstoert, ist keine. Deshalb zusaetzlich die PID und keine Ueberschreibung.
-    ZIEL="/root/dev-abweichungen-$(date +%Y%m%d-%H%M%S)-$$.tgz"
+    install -d -o root -g root -m 0700 "$ABLAGE" || fehler "Ablage $ABLAGE nicht anlegbar – es wird NICHTS zurueckgesetzt."
+    ZIEL="$ABLAGE/abweichungen-$(date +%Y%m%d-%H%M%S)-$$.tgz"
     [ -e "$ZIEL" ] && fehler "Sicherungsziel $ZIEL existiert bereits – es wird NICHTS zurueckgesetzt."
     # Verfolgte Aenderungen UND unverfolgte Dateien - aber nur, was es im Baum
     # GIBT.
@@ -224,6 +270,7 @@ if [ "$NUR_WIEDERHER" = "0" ] && [ "$ANZ" -gt 0 ]; then
         meldung "sichern, oder den Verlust ausdruecklich in Kauf nehmen:"
         meldung "    $0 --uebernehmen${DIR:+ --dir $DIR}"
         meldung "Wiederherstellen aus der Sicherung: tar xzf $ZIEL -C $DIR"
+        bestand
         exit 3
     fi
     meldung "--uebernehmen gesetzt: der Reset laeuft, die Sicherung liegt oben."
@@ -231,7 +278,7 @@ else
     meldung "keine Abweichungen."
 fi
 
-[ "$MODUS" = "pruefen" ] && { meldung "--pruefen: nichts geaendert."; exit 0; }
+[ "$MODUS" = "pruefen" ] && { meldung "--pruefen: nichts geaendert."; bestand; exit 0; }
 
 if [ "$NUR_WIEDERHER" = "1" ]; then
     NACHHER="$VORHER"          # nichts bewegt sich am HEAD
@@ -257,6 +304,51 @@ meldung "HEAD nachher: $NACHHER"
 [ "$NACHHER" = "$ZIELSTAND" ] || fehler "HEAD ($NACHHER) != origin/master ($ZIELSTAND)"
 REST=$(g status --porcelain | grep -c . || true)
 meldung "Abweichungen danach: $REST"
+
+# ── Ist die Sicherung entbehrlich? ────────────────────────────────────────
+# Regelfall von c+p: per scp ausgerollt, dann committet – jede gesicherte Datei
+# steht dann byte-gleich im neuen HEAD, die Sicherung haelt nichts fest, was
+# git nicht hat. Verglichen wird die git-Pruefsumme des ARCHIVINHALTS mit dem
+# Blob in HEAD (nicht mit dem Arbeitsbaum: der ist nach dem Reset per
+# Definition HEAD und waere ein trivial wahrer Vergleich).
+# Eine UNVERFOLGTE Datei ueberlebt den Reset (Kopf dieses Skripts) – sie ist
+# gedeckt, wenn sie in HEAD fehlt und unveraendert noch im Baum liegt. Fuehrt
+# der neue Commit denselben Pfad mit ANDEREM Inhalt, hat der Reset sie
+# ueberschrieben: dann bleibt die Sicherung. Der INHALTSVERGLEICH der
+# unverfolgten Datei ist bewusst doppelt: der Reset selbst aendert eine
+# unverfolgte Datei ausserhalb von HEAD nie – er faengt eine Aenderung durch
+# jemand anderen ZWISCHEN Sicherung und Pruefung (paralleles Arbeiten auf DEV,
+# Vorfall 2026-10-11). Die Sandkasten-Probe kann diesen Moment nicht herstellen;
+# eine Sabotage dieser Zeile bleibt dort stumm – das ist erwartet, kein Loch.
+# Bei --wiederherstellen bleibt sie in jedem Fall: sie wird gleich gebraucht.
+if [ -n "$SICHERUNG" ] && [ "$WIEDERHER" = "0" ] && [ -f "$SICHERUNG" ]; then
+    N_GLEICH=0; N_UNVERFOLGT=0; ABWEICHEND=""
+    while IFS= read -r -d '' f; do
+        case "$f" in */) continue ;; esac
+        IST_H="$(tar xzOf "$SICHERUNG" -- "$f" 2>/dev/null | (cd / && git hash-object --stdin))"
+        SOLL_H="$(g rev-parse -q --verify "HEAD:$f" 2>/dev/null)"
+        if [ -n "$IST_H" ] && [ "$IST_H" = "$SOLL_H" ]; then
+            N_GLEICH=$((N_GLEICH + 1))
+        elif [ -n "$IST_H" ] && [ -z "$SOLL_H" ] && [ -f "$DIR/$f" ] && [ ! -L "$DIR/$f" ] \
+                && [ "$(cd / && git hash-object --no-filters -- "$DIR/$f")" = "$IST_H" ]; then
+            N_GLEICH=$((N_GLEICH + 1)); N_UNVERFOLGT=$((N_UNVERFOLGT + 1))
+        else
+            ABWEICHEND="$ABWEICHEND      $f"$'\n'
+        fi
+    done < <(tar tzf "$SICHERUNG" --quoting-style=literal | tr '\n' '\0')
+    if [ -z "$ABWEICHEND" ] && [ "$N_GLEICH" -gt 0 ]; then
+        rm -f -- "$SICHERUNG"
+        if [ "$N_UNVERFOLGT" -gt 0 ]; then
+            meldung "Sicherung entbehrlich: alle $N_GLEICH Datei(en) stehen so in $NACHHER oder liegen unveraendert unverfolgt im Baum ($N_UNVERFOLGT) – entfernt."
+        else
+            meldung "Sicherung entbehrlich: alle $N_GLEICH Datei(en) stehen so in $NACHHER – entfernt."
+        fi
+        SICHERUNG=""
+    else
+        meldung "Sicherung BLEIBT ($SICHERUNG) – nicht so in $NACHHER:"
+        printf '%s' "$ABWEICHEND" | head -20
+    fi
+fi
 
 # Eigentuemer-Schaeden einsammeln, falls doch jemand als root git gerufen hat.
 ROOTIG=$(find "$DIR/.git" -user root | wc -l)
@@ -322,7 +414,7 @@ fi
 if [ "$WIEDERHER" = "1" ]; then
     A="$SICHERUNG"
     if [ -z "$A" ]; then
-        A="$(ls -1t /root/dev-abweichungen-*.tgz 2>/dev/null | head -1)"
+        A="$(ls -1t "$ABLAGE"/abweichungen-*.tgz 2>/dev/null | head -1)"
         [ -n "$A" ] && meldung "keine eigene Sicherung in diesem Lauf - nehme die neueste: $A"
     fi
     [ -n "$A" ] && [ -f "$A" ] || fehler "keine Sicherung zum Wiederherstellen gefunden"
@@ -348,7 +440,8 @@ if [ "$WIEDERHER" = "1" ]; then
     # ⚠ Auch das Wiederherstellen UEBERSCHREIBT - also vorher sichern, was es
     # trifft. Ein Vorgang, der nicht zurueckgenommen werden kann, braucht
     # keinen Schalter, sondern eine Sicherung.
-    VOR_WH="/root/dev-vor-wiederherstellen-$(date +%Y%m%d-%H%M%S)-$$.tgz"
+    install -d -o root -g root -m 0700 "$ABLAGE" || fehler "Ablage $ABLAGE nicht anlegbar"
+    VOR_WH="$ABLAGE/vor-wiederherstellen-$(date +%Y%m%d-%H%M%S)-$$.tgz"
     if tar tzf "$A" | sed 's|/$||' | (cd "$DIR" && tr '\n' '\0' \
             | tar czf "$VOR_WH" -C "$DIR" --null -T - 2>/dev/null); then
         chmod 0600 "$VOR_WH"
@@ -385,5 +478,6 @@ if [ "$WIEDERHER" = "1" ]; then
     meldung "Abweichungen jetzt: $(g status --porcelain | grep -c . || true) (der Arbeitsstand ist zurueck)"
 fi
 
+bestand
 meldung "fertig: $VORHER -> $NACHHER"
 exit 0

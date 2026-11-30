@@ -965,8 +965,12 @@ _LOG_ROTATION = re.compile(
 _DPKG_SICHERUNG = re.compile(
     r"^/var/backups/(?:dpkg\.(?:status|arch|diversions|statoverride)|alternatives\.tar|apt\.extended_states)"
     r"\.\d+(?:\.gz)?$")
-# Sicherungen, die deploy/dev_reset.sh vor einem Zuruecksetzen anlegt (DEV)
-_DEV_SICHERUNG = re.compile(r"^/root/dev-abweichungen-\d{8}-\d{6}-\d+\.tgz$")
+# Sicherungen, die deploy/dev_reset.sh vor einem Zuruecksetzen anlegt (DEV).
+# Seit 2026-11-30 im eigenen Ordner (entbehrliche entfernt das Skript selbst,
+# Frist 30 Tage); der alte Ort lose in /root bleibt fuer das Entfernen erklaert.
+DEV_ABLAGE = "/root/jarvis-dev-reset"
+_DEV_SICHERUNG = re.compile(r"^/root/(?:dev-abweichungen-|jarvis-dev-reset/(?:abweichungen|vor-wiederherstellen)-)"
+                            r"\d{8}-\d{6}-\d+\.tgz$")
 # Rotierte Fassungen: tauchen bei jeder Rotation neu auf bzw. fallen am Ende weg
 _LOG_SERIE = re.compile(r"^/var/log/(?:[A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+?(?:\.log)?\.\d+(?:\.gz)?$")
 # dailyaidecheck benennt einen liegengebliebenen Arbeitsordner um (Debians
@@ -1052,6 +1056,13 @@ def _root_ablage(pfad: str) -> bool:
     import stat as _st
     e = _eigentuemer(pfad)
     return e is not None and _st.S_ISREG(e[2]) and _root_konto(e[0]) and (e[2] & 0o7133) == 0
+
+
+def _root_ordner_0700(pfad: str) -> bool:
+    """Verzeichnis von root, nur fuer root zugaenglich (0700)."""
+    import stat as _st
+    e = _eigentuemer(pfad)
+    return e is not None and _st.S_ISDIR(e[2]) and _root_konto(e[0]) and (e[2] & 0o7777) == 0o700
 
 
 def _aide_benutzer(uid: int) -> bool:
@@ -1310,6 +1321,8 @@ def einteilen(e: dict, k: dict) -> str | None:
             except OSError:
                 return None
             return None if zeilen or not _ohne_ausfuehrung(pfad) else "Postfix: leeres dynamicmaps.cf (Paketskript)"
+    if typ == "d" and art == "neu" and pfad == DEV_ABLAGE and _root_ordner_0700(pfad):
+        return "Ablage der Sicherungen von dev_reset"
     if typ == "d" and art == "neu" and _mail_verzeichnis(pfad):
         return "Jarvis-Mailversand (Ordner der eigenen Konfiguration)"
     if art == "neu" and _AIDE_ALTORDNER.match(pfad):

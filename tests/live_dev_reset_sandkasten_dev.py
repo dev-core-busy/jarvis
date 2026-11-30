@@ -16,6 +16,12 @@ Dienstbenutzer) - nie gegen /opt/jarvis:
      Leerzeichen, unverfolgt), nennt die geloeschte Datei, setzt zurueck
      (Exit 0) - die geloeschte Datei ist danach wieder da
   3. die Sicherung enthaelt die geaenderten Inhalte (nicht die alten)
+  6. Sicherungen (seit 2026-11-30): eigene Ablage statt lose in /root; steht
+     jede gesicherte Datei byte-gleich im neuen HEAD (Regelfall scp -> commit),
+     wird die Sicherung entfernt; weicht eine ab oder ist sie unverfolgt, bleibt
+     sie und die Datei wird genannt
+  7. Frist 30 Tage: aeltere Sicherungen entfallen (nur mit dem Namensmuster des
+     Skripts), --pruefen loescht nichts, jeder Lauf nennt den Bestand
   5. Neustart (seit 2026-11-25): Broker VOR dem Dienst, danach die Meldung, ob
      die signierte Quelle (AIDE-Abgleich) auf dem neuen HEAD steht – bei einer
      alten Quelle eine WARNUNG; ohne Broker (--broker "") kein Broker-Neustart.
@@ -25,8 +31,9 @@ Aufruf AUF DEV als root (das Skript verlangt root und eine root-eigene Kopie):
     python3 /opt/jarvis/tests/live_dev_reset_sandkasten_dev.py [--skript <pfad>]
 Vorgabe fuer --skript: deploy/dev_reset.sh neben diesem Test. Gegenprobe: mit
 der Fassung VOR der Behebung muss Schritt 2 scheitern.
-Zustand: Sandkasten, Skript-Kopie und die eigene Sicherung in /root werden am
-Ende entfernt (nur die in DIESEM Lauf erzeugte, per Name aus der Ausgabe).
+Zustand: Sandkasten (samt Ablage der Sicherungen, JARVIS_DEV_RESET_ABLAGE) und
+Skript-Kopie werden am Ende entfernt; in /root entsteht ausser der Skript-Kopie
+nichts (geprueft).
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht messen.
 """
 import os
@@ -96,11 +103,15 @@ def git(*args, cwd):
     return r.stdout
 
 
+ABLAGE = BASIS / "ablage"
+ENV_ABLAGE = dict(os.environ, JARVIS_DEV_RESET_ABLAGE=str(ABLAGE))
+
+
 def lauf(*args):
     r = subprocess.run([str(KOPIE), "--dir", str(BAUM), "--dienst", "kein-dienst.service",
-                        "--kein-neustart"] + list(args), capture_output=True, text=True)
+                        "--kein-neustart"] + list(args), capture_output=True, text=True, env=ENV_ABLAGE)
     aus = r.stdout + r.stderr
-    ARCHIVE.extend(re.findall(r"gesichert: (/root/dev-abweichungen-\S+\.tgz)", aus))
+    ARCHIVE.extend(re.findall(r"gesichert: (\S+\.tgz)", aus))
     return r.returncode, aus
 
 
@@ -110,6 +121,7 @@ BAUM = BASIS / "baum"
 # bei gescheitertem tar ein ANGEFANGENES Archiv liegen, das --wiederherstellen
 # als "neueste Sicherung" genommen haette.
 VORHER_ARCHIVE = set(Path("/root").glob("dev-abweichungen-*.tgz"))
+VORHER_ROOT = {p.name for p in Path("/root").iterdir()}
 rc = 2
 try:
     # ── Aufbau: bare-origin + Klon, alles dem Dienstbenutzer ──────────────
@@ -214,12 +226,12 @@ try:
 
     def neustart_lauf(*extra):
         PROTO.write_text("")
-        env = dict(os.environ, PATH="%s:%s" % (ERSATZ, os.environ.get("PATH", "")),
+        env = dict(ENV_ABLAGE, PATH="%s:%s" % (ERSATZ, os.environ.get("PATH", "")),
                    JARVIS_BROKER_CACHE=str(QUELLE / "q"), JARVIS_BROKER_SOCK=str(SOCK))
         r = subprocess.run([str(KOPIE), "--dir", str(BAUM), "--dienst", "probe-dienst.service",
                             "--uebernehmen"] + list(extra), capture_output=True, text=True, env=env)
         aus = r.stdout + r.stderr
-        ARCHIVE.extend(re.findall(r"gesichert: (/root/dev-abweichungen-\S+\.tgz)", aus))
+        ARCHIVE.extend(re.findall(r"gesichert: (\S+\.tgz)", aus))
         return r.returncode, aus, [z for z in PROTO.read_text().splitlines() if z.startswith("restart")]
 
     code, aus, neu_st = neustart_lauf("--broker", "probe-broker.service")
@@ -242,9 +254,115 @@ try:
     so.close()
     shutil.rmtree(QUELLE, ignore_errors=True)
 
+    # ── 6. Sicherungen: entbehrlich oder bleibt ───────────────────────────
+    print("\n6. Sicherungen")
+    ZWEIT = BASIS / "zweit"
+    als_nutzer("git", "clone", "-q", str(BASIS / "origin.git"), str(ZWEIT))
+    git("config", "user.email", "probe@beispiel.de", cwd=ZWEIT)
+    git("config", "user.name", "Probe", cwd=ZWEIT)
+
+    def schreib(wurzel, name, inhalt):
+        (wurzel / name).write_text(inhalt, encoding="utf-8")
+        os.chown(wurzel / name, pw.pw_uid, pw.pw_gid)
+
+    def committen(dateien, text):
+        git("pull", "-q", "--ff-only", cwd=ZWEIT)
+        for n, inh in dateien.items():
+            schreib(ZWEIT, n, inh)
+        git("add", "-A", cwd=ZWEIT)
+        git("commit", "-q", "-m", text, cwd=ZWEIT)
+        git("push", "-q", "origin", "master", cwd=ZWEIT)
+
+    # 6a Regelfall: per "scp" auf DEV, danach genau so committet
+    schreib(BAUM, "geaendert.txt", "SCP-STAND\n")
+    schreib(BAUM, "mit leer.txt", "SCP-STAND\n")
+    committen({"geaendert.txt": "SCP-STAND\n", "mit leer.txt": "SCP-STAND\n"}, "wie ausgerollt")
+    vor = len(ARCHIVE)
+    code, aus = lauf("--uebernehmen")
+    neu_a = ARCHIVE[vor:]
+    check("6a Positivkontrolle: Sicherung wurde angelegt", len(neu_a) == 1 and str(ABLAGE) in neu_a[0], str(neu_a))
+    check("6a Sicherung liegt in der eigenen Ablage, nicht in /root",
+          len(neu_a) == 1 and not neu_a[0].startswith("/root/"), str(neu_a))
+    # Im Baum liegt noch "unverfolgt ä.txt" aus dem Aufbau: unverfolgt, ueberlebt
+    # den Reset unveraendert – gedeckt (3 = 2 im Commit + 1 unverfolgt).
+    check("6a gleicher Stand (+ unverfolgte, unveraenderte Datei): Sicherung als entbehrlich entfernt",
+          code == 0 and "Sicherung entbehrlich: alle 3 Datei(en)" in aus and "unverfolgt im Baum (1)" in aus
+          and neu_a and not Path(neu_a[0]).exists(), aus[-500:])
+    st_ = os.stat(ABLAGE) if ABLAGE.exists() else None
+    check("6a Ablage gehoert root, 0700", st_ is not None and st_.st_uid == 0 and (st_.st_mode & 0o777) == 0o700,
+          oct(st_.st_mode) if st_ else "fehlt")
+
+    # 6b eine Datei weicht ab: Sicherung bleibt, genau diese wird genannt
+    schreib(BAUM, "geaendert.txt", "STAND-A\n")
+    schreib(BAUM, "mit leer.txt", "NUR-AUF-DEV\n")
+    committen({"geaendert.txt": "STAND-A\n", "mit leer.txt": "ANDERS-IM-COMMIT\n"}, "teilweise")
+    vor = len(ARCHIVE)
+    code, aus = lauf("--uebernehmen")
+    neu_a = ARCHIVE[vor:]
+    bleibt_teil = aus.split("Sicherung BLEIBT", 1)[1] if "Sicherung BLEIBT" in aus else ""
+    check("6b abweichende Datei: Sicherung BLEIBT", code == 0 and len(neu_a) == 1 and Path(neu_a[0]).is_file()
+          and "Sicherung BLEIBT" in aus, aus[-500:])
+    check("6b genannt wird genau die abweichende Datei",
+          "mit leer.txt" in bleibt_teil and "geaendert.txt" not in bleibt_teil, bleibt_teil[:300])
+
+    # 6c unverfolgte Datei, die der neue Commit an DERSELBEN Stelle mit anderem
+    # Inhalt fuehrt: der Reset ueberschreibt sie -> Sicherung bleibt
+    schreib(BAUM, "geaendert.txt", "STAND-A2\n")
+    schreib(BAUM, "nur-hier.txt", "AUF-DEV\n")
+    committen({"geaendert.txt": "STAND-A2\n", "nur-hier.txt": "IM-COMMIT\n"}, "Pfad kommt mit anderem Inhalt")
+    vor = len(ARCHIVE)
+    code, aus = lauf("--uebernehmen")
+    neu_a = ARCHIVE[vor:]
+    check("6c Positivkontrolle: der Reset hat die unverfolgte Datei ueberschrieben",
+          (BAUM / "nur-hier.txt").read_text(encoding="utf-8") == "IM-COMMIT\n")
+    check("6c ueberschriebene unverfolgte Datei: Sicherung BLEIBT und nennt sie",
+          len(neu_a) == 1 and Path(neu_a[0]).is_file() and "nur-hier.txt" in aus.split("Sicherung BLEIBT", 1)[-1],
+          aus[-400:])
+
+    # 6d verfolgte, auf DEV geaenderte Datei, die der neue Commit LOESCHT: der
+    # Reset entfernt sie -> nur noch in der Sicherung -> Sicherung bleibt
+    committen({"loesch-mich.txt": "ANFANG\n"}, "Datei anlegen")
+    code, aus = lauf("--uebernehmen")          # Baum holt die neue Datei
+    schreib(BAUM, "loesch-mich.txt", "AENDERUNG-AUF-DEV\n")
+    git("pull", "-q", "--ff-only", cwd=ZWEIT)
+    git("rm", "-q", "loesch-mich.txt", cwd=ZWEIT)
+    git("commit", "-q", "-m", "Datei geloescht", cwd=ZWEIT)
+    git("push", "-q", "origin", "master", cwd=ZWEIT)
+    vor = len(ARCHIVE)
+    code, aus = lauf("--uebernehmen")
+    neu_a = ARCHIVE[vor:]
+    check("6d Positivkontrolle: der Reset hat die Datei entfernt", not (BAUM / "loesch-mich.txt").exists())
+    check("6d vom Commit geloeschte, auf DEV geaenderte Datei: Sicherung BLEIBT und nennt sie",
+          len(neu_a) == 1 and Path(neu_a[0]).is_file() and "loesch-mich.txt" in aus.split("Sicherung BLEIBT", 1)[-1],
+          aus[-400:])
+
+    # ── 7. Frist ──────────────────────────────────────────────────────────
+    print("\n7. Frist")
+    import time as _t
+    jetzt = _t.time()
+    alt_a = ABLAGE / "abweichungen-20261001-000000-1.tgz"
+    alt_v = ABLAGE / "vor-wiederherstellen-20261001-000000-2.tgz"
+    jung = ABLAGE / "abweichungen-20261103-000000-3.tgz"
+    fremd = ABLAGE / "fremd.tgz"
+    for f_, tage in ((alt_a, 31), (alt_v, 31), (jung, 29), (fremd, 40)):
+        f_.write_bytes(b"x")
+        os.utime(f_, (jetzt - tage * 86400, jetzt - tage * 86400))
+    code, aus = lauf("--pruefen")
+    check("7 --pruefen loescht nichts (auch keine abgelaufene)", alt_a.exists() and alt_v.exists(), aus[-300:])
+    check("7 --pruefen nennt den Bestand", "Sicherungen in %s:" % ABLAGE in aus, aus[-300:])
+    code, aus = lauf()
+    check("7 aelter als 30 Tage: entfernt und benannt",
+          not alt_a.exists() and not alt_v.exists() and "Frist abgelaufen" in aus and alt_a.name in aus, aus[-500:])
+    check("7 juenger als 30 Tage: bleibt", jung.exists())
+    check("7 fremde Datei in der Ablage: bleibt", fremd.exists())
+    check("7 Bestand mit aeltester Sicherung genannt",
+          re.search(r"Sicherungen in \S+: \d+ \(aelteste vom \d{4}-\d{2}-\d{2}", aus) is not None, aus[-300:])
+
     print("\n4. Rueckstaende")
     neu = set(Path("/root").glob("dev-abweichungen-*.tgz")) - VORHER_ARCHIVE - {Path(a) for a in ARCHIVE}
     check("kein angefangenes oder fremdes Archiv in /root hinterlassen", not neu, str(sorted(neu)))
+    neu_root = {p.name for p in Path("/root").iterdir()} - VORHER_ROOT - {KOPIE_DIR.name}
+    check("in /root nichts angelegt (Ablage liegt im Sandkasten)", not neu_root, str(sorted(neu_root)))
     for n in neu:
         n.unlink()   # Rueckstand dieses Laufs - nicht stehen lassen
 

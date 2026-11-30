@@ -1112,6 +1112,23 @@ try:
     pruefe(g7("neu", "f++++++++++++++++++", "/root/dev-abweichungen-20261125-073844-4056.tgz") is not None
            and g7("entfernt", "f------------------", "/root/dev-abweichungen-20261124-104814-529912.tgz") is not None,
            "Sicherung von dev_reset: erklaert")
+    # Seit 2026-11-30 eigener Ordner (deploy/dev_reset.sh, ABLAGE)
+    schreibe("/root/jarvis-dev-reset/abweichungen-20261130-071434-348690.tgz", "x\n", 0o600)
+    schreibe("/root/jarvis-dev-reset/vor-wiederherstellen-20261130-071434-348690.tgz", "x\n", 0o600)
+    schreibe("/root/jarvis-dev-reset/fremd.tgz", "x\n", 0o600)
+    os.chmod(W / "root/jarvis-dev-reset", 0o700)
+    pruefe(g7("neu", "f++++++++++++++++++", "/root/jarvis-dev-reset/abweichungen-20261130-071434-348690.tgz") is not None
+           and g7("neu", "f++++++++++++++++++", "/root/jarvis-dev-reset/vor-wiederherstellen-20261130-071434-348690.tgz") is not None
+           and g7("entfernt", "f------------------", "/root/jarvis-dev-reset/abweichungen-20261029-095609-78615.tgz") is not None,
+           "Sicherung von dev_reset im eigenen Ordner: erklaert (neu und entfernt)")
+    pruefe(g7("neu", "f++++++++++++++++++", "/root/jarvis-dev-reset/fremd.tgz") is None,
+           "fremde Datei im Ordner von dev_reset: nicht erklaert")
+    pruefe(g7("neu", "d++++++++++++++++++", "/root/jarvis-dev-reset") is not None,
+           "Ordner von dev_reset (root, 0700): erklaert")
+    os.chmod(W / "root/jarvis-dev-reset", 0o755)
+    pruefe(g7("neu", "d++++++++++++++++++", "/root/jarvis-dev-reset") is None,
+           "Ordner von dev_reset mit 0755: nicht erklaert")
+    os.chmod(W / "root/jarvis-dev-reset", 0o700)
     schreibe("/root/kev2/backend/x.py", "x\n", 0o644)
     schreibe("/root/dev-abweichungen.tgz", "x\n", 0o644)
     pruefe(g7("neu", "f++++++++++++++++++", "/root/kev2/backend/x.py") is None

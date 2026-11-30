@@ -33,6 +33,19 @@ ARTEN der Ausnahmen:
 WebSocket-Routen ohne Eintrag werden geschlossen (1008): ein WebSocket traegt
 seinen Nachweis im ersten Rahmen oder als Ticket, die Middleware kann ihn
 nicht pruefen – also gibt es dort nur die ausdrueckliche Ausnahme.
+
+RUMPF VOR DER ANMELDUNG (Befund N3, Mythos 5.2, 2026-11-30): FastAPI liest den
+Rumpf einer Route mit Body-Parametern (``UploadFile``/``Form``/JSON-Modell)
+VOLLSTAENDIG ein, BEVOR es die Dependencies aufloest – ein Upload ohne Konto
+landete bis zu seiner vollen Groesse als Zwischendatei im Temp-Ordner, erst
+danach kam das 401. Fuer genau diese Routen (``body_field`` gesetzt) ruft die
+Middleware deshalb die WURZEL-Pruefungen der Route vorab auf (``vorab``):
+die ``require_*`` im Abhaengigkeitsbaum, die selbst keine weitere
+``require_*`` mehr unter sich haben (``require_sap_access`` -> ``require_auth``).
+Es gilt also derselbe Nachweis wie an der Route selbst (Sitzung,
+Agent-Schluessel, Delegations-Schluessel, Abruf-Schluessel) – keine zweite
+Liste, die auseinanderlaufen kann. Die Bereichs-Pruefung darueber laeuft
+danach wie bisher in der Route. Abgewiesen wird ohne ein Byte zu lesen.
 """
 from __future__ import annotations
 
@@ -150,6 +163,41 @@ def _aufrufe(dependant) -> Iterable:
         stapel.extend(getattr(d, "dependencies", None) or [])
 
 
+def _knoten(dependant) -> Iterable:
+    """Alle Knoten im Abhaengigkeitsbaum (rekursiv, inklusive Wurzel)."""
+    stapel = [dependant]
+    while stapel:
+        d = stapel.pop()
+        if d is None:
+            continue
+        yield d
+        stapel.extend(getattr(d, "dependencies", None) or [])
+
+
+def anmelde_wurzeln(route, anmelde_funktionen: set) -> tuple:
+    """Die ``require_*`` einer Route, unter denen keine weitere ``require_*``
+    haengt – also die Stellen, die den Nachweis selbst lesen. Reihenfolge wie
+    im Baum, jede Funktion einmal."""
+    dep = getattr(route, "dependant", None)
+    if dep is None:
+        return ()
+    out = []
+    for k in _knoten(dep):
+        c = getattr(k, "call", None)
+        if c not in anmelde_funktionen or c in out:
+            continue
+        unter = [getattr(u, "call", None) for u in _knoten(k) if u is not k]
+        if not any(u in anmelde_funktionen for u in unter):
+            out.append(c)
+    return tuple(out)
+
+
+def liest_rumpf_vor_dependencies(route) -> bool:
+    """Liest FastAPI fuer diese Route den Rumpf, BEVOR die Dependencies laufen?
+    Das ist genau dann der Fall, wenn die Route ein ``body_field`` hat."""
+    return getattr(route, "body_field", None) is not None
+
+
 def einstufen(route, anmelde_funktionen: set) -> tuple[str, str]:
     """('dependency'|'ausnahme'|'ohne_regel', Grund)."""
     dep = getattr(route, "dependant", None)
@@ -169,15 +217,27 @@ class ZugangsMiddleware:
     ausgewertet – sie sind beim Einhaengen der Middleware noch nicht definiert).
     ``pruefen``: ``async (Request) -> None``, wirft HTTPException wie
     ``require_auth``.
+    ``vorab``: ``async (Request, wurzeln) -> None``, ruft die Wurzel-Pruefungen
+    einer Route mit Rumpf vor dem Einlesen auf und wirft deren HTTPException
+    (Befund N3). ``None`` = keine Vorabpruefung.
     """
 
     def __init__(self, app, anmelde_funktionen: Callable[[], set] = lambda: set(),
-                 pruefen=None):
+                 pruefen=None, vorab=None):
         self.app = app
         self._funktionen_quelle = anmelde_funktionen
         self._pruefen = pruefen
+        self._vorab = vorab
         self._stufe: dict = {}          # id(route) -> Einstufung (Routen aendern sich kaum)
+        self._wurzeln: dict = {}        # id(route) -> Wurzel-Pruefungen, () = keine Vorabpruefung
         self._gemeldet: set = set()
+
+    def _vorab_wurzeln(self, route) -> tuple:
+        k = id(route)
+        if k not in self._wurzeln:
+            self._wurzeln[k] = (anmelde_wurzeln(route, self._funktionen_quelle())
+                                if liest_rumpf_vor_dependencies(route) else ())
+        return self._wurzeln[k]
 
     def _einstufung(self, route) -> str:
         k = id(route)
@@ -208,25 +268,49 @@ class ZugangsMiddleware:
         if scope.get("type") not in ("http", "websocket"):
             return await self.app(scope, receive, send)
         route = self._route(scope)
-        if route is None or self._einstufung(route) != "ohne_regel":
+        if route is None:
+            return await self.app(scope, receive, send)
+        stufe = self._einstufung(route)
+        if stufe == "dependency":
+            if scope["type"] == "http" and self._vorab is not None:
+                wurzeln = self._vorab_wurzeln(route)
+                if wurzeln:
+                    from starlette.requests import Request
+                    try:
+                        await self._vorab(Request(scope, receive), wurzeln)
+                    except Exception as e:  # noqa: BLE001
+                        # connection: close – der ungelesene Rumpf soll nicht
+                        # noch als naechste Anfrage gedeutet werden.
+                        await _abweisen(send, e, schliessen=True)
+                        return
+            return await self.app(scope, receive, send)
+        if stufe != "ohne_regel":
             return await self.app(scope, receive, send)
         if scope["type"] == "websocket":
             await send({"type": "websocket.close", "code": 1008})
             return
         from starlette.requests import Request
-        status, detail = 401, "Nicht authentifiziert"
+        fehler = None
         if self._pruefen is not None:
             try:
                 await self._pruefen(Request(scope, receive))
                 return await self.app(scope, receive, send)
             except Exception as e:  # noqa: BLE001
-                status = int(getattr(e, "status_code", 401) or 401)
-                detail = str(getattr(e, "detail", "") or detail)
-        body = json.dumps({"detail": detail}).encode()
-        await send({"type": "http.response.start", "status": status,
-                    "headers": [(b"content-type", b"application/json"),
-                                (b"content-length", str(len(body)).encode())]})
-        await send({"type": "http.response.body", "body": body})
+                fehler = e
+        await _abweisen(send, fehler)
+
+
+async def _abweisen(send, fehler, schliessen: bool = False) -> None:
+    """Antwort wie eine HTTPException der Dependency (Status + ``detail``)."""
+    status = int(getattr(fehler, "status_code", 401) or 401)
+    detail = str(getattr(fehler, "detail", "") or "Nicht authentifiziert")
+    body = json.dumps({"detail": detail}).encode()
+    kopf = [(b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode())]
+    if schliessen:
+        kopf.append((b"connection", b"close"))
+    await send({"type": "http.response.start", "status": status, "headers": kopf})
+    await send({"type": "http.response.body", "body": body})
 
 
 def zustand(app, anmelde_funktionen: set) -> dict:

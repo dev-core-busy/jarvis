@@ -155,8 +155,22 @@ async def _zugang_pruefen(request):
     await require_auth(request)
 
 
+async def _zugang_vorab(request, wurzeln) -> None:
+    """Befund N3: die Wurzel-Pruefungen einer Route mit Rumpf VOR dem Einlesen.
+
+    Jede laeuft in einer eigenen Kopie des Kontexts: Sitzungs-ContextVars, die
+    sie setzt, gelangen so nicht in die Anfrage (die echte Dependency setzt sie
+    gleich danach selbst), und ``_vorab_lauf`` haelt die Buchhaltung der
+    Anwesenheit raus – sonst zaehlte jede Handlung doppelt."""
+    for w in wurzeln:
+        ctx = _contextvars.copy_context()
+        ctx.run(_vorab_lauf.set, True)
+        await asyncio.create_task(w(request), context=ctx)
+
+
 app.add_middleware(_zugang_regel.ZugangsMiddleware,
-                   anmelde_funktionen=_anmelde_funktionen, pruefen=_zugang_pruefen)
+                   anmelde_funktionen=_anmelde_funktionen, pruefen=_zugang_pruefen,
+                   vorab=_zugang_vorab)
 
 app.add_middleware(
     CORSMiddleware,
@@ -1485,6 +1499,9 @@ def _abruf_sitzung(user: str):
 # kaeme nicht zurueck, eine Aenderung am selben Objekt schon).
 # Protokolliert werden Methode, Pfad OHNE Query (dort stehen Tokens) und
 # Status – nie der Anfragekoerper.
+# Gesetzt, solange die ZugangsMiddleware eine Anmelde-Pruefung VOR dem Einlesen
+# des Rumpfs aufruft (Befund N3, ``_zugang_vorab``).
+_vorab_lauf: _contextvars.ContextVar = _contextvars.ContextVar("vorab_lauf", default=False)
 _admin_anfrage: _contextvars.ContextVar = _contextvars.ContextVar(
     "_admin_anfrage", default=None)
 _AENDERNDE_METHODEN = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -2406,6 +2423,8 @@ def _mit_anzeigenamen(daten, _tiefe: int = 0):
 
 def _note_activity(username: str, request: Request) -> None:
     """Anwesenheit immer, Handlung nur bei veraendernden Anfragen."""
+    if _vorab_lauf.get():
+        return      # Vorabpruefung der ZugangsMiddleware (N3) – die Route zaehlt selbst
     try:
         ip = request.client.host if request.client else ""
         pfad = _routing_pfad(request)

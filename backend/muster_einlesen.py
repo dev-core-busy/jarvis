@@ -348,12 +348,20 @@ def xml_zerlegen(text: str, herkunft: str) -> list[dict] | None:
     """Jira-RSS (``<item>`` mit key/title/created/description) -> Tickets."""
     if "<item" not in text[:200000]:
         return None
-    # Externe Entitaeten: ElementTree loest keine auf, eine DTD mit Entitaeten
-    # wird trotzdem abgewiesen (Milliarden-Lacher).
-    if re.search(r"<!ENTITY", text[:100000], re.I):
-        raise EinlesenFehler("XML mit Entitäts-Definitionen wird nicht gelesen.")
+    # DTD/Entitaeten (Milliarden-Lacher, Befund Mythos 5.2 N6): entscheidet der
+    # Parser selbst ueber das GANZE Dokument. Die fruehere Textsuche nach
+    # "<!ENTITY" sah nur die ersten 100.000 Zeichen – ein langer Kommentar davor
+    # reichte. Jira-RSS traegt keine DTD, also wird jede abgewiesen.
     try:
-        wurzel = ElementTree.fromstring(text)
+        from defusedxml import DefusedXmlException
+        from defusedxml.ElementTree import fromstring as _sicher_lesen
+    except ImportError:
+        # Ohne den sicheren Parser wird nicht auf den unsicheren ausgewichen.
+        raise EinlesenFehler("XML kann auf diesem Server nicht sicher gelesen werden.") from None
+    try:
+        wurzel = _sicher_lesen(text, forbid_dtd=True)
+    except DefusedXmlException:
+        raise EinlesenFehler("XML mit DTD oder Entitäts-Definitionen wird nicht gelesen.") from None
     except ElementTree.ParseError:
         return None
     aus = []

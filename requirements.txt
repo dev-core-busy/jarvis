@@ -53,6 +53,7 @@ requests               # jira_client, sap_client, google_auth, web_extractor, ib
 httpx                  # knowledge_sync (Standort-Sync), model_caps, file_watcher, web_extractor
 packaging              # abhaengigkeiten (Grenzen/Versionen pruefen); ohnehin Beigabe vieler Pakete
 PyYAML                 # schema_graph_parser: YAML-Objektexporte (SQL-Assistent); bis 2026-11-07 nur Beigabe
+defusedxml             # muster_einlesen: XML ohne DTD/Entitaeten (Befund N6); bis 2026-11-30 nur Beigabe von wsgidav
 # sqlglot (2026-11-11): Syntaxpruefung des SQL-Assistenten (backend/sql_syntax.py),
 # reines Python ohne Abhaengigkeiten. FEST genagelt, weil der Parser je Fassung
 # nachsichtiger oder strenger wird und die eigenen Strukturregeln daneben an

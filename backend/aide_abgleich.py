@@ -969,6 +969,9 @@ _DPKG_SICHERUNG = re.compile(
 # Seit 2026-11-30 im eigenen Ordner (entbehrliche entfernt das Skript selbst,
 # Frist 30 Tage); der alte Ort lose in /root bleibt fuer das Entfernen erklaert.
 DEV_ABLAGE = "/root/jarvis-dev-reset"
+# Sperrdatei der Serverueberwachung (ueberwachung._gesperrt, Befund N4
+# 2026-11-30): entsteht EINMAL beim ersten Lauf, bleibt leer und unveraendert.
+UEBERW_SPERRE = "/var/lib/jarvis-ueberwachung/sperre"
 _DEV_SICHERUNG = re.compile(r"^/root/(?:dev-abweichungen-|jarvis-dev-reset/(?:abweichungen|vor-wiederherstellen)-)"
                             r"\d{8}-\d{6}-\d+\.tgz$")
 # Rotierte Fassungen: tauchen bei jeder Rotation neu auf bzw. fallen am Ende weg
@@ -1063,6 +1066,18 @@ def _root_ordner_0700(pfad: str) -> bool:
     import stat as _st
     e = _eigentuemer(pfad)
     return e is not None and _st.S_ISDIR(e[2]) and _root_konto(e[0]) and (e[2] & 0o7777) == 0o700
+
+
+def _ueberw_sperre(pfad: str) -> bool:
+    """Die Sperrdatei der Ueberwachung, so wie ``_sperre_oeffnen`` sie anlegt:
+    gewoehnliche Datei, root:root, genau 0600, leer."""
+    import stat as _st
+    try:
+        st = os.lstat(_p(pfad))
+    except OSError:
+        return False
+    return (pfad == UEBERW_SPERRE and _st.S_ISREG(st.st_mode) and _root_konto(st.st_uid)
+            and _root_gruppe(st.st_gid) and (st.st_mode & 0o7777) == 0o600 and st.st_size == 0)
 
 
 def _aide_benutzer(uid: int) -> bool:
@@ -1321,6 +1336,8 @@ def einteilen(e: dict, k: dict) -> str | None:
             except OSError:
                 return None
             return None if zeilen or not _ohne_ausfuehrung(pfad) else "Postfix: leeres dynamicmaps.cf (Paketskript)"
+    if typ == "f" and art == "neu" and _ueberw_sperre(pfad):
+        return "Sperrdatei der Serverueberwachung"
     if typ == "d" and art == "neu" and pfad == DEV_ABLAGE and _root_ordner_0700(pfad):
         return "Ablage der Sicherungen von dev_reset"
     if typ == "d" and art == "neu" and _mail_verzeichnis(pfad):

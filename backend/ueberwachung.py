@@ -46,8 +46,8 @@ es fuer GENAU diesen Befund (``QUITTIERBAR``) mit diesen Schranken:
   bleiben, damit derselbe Versuch nicht erneut gezaehlt wird.
 
 Lauf und Ruecksetzung schreiben denselben Zustand. Beide nehmen deshalb eine
-Sperre (``flock`` auf das Verzeichnis, ``_gesperrt``) vom Lesen bis zum
-Schreiben – sonst schriebe ein Lauf, der vor der Ruecksetzung gelesen hat, die
+Sperre (``flock`` auf die root-eigene Sperrdatei ``sperre`` mit 0600,
+``_gesperrt``) vom Lesen bis zum Schreiben – sonst schriebe ein Lauf, der vor der Ruecksetzung gelesen hat, die
 alten Ereignisse zurueck.
 
 WOHIN GEMELDET WIRD
@@ -83,12 +83,17 @@ import fcntl
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 ZUSTAND_DATEI = Path("/var/lib/jarvis-ueberwachung/zustand.json")
+# Sperre fuer Lesen-bis-Schreiben: eigene Datei NEBEN dem Zustand, 0600 und
+# root-eigen. NICHT unter /run (ProtectSystem=strict macht es fuer den Lauf
+# schreibgeschuetzt, und die Unit kommt nur per system_haertung.sh von Hand).
+SPERR_NAME = "sperre"
 KONF_DATEI = Path("/etc/jarvis/ueberwachung.conf")
 # AIDE-Abgleich (Nachlauf von dailyaidecheck.service, backend/aide_abgleich.py)
 AIDE_ZUSTAND = Path("/var/lib/jarvis-aide/abgleich.json")
@@ -712,16 +717,52 @@ def mail_melden(meldungen: list[tuple[str, str]], zustand: dict | None = None,
         return None
 
 
+class SperreFehler(RuntimeError):
+    """Die Sperre des Zustands war nicht zu bekommen (gehalten oder unsicher)."""
+
+
+def _sperre_oeffnen(sperre: Path) -> int:
+    """Sperrdatei oeffnen bzw. anlegen – NUR, wenn sie dem eigenen Konto
+    gehoert und niemand sonst sie oeffnen kann.
+
+    Befund Mythos 5.2 N4 (2026-11-30): bis dahin galt ``flock`` auf das
+    Zustandsverzeichnis (0755). Jeder lokale Benutzer konnte es lesend oeffnen,
+    die Sperre halten und damit jeden Lauf anhalten. Eine Datei mit 0600 kann
+    ein fremdes Konto gar nicht oeffnen, also auch nicht sperren. Kein
+    Symlink (O_NOFOLLOW), nur eine gewoehnliche Datei, Ordner nicht fremd
+    beschreibbar (sonst liesse sich die Datei austauschen)."""
+    euid = os.geteuid()
+    ordner = os.lstat(sperre.parent)
+    fremd_schreibbar = ordner.st_mode & 0o002 or (ordner.st_mode & 0o020 and ordner.st_gid != os.getegid())
+    if not stat.S_ISDIR(ordner.st_mode) or ordner.st_uid != euid or fremd_schreibbar:
+        raise SperreFehler("Sperre der Ueberwachung unsicher: Ordner %s gehoert nicht uid %d "
+                           "oder ist fremd beschreibbar" % (sperre.parent, euid))
+    try:
+        fd = os.open(sperre, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except OSError as e:
+        raise SperreFehler("Sperre der Ueberwachung nicht zu oeffnen (%s): %s" % (sperre, e)) from e
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != euid:
+        os.close(fd)
+        raise SperreFehler("Sperre der Ueberwachung unsicher: %s ist keine eigene Datei" % sperre)
+    # Bewusst doppelt zum 0600 beim Anlegen: das gilt nur fuer eine NEUE
+    # Datei, eine vorhandene (von Hand angelegt, alte umask) zieht erst dies nach.
+    if st.st_mode & 0o077:
+        os.fchmod(fd, 0o600)
+    return fd
+
+
 @contextlib.contextmanager
 def _gesperrt(pfad: Path, warten_s: float | None = None):
     """Exklusive Sperre fuer Lesen-bis-Schreiben des Zustands.
 
-    ``flock`` auf das VERZEICHNIS, nicht auf die Datei: ``schreiben`` ersetzt
-    die Datei per ``os.replace`` – eine Sperre auf der alten Datei schuetzte
-    danach nichts mehr. Kein eigenes Sperrdatei-Objekt, damit AIDE keine neue
-    Datei unter /var/lib/jarvis-ueberwachung meldet."""
+    ``flock`` auf eine eigene Sperrdatei, nicht auf die Zustandsdatei:
+    ``schreiben`` ersetzt diese per ``os.replace`` – eine Sperre auf der alten
+    Datei schuetzte danach nichts mehr. Die Sperrdatei wird nie ersetzt oder
+    geloescht (sonst saehen zwei Prozesse zwei Inodes). Wirft ``SperreFehler``,
+    wenn die Sperre nach ``SPERRE_S`` nicht frei ist oder unsicher waere."""
     pfad.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(pfad.parent, os.O_RDONLY | os.O_DIRECTORY)
+    fd = _sperre_oeffnen(pfad.parent / SPERR_NAME)
     try:
         ende = time.monotonic() + (SPERRE_S if warten_s is None else warten_s)
         while True:
@@ -730,7 +771,7 @@ def _gesperrt(pfad: Path, warten_s: float | None = None):
                 break
             except BlockingIOError:
                 if time.monotonic() >= ende:
-                    raise TimeoutError("Zustand der Ueberwachung ist gesperrt (laufender Lauf?)")
+                    raise SperreFehler("Zustand der Ueberwachung ist gesperrt (laufender Lauf?)")
                 time.sleep(0.2)
         yield
     finally:
@@ -739,11 +780,21 @@ def _gesperrt(pfad: Path, warten_s: float | None = None):
 
 def lauf(pfad: Path = ZUSTAND_DATEI) -> int:
     konf = konf_laden()
-    with _gesperrt(pfad):
-        vorher = _lesen_roh(pfad)
-        jetzt = time.time()
-        zustand, meldungen = auswerten(sammeln(konf, vorher), vorher, konf, jetzt)
-        schreiben(zustand, pfad)
+    try:
+        with _gesperrt(pfad):
+            vorher = _lesen_roh(pfad)
+            jetzt = time.time()
+            zustand, meldungen = auswerten(sammeln(konf, vorher), vorher, konf, jetzt)
+            schreiben(zustand, pfad)
+    except SperreFehler as e:
+        # Ein Lauf, der die Sperre nicht bekommt, wertet nichts aus – das ist
+        # selbst ein Alarm (Befund N4: sonst endete er mit einem Stacktrace,
+        # ohne Journalzeile und ohne Mail).
+        ausfall = [("alarm", "B13 ALARM sperre: %s" % e)]
+        melden(ausfall)
+        mail_melden(ausfall)
+        print(ausfall[0][1], file=sys.stderr)
+        return 1
     melden(meldungen)
     mail_melden(meldungen, zustand, vorher)
     for stufe, text in meldungen:
@@ -782,7 +833,7 @@ def quittieren(bid: str, wer: str, pfad: Path | None = None, jetzt: float | None
             q[bid] = {"zeit": jetzt, "wer": wer, "anzahl": anzahl}
             z["quittiert"] = q
             schreiben(z, pfad)
-    except TimeoutError as e:
+    except SperreFehler as e:
         return {"ok": False, "meldung": str(e)}
     if befund is not None:
         melden([("quittiert", "B13 QUITTIERT %s: %s – zurueckgesetzt von %s"

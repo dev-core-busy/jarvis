@@ -477,6 +477,101 @@ try:
                "lauf(): Lesen und Schreiben des Zustands unter _gesperrt")
         del ue.melden
 
+    # ── 6c. Sperre: kein fremdes Konto kann den Lauf anhalten (Befund N4) ────
+    print("[6c] Sperrdatei statt Verzeichnis-Sperre")
+    sd = tmp / "sp" / "zustand.json"
+    sd.parent.mkdir()
+    sp = sd.parent / ue.SPERR_NAME
+    with ue._gesperrt(sd):
+        pass
+    sm = sp.stat().st_mode if sp.exists() else 0
+    pruefe(sp.is_file() and not sp.is_symlink() and (sm & 0o777) == 0o600,
+           "Sperrdatei neben dem Zustand, gewoehnliche Datei, 0600 (%s)" % oct(sm & 0o777))
+    # Nachstellung des Befunds: ein anderer Prozess haelt flock auf das VERZEICHNIS
+    halter = subprocess.Popen([sys.executable, "-c",
+        "import fcntl,os,sys,time\n"
+        "fd=os.open(sys.argv[1],os.O_RDONLY|os.O_DIRECTORY)\n"
+        "fcntl.flock(fd,fcntl.LOCK_EX)\nprint('haelt',flush=True)\ntime.sleep(30)\n", str(sd.parent)],
+        stdout=subprocess.PIPE, text=True)
+    try:
+        bereit = halter.stdout.readline().strip() == "haelt"
+        import fcntl as _f
+        _fd = os.open(sd.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            _f.flock(_fd, _f.LOCK_EX | _f.LOCK_NB)
+            gehalten = False
+        except BlockingIOError:
+            gehalten = True
+        finally:
+            os.close(_fd)
+        if not (bereit and gehalten):
+            abbruch("Positivkontrolle: fremder Prozess haelt die Verzeichnis-Sperre nicht – 6c waere trivial")
+        pruefe(True, "Positivkontrolle: fremder Prozess haelt flock auf das Zustandsverzeichnis")
+        try:
+            with ue._gesperrt(sd, warten_s=0.4):
+                frei = True
+        except Exception as e:      # noqa: BLE001
+            frei = "Ausnahme %s" % e
+        pruefe(frei is True, "Verzeichnis-Sperre eines Fremden haelt Lauf/Ruecksetzung NICHT an (%s)" % frei)
+    finally:
+        halter.kill()
+        halter.wait()
+    # Sperrdatei als Symlink: nicht folgen, sondern abbrechen
+    sp.unlink()
+    ziel = tmp / "sp_ziel"
+    ziel.write_text("")
+    sp.symlink_to(ziel)
+    try:
+        with ue._gesperrt(sd, warten_s=0.1):
+            r = "gesperrt"
+    except ue.SperreFehler:
+        r = "SperreFehler"
+    except Exception as e:      # noqa: BLE001
+        r = "Ausnahme %s" % e.__class__.__name__
+    pruefe(r == "SperreFehler", "Sperrdatei als Symlink: SperreFehler (%s)" % r)
+    sp.unlink()
+    # Zu weite Rechte einer vorhandenen Datei werden zurueckgenommen
+    sp.write_text("")
+    os.chmod(sp, 0o666)
+    with ue._gesperrt(sd):
+        pass
+    pruefe((sp.stat().st_mode & 0o777) == 0o600, "vorhandene Sperrdatei mit 0666 -> 0600")
+    # Fremd beschreibbarer Ordner: abbrechen (die Datei liesse sich tauschen)
+    os.chmod(sd.parent, 0o777)
+    try:
+        with ue._gesperrt(sd, warten_s=0.1):
+            r = "gesperrt"
+    except ue.SperreFehler:
+        r = "SperreFehler"
+    finally:
+        os.chmod(sd.parent, 0o755)
+    pruefe(r == "SperreFehler", "fremd beschreibbarer Ordner: SperreFehler (%s)" % r)
+    # Lauf bei gehaltener Sperre: Alarm in Journal und Mail, Exit 1, kein Wurf
+    gemeldet, gemailt = [], []
+    # [6b] entfernt ``melden`` am Ende per del – vorher/nachher genau so herstellen
+    alt = {n: ue.__dict__.get(n) for n in ("melden", "mail_melden", "SPERRE_S", "konf_laden")}
+    ue.melden = lambda m: gemeldet.extend(m)
+    ue.mail_melden = lambda m, *a, **k: gemailt.extend(m)
+    ue.SPERRE_S = 0.3
+    ue.konf_laden = lambda: dict(KONF)
+    try:
+        with ue._gesperrt(sd):
+            try:
+                rc = ue.lauf(sd)
+            except Exception as e:      # noqa: BLE001
+                rc = "Ausnahme %s" % e.__class__.__name__
+    finally:
+        for n, v in alt.items():
+            if v is None:
+                ue.__dict__.pop(n, None)
+            else:
+                setattr(ue, n, v)
+    pruefe(rc == 1, "Lauf bei gehaltener Sperre: Exit 1 statt Stacktrace (%s)" % rc)
+    pruefe(len(gemeldet) == 1 and gemeldet[0][0] == "alarm" and gemeldet[0][1].startswith("B13 ALARM sperre: "),
+           "Journal: 'B13 ALARM sperre: …' %s" % gemeldet)
+    pruefe(gemailt == gemeldet and bool(gemailt), "derselbe Alarm geht per Mail hinaus")
+    pruefe(not sd.exists(), "nichts geschrieben, solange die Sperre gehalten wird")
+
     # ── 7. Meldungen nur bei Aenderung ────────────────────────────────────────
     print("[7] Journal-Meldungen")
     aus = {"jarvis.service": {"enabled": "enabled", "active": "inactive"}}

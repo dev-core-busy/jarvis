@@ -209,6 +209,21 @@ PROBEN = [
      '    if befund is not None:\n        melden([("quittiert",', '    if False:\n        melden([("quittiert",', 1),
     ("Zuruecksetzen: ohne Sperre", "ue", "        with _gesperrt(pfad):\n            z = _lesen_roh(pfad)",
      "        with contextlib.nullcontext():\n            z = _lesen_roh(pfad)", 1),
+    # ── Sperrdatei statt Verzeichnis-Sperre (Befund N4, 2026-11-30) ──
+    ("Sperre wieder auf das Verzeichnis", "ue", "    fd = _sperre_oeffnen(pfad.parent / SPERR_NAME)\n",
+     "    fd = os.open(pfad.parent, os.O_RDONLY | os.O_DIRECTORY)\n", 1),
+    ("Sperrdatei folgt Symlinks", "ue", "os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC",
+     "os.O_RDWR | os.O_CREAT | os.O_CLOEXEC", 1),
+    # Das Anlegen mit 0600 ist bewusst doppelt zum fchmod (siehe _sperre_oeffnen)
+    # und deshalb allein nicht messbar; gemessen wird das Nachziehen.
+    ("vorhandene Sperrdatei behaelt weite Rechte", "ue",
+     "    if st.st_mode & 0o077:\n        os.fchmod(fd, 0o600)\n", "", 1),
+    ("Ordner der Sperre ungeprueft", "ue",
+     "    if not stat.S_ISDIR(ordner.st_mode) or ordner.st_uid != euid or fremd_schreibbar:",
+     "    if False:", 1),
+    ("Lauf: gehaltene Sperre ohne Alarm", "ue", "    except SperreFehler as e:\n        # Ein Lauf",
+     "    except ZeroDivisionError as e:\n        # Ein Lauf", 1),
+    ("Lauf: Sperr-Alarm nicht gemailt", "ue", "        mail_melden(ausfall)\n", "", 1),
     ("Lauf: ohne Sperre", "ue", "    with _gesperrt(pfad):\n        vorher = _lesen_roh(pfad)",
      "    with contextlib.nullcontext():\n        vorher = _lesen_roh(pfad)", 1),
     ("Lauf: Quittung wirkungslos", "ue",

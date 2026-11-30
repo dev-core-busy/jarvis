@@ -1129,6 +1129,20 @@ try:
     pruefe(g7("neu", "d++++++++++++++++++", "/root/jarvis-dev-reset") is None,
            "Ordner von dev_reset mit 0755: nicht erklaert")
     os.chmod(W / "root/jarvis-dev-reset", 0o700)
+    # Sperrdatei der Ueberwachung (Befund N4, 2026-11-30): leer, root, 0600
+    US = "/var/lib/jarvis-ueberwachung/sperre"
+    schreibe(US, "", 0o600)
+    pruefe(g7("neu", "f++++++++++++++++++", US) is not None, "Sperrdatei der Ueberwachung (leer, 0600): erklaert")
+    os.chmod(W / US.lstrip("/"), 0o644)
+    pruefe(g7("neu", "f++++++++++++++++++", US) is None, "Sperrdatei mit 0644: nicht erklaert")
+    schreibe(US, "x", 0o600)
+    pruefe(g7("neu", "f++++++++++++++++++", US) is None, "Sperrdatei mit Inhalt: nicht erklaert")
+    schreibe(US, "", 0o600)
+    pruefe(g7("geaendert", "f >b... mci.H.. .", US) is None,
+           "geaenderte Sperrdatei (Inhalt) nicht erklaert, auch wenn sie jetzt wieder leer ist")
+    schreibe("/var/lib/jarvis-ueberwachung/sperre2", "", 0o600)
+    pruefe(g7("neu", "f++++++++++++++++++", "/var/lib/jarvis-ueberwachung/sperre2") is None,
+           "andere leere Datei daneben: nicht erklaert")
     schreibe("/root/kev2/backend/x.py", "x\n", 0o644)
     schreibe("/root/dev-abweichungen.tgz", "x\n", 0o644)
     pruefe(g7("neu", "f++++++++++++++++++", "/root/kev2/backend/x.py") is None

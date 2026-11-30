@@ -44,6 +44,12 @@ WAECHTER = REPO / "tests" / "test_aide_abgleich.py"
 
 # (Name, alt, neu, erwartete Trefferzahl von 'alt')
 PROBEN = [
+    ("Sperrdatei der Ueberwachung mit Inhalt erklaert", "and (st.st_mode & 0o7777) == 0o600 and st.st_size == 0)",
+     "and (st.st_mode & 0o7777) == 0o600)", 1),
+    ("Sperrdatei der Ueberwachung mit beliebigen Rechten erklaert",
+     "and _root_gruppe(st.st_gid) and (st.st_mode & 0o7777) == 0o600 and", "and _root_gruppe(st.st_gid) and", 1),
+    ("Sperrdatei der Ueberwachung auch als geaendert erklaert",
+     'if typ == "f" and art == "neu" and _ueberw_sperre(pfad):', 'if typ == "f" and _ueberw_sperre(pfad):', 1),
     ("Pruefsumme der Paketdatei egal",
      'return ("Paket %s" % paket) if _md5_datei(_p(pfad)) == soll else None', 'return "Paket %s" % paket', 1),
     ("geaenderte Rechte erklaert", 'if merkmale & {"p", "u", "g", "l", "A", "X", "E"}:', "if False:", 1),
@@ -172,8 +178,8 @@ PROBEN = [
     ("Sicherung: Rechte egal", "return name if _root_ablage(pfad) else None", "return name", 1),
     ("Sicherung: Eigentuemer egal", "_root_konto(e[0]) and (e[2] & 0o7133) == 0", "(e[2] & 0o7133) == 0", 1),
     ("dpkg-Sicherung: beliebiger Name", 'r"^/var/backups/(?:dpkg', 'r"^/var/backups/.*|^/var/backups/(?:dpkg', 1),
-    ("dev-Sicherung: beliebiger Name", '_DEV_SICHERUNG = re.compile(r"^/root/dev-abweichungen-',
-     '_DEV_SICHERUNG = re.compile(r"^/root/.*|^/root/dev-abweichungen-', 1),
+    ("dev-Sicherung: beliebiger Name", '_DEV_SICHERUNG = re.compile(r"^/root/(?:dev-abweichungen-',
+     '_DEV_SICHERUNG = re.compile(r"^/root/.*|^/root/(?:dev-abweichungen-', 1),
     ("Protokoll-Liste: wtmp/cups fehlen", '    r"|wtmp\\.db|cups/access_log(?:\\.\\d+)?)$")', '    r")$")', 1),
     ("Mail trotz nichts Neuem", 'return bool(jetzt - vorher), {"offen"', 'return True, {"offen"', 1),
     ("Fehler-Mail jede Nacht", 'return _gemeldet_lesen().get("fehler") != grund, {"fehler": grund}',

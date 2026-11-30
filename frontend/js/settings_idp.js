@@ -79,6 +79,7 @@
         if ($('idp-client-id')) $('idp-client-id').value = d.oidc_client_id || '';
         if ($('idp-client-secret')) $('idp-client-secret').value = '';
         if ($('idp-upn-suffixe')) $('idp-upn-suffixe').value = d.oidc_upn_suffixe || '';
+        if ($('idp-ad-claim')) $('idp-ad-claim').value = d.oidc_ad_claim || '';
         if ($('idp-ca-cert')) $('idp-ca-cert').value = d.oidc_ca_cert || '';
         var ru = $('idp-redirect-uri');
         if (ru) {
@@ -149,6 +150,7 @@
             oidc_client_id: ($('idp-client-id') || {}).value || '',
             oidc_namensclaim: ($('idp-namensclaim') || {}).value || '',
             oidc_upn_suffixe: ($('idp-upn-suffixe') || {}).value || '',
+            oidc_ad_claim: ($('idp-ad-claim') || {}).value || '',
             oidc_redirect_uri: ($('idp-redirect-uri') || {}).value || '',
             oidc_ca_cert: ($('idp-ca-cert') || {}).value || ''
         };

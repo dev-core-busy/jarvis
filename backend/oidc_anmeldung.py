@@ -81,6 +81,7 @@ import secrets
 import ssl
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urlparse, urlsplit, quote
@@ -114,7 +115,12 @@ NAMENSCLAIMS = ("preferred_username", "sub", "upn", "email", "samaccountname", "
 # Erlaubte Zeichen eines Kontonamens NACH der Normierung (sAMAccountName ohne
 # die im AD verbotenen Zeichen; kein Leerzeichen, kein Pfadtrenner). Kein ``$``:
 # es kennzeichnet im AD Maschinen- und Dienstkonten (Befund Mythos 5.2, Punkt 7).
-_KONTO_RE = re.compile(r"^[\w.-]{1,64}$", re.UNICODE)
+# NUR ASCII (Befund Mythos 5.2, N10): ``\w`` mit re.UNICODE nahm ``alicé``,
+# Vollbreite ``ａlice`` und das kyrillische ``а`` an – Namen, die fuer einen
+# Menschen wie ein anderes Konto aussehen und die das AD beim Suchen je nach
+# Vergleichsregel einem ANDEREN Konto zuordnen kann. ``\Z`` statt ``$``: ``$``
+# trifft auch vor einem abschliessenden Zeilenumbruch.
+_KONTO_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}\Z", re.ASCII)
 
 
 class OidcFehler(Exception):
@@ -649,7 +655,8 @@ def konto_aus_claims(claims: dict, claim: str, erlaubte_domaenen: set[str]) -> s
         raise OidcFehler("Maschinenkonto im id_token (%r) – nur Personenkonten "
                          "werden zugeordnet." % roh, "name")
     if not _KONTO_RE.match(konto):
-        raise OidcFehler("Unzulaessiger Kontoname im id_token (%r)." % roh, "name")
+        raise OidcFehler("Unzulaessiger Kontoname im id_token (%r) – erlaubt sind nur "
+                         "ASCII-Buchstaben, Ziffern, '.', '_' und '-'." % roh, "name")
     return konto
 
 
@@ -829,16 +836,23 @@ def bindung_pruefen(konto: str, issuer: str, ank: str) -> str:
         return _bindung_urteil(_bindungen_laden(), konto, _iss_schluessel(issuer), ank)
 
 
-def bindung_festschreiben(konto: str, issuer: str, ank: str) -> str:
+def bindung_festschreiben(konto: str, issuer: str, ank: str, *, neu_erlaubt: bool = True) -> str:
     """Wie ``bindung_pruefen``, legt bei ``neu`` die Bindung an und schreibt bei
     ``ok`` den Zeitpunkt fort – beides unter EINER Sperre (zwei gleichzeitige
-    Erstanmeldungen koennen nicht beide binden)."""
+    Erstanmeldungen koennen nicht beide binden).
+
+    ``neu_erlaubt=False``: eine ERSTE Bindung wird nicht angelegt, sondern als
+    ``neu_ungeprueft`` abgewiesen. So greift der AD-Abgleich (``ad_merkmal_*``)
+    auch dann, wenn der Callback noch eine Bindung sah, die ein Administrator
+    bis zum Einloesen geloest hat (Befund Mythos 5.2, N10)."""
     if not ank:
         raise OidcFehler("Das id_token enthaelt kein 'sub'.", "token")
     iss_k = _iss_schluessel(issuer)
     with _BINDUNG_LOCK:
         daten = _bindungen_laden()
         urteil = _bindung_urteil(daten, konto, iss_k, ank)
+        if urteil == "neu" and not neu_erlaubt:
+            return "neu_ungeprueft"
         if urteil not in ("ok", "neu"):
             return urteil
         jetzt = int(time.time())
@@ -879,6 +893,75 @@ def bindungen_uebersicht() -> list[dict]:
                      "zuletzt": max((int(e.get("zuletzt") or 0) for e in zeiten), default=0)})
     raus.sort(key=lambda e: e["konto"])
     return raus
+
+
+# ── Erstbindung gegen das AD (Befund Mythos 5.2, N10) ──────────────────
+# Ohne Abgleich entsteht die erste Bindung iss+sub allein ueber den NAMEN: wer
+# beim IdP ein Konto mit dem Namen eines Jarvis-Benutzers bekommt, der sich
+# noch nie per IdP angemeldet hat, bindet es an sich. Schickt der IdP das
+# unveraenderliche AD-Merkmal des Kontos mit (objectGUID oder objectSid, per
+# Mapper als Claim – Einstellung ``oidc_ad_claim``), vergleicht der Callback
+# es bei der ERSTbindung mit dem Merkmal, das das AD zum Kontonamen liefert.
+# Ohne Einstellung bleibt es beim Namen (der IdP liefert das Merkmal bisher
+# nicht, gemessen DEV und ECHT 2026-11-30).
+#
+# Formen im Claim: GUID als Text (``xxxxxxxx-xxxx-…``, auch mit {}), SID als
+# Text (``S-1-5-21-…``) oder das Rohformat des AD Base64-kodiert (16 Byte =
+# GUID, sonst SID). Die GUID-Textform ist die von Windows (``bytes_le``).
+
+AD_CLAIM_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}\Z", re.ASCII)
+_GUID_RE = re.compile(r"^\{?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+                      r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}?\Z", re.ASCII)
+_SID_RE = re.compile(r"^S-1-\d{1,15}(-\d{1,10}){1,15}\Z", re.ASCII)
+
+
+def _sid_aus_bytes(b: bytes) -> str:
+    """Binaerform einer SID als ``S-1-…`` – ``""``, wenn sie nicht stimmt."""
+    if len(b) < 8 or b[0] != 1:
+        return ""
+    anzahl = b[1]
+    if anzahl < 1 or len(b) != 8 + 4 * anzahl:
+        return ""
+    autoritaet = int.from_bytes(b[2:8], "big")
+    unter = [str(int.from_bytes(b[8 + 4 * i:12 + 4 * i], "little")) for i in range(anzahl)]
+    return "S-1-%d%s" % (autoritaet, "".join("-" + u for u in unter))
+
+
+def ad_merkmal_normieren(wert: Any) -> tuple[str, str]:
+    """``("guid", "<klein, mit Bindestrichen>")`` oder ``("sid", "S-1-…")``.
+    ``("", "")``, wenn der Wert keine der Formen hat – der Aufrufer weist ab."""
+    if isinstance(wert, (bytes, bytearray)):
+        b = bytes(wert)
+        if len(b) == 16:
+            return "guid", str(uuid.UUID(bytes_le=b))
+        sid = _sid_aus_bytes(b)
+        return ("sid", sid) if sid else ("", "")
+    if not isinstance(wert, str):
+        return "", ""
+    w = wert.strip()
+    if _GUID_RE.match(w):
+        return "guid", str(uuid.UUID(w.strip("{}")))
+    if _SID_RE.match(w.upper()):
+        return "sid", w.upper()
+    if not w or len(w) > 200:
+        return "", ""
+    # Base64, auch in der URL-sicheren Form (- und _); GUID-Text ist oben schon raus.
+    w = w.replace("-", "+").replace("_", "/")
+    try:
+        roh = base64.b64decode(w + "=" * (-len(w) % 4), validate=True)
+    except (ValueError, TypeError):
+        return "", ""
+    return ad_merkmal_normieren(roh) if roh else ("", "")
+
+
+def ad_merkmal_passt(claim_wert: Any, ad_guid: Any, ad_sid: Any) -> bool:
+    """Passt das Merkmal aus dem Claim zu objectGUID/objectSid des AD-Kontos?
+    Unlesbar oder leer auf einer Seite = passt NICHT (fail-closed)."""
+    art, wert = ad_merkmal_normieren(claim_wert)
+    if not art:
+        return False
+    # GUID- und SID-Text koennen nie gleich sein; ein leerer Gegenwert passt nie.
+    return secrets.compare_digest(ad_merkmal_normieren(ad_guid if art == "guid" else ad_sid)[1], wert)
 
 
 def browser_bindung() -> tuple[str, str]:

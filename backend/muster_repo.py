@@ -91,7 +91,14 @@ def adresse_pruefen(adresse, hosts: list[str]) -> tuple[str, str]:
     if not host:
         raise RepoFehler("Die Adresse ist ungültig.")
     mit_port = f"{host}:{port}" if port else host
-    if host not in hosts and mit_port not in hosts:
+    # Ein Eintrag OHNE Port gibt nur 443 frei; jeder andere Port muss als
+    # ``host:port`` ausdruecklich freigegeben sein. Sonst taste ein Benutzer mit
+    # Freigabe ueber die Fehlermeldungen die Ports eines freigegebenen Servers
+    # ab (Befund Mythos 5.2, N7).
+    if mit_port not in hosts and not (host in hosts and port in (None, 443)):
+        if host in hosts:
+            raise RepoFehler(f"Der Port {port} auf „{host}“ ist nicht freigegeben – ohne Angabe "
+                             f"gilt nur 443. Andere Ports trägt ein Administrator als „{host}:{port}“ ein.")
         raise RepoFehler(f"Der Server „{host}“ ist nicht freigegeben. Freigegeben: {', '.join(hosts)}.")
     pfad = teile.path.strip("/")
     if not pfad or ".." in pfad.split("/"):

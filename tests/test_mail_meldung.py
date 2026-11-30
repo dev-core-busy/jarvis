@@ -24,6 +24,7 @@ Die Zusagen:
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 """
 import ast
+import io
 import json
 import os
 import shutil
@@ -372,6 +373,8 @@ try:
     cgroup(104, "0::/system.slice/nicht-jarvis.service\n")        # Suffix ist keine Identitaet
     cgroup(105, "0::/system.slice/jarvis-sandbox-ab12.scope\n")
     cgroup(106, "12:pids:/system.slice/jarvis.service\n1:name=systemd:/system.slice/jarvis.service\n")
+    # Befund Mythos 5.2, N8: "systemctl --user" des Dienstbenutzers – gleicher Name
+    cgroup(107, "0::/user.slice/user-1001.slice/user@1001.service/app.slice/jarvis.service\n")
     ARGS = {"art": "konto_gesperrt_anmeldung", "benutzer": "bert", "ip": "203.0.113.5"}
 
     def melden_von(peer):
@@ -389,6 +392,7 @@ try:
                        ("uid=1001(jarvis) pid=103", "aus systemd-run (als_dienst.sh)"),
                        ("uid=1001(jarvis) pid=104", "aus 'nicht-jarvis.service'"),
                        ("uid=1001(jarvis) pid=105", "aus einem Sandbox-Scope"),
+                       ("uid=1001(jarvis) pid=107", "aus einer Benutzer-Einheit 'jarvis.service'"),
                        ("uid=1001(jarvis) pid=999", "ohne lesbare cgroup"),
                        ("unbekannt", "ohne PID")):
         r = melden_von(peer)
@@ -429,10 +433,39 @@ try:
     gerufen.clear()
     ueberwachung.mail_melden([])
     pruefe(not gerufen, "Ueberwachung ohne Aenderung: keine Mail")
-    lauf_src = ast.parse((REPO / "backend/ueberwachung.py").read_text())
-    lauf_fn = next((f for f in ast.walk(lauf_src) if isinstance(f, ast.FunctionDef) and f.name == "lauf"), None)
-    pruefe(lauf_fn is not None and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "mail_melden"
-                                       for c in ast.walk(lauf_fn)), "ueberwachung.lauf ruft mail_melden")
+    # lauf() AUSGEFUEHRT mit Attrappen: die Meldungen der Auswertung muessen in
+    # mail_melden ankommen. Bis 2026-11-30 nur per AST "ruft mail_melden" – seit
+    # N4 gibt es zwei Aufrufe (normal + Sperrfall), und der zweite hielt die
+    # Pruefung gruen, wenn der normale fehlte (Gegenprobe blieb stumm).
+    import contextlib
+    _ue_alt = {n: getattr(ueberwachung, n) for n in
+               ("konf_laden", "_gesperrt", "_lesen_roh", "sammeln", "auswerten",
+                "schreiben", "melden", "mail_melden")}
+    _ue_mail = []
+    _ue_meld = [("alarm", "B13 ALARM probe: lauf")]
+    _ue_zust = {"stufe": "alarm", "befunde": []}
+    _ue_wurf = ""
+    try:
+        ueberwachung.konf_laden = lambda *a, **k: {}
+        ueberwachung._gesperrt = lambda *a, **k: contextlib.nullcontext()
+        ueberwachung._lesen_roh = lambda pfad: {"vorher": 1}
+        ueberwachung.sammeln = lambda konf, vorher: {}
+        ueberwachung.auswerten = lambda eing, vorher, konf, jetzt: (dict(_ue_zust), list(_ue_meld))
+        ueberwachung.schreiben = lambda *a, **k: None
+        ueberwachung.melden = lambda m: None
+        ueberwachung.mail_melden = lambda *a, **k: _ue_mail.append(a)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            ueberwachung.lauf(Path("/nicht/da/zustand.json"))
+    except Exception as e:  # noqa: BLE001 – ein Wurf ist ein FAIL, kein Abbruch
+        _ue_wurf = "%s: %s" % (type(e).__name__, e)
+    finally:
+        for _n, _f in _ue_alt.items():
+            setattr(ueberwachung, _n, _f)
+    pruefe(not _ue_wurf and len(_ue_mail) == 1 and _ue_mail[0][0] == _ue_meld
+           and _ue_mail[0][1:] == (_ue_zust, {"vorher": 1}),
+           "ueberwachung.lauf (ausgefuehrt) mailt die Meldungen der Auswertung mit Zustand/vorher"
+           + ("" if (len(_ue_mail) == 1 and not _ue_wurf)
+              else " – %s gerufen: %r" % (_ue_wurf, _ue_mail))[:200])
     mm.senden = mm_orig
 
     from backend import aide_abgleich as aa

@@ -31,7 +31,11 @@ from backend.broker import freigabe, policy
 # Sicherheitsprotokoll des Dienstes. Die uid (SO_PEERCRED) traegt das nicht:
 # jeder Prozess unter dem Dienstbenutzer haette Alarme faelschen koennen.
 # Entschieden wird ueber die cgroup des Aufrufers laut Kernel.
-DIENST_EINHEIT = "jarvis.service"
+# Verglichen wird der VOLLE Pfad: eine ``systemctl --user``-Einheit
+# ``jarvis.service`` des Dienstbenutzers liegt unter
+# ``/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/jarvis.service``
+# und haette denselben letzten Pfadteil (Befund Mythos 5.2, N8).
+DIENST_CGROUP = "/system.slice/jarvis.service"
 PROC = Path("/proc")  # Waechter lenken um
 
 
@@ -48,8 +52,9 @@ def vom_dienst(peer: str) -> tuple[bool, str]:
     (SSH-/runuser-Sitzung, ``systemd-run`` von deploy/als_dienst.sh, Sandbox-
     Scope) nicht. Der root-Ausweichweg (broker_client._local_dispatch,
     ``peer="lokal uid=…"``) ruft im EIGENEN Prozess – dort zaehlt dessen PID.
-    Verglichen wird der LETZTE Pfadteil exakt, nicht ein Suffix: sonst gaelte
-    ``nicht-jarvis.service`` als Dienst."""
+    Verglichen wird der VOLLE Pfad exakt (``DIENST_CGROUP``) – weder ein
+    Suffix (``nicht-jarvis.service``) noch der letzte Pfadteil (gleichnamige
+    Benutzer-Einheit) gelten als Dienst."""
     pid = _peer_pid(peer)
     if pid is None:
         if not str(peer or "").startswith("lokal "):
@@ -61,7 +66,7 @@ def vom_dienst(peer: str) -> tuple[bool, str]:
         return False, "cgroup von pid %d nicht lesbar (%s)" % (pid, e.__class__.__name__)
     pfade = [z.split(":", 2)[2] for z in zeilen if z.count(":") >= 2]
     for p in pfade:
-        if p.rstrip("/").rsplit("/", 1)[-1] == DIENST_EINHEIT:
+        if p.rstrip("/") == DIENST_CGROUP:
             return True, ""
     return False, "pid %d laeuft nicht im Dienst (%s)" % (pid, (pfade[0] if pfade else "?")[:120])
 

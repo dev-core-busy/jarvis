@@ -127,6 +127,12 @@ try:
     h = H.prozess(102)
     pruefe(h.get("weg") == "dienst" and not h.get("ip") and lg_aufrufe() == 0,
            "jarvis.service: weg=dienst, keine Adresse, kein loginctl")
+    # Befund Mythos 5.2, N8: "systemctl --user" des Dienstbenutzers, gleicher Name
+    frisch()
+    proc(105, "0::/user.slice/user-1001.slice/user@1001.service/app.slice/jarvis.service\n")
+    h = H.prozess(105)
+    pruefe(h.get("weg") != "dienst" and h.get("einheit") == "jarvis.service",
+           "Benutzer-Einheit 'jarvis.service' gilt NICHT als Dienst (Einheit wird angezeigt)")
     frisch()
     proc(103, "0::/user.slice/user-1001.slice/session-9.scope\n")
     h = H.prozess(103)
@@ -292,6 +298,9 @@ try:
     peer = "uid=1001(jarvis) pid=401" + daemon._herkunft_text("uid=1001(jarvis) pid=401", voll=True)
     meta.PROC = H.PROC
     pruefe(meta.vom_dienst(peer)[0] and "einheit=jarvis.service" in peer, "Dienst bleibt Dienst (vom_dienst)")
+    proc(402, "0::/user.slice/user-1001.slice/user@1001.service/app.slice/jarvis.service\n")
+    pruefe(not meta.vom_dienst("uid=1001(jarvis) pid=402")[0],
+           "Benutzer-Einheit 'jarvis.service' ist nicht der Dienst (vom_dienst)")
     pruefe(daemon._herkunft_text("unbekannt", voll=True) == "", "ohne PID keine erfundene Herkunft")
 except SystemExit:
     raise

@@ -45,6 +45,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+# defusedxml (Befund N6) gibt es nur im venv des Projekts – mit dem System-Python
+# brach der Waechter an der XML-Positivkontrolle mit Exit 2 ab (2026-11-30).
+# Fehlt es hier und liegt ein venv daneben, laeuft derselbe Waechter dort.
+try:
+    import defusedxml  # noqa: F401
+except ImportError:
+    _venv = ROOT / "venv" / "bin" / "python"
+    # Kein Pfadvergleich: venv/bin/python ist ein Symlink aufs System-Python.
+    if _venv.is_file() and not os.environ.get("JARVIS_TEST_VENV_WEITER"):
+        os.environ["JARVIS_TEST_VENV_WEITER"] = "1"
+        os.execv(str(_venv), [str(_venv), *sys.argv])
+
 _ok = 0
 _fail: list[str] = []
 
@@ -151,6 +163,25 @@ for name, fn in (("Analyse loeschen", lambda: A.loeschen(aid, "bert", False)),
     check(f"waehrend eines Laufs gesperrt: {name}", ok)
 check("verwaister Lauf wird beim Start beendet", A.verwaiste_laeufe_beenden() == 1
       and not A.holen(aid, "bert", False)["lauf"]["laeuft"])
+# Befund Mythos 5.2, N9: "Dateien entfernen" und "Quelle loeschen" nehmen die
+# Sicherung (<qid>.json.bak) mit. Zweimal anhaengen, damit atomar sie anlegt.
+def _quelle_mit_bak(name):
+    qq = A.quelle_anlegen(aid, "bert", False, name)
+    for t in ("eins", "zwei"):
+        A.dokumente_anhaengen(aid, "bert", False, qq["id"],
+                              [E.dokument("T", t, "2026-01-01", "x", "ticket", "ticket:T-" + t)], {"name": t})
+    pf = A._quelle_pfad(aid, qq["id"])
+    return qq, pf, pf.with_name(pf.name + ".bak")
+qa, pa, ba = _quelle_mit_bak("Bak-Leeren")
+if not (pa.exists() and ba.exists()):
+    print("ABBRUCH: Positivkontrolle – nach zwei Ablagen fehlt Datei oder .bak:", pa.exists(), ba.exists())
+    sys.exit(2)
+check("Positivkontrolle: Quelle hat Datei und .bak", True)
+A.dokumente_leeren(aid, "bert", False, qa["id"])
+check("Dateien entfernen: Datei UND .bak weg", not pa.exists() and not ba.exists(), (pa.exists(), ba.exists()))
+qb, pb, bb = _quelle_mit_bak("Bak-Loeschen")
+A.quelle_loeschen(aid, "bert", False, qb["id"])
+check("Quelle loeschen: Datei UND .bak weg", not pb.exists() and not bb.exists(), (pb.exists(), bb.exists()))
 try:
     A.einstellungen_pruefen({"fenster_tage": 0})
     ok = False
@@ -752,6 +783,18 @@ for adr, warum in [("http://github.com/a/b", "nur https"), ("git://github.com/a/
                    ("-c x https://github.com/a/b", "kein Optionsschmuggel")]:
     check(f"abgewiesen: {warum}", _abgewiesen(adr), adr)
 check("leere Freigabeliste = Abruf aus", _abgewiesen("https://github.com/a/b", []))
+# Befund Mythos 5.2, N7: ein Eintrag ohne Port gibt nur 443 frei
+check("ohne Port in der Liste: Port 22 abgewiesen", _abgewiesen("https://github.com:22/a/b"))
+check("ohne Port in der Liste: Port 8443 abgewiesen", _abgewiesen("https://github.com:8443/a/b"))
+check("ohne Port in der Liste: ausdruecklich 443 geht durch",
+      not _abgewiesen("https://github.com:443/a/b"))
+check("mit Port in der Liste: genau dieser Port geht durch",
+      RP.adresse_pruefen("https://gitlab.firma.local:8443/a/b", H + ["gitlab.firma.local:8443"])
+      == ("https://gitlab.firma.local:8443/a/b", "gitlab.firma.local"))
+check("mit Port in der Liste: anderer Port abgewiesen",
+      _abgewiesen("https://gitlab.firma.local:8444/a/b", ["gitlab.firma.local:8443"]))
+check("nur host:port in der Liste: ohne Port (443) abgewiesen",
+      _abgewiesen("https://gitlab.firma.local/a/b", ["gitlab.firma.local:8443"]))
 check("Freigabeliste wird normiert", RP.hosts_lesen("GitHub.com, https://gitlab.firma.local/x\n github.com")
       == ["github.com", "gitlab.firma.local"])
 _echt_adr = RP._adressen

@@ -45,7 +45,8 @@ NL = "frontend/js/i18n_nl.js"
 SK = "skills/mustererkennung/main.py"
 JS = "frontend/js/muster.js"
 PR = "backend/muster_einlesen_prozess.py"
-DATEIEN = [AB, EI, AN, MAIN, SB, ZR, NL, SK, JS, PR]
+RP = "backend/muster_repo.py"
+DATEIEN = [AB, EI, AN, MAIN, SB, ZR, NL, SK, JS, PR, RP]
 
 W = [sys.executable, str(ROOT / "tests" / "test_mustererkennung.py")]
 W_UI = ["node", str(ROOT / "tests" / "test_muster_ui.js")]
@@ -95,6 +96,13 @@ def bewerte(cmd) -> tuple[bool, str]:
 
 PROBEN = [
     # (Name, Datei, alt, neu)
+    # ── Befund N7: Host ohne Port gibt nur 443 frei ──
+    ("N7: Host ohne Port erlaubt jeden Port", RP,
+     "    if mit_port not in hosts and not (host in hosts and port in (None, 443)):",
+     "    if mit_port not in hosts and host not in hosts:"),
+    # ── Befund N9: .bak bleibt liegen ──
+    ("N9: Sicherung (.bak) wird nicht mitgeloescht", AB,
+     "    for q in (p, atomar._sicherung(p)):", "    for q in (p,):"),
     # ── Befund N2: Grenzen beim Einlesen ──
     ("N2: HTML wieder ueber quadratische Ausdruecke", EI,
      "def _html_text(s: str) -> str:\n    p = _HtmlText()",

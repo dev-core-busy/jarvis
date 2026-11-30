@@ -106,6 +106,15 @@ def _quelle_pfad(aid: str, qid: str) -> Path:
     return _ordner(aid) / "quellen" / f"{qid}.json"
 
 
+def _quelldatei_entfernen(aid: str, qid: str) -> None:
+    """Dokumente einer Quelle samt der Sicherung von ``atomar`` (``.bak``)
+    entfernen – sonst bleibt der vorige Stand nach "Dateien entfernen" bzw.
+    "Quelle loeschen" auf der Platte liegen (Befund Mythos 5.2, N9)."""
+    p = _quelle_pfad(aid, qid)
+    for q in (p, atomar._sicherung(p)):
+        q.unlink(missing_ok=True)
+
+
 def _ergebnis_pfad(aid: str) -> Path:
     return _ordner(aid) / "ergebnis.json"
 
@@ -331,9 +340,7 @@ def quelle_loeschen(aid: str, benutzer: str, admin: bool, qid: str) -> dict:
         m["quellen"] = [q for q in m["quellen"] if q.get("id") != qid]
     with _sperre:
         m = _meta_aendern(aid, benutzer, admin, fn)
-        p = _quelle_pfad(aid, qid)
-        if p.exists():
-            p.unlink()
+        _quelldatei_entfernen(aid, qid)
     return m
 
 
@@ -412,9 +419,7 @@ def dokumente_leeren(aid: str, benutzer: str, admin: bool, qid: str) -> dict:
         q["inhalte"] = []
     with _sperre:
         m = _meta_aendern(aid, benutzer, admin, fn)
-        p = _quelle_pfad(aid, qid)
-        if p.exists():
-            p.unlink()
+        _quelldatei_entfernen(aid, qid)
     return m
 
 

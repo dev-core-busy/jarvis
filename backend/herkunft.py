@@ -45,6 +45,13 @@ _ZEITLIMIT = 2.0
 _MAX_WERT = 80
 _CACHE_MAX = 256
 
+# Der Dienst ist GENAU diese cgroup, nicht "eine Einheit namens jarvis.service":
+# der Dienstbenutzer hat einen eigenen User-Manager (DEV: user@1001.service),
+# eine ``systemctl --user``-Einheit gleichen Namens laege unter
+# ``/user.slice/…/app.slice/jarvis.service`` und hat denselben letzten
+# Pfadteil (Befund Mythos 5.2, N8). Gleiche Konstante in broker/meta.py.
+DIENST_CGROUP = "/system.slice/jarvis.service"
+
 _SITZUNG = re.compile(r"^session-([A-Za-z0-9]+)\.scope$")
 _SYSTEMD_RUN = re.compile(r"^run-p(\d+)-i\d+\.service$")
 _ERLAUBT = re.compile(r"[^A-Za-z0-9._:@()\-/]")
@@ -74,16 +81,20 @@ def _startzeit(pid: int) -> str:
     return rest[19] if len(rest) > 19 else ""
 
 
-def _einheit(pid: int) -> str:
-    """Letzter Pfadteil der cgroup (v2; bei v1 die systemd-Zeile)."""
+def _cgroup_pfad(pid: int) -> str:
+    """Voller cgroup-Pfad (v2; bei v1 die systemd-Zeile, sonst die erste)."""
     zeilen = [z for z in _lesen(pid, "cgroup").splitlines() if z.count(":") >= 2]
     pfade = [z.split(":", 2)[2] for z in zeilen]
     bevorzugt = [z.split(":", 2)[2] for z in zeilen if z.split(":", 2)[1] in ("", "name=systemd")]
     for p in bevorzugt + pfade:
-        teil = p.rstrip("/").rsplit("/", 1)[-1]
-        if teil:
-            return teil
+        if p.rstrip("/"):
+            return p.rstrip("/")
     return ""
+
+
+def _einheit(pid: int) -> str:
+    """Letzter Pfadteil der cgroup – nur zur ANZEIGE, nie als Identitaet."""
+    return _cgroup_pfad(pid).rsplit("/", 1)[-1]
 
 
 def _uid(pid: int) -> str:
@@ -128,7 +139,7 @@ def _umgebung_ssh(pid: int, eigen: bool) -> str:
 def _ermitteln(pid: int, eigen: bool, tiefe: int = 0) -> dict:
     h: dict = {"weg": "prozess", "pid": pid, "uid": _wert(_uid(pid)), "einheit": _wert(_einheit(pid))}
     einheit = h["einheit"]
-    if einheit == "jarvis.service":
+    if _cgroup_pfad(pid) == DIENST_CGROUP:
         h["weg"] = "dienst"
         return h
     m = _SITZUNG.match(einheit)

@@ -53,7 +53,11 @@ PROBEN = [
     ("Zwischenspeicher ohne Startzeit", HK, "    schluessel = (pid, _startzeit(pid))", '    schluessel = (pid, "")', 1),
     ("Anfrage-Kontext ignoriert", HK, '    if k.get("ip"):\n', "    if False:\n", 1),
     ("uebergebene Adresse ueberschrieben", HK, "    if not ziel.get(ip_feld):", "    if True:", 1),
-    ("Dienst nicht als Dienst erkannt", HK, '    if einheit == "jarvis.service":', '    if einheit == "x.service":', 1),
+    ("Dienst nicht als Dienst erkannt", HK, "    if _cgroup_pfad(pid) == DIENST_CGROUP:",
+     '    if _cgroup_pfad(pid) == "/system.slice/x.service":', 1),
+    # Befund Mythos 5.2, N8: Benutzer-Einheit gleichen Namens
+    ("Dienst am letzten Pfadteil erkannt", HK, "    if _cgroup_pfad(pid) == DIENST_CGROUP:",
+     '    if einheit == "jarvis.service":', 1),
     ("Broker vor Zulassung mit loginctl", "backend/broker/daemon.py", "        if not voll:\n", "        if False:\n", 1),
     ("Broker ohne Gegenstelle", "backend/broker/daemon.py",
      "        t = herkunft.kurz(herkunft.prozess(pid))\n", '        t = ""\n', 1),

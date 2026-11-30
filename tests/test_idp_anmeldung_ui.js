@@ -395,6 +395,15 @@ function seite(url, antworten) {
         d.getElementById('idp-speichern').click();
         await warte(30);
         check('Speichern (minimiert an) schickt oidc_ad_modus=fallback', posts.length === 2 && posts[1].oidc_ad_modus === 'fallback');
+        // Befund Mythos 5.2, N10: Claim fuer den AD-Abgleich der Erstbindung
+        const adc = d.getElementById('idp-ad-claim');
+        E._zeigen({ oidc_aktiv: true, oidc_ad_modus: 'fallback', namensclaims: [], oidc_ad_claim: 'objectSid' });
+        check('AD-Merkmal: Feld zeigt den gespeicherten Claim', !!adc && adc.value === 'objectSid');
+        if (adc) adc.value = 'objectGUID';
+        d.getElementById('idp-speichern').click();
+        await warte(30);
+        check('AD-Merkmal: Speichern schickt oidc_ad_claim mit', posts.length === 3 && posts[2].oidc_ad_claim === 'objectGUID',
+              JSON.stringify(posts[2] || {}));
         w.close();
     }
 

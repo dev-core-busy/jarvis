@@ -1761,6 +1761,8 @@ _I18N.nl = {
     "security.idp_client_secret": "Client secret",
     "security.idp_namensclaim": "Aanmeldnaam staat in veld",
     "security.idp_upn_suffixe": "Aanvullende domeinen in de aanmeldnaam (optioneel)",
+    "security.idp_ad_claim": "Veld met de AD-identificatie (optioneel)",
+    "security.idp_ad_claim_hinweis": "Stuurt de IdP de identificatie van het account in Active Directory mee (objectGUID of objectSid), dan controleert de eerste aanmelding of het bedrijfsaccount echt bij deze gebruiker hoort. Leeg: de eerste aanmelding koppelt alleen op naam.",
     "security.idp_redirect_uri": "Retouradres (te registreren bij de IdP)",
     "security.idp_ca_cert": "Certificaat van de uitgevende instantie (optioneel, PEM)",
     "security.idp_speichern": "Opslaan",

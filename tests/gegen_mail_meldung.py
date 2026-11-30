@@ -145,7 +145,11 @@ PROBEN = [
     ("Sicherheitsmeldung von jedem Prozess", "backend/broker/meta.py",
      "        ok, grund = vom_dienst(peer)\n", '        ok, grund = True, ""\n', 1),
     ("Einheit per Suffix statt exakt", "backend/broker/meta.py",
-     '        if p.rstrip("/").rsplit("/", 1)[-1] == DIENST_EINHEIT:', "        if p.endswith(DIENST_EINHEIT):", 1),
+     '        if p.rstrip("/") == DIENST_CGROUP:', '        if p.endswith("jarvis.service"):', 1),
+    # Befund Mythos 5.2, N8: gleichnamige Benutzer-Einheit des Dienstbenutzers
+    ("nur letzter Pfadteil statt voller Pfad", "backend/broker/meta.py",
+     '        if p.rstrip("/") == DIENST_CGROUP:',
+     '        if p.rstrip("/").rsplit("/", 1)[-1] == "jarvis.service":', 1),
     ("unlesbare cgroup gilt als Dienst", "backend/broker/meta.py",
      '        return False, "cgroup von pid %d nicht lesbar', '        return True, "cgroup von pid %d nicht lesbar', 1),
     ("Aufrufer ohne PID durchgelassen", "backend/broker/meta.py",

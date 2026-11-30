@@ -1760,6 +1760,8 @@ _I18N.fr = {
     "security.idp_client_secret": "Secret client",
     "security.idp_namensclaim": "Le nom de connexion se trouve dans le champ",
     "security.idp_upn_suffixe": "Domaines supplémentaires dans le nom de connexion (facultatif)",
+    "security.idp_ad_claim": "Champ contenant l'identifiant AD (facultatif)",
+    "security.idp_ad_claim_hinweis": "Si l'IdP transmet l'identifiant du compte dans l'Active Directory (objectGUID ou objectSid), la première connexion vérifie que le compte d'entreprise appartient bien à cet utilisateur. Vide : la première connexion se lie uniquement par le nom.",
     "security.idp_redirect_uri": "Adresse de retour (à enregistrer auprès de l'IdP)",
     "security.idp_ca_cert": "Certificat de l'autorité émettrice (facultatif, PEM)",
     "security.idp_speichern": "Enregistrer",

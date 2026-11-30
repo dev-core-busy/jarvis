@@ -4771,7 +4771,7 @@ def _ad_bind_name(username: str, ad_domain: str) -> str:
     eigene Domaene aendert sich nichts – ``x@<ad_domain>`` ist der implizite
     UPN jedes Kontos und war schon immer der Weg fuer Namen ohne Zusatz.
     Leer, wenn danach nichts Verwendbares bleibt (leer, Steuerzeichen,
-    LDAP-/DN-Sonderzeichen, mehrfache Trenner) – oder wenn der Name auf ``$``
+    LDAP-/DN-Sonderzeichen, mehrfache Trenner, Nicht-ASCII) – oder wenn der Name auf ``$``
     endet: das ist im AD ein Maschinen- oder Dienstkonto (``PC01$``, gMSA), dessen
     Kennwort auf jedem Rechner mit lokalem Admin auslesbar ist. Ein solches Konto
     bekommt keine Sitzung, auch wenn eine Gruppe wie "Domaenencomputer"
@@ -4782,6 +4782,12 @@ def _ad_bind_name(username: str, ad_domain: str) -> str:
         return ""
     plain = _norm_login(roh)
     if not plain or any(ord(z) < 0x20 or z in '@\\/,=+<>#;"*()' for z in plain):
+        return ""
+    # Nur ASCII (Befund Mythos 5.2, N10, Kennwortweg): das AD bindet eine
+    # Akzent-/Vollbreitenform als DASSELBE Konto, Jarvis fuehrte sie als zweiten
+    # Benutzer mit eigenen Chats, Rechten und Sperren (ECHT 2026-08/10 gesehen).
+    # Who-am-I faengt das nur, wenn der DC antwortet (_ad_identitaet_passt).
+    if not plain.isascii():
         return ""
     if plain.endswith("$"):
         return ""
@@ -6405,6 +6411,33 @@ def _oidc_schalter(name: str, vorgabe: bool = False) -> bool:
     return str(v).strip().lower() in ("true", "1", "ja", "on")
 
 
+def _oidc_ad_claim() -> str:
+    """Eingestellter Claim mit dem AD-Merkmal – ``""`` = kein Abgleich."""
+    return str(config.get_setting("oidc_ad_claim", "") or "").strip()
+
+
+def _ad_merkmale_dienstkonto(plain: str):
+    """``(objectGUID, objectSid)`` des AD-Kontos ``plain`` ueber das Dienstkonto,
+    ``None``, wenn es das Konto nicht gibt. Wirft bei jedem anderen Fehler –
+    der Aufrufer weist dann ab (fail-closed). Blocking: via asyncio.to_thread."""
+    from backend import ldap_directory
+    conn, base_dn = ldap_directory._bind()
+    try:
+        conn.search(search_base=base_dn,
+                    search_filter=f"(sAMAccountName={_ldap_escape(plain)})",
+                    attributes=["objectGUID", "objectSid"])
+        if not conn.entries:
+            return None
+        e = conn.entries[0]
+        return ((e["objectGUID"].value if "objectGUID" in e else None),
+                (e["objectSid"].value if "objectSid" in e else None))
+    finally:
+        try:
+            conn.unbind()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _oidc_konfig() -> dict | None:
     """Wirksame IdP-Konfiguration – oder None, solange sie aus/unvollstaendig ist."""
     if not _oidc_schalter("oidc_aktiv"):
@@ -6418,6 +6451,9 @@ def _oidc_konfig() -> dict | None:
         "upn_suffixe": str(config.get_setting("oidc_upn_suffixe", "") or ""),
         "ca_cert": str(config.get_setting("oidc_ca_cert", "") or ""),
         "redirect_uri": str(config.get_setting("oidc_redirect_uri", "") or "").strip(),
+        # Claim mit objectGUID/objectSid fuer den AD-Abgleich der Erstbindung
+        # (Befund Mythos 5.2, N10); leer = Erstbindung allein ueber den Namen.
+        "ad_claim": _oidc_ad_claim(),
     }
     if not (cfg["issuer"] and cfg["client_id"] and cfg["client_secret"]):
         return None
@@ -6796,6 +6832,30 @@ async def oidc_callback(request: Request):
         return _z(request, "bindung", konto,
                   "IdP-Konto passt nicht zur Bindung (%s)" % urteil)
 
+    # Erstbindung gegen das AD (Befund Mythos 5.2, N10): mit eingestelltem
+    # Claim muss das AD-Merkmal aus dem Token zu objectGUID/objectSid des
+    # Kontos passen, sonst bindet ein gleichnamiges IdP-Konto. Nur bei "neu" –
+    # eine bestehende Bindung haelt schon das sub fest. ``ad_geprueft`` reist im
+    # Schein mit; ohne den Vermerk legt das Einloesen keine Erstbindung an.
+    ad_geprueft = False
+    if cfg["ad_claim"] and urteil == "neu":
+        if claims.get(cfg["ad_claim"]) in (None, ""):
+            _sicherheits_log.ereignis("oidc_bindung", benutzer=konto, ip=ip,
+                                      ergebnis="abgewiesen", grund="ad_merkmal_fehlt")
+            return _z(request, "bindung", konto,
+                      "AD-Merkmal fehlt im id_token (Claim %s)" % cfg["ad_claim"][:64])
+        try:
+            merkmale = await asyncio.to_thread(_ad_merkmale_dienstkonto, konto)
+        except Exception as e:  # noqa: BLE001
+            return _z(request, "pruefung", konto,
+                      "AD-Merkmal nicht abfragbar (%s)" % type(e).__name__)
+        if merkmale is None or not _oidc.ad_merkmal_passt(claims.get(cfg["ad_claim"]),
+                                                          *merkmale):
+            _sicherheits_log.ereignis("oidc_bindung", benutzer=konto, ip=ip,
+                                      ergebnis="abgewiesen", grund="ad_merkmal")
+            return _z(request, "bindung", konto, "AD-Merkmal passt nicht zum Konto")
+        ad_geprueft = True
+
     # Konten mit eigener 2FA (Befund Mythos 5.2, Punkt 5, Betreiberentscheid
     # 2026-11-29): im Portal fragt das Einloesen den Code ab; die Clients
     # (Outlook, Excel, Browser, AI-Maus) koennen das nicht – dort KEINE
@@ -6815,12 +6875,14 @@ async def oidc_callback(request: Request):
     if _app:
         app_code = _oidc.APP_CODES.neu({"konto": konto, "zugaenge": zugaenge,
                                         "art": _app["art"], "challenge": _app["challenge"],
-                                        "issuer": cfg["issuer"], "anker": anker})
+                                        "issuer": cfg["issuer"], "anker": anker,
+                                        "ad_geprueft": ad_geprueft})
         print(f"[AUTH] IdP-Anmeldung geprueft, Einmal-Code fuer {_app['art']} ausgestellt: "
               f"{konto} ({ip})", flush=True)
         return _z(request, code=app_code)
     schein = _oidc.SCHEINE.neu({"konto": konto, "zugaenge": zugaenge,
-                                "issuer": cfg["issuer"], "anker": anker})
+                                "issuer": cfg["issuer"], "anker": anker,
+                                "ad_geprueft": ad_geprueft})
     resp = _z(request)
     _oidc_cookie(resp, _OIDC_COOKIE_SCHEIN, schein, _oidc.SCHEIN_TTL_S)
     print(f"[AUTH] IdP-Anmeldung geprueft, Schein ausgestellt: {konto} ({ip})", flush=True)
@@ -7052,8 +7114,12 @@ async def _oidc_bindung_festschreiben(konto: str, eintrag: dict, ip: str):
     issuer = str(eintrag.get("issuer") or "")
     if not anker or not issuer:
         return abgelaufen
+    # Mit AD-Abgleich legt nur ein Schein mit bestandenem Abgleich eine ERSTE
+    # Bindung an (Befund Mythos 5.2, N10).
+    neu_erlaubt = not _oidc_ad_claim() or eintrag.get("ad_geprueft") is True
     try:
-        urteil = await asyncio.to_thread(_oidc.bindung_festschreiben, konto, issuer, anker)
+        urteil = await asyncio.to_thread(_oidc.bindung_festschreiben, konto, issuer, anker,
+                                         neu_erlaubt=neu_erlaubt)
     except _oidc.OidcFehler as e:
         print(f"[AUTH] IdP-Bindung fuer {konto} nicht pruefbar: {e}", flush=True)
         return JSONResponse({"success": False,
@@ -7064,6 +7130,12 @@ async def _oidc_bindung_festschreiben(konto: str, eintrag: dict, ip: str):
         print(f"[AUTH] IdP-Konto an {konto} gebunden (erste Anmeldung)", flush=True)
     if urteil in ("ok", "neu"):
         return None
+    if urteil == "neu_ungeprueft":
+        # Bindung zwischen Callback und Einloesen geloest: neu ueber den IdP,
+        # dann laeuft der AD-Abgleich.
+        print(f"[AUTH] IdP-Erstbindung fuer {konto} ohne AD-Abgleich – neu anmelden",
+              flush=True)
+        return abgelaufen
     _sicherheits_log.ereignis("oidc_bindung", benutzer=konto, ip=ip, ergebnis="abgewiesen",
                               grund=urteil)
     print(f"[AUTH] IdP-Anmeldung abgewiesen ({ip}): {konto} – Bindung passt nicht ({urteil})",
@@ -7181,7 +7253,7 @@ async def _idp_zugaenge_uebernehmen(konto: str, zugaenge: dict) -> list[str]:
 # ── Verwaltung der IdP-Anbindung (Einstellungen -> Sicherheit -> Berechtigungen) ──
 
 _OIDC_TEXTFELDER = ("oidc_issuer", "oidc_client_id", "oidc_namensclaim", "oidc_upn_suffixe",
-                    "oidc_ca_cert", "oidc_redirect_uri")
+                    "oidc_ca_cert", "oidc_redirect_uri", "oidc_ad_claim")
 
 
 @app.get("/api/admin/oidc")
@@ -7225,6 +7297,9 @@ async def oidc_einstellungen_setzen(request: Request, user: str = Depends(requir
     if "oidc_namensclaim" in neu and neu["oidc_namensclaim"] \
             and neu["oidc_namensclaim"] not in _oidc.NAMENSCLAIMS:
         return JSONResponse({"ok": False, "error": "Unbekannter Namensclaim."}, status_code=400)
+    if neu.get("oidc_ad_claim") and not _oidc.AD_CLAIM_RE.match(neu["oidc_ad_claim"]):
+        return JSONResponse({"ok": False, "error": "Ungültiger Claim-Name für das AD-Merkmal."},
+                            status_code=400)
     for f in ("oidc_issuer", "oidc_redirect_uri"):
         if neu.get(f) and not neu[f].startswith("https://"):
             return JSONResponse({"ok": False, "error": f"{f}: nur https-Adressen."},

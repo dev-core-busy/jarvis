@@ -245,6 +245,17 @@ for roh, warum in (("m.muster@fremd.de", "fremde Domaene"), ("FREMD\\m.muster", 
 # ausdrueckliche Pruefung je umgestellt wird). Positivkontrolle: Personenname passt.
 pruefe(bool(O._KONTO_RE.match("m.muster")) and not O._KONTO_RE.match("pc01$"),
        "Zeichensatz der Kontonamen ohne '$'")
+# Befund Mythos 5.2, N10: nur ASCII. Vollbreite, Akzent, kyrillisches 'а' (U+0430),
+# griechisches Omikron, und ein angehaengter Zeilenumbruch nach der Normierung.
+for roh in ("alic\u00e9", "\uff41lice", "\u0430lice", "m.mus\u03bfter", "m.muster\u200b"):
+    try:
+        O.konto_aus_claims({"preferred_username": roh}, "preferred_username", DOM)
+        pruefe(False, "%r abgewiesen (nicht ASCII)" % roh)
+    except O.OidcFehler as e:
+        pruefe(e.code == "name", "%r abgewiesen (nicht ASCII): %s" % (roh, e))
+# Zweite Linie: auch der Zeichensatz allein nimmt Nicht-ASCII und '\n' nicht an.
+pruefe(not any(O._KONTO_RE.match(k) for k in ("alic\u00e9", "\uff41lice", "\u0430lice", "alice\n")),
+       "Zeichensatz der Kontonamen: nur ASCII, kein abschliessender Zeilenumbruch")
 try:
     O.konto_aus_claims({"name": "x"}, "name", DOM)
     pruefe(False, "nicht zugelassener Claim abgewiesen")
@@ -555,7 +566,7 @@ NOETIG = ("_oidc_schalter", "_oidc_konfig", "_oidc_redirect_uri",
           "_oidc_ad_modus", "oidc_einstellungen_lesen", "oidc_einstellungen_setzen",
           "_oidc_ursprung", "_oidc_ursprung_adresse", "_oidc_start_umleitung",
           "logout", "_oidc_braucht_2fa", "_oidc_bindung_festschreiben", "_totp_code_pruefen",
-          "oidc_bindungen_lesen", "oidc_bindung_loesen")
+          "oidc_bindungen_lesen", "oidc_bindung_loesen", "_oidc_ad_claim")
 for n in NOETIG:
     pruefe(n in FUNK, "%s existiert in main.py" % n)
 if not all(n in FUNK for n in NOETIG):
@@ -637,7 +648,7 @@ class AuthStateUnlesbar(RuntimeError):
 
 def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
         admin=False, totp_ok=True, block=None, log=None,
-        anmeldungen=None, konten=None, darf=True):
+        anmeldungen=None, konten=None, darf=True, ad_merkmale=None):
     log = log if log is not None else {}
     log.setdefault("token", [])
     log.setdefault("versuche", [])
@@ -658,6 +669,14 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
     async def _json_objekt(req):
         return req._body
 
+    def _ad_merk(u):
+        # Attrappe fuer _ad_merkmale_dienstkonto: (objectGUID, objectSid) oder
+        # None (Konto fehlt); eine Ausnahme als Wert = AD nicht erreichbar.
+        log.setdefault("ad_merkmal", []).append(u)
+        if isinstance(ad_merkmale, BaseException):
+            raise ad_merkmale
+        return ad_merkmale
+
     async def _brk(u, c):
         return (totp_ok, "" if totp_ok else "falsch")
 
@@ -673,6 +692,7 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
         "_norm_login": lambda n: (n or "").split("@")[0].split("\\")[-1].strip().lower(),
         "_check_rate_limit": lambda ip: True,
         "_konto_sperre_antwort": lambda u: gesperrt,
+        "_ad_merkmale_dienstkonto": _ad_merk,
         "_ad_freigabe_dienstkonto": lambda u: (log.setdefault("freigabe", []).append(u), freigabe)[1],
         "_sicherheits_log": types.SimpleNamespace(
             ereignis=lambda art, **kw: log["sicherheit"].append((art, kw))),
@@ -720,7 +740,7 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
               "_oidc_ursprung_sig", "_oidc_app_ursprung", "_oidc_app_parameter",
               "_oidc_app_einloesen_ablauf", "logout", "oidc_start",
               "_oidc_braucht_2fa", "_oidc_bindung_festschreiben", "_totp_code_pruefen",
-              "oidc_bindungen_lesen", "oidc_bindung_loesen"):
+              "oidc_bindungen_lesen", "oidc_bindung_loesen", "_oidc_ad_claim"):
         fn = FUNK[n]
         fn2 = ast.FunctionDef(name=fn.name, args=fn.args, body=fn.body, decorator_list=[],
                               returns=None, type_params=[]) if isinstance(fn, ast.FunctionDef) else \
@@ -1304,12 +1324,13 @@ pruefe(ns["_oidc_app_ursprung"](_rq3) == "https://192.0.2.30",
 
 
 def _callback_app(app, **kw):
-    ns, log = _ns(EINST, **kw)
+    _tok = kw.pop("tok", None)
+    ns, log = _ns(kw.pop("einst", None) or EINST, **kw)
     w, h = O.browser_bindung()
     st = O.VORGAENGE.neu({"nonce": NONCE, "verifier": "v", "bindung": h,
                           "redirect_uri": "https://r/cb", "issuer": ISS, "client_id": CID,
                           "app": app})
-    _tausch["tok"] = kw.pop("tok", None) or signieren(claims())
+    _tausch["tok"] = _tok or signieren(claims())
     resp = asyncio.run(ns["oidc_callback"](_Req({"state": st, "code": "C"},
                                                 {"__Host-jarvis_oidc": w})))
     return resp, log
@@ -1492,6 +1513,128 @@ _c = O.APP_CODES.neu({"konto": "n.neu", "zugaenge": {}, "art": "outlook", "chall
 r, d, log = _app_einloesen({"code": _c, "verifier": VER})
 pruefe(d.get("success") and log["token"], "Gegenkontrolle: App-Einloesen mit passendem Anker -> Sitzung")
 
+# ── N10 (Befund Mythos 5.2, 2026-11-30): Erstbindung gegen das AD ─────────────
+# Mit eingestelltem Claim (oidc_ad_claim) muss das AD-Merkmal im Token zu
+# objectGUID/objectSid des Kontos passen, bevor eine ERSTE Bindung entsteht.
+import uuid as _uuid  # noqa: E402
+# Rohbytes mit 0xfb 0xff: Base64 enthaelt '+'/'/', Base64url also '-'/'_' –
+# sonst prueft der Fall "Base64url" nichts (Gegenprobe blieb so stumm).
+_G = _uuid.UUID(bytes_le=bytes([0xFB, 0xFF, 0xBF]) + bytes(range(1, 14)))
+_G_AD = _G.bytes_le                          # so liefert das AD objectGUID (ohne Schema)
+_SID_T = "S-1-5-21-1111111111-2222222222-3333333333-1105"
+
+
+def _sid_bytes(text):
+    t = text.split("-")
+    unter = [int(x) for x in t[3:]]
+    return bytes([1, len(unter)]) + int(t[2]).to_bytes(6, "big") + b"".join(
+        u.to_bytes(4, "little") for u in unter)
+
+
+_S_AD = _sid_bytes(_SID_T)
+# Positivkontrolle OHNE Byte-Folge (GUID als Text auf beiden Seiten, wie ldap3
+# mit Schema liefert) – die Byte-Folge pruefen die Faelle danach; haengte die
+# Kontrolle daran, endete die Probe "falsche Byte-Folge" mit Exit 2 statt FAIL.
+_pk = O.ad_merkmal_passt(str(_G), "{%s}" % _G, None) and O.ad_merkmal_passt(_SID_T, None, _SID_T)
+pruefe(_pk, "Positivkontrolle: GUID- und SID-Text passen zur Textform des AD")
+_b64u = base64.urlsafe_b64encode(_G_AD).decode()
+pruefe("-" in _b64u or "_" in _b64u, "Testmaterial: Base64url der GUID enthaelt '-' oder '_'")
+if not _pk:
+    print("ABBRUCH: AD-Abgleich erkennt das eigene Merkmal nicht – Rest nicht deutbar",
+          file=sys.stderr)
+    sys.exit(2)
+for _w, _txt in (("{%s}" % str(_G).upper(), "GUID gross mit {}"),
+                 (base64.b64encode(_G_AD).decode(), "GUID roh Base64"),
+                 (base64.urlsafe_b64encode(_G_AD).decode().rstrip("="), "GUID roh Base64url ohne ="),
+                 (str(_G), "GUID Text")):
+    pruefe(O.ad_merkmal_passt(_w, _G_AD, _S_AD), "passt: %s" % _txt)
+for _w, _txt in ((_SID_T.lower(), "SID klein"), (base64.b64encode(_S_AD).decode(), "SID roh Base64")):
+    pruefe(O.ad_merkmal_passt(_w, _G_AD, _S_AD), "passt: %s" % _txt)
+_G2 = _uuid.UUID("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4e")
+for _w, _ag, _as, _txt in (
+        (str(_G2), _G_AD, _S_AD, "andere GUID"),
+        (str(_G), _G.bytes, None, "GUID in falscher Byte-Folge (bytes statt bytes_le)"),
+        (_SID_T[:-1] + "6", _G_AD, _S_AD, "andere SID (RID)"),
+        (str(_G), None, _S_AD, "GUID im Claim, AD hat nur SID"),
+        (_SID_T, _G_AD, None, "SID im Claim, AD hat nur GUID"),
+        (str(_G), None, None, "AD ohne Merkmal"),
+        ("", _G_AD, _S_AD, "leerer Claim"), (None, _G_AD, _S_AD, "Claim fehlt"),
+        (12345, _G_AD, _S_AD, "Zahl"), (["x"], _G_AD, _S_AD, "Liste"),
+        ("S-1-5", _G_AD, _S_AD, "SID ohne Unterautoritaet"),
+        ("m.muster", _G_AD, _S_AD, "Name statt Merkmal"),
+        (base64.b64encode(b"\x00" * 15).decode(), _G_AD, _S_AD, "15 Byte Unsinn")):
+    pruefe(not O.ad_merkmal_passt(_w, _ag, _as), "passt NICHT: %s" % _txt)
+pruefe(bool(O.AD_CLAIM_RE.match("objectGUID")) and not O.AD_CLAIM_RE.match("object GUID")
+       and not O.AD_CLAIM_RE.match("objectGUID\n") and not O.AD_CLAIM_RE.match("ｏbjectGUID"),
+       "Claim-Name: nur ASCII ohne Leerraum")
+
+# Modul: ohne Freigabe legt festschreiben keine ERSTE Bindung an, eine
+# bestehende bestaetigt es weiter.
+_alt_datei = O.BINDUNG_DATEI
+O.BINDUNG_DATEI = _SAND / "bindung_n10.json"
+_a = O.anker(ISS, "s-n10")
+pruefe(O.bindung_festschreiben("k10", ISS, _a, neu_erlaubt=False) == "neu_ungeprueft"
+       and O.bindung_pruefen("k10", ISS, _a) == "neu",
+       "festschreiben(neu_erlaubt=False): keine Erstbindung (neu_ungeprueft)")
+pruefe(O.bindung_festschreiben("k10", ISS, _a) == "neu"
+       and O.bindung_festschreiben("k10", ISS, _a, neu_erlaubt=False) == "ok",
+       "festschreiben(neu_erlaubt=False): bestehende Bindung bleibt ok")
+O.BINDUNG_DATEI = _alt_datei
+
+# Ablauf
+EINST_AD = dict(EINST, oidc_ad_claim="objectGUID")
+_tok_ad = lambda name, sub, wert: signieren(claims(preferred_username=name, sub=sub, objectGUID=wert))  # noqa: E731
+r, log = _callback(tok=_tok_ad("p.ad", "sub-p.ad", str(_G)), einst=EINST_AD, ad_merkmale=(_G_AD, _S_AD))
+_sch = O.SCHEINE.lesen((r.cookies.get("__Host-jarvis_oidc_schein") or ("",))[0]) or {}
+pruefe(_ziel(r) == "/?anmeldung=idp" and _sch.get("ad_geprueft") is True
+       and log.get("ad_merkmal") == ["p.ad"],
+       "Positivkontrolle: passendes AD-Merkmal -> Schein mit ad_geprueft, AD fuer das Konto gefragt")
+r, d, log, _ = _einloesen(_sch, einst=EINST_AD)
+pruefe(d.get("success") and O.bindung_pruefen("p.ad", ISS, O.anker(ISS, "sub-p.ad")) == "ok",
+       "geprueftes Einloesen bindet")
+for _wert, _merk, _grund, _txt in (
+        (str(_G2), (_G_AD, _S_AD), "ad_merkmal", "anderes Merkmal"),
+        (None, (_G_AD, _S_AD), "ad_merkmal_fehlt", "Claim fehlt im Token"),
+        (str(_G), None, "ad_merkmal", "Konto im AD nicht gefunden")):
+    r, log = _callback(tok=_tok_ad("q.ad", "sub-q.ad", _wert), einst=EINST_AD, ad_merkmale=_merk)
+    pruefe(_ziel(r) == "/?idp_fehler=bindung" and "__Host-jarvis_oidc_schein" not in r.cookies
+           and any(a == "oidc_bindung" and kw.get("grund") == _grund for a, kw in log["sicherheit"]),
+           "Erstbindung, %s -> bindung, KEIN Schein, protokolliert (%s)" % (_txt, _grund))
+r, log = _callback(tok=_tok_ad("q.ad", "sub-q.ad", str(_G)), einst=EINST_AD,
+                   ad_merkmale=OSError("AD weg"))
+pruefe(_ziel(r) == "/?idp_fehler=pruefung" and "__Host-jarvis_oidc_schein" not in r.cookies,
+       "AD nicht erreichbar -> pruefung (fail-closed)")
+r, log = _callback(tok=_tok_ad("p.ad", "sub-p.ad", str(_G2)), einst=EINST_AD, ad_merkmale=(_G_AD, _S_AD))
+pruefe(_ziel(r) == "/?anmeldung=idp" and not log.get("ad_merkmal"),
+       "bestehende Bindung: kein AD-Abgleich (das sub ist schon festgehalten)")
+r, log = _callback(tok=_tok_ad("r.ohne", "sub-r.ohne", None), ad_merkmale=OSError("darf nicht"))
+_sch = O.SCHEINE.lesen((r.cookies.get("__Host-jarvis_oidc_schein") or ("",))[0]) or {}
+pruefe(_ziel(r) == "/?anmeldung=idp" and not log.get("ad_merkmal") and _sch.get("ad_geprueft") is False,
+       "ohne Einstellung: Erstbindung wie bisher ueber den Namen, kein AD-Abgleich")
+# Einloesen: ohne Vermerk keine Erstbindung, wenn der Abgleich eingestellt ist
+r, d, log, _ = _einloesen({"konto": "s.ad", "issuer": ISS, "anker": O.anker(ISS, "sub-s.ad")},
+                          einst=EINST_AD)
+pruefe(r.status_code == 401 and not log["token"]
+       and O.bindung_pruefen("s.ad", ISS, O.anker(ISS, "sub-s.ad")) == "neu",
+       "Einloesen ohne ad_geprueft (Bindung bis dahin geloest) -> abgelaufen, nichts gebunden")
+r, d, log, _ = _einloesen({"konto": "p.ad", "issuer": ISS, "anker": O.anker(ISS, "sub-p.ad")},
+                          einst=EINST_AD)
+pruefe(d.get("success"), "Einloesen ohne Vermerk, aber mit bestehender Bindung -> Sitzung")
+_c = O.APP_CODES.neu({"konto": "t.ad", "zugaenge": {}, "art": "outlook", "challenge": CHA,
+                      "issuer": ISS, "anker": O.anker(ISS, "sub-t.ad")})
+r, d, log = _app_einloesen({"code": _c, "verifier": VER}, einst=EINST_AD)
+pruefe(r.status_code == 401 and not log["token"], "App-Einloesen ohne ad_geprueft -> keine Erstbindung")
+_c = O.APP_CODES.neu({"konto": "t.ad", "zugaenge": {}, "art": "outlook", "challenge": CHA,
+                      "issuer": ISS, "anker": O.anker(ISS, "sub-t.ad"), "ad_geprueft": True})
+r, d, log = _app_einloesen({"code": _c, "verifier": VER}, einst=EINST_AD)
+pruefe(d.get("success") and log["token"], "Gegenkontrolle: App-Einloesen mit ad_geprueft -> Sitzung")
+r, log = _callback_app({"art": "outlook", "rueck": "https://jarvis.beispiel.de/addin/idp-fertig.html",
+                        "challenge": CHA, "zustand": ZUS}, einst=EINST_AD, ad_merkmale=(_G_AD, _S_AD),
+                       tok=_tok_ad("u.ad", "sub-u.ad", str(_G)))
+_cq = parse_qs(urlparse(_ziel(r)).query)
+pruefe((O.APP_CODES.lesen((_cq.get("code") or [""])[0]) or {}).get("ad_geprueft") is True,
+       "App-Callback: Code traegt ad_geprueft")
+
 # Verwaltung: Uebersicht und Loesen nur ueber require_local_auth
 for _n in ("oidc_bindungen_lesen", "oidc_bindung_loesen"):
     _deps = [ast.unparse(d) for d in ast.walk(FUNK[_n]) if isinstance(d, ast.Call)
@@ -1636,6 +1779,20 @@ def _setzen(body, einst=None):
     r = asyncio.run(ns["oidc_einstellungen_setzen"](_Req(body=body), "admin"))
     return r, json.loads(r.body), log["gespeichert"]
 
+
+# N10: Claim fuer den AD-Abgleich – gespeichert, gelesen, Unsinn abgewiesen
+r, d, gesp = _setzen({"oidc_ad_claim": " objectGUID "})
+pruefe(r.status_code == 200 and gesp.get("oidc_ad_claim") == "objectGUID",
+       "oidc_ad_claim wird gespeichert (getrimmt)")
+for _w in ("object GUID", "object\nGUID", "x" * 65, "ｏbjectGUID"):
+    r, d, gesp = _setzen({"oidc_ad_claim": _w})
+    pruefe(r.status_code == 400 and "oidc_ad_claim" not in gesp,
+           "oidc_ad_claim %r -> 400, nichts gespeichert" % _w[:12])
+r, d, gesp = _setzen({"oidc_ad_claim": ""})
+pruefe(r.status_code == 200 and gesp.get("oidc_ad_claim") == "", "oidc_ad_claim leer = Abgleich aus")
+_ns_l, _ = _ns(dict(EINST, oidc_ad_claim="objectSid"))
+_l = json.loads(asyncio.run(_ns_l["oidc_einstellungen_lesen"](_Req(), "admin")).body)
+pruefe(_l.get("oidc_ad_claim") == "objectSid", "Lese-Endpunkt liefert oidc_ad_claim")
 
 r, d, gesp = _setzen({"oidc_ad_modus": "zusaetzlich"})
 pruefe(r.status_code == 200 and gesp.get("oidc_ad_modus") == "zusaetzlich", "Speichern: zusaetzlich")

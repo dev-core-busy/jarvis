@@ -44,6 +44,33 @@ WAECHTER = REPO / "tests" / "test_aide_abgleich.py"
 
 # (Name, alt, neu, erwartete Trefferzahl von 'alt')
 PROBEN = [
+    # Von Paketskripten erzeugt: ucf und AppArmor (ECHT 01.12.2026)
+    ("ucf: Pruefsumme egal", '("Konfiguration von %s (ucf-Stand)" % paket) if _md5_datei(_p(pfad)) == soll else None',
+     '("Konfiguration von %s (ucf-Stand)" % paket) if True else None', 1),
+    ("ucf: Register egal", "and teile[1] in pakete:\n                aus[teile[1]] = (teile[0], pakete[teile[1]])",
+     ":\n                aus[teile[1]] = (teile[0], pakete.get(teile[1], \"lo-common\"))", 1),
+    ("ucf: Schreibrecht egal", "or not _root_konto(e_[0]) or not _ohne_ausfuehrung(pfad):",
+     "or not _root_konto(e_[0]):", 1),
+    ("ucf: nicht geladen", '"ucf": ucf_laden(),', '"ucf": {},', 1),
+    ("ucf: nicht eingehaengt", "ucf = _ucf_erklaert(pfad, k)", "ucf = None", 1),
+    ("AppArmor: nicht eingehaengt", "aa = _apparmor_erklaert(art, pfad, k)", "aa = None", 1),
+    ("AppArmor: Zusatzdatei mit Inhalt", "if art != \"neu\" or st.st_size != 0 or", "if art != \"neu\" or", 1),
+    ("AppArmor: Zusatzdatei Modus egal", " or stat.S_IMODE(st.st_mode) != 0o644:", ":", 1),
+    ("AppArmor: Zusatzdatei auch geaendert", "if art != \"neu\" or st.st_size", "if st.st_size", 1),
+    ("AppArmor: Paket-Update egal", "    if not paket or not _paket_geaendert(k, paket):\n        return None\n    soll",
+     "    if not paket:\n        return None\n    soll", 1),
+    ("AppArmor: Profilinhalt egal", "return paket if soll and _md5_datei(_p(profil)) == soll else None", "return paket", 1),
+    ("AppArmor: Cache-Rechte egal", "elif st.st_mode & 0o7177 or st.st_mtime < st_p.st_mtime:",
+     "elif st.st_mtime < st_p.st_mtime:", 1),
+    ("AppArmor: Cache-Alter egal", "elif st.st_mode & 0o7177 or st.st_mtime < st_p.st_mtime:",
+     "elif st.st_mode & 0o7177:", 1),
+    ("AppArmor: Cache-Ordner beliebig", r'"^/var/cache/apparmor/[0-9a-f]{8}\.[0-9]+/"', r'"^/var/cache/apparmor/[^/]+/"', 1),
+    ("AppArmor: entfernt ohne Update", "if not paket or not _paket_geaendert(k, paket) or profil in",
+     "if not paket or profil in", 1),
+    ("AppArmor: entfernt, Profil noch in dpkg", ' or profil in k["dpkg"]["liste"]:\n        return None\n    try:',
+     ':\n        return None\n    try:', 1),
+    ("AppArmor: entfernt, Profil noch auf der Platte", "        os.lstat(_p(profil))\n        return None\n    except OSError:\n        return paket",
+     "        raise OSError\n    except OSError:\n        return paket", 1),
     # Basis bei apt-Lauf zwischen Pruefung und Uebernahme (ECHT 01.12.2026)
     ("Basis: Admin-Uebernahme mit heutigem Paketstand",
      "basis_schreiben(basis_zur_pruefung(dpkg_laden(), start, basis_lesen()), start,", "basis_schreiben(dpkg_laden(), start,", 1),

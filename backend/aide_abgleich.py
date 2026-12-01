@@ -830,6 +830,7 @@ def kontext_laden(basis_zeit: float | None) -> dict:
             seit |= pakete
     return {"dpkg": dp, "baum": baum, "baum_info": baum_info, "kopie": kopie, "basis": basis, "quelle_nachziehen": qn,
             "basis_zeit": basis_zeit, "laeufe": laeufe, "pakete_seit": seit, "logrotate": logrotate_laden(),
+            "ucf": ucf_laden(),
             "info_uploads": infodokumente_laden(basis_zeit),
             "dpkg_seit_basis": basis_zeit is not None and any(e >= basis_zeit for _, e in laeufe)}
 
@@ -1286,6 +1287,114 @@ def _uu_kept_back(art: str, pfad: str, k: dict) -> str | None:
     return "unattended-upgrades: Liste zurueckgehaltener Pakete (%d installiert)" % len(namen)
 
 
+# ── Von Paketskripten erzeugte Dateien (ECHT 01.12.2026, LibreOffice 26.8) ────
+# Das Update benannte die AppArmor-Profile um (mv_conffile) und legte mit
+# Debians Werkzeugen drei Arten Dateien an, die in keiner Dateiliste von dpkg
+# stehen: eine von ucf verwaltete Konfiguration, die leeren lokalen
+# Zusatzdateien der Profile (dh_apparmor) und den uebersetzten Profil-Cache.
+UCF_HASHFILE = "/var/lib/ucf/hashfile"
+UCF_REGISTRY = "/var/lib/ucf/registry"
+APPARMOR_DIR = "/etc/apparmor.d"
+_AA_NAME = r"(?P<name>[A-Za-z0-9][A-Za-z0-9._+-]*)"
+_AA_LOKAL = re.compile(r"^/etc/apparmor\.d/local/" + _AA_NAME + "$")
+_AA_CACHE = re.compile(r"^/var/cache/apparmor/[0-9a-f]{8}\.[0-9]+/" + _AA_NAME + "$")
+
+
+def ucf_laden() -> dict:
+    """{Pfad: (md5, Paket)} fuer jede von ucf verwaltete Datei.
+
+    ucf vermerkt in ``hashfile`` die Pruefsumme der Fassung, die es zuletzt aus
+    dem Paket eingespielt hat, und in ``registry`` das Paket. Stimmt die Datei
+    damit ueberein, ist sie der Paketstand – wie ein Conffile bei dpkg."""
+    pakete, aus = {}, {}
+    try:
+        for z in _p(UCF_REGISTRY).read_text(errors="replace").splitlines():
+            teile = z.split()
+            if len(teile) == 2 and teile[1].startswith("/"):
+                pakete[teile[1]] = teile[0]
+        for z in _p(UCF_HASHFILE).read_text(errors="replace").splitlines():
+            teile = z.split()
+            if len(teile) == 2 and re.fullmatch(r"[0-9a-f]{32}", teile[0]) and teile[1] in pakete:
+                aus[teile[1]] = (teile[0], pakete[teile[1]])
+    except OSError:
+        return {}
+    return aus
+
+
+def _ucf_erklaert(pfad: str, k: dict) -> str | None:
+    """Datei auf dem Stand, den ucf aus ihrem Paket eingespielt hat (ECHT:
+    ``/etc/libreoffice/registry/main.xcd`` per ``ucf --three-way``)."""
+    eintrag = (k.get("ucf") or {}).get(pfad)
+    if not eintrag:
+        return None
+    soll, paket = eintrag
+    e_ = _eigentuemer(pfad)
+    if paket not in k["dpkg"]["versionen"] or e_ is None or not _root_konto(e_[0]) or not _ohne_ausfuehrung(pfad):
+        return None
+    return ("Konfiguration von %s (ucf-Stand)" % paket) if _md5_datei(_p(pfad)) == soll else None
+
+
+def _aa_profil_paket(name: str, k: dict) -> str | None:
+    """Paket des AppArmor-Profils ``name``, wenn es seit dem Stand angefasst
+    wurde und das Profil auf der Platte sein Paketstand ist."""
+    profil = APPARMOR_DIR + "/" + name
+    paket = k["dpkg"]["liste"].get(profil)
+    if not paket or not _paket_geaendert(k, paket):
+        return None
+    soll = (k["dpkg"]["conff"].get(profil) or k["dpkg"]["md5"].get(profil) or (None,))[0]
+    return paket if soll and _md5_datei(_p(profil)) == soll else None
+
+
+def _aa_profil_weg(name: str, k: dict) -> str | None:
+    """Paket eines Profils, das mit einem Update verschwunden ist: es stand in
+    der Basis bei einem seither geaenderten Paket und ist heute weder in dpkg
+    noch auf der Platte."""
+    profil = APPARMOR_DIR + "/" + name
+    paket = ((k.get("basis") or {}).get("pfade") or {}).get(profil)
+    if not paket or not _paket_geaendert(k, paket) or profil in k["dpkg"]["liste"]:
+        return None
+    try:
+        os.lstat(_p(profil))
+        return None
+    except OSError:
+        return paket
+
+
+def _apparmor_erklaert(art: str, pfad: str, k: dict) -> str | None:
+    """Lokale Zusatzdatei und uebersetzter Cache eines Paket-Profils.
+
+    Zusatzdatei: dh_apparmor legt sie LEER an (``install --mode 644 /dev/null``),
+    jeder Inhalt waere eine eigene Regel und bleibt ein Befund. Cache:
+    ``apparmor_parser -W`` schreibt ihn root-eigen, ohne Rechte fuer andere,
+    mit der Aenderungszeit der Quelle – also nie aelter als das Profil.
+    Entfernt: nur wenn das Profil selbst mit einem Update verschwand (die
+    Umbenennung per mv_conffile nimmt die alte Zusatzdatei mit)."""
+    m_l, m_c = _AA_LOKAL.match(pfad), _AA_CACHE.match(pfad)
+    m = m_l or m_c
+    if not m:
+        return None
+    name = m.group("name")
+    art_text = "lokale Zusatzdatei" if m_l else "Cache"
+    if art == "entfernt":
+        paket = _aa_profil_weg(name, k)
+        return ("AppArmor-%s des mit %s entfernten Profils" % (art_text, paket)) if paket else None
+    paket = _aa_profil_paket(name, k)
+    if not paket:
+        return None
+    try:
+        st, st_p = os.lstat(_p(pfad)), os.lstat(_p(APPARMOR_DIR + "/" + name))
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode) or not _root_konto(st.st_uid) or not _root_gruppe(st.st_gid):
+        return None
+    if m_l:
+        if art != "neu" or st.st_size != 0 or stat.S_IMODE(st.st_mode) != 0o644:
+            return None
+    elif st.st_mode & 0o7177 or st.st_mtime < st_p.st_mtime:
+        return None
+    return "AppArmor-%s des Profils aus %s" % (art_text, paket)
+
+
 def _aide_benutzer(uid: int) -> bool:
     if W:
         return uid == os.getuid()
@@ -1548,6 +1657,13 @@ def einteilen(e: dict, k: dict) -> str | None:
         uu = _uu_kept_back(art, pfad, k)
         if uu:
             return uu
+        aa = _apparmor_erklaert(art, pfad, k)
+        if aa:
+            return aa
+        if art in ("neu", "geaendert"):
+            ucf = _ucf_erklaert(pfad, k)
+            if ucf:
+                return ucf
     if typ == "d" and art == "neu" and pfad == DEV_ABLAGE and _root_ordner_0700(pfad):
         return "Ablage der Sicherungen von dev_reset"
     if typ == "d" and art == "neu" and _mail_verzeichnis(pfad):

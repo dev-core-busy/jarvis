@@ -1551,6 +1551,106 @@ try:
            "Abgleich mit NUR unsigniertem Quelltext: EXE bleibt offen (%s)" % z9.get("zustand"))
     A._gemeldet_schreiben(None)
 
+    # ── 9c. Von Paketskripten erzeugt: ucf und AppArmor (ECHT 01.12.2026) ───
+    # LibreOffice 26.8 benannte seine Profile um; offen blieben die leeren
+    # lokalen Zusatzdateien (dh_apparmor), der Profil-Cache und main.xcd (ucf).
+    print("[9c] ucf-Konfiguration, AppArmor-Zusatzdateien und -Cache")
+    PROF_TXT = "profile lo-prog /usr/lib/lo/prog {\n  include if exists <local/lo-prog>\n}\n"
+    PROF, ALT_PROF = "/etc/apparmor.d/lo-prog", "/etc/apparmor.d/usr.lib.lo.prog"
+    LOKAL, CACHE = "/etc/apparmor.d/local/lo-prog", "/var/cache/apparmor/979b3ac6.0/lo-prog"
+    XCD, XCD_TXT = "/etc/lo/registry/main.xcd", "<xcd>paketstand</xcd>\n"
+    schreibe(PROF, PROF_TXT)
+    os.utime(W / PROF.lstrip("/"), (JETZT - 7200, JETZT - 7200))
+    schreibe("/var/lib/dpkg/info/lo-common.list", "/etc/apparmor.d\n%s\n/etc/lo/registry\n" % PROF)
+    with open(W / "var/lib/dpkg/status", "a") as _f:
+        _f.write("Package: lo-common\nStatus: install ok installed\nVersion: 26.8\n"
+                 "Conffiles:\n %s %s\n\n" % (PROF, md5(PROF_TXT)))
+    schreibe(XCD, XCD_TXT)
+    schreibe("/var/lib/ucf/registry", "lo-common \t %s\nfremd \t /etc/fremd.conf\n" % XCD)
+    schreibe("/var/lib/ucf/hashfile", "%s  %s\n%s  /etc/lo/registry/ohne-register.xcd\n"
+             % (md5(XCD_TXT), XCD, md5(XCD_TXT)))
+    schreibe("/etc/lo/registry/ohne-register.xcd", XCD_TXT)
+    schreibe(LOKAL, b"", 0o644)
+    schreibe(CACHE, b"\x00aa-cache", 0o600)
+    os.utime(W / CACHE.lstrip("/"), (JETZT - 7200, JETZT - 7200))
+    kk9c = kontext()
+    if PROF not in kk9c["dpkg"]["liste"]:
+        abbruch("Positivkontrolle 9c: Profil fehlt in der Sandkasten-dpkg – die Pruefungen waeren trivial")
+    pruefe((kk9c.get("ucf") or {}).get(XCD) == (md5(XCD_TXT), "lo-common"), "Kontext liest Register und Pruefsummen von ucf")
+    # lo-common seit dem Stand aktualisiert, das alte Profil stand in der Basis
+    BAS9C = {"zeit": START, "versionen": {"lo-common": "25.2"}, "pfade": {ALT_PROF: "lo-common"}}
+    kg = dict(kk9c, basis=BAS9C, dpkg_seit_basis=True)
+    ku = dict(kk9c, basis=dict(BAS9C, versionen={"lo-common": "26.8"}), dpkg_seit_basis=True)
+
+    def g9c(art, pfad, kk=None, attrs=None):
+        return A.einteilen({"art": art, "pfad": pfad,
+                            "attrs": attrs or {"neu": "f++++++++++++++++++", "entfernt": "f------------------",
+                                               "geaendert": "f >b... mc..H.. ."}[art]}, kk or kg)
+
+    # ucf
+    pruefe((g9c("geaendert", XCD) or "").startswith("Konfiguration von lo-common (ucf-Stand)"),
+           "ucf: Datei auf dem von ucf eingespielten Stand erklaert (%r)" % g9c("geaendert", XCD))
+    pruefe((g9c("neu", XCD) or "").startswith("Konfiguration von lo-common"), "ucf: auch als neue Datei erklaert")
+    pruefe(g9c("geaendert", "/etc/lo/registry/ohne-register.xcd") is None,
+           "ucf: Pruefsumme ohne Eintrag im Register erklaert nichts")
+    schreibe(XCD, XCD_TXT + "<!-- untergeschoben -->\n")
+    pruefe(g9c("geaendert", XCD) is None, "ucf: abweichender Inhalt NICHT erklaert")
+    schreibe(XCD, XCD_TXT, 0o666)
+    pruefe(g9c("geaendert", XCD) is None, "ucf: fuer alle beschreibbar NICHT erklaert")
+    schreibe(XCD, XCD_TXT, 0o644)
+    pruefe(g9c("geaendert", XCD, attrs="f =.p.. .c..... .") is None,
+           "ucf: geaenderte Rechte nie durch die Pruefsumme erklaert")
+    # Lokale Zusatzdatei (dh_apparmor)
+    pruefe((g9c("neu", LOKAL) or "").startswith("AppArmor-lokale Zusatzdatei des Profils aus lo-common"),
+           "AppArmor: leere Zusatzdatei eines aktualisierten Paket-Profils erklaert (%r)" % g9c("neu", LOKAL))
+    pruefe(g9c("neu", LOKAL, ku) is None, "AppArmor: Paket seit dem Stand unveraendert – NICHT erklaert")
+    pruefe(g9c("geaendert", LOKAL) is None, "AppArmor: geaenderte Zusatzdatei NICHT erklaert")
+    schreibe(LOKAL, "  /tmp/** rwx,\n", 0o644)
+    pruefe(g9c("neu", LOKAL) is None, "AppArmor: Zusatzdatei mit Inhalt (eigene Regel) NICHT erklaert")
+    schreibe(LOKAL, b"", 0o664)
+    pruefe(g9c("neu", LOKAL) is None, "AppArmor: Zusatzdatei mit Gruppenschreibrecht NICHT erklaert")
+    schreibe(LOKAL, b"", 0o644)
+    schreibe("/etc/apparmor.d/local/fremd-prog", b"", 0o644)
+    pruefe(g9c("neu", "/etc/apparmor.d/local/fremd-prog") is None,
+           "AppArmor: Zusatzdatei ohne Paket-Profil NICHT erklaert")
+    schreibe(PROF, PROF_TXT + "  /** rwx,\n")
+    os.utime(W / PROF.lstrip("/"), (JETZT - 7200, JETZT - 7200))
+    pruefe(g9c("neu", LOKAL) is None and g9c("neu", CACHE) is None,
+           "AppArmor: Profil weicht vom Paket ab – Zusatzdatei und Cache NICHT erklaert")
+    schreibe(PROF, PROF_TXT)
+    os.utime(W / PROF.lstrip("/"), (JETZT - 7200, JETZT - 7200))
+    # Cache
+    pruefe((g9c("neu", CACHE) or "").startswith("AppArmor-Cache des Profils aus lo-common"),
+           "AppArmor: Cache eines aktualisierten Paket-Profils erklaert (%r)" % g9c("neu", CACHE))
+    pruefe((g9c("geaendert", CACHE) or "").startswith("AppArmor-Cache"), "AppArmor: neu uebersetzter Cache erklaert")
+    pruefe(g9c("neu", CACHE, ku) is None, "AppArmor: Cache ohne Paket-Update NICHT erklaert")
+    os.chmod(W / CACHE.lstrip("/"), 0o644)
+    pruefe(g9c("neu", CACHE) is None, "AppArmor: Cache mit Leserecht fuer andere NICHT erklaert")
+    os.chmod(W / CACHE.lstrip("/"), 0o600)
+    os.utime(W / CACHE.lstrip("/"), (JETZT - 9000, JETZT - 9000))
+    pruefe(g9c("neu", CACHE) is None, "AppArmor: Cache AELTER als das Profil NICHT erklaert")
+    os.utime(W / CACHE.lstrip("/"), (JETZT - 7200, JETZT - 7200))
+    schreibe("/var/cache/apparmor/kein-hash/lo-prog", b"\x00", 0o600)
+    pruefe(g9c("neu", "/var/cache/apparmor/kein-hash/lo-prog") is None,
+           "AppArmor: Datei ausserhalb eines Cache-Ordners NICHT erklaert")
+    # Entfernt: das alte Profil verschwand mit dem Update (mv_conffile)
+    ALT_LOKAL, ALT_CACHE = "/etc/apparmor.d/local/usr.lib.lo.prog", "/var/cache/apparmor/979b3ac6.0/usr.lib.lo.prog"
+    pruefe((g9c("entfernt", ALT_LOKAL) or "").startswith("AppArmor-lokale Zusatzdatei des mit lo-common entfernten"),
+           "AppArmor: Zusatzdatei des umbenannten Profils als entfernt erklaert (%r)" % g9c("entfernt", ALT_LOKAL))
+    pruefe((g9c("entfernt", ALT_CACHE) or "").startswith("AppArmor-Cache des mit lo-common"),
+           "AppArmor: Cache des umbenannten Profils als entfernt erklaert")
+    pruefe(g9c("entfernt", ALT_LOKAL, ku) is None, "AppArmor: entfernt ohne Paket-Update NICHT erklaert")
+    pruefe(g9c("entfernt", LOKAL) is None, "AppArmor: Zusatzdatei eines noch vorhandenen Profils entfernt – NICHT erklaert")
+    pruefe(g9c("entfernt", "/etc/apparmor.d/local/nie-gewesen") is None,
+           "AppArmor: entfernt ohne Profil in der Basis NICHT erklaert")
+    schreibe(ALT_PROF, PROF_TXT)
+    pruefe(g9c("entfernt", ALT_LOKAL) is None, "AppArmor: altes Profil liegt noch auf der Platte – NICHT erklaert")
+    (W / ALT_PROF.lstrip("/")).unlink()
+    (W / PROF.lstrip("/")).unlink()
+    pruefe(g9c("entfernt", LOKAL, dict(kg, basis=dict(BAS9C, pfade={PROF: "lo-common"}))) is None,
+           "AppArmor: Profil fehlt auf der Platte, steht aber noch in dpkg – NICHT erklaert")
+    schreibe(PROF, PROF_TXT)
+
     # ── 10. Broker-Kopie gegen IHREN signierten Commit (ECHT 28.11.2026) ────
     # Die Kopie stand auf 0bf8bbba, /opt/jarvis auf 98096c1c; verglichen wurde
     # gegen den zweiten, und jede dazwischen geaenderte Datei war "offen".

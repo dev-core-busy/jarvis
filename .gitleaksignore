@@ -95,3 +95,8 @@ a78fdcc85116cc60e0eaca3b4d4994fe8f43b116:.gitleaksignore:aws-access-token:74
 # "Afficher/masquer" – generic-api-key haelt den Text fuer einen Schluessel.
 # Zeile im Commit 449bc0b4, in dem die Datei entstand (bleibt dort fest).
 frontend/js/i18n_fr.js:generic-api-key:4477
+# Fehlalarm (2026-12-01, seit Commit 47b198d5): "key" im Chrome-Manifest der
+# Browser-Erweiterung ist der OEFFENTLICHE RSA-2048-Schluessel (SubjectPublicKeyInfo,
+# mit openssl -pubin dekodiert), der die Extension-ID festlegt (Befund N5, Kennung in
+# oidc_anmeldung.BROWSER_KENNUNGEN). Muss im Repo stehen. Mit gitleaks 8.28.0 gemessen.
+browser-addon/manifest.json:generic-api-key:3

@@ -1005,6 +1005,37 @@
             + '">' + esc(T('pkg.cve_kev', 'aktiv ausgenutzt')) + '</span>';
     }
 
+    /* Tooltip an der KEV-Angabe der Kopfzeile: WELCHE Pakete betroffen sind.
+     * Je Paket+Version eine Zeile mit den Kennungen; eine laut Debian
+     * unwichtige Kennung traegt den Zusatz, damit die davon-Zahl zuzuordnen
+     * ist. Gedeckelt wie klassePaketeTitel, der Rest wird beziffert. */
+    function kevPaketeTitel(kev) {
+        var je = {}, folge = [];
+        kev.forEach(function (b) {
+            var name = b.quelle || (b.pakete || [])[0] || '';
+            var s = name + ' ' + (b.version || '');
+            var e = je[s];
+            if (!e) {
+                e = je[s] = { name: name, version: b.version || '', kennungen: [] };
+                folge.push(s);
+            }
+            if (b.cve) {
+                e.kennungen.push(b.cve + (kevDebianUnwichtig(b)
+                    ? ' – ' + T('pkg.cve_kev_debian_unwichtig', 'laut Debian unwichtig') : ''));
+            }
+        });
+        var zeilen = folge.slice(0, TITEL_MAX_PAKETE).map(function (s) {
+            var e = je[s];
+            return e.name + (e.version ? ' ' + e.version : '')
+                + (e.kennungen.length ? ' (' + e.kennungen.join(', ') + ')' : '');
+        });
+        if (folge.length > TITEL_MAX_PAKETE) {
+            zeilen.push(T('pkg.cve_titel_weitere', '… und {n} weitere Pakete')
+                .replace('{n}', String(folge.length - TITEL_MAX_PAKETE)));
+        }
+        return T('pkg.cve_titel_pakete', 'Betroffene Pakete') + ':\n' + zeilen.join('\n');
+    }
+
     /** Kopfzeile: Anzahl aktiv ausgenutzter Befunde, davon laut Debian unwichtig. */
     function kevKopf(befunde) {
         var kev = (befunde || []).filter(function (b) {
@@ -1013,7 +1044,8 @@
         if (!kev.length) return '';
         var nUnw = kev.filter(kevDebianUnwichtig).length;
         return '<span class="jv-pkg-cve jv-pkg-cve-kev ist-klein'
-            + (nUnw === kev.length ? ' ist-debian-unwichtig' : '') + '">'
+            + (nUnw === kev.length ? ' ist-debian-unwichtig' : '') + '" title="'
+            + esc(kevPaketeTitel(kev)) + '">'
             + esc(T('pkg.cve_kev', 'aktiv ausgenutzt')) + ': ' + kev.length
             + (nUnw ? ' (' + esc(T('pkg.cve_kev_davon_unwichtig', 'davon laut Debian unwichtig: {n}')
                 .replace('{n}', String(nUnw))) + ')' : '')

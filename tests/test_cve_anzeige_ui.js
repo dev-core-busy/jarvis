@@ -42,7 +42,9 @@ const NOETIG = ['esc', 'klasseText', 'einstufungText', 'trackerLink', 'befundLin
                 // Bedrohungslage (CISA KEV / EPSS), seit 2026-11-24
                 'kevAktiv', 'prozentText', 'epssHat', 'epssTitel', 'kevText', 'kevChip', 'cveChip',
                 // Zusatz "laut Debian unwichtig", seit 2026-11-24
-                'kevDebianUnwichtig', 'kevKopf'];
+                'kevDebianUnwichtig', 'kevKopf',
+                // Tooltip mit den betroffenen Paketen, seit 2026-12-01
+                'kevPaketeTitel'];
 const fehlt = NOETIG.filter(function (n) { return !funktionen[n]; });
 if (fehlt.length || !rang) {
     console.log('ABBRUCH: nicht gefunden: ' + fehlt.concat(rang ? [] : ['CVE_RANG']).join(', '));
@@ -53,7 +55,7 @@ if (fehlt.length || !rang) {
 // traefe sonst nur die lokale Kopie), gesetzt ueber setze().
 const prolog = 'function T(k, d) { return d; }\nvar _gesehen = {}, _nurLuecken = false, _nurUngesehen = false;\n'
     + 'function cveGesehen() { return _gesehen; }\nvar _cve = { laeuft: false };\n'
-    + 'var CVE_RANG = ' + rang + ';\n';
+    + 'var CVE_RANG = ' + rang + ';\nvar TITEL_MAX_PAKETE = 12;\n';
 const AUSFUEHREN = NOETIG.filter(function (n) { return n !== 'zeichnen' && n !== 'cveBlock'; });
 const api = new Function(prolog + AUSFUEHREN.map(function (n) { return funktionen[n]; }).join('\n')
     + '\nreturn { befundZeilen: befundZeilen, inPaketliste: inPaketliste, einzelKnopf: einzelKnopf,'
@@ -360,6 +362,31 @@ check(api.kevKopf([bOhne]) === '' && api.kevKopf([Object.assign({}, bU, { klasse
 // Nur das KEV-OBJEKT zaehlt (kevAktiv) – ein blosser Wahrheitswert ist kein Eintrag.
 check(api.kevKopf([Object.assign({}, bH, { kev: true })]) === '',
       'Kopfzeile zaehlt nur KEV-Objekte (kev=true zaehlt nicht)');
+
+
+// Tooltip der Kopfzeile: nennt die betroffenen Pakete samt Kennung.
+function titelVon(html) {
+    const m = /title="([^"]*)"/.exec(html);
+    return m ? m[1] : '';
+}
+const pA = Object.assign({}, bH, { id: 'a', cve: 'CVE-2026-11', pakete: ['libfoo1'], quelle: 'foo', version: '1.0-1' });
+const pB = Object.assign({}, bU, { id: 'b', cve: 'CVE-2026-22', pakete: ['openssh-server'], quelle: 'openssh', version: '9.9p1-1' });
+const pC = Object.assign({}, bH, { id: 'c', cve: 'CVE-2026-33', pakete: ['libfoo1'], quelle: 'foo', version: '1.0-1' });
+const tK = titelVon(api.kevKopf([pA, pB, pC, bOhne]));
+check(tK.indexOf('Betroffene Pakete') === 0, 'Kopfzeile: Tooltip vorhanden und beginnt mit der Ueberschrift', tK);
+check(/foo 1\.0-1 \(CVE-2026-11, CVE-2026-33\)/.test(tK), 'Kopfzeile: je Paket eine Zeile mit allen Kennungen', tK);
+check(/openssh 9\.9p1-1 \(CVE-2026-22 – laut Debian unwichtig\)/.test(tK),
+      'Kopfzeile: unwichtige Kennung traegt den Zusatz', tK);
+check(tK.split('\n').length === 3,
+      'Kopfzeile: genau zwei Paketzeilen (Nicht-KEV-Befund fehlt)', tK);
+const kevViele = [];
+for (let i = 0; i < 15; i++) kevViele.push(Object.assign({}, bH, { id: 'v' + i, cve: 'CVE-2026-9' + i, quelle: 'p' + i, version: '1' }));
+const tV = titelVon(api.kevKopf(kevViele));
+check(/und 3 weitere Pakete/.test(tV) && tV.indexOf('p12 ') < 0 && tV.indexOf('p11 ') >= 0,
+      'Kopfzeile: Tooltip gedeckelt, Rest beziffert', tV);
+check(titelVon(api.kevKopf([Object.assign({}, pA, { quelle: 'x"<y' })])).indexOf('"') < 0
+      && /x&quot;&lt;y/.test(api.kevKopf([Object.assign({}, pA, { quelle: 'x"<y' })])),
+      'Kopfzeile: Tooltip ist maskiert');
 
 fertig();
 console.log('\n' + ok + ' OK, ' + fail + ' FAIL');

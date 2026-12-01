@@ -9,6 +9,9 @@ from backend.tools.base import BaseTool
 class FileSystemTool(BaseTool):
     """Liest, schreibt und listet Dateien/Verzeichnisse auf."""
 
+    # Deckel fuer ``copy``: eine Arbeitskopie, kein Weg fuer ganze Archive.
+    KOPIE_MAX_BYTES = 200 * 1024 * 1024
+
     @property
     def name(self) -> str:
         return "filesystem"
@@ -22,7 +25,10 @@ class FileSystemTool(BaseTool):
             "'append' – Text an Datei anhängen. "
             "'list' – Verzeichnisinhalt auflisten. "
             "'exists' – Prüfen ob Datei/Verzeichnis existiert. "
-            "'mkdir' – Verzeichnis erstellen."
+            "'mkdir' – Verzeichnis erstellen. "
+            "'copy' – Datei von 'path' nach 'target' kopieren, z.B. eine Wissensdatei "
+            "als Arbeitskopie nach /tmp, damit die Shell sie verarbeiten kann "
+            "(Wissensordner sind in der Shell nicht sichtbar)."
         )
 
     def parameters_schema(self) -> dict:
@@ -31,7 +37,11 @@ class FileSystemTool(BaseTool):
             "properties": {
                 "action": {
                     "type": "STRING",
-                    "description": "Aktion: read, write, append, list, exists, mkdir",
+                    "description": "Aktion: read, write, append, list, exists, mkdir, copy",
+                },
+                "target": {
+                    "type": "STRING",
+                    "description": "Zielpfad für copy (im Arbeitsbereich, z.B. /tmp/kopie.xlsx)",
                 },
                 "path": {
                     "type": "STRING",
@@ -211,6 +221,37 @@ class FileSystemTool(BaseTool):
             elif action == "mkdir":
                 p.mkdir(parents=True, exist_ok=True)
                 return f"✅ Verzeichnis erstellt: {p}"
+
+            elif action == "copy":
+                # Seit 2026-12-01 sieht die Shell keine Wissensordner mehr
+                # (lauf_tmp.WISSEN_ORTE). Dieser Weg bringt eine Datei, deren
+                # LESEN der Dispatch per authorize_fs freigegeben hat, als
+                # Arbeitskopie an einen Ort, dessen SCHREIBEN er ebenfalls
+                # freigegeben hat (/tmp bzw. data/documents).
+                ziel_roh = str(kwargs.get("target") or "").strip()
+                if not ziel_roh:
+                    return "❌ 'target' fehlt – wohin soll kopiert werden (z.B. /tmp/kopie.xlsx)?"
+                if not p.is_file():
+                    return f"Datei nicht gefunden: {p}"
+                ziel = Path(ziel_roh).expanduser()
+                if ziel.is_dir():
+                    ziel = ziel / p.name
+                if p.stat().st_size > self.KOPIE_MAX_BYTES:
+                    return (f"❌ '{p.name}' ist größer als {self.KOPIE_MAX_BYTES // (1024 * 1024)} MB "
+                            "und wird nicht kopiert.")
+                import shutil
+                ziel.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(p, ziel)
+                try:
+                    from backend import lauf_tmp as _lt
+                    _lt.im_lauf_freigeben(ziel)
+                    # EINGABE, kein Ergebnis: sonst verschoebe die Auslieferung
+                    # die Kopie nach data/documents (Vorfall 2026-11-09).
+                    _lt.eingabe_merken(ziel)
+                except Exception:  # noqa: BLE001
+                    pass
+                self._claim(ziel)
+                return f"✅ Kopiert: {p.name} -> {ziel_roh}"
 
             else:
                 return f"Unbekannte Aktion: {action}"

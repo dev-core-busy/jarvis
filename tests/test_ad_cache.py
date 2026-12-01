@@ -738,27 +738,28 @@ _lage9(mit_dns=False, mit_bool=False)
 pruefe(not darf_wissen("firma\\m.mustermann"),
        "ohne beides KEIN Recht (fail-closed)")
 
-# Ein Entzug wirkt SOFORT: die Gruppenangabe wird bei jeder Anfrage neu gelesen
+# ⚠ SEIT 2026-12-01 GIBT ES KEINE GLOBALEN WISSENSEDITOREN MEHR: "darf alles im
+# Wissen" heisst Administrator (Rechte je Wissensgruppe, backend/wissen_rechte.py).
+# Die frueheren Pruefungen zu ``ad_knowledge_editors(_group)`` messen eine Zusage,
+# die es nicht mehr gibt; geprueft wird jetzt, dass die alten Einstellungen
+# NICHTS mehr freigeben und das Recht am Admin-Status haengt.
 _lage9(mit_dns=True, mit_bool=False)
-_EINST["ad_knowledge_editors_group"] = "CN=Andere,DC=firma,DC=local"
+_EINST["ad_admins_group"] = "CN=Andere,DC=firma,DC=local"
 pruefe(not darf_wissen("firma\\m.mustermann"),
-       "eine geaenderte Gruppenangabe wirkt sofort auch in die ANDERE Richtung")
-
-# Ohne jede Konfiguration ist niemand globaler Editor – auch kein Gruppenmitglied
-_lage9(mit_dns=True, mit_bool=True)
-_EINST["ad_knowledge_editors_group"] = ""
-pruefe(not darf_wissen("firma\\m.mustermann"),
-       "leer = niemand bleibt leer = niemand")
-
-# Die Benutzerliste bleibt der zweite, unabhaengige Weg (ODER-Verknuepfung)
+       "Wissen-Recht folgt dem Admin-Status – Entzug der Admin-Gruppe wirkt sofort")
 _lage9(mit_dns=False, mit_bool=False)
+_EINST["ad_admins_group"] = ""
 _EINST["ad_knowledge_editors"] = "firma\\m.mustermann"
-pruefe(darf_wissen("firma\\m.mustermann"), "die Benutzerliste allein genuegt weiterhin")
+pruefe(not darf_wissen("firma\\m.mustermann"),
+       "die alte Editoren-Liste gibt NICHTS mehr frei")
+pruefe(darf_wissen("jarvis"), "lokaler Administrator darf (Positivkontrolle)")
 
-# EINE Fassung fuer alle drei – sonst laeuft der naechste Rechte-Typ auseinander
-for _name in ("_may_edit_knowledge", "_user_has_internet_access", "_user_is_admin"):
+# EINE Fassung fuer Internet und Admin; das Wissen-Recht delegiert an den Admin
+for _name in ("_user_has_internet_access", "_user_is_admin"):
     pruefe("_gruppe_trifft(" in _h9[_name],
            f"{_name} nutzt die gemeinsame Fassung `_gruppe_trifft`")
+pruefe("_user_is_admin(" in _h9["_may_edit_knowledge"],
+       "_may_edit_knowledge haengt am Admin-Status (keine eigene Gruppenpruefung mehr)")
 pruefe("_user_group_dns_cache" in _h9["_gruppe_trifft"],
        "`_gruppe_trifft` fragt wirklich die memberOf-DNs (nicht nur den Wahrheitswert)")
 

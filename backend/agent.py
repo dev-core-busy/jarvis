@@ -3055,8 +3055,9 @@ KRITISCH – Ausfuehrungs-Regeln:
             if not _lt.aktueller_lauf():
                 return
             if name == "filesystem":
-                if exec_args.get("path"):
-                    exec_args["path"] = _lt.aufloesen(str(exec_args["path"]))
+                for feld in ("path", "target"):
+                    if exec_args.get(feld):
+                        exec_args[feld] = _lt.aufloesen(str(exec_args[feld]))
                 return
             if name == "create_chart":
                 quelle = exec_args.get("source")
@@ -5139,6 +5140,10 @@ KRITISCH – Ausfuehrungs-Regeln:
             # Vom Benutzer gewaehlter Wissensgruppen-Filter fuer die Wissenssuche
             if name == "knowledge_search":
                 exec_args['_kb_groups'] = getattr(self, '_current_kb_groups', None)
+                # Leserecht je Wissensgruppe: der BENUTZER des Laufs, auch wenn
+                # er privilegiert ist (tool_user waere dann leer = alles). Ein
+                # Admin bekommt alles nur mit erhoehter Sitzung (Zahnrad).
+                exec_args['_kb_leser'] = getattr(self, '_current_username', '') or ''
             # SQL-Schema-Auswahl des Benutzers fuer die schema_*-Werkzeuge. Hart
             # GESETZT, nicht setdefault: ein vom Modell mitgegebenes
             # ``_sql_schemata`` darf die Auswahl nicht erweitern.
@@ -5205,6 +5210,12 @@ KRITISCH – Ausfuehrungs-Regeln:
                     _ok, _why = _sbx.authorize_fs(str(args.get("action", "")),
                                                   str(args.get("path", "")),
                                                   username=_fs_akteur)
+                    # copy (seit 2026-12-01): Quelle wird GELESEN (oben,
+                    # authorize_fs kennt "copy" nicht als Schreibaktion), das
+                    # Ziel wird GESCHRIEBEN – beides muss frei sein.
+                    if _ok and str(args.get("action", "")).lower() == "copy":
+                        _ok, _why = _sbx.authorize_fs("write", str(args.get("target", "")),
+                                                      username=_fs_akteur)
                     if not _ok:
                         print(f"[AGENT] BLOCKED filesystem action={args.get('action')!r} path={args.get('path')!r} fuer '{_uname}': {_why}", flush=True)
                         result = f"Zugriff verweigert: {_why}."

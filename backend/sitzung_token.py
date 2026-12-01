@@ -368,6 +368,18 @@ def admin_erhoeht(sig: str) -> bool:
         return k in _admin_erhoeht and k not in _ohne_admin and k not in _nur_ai_maus
 
 
+def erhoeht_kennung(kennung: str) -> bool:
+    """Wie ``admin_erhoeht``, aber fuer die KENNUNG (``schluessel(sig)``) – die
+    traegt auch ein eingeloester Abruf-Schluessel (``_sitzung_herkunft``), das
+    Token selbst nicht. Fuer das Leserecht im Wissen (2026-12-01)."""
+    k = str(kennung or "")
+    if not k:
+        return False
+    with _lock:
+        _laden_unlocked()
+        return k in _admin_erhoeht and k not in _ohne_admin and k not in _nur_ai_maus
+
+
 def ohne_admin(sig: str) -> bool:
     """Wurde diese Sitzung ausdruecklich ohne Admin-Rechte ausgestellt (App)?"""
     with _lock:

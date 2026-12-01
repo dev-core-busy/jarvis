@@ -525,10 +525,16 @@ check("Endpunkt fuehrt die Liste durch _kb_strip_editor_fields",
 check("Helfer ist definiert", "def _kb_strip_editor_fields(" in SRC)
 _i = SRC.index("def _kb_strip_editor_fields(")
 _body = SRC[_i:_i + 2200]
-check("entfernt beide Felder", '_KB_EDITOR_FIELDS = ("editors_users", "editors_group")' in SRC)
-check("entscheidet PRO Gruppe (nicht pauschal)", "_is_kb_group_editor(user, g)" in _body)
-check("Admin und globaler Editor sehen die Felder",
-      "_may_edit_knowledge(user) or _is_admin_user(user)" in _body)
+# Seit 2026-12-01 (Leserechte je Wissensgruppe): Rechte vergibt NUR der
+# Administrator – auch ein Editor der Gruppe sieht die Felder nicht mehr
+# ("pro Gruppe" ist damit bewusst entfallen). Die Wirkung misst
+# tests/test_wissen_leserechte.py; hier die Verdrahtung.
+_felder = SRC[SRC.index("_KB_EDITOR_FIELDS = ("):SRC.index("_KB_EDITOR_FIELDS = (") + 200]
+check("entfernt alle Berechtigungsfelder (Editoren UND Leser)",
+      all(f'"{f}"' in _felder for f in ("editors_users", "editors_group", "readers_users",
+                                         "readers_group", "readers_alle")))
+check("nur der Administrator sieht die Felder",
+      "if _may_edit_knowledge(user):\n            return data" in _body)
 check("fail-closed: bei Fehler werden die Felder entfernt",
       "except Exception" in _body and _body.rindex("_KB_EDITOR_FIELDS") > _body.index("except Exception"))
 check("Gruppenliste bleibt fuer normale Benutzer erreichbar",

@@ -20,8 +20,6 @@
     var FREIGABEN = [
         { feld: 'ad-allowed-users',           lesen: 'allowed_users',           schreiben: 'ad_allowed_users' },
         { feld: 'ad-allowed-group',           lesen: 'allowed_group',           schreiben: 'ad_allowed_group' },
-        { feld: 'ad-knowledge-editors',       lesen: 'knowledge_editors',       schreiben: 'ad_knowledge_editors' },
-        { feld: 'ad-knowledge-editors-group', lesen: 'knowledge_editors_group', schreiben: 'ad_knowledge_editors_group' },
         { feld: 'ad-internet-users',          lesen: 'internet_users',          schreiben: 'ad_internet_users' },
         { feld: 'ad-internet-group',          lesen: 'internet_group',          schreiben: 'ad_internet_group' },
         { feld: 'ad-admins',                  lesen: 'admins',                  schreiben: 'ad_admins' },

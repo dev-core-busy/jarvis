@@ -67,16 +67,26 @@ def may_see_document(name: str, username: str | None = None) -> bool:
 
 
 def may_list_entry(directory, name: str, username: str | None = None) -> bool:
-    """Filter fuer Verzeichnis-Auflistungen; greift NUR in data/documents."""
+    """Filter fuer Verzeichnis-Auflistungen: Eigentuemer in data/documents,
+    Leserecht je Wissensgruppe in den Wissensordnern (seit 2026-12-01)."""
     user = tool_user() if username is None else username
     if not user:
         return True
     try:
-        if _resolve(directory) != DOCS_ROOT:
-            return True
+        rd = _resolve(directory)
     except Exception:
         return True
-    return may_see_document(name, user)
+    if rd == DOCS_ROOT:
+        return may_see_document(name, user)
+    if _under(rd, WISSEN_ROOTS):
+        ziel = rd / name
+        try:
+            if ziel.is_dir():
+                return True          # Ordner zeigen, ihre Dateien filtert der naechste Schritt
+        except OSError:
+            return False
+        return wissen_datei_lesbar(ziel, user)
+    return True
 
 
 def _roots(*paths):
@@ -105,6 +115,26 @@ READ_ROOTS = _roots(
     str(PROJECT_ROOT / "data" / "knowledge"),
     str(PROJECT_ROOT / "data" / "documents"),
 )
+
+# Wissensorte (seit 2026-12-01 mit Leserecht je Wissensgruppe): eine Datei
+# darunter liest ein Domain-Benutzer nur, wenn sie einer Gruppe angehoert, die
+# fuer ihn freigegeben ist (backend/wissen_rechte.py). Ungruppiertes = nur
+# Administratoren, die hier gar nicht ankommen (privilegiert/Admin-Lauf).
+WISSEN_ROOTS = _roots(
+    "/mnt/rag", "/mnt/jarvis-kb",
+    str(PROJECT_ROOT / "data" / "rag"),
+    str(PROJECT_ROOT / "data" / "knowledge"),
+)
+
+
+def wissen_datei_lesbar(rp, benutzer: str) -> bool:
+    """Leserecht fuer eine Datei in einem Wissensort. Fail-closed."""
+    try:
+        from backend import wissen_rechte as _wr
+        return _wr.darf_pfad_lesen(benutzer, str(rp))
+    except Exception:  # noqa: BLE001
+        return False
+
 
 _SECRET_NAMES = {
     # .owners.json bildet Dokument -> Benutzer ab: verraet, WER was erzeugt hat.
@@ -830,6 +860,11 @@ def authorize_fs(action: str, path: str, username: str | None = None) -> tuple[b
         return False, ("das ist die interne Ablage der Wissensverwaltung (ungeprüfte "
                        "Entwürfe, Gruppenkonfiguration). Freigegebenes Wissen liefert "
                        "die Wissenssuche")
+    # Leserecht je Wissensgruppe (2026-12-01). Verzeichnisse bleiben
+    # auflistbar – ihre Eintraege filtert may_list_entry.
+    if _under(rp, WISSEN_ROOTS) and not rp.is_dir() and not wissen_datei_lesbar(rp, benutzer):
+        return False, ("diese Wissensdatei gehört zu keiner Wissensgruppe, die für dich "
+                       "freigegeben ist")
     # Eigentuemer-Schranke in data/documents: dort liegen die Ergebnis- und
     # Anhangsdateien ALLER Benutzer. Das VERZEICHNIS bleibt auflistbar (der
     # Inhalt wird in filesystem.py gefiltert), einzelne fremde Dateien nicht.
@@ -1036,8 +1071,9 @@ def authorize_shell(cmd: str) -> tuple[bool, str, str]:
         # gesperrt, egal wo sie liegt.
         if treffer.startswith("/"):
             hinweis = ("Lesende Suchen laufen im Arbeitsverzeichnis; die "
-                       "Wissensdatenbank durchsuchst du mit knowledge_search "
-                       "(ihre Dateien liegen unter data/rag).")
+                       "Wissensdatenbank durchsuchst du mit knowledge_search. "
+                       "Eine Wissensdatei fuer die Shell legst du mit "
+                       "filesystem copy als Arbeitskopie nach /tmp.")
         else:
             hinweis = "Diese Datei ist unabhängig vom Ort gesperrt."
         return False, f"'{treffer}' ist gesperrt. {hinweis}", "pfad:" + treffer.lower()

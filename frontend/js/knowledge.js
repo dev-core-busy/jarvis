@@ -354,11 +354,19 @@ class JarvisKnowledgeManager {
                     </div>
                 </div>
                 <div class="modal-body" style="overflow-y:auto;">
-                    <p class="kb-hint" style="margin-top:0;">${T('kbgroups.perms_hint',
-                        'Diese AD-Benutzer und -Gruppen dürfen – zusätzlich zu den globalen Wissens-Editoren (Einstellungen → Sicherheit) – NUR diese Gruppe über die /wissen-Seite bearbeiten und Dokumente zuordnen. Hinweis: greift erst, wenn die globalen Editoren dort eingeschränkt sind – sonst darf ohnehin jeder alle Gruppen bearbeiten. Lokale Admins sind immer berechtigt.')}</p>
-                    <label class="kb-form-label" style="display:block;margin:12px 0 4px;">${T('kbgroups.perms_users', 'Zusätzliche Editoren (AD-Benutzer)')}</label>
+                    <p class="kb-hint" style="margin-top:0;">${T('kbgroups.perms_hint', '')}</p>
+                    <label class="kb-grp-check" style="--grp:${esc(g.color)};margin:12px 0 4px;">
+                        <input type="checkbox" id="kbgrp-perm-r-alle"${g.readers_alle === true ? ' checked' : ''}>
+                        <span>${T('kbgroups.perms_r_alle', 'Lesen: alle angemeldeten Benutzer')}</span>
+                    </label>
+                    <p class="kb-hint" style="margin:0 0 4px;">${T('kbgroups.perms_r_alle_hint', '')}</p>
+                    <label class="kb-form-label" style="display:block;margin:12px 0 4px;">${T('kbgroups.perms_r_users', 'Nur lesen – AD-Benutzer')}</label>
+                    <input type="text" id="kbgrp-perm-r-users" class="kb-input" style="width:100%;box-sizing:border-box;">
+                    <label class="kb-form-label" style="display:block;margin:16px 0 4px;">${T('kbgroups.perms_r_groups', 'Nur lesen – AD-Gruppen')}</label>
+                    <textarea id="kbgrp-perm-r-groups" class="kb-input" rows="2" style="width:100%;box-sizing:border-box;"></textarea>
+                    <label class="kb-form-label" style="display:block;margin:16px 0 4px;">${T('kbgroups.perms_users', 'Lesen und Schreiben – AD-Benutzer')}</label>
                     <input type="text" id="kbgrp-perm-users" class="kb-input" style="width:100%;box-sizing:border-box;">
-                    <label class="kb-form-label" style="display:block;margin:16px 0 4px;">${T('kbgroups.perms_groups', 'Zusätzliche Editoren (AD-Gruppen)')}</label>
+                    <label class="kb-form-label" style="display:block;margin:16px 0 4px;">${T('kbgroups.perms_groups', 'Lesen und Schreiben – AD-Gruppen')}</label>
                     <textarea id="kbgrp-perm-groups" class="kb-input" rows="2" style="width:100%;box-sizing:border-box;"></textarea>
                     <label class="kb-form-label" style="display:block;margin:16px 0 4px;">${T('kbgroups.folders_label', 'Speicherordner (/wissen)')}</label>
                     <p class="kb-hint" style="margin:0 0 6px;">${T('kbgroups.folders_hint',
@@ -374,12 +382,19 @@ class JarvisKnowledgeManager {
 
         const usersInp = m.querySelector('#kbgrp-perm-users');
         const groupsInp = m.querySelector('#kbgrp-perm-groups');
+        const rUsersInp = m.querySelector('#kbgrp-perm-r-users');
+        const rGroupsInp = m.querySelector('#kbgrp-perm-r-groups');
+        const rAlleBox = m.querySelector('#kbgrp-perm-r-alle');
         // Werte VOR dem Attach setzen, damit die Chip-Liste sie sofort rendert.
         usersInp.value = g.editors_users || '';
         groupsInp.value = g.editors_group || '';
+        rUsersInp.value = g.readers_users || '';
+        rGroupsInp.value = g.readers_group || '';
         if (window.LdapPicker) {
             window.LdapPicker.attachField(usersInp, { kind: 'users', sep: ',' });
             window.LdapPicker.attachField(groupsInp, { kind: 'groups', sep: '\n' });
+            window.LdapPicker.attachField(rUsersInp, { kind: 'users', sep: ',' });
+            window.LdapPicker.attachField(rGroupsInp, { kind: 'groups', sep: '\n' });
         }
 
         const close = () => m.remove();
@@ -389,6 +404,9 @@ class JarvisKnowledgeManager {
             const patch = {
                 editors_users: (usersInp.value || '').trim(),
                 editors_group: (groupsInp.value || '').trim(),
+                readers_users: (rUsersInp.value || '').trim(),
+                readers_group: (rGroupsInp.value || '').trim(),
+                readers_alle: !!rAlleBox.checked,
             };
             // Speicherordner nur mitsenden, wenn geaendert (das Feld duerfen nur
             // globale Wissens-Editoren aendern – sonst lehnt der Server ab)

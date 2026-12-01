@@ -402,7 +402,8 @@ async def answer_from_sources(question: str, cfg: Optional[dict] = None,
             # benutzerbezogene Schranken auch auf diesem Weg greifen.
             _tok = set_tool_user(username or "")
             try:
-                treffer = await rag_search(question, 6, groups=kb_groups or None)
+                treffer = await rag_search(question, 6, groups=kb_groups or None,
+                                           leser=username or "")
             finally:
                 reset_tool_user(_tok)
             for _score, pfad, chunk in treffer:

@@ -129,6 +129,9 @@ NS = {
     "_documents": types.SimpleNamespace(may_access=lambda n, u, a: True,
                                         ist_sensibel=lambda n: False),
     "_is_admin_user": lambda u: False,
+    # Leserecht je Wissensgruppe (2026-12-01) – gemessen wird hier die
+    # Auslieferung; das Recht misst tests/test_wissen_leserechte.py.
+    "_wissen_rechte": types.SimpleNamespace(darf_pfad_lesen=lambda u, p: True),
     "_editable_groups_for": lambda u: [{"id": "g1"}],
     "_wissen_datei_ziel": lambda rel: ((RAG / rel), None),
     "_WISSEN_DATEI_DECKEL": 5.0,

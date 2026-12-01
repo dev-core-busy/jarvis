@@ -156,6 +156,10 @@ AUSNAHMEN = {
     # Arbeitet auf den AUSGEHENDEN Gruppenobjekten der Gruppenverwaltung
     # (Liste von dicts), nicht auf einer Benutzereingabe.
     "_kb_strip_editor_fields",
+    # Dasselbe: schneidet die AUSGEHENDE Gruppenliste auf die lesbaren Gruppen
+    # (Leserechte je Wissensgruppe, 2026-12-01) – ``data`` ist die Antwort von
+    # ``kg.list_groups``, keine Benutzereingabe.
+    "_kb_gruppen_sichtbar",
 }
 
 

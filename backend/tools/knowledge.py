@@ -2668,7 +2668,8 @@ def _search(query: str, cache: dict, max_results: int) -> list[tuple[float, str,
     return scored[:max_results]
 
 
-async def rag_search(query: str, max_results: int = 8, groups=None) -> list[tuple[float, str, str]]:
+async def rag_search(query: str, max_results: int = 8, groups=None, *,
+                     leser: str) -> list[tuple[float, str, str]]:
     """Strukturierte RAG-Suche fuer externe Aufrufer (z.B. Support-Assistent).
 
     Liefert eine Liste von (score, relativer_pfad, chunk). Nutzt denselben
@@ -2679,9 +2680,21 @@ async def rag_search(query: str, max_results: int = 8, groups=None) -> list[tupl
     werden nur Treffer aus Dateien dieser Gruppen zurueckgegeben (ODER-Filter;
     "ungrouped" moeglich). Die Einschraenkung geht IN die Vektorsuche; nur der
     TF-IDF-Rueckfall filtert noch nachtraeglich (siehe KnowledgeTool.execute).
+
+    ``leser`` (PFLICHT, seit 2026-12-01): der Benutzer, fuer den gesucht wird.
+    Die Auswahl wird auf seine lesbaren Wissensgruppen geschnitten
+    (``backend/wissen_rechte.py``). Bewusst ohne Vorgabewert: ein Aufrufer,
+    der ihn vergisst, scheitert laut (TypeError) statt still alles zu lesen.
+    Ein leerer Leser bekommt nichts.
     """
     query = (query or "").strip()
     if not query:
+        return []
+    from backend import wissen_rechte as _wr
+    if not (leser or "").strip():
+        return []
+    groups = _wr.wirksame_auswahl(_wr.lesbare_gruppen(leser), groups)
+    if groups is not None and not groups:
         return []
     folders = _get_folders()
     max_bytes = _get_max_bytes()
@@ -2735,8 +2748,11 @@ async def rag_search(query: str, max_results: int = 8, groups=None) -> list[tupl
             from backend import knowledge_groups as kg
             kept = set(kg.filter_paths_by_groups([r[1] for r in results], groups))
             results = [r for r in results if r[1] in kept][:max_results]
-        except Exception:
-            results = results[:max_results]
+        except Exception as e:  # noqa: BLE001
+            # Fail-CLOSED: seit 2026-12-01 ist der Filter eine Leseschranke.
+            print(f"[knowledge] Gruppen-Nachfilter fehlgeschlagen – keine Treffer: {e}",
+                  flush=True)
+            results = []
     else:
         results = results[:max_results]
     return results
@@ -3268,6 +3284,27 @@ def _do_force_reindex(attempt: int = 1, resume_count: int = 0,
     return result
 
 
+def _leser_auswahl(kb_groups, leser: str = ""):
+    """Gruppenauswahl des Laufs auf die Leserechte des Akteurs schneiden.
+
+    Rueckgabe ``(auswahl, kein_recht)``. Der Akteur ist ``leser`` – der
+    Benutzer des Laufs, vom Dispatch gesetzt (``_kb_leser``, agent.py) – sonst
+    ``sandbox.tool_user()``. ⚠ ``tool_user`` ALLEIN reicht nicht: es ist fuer
+    privilegierte Laeufe leer, auch fuer den lokalen Administrator ``jarvis``
+    – der bekaeme damit alles, ohne die Sitzung am Zahnrad erhoeht zu haben
+    (Betreiberentscheid 2026-12-01: Admin-Rechte erst NACH dem Zahnrad). Nur
+    ein Lauf ganz ohne Benutzer (Systemlauf) bleibt ungeschnitten.
+    ``kein_recht`` ist True, wenn nach dem Schnitt nichts uebrig bleibt, die
+    Auswahl aber nicht vom Benutzer selbst geleert wurde."""
+    from backend import sandbox as _sbx
+    from backend import wissen_rechte as _wr
+    akteur = (leser or "").strip() or _sbx.tool_user()
+    if not akteur:
+        return kb_groups, False
+    auswahl = _wr.wirksame_auswahl(_wr.lesbare_gruppen(akteur), kb_groups)
+    return auswahl, (isinstance(auswahl, list) and not auswahl)
+
+
 class KnowledgeTool(BaseTool):
     """Durchsucht die lokale Knowledge Base (RAG)."""
 
@@ -3314,6 +3351,16 @@ class KnowledgeTool(BaseTool):
         if isinstance(kb_groups, list) and len(kb_groups) == 0:
             return ("🔒 Keine Wissensgruppen ausgewählt – es wird kein Wissen aus der "
                     "Knowledge Base verwendet. (Auswahl über den Wissensgruppen-Filter änderbar.)")
+        # LESERECHT (2026-12-01): die Auswahl wird auf die Gruppen geschnitten,
+        # die der Akteur lesen darf. Der Akteur kommt aus dem Dispatch
+        # (sandbox.tool_user), nie vom Modell; leer = privilegierter Lauf
+        # (lokaler Dienstbenutzer, Systemlauf) = alles, wie bei den uebrigen
+        # Schranken dieses Kontexts.
+        kb_groups, _kein_recht = _leser_auswahl(kb_groups, str(kwargs.get("_kb_leser") or ""))
+        if _kein_recht:
+            return ("🔒 Für dich ist keine Wissensgruppe freigegeben – es wird kein Wissen "
+                    "aus der Knowledge Base verwendet. Freigaben vergibt ein Administrator "
+                    "unter Einstellungen → Wissen → Wissensgruppen.")
         # Ueber-Abfrage NUR noch als Rueckfall. Bis 2026-08-02 galt sie immer:
         # das Fuenffache holen und danach nach Gruppen filtern. Das verliert
         # still Treffer – wer nur eine kleine Gruppe freigegeben hat, dessen
@@ -3444,8 +3491,11 @@ class KnowledgeTool(BaseTool):
                 from backend import knowledge_groups as kg
                 kept = set(kg.filter_paths_by_groups([r[1] for r in results], kb_groups))
                 results = [r for r in results if r[1] in kept]
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001
+                # Fail-CLOSED: der Filter ist seit 2026-12-01 eine Leseschranke.
+                print(f"[knowledge] Gruppen-Nachfilter fehlgeschlagen – keine Treffer: {e}",
+                      flush=True)
+                results = []
         if results:
             results = results[:max_results]
 
@@ -3606,7 +3656,7 @@ class KnowledgeManageTool(BaseTool):
         if action not in _KM_FUER_ALLE and not _km_darf_verwalten(
                 str(kwargs.get("_akteur") or ""), kwargs.get("_privileged") is True):
             return (f"❌ Zugriff verweigert: '{action}' verändert die Wissensdatenbank für "
-                    "alle Benutzer und ist Administratoren und globalen Wissens-Editoren "
+                    "alle Benutzer und ist Administratoren "
                     "vorbehalten. Erlaubt sind 'list_folders' und 'stats'.")
 
         if action == "list_folders":

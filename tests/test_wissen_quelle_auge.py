@@ -105,6 +105,10 @@ def ruf(pfad):
     ns = {
         "JSONResponse": _Antwort,
         "_liegt_unter": _liegt_unter,
+        # Leserecht je Wissensgruppe (2026-12-01): hier gemessen wird die
+        # Antwortform, das Recht misst tests/test_wissen_leserechte.py.
+        "asyncio": asyncio,
+        "_wissen_rechte": __import__("types").SimpleNamespace(darf_pfad_lesen=lambda u, p: True),
         "Depends": lambda *a, **k: None,
         "require_auth_or_agent": None,
         "app": type("A", (), {"get": lambda *a, **k: (lambda f: f)})(),

@@ -20,6 +20,10 @@ window.KbGroups = (function () {
     const UNGROUPED = 'ungrouped';
     let _groups = [];          // [{id,name,color,order,count}]
     let _ungrouped = null;     // Anzahl ungruppierter Dateien (oder null)
+    // Darf der Benutzer Ungruppiertes lesen? Seit 2026-12-01 nur Administratoren
+    // (Leserechte je Wissensgruppe). Fehlt das Feld (aelteres Backend), gilt der
+    // alte Zustand – die Schranke selbst sitzt ohnehin im Server.
+    let _darfUngruppiert = true;
 
     function _t(key, def) { return (window.t && window.t(key)) || def; }
     function _auth(extra) {
@@ -43,6 +47,7 @@ window.KbGroups = (function () {
             if (d && d.ok) {
                 _groups = d.groups || [];
                 _ungrouped = (d.ungrouped_count != null) ? d.ungrouped_count : null;
+                _darfUngruppiert = d.darf_ungruppiert !== false;
             }
         } catch (e) { /* still */ }
         return _groups;
@@ -219,6 +224,7 @@ window.KbGroups = (function () {
         pillHtml, renderCheckboxes, readChecked, openTagPopover,
         buttonHtml, bindButtons,
         ungroupedCount: () => _ungrouped,
+        darfUngruppiert: () => _darfUngruppiert,
         baseName: _base, esc: _esc,
     };
 })();

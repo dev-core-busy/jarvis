@@ -1478,10 +1478,10 @@
    "nl": "Alleen globale kennisbewerkers mogen opslagmappen toewijzen"
   },
   {
-   "de": "Nur globale Wissens-Editoren dürfen die Editoren einer Gruppe ändern",
-   "en": "Only global knowledge editors may change the editors of a group",
-   "fr": "Seuls les éditeurs de connaissances globaux peuvent modifier les éditeurs d'un groupe",
-   "nl": "Alleen globale kennisbewerkers mogen de bewerkers van een groep wijzigen"
+   "de": "Nur Administratoren dürfen die Berechtigungen einer Wissensgruppe ändern",
+   "en": "Only administrators may change the permissions of a knowledge group",
+   "fr": "Seuls les administrateurs peuvent modifier les autorisations d'un groupe de connaissances",
+   "nl": "Alleen beheerders mogen de rechten van een kennisgroep wijzigen"
   },
   {
    "de": "Nur ueber HTTPS moeglich.",

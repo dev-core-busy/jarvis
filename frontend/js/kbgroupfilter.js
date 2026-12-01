@@ -60,10 +60,15 @@ window.KbGroupFilter = (function () {
         document.head.appendChild(s);
     }
 
+    // Darf der Benutzer Ungruppiertes lesen? Seit 2026-12-01 nur Administratoren
+    // (Leserechte je Wissensgruppe, Feld `darf_ungruppiert` der Gruppenliste).
+    // Fehlt das Feld (aelteres Backend), bleibt der Eintrag wie bisher.
+    var _darfUngruppiert = true;
     async function loadGroups() {
         if (window.KbGroups) {
             try {
                 await window.KbGroups.load();
+                _darfUngruppiert = !window.KbGroups.darfUngruppiert || window.KbGroups.darfUngruppiert();
                 return (window.KbGroups.all() || []).map(function (g) {
                     return { id: g.id, name: g.name, color: g.color };
                 });
@@ -72,8 +77,13 @@ window.KbGroupFilter = (function () {
         try {
             var r = await fetch('/api/knowledge/groups', { headers: { 'Authorization': 'Bearer ' + token() } });
             var d = await r.json();
+            _darfUngruppiert = !(d && d.darf_ungruppiert === false);
             return ((d && d.groups) || []).map(function (g) { return { id: g.id, name: g.name, color: g.color }; });
         } catch (e) { return []; }
+    }
+    // Gruppen + (nur wenn erlaubt) "ungruppiert" – EINE Stelle fuer beide Listen.
+    function mitUngruppiert(gruppen) {
+        return _darfUngruppiert ? gruppen.concat([ungroupedEntry()]) : gruppen.slice();
     }
 
     // Der "ungruppiert"-Eintrag und die geladene Gruppenliste sind EINE Quelle
@@ -87,7 +97,7 @@ window.KbGroupFilter = (function () {
     // Alle waehlbaren Eintraege (Gruppen + "ungruppiert"), frisch geladen.
     async function loadEntries() {
         var g = await loadGroups();
-        return g.concat([ungroupedEntry()]);
+        return mitUngruppiert(g);
     }
 
     // Sprachwechsel: das Abzeichen ("alle"/"all") und die Popup-Texte werden nur
@@ -121,7 +131,7 @@ window.KbGroupFilter = (function () {
             localStorage.setItem(storageKey, JSON.stringify(Array.from(_off)));
         }
         function entries() {
-            return _groups.concat([ungroupedEntry()]);
+            return mitUngruppiert(_groups);
         }
         // Programmatisch gesetzte Auswahl (aus einer Sitzung) auf _off anwenden.
         function applyDesired() {

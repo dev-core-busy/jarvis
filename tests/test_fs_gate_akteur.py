@@ -166,7 +166,9 @@ pruefe(fn is not None, "_execute_tool gefunden")
 aufrufe = [n for n in ast.walk(fn)
            if isinstance(n, ast.Call)
            and getattr(n.func, "attr", getattr(n.func, "id", "")) == "authorize_fs"]
-pruefe(len(aufrufe) == 3, f"drei Pfad-Freigaben im Dispatch (gefunden: {len(aufrufe)})")
+# Vier seit 2026-12-01: ``filesystem copy`` prueft zusaetzlich das ZIEL als
+# Schreibziel (Arbeitskopie einer Wissensdatei fuer die Shell).
+pruefe(len(aufrufe) == 4, f"vier Pfad-Freigaben im Dispatch (gefunden: {len(aufrufe)})")
 ohne = [c.lineno for c in aufrufe if not any(kw.arg == "username" for kw in c.keywords)]
 pruefe(not ohne,
        "JEDE davon uebergibt username=",

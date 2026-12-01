@@ -60,11 +60,16 @@ def _slugify(name: str) -> str:
 def _rel(path) -> str:
     """Normalisiert einen Pfad auf einen relativen Posix-String zu PROJECT_ROOT."""
     p = Path(path)
-    try:
-        if p.is_absolute():
-            p = p.relative_to(PROJECT_ROOT)
-    except ValueError:
-        pass
+    if p.is_absolute():
+        # Auch gegen die AUFGELOESTE Wurzel: Pruefungen auf Leserecht
+        # (backend/sandbox.py) reichen aufgeloeste Pfade herein; liegt das
+        # Projekt hinter einem Symlink, fiele der Schluessel sonst nie.
+        for wurzel in (PROJECT_ROOT, PROJECT_ROOT.resolve()):
+            try:
+                p = p.relative_to(wurzel)
+                break
+            except ValueError:
+                continue
     return p.as_posix().lstrip("/")
 
 
@@ -136,6 +141,12 @@ def list_groups(all_rel_paths=None) -> dict:
         # AD-Benutzer kommagetrennt, AD-Gruppen-DNs zeilengetrennt.
         "editors_users": g.get("editors_users", ""),
         "editors_group": g.get("editors_group", ""),
+        # Leserechte (seit 2026-12-01, siehe backend/wissen_rechte.py): wie die
+        # Editoren-Felder, dazu "alle Angemeldeten". Die Editoren oben sind
+        # damit die Stufe "lesen + schreiben".
+        "readers_users": g.get("readers_users", ""),
+        "readers_group": g.get("readers_group", ""),
+        "readers_alle": g.get("readers_alle") is True,
         # Speicherordner der Gruppe (relative Pfade, z.B. "data/ibs"): werden
         # /wissen-Nutzern dieser Gruppe als Upload-Ziel angeboten.
         "folders": list(g.get("folders", [])),
@@ -199,17 +210,23 @@ def create_group(name: str, color: str = "#64748b") -> dict:
             gid = f"{base}-{i}"
             i += 1
         order = max((g.get("order", 0) for g in data["groups"]), default=-1) + 1
-        group = {"id": gid, "name": (name or gid).strip(), "color": color, "order": order}
+        # Eine NEUE Gruppe liest niemand ausser ihren Berechtigten (und den
+        # Administratoren) – "alle Angemeldeten" bekam nur der Bestand beim
+        # Umstieg auf Leserechte (rechte_migrieren).
+        group = {"id": gid, "name": (name or gid).strip(), "color": color, "order": order,
+                 "readers_alle": False}
         data["groups"].append(group)
         _save_unlocked(data)
         return group
 
 
 def update_group(gid: str, name=None, color=None, order=None,
-                 editors_users=None, editors_group=None, folders=None) -> dict:
+                 editors_users=None, editors_group=None, folders=None,
+                 readers_users=None, readers_group=None, readers_alle=None) -> dict:
     """Aktualisiert eine Gruppe. ``None`` = Feld unveraendert lassen,
-    Leerstring bei den Editoren-Feldern loescht die jeweilige Zuordnung.
-    ``folders``: Liste relativer Speicherordner-Pfade (leere Liste = keine)."""
+    Leerstring bei den Editoren-/Leser-Feldern loescht die jeweilige Zuordnung.
+    ``folders``: Liste relativer Speicherordner-Pfade (leere Liste = keine).
+    ``readers_alle``: nur ``True`` gibt die Gruppe allen Angemeldeten frei."""
     with _lock:
         data = _load_unlocked()
         for g in data["groups"]:
@@ -224,6 +241,12 @@ def update_group(gid: str, name=None, color=None, order=None,
                     g["editors_users"] = (editors_users or "").strip()
                 if editors_group is not None:
                     g["editors_group"] = (editors_group or "").strip()
+                if readers_users is not None:
+                    g["readers_users"] = (readers_users or "").strip()
+                if readers_group is not None:
+                    g["readers_group"] = (readers_group or "").strip()
+                if readers_alle is not None:
+                    g["readers_alle"] = readers_alle is True
                 if folders is not None:
                     g["folders"] = [_rel(f) for f in folders if str(f).strip()]
                 _save_unlocked(data)
@@ -248,6 +271,77 @@ def delete_group(gid: str) -> bool:
         data["assignments"] = new_assign
         _save_unlocked(data)
         return True
+
+
+# ─── Umstieg auf Leserechte (2026-12-01) ─────────────────────────────────────
+
+# Manifest-Feld: Stand des Rechtemodells. Fehlt es, ist der Umstieg noch nicht
+# gelaufen. Steht es, laeuft er NIE wieder – sonst bekaeme eine spaeter von
+# einem Administrator eingeschraenkte Gruppe "alle Angemeldeten" zurueck.
+RECHTE_STAND = "rechte_stand"
+RECHTE_STAND_LESERECHTE = 2
+
+
+def _anhaengen_konten(vorhanden: str, dazu: str) -> str:
+    """Kommagetrennte Kontenliste um ``dazu`` ergaenzen, ohne Dubletten
+    (Vergleich ohne Gross/Klein), Reihenfolge des Bestands bleibt."""
+    teile = [t.strip() for t in (vorhanden or "").split(",") if t.strip()]
+    kennt = {t.lower() for t in teile}
+    for t in (dazu or "").split(","):
+        t = t.strip()
+        if t and t.lower() not in kennt:
+            teile.append(t)
+            kennt.add(t.lower())
+    return ", ".join(teile)
+
+
+def _anhaengen_zeilen(vorhanden: str, dazu: str) -> str:
+    """Zeilengetrennte DN-Liste ergaenzen (DNs enthalten selbst Kommas)."""
+    teile = [t.strip() for t in (vorhanden or "").splitlines() if t.strip()]
+    kennt = {t.lower() for t in teile}
+    for t in (dazu or "").splitlines():
+        t = t.strip()
+        if t and t.lower() not in kennt:
+            teile.append(t)
+            kennt.add(t.lower())
+    return "\n".join(teile)
+
+
+def rechte_migrieren(globale_konten: str = "", globale_gruppen: str = "") -> bool:
+    """Einmaliger Umstieg auf Leserechte (Betreiberentscheid "Bestand
+    uebernehmen", 2026-12-01).
+
+    * Jede bestehende Gruppe ohne ``readers_alle`` bekommt ``True`` – es
+      verschwindet beim Update kein Wissen aus dem Chat.
+    * Die bisherigen GLOBALEN Wissenseditoren (Einstellungen
+      ``ad_knowledge_editors``/``_group``) werden in JEDE Gruppe als
+      lesen+schreiben eingetragen – sie verloren sonst still ihr Recht.
+    * Danach steht ``rechte_stand`` im Manifest; ein zweiter Aufruf tut nichts.
+
+    Rueckgabe: True, wenn JETZT umgestellt wurde. Die Einstellungen der
+    globalen Editoren leert der Aufrufer erst DANACH (main.py) – faellt der
+    Prozess dazwischen, steht der Stand schon, und beim naechsten Start wird
+    nur noch geleert, nicht doppelt eingetragen."""
+    with _lock:
+        data = _load_unlocked()
+        if data.get(RECHTE_STAND, 0) >= RECHTE_STAND_LESERECHTE:
+            return False
+        for g in data.get("groups", []):
+            if "readers_alle" not in g:
+                g["readers_alle"] = True
+            if (globale_konten or "").strip():
+                g["editors_users"] = _anhaengen_konten(g.get("editors_users", ""), globale_konten)
+            if (globale_gruppen or "").strip():
+                g["editors_group"] = _anhaengen_zeilen(g.get("editors_group", ""), globale_gruppen)
+        data[RECHTE_STAND] = RECHTE_STAND_LESERECHTE
+        _save_unlocked(data)
+        return True
+
+
+def rechte_umgestellt() -> bool:
+    with _lock:
+        data = _load_unlocked()
+    return data.get(RECHTE_STAND, 0) >= RECHTE_STAND_LESERECHTE
 
 
 # ─── Zuordnungen (Datei -> Gruppen) ──────────────────────────────────────────

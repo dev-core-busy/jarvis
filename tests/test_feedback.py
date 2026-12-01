@@ -662,6 +662,8 @@ check("und `_may_edit_knowledge` wurde mitgeschnitten (Positivkontrolle)",
       "_may_edit_knowledge" in _fn)
 
 if len(_fn) == 2:
+    # Seit 2026-12-01 heisst `_may_edit_knowledge` "Administrator" (globale
+    # Wissenseditoren entfallen) – der engere Rueckfall ist damit der Admin.
     def _lauf(bereich=(), editoren="", wirft=False):
         def _egf(u):
             if wirft:
@@ -674,6 +676,7 @@ if len(_fn) == 2:
             "_norm_login": lambda x: (x or "").strip().lower(),
             "_knowledge_editor_cache": {},
             "_gruppe_trifft": lambda *a: False,
+            "_user_is_admin": lambda u: (u or "") in {x.strip() for x in editoren.split(",") if x.strip()},
             "_editable_groups_for": _egf,
             "print": lambda *a, **k: None,
         }
@@ -758,17 +761,19 @@ check("die tote Sichtbarkeits-Funktion ist weg",
       "window.updateFeedbackSecVisibility" not in
       (FRONT / "js" / "app.js").read_text(encoding="utf-8"),
       "eine Funktion ohne Bedienelement ist toter Code")
-# Der Block, auf den jetzt verwiesen wird, MUSS es geben – sonst nennt die
-# Oberflaeche ein Bedienelement, das niemand findet. Seit 2026-11-02 sind die
-# Einzellisten (``id="ad-knowledge-editors"``) entfallen; die Wissens-Editoren
-# sind eine Spalte der Tabelle "Berechtigungen zuweisen" und liegen im
-# Freigabe-Bestand von settings_ad.js.
+# Der Ort, auf den verwiesen wird, MUSS es geben – sonst nennt die Oberflaeche
+# ein Bedienelement, das niemand findet. Seit 2026-12-01 gibt es keine globalen
+# Wissens-Editoren mehr (auch keine Spalte in der Rechte-Tabelle): wer Wissen
+# bearbeiten darf, steht je Wissensgruppe im Dialog "Berechtigungen".
 _rmx = (FRONT / "js" / "rechte_matrix.js").read_text(encoding="utf-8")
-_sad = (FRONT / "js" / "settings_ad.js").read_text(encoding="utf-8")
-check("die Wissens-Editoren, an denen es jetzt haengt, sind eine Spalte der Rechte-Tabelle",
-      re.search(r"sub:\s*'knowledge'.*key:\s*'rmx\.col_knowledge'", _rmx) is not None)
-check("und stehen im Freigabe-Bestand",
-      re.search(r"lesen:\s*'knowledge_editors'", _sad) is not None)
+_kn = (FRONT / "js" / "knowledge.js").read_text(encoding="utf-8")
+_i18 = (FRONT / "js" / "i18n.js").read_text(encoding="utf-8")
+check("die Rechte-Tabelle hat KEINE Spalte fuer globale Wissens-Editoren mehr",
+      re.search(r"^\s*\{\s*sub:\s*'knowledge'", _rmx, re.M) is None)
+check("der Hinweis verweist auf die Berechtigungen der Wissensgruppen",
+      re.search(r"'fbadm\.state_hint':[^\n]*Wissensgruppen → Berechtigungen", _i18) is not None)
+check("und dieser Dialog existiert (lesen+schreiben je Gruppe)",
+      "id=\"kbgrp-perm-users\"" in _kn and "_editGroupPermissions" in _kn)
 
 app_js = (FRONT / "js" / "app.js").read_text(encoding="utf-8")
 # ⚠ DIESE PRUEFUNG STEHT HIER, WEIL DIE EINBINDUNG GEFEHLT HAT (2026-09-14):

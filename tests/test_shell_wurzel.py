@@ -61,16 +61,21 @@ except Exception as e:  # noqa: BLE001
 if "backend.config" in sys.modules:
     abbruch("backend.config wurde geladen – der Test wuerde die Live-Konfiguration anfassen")
 
-# ─── 1. Gleichstand der Wissensorte ─────────────────────────────────────────
-print("1. Wissensorte der Shell = Leseorte des filesystem-Werkzeugs")
+# ─── 1. Wissensorte: die Shell sieht KEINEN (seit 2026-12-01) ────────────────
+# Bis 2026-12-01 galt hier "Wissensorte der Shell = Leseorte des
+# filesystem-Werkzeugs". Seit Wissensgruppen eine Leseschranke sind, bindet die
+# Shell keinen Wissensort mehr ein (alle Domain-Benutzer teilen EINEN
+# Sandbox-Benutzer, eine Bindung haette jede Schranke per ``cat`` umgangen);
+# das Werkzeug liest weiter – je Datei mit Leserecht (tests/test_wissen_leserechte.py).
+print("1. Wissensorte: Shell keine, Werkzeug mit Leserecht je Datei")
 _soll = {str(r) for r in SB.READ_ROOTS} - {str(Path("/tmp").resolve()),
                                           str(SB.DOCS_ROOT)}
-_ist = {str(Path(w).resolve()) for w in LT.WISSEN_ORTE}
 pruefe(len(_soll) >= 2, "Positivkontrolle: READ_ROOTS nennt Wissensorte", str(_soll))
-pruefe(_ist == _soll, "dieselbe Menge (ohne /tmp und data/documents)",
-       f"nur Shell: {sorted(_ist - _soll)}, nur Werkzeug: {sorted(_soll - _ist)}")
-pruefe(str(SB.DOCS_ROOT) not in _ist,
-       "data/documents ist KEIN Wissensort der Shell (Ablagen aller Benutzer)")
+pruefe(tuple(LT.WISSEN_ORTE) == (), "die Shell bindet keinen Wissensort ein",
+       str(LT.WISSEN_ORTE))
+pruefe({str(r) for r in SB.WISSEN_ROOTS} == _soll,
+       "jeder Leseort des Werkzeugs (ohne /tmp, data/documents) prueft das Leserecht",
+       f"ohne Leserecht: {sorted(_soll - {str(r) for r in SB.WISSEN_ROOTS})}")
 
 # ─── 2. Aufbau der Wurzel ───────────────────────────────────────────────────
 print("2. Aufbau der Wurzel")
@@ -117,14 +122,20 @@ _fall = {
     "Gruppen-Sicherung": _kn / ".groups.json.bak",
 }
 _frei = _kn / "extract_1234abcd_Handbuch.md"
+# Seit 2026-12-01 haengt eine gewoehnliche Wissensdatei am Leserecht je
+# Wissensgruppe; fuer die Positivkontrolle gilt sie als lesbar – gemeint ist
+# "die F-18-Sperre trifft nicht JEDE Datei in data/knowledge".
+_lesbar_alt = SB.wissen_datei_lesbar
+SB.wissen_datei_lesbar = lambda rp, b: True
 _erl, _ = SB.authorize_fs("read", str(_frei), username="alice")
-pruefe(_erl, "Positivkontrolle: gewoehnliche Wissensdatei bleibt lesbar")
+pruefe(_erl, "Positivkontrolle: gewoehnliche (freigegebene) Wissensdatei bleibt lesbar")
 for name, pfad in _fall.items():
     erl, grund = SB.authorize_fs("read", str(pfad), username="alice")
     pruefe(not erl and "Wissensverwaltung" in grund,
            f"Dateiwerkzeug: {name} gesperrt, mit Begruendung", f"{erl} {grund!r}")
     pruefe(not SB.fs_target_sensitive(str(pfad)),
            f"{name}: WEICHE Sperre (kein Angriffsindiz, keine Kontosperre)")
+SB.wissen_datei_lesbar = _lesbar_alt
 _ordner = {str(SB.PROJECT_ROOT / r) for r in SB.WISSEN_INTERN_REL
            if not r.endswith(".json")}
 pruefe(_ordner == set(LT.WISSEN_VERDECKT),

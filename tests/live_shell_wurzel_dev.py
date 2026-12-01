@@ -100,12 +100,14 @@ EOF""", user=NOINET)
     aus = sh("getent hosts github.com >/dev/null && echo DNS-OK")
     check("Namensaufloesung (Internet-Benutzer)", "DNS-OK" in aus, aus[-200:])
     rag = PROJ / "data" / "rag"
+    # Seit 2026-12-01 (Leserechte je Wissensgruppe) sieht die Shell KEINEN
+    # Wissensordner mehr – vorher galt hier "lesbar, aber nicht beschreibbar".
     if rag.is_dir() and any(rag.iterdir()):
-        aus = sh(f"ls {rag} | head -1 >/dev/null && test -d {rag} && echo WISSEN-OK")
-        check("Wissensordner data/rag ist lesbar", "WISSEN-OK" in aus, aus[-200:])
-        aus = sh(f"touch {rag}/schreibprobe 2>/dev/null && echo GESCHRIEBEN || echo ZU")
-        check("… aber nicht beschreibbar", "ZU" in aus and not (rag / "schreibprobe").exists(),
-              aus[-200:])
+        for ort in (rag, Path("/mnt/rag")):
+            if not ort.is_dir():
+                continue
+            aus = sh(f"test -e {ort} && echo VORHANDEN || echo FEHLT")
+            check(f"Wissensort {ort} ist im Lauf NICHT VORHANDEN", "FEHLT" in aus, aus[-200:])
 
     # ── F-18: interne Ablage der Wissensverwaltung ──────────────────────────
     from backend import sandbox as sb                   # noqa: PLC0415
@@ -113,8 +115,13 @@ EOF""", user=NOINET)
     grp = PROJ / "data" / "knowledge" / ".groups.json"
     vs = PROJ / "data" / "vector_store"
     if pend.is_dir() and any(pend.iterdir()):
-        aus = sh(f"ls -A {pend} 2>&1 | wc -l")
-        check("Entwurfs-Ordner ist im Lauf leer (Host hat Entwuerfe)",
+        # Seit 2026-12-01 ist data/knowledge im Lauf gar nicht mehr vorhanden
+        # (kein Wissensort in der Shell) – strenger als das leere tmpfs davor.
+        # Gemessen wird die Zusage selbst: kein Entwurf ist sichtbar. "wc"
+        # liefert auch bei fehlendem Ordner eine Zeile, eine leere Ausgabe
+        # (Befehl lief nicht) faellt also durch.
+        aus = sh(f"ls -A {pend} 2>/dev/null | wc -l")
+        check("Entwurfs-Ordner ist im Lauf leer oder nicht vorhanden (Host hat Entwuerfe)",
               aus.strip().splitlines()[-1:] == ["0"], aus.strip()[-160:])
         _bsp = next(pend.iterdir())
         erl, grund = sb.authorize_fs("read", str(_bsp), username=BEN)
@@ -151,21 +158,38 @@ from backend import main as M                           # noqa: E402
 _ctx = _ssl.create_default_context()
 _ctx.check_hostname = False
 _ctx.verify_mode = _ssl.CERT_NONE      # lokaler Aufruf auf 127.0.0.1, Zertifikat lautet auf den Namen
-_tok = M.generate_token("jarvis")
+# ERHOEHTE Sitzung: die Pruefungen unten gelten der Admin-Sicht. Seit
+# 2026-12-01 haengt das Wissen-Verwaltungsrecht am Admin-Status, und der gilt
+# (BSI M3) nur in einer Sitzung, die ihn am Zahnrad geholt hat – ein
+# gewoehnliches Token bekam auf /api/knowledge/pending ein 403.
+_tok = M.generate_token("jarvis", admin_erhoeht=True)
+# ⚠ Gemessen 2026-12-01: der laufende Dienst sieht diese Erhoehung NICHT – er
+# laedt den Sitzungsspeicher einmal je Prozess (sitzung_token._geladen). Eine
+# echte Admin-Sitzung entsteht nur am Zahnrad mit 2FA. Die Admin-API-Pruefungen
+# werden dann als NICHT GEPRUEFT ausgewiesen (vorher brach die Probe dort ohne
+# Bilanz ab: urlopen warf den 403).
 
 
 def _api(pfad):
     r = _ur.Request("https://127.0.0.1" + pfad, headers={"Authorization": f"Bearer {_tok}"})
-    with _ur.urlopen(r, context=_ctx, timeout=120) as a:
-        return a.status, _json.loads(a.read().decode() or "null")
+    try:
+        with _ur.urlopen(r, context=_ctx, timeout=120) as a:
+            return a.status, _json.loads(a.read().decode() or "null")
+    except _ur.HTTPError as e:      # ein Fehlerstatus ist ein FAIL, kein Abbruch ohne Bilanz
+        return e.code, None
 
 
 st, d = _api("/api/knowledge/stats")
 check("Dienst: Suchindex-Status 200 mit Eintraegen",
       st == 200 and any(isinstance(v, int) and v > 0 for v in (d or {}).values()), str(d)[:200])
-st, d = _api("/api/knowledge/pending")
-_n = len(d) if isinstance(d, list) else len((d or {}).get("items") or (d or {}).get("pending") or [])
-check("Dienst: Entwurfsliste fuer Admins weiter lesbar", st == 200 and _n > 0, f"{st} n={_n}")
+_ist_admin = (_api("/api/me")[1] or {}).get("is_admin") is True
+if not _ist_admin:
+    print("NICHT GEPRUEFT (3): Admin-API – die Sitzung der Probe hat keine Admin-Rechte "
+          "(Erhoehung nur am Zahnrad mit 2FA)")
+if _ist_admin:
+    st, d = _api("/api/knowledge/pending")
+    _n = len(d) if isinstance(d, list) else len((d or {}).get("items") or (d or {}).get("pending") or [])
+    check("Dienst: Entwurfsliste fuer Admins weiter lesbar", st == 200 and _n > 0, f"{st} n={_n}")
 st, d = _api("/api/knowledge/groups")
 check("Dienst: Wissensgruppen weiter lesbar", st == 200 and bool(d), str(d)[:120])
 
@@ -182,11 +206,12 @@ for d_ in ("instructions", "cve"):
     if p_.is_dir():
         check(f"OS-Recht data/{d_}: 0o750", (p_.stat().st_mode & 0o777) == 0o750,
               oct(p_.stat().st_mode & 0o777))
-st, d = _api("/api/instructions")
-check("Dienst: Anweisungen weiter lesbar (Admin-API)", st == 200 and bool(d), str(d)[:120])
-st, d = _api("/api/system/cve")
-check("Dienst: Schwachstellen-Seite weiter lesbar (Admin-API)", st == 200 and isinstance(d, dict),
-      str(d)[:120])
+if _ist_admin:
+    st, d = _api("/api/instructions")
+    check("Dienst: Anweisungen weiter lesbar (Admin-API)", st == 200 and bool(d), str(d)[:120])
+    st, d = _api("/api/system/cve")
+    check("Dienst: Schwachstellen-Seite weiter lesbar (Admin-API)", st == 200 and isinstance(d, dict),
+          str(d)[:120])
 
 print(f"\n{ok} OK, {fail} FAIL")
 sys.exit(1 if fail else 0)

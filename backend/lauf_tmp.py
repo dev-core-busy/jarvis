@@ -1271,9 +1271,19 @@ class IsolationFehlt(RuntimeError):
 # Auf DEV gemessen, dass alles Benutzte weiter laeuft: pandas + multiprocessing,
 # matplotlib, openpyxl, LibreOffice-Export, ImageMagick, pdftoppm, tesseract,
 # DNS + curl, ``2>/dev/null``.
-WISSEN_ORTE = ("/mnt/rag", "/mnt/jarvis-kb",
-               str(PROJECT_ROOT / "data" / "rag"),
-               str(PROJECT_ROOT / "data" / "knowledge"))
+#
+# ⚠ SEIT 2026-12-01 BINDET DER LAUF KEINEN WISSENSORT MEHR EIN (Betreiber-
+# entscheid). Wissensgruppen sind seitdem eine Leseschranke, und alle
+# Domain-Benutzer teilen sich einen Sandbox-Benutzer – eine schreibgeschuetzte
+# Bindung von data/rag bzw. /mnt/rag haette jede Schranke per ``cat``
+# umgangen. Ordner nach Gruppen einzubinden geht nicht: Gruppen sind Etiketten
+# an DATEIEN, nicht an Ordnern. Wissen kommt in den Lauf nur noch ueber die
+# Wissenssuche und die Backend-Werkzeuge (filesystem, office_read, xlsx_* …),
+# die je Datei ``sandbox.authorize_fs`` fragen; ``filesystem copy`` legt eine
+# freigegebene Wissensdatei als Arbeitskopie in /tmp, wo die Shell sie sieht.
+# Die Liste bleibt als (leerer) Aufhaenger stehen, damit minimal_wurzel und der
+# Waechter eine Stelle haben.
+WISSEN_ORTE: tuple = ()
 # Innerhalb eines Wissensortes: die interne Ablage der Wissensverwaltung
 # (ungepruefte Extraktor-Entwuerfe, Pentest F-18). Im Lauf ein leeres tmpfs –
 # dieselbe Ablage sperrt sandbox.WISSEN_INTERN_REL fuer das Dateiwerkzeug (der

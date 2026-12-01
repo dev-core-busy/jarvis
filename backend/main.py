@@ -1348,6 +1348,45 @@ async def startup_sandbox_admins_vorgabe():
         print(f"[SANDBOX-H10] Vorgabe nicht festgeschrieben: {e}", flush=True)
 
 
+def _wissen_rechte_umstellen() -> str:
+    """Einmaliger Umstieg auf Leserechte je Wissensgruppe (2026-12-01).
+
+    Reihenfolge ist Pflicht: ERST das Manifest (``rechte_migrieren`` traegt
+    die globalen Editoren in jede Gruppe ein und setzt den Stand), DANN die
+    Einstellungen leeren. Faellt der Prozess dazwischen, findet der naechste
+    Start den Stand schon gesetzt und leert nur noch – doppelt eingetragen
+    wird nichts. Rueckgabe: kurzer Bericht fuers Journal."""
+    from backend import knowledge_groups as kg
+    konten = (config.get_setting("ad_knowledge_editors", "") or "").strip()
+    gruppen = (config.get_setting("ad_knowledge_editors_group", "") or "").strip()
+    jetzt = kg.rechte_migrieren(konten, gruppen)
+    if konten or gruppen:
+        if not kg.rechte_umgestellt():
+            return "Manifest nicht umgestellt – globale Editoren bleiben eingetragen"
+        config.save_setting("ad_knowledge_editors", "")
+        config.save_setting("ad_knowledge_editors_group", "")
+        _knowledge_editor_cache.clear()
+    if jetzt:
+        return (f"umgestellt: Bestandsgruppen lesen alle Angemeldeten; globale Editoren "
+                f"({'Konten' if konten else '–'}/{'AD-Gruppen' if gruppen else '–'}) "
+                f"in jede Gruppe uebernommen")
+    return ""
+
+
+@app.on_event("startup")
+async def startup_wissen_rechte():
+    """Leserechte je Wissensgruppe: Bestand einmalig uebernehmen (siehe
+    ``_wissen_rechte_umstellen``). Scheitert es (Manifest unlesbar), bleibt
+    alles fail-closed: Gruppen ohne Leseeintrag liest dann nur, wer dort
+    lesen+schreiben hat, und Administratoren."""
+    try:
+        bericht = await asyncio.to_thread(_wissen_rechte_umstellen)
+        if bericht:
+            print(f"[WISSEN-RECHTE] {bericht}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"[WISSEN-RECHTE] Umstieg nicht ausgefuehrt: {type(e).__name__}: {e}", flush=True)
+
+
 @app.on_event("startup")
 async def startup_wirkung_bestand():
     """BSI H8/H9-Rest: Messenger-Kanaele und Agent-API behalten ihr Verhalten.
@@ -2603,37 +2642,17 @@ async def require_local_auth(request: Request) -> str:
 
 
 def _may_edit_knowledge(user: str) -> bool:
-    """Prädikat: Darf der Benutzer *generell* Wissen bearbeiten (globale Editoren)?
+    """Prädikat: Darf der Benutzer Wissen in ALLEN Gruppen bearbeiten?
 
-    True wenn:
-    - Lokaler Admin (ALLOWED_USERS)
-    - AD-User in ad_knowledge_editors-Benutzerliste
-    - AD-User in ad_knowledge_editors_group (wird beim Login gecacht)
-
-    Globale Wissens-Editoren müssen EXPLIZIT eingetragen werden. Ist weder eine
-    Benutzerliste noch eine Gruppe konfiguriert, ist NIEMAND globaler Editor –
-    ausdrücklich auch KEINE lokalen Admins. Soll jemand bearbeiten dürfen, muss
-    er eingetragen sein; für "alle" die AD-Gruppe "Jeder"/Domänen-Benutzer unter
-    ad_knowledge_editors_group setzen.
+    ⚠ SEIT 2026-12-01 HEISST DAS: Administrator. Die globalen Wissenseditoren
+    (``ad_knowledge_editors``/``_group``) sind entfallen (Betreiberentscheid):
+    Rechte gibt es nur noch je Wissensgruppe (lesen bzw. lesen+schreiben,
+    ``backend/wissen_rechte.py``), und Administratoren sehen und pflegen alles.
+    Die bisherigen Eintraege wurden beim Umstieg in jede Gruppe uebernommen
+    (``_wissen_rechte_umstellen``). Der Name bleibt, weil rund siebzig Stellen
+    daran haengen, die genau "darf alles im Wissen" meinen.
     """
-    editors_raw = config.get_setting("ad_knowledge_editors", "").strip()
-    editors_group = config.get_setting("ad_knowledge_editors_group", "").strip()
-
-    # Nichts konfiguriert → niemand ist globaler Wissens-Editor (auch keine Admins)
-    if not editors_raw and not editors_group:
-        return False
-    # Lokale Admins immer erlaubt, sobald überhaupt eine Einschränkung existiert
-    if user in ALLOWED_USERS:
-        return True
-
-    plain = _norm_login(user)
-    if editors_raw:
-        allowed_list = {_norm_login(u) for u in editors_raw.split(",") if u.strip()}
-        if plain in allowed_list:
-            return True
-    if editors_group and _gruppe_trifft(plain, editors_group, _knowledge_editor_cache):
-        return True
-    return False
+    return _user_is_admin(user)
 
 
 def _may_use_profile(user: str, profile: dict) -> bool:
@@ -2707,19 +2726,20 @@ def _wissensgraph_zugang(user: str) -> dict:
     ein Klick ins Detail dauerte damit 2 s. Die AD-Gruppen dahinter frischt der
     Dienst ohnehin nur alle 10 Minuten auf.
 
-    * ``stufe``: ``global`` (globaler Wissenseditor – alle Inhalte),
-      ``gruppen`` (Editor einzelner Wissensgruppen – nur deren Inhalte) oder
-      ``keine``. Dasselbe Praedikat wie die Wissen-Kachel
+    * ``stufe``: ``global`` (Administrator – alle Inhalte),
+      ``gruppen`` (lesen+schreiben in einzelnen Wissensgruppen – nur deren
+      Inhalte) oder ``keine``. Dasselbe Praedikat wie die Wissen-Kachel
       (``_editable_groups_for``), damit beide Kacheln nicht auseinanderlaufen.
-    * ``pflegen`` (zusammenfuehren, trennen, loeschen, Export): NUR globale
-      Wissenseditoren. Ein Begriff gilt fuer den ganzen Graphen – ein
+    * ``pflegen`` (zusammenfuehren, trennen, loeschen, Export): NUR
+      Administratoren. Ein Begriff gilt fuer den ganzen Graphen – ein
       Gruppen-Editor veraenderte sonst fremde Gruppen mit.
     * ``steuern`` (Schalter, Aufbau, Status): Administratoren – seit 2026-11-01
       in Einstellungen → Wissen, nicht mehr auf /wissensgraph.
 
-    ⚠ ADMIN ALLEIN IST KEIN WISSENSEDITOR (Vorgabe des Betreibers): ein
-    Administrator ohne Eintrag als Wissenseditor steuert den Graphen (in den
-    Einstellungen), sieht aber KEINE Inhalte – und auch keine Kachel.
+    ⚠ SEIT 2026-12-01 IST "GLOBAL" DER ADMINISTRATOR. Bis dahin galt die
+    Vorgabe "Admin allein ist kein Wissenseditor"; die globalen
+    Wissenseditoren sind entfallen (Rechte je Wissensgruppe,
+    ``backend/wissen_rechte.py``), und Administratoren sehen alles.
     """
     hit = _wg_zugang_cache.get(user)
     if hit and time.monotonic() - hit[0] < _WG_ZUGANG_TTL:
@@ -2742,9 +2762,9 @@ def _wissensgraph_zugang(user: str) -> dict:
 def _wissensgraph_kachel(user: str) -> bool:
     """Portal-Kachel (Vorgabe des Betreibers 2026-11-01): NUR bei eingeschaltetem
     Graphen (Schalter "Wissensgraph an" in Einstellungen → Wissen) und NUR fuer
-    Wissenseditoren. Schalter aus → niemand sieht die Kachel, auch nicht bei
-    vorhandenem Bestand. Das Admin-Recht zaehlt bewusst NICHT – gesteuert wird
-    in den Einstellungen. Der Schalter zuerst: er ist billig (10 s gemerkt),
+    Wissenseditoren (seit 2026-12-01: Administratoren und wer in einer Gruppe
+    lesen+schreiben darf). Schalter aus → niemand sieht die Kachel, auch nicht
+    bei vorhandenem Bestand. Der Schalter zuerst: er ist billig (10 s gemerkt),
     die Editor-Frage geht den Index durch. Fail-closed."""
     try:
         from backend import wissensgraph_extraktion as _wgx
@@ -3540,16 +3560,65 @@ def _is_kb_group_editor(user: str, group: dict) -> bool:
 
 def _can_edit_kb_group(user: str, gid: str) -> bool:
     """True, wenn der Benutzer diese konkrete Wissensgruppe bearbeiten darf:
-    globaler Wissens-Editor ODER gruppenspezifischer Editor."""
+    Administrator ODER lesen+schreiben in dieser Gruppe."""
     if _may_edit_knowledge(user):
         return True
     from backend import knowledge_groups as kg
     return _is_kb_group_editor(user, kg.get_group(gid))
 
 
+# Leserechte je Wissensgruppe (2026-12-01): EINE Regel in backend/wissen_rechte.py.
+# Die Lambdas loesen die Namen erst beim Aufruf auf – die Funktionen stehen
+# teils weiter unten in dieser Datei.
+from backend import wissen_rechte as _wissen_rechte  # noqa: E402
+
+
+def _wissen_admin(user: str) -> bool:
+    """Admin im WISSEN – NUR in einer am Zahnrad erhoehten Sitzung.
+
+    Betreiberentscheid 2026-12-01: "Admin hat erst Rechte NACH Zahnrad". Strenger
+    als ``_user_is_admin`` an zwei Stellen, beide gemessen:
+
+    * OHNE Sitzungskontext (Cron, Short Tracks, Mail-Regeln, AI-Maus-Lauf …) gilt
+      ``_user_is_admin`` das KONTO – hier gilt dann: kein Admin, es zaehlen die
+      Gruppenrechte des Kontos.
+    * Ein eingeloester Abruf-Schluessel (``?token=`` an Download-Links) traegt
+      den Stand der Sitzung BEIM AUSSTELLEN (``eingeschraenkt``). Gibt der Admin
+      die Erhoehung danach am Zahnrad ab, galte ein frueher ausgestellter
+      Schluessel weiter als Admin. Geprueft wird deshalb die Erhoehung JETZT, an
+      der KENNUNG der Sitzung (``_sitzung_herkunft``), die beide Wege setzen.
+    Fail-closed bei jedem Fehler."""
+    try:
+        u = _norm_login(user)
+        kx, hk = _sitzung_kontext.get(), _sitzung_herkunft.get()
+        if not u or kx is None or hk is None or kx[0] != u or hk[0] != u:
+            return False
+        if len(kx) > 2 and kx[2]:                     # App-/SSO-Sitzung: nie
+            return False
+        if not kx[1] or not _sitzung.erhoeht_kennung(hk[2]):
+            return False
+        return bool(_user_is_admin(user))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+_wissen_rechte.einrichten(
+    ist_admin=lambda u: _wissen_admin(u),
+    gruppen_dns=lambda u: _user_group_dns_cache.get(_norm_login(u), []),
+    gruppe_passt=lambda dns, raw: _member_of_any_group(dns, raw),
+    norm=lambda n: _norm_login(n),
+)
+
+
+def _wissen_lesbar(user: str):
+    """Lesbare Wissensgruppen: ``None`` = alles (Administrator), sonst Menge."""
+    return _wissen_rechte.lesbare_gruppen(user)
+
+
 # Felder der Gruppenliste, die die BERECHTIGUNGSKONFIGURATION preisgeben:
 # AD-Kontonamen (``editors_users``) und AD-Gruppen-DNs (``editors_group``).
-_KB_EDITOR_FIELDS = ("editors_users", "editors_group")
+_KB_EDITOR_FIELDS = ("editors_users", "editors_group",
+                     "readers_users", "readers_group", "readers_alle")
 
 
 def _kb_strip_editor_fields(user: str, data: dict) -> dict:
@@ -3574,16 +3643,16 @@ def _kb_strip_editor_fields(user: str, data: dict) -> dict:
         groups = data.get("groups")
         if not isinstance(groups, list):
             return data
-        alles_erlaubt = _may_edit_knowledge(user) or _is_admin_user(user)
+        # Seit 2026-12-01 vergeben NUR Administratoren Rechte – auch ein
+        # Editor der Gruppe sieht die Berechtigungsfelder nicht mehr.
+        if _may_edit_knowledge(user):
+            return data
         out = []
         for g in groups:
             if not isinstance(g, dict):
                 out.append(g)
                 continue
-            if alles_erlaubt or _is_kb_group_editor(user, g):
-                out.append(g)
-            else:
-                out.append({k: v for k, v in g.items() if k not in _KB_EDITOR_FIELDS})
+            out.append({k: v for k, v in g.items() if k not in _KB_EDITOR_FIELDS})
         return {**data, "groups": out}
     except Exception:  # noqa: BLE001
         return {**data, "groups": [
@@ -13442,12 +13511,9 @@ async def save_settings(request: Request, user: str = Depends(require_local_auth
         config.save_setting("ad_allowed_users", body["ad_allowed_users"])
     if "ad_allowed_group" in body:
         config.save_setting("ad_allowed_group", body["ad_allowed_group"])
-    if "ad_knowledge_editors" in body:
-        config.save_setting("ad_knowledge_editors", body["ad_knowledge_editors"])
-        _knowledge_editor_cache.clear()  # Cache leeren → Benutzer müssen sich für Gruppenprüfung neu einloggen
-    if "ad_knowledge_editors_group" in body:
-        config.save_setting("ad_knowledge_editors_group", body["ad_knowledge_editors_group"])
-        _knowledge_editor_cache.clear()
+    # ad_knowledge_editors(_group): seit 2026-12-01 entfallen – Rechte gibt es
+    # nur noch je Wissensgruppe (Einstellungen → Wissen → Wissensgruppen).
+    # Ein alter Client, der die Felder noch schickt, setzt damit nichts mehr.
     if "ad_internet_users" in body:
         config.save_setting("ad_internet_users", body["ad_internet_users"])
         _internet_access_cache.clear()
@@ -13653,8 +13719,6 @@ async def get_ad_status(user: str = Depends(require_local_auth)):
     ad_domain = config.get_setting("ad_domain", "")
     allowed_users = config.get_setting("ad_allowed_users", "")
     allowed_group = config.get_setting("ad_allowed_group", "")
-    knowledge_editors = config.get_setting("ad_knowledge_editors", "")
-    knowledge_editors_group = config.get_setting("ad_knowledge_editors_group", "")
 
     reachable = None
     if ad_server and ad_domain:
@@ -13701,13 +13765,6 @@ async def get_ad_status(user: str = Depends(require_local_auth)):
             # Nichts eingetragen = NIEMAND (explizites Opt-in, wie bei den uebrigen
             # Feldern dieses Panels). Hiess bis 2026-07-29 "open" = alle AD-User.
             "none"
-        ),
-        "knowledge_editors": knowledge_editors,
-        "knowledge_editors_group": knowledge_editors_group,
-        "knowledge_edit_mode": (
-            "group"     if knowledge_editors_group else
-            "users"     if knowledge_editors else
-            "none"      # nichts konfiguriert → nur lokale Admins (kein globaler Editor)
         ),
         "internet_users": config.get_setting("ad_internet_users", ""),
         "internet_group": config.get_setting("ad_internet_group", ""),
@@ -20545,7 +20602,7 @@ async def muster_quelle_aendern(aid: str, qid: str, request: Request,
         if not isinstance(body.get("gruppen"), list):
             return JSONResponse({"error": "gruppen: Liste erwartet."}, status_code=400)
         gruppen = _gruppen_normieren(body.get("gruppen"))
-        vorhanden = {g["id"] for g in await asyncio.to_thread(_kg.auswahlliste)}
+        vorhanden = {g["id"] for g in await asyncio.to_thread(_muster_lesbare_gruppen, user)}
         fremd = [g for g in gruppen if g not in vorhanden]
         if fremd:
             return JSONResponse({"error": f"Unbekannte Wissensgruppe: {', '.join(fremd)}"}, status_code=400)
@@ -20754,9 +20811,17 @@ async def muster_dokument(aid: str, q: str = "", d: str = "", user: str = Depend
 async def muster_gruppen(user: str = Depends(require_muster_access)):
     """Wissensgruppen zur Auswahl als Quelle (nur Kennung, Name, Anzahl) – ohne
     die Editoren-Felder (Berechtigungskonfiguration, siehe _kb_strip_editor_fields)."""
-    from backend import knowledge_groups as _kg
-    gruppen = await asyncio.to_thread(_kg.auswahlliste)
+    gruppen = await asyncio.to_thread(_muster_lesbare_gruppen, user)
     return JSONResponse({"ok": True, "gruppen": gruppen})
+
+
+def _muster_lesbare_gruppen(user: str) -> list:
+    """Wissensgruppen, die ``user`` als Quelle waehlen darf: die LESBAREN
+    (seit 2026-12-01). Eine fremde Gruppe als Quelle waere ein Leseweg an der
+    Schranke vorbei – die Analyse liest den Inhalt ihrer Dokumente."""
+    from backend import knowledge_groups as _kg
+    lesbar = _wissen_lesbar(user)
+    return [g for g in _kg.auswahlliste() if lesbar is None or g["id"] in lesbar]
 
 
 @app.get("/api/admin/muster/analysen")
@@ -25181,7 +25246,7 @@ async def _support_run_query(body: dict, user: str) -> dict:
     if use_rag:
         try:
             from backend.tools.knowledge import rag_search
-            results = await rag_search(query, _support_count(_sacfg, "rag_results", _SUPPORT_RAG_DEFAULT), groups=kb_groups or None)
+            results = await rag_search(query, _support_count(_sacfg, "rag_results", _SUPPORT_RAG_DEFAULT), groups=kb_groups or None, leser=user)
             rag_max = max((s for s, _, _ in results), default=1.0) or 1.0
             for score, rel, chunk in results:
                 pct = round(score * 100) if rag_max <= 1.0 else round(score / rag_max * 100)
@@ -26257,8 +26322,14 @@ async def set_compact_config(request: Request, user: str = Depends(require_knowl
 
 @app.get("/api/knowledge/files")
 async def get_knowledge_files(user: str = Depends(require_auth)):
-    """Gibt alle indizierten Dateien gruppiert nach Ordner zurück."""
+    """Gibt die indizierten Dateien gruppiert nach Ordner zurück – seit
+    2026-12-01 nur die, die der Benutzer lesen darf (Administratoren alle)."""
+    return JSONResponse(await asyncio.to_thread(_kb_dateien_je_ordner, user))
+
+
+def _kb_dateien_je_ordner(user: str) -> list:
     from backend.tools.knowledge import _get_folders, _all_files, PROJECT_ROOT
+    lesbar = _wissen_lesbar(user)
     folders = _get_folders()
     result = []
     for folder in folders:
@@ -26276,8 +26347,11 @@ async def get_knowledge_files(user: str = Depends(require_auth)):
                 except ValueError:
                     rel = str(f)
                 files.append({"path": rel, "name": f.name, "size": size_str})
+        if lesbar is not None and files:
+            erlaubt = set(_wissen_rechte.pfade_filtern(user, [x["path"] for x in files], lesbar))
+            files = [x for x in files if x["path"] in erlaubt]
         result.append({"folder": rel_folder, "exists": folder.exists(), "files": files})
-    return JSONResponse(result)
+    return result
 
 
 @app.delete("/api/knowledge/files")
@@ -26810,6 +26884,12 @@ async def read_knowledge_file(path: str, user: str = Depends(require_auth_or_age
                 continue
     if not allowed:
         return JSONResponse({"error": "Zugriff verweigert"}, status_code=403)
+    # Leserecht je Wissensgruppe (2026-12-01). 404 statt 403: ob es die Datei
+    # gibt, ist selbst eine Information. Erfahrungswissen (LEARNED_DIR) liegt
+    # in keiner Gruppe und bleibt wie bisher.
+    if not _liegt_unter(resolved, LEARNED_DIR) and not await asyncio.to_thread(
+            _wissen_rechte.darf_pfad_lesen, user, str(resolved)):
+        return JSONResponse({"error": "Datei nicht gefunden"}, status_code=404)
     if not resolved.is_file():
         return JSONResponse({"error": "Datei nicht gefunden"}, status_code=404)
     try:
@@ -26857,6 +26937,12 @@ async def read_knowledge_file_raw(path: str, user: str = Depends(require_auth_or
                 continue
     if not allowed:
         return JSONResponse({"error": "Zugriff verweigert"}, status_code=403)
+    # Leserecht je Wissensgruppe (2026-12-01). 404 statt 403: ob es die Datei
+    # gibt, ist selbst eine Information. Erfahrungswissen (LEARNED_DIR) liegt
+    # in keiner Gruppe und bleibt wie bisher.
+    if not _liegt_unter(resolved, LEARNED_DIR) and not await asyncio.to_thread(
+            _wissen_rechte.darf_pfad_lesen, user, str(resolved)):
+        return JSONResponse({"error": "Datei nicht gefunden"}, status_code=404)
     if not resolved.is_file():
         return JSONResponse({"error": "Datei nicht gefunden"}, status_code=404)
     # inline fuer PDF/Rasterbild/Text (Hover-Vorschau im <iframe>), alles
@@ -29441,6 +29527,12 @@ async def wissen_pending_similar(doc_id: str, user: str = Depends(require_auth))
     try:
         from backend.tools import knowledge as _k
         treffer = await asyncio.to_thread(_k.find_similar_existing, doc)
+        # Leserecht (2026-12-01): die Treffer tragen Chunk-Text – nur aus
+        # Dateien, die der Benutzer lesen darf.
+        items = treffer.get("items") or []
+        erlaubt = set(await asyncio.to_thread(
+            _wissen_rechte.pfade_filtern, user, [i.get("file") for i in items]))
+        treffer = {**treffer, "items": [i for i in items if i.get("file") in erlaubt]}
         return JSONResponse({"ok": True, **treffer})
     except Exception as e:
         # Die Aehnlichkeitspruefung ist eine HILFE, keine Bedingung. Faellt sie
@@ -30488,9 +30580,36 @@ async def knowledge_groups_list(user: str = Depends(require_auth)):
         # Im Thread: Index + Plattendurchlauf ueber alle Wissensordner.
         paths = await asyncio.to_thread(known_paths_with_disk)
         data = await asyncio.to_thread(kg.list_groups, paths)
+        data = await asyncio.to_thread(_kb_gruppen_sichtbar, user, data)
         return JSONResponse({"ok": True, **_kb_strip_editor_fields(user, data)})
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+def _kb_gruppen_sichtbar(user: str, data: dict) -> dict:
+    """Gruppenliste auf die LESBAREN Gruppen schneiden (seit 2026-12-01).
+
+    Diese Liste speist den Gruppenfilter in /chat und /support – deren
+    Vorbelegung ("alle ausgewaehlt") ist damit genau das, was der Benutzer
+    lesen darf. Jede Gruppe traegt ``recht`` (``rw``/``r``). Ungruppiertes
+    sehen nur Administratoren: fuer alle anderen faellt ``ungrouped_count``
+    auf ``None`` und ``darf_ungruppiert`` auf False – der Client blendet den
+    Eintrag "ungruppiert" dann aus. Fail-closed: ein Fehler ergibt keine
+    Gruppe."""
+    try:
+        rechte = _wissen_rechte.rechte_je_gruppe(user)
+        admin = _wissen_rechte.ist_admin(user)
+    except Exception as e:  # noqa: BLE001
+        print(f"[knowledge] Gruppenrechte fuer {user!r} nicht ermittelbar: {e}", flush=True)
+        rechte, admin = {}, False
+    gruppen = []
+    for g in data.get("groups") or []:
+        if isinstance(g, dict) and g.get("id") in rechte:
+            gruppen.append({**g, "recht": rechte[g["id"]]})
+    out = {**data, "groups": gruppen, "darf_ungruppiert": bool(admin)}
+    if not admin:
+        out["ungrouped_count"] = None
+    return out
 
 
 @app.get("/api/knowledge/content_search")
@@ -30504,13 +30623,16 @@ async def knowledge_content_search(q: str = "", user: str = Depends(require_auth
     from backend.tools.knowledge import content_search_paths
     try:
         files = await asyncio.to_thread(content_search_paths, q)
+        # Leserecht (2026-12-01): ein Treffer verraet, DASS der Begriff in
+        # einer Datei steht – nur lesbare Dateien kommen zurueck.
+        files = await asyncio.to_thread(_wissen_rechte.pfade_filtern, user, files)
         return JSONResponse({"ok": True, "files": files})
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
 @app.get("/api/knowledge/groups/ungrouped")
-async def knowledge_groups_ungrouped(user: str = Depends(require_auth)):
+async def knowledge_groups_ungrouped(user: str = Depends(require_knowledge_editor)):
     """Listet alle Wissensdateien ohne Gruppen-Zuordnung (relative Pfade) –
     die Datei-Liste zur "ungruppiert"-Zeile der Gruppen-Uebersicht.
     Basis ist wie bei GET /api/knowledge/groups Index + Platte, damit
@@ -30555,11 +30677,14 @@ def _kb_editorfelder_schranke(user: str, gid: str, body: dict) -> dict:
     raus = dict(body)
     for feld in _KB_EDITOR_FIELDS:
         neu = raus.pop(feld, None)
-        if neu is None:
+        # Seit 2026-12-01 sieht ein Nicht-Administrator die Felder gar nicht
+        # mehr (``_kb_strip_editor_fields``) – ein leerer bzw. falscher Wert
+        # ist dann "nicht angefasst", kein Versuch, Rechte zu entziehen.
+        if neu is None or neu == "" or neu is False:
             continue
         if str(neu).strip() != str(bisher.get(feld) or "").strip():
             raise HTTPException(status_code=403,
-                detail="Nur globale Wissens-Editoren dürfen die Editoren einer Gruppe ändern")
+                detail="Nur Administratoren dürfen die Berechtigungen einer Wissensgruppe ändern")
     return raus
 
 
@@ -30648,15 +30773,17 @@ async def knowledge_groups_update(gid: str, request: Request, user: str = Depend
             editors_users=body.get("editors_users"),
             editors_group=body.get("editors_group"),
             folders=folders,
+            readers_users=body.get("readers_users"),
+            readers_group=body.get("readers_group"),
+            readers_alle=(body.get("readers_alle") is True) if "readers_alle" in body else None,
         )
     except KeyError:
         return JSONResponse({"ok": False, "error": "Gruppe nicht gefunden"}, status_code=404)
-    # Rechte: die Editoren einer Gruppe bestimmen, wer ihr Wissen pflegen darf
-    editoren = {k: body.get(k) for k in ("editors_users", "editors_group")
-                if body.get(k) is not None}
+    # Rechte: Editoren (lesen+schreiben) und Leser einer Gruppe
+    editoren = {k: body.get(k) for k in _KB_EDITOR_FIELDS if body.get(k) is not None}
     _aktivitaet(user, "wissen", "gruppe_geaendert", gid, rechte=bool(editoren),
-                felder=sorted(k for k in ("name", "color", "order", "editors_users",
-                                          "editors_group", "folders") if body.get(k) is not None),
+                felder=sorted(k for k in ("name", "color", "order", "folders", *_KB_EDITOR_FIELDS)
+                              if body.get(k) is not None),
                 name=body.get("name"), ordner=folders, **editoren)
     return JSONResponse({"ok": True, "group": g})
 
@@ -30681,9 +30808,15 @@ async def knowledge_groups_delete(gid: str, user: str = Depends(require_auth)):
 async def knowledge_assignments_get(path: str = "", user: str = Depends(require_auth)):
     """Liefert die Gruppenzuordnungen einer Datei bzw. die komplette Zuordnungs-Map."""
     from backend import knowledge_groups as kg
+    lesbar = await asyncio.to_thread(_wissen_lesbar, user)
     if path:
+        if not _wissen_rechte.darf_pfad_lesen(user, path, lesbar):
+            return JSONResponse({"ok": False, "error": "Datei nicht gefunden"}, status_code=404)
         return JSONResponse({"ok": True, "path": path, "groups": kg.get_assignment(path)})
-    return JSONResponse({"ok": True, "assignments": kg.get_assignments_map()})
+    karte = kg.get_assignments_map()
+    if lesbar is not None:
+        karte = {p: g for p, g in karte.items() if set(g or ()) & lesbar}
+    return JSONResponse({"ok": True, "assignments": karte})
 
 
 @app.post("/api/knowledge/assignments")

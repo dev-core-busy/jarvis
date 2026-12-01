@@ -23,7 +23,8 @@
     // eingeschaltetem Skill eine Spalte
     var BEREICHE = [
         { sub: 'login',      users: 'ad-allowed-users',         group: 'ad-allowed-group',           key: 'rmx.col_login' },
-        { sub: 'knowledge',  users: 'ad-knowledge-editors',     group: 'ad-knowledge-editors-group', key: 'rmx.col_knowledge' },
+        // 'knowledge' (globale Wissenseditoren) entfiel 2026-12-01: Rechte im Wissen
+        // vergibt der Administrator je Wissensgruppe (Einstellungen -> Wissen).
         { sub: 'sap',        users: 'sap-allowed-users',        group: 'sap-allowed-group',          key: 'rmx.col_sap',        skill: true },
         { sub: 'vemas',      users: 'vemas-allowed-users',      group: 'vemas-allowed-group',        key: 'rmx.col_vemas',      skill: true },
         { sub: 'email',      users: 'email-allowed-users',      group: 'email-allowed-group',        key: 'rmx.col_email',      skill: true },

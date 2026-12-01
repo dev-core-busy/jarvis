@@ -78,7 +78,9 @@ const AD = {
     configured: true, reachable: true, server: 'dc.firma.local', domain: 'firma.local',
     access_mode: 'users_group',
     allowed_users: 'Bob, carla', allowed_group: GRP_ALLE + '\n' + GRP_IT,
-    knowledge_editors: 'carla', knowledge_editors_group: '',
+    // Bis 2026-12-01 stand hier die Spalte "Wissen" (globale Wissenseditoren,
+    // entfallen). Die Szenarien laufen seitdem ueber die Skill-Spalte E-Mail.
+    email_users: 'carla', email_group: '',
     sap_users: 'bob', sap_group: GRP_IT,
     vemas_users: 'vera', vemas_group: '',          // Bereich ausgeblendet
     internet_users: '', internet_group: GRP_ALLE,
@@ -119,7 +121,7 @@ async function seite(opt) {
     if (opt.vorab) opt.vorab(w);
     // SAP als eingeschaltet melden (wie app.js::_rechteBereich bei aktivem
     // Skill), VEMAS bleibt aus. opt.bereiche ersetzt die Meldung ganz.
-    w._rechteBereiche = opt.bereiche !== undefined ? opt.bereiche : { sap: true, vemas: false };
+    w._rechteBereiche = opt.bereiche !== undefined ? opt.bereiche : { sap: true, vemas: false, email: true };
     for (const m of MODULE) w.eval(lies(m));
     w.document.dispatchEvent(new w.Event('DOMContentLoaded', { bubbles: true }));
     await schlaf(80);
@@ -171,11 +173,11 @@ check('die Tabelle steht auf der Seite, ohne Klick', !!s.$('rmx-tabwrap')
 check('kein Popup mehr (#rmx-modal existiert nicht)', s.$('rmx-modal') === null);
 // Erwartung: die vier Bereiche ohne Skill plus SAP (gemeldet). Die Spalten-
 // Namen kommen aus i18n, also aus derselben Quelle wie im Modul.
-const sichtbar = ['login', 'knowledge', 'sap', 'internet', 'admins'].map(k => t('rmx.col_' + k));
+const sichtbar = ['login', 'sap', 'email', 'internet', 'admins'].map(k => t('rmx.col_' + k));
 const kopf = [...s.d.querySelectorAll('#rmx-tabwrap thead th')].slice(1, -1).map(th => th.textContent.replace(/[\u25B2\u25BC]/g, ''));
 check('Spalten = Bereiche ohne Skill + gemeldete Skill-Bereiche', kopf.join('|') === sichtbar.join('|'),
       kopf.join('|') + ' gegen ' + sichtbar.join('|'));
-for (const k of ['email', 'tracks', 'jiraassist', 'aimouse', 'claudesub', 'excel'])
+for (const k of ['tracks', 'jiraassist', 'aimouse', 'claudesub', 'excel'])
     check('ohne Skill-Meldung keine Spalte: ' + k, !kopf.includes(t('rmx.col_' + k)));
 check('VEMAS (ausgeblendet) ist keine Spalte', !kopf.includes(t('rmx.col_vemas')));
 check('SAP (eingeblendet) ist Spalte', kopf.includes(t('rmx.col_sap')));
@@ -192,7 +194,7 @@ if (!zeilen(s).length) fruehesEnde('Tabelle leer');
 
 // ── 2. Kaestchen ───────────────────────────────────────────────────────────
 section('2. Kaestchen spiegeln den Bestand');
-const L = t('rmx.col_login'), K = t('rmx.col_knowledge'), S = t('rmx.col_sap'), A = t('rmx.col_admins'), I = t('rmx.col_internet');
+const L = t('rmx.col_login'), K = t('rmx.col_email'), S = t('rmx.col_sap'), A = t('rmx.col_admins'), I = t('rmx.col_internet');
 const erwartet = [['Bob', L, true], ['Bob', S, true], ['Bob', A, false], ['carla', K, true], ['carla', S, false],
                   ['IT, Team', L, true], ['IT, Team', S, true], ['Alle', I, true], ['Alle', S, false], ['admin1', A, true]];
 for (const [n, sp, v] of erwartet) {
@@ -206,7 +208,7 @@ section('3. Uebernehmen: nur Zu-/Abgaenge, Rest unveraendert');
 klick(s, kaestchen(s, 'carla', A));        // carla -> Admin
 klick(s, kaestchen(s, 'Bob', L));          // Bob raus aus Anmeldung
 klick(s, kaestchen(s, 'IT, Team', S));     // Gruppe raus aus SAP
-klick(s, kaestchen(s, 'Alle', K));         // Gruppe -> Wissen
+klick(s, kaestchen(s, 'Alle', K));         // Gruppe -> E-Mail
 klick(s, kaestchen(s, 'Bob', S));          // Zeile heisst 'Bob', SAP-Feld traegt 'bob'
 check('Zaehler zeigt 5 Aenderungen', s.$('rmx-apply').textContent === t('rmx.apply_n').replace('{n}', '5'),
       s.$('rmx-apply').textContent);
@@ -223,7 +225,7 @@ check('ad_allowed_users = "carla"', b.ad_allowed_users === 'carla', b.ad_allowed
 check('ad_allowed_group unveraendert (DN mit Komma ganz)', b.ad_allowed_group === GRP_ALLE + '\n' + GRP_IT, JSON.stringify(b.ad_allowed_group));
 check('sap_allowed_group leer', b.sap_allowed_group === '', JSON.stringify(b.sap_allowed_group));
 check('sap_allowed_users: "bob" entfernt, obwohl die Zeile "Bob" heisst', b.sap_allowed_users === '', b.sap_allowed_users);
-check('ad_knowledge_editors_group = Alle-DN', b.ad_knowledge_editors_group === GRP_ALLE, JSON.stringify(b.ad_knowledge_editors_group));
+check('email_allowed_group = Alle-DN', b.email_allowed_group === GRP_ALLE, JSON.stringify(b.email_allowed_group));
 check('vemas_allowed_users unberuehrt', b.vemas_allowed_users === 'vera', b.vemas_allowed_users);
 check('ad_internet_group unberuehrt', b.ad_internet_group === GRP_ALLE, b.ad_internet_group);
 check('nach Erfolg: Erfolgsmeldung ohne Fehlerklasse', s.$('rmx-status').textContent === t('rmx.saved')
@@ -287,8 +289,8 @@ await schlaf(80);
 const b4 = s.posts[0] || {};
 check('Uebernehmen: Bob aus ad_allowed_users entfernt', b4.ad_allowed_users === 'carla', b4.ad_allowed_users);
 check('Uebernehmen: bob aus sap_allowed_users entfernt (Gross/klein)', b4.sap_allowed_users === '', JSON.stringify(b4.sap_allowed_users));
-check('Uebernehmen: uebrige Bereiche unberuehrt', b4.ad_admins === 'admin1' && b4.ad_knowledge_editors === 'carla',
-      b4.ad_admins + ' / ' + b4.ad_knowledge_editors);
+check('Uebernehmen: uebrige Bereiche unberuehrt', b4.ad_admins === 'admin1' && b4.email_allowed_users === 'carla',
+      b4.ad_admins + ' / ' + b4.email_allowed_users);
 // alle Zeilen weg -> Leer-Hinweis, nicht "passt nicht zum Filter"
 s = await seite({});
 await schlaf(40);
@@ -414,11 +416,11 @@ check('Klick auf den grauen Haken aendert nichts', geerbt(kz(s, 'dora', L))
 check('direkter Haken ohne Gruppe bleibt bedienbar', kz(s, 'admin1', L).disabled === false);
 // NEU gesetzte Freigabe, die durch einen Gruppen-Haken ueberfluessig wird, faellt zurueck
 klick(s, kaestchen(s, 'dora', K));
-check('Positivkontrolle: dora / Wissen direkt gesetzt', kz(s, 'dora', K).checked === true);
+check('Positivkontrolle: dora / E-Mail direkt gesetzt', kz(s, 'dora', K).checked === true);
 klick(s, kaestchen(s, 'Alle', K));
-check('Gruppe bekommt Wissen: doras neuer Haken faellt auf grauen Haken zurueck',
+check('Gruppe bekommt E-Mail: doras neuer Haken faellt auf grauen Haken zurueck',
       geerbt(kz(s, 'dora', K)));
-check('BESTEHENDER Doppel-Eintrag (carla / Wissen) bleibt abwaehlbar', kz(s, 'carla', K).checked && !kz(s, 'carla', K).disabled);
+check('BESTEHENDER Doppel-Eintrag (carla / E-Mail) bleibt abwaehlbar', kz(s, 'carla', K).checked && !kz(s, 'carla', K).disabled);
 klick(s, kaestchen(s, 'carla', L));
 check('carla / Anmeldung abgewaehlt: jetzt grauer Haken, gesperrt', geerbt(kz(s, 'carla', L)));
 check('Zaehler: 2 Aenderungen (Gruppe + carla)', s.$('rmx-apply').textContent === t('rmx.apply_n').replace('{n}', '2'),
@@ -426,8 +428,8 @@ check('Zaehler: 2 Aenderungen (Gruppe + carla)', s.$('rmx-apply').textContent ==
 s.$('rmx-apply').click();
 await schlaf(80);
 const b9 = s.posts[0] || {};
-check('Gruppe Alle in ad_knowledge_editors_group', b9.ad_knowledge_editors_group === GRP_ALLE, JSON.stringify(b9.ad_knowledge_editors_group));
-check('dora NICHT direkt eingetragen (Wissen)', b9.ad_knowledge_editors === 'carla', b9.ad_knowledge_editors);
+check('Gruppe Alle in email_allowed_group', b9.email_allowed_group === GRP_ALLE, JSON.stringify(b9.email_allowed_group));
+check('dora NICHT direkt eingetragen (E-Mail)', b9.email_allowed_users === 'carla', b9.email_allowed_users);
 check('carla aus ad_allowed_users entfernt, dora nicht hinein', b9.ad_allowed_users === 'Bob', b9.ad_allowed_users);
 check('geerbte graue Haken schreiben nichts (ad_internet_users leer)', b9.ad_internet_users === '', JSON.stringify(b9.ad_internet_users));
 
@@ -617,7 +619,7 @@ section('12. Container "alte Benutzerberechtigungen" weg, Speichern fail-closed'
     s = await seite({ bereiche: null });
     const k3 = spaltenNamen(s);
     check('ohne jede Skill-Meldung: nur Bereiche ohne Skill',
-          k3.join('|') === ['login', 'knowledge', 'internet', 'admins'].map(k => t('rmx.col_' + k)).join('|'), k3.join('|'));
+          k3.join('|') === ['login', 'internet', 'admins'].map(k => t('rmx.col_' + k)).join('|'), k3.join('|'));
     // AdRechte wirft bei unbekannter Kennung (Tippfehler waere sonst stille Spalte)
     let warf = false; try { s.w.AdRechte.lesen('gibt-es-nicht'); } catch (e) { warf = true; }
     check('AdRechte.lesen wirft bei unbekannter Kennung', warf);

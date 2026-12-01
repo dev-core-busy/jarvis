@@ -70,12 +70,18 @@ PROBEN = [
      "_a = lt.minimal_wurzel\n"
      "lt.minimal_wurzel = lambda: _a() + ['--ro-bind', str(lt.PROJECT_ROOT), str(lt.PROJECT_ROOT)]",
      "der Projektbaum wird NICHT eingebunden"),
-    ("Wissensorte laufen auseinander (/mnt/jarvis-kb fehlt)",
-     "lt.WISSEN_ORTE = tuple(w for w in lt.WISSEN_ORTE if w != '/mnt/jarvis-kb')",
-     "dieselbe Menge"),
+    # Seit 2026-12-01 bindet die Shell KEINEN Wissensort mehr ein (Leserechte
+    # je Wissensgruppe); die frueheren Proben "laufen auseinander" und
+    # "data/documents als Wissensort" zielen jetzt auf diese Zusage.
+    ("Shell bindet wieder einen Wissensort ein",
+     "lt.WISSEN_ORTE = ('/mnt/rag',)",
+     "die Shell bindet keinen Wissensort ein"),
     ("data/documents als Wissensort der Shell",
      "lt.WISSEN_ORTE = lt.WISSEN_ORTE + (str(sb.DOCS_ROOT),)",
-     "data/documents ist KEIN Wissensort"),
+     "die Shell bindet keinen Wissensort ein"),
+    ("ein Leseort des Werkzeugs prueft das Leserecht nicht",
+     "sb.WISSEN_ROOTS = [r for r in sb.WISSEN_ROOTS if str(r) != '/mnt/rag']",
+     "prueft das Leserecht"),
     ("/etc-Verdeckung entfaellt",
      "lt.ETC_VERBORGEN = ()",
      "im Lauf verdeckt"),
@@ -104,7 +110,8 @@ import runpy, sys
 sys.path.insert(0, {root!r})
 import backend.lauf_tmp as lt
 import backend.sandbox as sb
-_zust = lambda: (repr(lt.minimal_wurzel()), lt.WISSEN_ORTE, lt.ETC_VERBORGEN, sb.PRIVATE_DIRS,
+_zust = lambda: (repr(lt.minimal_wurzel()), lt.minimal_wurzel, sb.WISSEN_ROOTS,
+                 lt.WISSEN_ORTE, lt.ETC_VERBORGEN, sb.PRIVATE_DIRS,
                  sb.PRIVATE_FILES, lt.WISSEN_VERDECKT, sb.wissen_intern, sb.is_sensitive,
                  sb.PRIVATE_DIR_GLOBS, __import__('pathlib').Path.is_symlink)
 vorher = _zust()

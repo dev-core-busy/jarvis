@@ -670,11 +670,18 @@ try:
     z4b = A.abgleichen()
     A._zustand_schreiben(z4b)
     dp4b = A.dpkg_laden()
-    # Positivkontrolle: der heutige Paketstand allein (der alte Weg) erklaert
-    # die entfernte Datei NICHT – sonst waere der Abschnitt trivial wahr.
-    k_alt = dict(A.kontext_laden(START), basis={"zeit": START, "versionen": dp4b["versionen"], "pfade": dp4b["liste"]})
-    if grund("entfernt", "f------------------", WEG, k_alt) is not None or dp4b["versionen"].get("foo") != "2.0":
+    # Positivkontrolle (Sandkasten): foo steht auf 2.0 und fuehrt die alte
+    # Datei nicht mehr – sonst laesst sich der Vorfall gar nicht herstellen.
+    if dp4b["versionen"].get("foo") != "2.0" or WEG in dp4b["liste"]:
         abbruch("Positivkontrolle 4b: der Vorfall laesst sich im Sandkasten nicht herstellen")
+    # Der heutige Paketstand allein (der alte Weg) erklaert die entfernte Datei
+    # NICHT – sonst waere der Abschnitt trivial wahr. Das ist eine Eigenschaft
+    # des Moduls, also ein Befund und KEIN Abbruch: ein Modul, das jede
+    # entfernte Datei erklaert, muss hier rot werden, nicht "konnte nicht
+    # laufen" melden (sonst blieb die Gegenprobe "UU: Pfad egal" stumm).
+    k_alt = dict(A.kontext_laden(START), basis={"zeit": START, "versionen": dp4b["versionen"], "pfade": dp4b["liste"]})
+    pruefe(grund("entfernt", "f------------------", WEG, k_alt) is None,
+           "alter Weg (heutiger Paketstand als Basis): entfernte Datei NICHT erklaert")
     r4b = A.uebernehmen(z4b.get("kennung", ""), "pruefer")
     pruefe(r4b["ok"], "Uebernahme trotz Paketlauf danach moeglich (%s)" % r4b.get("fehler", ""))
     b4b = A.basis_lesen() or {}

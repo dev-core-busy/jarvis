@@ -308,6 +308,9 @@ exec(_funktionen("generate_token", "verify_token", "_epoche_widerrufen", "_konto
                  # A1/A2 (2026-11-05): Reservierung vor der Pruefung, Bremsen-Ueberlauf
                  "_anmelde_reservierung", "_bremse_ueberlauf_antwort",
                  "_totp_vormerken", "_totp_qr_daten", "login", "_login_ablauf", "_anmeldung_protokollieren",
+                 # Postfach-Verknuepfung des Outlook-Add-ins (seit 2026-12-01 eine
+                 # Hilfe, die _login_ablauf IMMER ruft – ohne Token kehrt sie sofort um).
+                 "_addin_postfach_verknuepfen",
                  # Seit 2026-10-20 kann das 2FA-Geheimnis im ROOT-BROKER liegen
                  # (ein Authenticator-Eintrag fuer Anmeldung UND Freigaben). Die
                  # ECHTEN Funktionen mitschneiden, nicht nachbauen: eine Attrappe

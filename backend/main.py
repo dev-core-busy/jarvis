@@ -6085,6 +6085,39 @@ async def login(request: Request):
     return resp
 
 
+async def _addin_postfach_verknuepfen(request: Request, addin_token, username: str) -> bool:
+    """Outlook-Postfach (Exchange-Identity-Token) mit ``username`` verknuepfen.
+
+    EINE Stelle fuer beide Anmeldewege des Aufgabenfensters: Kennwort
+    (``/api/login``) und Firmenkonto (``/api/login/oidc/app-einloesen``, seit
+    2026-12-01 – vorher blieb ein Benutzer, der nur das Firmenkonto nutzt, fuer
+    immer beim Klick stehen, weil die Verknuepfung nie entstand). Aufruf erst,
+    wenn die Anmeldung VOLLSTAENDIG bestanden ist.
+
+    Ein Fehlschlag kippt die Anmeldung NIE – der Benutzer ist dann angemeldet,
+    nur eben ohne kennwortlose Anmeldung beim naechsten Mal. Rueckgabe: ob
+    verknuepft wurde."""
+    tok = addin_token.strip() if isinstance(addin_token, str) else ""
+    if not tok:
+        return False
+    try:
+        from backend import addin as _addin_mod, addin_sso as _sso  # noqa: PLC0415
+        _basis = _addin_mod.sso_basis(request, _host_pruefung.erlaubt)
+        if not _basis:
+            raise ValueError("Servername der Anfrage ist dem Server nicht bekannt "
+                             "(und keine addin_base_url gesetzt)")
+        _erw = "%s/addin/taskpane.html" % _basis
+        # Im Thread: der Abruf des Metadaten-Dokuments blockiert bis 10 s.
+        _info = await asyncio.to_thread(_sso.pruefe_token, tok, _erw)
+        _sso.verknuepfe(_info["kennung"], username)
+        print("[Add-in] Postfach mit '%s' verknuepft (kennwortlose Anmeldung "
+              "ab jetzt moeglich)" % username, flush=True)
+        return True
+    except Exception as e:  # noqa: BLE001
+        print("[Add-in] Verknuepfung nicht moeglich: %s" % e, flush=True)
+        return False
+
+
 async def _login_ablauf(request: Request):
     client_ip = request.client.host if request.client else "unknown"
 
@@ -6268,21 +6301,7 @@ async def _login_ablauf(request: Request):
     # fuehren, und genau solche Zweitfassungen laufen erfahrungsgemaess
     # auseinander. Ein Fehlschlag beim Verknuepfen kippt die Anmeldung NICHT –
     # der Benutzer ist dann angemeldet, nur eben ohne SSO beim naechsten Mal.
-    _addin_tok = str(body.get("addin_token") or "").strip()
-    if _addin_tok:
-        try:
-            from backend import addin as _addin_mod, addin_sso as _sso
-            _basis = _addin_mod.sso_basis(request, _host_pruefung.erlaubt)
-            if not _basis:
-                raise ValueError("Servername der Anfrage ist dem Server nicht bekannt "
-                                 "(und keine addin_base_url gesetzt)")
-            _erw = "%s/addin/taskpane.html" % _basis
-            _info = _sso.pruefe_token(_addin_tok, _erw)
-            _sso.verknuepfe(_info["kennung"], username)
-            print("[Add-in] Postfach mit '%s' verknuepft (kennwortlose Anmeldung "
-                  "ab jetzt moeglich)" % username, flush=True)
-        except Exception as e:  # noqa: BLE001
-            print("[Add-in] Verknuepfung nicht moeglich: %s" % e, flush=True)
+    await _addin_postfach_verknuepfen(request, body.get("addin_token"), username)
 
     # Desktop-Session im Hintergrund wechseln.
     #
@@ -7222,6 +7241,10 @@ async def _oidc_app_einloesen_ablauf(request: Request):
     else:
         daten["idp_zugaenge"] = await _idp_zugaenge_uebernehmen(
             konto, eintrag.get("zugaenge") or {})
+        # Outlook: Postfach verknuepfen wie bei der Kennwortanmeldung – ab dem
+        # naechsten Start meldet sich das Fenster dann ohne Dialog an.
+        if art == "outlook":
+            await _addin_postfach_verknuepfen(request, body.get("addin_token"), konto)
     return JSONResponse(daten)
 
 

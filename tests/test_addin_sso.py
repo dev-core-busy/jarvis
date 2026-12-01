@@ -219,6 +219,44 @@ muss_scheitern(token_bauen(rumpf_extra={"appctx": {"amurl": "https://boese.examp
 muss_scheitern(token_bauen(), "https://fremd.local/addin/taskpane.html",
                "Token fuer ein anderes Add-in wird abgewiesen", "andere adresse")
 
+# Exchange stellt das Token fuer die VOLLE SourceLocation aus – mit dem
+# ``?mv=<Version>``, das backend/addin.py anhaengt. Bis 2026-12-01 scheiterte
+# genau daran JEDE kennwortlose Anmeldung (ECHT-Journal). Die Form wird aus
+# addin.py gelesen, nicht abgeschrieben: aendert sich das Manifest, merkt es
+# dieser Test.
+_ADDIN_PY = (ROOT / "backend" / "addin.py").read_text(encoding="utf-8")
+_mv = re.search(r'^ADDIN_VERSION = "([^"]+)"', _ADDIN_PY, re.M)
+_tp = re.search(r'"%s(/addin/taskpane\.html\?mv=)%s" % \(basis, ADDIN_VERSION\)', _ADDIN_PY)
+if not _mv or not _tp:
+    print("ABBRUCH: Manifest-Adresse in backend/addin.py nicht gefunden", file=sys.stderr)
+    sys.exit(2)
+_AUD_MANIFEST = "https://jarvis.test.local" + _tp.group(1) + _mv.group(1)
+try:
+    _k_mv = sso.pruefe_token(token_bauen(rumpf_extra={"aud": _AUD_MANIFEST}), AUD)["kennung"]
+    pruefe(_k_mv == info["kennung"],
+           "Token fuer die Manifest-Adresse (%s) wird angenommen, gleiche Kennung"
+           % _AUD_MANIFEST.split("/addin/", 1)[1])
+except sso.SsoFehler as e:
+    pruefe(False, "Token fuer die Manifest-Adresse mit ?mv= abgewiesen: %s" % e)
+for _v in ("1", "1.2", "10.20.30.40"):
+    try:
+        sso.pruefe_token(token_bauen(rumpf_extra={"aud": AUD + "?mv=" + _v}), AUD)
+        pruefe(True, "?mv=%s wird angenommen (aeltere Manifeste)" % _v)
+    except sso.SsoFehler as e:
+        pruefe(False, "?mv=%s abgewiesen: %s" % (_v, e))
+for _abfr, _warum in (("?mv=1.2.0.0&x=1", "zweiter Parameter"),
+                      ("?x=1", "fremder Parameter"),
+                      ("?mv=", "leere Version"),
+                      ("?mv=1.2.0.0.0", "fuenf Stellen"),
+                      ("?mv=1.a", "keine Zahl"),
+                      ("?mv=1.2.0.0#x", "Fragment")):
+    muss_scheitern(token_bauen(rumpf_extra={"aud": AUD + _abfr}), AUD,
+                   "aud mit %s (%s) wird abgewiesen" % (_abfr, _warum), "andere adresse")
+muss_scheitern(token_bauen(rumpf_extra={"aud": "https://fremd.local/addin/taskpane.html?mv=1.2.0.0"}),
+               AUD, "fremde Adresse mit ?mv= bleibt fremd", "andere adresse")
+muss_scheitern(token_bauen(rumpf_extra={"aud": "https://jarvis.test.local/addin/anderes.html?mv=1.2.0.0"}),
+               AUD, "anderer Pfad mit ?mv= bleibt fremd", "andere adresse")
+
 # Ohne hinterlegte EWS-Adresse gibt es KEIN SSO (fail-closed).
 _echte_hosts = sso.erlaubte_hosts
 sso.erlaubte_hosts = lambda: set()
@@ -301,14 +339,111 @@ pruefe("generate_token" in _ep, "stellt ein regulaeres Jarvis-Token aus")
 pruefe('"unbekannt": True' in _ep,
        "unverknuepftes Postfach ist KEIN Fehler, sondern der erste Start")
 
-# Die Erstverknuepfung haengt am regulaeren Login – nicht an einem zweiten,
-# halb nachgebauten Anmeldeweg.
-_login = MAIN.split('@app.post("/api/login")', 1)[1].split("@app.", 1)[0]
-pruefe("addin_token" in _login, "/api/login nimmt das Add-in-Token entgegen")
-pruefe("verknuepfe" in _login, "/api/login speichert die Verknuepfung")
-_pos_tok = _login.index("token = generate_token")
-pruefe(_login.index("addin_token") > _pos_tok,
+# Die Erstverknuepfung haengt an den regulaeren Anmeldungen (Kennwort und,
+# seit 2026-12-01, Firmenkonto) – nicht an einem eigenen, halb nachgebauten
+# Anmeldeweg. EINE Hilfe fuer beide, gemessen am Syntaxbaum.
+import ast  # noqa: E402
+
+_BAUM_V = ast.parse(MAIN)
+_FN_V = {n.name: n for n in ast.walk(_BAUM_V)
+         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+_HILFE = "_addin_postfach_verknuepfen"
+
+
+def _hilfe_aufrufe(fn):
+    """Aufrufe der Verknuepfungs-Hilfe in ``fn`` (awaited Call-Knoten)."""
+    return [n.value for n in ast.walk(fn) if isinstance(n, ast.Await)
+            and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)
+            and n.value.func.id == _HILFE]
+
+
+def _token_zeile(fn):
+    """Zeile von ``token = generate_token(...)`` in ``fn`` (oder None)."""
+    for n in ast.walk(fn):
+        if (isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
+                and isinstance(n.value.func, ast.Name) and n.value.func.id == "generate_token"
+                and any(isinstance(t, ast.Name) and t.id == "token" for t in n.targets)):
+            return n.lineno
+    return None
+
+
+def _holt_addin_token(aufruf):
+    """Zweites Argument ist ``body.get("addin_token")``."""
+    if len(aufruf.args) < 3:
+        return False
+    a = aufruf.args[1]
+    return (isinstance(a, ast.Call) and isinstance(a.func, ast.Attribute)
+            and a.func.attr == "get" and bool(a.args)
+            and isinstance(a.args[0], ast.Constant) and a.args[0].value == "addin_token")
+
+
+_hf = _FN_V.get(_HILFE)
+_lg_fn = _FN_V.get("_login_ablauf")
+_oa_fn = _FN_V.get("_oidc_app_einloesen_ablauf")
+if _hf is None or _lg_fn is None or _oa_fn is None:
+    print("ABBRUCH: %s/_login_ablauf/_oidc_app_einloesen_ablauf nicht gefunden" % _HILFE,
+          file=sys.stderr)
+    sys.exit(2)
+_hz = {}
+for _k in ast.walk(_hf):
+    if isinstance(_k, ast.Attribute):
+        _hz.setdefault(_k.attr, _k.lineno)
+    elif isinstance(_k, ast.Name):
+        _hz.setdefault(_k.id, _k.lineno)
+pruefe(-1 < _hz.get("sso_basis", 10**9) < _hz.get("pruefe_token", -1) < _hz.get("verknuepfe", -1),
+       "Hilfe: Zieladresse ueber sso_basis, Token pruefen, DANN verknuepfen")
+pruefe("basis_url" not in _hz, "Hilfe baut die Zieladresse nicht per basis_url(request)")
+_hsb = [n for n in ast.walk(_hf) if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute) and n.func.attr == "sso_basis"]
+pruefe(bool(_hsb) and len(_hsb[0].args) == 2 and isinstance(_hsb[0].args[1], ast.Attribute)
+       and _hsb[0].args[1].attr == "erlaubt",
+       "Hilfe: sso_basis bekommt die Namensliste der Host-Pruefung (erlaubt)")
+# Ein Fehlschlag darf die Anmeldung NICHT kippen: alles in try/except.
+_try = [n for n in ast.walk(_hf) if isinstance(n, ast.Try)]
+pruefe(any(any(isinstance(m, ast.Attribute) and m.attr == "verknuepfe" for m in ast.walk(t))
+           and t.handlers for t in _try),
+       "Hilfe: Pruefen/Verknuepfen steht im try – ein Fehlschlag kippt die Anmeldung nicht")
+
+_lga = _hilfe_aufrufe(_lg_fn)
+pruefe(len(_lga) == 1 and _holt_addin_token(_lga[0]),
+       "/api/login gibt body.get(\"addin_token\") an die Hilfe")
+_tz = _token_zeile(_lg_fn)
+pruefe(bool(_lga) and _tz is not None and _lga[0].lineno > _tz,
        "verknuepft wird ERST NACH vollstaendiger Authentifizierung")
+
+# Firmenkonto-Anmeldung der Apps: nur Outlook, nur nach dem Token, nicht bei
+# gesperrtem Konto (else-Zweig von ``if _block``).
+_oaa = _hilfe_aufrufe(_oa_fn)
+pruefe(len(_oaa) == 1 and _holt_addin_token(_oaa[0]),
+       "IdP-Einloesen (Apps) gibt body.get(\"addin_token\") an die Hilfe")
+_otz = _token_zeile(_oa_fn)
+pruefe(bool(_oaa) and _otz is not None and _oaa[0].lineno > _otz,
+       "IdP-Einloesen: verknuepft erst nach dem Ausstellen der Sitzung")
+
+
+def _umschliessende_ifs(fn, ziel):
+    """(If-Knoten, im_else) fuer jedes If, in dessen Zweig ``ziel`` liegt."""
+    erg = []
+    for n in ast.walk(fn):
+        if isinstance(n, ast.If):
+            for zweig, im_else in ((n.body, False), (n.orelse, True)):
+                if any(ziel in list(ast.walk(k)) for k in zweig):
+                    erg.append((n, im_else))
+    return erg
+
+
+def _ist_vergleich(test, name, wert):
+    return (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name)
+            and test.left.id == name and isinstance(test.ops[0], ast.Eq)
+            and isinstance(test.comparators[0], ast.Constant)
+            and test.comparators[0].value == wert)
+
+
+_ifs = _umschliessende_ifs(_oa_fn, _oaa[0]) if _oaa else []
+pruefe(any(_ist_vergleich(i.test, "art", "outlook") and not e for i, e in _ifs),
+       "IdP-Einloesen: verknuepft NUR fuer art == \"outlook\"")
+pruefe(any(isinstance(i.test, ast.Name) and i.test.id == "_block" and e for i, e in _ifs),
+       "IdP-Einloesen: nicht fuer ein gesperrtes Konto (else-Zweig von _block)")
 
 pruefe('"data/addin_links.json"' in SANDBOX,
        "die Verknuepfungsdatei steht in den Sandbox-Sperrlisten")
@@ -435,7 +570,8 @@ pruefe(bool(_vergl), "AD-Freigabe: alles ausser \"ja\" weist ab (fail-closed)")
 
 _lg = _fn.get("_login_ablauf")
 _lg_auf = {n for n, _ in _aufrufe(_lg)} if _lg else set()
-pruefe("sso_basis" in _lg_auf and "basis_url" not in _lg_auf,
+_hf_auf = {n for n, _ in _aufrufe(_fn[_HILFE])} if _HILFE in _fn else set()
+pruefe(_HILFE in _lg_auf and "sso_basis" in _hf_auf and "basis_url" not in _lg_auf | _hf_auf,
        "Verknuepfung bei /api/login prueft das Token ebenfalls gegen sso_basis")
 
 # Aufgabenfenster: vor einem zweiten SSO-Versuch ein FRISCHES Token holen.

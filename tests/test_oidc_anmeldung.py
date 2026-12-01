@@ -746,7 +746,7 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
               "_oidc_ursprung_sig", "_oidc_app_ursprung", "_oidc_app_parameter",
               "_oidc_office_ursprung", "_oidc_office_ursprung_zulaessig",
               "_oidc_app_freigabe", "oidc_app_bestaetigung", "oidc_app_bestaetigen",
-              "_oidc_app_einloesen_ablauf", "logout", "oidc_start",
+              "_oidc_app_einloesen_ablauf", "_addin_postfach_verknuepfen", "logout", "oidc_start",
               "_oidc_braucht_2fa", "_oidc_bindung_festschreiben", "_totp_code_pruefen",
               "oidc_bindungen_lesen", "oidc_bindung_loesen", "_oidc_ad_claim"):
         fn = FUNK[n]

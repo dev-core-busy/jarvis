@@ -58,6 +58,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -82,6 +83,27 @@ class SsoFehler(Exception):
 
 
 # ── Hilfen ──────────────────────────────────────────────────────────────────
+
+# Der EINE Abfrageteil, den unser Manifest an die Fensteradresse haengt
+# (``backend/addin.py``: ``taskpane.html?mv=<Manifest-Version>``). Exchange
+# stellt das Token fuer die VOLLE ``SourceLocation`` aus, also MIT diesem Teil.
+# Bis 2026-12-01 verglich ``pruefe_token`` ohne ihn – damit scheiterte JEDE
+# kennwortlose Anmeldung und jede Verknuepfung ("andere Adresse … ?mv=1.2.0.0",
+# ECHT-Journal). Erlaubt ist genau dieser Parameter mit einer Versionsnummer,
+# nichts sonst: eine fremde Abfrage bleibt eine fremde Adresse.
+_AUD_ABFRAGE = re.compile(r"mv=\d{1,9}(?:\.\d{1,9}){0,3}")
+
+
+def _aud_ohne_version(aud: str) -> str:
+    """Zielgruppe ohne den ``?mv=``-Teil des eigenen Manifests.
+
+    Jeder andere Abfrageteil bleibt stehen – die Adresse passt dann nicht und
+    das Token wird abgewiesen (fail-closed)."""
+    basis, trenner, abfrage = (aud or "").partition("?")
+    if trenner and _AUD_ABFRAGE.fullmatch(abfrage):
+        return basis
+    return aud or ""
+
 
 def _b64url(teil: str) -> bytes:
     """base64url ohne Polster dekodieren (JWT laesst das '=' weg)."""
@@ -372,8 +394,9 @@ def pruefe_token(token: str, erwartete_aud: str) -> dict[str, Any]:
             "hinterlegt ist: %s." % (amurl_host or "?", ", ".join(sorted(hosts))))
 
     # ── Ist das Token fuer UNSER Aufgabenfenster ausgestellt? ──
-    aud = str(rumpf.get("aud") or "").strip().rstrip("/")
-    if aud.lower() != (erwartete_aud or "").strip().rstrip("/").lower():
+    aud = str(rumpf.get("aud") or "").strip()
+    if (_aud_ohne_version(aud).rstrip("/").lower()
+            != (erwartete_aud or "").strip().rstrip("/").lower()):
         raise SsoFehler(
             "Das Token wurde fuer eine andere Adresse ausgestellt (%s), erwartet: %s. "
             "Meist ist das Add-in unter einer anderen Serveradresse installiert, "

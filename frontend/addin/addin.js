@@ -851,6 +851,8 @@
             } catch (e) { }
             tokenLoeschen();
             _status = null; _regeln = []; _konto = null;
+            // Wer sich abmeldet, will nicht sofort wieder angemeldet werden.
+            if (_idp) { try { _idp.autoAus(); } catch (e) { } }
             zeigeLogin('');
         });
         $('ad-theme').addEventListener('click', function () {
@@ -2317,6 +2319,12 @@
                 _idp = window.OfficeIdp.einrichten({
                     app: 'outlook', praefix: 'ad', T: T,
                     tokenSetzen: tokenSetzen,
+                    // Scheitert die kennwortlose Exchange-Anmeldung, oeffnet sich
+                    // der Firmenkonto-Dialog von selbst (einmal je Fensterlauf).
+                    auto: true,
+                    // Exchange-Token mit: der Server verknuepft das Postfach, ab
+                    // dann klappt die kennwortlose Anmeldung ohne Dialog.
+                    zusatz: function () { return _idToken ? { addin_token: _idToken } : {}; },
                     weiter: function () { melde('ad-login-status', speicherHinweis()); start(); }
                 });
             } catch (e) { _idp = null; }

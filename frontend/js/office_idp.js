@@ -25,6 +25,25 @@
    scheitert; bei "zusaetzlich" immer sichtbar. Dieselbe Regel wie im Portal
    (idp_anmeldung.js).
 
+   AUTOSTART (nur mit opts.auto, Outlook seit 2026-12-01): scheitert die
+   kennwortlose Exchange-Anmeldung, oeffnet das Fenster den Dialog SELBST,
+   statt auf den Klick zu warten. Hat der Benutzer beim IdP schon eine Sitzung
+   (oder meldet der IdP ihn ueber Windows an), schliesst sich der Dialog ohne
+   Eingabe; sonst steht dort die Anmeldemaske des Firmenkontos. Grenzen:
+     - hoechstens EINMAL je Fensterlauf, nie nach einer Abmeldung im Fenster
+       (autoAus) – sonst meldete die Abmeldung sofort wieder an;
+     - hat der Benutzer den automatisch geoeffneten Dialog selbst geschlossen
+       oder abgelehnt, oder lehnt der Server dauerhaft ab (DAUERHAFT), merkt
+       sich das Fenster das (localStorage) und wartet ab dann wieder auf den
+       Klick. Eine erfolgreiche Firmenkonto-Anmeldung hebt das auf;
+     - ohne Klick blockiert der Browser in Outlook im Web/neuem Outlook das
+       Fenster. Dort fragt Office deshalb selbst nach (promptBeforeOpen),
+       im klassischen Outlook (PC/Mac) oeffnet es sich direkt.
+
+   opts.zusatz (optional): liefert weitere Felder fuer app-einloesen – Outlook
+   schickt dort sein Exchange-Token mit, damit der Server das Postfach mit dem
+   Konto verknuepft (ab dann kennwortlos, ganz ohne Dialog).
+
    Kein window.confirm/alert: in Office-Aufgabenfenstern (WebView2) unterdrueckt.
 */
 (function () {
@@ -32,6 +51,12 @@
 
     // Benutzer hat das Dialogfenster geschlossen (Office-Fehlercode).
     var DIALOG_GESCHLOSSEN = 12006;
+    // Benutzer hat die Rueckfrage "Fenster anzeigen?" von Office abgelehnt.
+    var DIALOG_ABGELEHNT = 12009;
+    // Fehlerkennungen des Servers, bei denen ein erneuter AUTOMATISCHER Versuch
+    // beim naechsten Oeffnen nur wieder scheitern wuerde.
+    var DAUERHAFT = ['abgebrochen', 'zwei_faktor', 'keine_freigabe', 'gesperrt',
+                     'lokal', 'bindung', 'lizenz', 'name'];
 
     function b64url(bytes) {
         var s = '';
@@ -56,6 +81,14 @@
                 typeof TextEncoder === 'function');
         } catch (e) { return false; }
     }
+    // Klassisches Outlook/Excel (PC, Mac): der Dialog oeffnet sich auch ohne
+    // Klick. Alles andere laeuft im Browser und braucht die Rueckfrage.
+    function desktop() {
+        try {
+            var pf = String((window.Office && Office.context && Office.context.platform) || '');
+            return pf === 'PC' || pf === 'Mac';
+        } catch (e) { return false; }
+    }
     function dialogDa() {
         try {
             return !!(window.Office && Office.context && Office.context.ui &&
@@ -77,6 +110,10 @@
         var _lage = null;        // {aktiv, ad_modus} nach der Abfrage
         var _laeuft = false;
         var _offen = false;      // Kennwortmaske ausdruecklich aufgeklappt
+        var _autoVersucht = false; // Autostart in diesem Fensterlauf schon gelaufen
+        var _autoGesperrt = false; // nach Abmeldung im Fenster: nur noch per Klick
+        var _laufAuto = false;   // der laufende Dialog wurde automatisch geoeffnet
+        var AUTO_AUS = 'jarvis_idp_auto_aus_' + String(opts.app || '');
 
         function $(id) { return document.getElementById(id); }
 
@@ -110,6 +147,20 @@
             if (link) link.classList.toggle('hidden', !zu);
         }
 
+        function autoMerkerGesetzt() {
+            try { return window.localStorage.getItem(AUTO_AUS) === '1'; } catch (e) { return false; }
+        }
+        function autoMerker(an) {
+            try {
+                if (an) window.localStorage.setItem(AUTO_AUS, '1');
+                else window.localStorage.removeItem(AUTO_AUS);
+            } catch (e) { }
+        }
+        function autoErlaubt() {
+            return !!opts.auto && !_autoVersucht && !_autoGesperrt && !_laeuft &&
+                !autoMerkerGesetzt() && verfuegbar();
+        }
+
         function kennwortAufklappen() {
             _offen = true;
             anwenden();
@@ -131,14 +182,22 @@
             return _status;
         }
 
-        // Aufruf aus zeigeLogin(): Status (einmal) holen und anwenden.
+        // Aufruf aus zeigeLogin(): Status (einmal) holen und anwenden –
+        // mit opts.auto danach einmal selbst starten (siehe Kopf).
         function anzeigen() {
             anwenden();
-            return statusHolen().then(anwenden);
+            return statusHolen().then(function () {
+                anwenden();
+                if (autoErlaubt()) {
+                    _autoVersucht = true;
+                    starten(true);
+                }
+            });
         }
 
         function fertig() {
             _laeuft = false;
+            _laufAuto = false;
             var b = $(p + '-idp-btn');
             if (b) b.disabled = false;
         }
@@ -156,10 +215,20 @@
         }
 
         function einloesen(code, verifier) {
+            var rumpf = {};
+            try {
+                var z = typeof opts.zusatz === 'function' ? opts.zusatz() : null;
+                if (z && typeof z === 'object') {
+                    Object.keys(z).forEach(function (k) { rumpf[k] = z[k]; });
+                }
+            } catch (e) { }
+            // code und verifier ZULETZT: ein Zusatzfeld darf sie nie ersetzen.
+            rumpf.code = code;
+            rumpf.verifier = verifier;
             return fetch('/api/login/oidc/app-einloesen', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ code: code, verifier: verifier })
+                body: JSON.stringify(rumpf)
             }).then(function (r) {
                 return r.json().catch(function () { return {}; })
                     .then(function (d) { return { ok: r.ok, d: d || {} }; });
@@ -170,6 +239,7 @@
                     return;
                 }
                 opts.tokenSetzen(a.d.token);
+                autoMerker(false);
                 fertig();
                 melde('');
                 opts.weiter();
@@ -178,9 +248,11 @@
             });
         }
 
-        function starten() {
+        // auto === true nur aus anzeigen(); der Klick liefert ein Event-Objekt.
+        function starten(auto) {
             if (_laeuft || !verfuegbar()) return;
             _laeuft = true;
+            _laufAuto = auto === true;
             var b = $(p + '-idp-btn');
             if (b) b.disabled = true;
             melde(T('login.idp_laeuft', 'Anmeldung über das Firmenkonto läuft …'), '', true);
@@ -196,9 +268,20 @@
                 var url = location.origin + '/api/login/oidc/start?app=' +
                     encodeURIComponent(opts.app) + '&challenge=' + encodeURIComponent(challenge) +
                     '&zustand=' + encodeURIComponent(zustand);
+                // Nach einem Klick oeffnet der Dialog direkt. Ohne Klick (Autostart)
+                // blockiert der Browser ein Fenster – ausser im klassischen
+                // Outlook/Excel fragt Office deshalb selbst nach.
+                var frage = _laufAuto && !desktop();
                 Office.context.ui.displayDialogAsync(url,
-                    { height: 60, width: 30, promptBeforeOpen: false },
+                    { height: 60, width: 30, promptBeforeOpen: frage },
                     function (res) {
+                        // Rueckfrage abgelehnt: kein Fehler, nur nicht automatisch.
+                        if (_laufAuto && res && res.error && res.error.code === DIALOG_ABGELEHNT) {
+                            autoMerker(true);
+                            fertig();
+                            melde('');
+                            return;
+                        }
                         if (!res || String(res.status).toLowerCase() !== 'succeeded' || !res.value) {
                             scheitern(T('login.idp_err.dialog',
                                 'Das Anmeldefenster ließ sich nicht öffnen. Bitte mit Kennwort anmelden.'));
@@ -223,6 +306,9 @@
                                 return;
                             }
                             if (m.fehler || !m.code) {
+                                if (_laufAuto && DAUERHAFT.indexOf(String(m.fehler)) !== -1) {
+                                    autoMerker(true);
+                                }
                                 scheitern(fehlerText(m.fehler));
                                 return;
                             }
@@ -233,6 +319,9 @@
                             erledigt = true;
                             if (arg && arg.error === DIALOG_GESCHLOSSEN) {
                                 // Selbst geschlossen: kein Fehler, nur zurueck.
+                                // War der Dialog automatisch offen, will der
+                                // Benutzer ihn offenbar nicht – ab jetzt per Klick.
+                                if (_laufAuto) autoMerker(true);
                                 fertig();
                                 melde('');
                                 return;
@@ -254,7 +343,11 @@
             kennwortAufklappen();
         });
 
-        return { anzeigen: anzeigen, starten: starten, verfuegbar: verfuegbar };
+        // Nach einer Abmeldung im Fenster: kein Autostart mehr in diesem Lauf.
+        function autoAus() { _autoGesperrt = true; }
+
+        return { anzeigen: anzeigen, starten: starten, verfuegbar: verfuegbar,
+                 autoAus: autoAus };
     }
 
     window.OfficeIdp = { einrichten: einrichten };

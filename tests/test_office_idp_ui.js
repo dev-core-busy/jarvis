@@ -19,6 +19,12 @@
  *     Folgeweg wie nach der Kennwortanmeldung (/api/me -> Anwendung).
  *   - Einloesen scheitert -> Text, Maske offen, Knopf wieder frei.
  *   - Fenster selbst geschlossen (12006) -> kein Fehlertext, Knopf frei.
+ *   - Outlook (seit 2026-12-01): scheitert die kennwortlose Anmeldung, oeffnet
+ *     sich der Dialog OHNE Klick – einmal je Lauf, nicht nach Abmeldung, nicht
+ *     bei gesetztem Merker (selbst geschlossen/abgelehnt/dauerhafter Fehler);
+ *     im Browser mit Rueckfrage (promptBeforeOpen), am PC ohne. Excel nie.
+ *   - Outlook schickt beim Einloesen sein Exchange-Token mit (addin_token),
+ *     Excel nicht.
  *
  *   node tests/test_office_idp_ui.js        Exit 0 gruen, 1 Befund, 2 konnte nicht laufen
  *
@@ -66,12 +72,21 @@ const b64url = (buf) => Buffer.from(buf).toString('base64')
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const sha = (s) => b64url(nodeCrypto.createHash('sha256').update(s, 'ascii').digest());
 
+const AUTO_AUS = 'jarvis_idp_auto_aus_outlook';
+
 /* opt: status ({aktiv, ad_modus} | 'fehler'), ui (Dialog-API da), dialogFehlt
-   (displayDialogAsync meldet Fehlschlag), einloesen ({st, d}) */
+   (displayDialogAsync meldet Fehlschlag; Code = dialogFehlt, wenn Zahl),
+   einloesen ({st, d}), auto (Autostart NICHT per Merker abschalten),
+   platform (Office.context.platform), vorab ({Schluessel: Wert} im
+   localStorage), exToken (Exchange-Identity-Token des Postfachs).
+   Ohne opt.auto wird der Autostart per Merker abgeschaltet: die Abschnitte
+   zum Klickweg messen den Klick, nicht den Autostart. */
 function baue(name, opt) {
     const A = ADDINS[name];
     const dom = new JSDOM(A.html, { url: A.url, runScripts: 'outside-only' });
     const w = dom.window;
+    if (!opt.auto) w.localStorage.setItem(AUTO_AUS, '1');
+    Object.keys(opt.vorab || {}).forEach((k) => w.localStorage.setItem(k, opt.vorab[k]));
     const rufe = [];
     const dialoge = [];
     // WebCrypto + TextEncoder wie im Browser (jsdom bringt subtle nicht mit).
@@ -95,7 +110,14 @@ function baue(name, opt) {
                                                        username: 'm.mustermann', is_admin: false } };
             return gib(e.d, e.st);
         }
+        if (pfad === '/api/addin/sso') {
+            return gib({ ok: false, unbekannt: true, error: 'nicht verknuepft' });
+        }
+        if (pfad === '/api/login' && opt.loginOk) {
+            return gib({ success: true, token: 'TOK-PW', username: 'm.mustermann' });
+        }
         if (pfad === '/api/me') {
+            if (opt.me401) return gib({ detail: 'abgelaufen' }, 401);
             const perm = {}; perm[A.recht] = true;
             return gib({ username: 'm.mustermann', is_admin: false, permissions: perm });
         }
@@ -113,7 +135,11 @@ function baue(name, opt) {
     };
     const ui = {
         displayDialogAsync: (url, o, cb) => {
-            if (opt.dialogFehlt) { cb({ status: 'failed', error: { code: 12007 } }); return; }
+            if (opt.dialogFehlt) {
+                cb({ status: 'failed',
+                     error: { code: typeof opt.dialogFehlt === 'number' ? opt.dialogFehlt : 12007 } });
+                return;
+            }
             const d = { url, o, handler: {}, zu: 0,
                         addEventHandler: (t, f) => { d.handler[t] = f; },
                         close: () => { d.zu++; } };
@@ -122,7 +148,14 @@ function baue(name, opt) {
         }
     };
     const ctx = { requirements: { isSetSupported: () => false } };
-    if (name === 'outlook') ctx.mailbox = {};
+    if (name === 'outlook') {
+        ctx.mailbox = {};
+        if (opt.exToken) {
+            ctx.mailbox.getUserIdentityTokenAsync = (cb) =>
+                cb({ status: 'succeeded', value: opt.exToken });
+        }
+    }
+    if (opt.platform) ctx.platform = opt.platform;
     if (opt.ui !== false) ctx.ui = ui;
     w.Office = {
         onReady: (cb) => cb(A.host),
@@ -154,10 +187,17 @@ function baue(name, opt) {
     return { w, A, rufe, dialoge, $, sicht, wirklich, tokens, p: A.p };
 }
 
+// Fehlt der Dialog (Produktaenderung), schlagen die Pruefungen fehl – die
+// Hilfen werfen nicht, sonst wuerde aus einem Befund "konnte nicht laufen".
 function nachricht(d, m) {
+    if (!d || !d.handler.dialogMessageReceived) return;
     d.handler.dialogMessageReceived({ message: typeof m === 'string' ? m : JSON.stringify(m) });
 }
+function schliesse(d, code) {
+    if (d && d.handler.dialogEventReceived) d.handler.dialogEventReceived({ error: code });
+}
 function startParam(d) {
+    if (!d) return { pfad: null, app: null, challenge: null, zustand: null, rueck: null, origin: null };
     const u = new URL(d.url);
     return { pfad: u.pathname, app: u.searchParams.get('app'),
              challenge: u.searchParams.get('challenge'), zustand: u.searchParams.get('zustand'),
@@ -346,6 +386,166 @@ function startParam(d) {
             pruefe(g.wirklich(P('-user')) && !g.$(P('-idp-btn')).disabled,
                    'Dialog scheitert: Maske offen, Knopf frei');
         }
+    }
+
+    // ── Outlook: Autostart und Postfach-Verknuepfung (2026-12-01) ────────
+    const OK_STATUS = { aktiv: true, ad_modus: 'fallback' };
+    const einl = (f) => f.rufe.filter(r => r.pfad === '/api/login/oidc/app-einloesen');
+    const merker = (f) => f.w.localStorage.getItem(AUTO_AUS);
+
+    abschnitt('Outlook: Autostart am PC, Erfolg verknuepft das Postfach');
+    {
+        const f = baue('outlook', { status: OK_STATUS, auto: true, platform: 'PC', exToken: 'EX-TOK' });
+        await warte(120);
+        pruefe(f.rufe.some(r => r.pfad === '/api/addin/sso'),
+               'zuerst die kennwortlose Exchange-Anmeldung');
+        pruefe(f.dialoge.length === 1, 'Dialog oeffnet sich OHNE Klick', f.dialoge.length);
+        const d = f.dialoge[0];
+        if (d) {
+            const iSso = f.rufe.findIndex(r => r.pfad === '/api/addin/sso');
+            const iSt = f.rufe.findIndex(r => r.pfad === '/api/login/oidc/status');
+            pruefe(iSso !== -1 && iSso < iSt, 'Exchange-Versuch VOR der Firmenkonto-Abfrage');
+            pruefe(d.o && d.o.promptBeforeOpen === false, 'am PC ohne Rueckfrage', JSON.stringify(d.o));
+            const sp = startParam(d);
+            pruefe(sp.app === 'outlook', 'app=outlook', sp.app);
+            pruefe(!!f.$('ad-idp-status').querySelector('.jv-pkg-spin'), 'laufender Vorgang: drehender Kreis');
+            nachricht(d, { code: 'CODE-A', fehler: '', zustand: sp.zustand });
+            await warte(150);
+            const e = einl(f);
+            const r = (e[0] && e[0].rumpf) || {};
+            pruefe(e.length === 1 && r.code === 'CODE-A' && sha(r.verifier || '') === sp.challenge,
+                   'Einloesen mit code und passendem verifier');
+            pruefe(r.addin_token === 'EX-TOK', 'Exchange-Token geht zum Verknuepfen mit', r.addin_token);
+            pruefe(f.tokens().indexOf('TOK-IDP') !== -1, 'Token gespeichert');
+            pruefe(f.sicht('ad-app') && !f.sicht('ad-login'), 'Anwendung sichtbar');
+        }
+    }
+
+    abschnitt('Outlook: Autostart im Browser fragt ueber Office nach');
+    for (const pf of ['OfficeOnline', '']) {
+        const f = baue('outlook', { status: OK_STATUS, auto: true, platform: pf || undefined });
+        await warte(120);
+        const d = f.dialoge[0];
+        pruefe(f.dialoge.length === 1 && d.o && d.o.promptBeforeOpen === true,
+               'Plattform ' + (pf || 'unbekannt') + ': Dialog mit Rueckfrage',
+               d && JSON.stringify(d.o));
+        // Klick nach einem Autostart: wieder ohne Rueckfrage (Geste vorhanden).
+        schliesse(d, 12006);
+        await warte(30);
+        f.$('ad-idp-btn').click();
+        await warte(50);
+        const d2 = f.dialoge[1];
+        pruefe(!!d2 && d2.o.promptBeforeOpen === false, 'Klick danach: ohne Rueckfrage',
+               d2 && JSON.stringify(d2.o));
+    }
+
+    abschnitt('Outlook: kein Autostart, wo er nicht hingehoert');
+    {
+        const f = baue('outlook', { status: { aktiv: false }, auto: true, platform: 'PC' });
+        await warte(120);
+        pruefe(f.dialoge.length === 0, 'IdP aus: kein Dialog');
+        pruefe(f.wirklich('ad-user'), 'IdP aus: Kennwortmaske wie bisher');
+        const g = baue('outlook', { status: OK_STATUS, auto: true, platform: 'PC', ui: false });
+        await warte(120);
+        pruefe(g.dialoge.length === 0 && g.wirklich('ad-user'), 'ohne Dialog-API: kein Versuch, Maske offen');
+        const h = baue('outlook', { status: OK_STATUS, auto: true, platform: 'PC',
+                                    vorab: { [AUTO_AUS]: '1' } });
+        await warte(120);
+        pruefe(h.dialoge.length === 0, 'Merker gesetzt: kein Autostart');
+        pruefe(h.wirklich('ad-idp-btn'), 'Merker gesetzt: Knopf bleibt');
+        h.$('ad-idp-btn').click();
+        await warte(50);
+        pruefe(h.dialoge.length === 1, 'Merker gesetzt: Klick oeffnet trotzdem');
+        const sp = startParam(h.dialoge[0]);
+        nachricht(h.dialoge[0], { code: 'C', fehler: '', zustand: sp.zustand });
+        await warte(150);
+        pruefe(merker(h) === null, 'erfolgreiche Firmenkonto-Anmeldung hebt den Merker auf', merker(h));
+        const x = baue('excel', { status: OK_STATUS, auto: true, platform: 'PC' });
+        await warte(120);
+        pruefe(x.dialoge.length === 0, 'Excel: kein Autostart');
+    }
+
+    abschnitt('Outlook: Autostart hoechstens einmal, nicht nach Abmeldung');
+    {
+        // Mit gueltiger Sitzung startet das Fenster direkt in der Anwendung;
+        // die Abmeldung zeigt die Maske zum ERSTEN Mal – ein Autostart haette
+        // hier noch nicht stattgefunden und muss trotzdem ausbleiben.
+        const f = baue('outlook', { status: OK_STATUS, auto: true, platform: 'PC',
+                                    vorab: { jarvis_token: 'TOK-ALT' } });
+        await warte(150);
+        pruefe(f.sicht('ad-app'), 'mit Sitzung: Anwendung steht');
+        f.$('ad-logout').click();
+        await warte(150);
+        pruefe(f.sicht('ad-login'), 'nach Abmeldung: Anmeldemaske');
+        pruefe(f.dialoge.length === 0, 'nach Abmeldung: KEIN automatischer Dialog', f.dialoge.length);
+        pruefe(f.wirklich('ad-idp-btn'), 'nach Abmeldung: Knopf da');
+
+        // Zweite Anmeldemaske im selben Lauf: Kennwortanmeldung gelingt, die
+        // Sitzung gilt aber nicht (/api/me 401) -> start() zeigt die Maske erneut.
+        const g = baue('outlook', { status: OK_STATUS, auto: true, platform: 'PC',
+                                    loginOk: true, me401: true });
+        await warte(120);
+        pruefe(g.dialoge.length === 1, 'erster Autostart');
+        const sp = startParam(g.dialoge[0]);
+        nachricht(g.dialoge[0], { code: '', fehler: 'nicht_erreichbar', zustand: sp.zustand });
+        await warte(80);
+        const vorher = g.rufe.filter(r => r.pfad === '/api/me').length;
+        g.$('ad-user').value = 'x'; g.$('ad-pass').value = 'y';
+        g.$('ad-do-login').click();
+        await warte(200);
+        pruefe(g.rufe.filter(r => r.pfad === '/api/me').length > vorher && g.sicht('ad-login'),
+               'Messaufbau: die Maske wurde ein zweites Mal gezeigt');
+        pruefe(g.dialoge.length === 1, 'kein zweiter Autostart im selben Lauf', g.dialoge.length);
+        pruefe(merker(g) === null, 'voruebergehender Fehler setzt keinen Merker', merker(g));
+    }
+
+    abschnitt('Outlook: Merker nach Ablehnung durch den Benutzer');
+    {
+        const f = baue('outlook', { status: OK_STATUS, auto: true, platform: 'PC' });
+        await warte(120);
+        schliesse(f.dialoge[0], 12006);
+        await warte(30);
+        pruefe(merker(f) === '1', 'automatisch geoeffnet und selbst geschlossen: Merker gesetzt');
+        pruefe(f.$('ad-idp-status').textContent.trim() === '', 'kein Fehlertext');
+        pruefe(!f.$('ad-idp-btn').disabled, 'Knopf frei');
+
+        const g = baue('outlook', { status: OK_STATUS, auto: true, platform: 'PC' });
+        await warte(120);
+        const sp = startParam(g.dialoge[0]);
+        nachricht(g.dialoge[0], { code: '', fehler: 'zwei_faktor', zustand: sp.zustand });
+        await warte(80);
+        pruefe(merker(g) === '1', 'dauerhafter Fehler (zwei_faktor): Merker gesetzt');
+        pruefe(g.wirklich('ad-user'), 'Kennwortmaske offen');
+
+        const h = baue('outlook', { status: OK_STATUS, auto: true, platform: 'OfficeOnline',
+                                    dialogFehlt: 12009 });
+        await warte(120);
+        pruefe(merker(h) === '1', 'Rueckfrage abgelehnt (12009): Merker gesetzt');
+        pruefe(h.$('ad-idp-status').textContent.trim() === '' && !h.$('ad-idp-btn').disabled,
+               '12009: kein Fehlertext, Knopf frei', h.$('ad-idp-status').textContent);
+
+        // Gegenstueck: nach einem KLICK geschlossen setzt keinen Merker.
+        const k = baue('outlook', { status: OK_STATUS });
+        await warte(80);
+        k.w.localStorage.removeItem(AUTO_AUS);
+        k.$('ad-idp-btn').click();
+        await warte(50);
+        schliesse(k.dialoge[0], 12006);
+        await warte(30);
+        pruefe(merker(k) === null, 'nach Klick selbst geschlossen: kein Merker', merker(k));
+    }
+
+    abschnitt('Excel: kein Exchange-Token beim Einloesen');
+    {
+        const f = baue('excel', { status: OK_STATUS });
+        await warte(80);
+        f.$('xl-idp-btn').click();
+        await warte(50);
+        const sp = startParam(f.dialoge[0]);
+        nachricht(f.dialoge[0], { code: 'C', fehler: '', zustand: sp.zustand });
+        await warte(120);
+        const r = (einl(f)[0] || {}).rumpf || {};
+        pruefe(r.code === 'C' && !('addin_token' in r), 'Excel: nur code und verifier', JSON.stringify(Object.keys(r)));
     }
 
     // ── Regeln: Einbindung und Sprachen ─────────────────────────────────

@@ -172,7 +172,15 @@
          Einstellungen), oeffnet sich die Maske mit dem Knopf. Ohne IdP fragt
          der Server jetzt nach dem Einmal-Code wie im Browser. Eine 1.0.17
          zeigt den Notweg noch und bekommt beim Kennwort die Abweisung. -->
-    <Version>1.0.18</Version>
+    <!-- 1.0.19 (2026-12-01): Mit Firmenkonto sind Benutzername und Kennwort
+         wieder der Notweg (eingeklappt je nach `ad_modus`, offen nach einem
+         gescheiterten Firmenkonto-Versuch) – der Server nimmt sie fuer die
+         AI-Maus aber nur zusammen mit dem Einmal-Code an, von JEDEM Konto,
+         auch von Administratoren (Betreiberentscheid 2026-12-01). Konten ohne
+         2FA weist er mit `idp_erforderlich` ab; die Maske zeigt dann den
+         Grund und den Firmenkonto-Knopf. Eine 1.0.18 zeigt weiter nur den
+         Knopf, eine 1.0.17 den Notweg (beide funktionieren mit dem Server). -->
+    <Version>1.0.19</Version>
     <!-- DPI awareness is owned by app.manifest, not by ApplicationHighDpiMode: it has to
          be in effect from process start, before any screen coordinate is read.
          WFAC010 asks for the opposite; suppressed because that trade-off is intentional. -->

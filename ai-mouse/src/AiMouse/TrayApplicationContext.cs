@@ -971,9 +971,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
     /// <summary>Anmeldemaske mit Firmenkonto-Knopf. <c>Firmenkonto = true</c>:
     /// der Benutzer will ueber den IdP anmelden. Benutzer leer = abgebrochen.</summary>
     private (bool Firmenkonto, string Benutzer, string Kennwort, string Totp) FrageAnmeldungMaske(
-        AppSettings settings, IdpStatus idp, string hinweis)
+        AppSettings settings, IdpStatus idp, bool kennwortOffen, string hinweis)
     {
-        using var dlg = new LoginWindow(settings, idp: idp, hinweis: hinweis);
+        using var dlg = new LoginWindow(settings, idp: idp, kennwortOffen: kennwortOffen,
+                                        hinweis: hinweis);
         DialogResult r = AufBildschirmDerMaus(() => dlg.ShowDialog(_owner));
         if (r == DialogResult.Yes)
         {
@@ -1063,21 +1064,22 @@ internal sealed class TrayApplicationContext : ApplicationContext
     /// und `SicherstellenAngemeldetAsync` schickte ihn immer wieder in die
     /// Einstellungen statt in die Maske mit dem Firmenkonto-Knopf.
     ///
-    /// Scheitert die Firmenkonto-Anmeldung, erscheint die Maske ERNEUT mit dem
-    /// Grund oben – ohne Kennwortfelder: der Server nimmt fuer die AI-Maus bei
-    /// eingerichtetem IdP kein Kennwort an (Betreiberentscheid 2026-11-27).
-    /// Weist er eine Kennwortanmeldung so ab (Statusabruf war gescheitert und
-    /// galt als „kein IdP"), kommt ebenfalls die Maske mit dem Knopf.
+    /// Scheitert die Firmenkonto-Anmeldung, erscheint die Maske ERNEUT – mit
+    /// dem Grund oben und offenen Kennwortfeldern (Notweg, wie im Portal; der
+    /// Server verlangt dort mit IdP immer den Einmal-Code, 2026-12-01). Weist
+    /// er die Kennwortanmeldung mit <c>idp_erforderlich</c> ab (Konto ohne
+    /// 2FA), kommt die Maske mit dem Knopf und dem Grund.
     /// </summary>
     private async Task<bool> MaskeAnmeldenAsync(CancellationToken ct)
     {
         IdpStatus idp = await _client.IdpStatusAsync(ct).ConfigureAwait(true);
+        bool kennwortOffen = false;
         string hinweis = string.Empty;
         string benutzer, kennwort, totp;
         while (true)
         {
             (bool firmenkonto, benutzer, kennwort, totp) =
-                FrageAnmeldungMaske(_settings, idp, hinweis);
+                FrageAnmeldungMaske(_settings, idp, kennwortOffen, hinweis);
             if (firmenkonto)
             {
                 try
@@ -1088,6 +1090,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 catch (VisionException ex)
                 {
                     hinweis = ex.Message;
+                    kennwortOffen = true;
                     continue;
                 }
             }
@@ -1118,6 +1121,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             catch (IdpErforderlichException ex)
             {
                 idp = new IdpStatus(true, idp.AdModus);
+                kennwortOffen = false;
                 hinweis = ex.Message;
                 continue;
             }

@@ -70,18 +70,23 @@ PROBEN = [
      '              f"pruefe wie bisher nach dem Bind", flush=True)\n        return "unbekannt"',
      '        print(f"[AUTH] Vorabpruefung \'{plain}\': Suche gescheitert ({e}) – "\n'
      '              f"pruefe wie bisher nach dem Bind", flush=True)\n        return "nein"'),
-    # Ausnahme AI-Maus-Riegel (403 idp_erforderlich, seit 2026-11-27): sie muss
+    # Ausnahme AI-Maus-Riegel (403 idp_erforderlich, seit 2026-11-27, ab 2026-12-01
+    # nur fuer Konten ohne 2FA): sie muss
     # eng bleiben – vor der Kennwortpruefung, ohne das Kennwort zu lesen.
     ("403 ohne den AI-Maus-Riegel", MAIN,
-     "    if _ai_maus_kennwort_gesperrt(body):\n", "    if _ist_ai_maus_anmeldung(body):\n"),
+     "    if _ai_maus_kennwort_gesperrt(body, _get_user_auth_state(username)):\n", "    if _ist_ai_maus_anmeldung(body):\n"),
     ("Riegel-Bedingung liest das Kennwort", MAIN,
-     "    if _ai_maus_kennwort_gesperrt(body):\n",
-     "    if _ai_maus_kennwort_gesperrt(body) and password.startswith('a'):\n"),
+     "    if _ai_maus_kennwort_gesperrt(body, _get_user_auth_state(username)):\n",
+     "    if _ai_maus_kennwort_gesperrt(body, _get_user_auth_state(username)) and password.startswith('a'):\n"),
     ("Riegel steht hinter einer Kennwortpruefung", MAIN,
-     "    if _ai_maus_kennwort_gesperrt(body):\n",
+     "    if _ai_maus_kennwort_gesperrt(body, _get_user_auth_state(username)):\n",
      "    _vorab = authenticate_linux_user(username, password, {})\n"
-     "    if _ai_maus_kennwort_gesperrt(body):\n"),
+     "    if _ai_maus_kennwort_gesperrt(body, _get_user_auth_state(username)):\n"),
     ("Riegel-Funktion liest das Kennwort", MAIN,
+     "    return _ai_maus_mit_idp(body) and not _zweiter_faktor_eingerichtet(user_state)",
+     "    return _ai_maus_mit_idp(body) and not _zweiter_faktor_eingerichtet(user_state) and bool(body.get('password'))"),
+    # Seit 2026-12-01 (Pflicht-2FA statt Sperre) haengt der Riegel an zwei Hilfen.
+    ("IdP-Hilfe des Riegels liest das Kennwort", MAIN,
      "    return _ist_ai_maus_anmeldung(body) and _oidc_konfig() is not None",
      "    return _ist_ai_maus_anmeldung(body) and _oidc_konfig() is not None and bool(body.get('password'))"),
     ("Kein Gedaechtnis fuer den Dienst-Bind", MAIN,

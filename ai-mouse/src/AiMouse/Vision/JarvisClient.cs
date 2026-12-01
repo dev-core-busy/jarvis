@@ -116,8 +116,9 @@ internal sealed class JarvisClient : IDisposable
             ["password"] = kennwort,
             // Kennung fuer den Server: die Sitzung gilt nur fuer die
             // AI-Maus-Schnittstellen (backend/sitzung_token.py). Seit
-            // 2026-11-27 gilt die 2FA wie im Browser, und mit eingerichtetem
-            // Firmenkonto nimmt der Server hier gar kein Kennwort an.
+            // 2026-11-27 gilt die 2FA wie im Browser; mit eingerichtetem
+            // Firmenkonto nimmt der Server das Kennwort nur zusammen mit dem
+            // Einmal-Code an, von jedem Konto (2026-12-01).
             ["client"] = "ai-mouse",
         };
         if (!string.IsNullOrWhiteSpace(totp))
@@ -166,8 +167,9 @@ internal sealed class JarvisClient : IDisposable
             throw new TotpNoetigException(Fehlertext(wurzel, Texte.EinmalCode));
         }
 
-        // Firmenkonto eingerichtet: kein Kennwort fuer die AI-Maus – der
-        // Aufrufer zeigt die Maske mit dem Firmenkonto-Knopf.
+        // Firmenkonto eingerichtet und das Konto hat keine 2FA: kein Kennwort
+        // fuer die AI-Maus – der Aufrufer zeigt die Maske mit dem
+        // Firmenkonto-Knopf.
         if (wurzel.TryGetProperty("idp_erforderlich", out JsonElement idp) &&
             idp.ValueKind == JsonValueKind.True)
         {
@@ -726,9 +728,10 @@ internal sealed class TotpNoetigException : VisionException
     public TotpNoetigException(string message) : base(message) { }
 }
 
-/// <summary>Der Server nimmt fuer die AI-Maus keine Kennwortanmeldung an,
-/// weil die Anmeldung ueber das Firmenkonto eingerichtet ist (Antwort 403 mit
-/// <c>idp_erforderlich</c>, Betreiberentscheid 2026-11-27). Der Aufrufer
+/// <summary>Der Server nimmt fuer die AI-Maus keine Kennwortanmeldung an:
+/// die Anmeldung ueber das Firmenkonto ist eingerichtet und das Konto hat
+/// keine 2FA (Antwort 403 mit <c>idp_erforderlich</c>, Betreiberentscheid
+/// 2026-12-01; bis dahin galt die Abweisung fuer jedes Konto). Der Aufrufer
 /// zeigt dann die Maske mit dem Firmenkonto-Knopf statt eines Fehlers.</summary>
 internal sealed class IdpErforderlichException : VisionException
 {
@@ -749,11 +752,14 @@ internal class VisionException : Exception
 }
 
 /// <summary>Auskunft des Servers ueber die Anmeldung mit dem Firmenkonto.
-/// <see cref="AdModus"/> steuert im Portal, ob die Kennwortanmeldung daneben
-/// eingeklappt ist; fuer die AI-Maus zaehlt seit 2026-11-27 nur
-/// <see cref="Aktiv"/> – mit Firmenkonto gibt es hier keine Kennwortanmeldung
-/// mehr (der Server weist sie ab).</summary>
+/// <see cref="AdModus"/>: <c>fallback</c> = Kennwortanmeldung eingeklappt (Notweg),
+/// <c>zusaetzlich</c> = immer sichtbar. Unbekanntes gilt wie <c>fallback</c>
+/// (Vorgabe des Servers, <c>_oidc_ad_modus</c>). Der Notweg verlangt in der
+/// AI-Maus immer den Einmal-Code (Server, 2026-12-01).</summary>
 internal sealed record IdpStatus(bool Aktiv, string AdModus)
 {
     public static readonly IdpStatus Aus = new(false, string.Empty);
+
+    /// <summary>Kennwortfelder eingeklappt anzeigen?</summary>
+    public bool KennwortEingeklappt => Aktiv && AdModus != "zusaetzlich";
 }

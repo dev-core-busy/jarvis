@@ -361,10 +361,11 @@ try:
     check("Positivkontrolle: das Kennwort geht im Login in eine Pruefung (%d Aufrufe)" % len(kw_aufrufe),
           len(kw_aufrufe) >= 1)
     erste_pruefung = min(kw_aufrufe) if kw_aufrufe else 0
-    riegel_sauber = all(not _liest_kennwort(FN[n_]) for n_ in ("_ai_maus_kennwort_gesperrt",
-                                                               "_ist_ai_maus_anmeldung") if n_ in FN)
+    _riegel_fn = ("_ai_maus_kennwort_gesperrt", "_ist_ai_maus_anmeldung", "_ai_maus_mit_idp",
+                  "_zweiter_faktor_eingerichtet")
+    riegel_sauber = all(not _liest_kennwort(FN[n_]) for n_ in _riegel_fn if n_ in FN)
     check("Positivkontrolle: die Riegel-Funktionen stehen in main.py",
-          "_ai_maus_kennwort_gesperrt" in FN and "_ist_ai_maus_anmeldung" in FN)
+          all(n_ in FN for n_ in _riegel_fn))
     falsche_403 = []
     n403 = 0
     for c in ast.walk(abl):

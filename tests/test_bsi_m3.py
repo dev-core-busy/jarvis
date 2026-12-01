@@ -22,7 +22,9 @@ Gemessen an der WIRKUNG:
       Code, Einrichtung mit Kennwort, IdP-MFA ohne Code, App/AI-Maus/Nicht-Admin
       abgewiesen, Fehlversuche zaehlen, Beenden nimmt nur DIESER Sitzung die Rechte.
   [D] AI-Maus (Betreiberentscheid 2026-11-27, loest 2026-10-27 ab): ohne IdP
-      gilt die 2FA wie im Browser, mit IdP keine Kennwortanmeldung der AI-Maus;
+      gilt die 2FA wie im Browser; mit IdP (Betreiberentscheid 2026-12-01)
+      Kennwort NUR mit 2FA-Code, auch fuer Admins, Konten ohne 2FA abgewiesen
+      VOR der Kennwortpruefung;
       die Sitzung gilt weiter nur auf /api/ai-mouse/* und /api/generated/*
       (ohne Admin-Seiten) und nie als Admin.
 
@@ -302,6 +304,7 @@ exec(_funktionen("generate_token", "verify_token", "_epoche_widerrufen", "_konto
                  "_sitzung_ohne_admin", "_abruf_sitzung", "_totp_code_pruefen",
                  "admin_erhoehen", "admin_erhoehung_beenden", "_erhoehung_protokoll",
                  "_ist_app_anmeldung", "_ist_ai_maus_anmeldung", "_ai_maus_kennwort_gesperrt",
+                 "_ai_maus_mit_idp", "_zweiter_faktor_eingerichtet",
                  "_user_is_admin",
                  "_is_admin_user", "_admin_verweigert_text", "require_local_auth",
                  "_check_rate_limit", "_record_login_attempt", "_mail_sicherheit", "_konto_sperre_antwort",
@@ -640,16 +643,46 @@ check("AI-Maus: Admin mit 2FA wie im Browser ohne Code, Sitzung nur AI-Maus/ohne
       bool(r.inhalt.get("token")) and ST.nur_ai_maus(_sig(r)) and ST.ohne_admin(_sig(r))
       and not ST.admin_erhoeht(_sig(r)))
 
-# Mit IdP: keine Kennwortanmeldung der AI-Maus – und zwar VOR der Kennwort-
-# pruefung (kein Aufruf von authenticate, kein Fehlversuch).
+# Mit IdP (Betreiberentscheid 2026-12-01, loest 2026-11-27 ab): Kennwort der
+# AI-Maus nur MIT 2FA-Code – fuer jedes Konto, auch Administratoren. Konten
+# ohne 2FA werden VOR der Kennwortpruefung abgewiesen (kein Aufruf von
+# authenticate, kein Fehlversuch, kein Orakel).
 OIDC["cfg"] = {"issuer": "https://idp.beispiel.de"}
 AUTH_AUFRUFE.clear()
-for wer, code in (("bert", "code-BS"), ("andreas", None), ("carla", None)):
-    r = anmelden(wer, client="ai-mouse", code=code)
-    check(f"AI-Maus mit IdP: {wer} → 403 idp_erforderlich, kein Token",
+_andreas_2fa = STATE.pop("andreas")
+for wer in ("carla", "andreas", "unbekannt"):
+    r = anmelden(wer, client="ai-mouse")
+    check(f"AI-Maus mit IdP: {wer} ohne 2FA → 403 idp_erforderlich, kein Token",
           r.status_code == 403 and r.inhalt.get("idp_erforderlich") is True
           and not r.inhalt.get("token"))
+r = anmelden("carla", client="ai-mouse", code="code-XY")
+check("AI-Maus mit IdP: ohne 2FA hilft auch ein mitgeschickter Code nicht",
+      r.status_code == 403 and not r.inhalt.get("token"))
 check("…dabei wurde kein Kennwort geprueft", AUTH_AUFRUFE == [])
+STATE["andreas"] = _andreas_2fa
+r = anmelden("bert", client="ai-mouse")
+check("AI-Maus mit IdP: Nicht-Admin mit 2FA → Kennwort angenommen, Code verlangt",
+      r.inhalt.get("requires_totp") is True and not r.inhalt.get("token")
+      and AUTH_AUFRUFE == ["bert"])
+_code_frisch()
+r = anmelden("bert", client="ai-mouse", code="code-BS")
+check("AI-Maus mit IdP: Nicht-Admin mit richtigem Code → Token 'nur AI-Maus', 'mit 2FA'",
+      r.status_code == 200 and bool(r.inhalt.get("token"))
+      and ST.nur_ai_maus(_sig(r)) and ST.ohne_admin(_sig(r)) and ST.mit_2fa(_sig(r)))
+r = anmelden("andreas", client="ai-mouse")
+check("AI-Maus mit IdP: ADMIN mit 2FA wird nach dem Code gefragt (anders als im Browser)",
+      r.inhalt.get("requires_totp") is True and not r.inhalt.get("token"))
+r = anmelden("andreas", client="ai-mouse", code="code-FALSCH")
+check("AI-Maus mit IdP: Admin mit falschem Code → kein Token",
+      not r.inhalt.get("token") and r.inhalt.get("requires_totp") is True)
+_code_frisch()
+r = anmelden("andreas", client="ai-mouse", code="code-AS")
+check("AI-Maus mit IdP: Admin mit richtigem Code → Token nur AI-Maus/ohne Admin/nicht erhoeht",
+      bool(r.inhalt.get("token")) and ST.nur_ai_maus(_sig(r)) and ST.ohne_admin(_sig(r))
+      and ST.mit_2fa(_sig(r)) and not ST.admin_erhoeht(_sig(r)))
+r = anmelden("bert", client="ai-mouse", pw="falsch", code="code-BS")
+check("AI-Maus mit IdP: falsches Kennwort bleibt 401 ohne Token",
+      r.status_code == 401 and not r.inhalt.get("token"))
 # Eigenes Konto: ein Token desselben Kontos in derselben Sekunde waere mit dem
 # AI-Maus-Token oben IDENTISCH und truege dessen Merkmal (Register).
 r = anmelden("dora")

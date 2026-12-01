@@ -2546,10 +2546,16 @@
    "nl": "Update niet mogelijk: een eerdere update kon lokale wijzigingen niet terugzetten, in de werkmap staat nog een onopgelost conflict. Los dit eenmalig handmatig op (als dienstgebruiker in de programmamap): zet de genoemde bestanden terug naar de softwareversie (git checkout HEAD -- <datei>) en controleer de opgeslagen lokale versie (git stash list / git stash show -p) – daarna werkt de update weer.\n\n{w1}"
   },
   {
-   "de": "Die AI-Maus meldet sich über das Firmenkonto an. Bitte „Mit Firmenkonto anmelden“ wählen.",
-   "en": "The AI Mouse signs in with the company account. Please choose “Sign in with company account”.",
-   "fr": "La souris IA se connecte avec le compte d'entreprise. Veuillez choisir « Se connecter avec le compte d'entreprise ».",
-   "nl": "De AI-muis meldt zich aan met het bedrijfsaccount. Kies „Aanmelden met bedrijfsaccount”."
+   "de": "Ungültiger 2FA-Code",
+   "en": "Invalid 2FA code",
+   "fr": "Code 2FA invalide",
+   "nl": "Ongeldige 2FA-code"
+  },
+  {
+   "de": "Die AI-Maus nimmt Benutzername und Kennwort nur zusammen mit einem Zwei-Faktor-Code an, und für dieses Konto ist keiner eingerichtet. Bitte „Mit Firmenkonto anmelden“ wählen.",
+   "en": "The AI Mouse only accepts user name and password together with a two-factor code, and none is set up for this account. Please choose “Sign in with company account”.",
+   "fr": "La souris IA n'accepte le nom d'utilisateur et le mot de passe qu'avec un code à deux facteurs, et aucun n'est configuré pour ce compte. Veuillez choisir « Se connecter avec le compte d'entreprise ».",
+   "nl": "De AI-muis accepteert gebruikersnaam en wachtwoord alleen samen met een tweefactorcode, en voor dit account is er geen ingesteld. Kies „Aanmelden met bedrijfsaccount”."
   },
   {
    "de": "Getrennten Betrieb einrichten/reparieren (unprivilegiertes Backend + Root-Broker)",

@@ -3,8 +3,8 @@
 Kerberos (AI-Maus 1.0.17, 2026-11-27).
 
 Jede Probe nimmt genau EINE Zusage weg (nur Loopback, Zustand vor dem Code, nur
-der Hash der Prueffolge im Browser, kein Browser beim Start, mit IdP keine
-Kennwortfelder (seit 2026-11-27), Hoehe aus dem Inhalt …) und muss den Waechter rot machen.
+der Hash der Prueffolge im Browser, kein Browser beim Start, Kennwort als
+Notweg mit Pflicht-2FA (seit 2026-12-01), Hoehe aus dem Inhalt …) und muss den Waechter rot machen.
 
 ⚠ SICHERUNG AUF PLATTE + atexit + SIGTERM: ein per Timeout GEKILLTER Lauf laesst
    den Arbeitsbaum sonst sabotiert zurueck, und der naechste Testlauf meldet
@@ -209,8 +209,16 @@ PROBEN = [
      '            _ = FirmenkontoAnmeldenAsync(CancellationToken.None);\n            _startAnmeldung = SicherstellenAngemeldetAsync(CancellationToken.None);'),
     ('nach Fehlschlag keine Maske mit Grund',
      'ai-mouse/src/AiMouse/TrayApplicationContext.cs',
-     '                    hinweis = ex.Message;\n                    continue;\n',
+     '                    hinweis = ex.Message;\n                    kennwortOffen = true;\n                    continue;\n',
      '                    return false;\n'),
+    ('nach Fehlschlag kein Notweg',
+     'ai-mouse/src/AiMouse/TrayApplicationContext.cs',
+     '                    kennwortOffen = true;\n',
+     '                    kennwortOffen = false;\n'),
+    ('Abweisung ohne 2FA klappt die Kennwortfelder auf',
+     'ai-mouse/src/AiMouse/TrayApplicationContext.cs',
+     '                kennwortOffen = false;\n                hinweis = ex.Message;\n',
+     '                kennwortOffen = true;\n                hinweis = ex.Message;\n'),
     ('Abweisung fuehrt nicht zur Firmenkonto-Maske',
      'ai-mouse/src/AiMouse/TrayApplicationContext.cs',
      '                idp = new IdpStatus(true, idp.AdModus);\n',
@@ -239,10 +247,26 @@ PROBEN = [
      'ai-mouse/src/AiMouse/Ui/LoginWindow.cs',
      'Dock = DockStyle.Fill, DialogResult = DialogResult.Yes,',
      'Dock = DockStyle.Fill, DialogResult = DialogResult.OK,'),
-    ('Kennwortfelder trotz IdP',
+    ('Kennwortfelder nie eingeklappt',
      'ai-mouse/src/AiMouse/Ui/LoginWindow.cs',
-     '        if (mitIdp)\n        {\n            KennwortZeigen(false);',
+     '        if (eingeklappt)\n        {\n            KennwortZeigen(false);',
      '        if (false)\n        {\n            KennwortZeigen(false);'),
+    ('eingeklappt trotz Fehlschlag',
+     'ai-mouse/src/AiMouse/Ui/LoginWindow.cs',
+     'idp!.KennwortEingeklappt && !kennwortOffen;',
+     'idp!.KennwortEingeklappt;'),
+    ('Modus-Deutung umgedreht',
+     'ai-mouse/src/AiMouse/Vision/JarvisClient.cs',
+     'Aktiv && AdModus != "zusaetzlich"',
+     'Aktiv && AdModus == "fallback"'),
+    ('Link rechnet die Hoehe nicht neu',
+     'ai-mouse/src/AiMouse/Ui/LoginWindow.cs',
+     '                HoeheAnInhalt();\n                (_benutzer',
+     '                (_benutzer'),
+    ('Link verschweigt den Zwei-Faktor-Code',
+     'ai-mouse/src/AiMouse/Localization/Texte.cs',
+     '"Mit Benutzername, Kennwort und Zwei-Faktor-Code anmelden"',
+     '"Mit Benutzername und Kennwort anmelden"'),
     ('idp_erforderlich nicht erkannt',
      'ai-mouse/src/AiMouse/Vision/JarvisClient.cs',
      'throw new IdpErforderlichException(Fehlertext(wurzel, Texte.IdpErforderlich));',

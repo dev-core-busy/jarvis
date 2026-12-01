@@ -21,12 +21,15 @@ namespace AiMouse.Ui;
 /// FIRMENKONTO (IdP, seit 1.0.17): bietet der Server die Anmeldung ueber das
 /// Firmenkonto an, steht der Knopf „Mit Firmenkonto anmelden" – er schliesst
 /// die Maske mit <see cref="DialogResult.Yes"/>, die eigentliche Anmeldung
-/// laeuft danach im Systembrowser (<c>IdpAnmeldung</c>). KENNWORTFELDER GIBT
-/// ES DANN NICHT (Betreiberentscheid 2026-11-27): der Server weist die
-/// Kennwortanmeldung der AI-Maus bei eingerichtetem IdP ab (externer Befund
-/// „2FA per Client-Kennung umgehbar"). Bis dahin waren sie der Notweg – je
-/// nach <c>ad_modus</c> eingeklappt oder offen. Ohne IdP sieht die Maske aus
-/// wie vorher (Kennwort, bei eingerichteter 2FA danach der Einmal-Code).
+/// laeuft danach im Systembrowser (<c>IdpAnmeldung</c>). Die Kennwortfelder
+/// sind dann der NOTWEG – mit PFLICHT-2FA (Betreiberentscheid 2026-12-01, loest
+/// den vom 2026-11-27 ab, der sie ganz entfernt hatte): der Server nimmt das
+/// Kennwort der AI-Maus mit IdP nur zusammen mit dem Einmal-Code an, auch von
+/// Administratoren; Konten ohne 2FA weist er mit <c>idp_erforderlich</c> ab.
+/// Bei <c>ad_modus = fallback</c> eingeklappt hinter einem Link, offen nach
+/// einer gescheiterten IdP-Anmeldung (<c>kennwortOffen</c>), bei
+/// <c>zusaetzlich</c> immer offen. Ohne IdP sieht die Maske aus wie vorher
+/// (Kennwort, bei eingerichteter 2FA danach der Einmal-Code).
 /// </summary>
 internal sealed class LoginWindow : Form
 {
@@ -40,6 +43,7 @@ internal sealed class LoginWindow : Form
     private readonly Control _kopf;
     private readonly FlowLayoutPanel _knoepfe;
     private readonly Button _anmelden;
+    private readonly LinkLabel? _zeigen;
 
     /// <summary>Wurde „Mit Firmenkonto anmelden" gewaehlt?</summary>
     public bool Firmenkonto => DialogResult == DialogResult.Yes;
@@ -51,11 +55,12 @@ internal sealed class LoginWindow : Form
     public string Totp => _totp.Text.Trim();
 
     public LoginWindow(AppSettings settings, bool totpNoetig = false, string benutzer = "",
-                       IdpStatus? idp = null, string hinweis = "")
+                       IdpStatus? idp = null, bool kennwortOffen = false, string hinweis = "")
     {
         // Beim Nachfragen des Einmal-Codes gehoert die Maske der KENNWORT-
         // Anmeldung – dort gibt es keinen Firmenkonto-Knopf.
         bool mitIdp = idp is { Aktiv: true } && !totpNoetig;
+        bool eingeklappt = mitIdp && idp!.KennwortEingeklappt && !kennwortOffen;
         Text = settings.Marke + " — " + Texte.AnmeldenTitel;
         // Dasselbe Symbol wie im Tray (TrayIconFactory.Fenster).
         Icon = TrayIconFactory.Fenster;
@@ -134,6 +139,12 @@ internal sealed class LoginWindow : Form
                 Dock = DockStyle.Fill, DialogResult = DialogResult.Yes,
             };
             AddVoll(layout, idpKnopf);
+            _zeigen = new LinkLabel
+            {
+                Text = Texte.IdpKennwortZeigen, AutoSize = true,
+                Margin = new Padding(0, 8, 0, 4), Visible = eingeklappt,
+            };
+            AddVoll(layout, _zeigen);
         }
 
         _benutzerLabel = AddRow(layout, Texte.Benutzername, _benutzer);
@@ -172,12 +183,23 @@ internal sealed class LoginWindow : Form
         AcceptButton = anmelden;
         CancelButton = abbrechen;
 
-        // Mit Firmenkonto: Kennwortzeilen und Anmelden-Knopf gibt es nicht,
-        // Enter startet die Firmenkonto-Anmeldung.
-        if (mitIdp)
+        // Eingeklappt: Kennwortzeilen und Anmelden-Knopf verborgen, Enter
+        // startet die Firmenkonto-Anmeldung. Der Link klappt auf.
+        if (eingeklappt)
         {
             KennwortZeigen(false);
             AcceptButton = idpKnopf;
+        }
+        if (_zeigen is not null)
+        {
+            _zeigen.LinkClicked += (_, _) =>
+            {
+                KennwortZeigen(true);
+                _zeigen.Visible = false;
+                AcceptButton = anmelden;
+                HoeheAnInhalt();
+                (_benutzer.Text.Length > 0 ? _kennwort : _benutzer).Focus();
+            };
         }
         HoeheAnInhalt();
 
@@ -203,7 +225,7 @@ internal sealed class LoginWindow : Form
         Control eingabe = totpNoetig ? _totp
                         : _benutzer.Text.Length > 0 ? _kennwort
                         : _benutzer;
-        if (mitIdp && idpKnopf is not null)
+        if (eingeklappt && idpKnopf is not null)
         {
             eingabe = idpKnopf;
         }

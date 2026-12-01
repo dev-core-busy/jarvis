@@ -1282,6 +1282,62 @@ try:
     schreibe("/var/lib/jarvis-ueberwachung/sperre2", "", 0o600)
     pruefe(g7("neu", "f++++++++++++++++++", "/var/lib/jarvis-ueberwachung/sperre2") is None,
            "andere leere Datei daneben: nicht erklaert")
+    # Liste zurueckgehaltener Pakete von unattended-upgrades (DEV 01.12.2026, 10:41:
+    # "[neu] /var/lib/unattended-upgrades/kept-back – gehoert keinem Paket")
+    UU, UN = "/var/lib/unattended-upgrades/kept-back", "f++++++++++++++++++"
+    kuu = dict(k7, dpkg=dict(k7["dpkg"], versionen={"libreoffice-core": "4:25.2", "python3-uno": "4:25.2",
+                                                     "ure": "4:25.2", "libfoo0": "1"}))
+    if "libreoffice-core" not in kuu["dpkg"]["versionen"] or kuu["dpkg"]["versionen"] is k7["dpkg"]["versionen"]:
+        abbruch("Positivkontrolle: Paketliste fuer kept-back nicht gestellt")
+    schreibe(UU, "libreoffice-core python3-uno ure", 0o644)
+    pruefe((g7("neu", UN, UU, kuu) or "").startswith("unattended-upgrades: Liste zurueckgehaltener Pakete (3"),
+           "kept-back wie von unattended-upgrades geschrieben (sortiert, installiert, root, 0644): erklaert")
+    pruefe((g7("geaendert", "f >b... mci.H.. .", UU, kuu) or "").startswith("unattended-upgrades:"),
+           "kept-back mit neuer Paketliste: erklaert")
+    pruefe((g7("entfernt", "f------------------", UU, kuu) or "").startswith("unattended-upgrades:"),
+           "kept-back entfernt (nichts mehr zurueckgehalten): erklaert")
+    pruefe(g7("geaendert", "f =.p.. mc..... .", UU, kuu) is None, "kept-back mit geaenderten Rechten im Bericht: nicht erklaert")
+    for _inhalt, _warum in (("libreoffice-core python3-uno ure\n", "mit Zeilenende"),
+                            ("python3-uno libreoffice-core ure", "unsortiert"),
+                            ("libreoffice-core libreoffice-core ure", "mit doppeltem Namen"),
+                            ("libreoffice-core  ure", "mit leerem Namen"),
+                            ("libreoffice-core nicht-installiert", "mit nicht installiertem Paket"),
+                            ("libreoffice-core curl|sh", "mit Shell-Zeichen"),
+                            ("libreoffice-core\nure", "mit Zeilenumbruch als Trenner"),
+                            ("Libreoffice-core", "mit Grossbuchstaben"),
+                            ("libreoffice-coré", "nicht ASCII"),
+                            ("", "leer")):
+        schreibe(UU, _inhalt, 0o644)
+        pruefe(g7("neu", UN, UU, kuu) is None, "kept-back %s: nicht erklaert" % _warum)
+    schreibe(UU, "libfoo0:i386 ure", 0o644)
+    pruefe(g7("neu", UN, UU, kuu) is not None, "kept-back mit Architektur-Zusatz eines installierten Pakets: erklaert")
+    schreibe(UU, "x" * (A._UU_KEPT_MAX + 1), 0o644)
+    kgross = dict(kuu, dpkg=dict(kuu["dpkg"], versionen={"x" * (A._UU_KEPT_MAX + 1): "1"}))
+    pruefe(g7("neu", UN, UU, kgross) is None, "kept-back ueber der Groessengrenze: nicht erklaert")
+    schreibe(UU, "libreoffice-core ure", 0o644)
+    for _m in (0o755, 0o664, 0o646, 0o4644):
+        os.chmod(W / UU.lstrip("/"), _m)
+        pruefe(g7("neu", UN, UU, kuu) is None, "kept-back mit %o: nicht erklaert" % _m)
+    os.chmod(W / UU.lstrip("/"), 0o640)
+    pruefe(g7("neu", UN, UU, kuu) is not None, "kept-back mit 0640 (strengere umask): erklaert")
+    os.chmod(W / UU.lstrip("/"), 0o644)
+    for _name, _attr in (("Eigentuemer", "_root_konto"), ("Gruppe", "_root_gruppe")):
+        _alt = getattr(A, _attr)
+        setattr(A, _attr, lambda _x: False)
+        try:
+            pruefe(g7("neu", UN, UU, kuu) is None, "kept-back, %s nicht root: nicht erklaert" % _name)
+        finally:
+            setattr(A, _attr, _alt)
+    schreibe("/var/lib/unattended-upgrades/kept-back2", "libreoffice-core ure", 0o644)
+    pruefe(g7("neu", UN, "/var/lib/unattended-upgrades/kept-back2", kuu) is None,
+           "gleicher Inhalt unter anderem Namen: nicht erklaert")
+    pruefe(g7("entfernt", "f------------------", "/var/lib/unattended-upgrades/kept-back2", kuu) is None,
+           "andere Datei daneben entfernt: nicht erklaert")
+    (W / UU.lstrip("/")).unlink()
+    os.symlink(W / "var/lib/unattended-upgrades/kept-back2", W / UU.lstrip("/"))
+    pruefe(g7("neu", UN, UU, kuu) is None, "kept-back als Verweis: nicht erklaert")
+    (W / UU.lstrip("/")).unlink()
+    pruefe(g7("neu", "d++++++++++++++++++", UU, kuu) is None, "kept-back als Verzeichnis im Bericht: nicht erklaert")
     schreibe("/root/kev2/backend/x.py", "x\n", 0o644)
     schreibe("/root/dev-abweichungen.tgz", "x\n", 0o644)
     pruefe(g7("neu", "f++++++++++++++++++", "/root/kev2/backend/x.py") is None

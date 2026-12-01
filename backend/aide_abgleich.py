@@ -1087,6 +1087,17 @@ DEV_RESET_QUELLE = "deploy/dev_reset.sh"
 # Sperrdatei der Serverueberwachung (ueberwachung._gesperrt, Befund N4
 # 2026-11-30): entsteht EINMAL beim ersten Lauf, bleibt leer und unveraendert.
 UEBERW_SPERRE = "/var/lib/jarvis-ueberwachung/sperre"
+# Liste der zurueckgehaltenen Pakete von unattended-upgrades (DEV 01.12.2026:
+# "neu, gehoert keinem Paket", 30 LibreOffice-Pakete). ``update_kept_pkgs_file``
+# schreibt sie nach jedem erfolgreichen Lauf als EINE Zeile "name name ..."
+# (sortiert, ohne Zeilenende) und loescht sie, sobald nichts mehr
+# zurueckgehalten wird. Erklaert nur genau diese Form: gewoehnliche Datei
+# root:root ohne x-Bit und fremdes Schreibrecht, jeder Name ein INSTALLIERTES
+# Paket (zurueckgehalten wird nur, was installiert ist). Alles andere – ein
+# Zeilenumbruch, ein unbekannter Name, eine Shell-Zeile – bleibt ein Befund.
+UU_KEPT = "/var/lib/unattended-upgrades/kept-back"
+_UU_KEPT_MAX = 64 * 1024
+_UU_PAKETNAME = re.compile(r"(?P<name>[a-z0-9][a-z0-9+.\-]+)(?::[a-z0-9_\-]+)?")
 _DEV_SICHERUNG = re.compile(r"^/root/(?:dev-abweichungen-|jarvis-dev-reset/(?:abweichungen|vor-wiederherstellen)-)"
                             r"\d{8}-\d{6}-\d+\.tgz$")
 # Rotierte Fassungen: tauchen bei jeder Rotation neu auf bzw. fallen am Ende weg
@@ -1210,6 +1221,35 @@ def _ueberw_sperre(pfad: str) -> bool:
         return False
     return (pfad == UEBERW_SPERRE and _st.S_ISREG(st.st_mode) and _root_konto(st.st_uid)
             and _root_gruppe(st.st_gid) and (st.st_mode & 0o7777) == 0o600 and st.st_size == 0)
+
+
+def _uu_kept_back(art: str, pfad: str, k: dict) -> str | None:
+    """Die Liste zurueckgehaltener Pakete von unattended-upgrades – nur in der
+    Form, die ``update_kept_pkgs_file`` schreibt (siehe ``UU_KEPT``)."""
+    if pfad != UU_KEPT:
+        return None
+    if art == "entfernt":
+        return "unattended-upgrades: keine Pakete mehr zurueckgehalten (Liste entfernt)"
+    try:
+        st = os.lstat(_p(pfad))
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode) or not _root_konto(st.st_uid) or not _root_gruppe(st.st_gid) \
+            or st.st_mode & 0o7133 or not 0 < st.st_size <= _UU_KEPT_MAX:
+        return None
+    try:
+        text = _p(pfad).read_bytes().decode("ascii")
+    except (OSError, UnicodeDecodeError):
+        return None
+    namen = text.split(" ")
+    if sorted(set(namen)) != namen:
+        return None
+    installiert = (k.get("dpkg") or {}).get("versionen") or {}
+    for n in namen:
+        m = _UU_PAKETNAME.fullmatch(n)
+        if not m or m.group("name") not in installiert:
+            return None
+    return "unattended-upgrades: Liste zurueckgehaltener Pakete (%d installiert)" % len(namen)
 
 
 def _aide_benutzer(uid: int) -> bool:
@@ -1470,6 +1510,10 @@ def einteilen(e: dict, k: dict) -> str | None:
             return None if zeilen or not _ohne_ausfuehrung(pfad) else "Postfix: leeres dynamicmaps.cf (Paketskript)"
     if typ == "f" and art == "neu" and _ueberw_sperre(pfad):
         return "Sperrdatei der Serverueberwachung"
+    if typ == "f":
+        uu = _uu_kept_back(art, pfad, k)
+        if uu:
+            return uu
     if typ == "d" and art == "neu" and pfad == DEV_ABLAGE and _root_ordner_0700(pfad):
         return "Ablage der Sicherungen von dev_reset"
     if typ == "d" and art == "neu" and _mail_verzeichnis(pfad):

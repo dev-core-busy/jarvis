@@ -329,7 +329,12 @@ nsu = {}
 # Konstante + Funktion in EINEN Namensraum (die Funktion liest ihre Globals)
 nsu["_git"] = None
 nsu["__builtins__"] = __builtins__
-exec(schneide(UPD, {"_BROKER_PFADE", "_broker_betroffen"}), nsu)
+# Seit 2026-12-01 gehoeren die Ableitung (_broker_module) und ihr Aufrufer
+# dazu; sie lesen PROJECT_ROOT und Path aus den Globals.
+nsu["Path"] = __import__("pathlib").Path
+nsu["PROJECT_ROOT"] = __import__("pathlib").Path(".").resolve()
+nsu["print"] = lambda *a, **k: None
+exec(schneide(UPD, {"_BROKER_PFADE", "_broker_module", "_broker_ausloeser", "_broker_betroffen"}), nsu)
 _echt_git = nsu.pop("_git", None)
 
 def betroffen(dateien, rc=0, hash_da=True):

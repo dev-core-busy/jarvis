@@ -674,16 +674,103 @@ def _apply_update_gesperrt() -> dict:
 # ueberwachung.py und aide_abgleich.py galt die Luecke schon vorher).
 # Die Uebersetzungen liegen ebenfalls in der Broker-Kopie (Mailtexte in der
 # Oberflaechensprache, broker_installieren.sh).
-# ``backend/lauf_tmp.py`` (2026-12-01): der Broker baut daraus die Wurzel jedes
-# isolierten Shell-Laufs (minimal_wurzel, sandbox_lauf). Ohne Neustart galt eine
-# Aenderung dort erst beim naechsten Broker-Start – so lief 82669d49 auf ECHT
-# ohne wirksame Shell-Wurzel, und die Leserechte je Wissensgruppe (keine
-# Wissensorte in der Shell) waeren ohne den zufaellig mitgeaenderten
-# i18n-Buster genauso halb aktiv geblieben.
+#
+# ⚠ DAS IST NUR DER FESTE GRUNDBESTAND (Dateien, die kein Import verraet:
+# Shell-Skripte, Uebersetzungen, und die Module, die Timer DIREKT aus der Kopie
+# starten). Welche Backend-Module der Broker-Prozess sonst laedt, leitet
+# ``_broker_module`` seit 2026-12-01 aus den Importen ab – vorher stand hier eine
+# gepflegte Liste, und ihr fehlten 13 vom Broker direkt importierte Module
+# (darunter lauf_tmp.py: daraus baut der Broker die Wurzel jedes Shell-Laufs;
+# so lief 82669d49 auf ECHT ohne wirksame Shell-Wurzel).
 _BROKER_PFADE = ("backend/broker/", "start_jarvis_root.sh", "deploy/security/",
                  "backend/mail_meldung.py", "backend/ueberwachung.py", "backend/aide_abgleich.py",
-                 "backend/eigene_dateien.py", "backend/herkunft.py", "backend/lauf_tmp.py",
+                 "backend/eigene_dateien.py", "backend/herkunft.py",
                  "frontend/js/i18n.js", "frontend/js/i18n_fr.js", "frontend/js/i18n_nl.js")
+
+
+def _broker_module(wurzel=None) -> set:
+    """Backend-Module, die der Root-Broker aus SEINER Kopie laedt – abgeleitet
+    aus den Importen, nicht gepflegt.
+
+    Die Regel (gemessen 2026-12-01: 22 Module):
+      1. alles, was ``backend/broker/*.py`` importiert – auf JEDER Ebene, auch in
+         Funktionen: diese Dateien laufen im Broker;
+      2. davon auch die Importe IN Funktionen, eine Ebene tief – der Broker ruft
+         genau diese Funktionen (z.B. sandbox_guard -> config);
+      3. fuer alles Weitere nur Importe auf MODULEBENE, transitiv – die laedt
+         Python beim Import zwingend. Tiefere Funktions-Importe sind
+         Backend-Pfade: ueber sie fuehrt der Abschluss sonst ueber config ->
+         llm_standort -> … nach main.py, und JEDES Update startete den Broker.
+    Rueckgabe: Pfade relativ zur Wurzel (``backend/lauf_tmp.py``). Ein Fehler
+    WIRFT – der Aufrufer entscheidet fail-closed (Broker neu starten)."""
+    import ast as _ast
+    wurzel = Path(wurzel or PROJECT_ROOT)
+    broker_dir = (wurzel / "backend" / "broker").resolve()
+
+    def _pfad(name):
+        for kand in (wurzel / (name.replace(".", "/") + ".py"),
+                     wurzel / name.replace(".", "/") / "__init__.py"):
+            if kand.is_file():
+                return kand.resolve()
+        return None
+
+    def _importe(datei, nur_modulebene):
+        baum = _ast.parse(datei.read_text(encoding="utf-8"))
+        if nur_modulebene:
+            knoten, stapel = [], list(baum.body)
+            while stapel:
+                k = stapel.pop()
+                if isinstance(k, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+                    continue
+                knoten.append(k)
+                for feld in ("body", "orelse", "finalbody"):
+                    stapel.extend(x for x in getattr(k, feld, []) or [] if isinstance(x, _ast.stmt))
+                for h in getattr(k, "handlers", []) or []:
+                    stapel.extend(h.body)
+        else:
+            knoten = list(_ast.walk(baum))
+        out = set()
+        for k in knoten:
+            namen = []
+            if isinstance(k, _ast.ImportFrom) and k.module and (
+                    k.module == "backend" or k.module.startswith("backend.")):
+                namen = [(k.module + "." + a.name, k.module) for a in k.names]
+            elif isinstance(k, _ast.Import):
+                namen = [(a.name, None) for a in k.names if a.name.startswith("backend.")]
+            for voll, paket in namen:
+                ziel = _pfad(voll) or (_pfad(paket) if paket else None)
+                # Verzeichnis vergleichen, nicht Teilstring: "backend/broker"
+                # steckt auch in "backend/broker_client.py".
+                if ziel and ziel.name != "__init__.py" and ziel.parent != broker_dir:
+                    out.add(ziel)
+        return out
+
+    stufe1 = set()
+    for d in sorted(broker_dir.glob("*.py")):
+        stufe1 |= _importe(d, nur_modulebene=False)
+    menge = set(stufe1)
+    for d in stufe1:
+        menge |= _importe(d, nur_modulebene=False)
+    offen = list(menge)
+    while offen:
+        d = offen.pop()
+        for q in _importe(d, nur_modulebene=True):
+            if q not in menge:
+                menge.add(q)
+                offen.append(q)
+    basis = wurzel.resolve()
+    return {q.relative_to(basis).as_posix() for q in menge}
+
+
+def _broker_ausloeser() -> tuple:
+    """Fester Grundbestand + abgeleitete Broker-Module. ``None``, wenn sich die
+    Ableitung nicht rechnen laesst (Aufrufer: fail-closed neu starten)."""
+    try:
+        return _BROKER_PFADE + tuple(sorted(_broker_module()))
+    except Exception as e:  # noqa: BLE001
+        print(f"[Update] Broker-Module nicht ableitbar ({e}) – Broker wird neu gestartet",
+              flush=True)
+        return None
 
 
 def _broker_betroffen(vorher_hash: str) -> bool:
@@ -713,7 +800,10 @@ def _broker_betroffen(vorher_hash: str) -> bool:
     # Node-Automatik) und ruft deploy/security/* in seinen Ops (Fernzugang).
     # ECHT 2026-10-06: ein Update brachte die Node-Automatik in beide Dateien,
     # der Broker lief trotzdem mit der alten Kopie weiter.
-    return any(z.strip().startswith(_BROKER_PFADE) for z in out.splitlines())
+    ausloeser = _broker_ausloeser()
+    if ausloeser is None:
+        return True
+    return any(z.strip().startswith(ausloeser) for z in out.splitlines())
 
 
 def restart_service_delayed(delay_sec: float = 2.0, context: str = "Auto-Update angewendet",
@@ -741,7 +831,8 @@ def restart_service_delayed(delay_sec: float = 2.0, context: str = "Auto-Update 
             # die Zeile "backend/broker/*", geaendert war start_jarvis_root.sh.
             # "betroffen" statt "geaendert": _broker_betroffen startet auch
             # fail-closed neu, wenn sich der Vergleich nicht fuehren laesst.
-            print(f"[Update] Broker-Teil betroffen ({', '.join(_BROKER_PFADE)}) – "
+            print(f"[Update] Broker-Teil betroffen ({', '.join(_BROKER_PFADE)} oder ein "
+                  "vom Broker geladenes Modul, siehe _broker_module) – "
                   "starte den Root-Broker mit neu (sonst bleibt er auf altem "
                   "Code).", flush=True)
             try:

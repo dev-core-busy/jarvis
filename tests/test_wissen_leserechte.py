@@ -539,13 +539,18 @@ lt.WISSEN_ORTE = _orte
 # die Wissensorte dort eingebunden, Fall 82669d49). Ausgefuehrt, nicht gelesen.
 UPD_SRC = (ROOT / "backend" / "update_manager.py").read_text(encoding="utf-8")
 UPD = ast.parse(UPD_SRC)
+# Seit 2026-12-01 leitet _broker_module die Broker-Module aus den Importen ab
+# (eigener Waechter: tests/test_broker_module.py); hier nur die Frage dieses
+# Umbaus: erreicht eine lauf_tmp-Aenderung den Broker?
+_UPD_NAMEN = {"_BROKER_PFADE", "_broker_module", "_broker_ausloeser", "_broker_betroffen"}
 _teile = [n for n in UPD.body if (isinstance(n, ast.Assign) and any(
-    getattr(t, "id", "") == "_BROKER_PFADE" for t in n.targets))
-    or (isinstance(n, ast.FunctionDef) and n.name == "_broker_betroffen")]
-if len(_teile) != 2:
-    abbruch("_BROKER_PFADE/_broker_betroffen nicht in update_manager.py gefunden")
+    getattr(t, "id", "") in _UPD_NAMEN for t in n.targets))
+    or (isinstance(n, ast.FunctionDef) and n.name in _UPD_NAMEN)]
+if len(_teile) != len(_UPD_NAMEN):
+    abbruch("Broker-Entscheidung nicht vollstaendig in update_manager.py gefunden")
 _diff = {"aus": ""}
-ns7 = {"_git": lambda *a, **k: (0, _diff["aus"], "")}
+ns7 = {"_git": lambda *a, **k: (0, _diff["aus"], ""), "Path": Path, "PROJECT_ROOT": ROOT,
+       "print": lambda *a, **k: None}
 exec(compile(ast.Module(body=_teile, type_ignores=[]), "update_manager.py", "exec"), ns7)
 
 

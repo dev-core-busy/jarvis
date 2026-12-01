@@ -548,6 +548,40 @@ def basis_schreiben(dp: dict, zeit: float, konten: dict | None = None) -> None:
     os.replace(tmp, ziel)
 
 
+# Version eines Pakets, das NACH dem Pruefbeginn angefasst wurde: sein Stand zur
+# Pruefung ist unbekannt, sicher ist nur, dass er sich seitdem geaendert hat.
+STAND_NACH_PRUEFUNG = "?nach-pruefung"
+
+
+def basis_zur_pruefung(dp: dict, start: float, alt: dict | None) -> dict:
+    """Paketstand, der zum Pruefbeginn ``start`` gehoert, aus dem HEUTIGEN.
+
+    Die Basis steht mit dem Zeitpunkt der Pruefung neben dem uebernommenen
+    Stand, gelesen wird dpkg aber erst bei der Uebernahme. Lief apt dazwischen,
+    behauptete die Basis den neuen Paketstand schon fuer die Pruefung (ECHT
+    01.12.2026: Pruefung 02:41, libreoffice 26.8 um 06:34, Uebernahme 07:08) –
+    die mit dem Update entfernten Dateien standen im uebernommenen Stand, aber in
+    keinem Paket der Basis, und das Paket galt als unveraendert: 140 entfernte
+    Dateien "keinem aktualisierten Paket zuzuordnen".
+    Jedes Paket aus einem apt-Lauf, der nach ``start`` endete, gilt deshalb als
+    geaendert (Version ``STAND_NACH_PRUEFUNG``), und seine Dateien aus der
+    bisherigen Basis bleiben zugeordnet – die alte Dateiliste kennt dpkg nicht mehr."""
+    spaeter = set()
+    for _s, ende, pakete in _apt_bloecke():
+        if ende >= start:
+            spaeter |= pakete
+    if not spaeter:
+        return dp
+    versionen = dict(dp["versionen"])
+    for paket in spaeter:
+        versionen[paket] = STAND_NACH_PRUEFUNG
+    pfade = dict(dp["liste"])
+    for pfad, paket in ((alt or {}).get("pfade") or {}).items():
+        if paket in spaeter:
+            pfade.setdefault(pfad, paket)
+    return dict(dp, versionen=versionen, liste=pfade)
+
+
 # Ausfuehrbare Dateien des signierten Stands (Modus 100755), gefuellt von baum_laden
 _AUSFUEHRBAR: set = set()
 
@@ -1802,7 +1836,7 @@ def abgleichen() -> dict:
     if fehler:
         z["zustand"], z["grund"] = "fehler", fehler
         return z
-    basis_schreiben(k["dpkg"], b["start"], konten)
+    basis_schreiben(basis_zur_pruefung(k["dpkg"], b["start"], k.get("basis")), b["start"], konten)
     z["zustand"], z["uebernommen_von"], z["uebernommen_zeit"] = "uebernommen", "automatisch", _jetzt()
     return z
 
@@ -1968,7 +2002,7 @@ def uebernehmen(kennung: str, wer: str) -> dict:
         if fehler:
             return {"ok": False, "fehler": fehler, "zustand": z}
         start = (z.get("bericht") or {}).get("start") or _jetzt()
-        basis_schreiben(dpkg_laden(), start, _konten_kandidat_lesen())
+        basis_schreiben(basis_zur_pruefung(dpkg_laden(), start, basis_lesen()), start, _konten_kandidat_lesen())
         z["zustand"], z["uebernommen_von"], z["uebernommen_zeit"] = "uebernommen", wer, _jetzt()
         _zustand_schreiben(z)
         _gemeldet_schreiben(None)

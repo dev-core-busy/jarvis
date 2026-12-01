@@ -651,6 +651,53 @@ try:
            % A.zustand_lesen().get("uebernommen_von"))
     pruefe(not A.uebernehmen(z["kennung"], "pruefer")["ok"], "ein zweites Mal: abgelehnt (kein offener Abgleich mehr)")
 
+    # ── 4b. apt NACH der Pruefung, vor der Uebernahme (ECHT 01.12.2026) ──────
+    # Pruefung 02:41, libreoffice-Update 06:34, Uebernahme 07:08: die Basis trug
+    # den neuen Paketstand mit dem Zeitpunkt der Pruefung, 140 mit dem Update
+    # entfernte Dateien waren danach "keinem aktualisierten Paket zuzuordnen".
+    print("[4b] Paketlauf zwischen Pruefung und Uebernahme")
+    BASIS_DATEI = W / "var/lib/jarvis-aide/basis.json.gz"
+    basis_vorher = BASIS_DATEI.read_bytes()
+    WEG = "/usr/share/foo/alt.dat"
+    A.basis_schreiben({"versionen": {"foo": "1.0", "alt": "1.0"},
+                       "liste": {WEG: "foo", "/usr/bin/foo": "foo"}}, JETZT - 86400)
+    lauf4b = time.strftime("%Y-%m-%d  %H:%M:%S", time.localtime(START + 60))
+    schreibe("/var/log/apt/history.log", "\nStart-Date: %s\nCommandline: apt-get upgrade\n"
+             "Upgrade: foo:amd64 (1.0, 2.0)\nEnd-Date: %s\n" % (lauf4b, lauf4b))
+    schreibe("/var/lib/aide/aide.db", b"ALTER STAND", 0o600)
+    setze_bericht(sauber + [("neu", "f++++++++++++++++++", "/usr/bin/bar")])
+    neuer_stand(b"NEUER STAND 4B")
+    z4b = A.abgleichen()
+    A._zustand_schreiben(z4b)
+    dp4b = A.dpkg_laden()
+    # Positivkontrolle: der heutige Paketstand allein (der alte Weg) erklaert
+    # die entfernte Datei NICHT – sonst waere der Abschnitt trivial wahr.
+    k_alt = dict(A.kontext_laden(START), basis={"zeit": START, "versionen": dp4b["versionen"], "pfade": dp4b["liste"]})
+    if grund("entfernt", "f------------------", WEG, k_alt) is not None or dp4b["versionen"].get("foo") != "2.0":
+        abbruch("Positivkontrolle 4b: der Vorfall laesst sich im Sandkasten nicht herstellen")
+    r4b = A.uebernehmen(z4b.get("kennung", ""), "pruefer")
+    pruefe(r4b["ok"], "Uebernahme trotz Paketlauf danach moeglich (%s)" % r4b.get("fehler", ""))
+    b4b = A.basis_lesen() or {}
+    pruefe(abs((b4b.get("zeit") or 0) - START) < 2, "Basis traegt den Zeitpunkt der Pruefung")
+    pruefe(b4b.get("versionen", {}).get("foo") == A.STAND_NACH_PRUEFUNG,
+           "Paket aus dem Lauf NACH der Pruefung: Version als 'nach der Pruefung geaendert' (ist %r)"
+           % b4b.get("versionen", {}).get("foo"))
+    pruefe(b4b.get("versionen", {}).get("alt") == "1.0", "unberuehrtes Paket: echte Version")
+    pruefe(b4b.get("pfade", {}).get(WEG) == "foo", "alte Datei des Pakets bleibt ihm in der Basis zugeordnet")
+    k4b = A.kontext_laden(None)
+    g4b = grund("entfernt", "f------------------", WEG, k4b) or ""
+    pruefe(g4b.startswith("entfernt mit Update von foo"),
+           "WIRKUNG: die mit dem Update entfernte Datei ist danach erklaert (%r)" % g4b)
+    pruefe(grund("entfernt", "f------------------", "/usr/share/fremd/weg.dat", k4b) is None,
+           "eine fremde entfernte Datei bleibt unerklaert")
+    # Gegenrichtung: lief apt VOR der Pruefung, bleibt der Paketstand unveraendert
+    davor4b = time.strftime("%Y-%m-%d  %H:%M:%S", time.localtime(START - 60))
+    schreibe("/var/log/apt/history.log", "\nStart-Date: %s\nCommandline: apt-get upgrade\n"
+             "Upgrade: foo:amd64 (1.0, 2.0)\nEnd-Date: %s\n" % (davor4b, davor4b))
+    pruefe(A.basis_zur_pruefung(dp4b, START, b4b) is dp4b, "apt-Lauf VOR der Pruefung: heutiger Paketstand unveraendert")
+    (W / "var/log/apt/history.log").unlink()
+    BASIS_DATEI.write_bytes(basis_vorher)
+
     # ── 5. Fail-closed ───────────────────────────────────────────────────────
     print("[5] Fail-closed")
     schreibe("/var/lib/aide/aide.db", b"ALTER STAND", 0o600)

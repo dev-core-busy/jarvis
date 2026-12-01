@@ -44,6 +44,13 @@ WAECHTER = REPO / "tests" / "test_aide_abgleich.py"
 
 # (Name, alt, neu, erwartete Trefferzahl von 'alt')
 PROBEN = [
+    # Basis bei apt-Lauf zwischen Pruefung und Uebernahme (ECHT 01.12.2026)
+    ("Basis: Admin-Uebernahme mit heutigem Paketstand",
+     "basis_schreiben(basis_zur_pruefung(dpkg_laden(), start, basis_lesen()), start,", "basis_schreiben(dpkg_laden(), start,", 1),
+    ("Basis: alte Dateien des spaeter aktualisierten Pakets fallen weg",
+     "        if paket in spaeter:\n            pfade.setdefault(pfad, paket)", "        if paket in spaeter:\n            pass", 1),
+    ("Basis: jeder apt-Lauf gilt als spaeter", "        if ende >= start:\n            spaeter |= pakete",
+     "        if True:\n            spaeter |= pakete", 1),
     # Info-Dokumente im Portal (ECHT 01.12.2026)
     ("Info: Einheit des Journaleintrags ungeprueft", 'r.get("_SYSTEMD_UNIT") != DIENST_EINHEIT', "False", 1),
     ("Info: Kennung des Journaleintrags ungeprueft", 'or r.get("SYSLOG_IDENTIFIER") != "jarvis-security":', "or False:", 1),
@@ -193,8 +200,8 @@ PROBEN = [
     ("Konten: Gruppenmitglieder egal", "if not (0 < gid < 1000) or not mitglieder <= neue_konten:", "if not (0 < gid < 1000):", 1),
     ("Konten: Gruppenkennwort egal", "if not f[0][1] or not mitglieder <= neue_konten:", "if not mitglieder <= neue_konten:", 1),
     ("Konten ohne dpkg-Lauf", 'if art is None or not k.get("dpkg_seit_basis") or', "if art is None or", 1),
-    ("Konten: spaeterer Stand in die Basis", "basis_schreiben(dpkg_laden(), start, _konten_kandidat_lesen())",
-     "basis_schreiben(dpkg_laden(), start, konten_lesen())", 1),
+    ("Konten: spaeterer Stand in die Basis", "basis_lesen()), start, _konten_kandidat_lesen())",
+     "basis_lesen()), start, konten_lesen())", 1),
     ("Konten: Kennwort im Klartext", 'f[1] = [hashlib.sha256(pw.encode("utf-8", "replace")).hexdigest()[:16],', "f[1] = [pw,", 1),
     ("Rotation: x-Bit egal", 'if art == "neu" and _LOG_SERIE.match(pfad) and _ohne_ausfuehrung(pfad):',
      'if art == "neu" and _LOG_SERIE.match(pfad):', 1),

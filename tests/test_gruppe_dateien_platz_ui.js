@@ -6,7 +6,8 @@
  * der Kasten unter die Zeile, deren Dateien er zeigt (knowledge.js
  * ::_placeGroupFiles), ein zweiter Klick klappt ihn zu.
  *
- * Gemessen wird am ECHTEN Renderer gegen die ECHTE wissen.html; geklickt wird
+ * Gemessen wird am ECHTEN Renderer gegen die ECHTE settings.html (Reiter Wissen –
+ * die Verwaltung stand bis 2026-12-01 in wissen.html und ist zurueckgezogen); geklickt wird
  * wirklich. Ob der Kasten UNTER der Zeile steht, ist eine DOM-Frage
  * (previousElementSibling), keine Layoutfrage – jsdom reicht dafuer.
  *
@@ -16,7 +17,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const { JSDOM, VirtualConsole } = require('./lib/jsdom_laden')();
+// Reiter Wissen der Einstellungen (seit 2026-12-01 wieder der Ort der Verwaltung).
+const { JSDOM, VirtualConsole } = require('./lib/seite_ausschnitt')
+    .mitReitern(require('./lib/jsdom_laden')(), ['settings-tab-knowledge']);
 
 const ROOT = path.resolve(__dirname, '..');
 const results = [];
@@ -52,9 +55,9 @@ function antwort(data, status) {
 
 (async () => {
 
-const html = fs.readFileSync(path.join(ROOT, 'frontend', 'wissen.html'), 'utf8');
+const html = fs.readFileSync(path.join(ROOT, 'frontend', 'settings.html'), 'utf8');
 const dom = new JSDOM(html, {
-    url: 'https://localhost/wissen',
+    url: 'https://localhost/settings',
     runScripts: 'outside-only',
     pretendToBeVisual: true,
     virtualConsole: new VirtualConsole(),

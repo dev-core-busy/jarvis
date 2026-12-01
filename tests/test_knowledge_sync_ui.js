@@ -175,12 +175,15 @@ abschnitt('Teil 1: Container im Wissen-Reiter');
     const alle = [...d.querySelectorAll('#settings-tab-knowledge .kb-section-header')]
         .map(e => e.id);
     const iO = alle.indexOf('kb-sect-folder-hdr');
+    // Seit 2026-12-01 stehen die Wissensgruppen hinter "Ordner" (5. Stelle,
+    // Vorgabe des Betreibers); die Freigaben folgen direkt danach.
+    const iG = alle.indexOf('kb-sect-groups-hdr');
     const iN = alle.indexOf('kb-sect-net-hdr');
     const iW = alle.indexOf('kb-sect-webdav-hdr');
     const iS = alle.indexOf('kb-sect-sync-hdr');
-    pruefe(iO >= 0 && iN === iO + 1 && iW === iN + 1 && iS === iW + 1
+    pruefe(iO >= 0 && iG === iO + 1 && iN === iG + 1 && iW === iN + 1 && iS === iW + 1
            && iS === alle.length - 1,
-        '„Netzwerk-Freigaben" direkt nach „Ordner", Pull-Synchronisation am Ende', alle.join(','));
+        '„Wissensgruppen" direkt nach „Ordner", dann „Netzwerk-Freigaben", Pull-Synchronisation am Ende', alle.join(','));
     pruefe(!!d.getElementById('kbsync-share-modal'), 'Freigabe-Dialog im Markup');
     pruefe(d.getElementById('kbsync-share-modal').classList.contains('open') === false,
         'Freigabe-Dialog ist geschlossen');

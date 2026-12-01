@@ -11,7 +11,7 @@
  *      Liste geladen, Loeschen schickt DELETE und nimmt die Zeile heraus
  *   2. mit Wissensbereich: Pflege-Abschnitte UND Gedaechtnis-Container
  *   3. globaler Editor ohne Gruppen: sieht die Gruppenverwaltung
- *  3b. erste Gruppe angelegt (echtes knowledge.js): Seite schaltet selbst um
+ *  3b. erste Gruppe anderswo angelegt: Rueckkehr in den Tab schaltet um
  *  1b. "Alles löschen" (2026-11-16): Rueckfrage, EIN DELETE mit {alle:true},
  *      Liste leer, Knopf weg; abgelehnte Rueckfrage schickt nichts; Fehler
  *      bleibt am Knopf stehen; Infozeile zur Loeschfrist steht im Container
@@ -136,8 +136,7 @@ section('1. Ohne Wissensbereich: nur "Mein Gedaechtnis"');
     }
     check('Gedaechtnis-Container ist sichtbar', !aus(d.getElementById('wi-sec-gedaechtnis')));
     PFLEGE.forEach(id => check(id + ' ist aus', aus(d.getElementById(id))));
-    check('Massenzuordnung/Gruppen bleiben aus',
-          aus(d.getElementById('wi-sec-matrix')) && aus(d.getElementById('wi-sec-groups')));
+    check('Massenzuordnung bleibt aus', aus(d.getElementById('wi-sec-matrix')));
     PFLEGE_RUFE.forEach(p => check('kein Abruf ' + p, !gerufen(s, p), s.rufe.map(r => r.p).join(',')));
     check('Banner nennt den fehlenden Wissensbereich',
           /kein Wissensbereich/.test(d.getElementById('wi-scope-banner').textContent),
@@ -354,12 +353,17 @@ section('2. Mit Wissensbereich: Pflege UND eigenes Wissen');
 // Befund 2026-10-15: renderScope() kehrte bei leerer Gruppenliste VOR der
 // Gruppenverwaltung zurueck – ein globaler Editor konnte in /wissen die erste
 // Wissensgruppe nicht anlegen.
-section('3. Globaler Editor ohne Gruppen: Gruppenverwaltung sichtbar');
+// Seit 2026-12-01 steht die Gruppenverwaltung wieder in Einstellungen -> Wissen
+// (5. Stelle); /wissen nennt den Weg dorthin, statt sie selbst zu zeigen.
+section('3. Administrator ohne Gruppen: der Banner zeigt den Weg zur Gruppenverwaltung');
 {
     const s = await seite({ is_editor: true, groups: [], folders: [] }, []);
     const d = s.doc;
     check('Positivkontrolle: App sichtbar', !d.getElementById('wi-app').classList.contains('hidden'));
-    check('⚠ Wissensgruppen-Verwaltung sichtbar (erste Gruppe anlegen)', !aus(d.getElementById('wi-sec-groups')));
+    check('die Gruppenverwaltung steht nicht mehr auf /wissen', !d.getElementById('wi-sec-groups'));
+    check('⚠ Banner nennt den Ort: Einstellungen → Wissen → Wissensgruppen',
+          /Einstellungen → Wissen → Wissensgruppen/.test(d.getElementById('wi-scope-banner').textContent),
+          d.getElementById('wi-scope-banner').textContent);
     check('Massenzuordnung sichtbar', !aus(d.getElementById('wi-sec-matrix')));
     check('Banner sagt dem Editor, was zu tun ist (nicht "wende dich an einen Admin")',
           /keine Wissensgruppe/.test(d.getElementById('wi-scope-banner').textContent)
@@ -370,22 +374,27 @@ section('3. Globaler Editor ohne Gruppen: Gruppenverwaltung sichtbar');
     s.win.close();
 }
 
-section('3b. Erste Gruppe anlegen -> Seite schaltet ohne Neuladen um');
+section('3b. Erste Gruppe anderswo angelegt -> Rueckkehr in den Tab schaltet um');
 {
-    const s = await seite({ is_editor: true, folders: [] }, [], { gruppenModul: true, gruppenVomServer: true });
+    // Seit 2026-12-01 legt der Administrator Gruppen in Einstellungen -> Wissen
+    // an (anderer Tab). Hergestellt wird das ueber die Attrappe des Servers
+    // (POST wie aus den Einstellungen), dann wird der Tab wieder sichtbar.
+    const s = await seite({ is_editor: true, folders: [] }, [], { gruppenVomServer: true });
     const d = s.doc;
-    const km = s.win.knowledgeManager;
-    check('Positivkontrolle: echtes knowledge.js geladen', !!(km && km._addGroup), typeof km);
-    if (!(km && km._addGroup)) { console.log('ABBRUCH: knowledge.js nicht ladbar'); process.exit(2); }
     await schlaf(60);
-    const feld = d.getElementById('kb-grp-new-name');
-    check('Positivkontrolle: Anlegen-Feld gezeichnet', !!feld);
-    check('vorher: Extraktor aus', aus(d.getElementById('wi-sec-upload')));
-    if (feld) feld.value = 'Vertrieb';
-    await km._addGroup();
+    check('Positivkontrolle: vorher Extraktor aus, Warnbanner', aus(d.getElementById('wi-sec-upload'))
+          && d.getElementById('wi-scope-banner').classList.contains('warn'));
+    await s.win.fetch('/api/knowledge/groups', { method: 'POST',
+        body: JSON.stringify({ name: 'Vertrieb', color: '#888' }) });
+    Object.defineProperty(d, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    d.dispatchEvent(new s.win.Event('visibilitychange'));
+    await schlaf(60);
+    check('Tab verborgen: noch nichts neu geholt (nur beim Zurueckkehren)',
+          aus(d.getElementById('wi-sec-upload')));
+    Object.defineProperty(d, 'visibilityState', { configurable: true, get: () => 'visible' });
+    d.dispatchEvent(new s.win.Event('visibilitychange'));
     await schlaf(80);
-    check('Gruppe wurde angelegt (POST)', gerufen(s, '/api/knowledge/groups', 'POST'));
-    check('⚠ danach: Extraktor sichtbar, ohne Neuladen', !aus(d.getElementById('wi-sec-upload')));
+    check('⚠ zurueck im Tab: Extraktor sichtbar, ohne Neuladen', !aus(d.getElementById('wi-sec-upload')));
     check('… Banner ist kein Warnbanner mehr', !d.getElementById('wi-scope-banner').classList.contains('warn'),
           d.getElementById('wi-scope-banner').textContent);
     check('… die neue Gruppe steht zur Auswahl',

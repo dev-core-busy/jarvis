@@ -44,7 +44,8 @@ KN = "backend/tools/knowledge.py"
 LT = "backend/lauf_tmp.py"
 AG = "backend/agent.py"
 FS = "backend/tools/filesystem.py"
-DATEIEN = [WR, KG, MAIN, SBX, KN, LT, AG, FS]
+UPDM = "backend/update_manager.py"
+DATEIEN = [WR, KG, MAIN, SBX, KN, LT, AG, FS, UPDM]
 
 PY = str(ROOT / "venv" / "bin" / "python") if (ROOT / "venv" / "bin" / "python").exists() else sys.executable
 W = [PY, str(ROOT / "tests" / "test_wissen_leserechte.py")]
@@ -207,6 +208,8 @@ PROBEN = [
      "                exec_args['_kb_leser'] = getattr(self, '_current_username', '') or ''\n", ""),
     ("Schnitt ignoriert den Benutzer (privilegiert = alles)", KN,
      '    akteur = (leser or "").strip() or _sbx.tool_user()', "    akteur = _sbx.tool_user()"),
+    ("lauf_tmp.py loest keinen Broker-Neustart aus", UPDM,
+     '"backend/herkunft.py", "backend/lauf_tmp.py",', '"backend/herkunft.py",'),
     ("copy ohne Groessendeckel", FS,
      "                if p.stat().st_size > self.KOPIE_MAX_BYTES:",
      "                if False:"),

@@ -4214,7 +4214,7 @@ _I18N.nl = {
     "wissen.totp_required": "2FA-code vereist.",
     "wissen.login_failed": "Aanmelden mislukt.",
     "wissen.conn_error": "Verbindingsfout.",
-    "wissen.no_groups_editor": "Er is nog <b>geen kennisgroep</b>. Maak hieronder onder “Kennisgroepen” de eerste aan – daarna kunt u bestanden uploaden en toewijzen.",
+    "wissen.no_groups_editor": "Er is nog <b>geen kennisgroep</b>. Maak de eerste aan onder <b>Instellingen → Kennis → Kennisgroepen</b> – daarna kunt u bestanden uploaden en toewijzen.",
     "wissen.no_area": "U heeft momenteel <b>geen kennisgebied</b> toegewezen gekregen. Neem contact op met een beheerder om uw domeingroep bewerkersrechten op een kennisgroep te geven.",
     "wissen.scope_as": "Aangemeld als",
     "wissen.global_editor": "(beheerder – alle kennisgroepen)",

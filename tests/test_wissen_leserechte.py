@@ -534,6 +534,32 @@ lt.WISSEN_ORTE = (str(WISSEN),)
 pruefe("Positivkontrolle: ein Wissensort WUERDE erscheinen", str(WISSEN) in lt.minimal_wurzel())
 lt.WISSEN_ORTE = _orte
 
+# Die Shell-Wurzel baut der BROKER aus seiner eigenen Kopie von lauf_tmp.py –
+# ein Update, das nur lauf_tmp.py aendert, muss ihn neu starten (sonst bleiben
+# die Wissensorte dort eingebunden, Fall 82669d49). Ausgefuehrt, nicht gelesen.
+UPD_SRC = (ROOT / "backend" / "update_manager.py").read_text(encoding="utf-8")
+UPD = ast.parse(UPD_SRC)
+_teile = [n for n in UPD.body if (isinstance(n, ast.Assign) and any(
+    getattr(t, "id", "") == "_BROKER_PFADE" for t in n.targets))
+    or (isinstance(n, ast.FunctionDef) and n.name == "_broker_betroffen")]
+if len(_teile) != 2:
+    abbruch("_BROKER_PFADE/_broker_betroffen nicht in update_manager.py gefunden")
+_diff = {"aus": ""}
+ns7 = {"_git": lambda *a, **k: (0, _diff["aus"], "")}
+exec(compile(ast.Module(body=_teile, type_ignores=[]), "update_manager.py", "exec"), ns7)
+
+
+def _betroffen(dateien):
+    _diff["aus"] = "\n".join(dateien) + "\n"
+    return ns7["_broker_betroffen"]("abc123")
+
+
+pruefe("Positivkontrolle: eine reine CSS-Aenderung startet den Broker NICHT",
+       _betroffen(["frontend/css/theme.css"]) is False)
+pruefe("Positivkontrolle: backend/broker/* startet ihn", _betroffen(["backend/broker/ops.py"]) is True)
+pruefe("ein Update, das nur lauf_tmp.py aendert, startet den Broker neu",
+       _betroffen(["backend/lauf_tmp.py"]) is True)
+
 # ── [8] filesystem copy ─────────────────────────────────────────────────────
 print("\033[1m[8] filesystem copy (Arbeitskopie fuer die Shell)\033[0m")
 from backend.tools.filesystem import FileSystemTool  # noqa: E402

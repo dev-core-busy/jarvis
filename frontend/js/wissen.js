@@ -225,18 +225,11 @@
         updateActionState(); // "Extrahieren" nur bei gewaehlter Gruppe aktiv
     }
 
-    // Massenzuordnung + Wissensgruppen-Verwaltung nur fuer globale Wissens-Editoren
+    // Massenzuordnung nur fuer Administratoren. Die Wissensgruppen-Verwaltung
+    // steht seit 2026-12-01 wieder in Einstellungen -> Wissen (5. Stelle).
     function editorAbschnitte() {
         var mSec = $('wi-sec-matrix');
         if (mSec) mSec.style.display = SCOPE.is_editor ? '' : 'none';
-        var gSec = $('wi-sec-groups');
-        if (gSec) {
-            gSec.style.display = SCOPE.is_editor ? '' : 'none';
-            // Gruppen-Verwaltung (aus Einstellungen verschoben) via knowledge.js rendern
-            if (SCOPE.is_editor && window.knowledgeManager && window.knowledgeManager.initGroups) {
-                window.knowledgeManager.initGroups();
-            }
-        }
     }
 
     // Speicherordner-Auswahl auf die gewaehlten Gruppen eingrenzen: angeboten
@@ -297,12 +290,15 @@
         if (bMov) bMov.disabled = !entry || !(entry.depth > 0);
     }
 
-    // Gruppen in der Verwaltung angelegt/geloescht (knowledge.js meldet es).
-    // Neu gezeichnet wird NUR beim Wechsel "keine Gruppe" <-> "Gruppen da":
-    // renderScope() baut die Gruppen-Kaestchen des Extraktors neu und wuerde
-    // bei jeder Umbenennung die Auswahl des Benutzers verwerfen.
-    document.addEventListener('jarvis-kbgroups-geaendert', function () {
-        if (!_hattSitzung) return;
+    // Gruppen ANDERSWO angelegt/geloescht: die Verwaltung steht seit 2026-12-01
+    // in Einstellungen -> Wissen, also in einem anderen Tab. Kehrt der Benutzer
+    // hierher zurueck, wird der Bereich neu geholt – nach der ERSTEN Gruppe
+    // schaltet die Seite damit selbst um, statt bis zum Neuladen bei "keine
+    // Wissensgruppe" stehen zu bleiben. Neu gezeichnet wird NUR beim Wechsel
+    // "keine Gruppe" <-> "Gruppen da": renderScope() baut die Gruppen-Kaestchen
+    // des Extraktors neu und wuerde sonst die Auswahl des Benutzers verwerfen.
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState !== 'visible' || !_hattSitzung) return;
         var warLeer = !SCOPE.groups.length;
         fetch('/api/wissen/scope', { headers: authH() })
             .then(function (r) { return r.ok ? r.json() : null; })
@@ -2883,7 +2879,7 @@
 
         // Einklappbare Container (Zustand pro Browser gemerkt, analog Einstellungen).
         // Der Pfeil steht fest im Markup (eigener Span, damit applyLang ihn nicht wegwischt).
-        ['wi-sec-matrix', 'wi-sec-groups', 'wi-sec-upload', 'wi-sec-destillat',
+        ['wi-sec-matrix', 'wi-sec-upload', 'wi-sec-destillat',
          'wi-sec-cfbind', 'wi-sec-files', 'wi-sec-gedaechtnis'].forEach(function (id) {
             var sec = $(id); if (!sec) return;
             var h = sec.querySelector('h2'); if (!h) return;

@@ -674,9 +674,15 @@ def _apply_update_gesperrt() -> dict:
 # ueberwachung.py und aide_abgleich.py galt die Luecke schon vorher).
 # Die Uebersetzungen liegen ebenfalls in der Broker-Kopie (Mailtexte in der
 # Oberflaechensprache, broker_installieren.sh).
+# ``backend/lauf_tmp.py`` (2026-12-01): der Broker baut daraus die Wurzel jedes
+# isolierten Shell-Laufs (minimal_wurzel, sandbox_lauf). Ohne Neustart galt eine
+# Aenderung dort erst beim naechsten Broker-Start – so lief 82669d49 auf ECHT
+# ohne wirksame Shell-Wurzel, und die Leserechte je Wissensgruppe (keine
+# Wissensorte in der Shell) waeren ohne den zufaellig mitgeaenderten
+# i18n-Buster genauso halb aktiv geblieben.
 _BROKER_PFADE = ("backend/broker/", "start_jarvis_root.sh", "deploy/security/",
                  "backend/mail_meldung.py", "backend/ueberwachung.py", "backend/aide_abgleich.py",
-                 "backend/eigene_dateien.py", "backend/herkunft.py",
+                 "backend/eigene_dateien.py", "backend/herkunft.py", "backend/lauf_tmp.py",
                  "frontend/js/i18n.js", "frontend/js/i18n_fr.js", "frontend/js/i18n_nl.js")
 
 

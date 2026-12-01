@@ -186,6 +186,37 @@ check('keine Spalte "knowledge" mehr', !/sub:\s*'knowledge'/.test(nurCode(RMX)))
 check('settings_ad.js liest/schreibt keine globalen Editoren mehr',
       !/ad_knowledge_editors/.test(nurCode(SAD)));
 
+// ── 4. Ort der Gruppenverwaltung (2026-12-01) ─────────────────────────────
+// Vorgabe: der Container "Wissensgruppen" zieht von /wissen nach
+// Einstellungen -> Wissen, hinter "Ordner" an die 5. Stelle. Gemessen an der
+// DOM-Reihenfolge der ECHTEN settings.html (nicht am Markup-Text).
+section('4. Wissensgruppen in Einstellungen → Wissen an 5. Stelle');
+{
+    const html4 = fs.readFileSync(path.join(ROOT, 'frontend', 'settings.html'), 'utf8');
+    const d4 = new JSDOM(html4, { url: 'https://localhost/settings', virtualConsole: new VirtualConsole() });
+    const reiter = d4.window.document.getElementById('settings-tab-knowledge');
+    const kopf = reiter ? [...reiter.querySelectorAll('.kb-section > .kb-section-header h3')]
+        .map((h) => h.getAttribute('data-i18n')) : [];
+    check('Positivkontrolle: Reiter Wissen mit mindestens 6 Containern', kopf.length >= 6, kopf.join(','));
+    const iG = kopf.indexOf('kbgroups.section');
+    check('Wissensgruppen stehen an 5. Stelle', iG === 4, kopf.join(','));
+    check('… direkt hinter "Ordner"', iG > 0 && kopf[iG - 1] === 'knowledge.section_folders', kopf[iG - 1]);
+    const body = d4.window.document.getElementById('kb-sect-groups-body');
+    check('… mit der Gruppenuebersicht im Koerper',
+          !!body && !!body.querySelector('#kb-groups-overview') && !!body.querySelector('#kb-groups-files'));
+    check('genau EIN #kb-notification auf der Seite (keine doppelte ID)',
+          d4.window.document.querySelectorAll('#kb-notification').length === 1);
+    const APP = fs.readFileSync(path.join(ROOT, 'frontend', 'js', 'app.js'), 'utf8');
+    const kc = APP.slice(APP.indexOf('function _initKbCollapse'), APP.indexOf('function _initSecCollapse'));
+    check('Container ist klappbar gebunden (app.js _initKbCollapse)',
+          kc.includes("hdr: 'kb-sect-groups-hdr'") && kc.includes("body: 'kb-sect-groups-body'"));
+    const WI = fs.readFileSync(path.join(ROOT, 'frontend', 'wissen.html'), 'utf8');
+    const dw = new JSDOM(WI, { url: 'https://localhost/wissen', virtualConsole: new VirtualConsole() });
+    check('auf /wissen steht kein Gruppen-Container mehr',
+          !dw.window.document.getElementById('wi-sec-groups') && !dw.window.document.getElementById('kb-groups-overview'));
+    d4.window.close(); dw.window.close();
+}
+
 const ok = results.filter((r) => r.ok).length;
 const fail = results.length - ok;
 BILANZ = true;

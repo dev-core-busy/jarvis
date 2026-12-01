@@ -436,10 +436,11 @@ class JarvisKnowledgeManager {
         await window.KbGroups.load();
         this._renderGroupsOverview();
         window.KbGroups.renderCheckboxes(document.getElementById('kb-folder-groups'), []);
-        // /wissen hoert darauf: nach der ERSTEN angelegten (bzw. ohne die letzte)
-        // Gruppe schaltet die Seite selbst um, statt bis zum Neuladen bei
-        // "keine Wissensgruppe" stehen zu bleiben (wissen.js).
-        document.dispatchEvent(new CustomEvent('jarvis-kbgroups-geaendert'));
+        // Bis 2026-12-01 meldete diese Stelle 'jarvis-kbgroups-geaendert' an
+        // /wissen (Verwaltung auf derselben Seite). Seit sie wieder in den
+        // Einstellungen steht, holt /wissen den Bereich beim Zurueckkehren in
+        // den Tab neu (visibilitychange in wissen.js) – das Ereignis hatte
+        // keinen Empfaenger mehr und ist entfallen.
     }
 
     async _addGroup() {

@@ -4213,7 +4213,7 @@ _I18N.fr = {
     "wissen.totp_required": "Code 2FA requis.",
     "wissen.login_failed": "Échec de la connexion.",
     "wissen.conn_error": "Erreur de connexion.",
-    "wissen.no_groups_editor": "Il n'existe encore <b>aucun groupe de connaissances</b>. Créez le premier ci-dessous sous « Groupes de connaissances » – vous pourrez ensuite téléverser et affecter des fichiers.",
+    "wissen.no_groups_editor": "Il n'existe encore <b>aucun groupe de connaissances</b>. Créez le premier sous <b>Paramètres → Connaissances → Groupes de connaissances</b> – vous pourrez ensuite téléverser et affecter des fichiers.",
     "wissen.no_area": "Aucun <b>espace de connaissances</b> ne vous est actuellement affecté. Contactez un administrateur pour accorder à votre groupe de domaine des droits d'édition sur un groupe de connaissances.",
     "wissen.scope_as": "Connecté en tant que",
     "wissen.global_editor": "(administrateur – tous les groupes de connaissances)",

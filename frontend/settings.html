@@ -2924,6 +2924,22 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                             </div>
                         </div>
 
+                        <!-- Wissensgruppen (5. Stelle, hinter "Ordner"). 2026-12-01 von /wissen
+                             zurueck hierher (Vorgabe des Betreibers): Rechte vergibt nur noch der
+                             Administrator, und der arbeitet hier. Gezeichnet von knowledge.js
+                             (init -> initGroups); die Meldungen gehen an #kb-notification oben. -->
+                        <div class="kb-section">
+                            <div class="kb-section-header kb-collapse-header is-collapsed" id="kb-sect-groups-hdr">
+                                <h3 data-i18n="kbgroups.section">Wissensgruppen</h3>
+                                <span class="sk-sektion-toggle" id="kb-sect-groups-tog">▶</span>
+                            </div>
+                            <div id="kb-sect-groups-body" class="kb-collapse-body" style="display:none;">
+                                <p class="kb-hint" data-i18n="kbgroups.hint">Ordne Dokumente logischen Gruppen zu (Mehrfachzuordnung möglich). Eine Datei ohne Gruppe gilt als „ungruppiert".</p>
+                                <div id="kb-groups-overview" class="kb-groups-overview"><div class="kb-loading" data-i18n="common.loading">Lade…</div></div>
+                                <div id="kb-groups-files" class="kb-groups-files" style="display:none;"></div>
+                            </div>
+                        </div>
+
                         <!-- Netzwerk-Freigaben -->
                         <div class="kb-section">
                             <div class="kb-section-header kb-collapse-header is-collapsed" id="kb-sect-net-hdr">
@@ -7075,9 +7091,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=570"></script>
-    <script src="/static/js/i18n_fr.js?v=44"></script>
-    <script src="/static/js/i18n_nl.js?v=28"></script>
+    <script src="/static/js/i18n.js?v=571"></script>
+    <script src="/static/js/i18n_fr.js?v=45"></script>
+    <script src="/static/js/i18n_nl.js?v=29"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7093,7 +7109,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/google.js?v=18"></script>
     <script src="/static/js/copilot.js?v=2"></script>
     <script src="/static/js/whatsapp.js?v=20"></script>
-    <script src="/static/js/knowledge.js?v=149"></script>
+    <script src="/static/js/knowledge.js?v=150"></script>
     <!-- knowledge_sync NACH knowledge.js: die Ordnerliste fragt beim Zeichnen
          window.KnowledgeSync.sharedFolders() fuer den Zustand des 🔗-Symbols. -->
     <script src="/static/js/knowledge_sync.js?v=8"></script>
@@ -7147,7 +7163,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/settings_search.js?v=7"></script>
     <script src="/static/js/loeschkonzept.js?v=3"></script>
     <script src="/static/js/wissensgraph_steuerung.js?v=2"></script>
-    <script src="/static/js/app.js?v=285"></script>
+    <script src="/static/js/app.js?v=286"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist) -->
 <script src="/static/vendor/clippy/jquery-3.7.1.min.js"></script>
 <script src="/static/vendor/clippy/clippy.min.js"></script>

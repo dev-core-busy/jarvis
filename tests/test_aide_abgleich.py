@@ -209,6 +209,10 @@ SKRIPT = "#!/bin/sh\necho signiert\n"
 (quelle / "deploy").mkdir()
 (quelle / "deploy" / "lauf.sh").write_text(SKRIPT)
 os.chmod(quelle / "deploy" / "lauf.sh", 0o755)
+# DEV-Reset: feste Kopie unter /usr/local/sbin (Abschnitt 7, DEV 01.12.2026)
+DEVRESET = "#!/bin/bash\necho reset signiert\n"
+(quelle / "deploy" / "dev_reset.sh").write_text(DEVRESET)
+os.chmod(quelle / "deploy" / "dev_reset.sh", 0o755)
 # AI-Maus-Quelltext im signierten Stand (Abschnitt 9)
 AIM_CS = "namespace AiMouse;\nstatic class Program {}\n"
 (quelle / "ai-mouse" / "src" / "AiMouse").mkdir(parents=True)
@@ -1002,6 +1006,96 @@ try:
     os.unlink(W / "var/lib/logrotate/status")
     pruefe(A.logrotate_laden() == {}, "ohne logrotate-Status: nichts erklaert")
 
+    # Info-Dokumente im Portal (ECHT 01.12.2026: Benutzerhandbuch.20261130.pdf, vom
+    # Betreiber hochgeladen). Beleg ist das Ereignis jarvis-security aus jarvis.service.
+    INFO = "/opt/jarvis/frontend_info_files"
+    BZ = k6["basis_zeit"]
+    T_UP = JETZT - 3600
+
+    def info_ereignis(name, ts=T_UP, unit="jarvis.service", kennung="jarvis-security", uid=None,
+                      art="admin_aenderung", ergebnis="200", methode="POST", pfad="/api/info_files",
+                      vorgang=None):
+        msg = {"ts": int(ts), "art": art, "benutzer": "admin", "ergebnis": ergebnis,
+               "details": {"aktion": "Legt ein Info-Dokument ab", "methode": methode, "pfad": pfad,
+                           "vorgang": vorgang if vorgang is not None else "portal/infodokument_hochgeladen: " + name}}
+        return {"_SYSTEMD_UNIT": unit, "SYSLOG_IDENTIFIER": kennung,
+                "_UID": str(os.getuid() if uid is None else uid), "MESSAGE": json.dumps(msg)}
+
+    def journal_attrappe(eintraege):
+        zeilen = "".join(json.dumps(e) + "\n" for e in eintraege)
+        schreibe("/usr/bin/journalctl", "#!/bin/sh\ncat <<'ENDE'\n" + zeilen + "ENDE\n", 0o755)
+
+    journal_attrappe([
+        info_ereignis("Handbuch.pdf"),
+        info_ereignis("fremde_einheit.pdf", unit="nicht-jarvis.service"),
+        info_ereignis("fremde_kennung.pdf", kennung="jarvis-securityx"),
+        info_ereignis("fremde_uid.pdf", uid=os.getuid() + 1),
+        info_ereignis("abgewiesen.pdf", ergebnis="403"),
+        info_ereignis("geloescht.pdf", methode="DELETE"),
+        info_ereignis("anderer_pfad.pdf", pfad="/api/admin/x"),
+        info_ereignis("anderer_vorgang.pdf", vorgang="portal/infodokument_geloescht: anderer_vorgang.pdf"),
+        info_ereignis("andere_art.pdf", art="admin_erhoehung"),
+        info_ereignis("vor_basis.pdf", ts=BZ - 60),
+    ])
+    iu = A.infodokumente_laden(BZ)
+    if "Handbuch.pdf" not in iu:
+        abbruch("Positivkontrolle: Hochlade-Ereignis aus dem Journal nicht gelesen (%r)" % iu)
+    pruefe(True, "Positivkontrolle: Hochlade-Ereignis aus dem Journal gelesen")
+    for name, warum in (("fremde_einheit.pdf", "aus einer anderen Einheit"),
+                        ("fremde_kennung.pdf", "mit anderer Kennung"),
+                        ("fremde_uid.pdf", "von einer anderen UID"),
+                        ("abgewiesen.pdf", "mit Ergebnis 403"),
+                        ("geloescht.pdf", "per DELETE"),
+                        ("anderer_pfad.pdf", "an einem anderen Endpunkt"),
+                        ("andere_art.pdf", "anderer Ereignisart"),
+                        ("vor_basis.pdf", "VOR dem Pruefstand")):
+        pruefe(name not in iu, "Ereignis %s: kein Beleg" % warum)
+    pruefe(not any("vorgang" in n for n in iu), "Ereignis zum Loeschen: kein Beleg fuer ein Hochladen (%s)" % sorted(iu))
+    pruefe("Handbuch.pdf" in (A.kontext_laden(BZ).get("info_uploads") or {}), "Abgleich laedt die Belege in seinen Kontext")
+    pruefe(A.infodokumente_laden(None) == {}, "ohne Pruefstand-Zeit: kein Beleg")
+    os.unlink(W / "usr/bin/journalctl")
+    pruefe(A.infodokumente_laden(BZ) == {}, "ohne lesbares Journal: kein Beleg")
+
+    def info_datei(name, modus=0o644, mtime=T_UP - 5):
+        p = schreibe(INFO + "/" + name, "%PDF-1.5\n", modus)
+        os.utime(p, (mtime, mtime))
+        return INFO + "/" + name
+
+    ki = dict(k6, info_uploads={"Handbuch.pdf": [T_UP], "spaet.pdf": [T_UP], "frueh.pdf": [T_UP],
+                                "x.pdf": [T_UP], "offen.pdf": [T_UP], "verweis.pdf": [T_UP],
+                                ".upload-1": [T_UP], "unter/a.pdf": [T_UP], "fremd.pdf": [T_UP],
+                                "zukunft.pdf": [JETZT + 7200]})
+    hb = info_datei("Handbuch.pdf")
+    pruefe((g6("neu", "f++++++++++++++++++", hb, ki) or "").startswith("Info-Dokument im Portal hochgeladen"),
+           "neu hochgeladenes Info-Dokument mit Beleg: erklaert")
+    pruefe((g6("geaendert", "f >b... mci.H.. .", hb, ki) or "").startswith("Info-Dokument im Portal hochgeladen"),
+           "ersetztes Info-Dokument mit Beleg: erklaert")
+    pruefe(g6("neu", "f++++++++++++++++++", hb, dict(ki, info_uploads={})) is None,
+           "Info-Dokument OHNE Beleg (scp/Shell): nicht erklaert")
+    pruefe(g6("neu", "f++++++++++++++++++", info_datei("spaet.pdf", mtime=T_UP + 600), ki) is None,
+           "Datei NACH dem Ereignis geaendert: nicht erklaert")
+    pruefe(g6("neu", "f++++++++++++++++++", info_datei("frueh.pdf", mtime=T_UP - 3600), ki) is None,
+           "Datei lange VOR dem Ereignis: nicht erklaert")
+    pruefe(g6("neu", "f++++++++++++++++++", info_datei("zukunft.pdf", mtime=JETZT + 7195), ki) is None,
+           "Beleg mit Zeit in der Zukunft: nicht erklaert")
+    pruefe(g6("neu", "f++++++++++++++++++", info_datei("x.pdf", 0o755), ki) is None, "Info-Dokument mit x-Bit: nicht erklaert")
+    pruefe(g6("neu", "f++++++++++++++++++", info_datei("offen.pdf", 0o666), ki) is None,
+           "fuer alle beschreibbares Info-Dokument: nicht erklaert")
+    pruefe(g6("neu", "f++++++++++++++++++", info_datei(".upload-1"), ki) is None, "versteckte Zwischendatei: nicht erklaert")
+    pruefe(g6("neu", "f++++++++++++++++++", info_datei("unter/a.pdf"), ki) is None, "Datei in einem Unterordner: nicht erklaert")
+    schreibe("/opt/jarvis/frontend_info_filesX/fremd.pdf", "x\n")
+    os.utime(W / "opt/jarvis/frontend_info_filesX/fremd.pdf", (T_UP - 5, T_UP - 5))
+    pruefe(g6("neu", "f++++++++++++++++++", "/opt/jarvis/frontend_info_filesX/fremd.pdf", ki) is None,
+           "Nachbarordner mit aehnlichem Namen: nicht erklaert")
+    os.symlink(W / "opt/jarvis/frontend_info_filesX/fremd.pdf", W / "opt/jarvis/frontend_info_files/verweis.pdf")
+    pruefe(g6("neu", "f++++++++++++++++++", INFO + "/verweis.pdf", ki) is None, "Verweis statt Datei: nicht erklaert")
+    _dienst_echt = A._dienst_benutzer
+    A._dienst_benutzer = lambda uid: False
+    try:
+        pruefe(g6("neu", "f++++++++++++++++++", hb, ki) is None, "Info-Dokument eines anderen Eigentuemers: nicht erklaert")
+    finally:
+        A._dienst_benutzer = _dienst_echt
+
     (W / "var/lib/aide/dailyaidecheck.old.oSYHT2jW94/dailyaidecheck").mkdir(parents=True)
     pruefe(g6("neu", "d++++++++++++++++++", "/var/lib/aide/dailyaidecheck.old.oSYHT2jW94/dailyaidecheck")
            == "Arbeitsordner der AIDE-Pruefung", "umbenannter Arbeitsordner von dailyaidecheck: erklaert")
@@ -1128,6 +1222,51 @@ try:
     os.chmod(W / "root/jarvis-dev-reset", 0o755)
     pruefe(g7("neu", "d++++++++++++++++++", "/root/jarvis-dev-reset") is None,
            "Ordner von dev_reset mit 0755: nicht erklaert")
+    # Feste Kopie des DEV-Resets (DEV 01.12.2026: "geaendert, gehoert keinem Paket")
+    DRK, DRA = "/usr/local/sbin/jarvis-dev-reset", "f >b... mci.H.. ."
+    schreibe(DRK, DEVRESET, 0o755)
+    pruefe("deploy/dev_reset.sh" in A._AUSFUEHRBAR and k7["baum"].get("deploy/dev_reset.sh"),
+           "Positivkontrolle: dev_reset.sh steht ausfuehrbar im signierten Stand")
+    if not k7["baum"].get("deploy/dev_reset.sh"):
+        abbruch("dev_reset.sh fehlt im signierten Stand – die Pruefungen der Kopie waeren trivial")
+    pruefe((g7("geaendert", DRA, DRK) or "").startswith("Kopie von deploy/dev_reset.sh"),
+           "Kopie des DEV-Resets = signierter Stand, root, 0755: erklaert (geaendert)")
+    pruefe((g7("neu", "f++++++++++++++++++", DRK) or "").startswith("Kopie von deploy/dev_reset.sh"),
+           "Kopie des DEV-Resets neu angelegt: erklaert")
+    schreibe(DRK, DEVRESET + "# untergeschoben\n", 0o755)
+    pruefe(g7("geaendert", DRA, DRK) is None, "Kopie des DEV-Resets mit anderem Inhalt: nicht erklaert")
+    schreibe(DRK, DEVRESET, 0o755)
+    for _m in (0o775, 0o4755, 0o644, 0o757):
+        os.chmod(W / DRK.lstrip("/"), _m)
+        pruefe(g7("geaendert", DRA, DRK) is None, "Kopie des DEV-Resets mit %o: nicht erklaert" % _m)
+    os.chmod(W / DRK.lstrip("/"), 0o755)
+    pruefe(g7("geaendert", "f =.p.. .c..... .", DRK) is None,
+           "Kopie des DEV-Resets mit geaenderten Rechten im Bericht: nicht erklaert")
+    for _name, _attr in (("Eigentuemer", "_root_konto"), ("Gruppe", "_root_gruppe")):
+        _alt = getattr(A, _attr)
+        setattr(A, _attr, lambda _x: False)
+        try:
+            pruefe(g7("geaendert", DRA, DRK) is None, "Kopie des DEV-Resets, %s nicht root: nicht erklaert" % _name)
+        finally:
+            setattr(A, _attr, _alt)
+    A._AUSFUEHRBAR.discard("deploy/dev_reset.sh")
+    try:
+        pruefe(g7("geaendert", DRA, DRK) is None,
+               "dev_reset.sh im signierten Stand nicht ausfuehrbar: Kopie nicht erklaert")
+    finally:
+        A._AUSFUEHRBAR.add("deploy/dev_reset.sh")
+    pruefe(g7("geaendert", DRA, DRK, dict(k7, baum=None)) is None,
+           "ohne signierten Stand: Kopie des DEV-Resets nicht erklaert")
+    pruefe(g7("geaendert", DRA, DRK, dict(k7, baum={_r: _b for _r, _b in k7["baum"].items()
+                                                     if _r != "deploy/dev_reset.sh"})) is None,
+           "dev_reset.sh fehlt im signierten Stand: Kopie nicht erklaert")
+    schreibe("/usr/local/sbin/jarvis-dev-reset2", DEVRESET, 0o755)
+    pruefe(g7("neu", "f++++++++++++++++++", "/usr/local/sbin/jarvis-dev-reset2") is None,
+           "gleicher Inhalt unter anderem Namen: nicht erklaert")
+    (W / DRK.lstrip("/")).unlink()
+    os.symlink(quelle / "deploy" / "dev_reset.sh", W / DRK.lstrip("/"))
+    pruefe(g7("geaendert", DRA, DRK) is None, "Kopie des DEV-Resets als Verweis: nicht erklaert")
+    (W / DRK.lstrip("/")).unlink()
     os.chmod(W / "root/jarvis-dev-reset", 0o700)
     # Sperrdatei der Ueberwachung (Befund N4, 2026-11-30): leer, root, 0600
     US = "/var/lib/jarvis-ueberwachung/sperre"

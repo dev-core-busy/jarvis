@@ -671,6 +671,111 @@ def logrotate_laden() -> dict:
     return aus
 
 
+# Info-Dokumente im Portal (backend/info_files.py): ein Administrator laedt sie
+# hoch, der Dienst schreibt sie nach /opt/jarvis/frontend_info_files. Nicht im
+# Git-Stand, also meldete jedes neue Handbuch einen Fund (ECHT 01.12.2026:
+# Benutzerhandbuch.20261130.pdf, hochgeladen vom Betreiber im Portal).
+# Erklaert wird ein Dokument nur mit einem Beleg im Journal: dem Ereignis des
+# Sicherheitsprotokolls (Kennung jarvis-security), das der Dienst selbst nach
+# dem erfolgreichen Hochladen schreibt. Das Journal kann der Dienstbenutzer
+# nicht aendern; Einheit und UID setzt journald, nicht der Absender.
+# GRENZE: wer Code IM Dienst ausfuehrt, kann ein solches Ereignis faelschen –
+# eine Datei, die per scp/Shell in den Ordner kommt, bleibt ein Fund.
+INFO_ORDNER = "/opt/jarvis/frontend_info_files"
+JOURNALCTL = "/usr/bin/journalctl"
+DIENST_EINHEIT = "jarvis.service"
+_INFO_VORGANG = "portal/infodokument_hochgeladen: "
+# Hochladen schreibt erst die Datei, dann das Ereignis: die Datei ist hoechstens
+# so viel aelter als das Ereignis (Sekunden; Spielraum fuer eine volle Platte)
+_INFO_VORLAUF_S = 120
+
+
+def _dienst_benutzer(uid: int) -> bool:
+    """Der Dienstbenutzer von jarvis.service – im Sandkasten (W) der Pruefer."""
+    if W:
+        return uid == os.getuid()
+    try:
+        import pwd
+        return pwd.getpwuid(uid).pw_name == "jarvis"
+    except (KeyError, ImportError):
+        return False
+
+
+def _sicherheits_journal(seit: float) -> list:
+    """Journal-Eintraege (json) der Kennung jarvis-security aus jarvis.service
+    seit ``seit``. Fehler: leer (dann erklaert der Beleg nichts)."""
+    try:
+        r = subprocess.run([str(_p(JOURNALCTL)), "-o", "json", "--no-pager", "-q", "--since", "@%d" % int(seit),
+                            "SYSLOG_IDENTIFIER=jarvis-security", "_SYSTEMD_UNIT=" + DIENST_EINHEIT],
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if r.returncode != 0:
+        return []
+    aus = []
+    for z in r.stdout.splitlines():
+        try:
+            aus.append(json.loads(z))
+        except ValueError:
+            continue
+    return aus
+
+
+def infodokumente_laden(basis_zeit: float | None) -> dict:
+    """{name: [ts, ...]} aller im Portal hochgeladenen Info-Dokumente seit dem
+    Pruefstand – nur Ereignisse, die jarvis.service als Dienstbenutzer
+    geschrieben hat, mit Ergebnis 200 am Endpunkt zum Hochladen."""
+    if basis_zeit is None:
+        return {}
+    aus: dict = {}
+    for r in _sicherheits_journal(basis_zeit):
+        if not isinstance(r, dict) or r.get("_SYSTEMD_UNIT") != DIENST_EINHEIT \
+                or r.get("SYSLOG_IDENTIFIER") != "jarvis-security":
+            continue
+        try:
+            if not _dienst_benutzer(int(r.get("_UID"))):
+                continue
+            e = json.loads(r.get("MESSAGE"))
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(e, dict):
+            continue
+        d = e.get("details")
+        if e.get("art") != "admin_aenderung" or str(e.get("ergebnis")) != "200" or not isinstance(d, dict) \
+                or d.get("methode") != "POST" or d.get("pfad") != "/api/info_files":
+            continue
+        vorgang, ts = d.get("vorgang"), e.get("ts")
+        if not isinstance(vorgang, str) or not vorgang.startswith(_INFO_VORGANG) \
+                or not isinstance(ts, (int, float)) or ts < basis_zeit:
+            continue
+        aus.setdefault(vorgang[len(_INFO_VORGANG):], []).append(float(ts))
+    return aus
+
+
+def _info_erklaert(pfad: str, k: dict) -> str | None:
+    """Ein im Portal hochgeladenes Info-Dokument: unmittelbar im Ordner, kein
+    versteckter Name, gewoehnliche Datei des Dienstbenutzers ohne x-/s-Bit,
+    fuer niemanden sonst beschreibbar – und ein Ereignis zum selben Namen, das
+    zur Aenderungszeit der Datei passt."""
+    import stat as _st
+    vorne = INFO_ORDNER + "/"
+    if not pfad.startswith(vorne):
+        return None
+    name = pfad[len(vorne):]
+    if not name or "/" in name or name.startswith("."):
+        return None
+    try:
+        st = os.lstat(_p(pfad))
+    except OSError:
+        return None
+    if not _st.S_ISREG(st.st_mode) or not _dienst_benutzer(st.st_uid) or st.st_mode & 0o7133:
+        return None
+    for ts in (k.get("info_uploads") or {}).get(name) or ():
+        if ts - _INFO_VORLAUF_S <= st.st_mtime <= ts + 2 and ts <= _jetzt() + 60:
+            return "Info-Dokument im Portal hochgeladen (%s)" % time.strftime("%d.%m. %H:%M", time.localtime(ts))
+    return None
+
+
 def kontext_laden(basis_zeit: float | None) -> dict:
     dp = dpkg_laden()
     qn = quelle_nachziehen()
@@ -691,6 +796,7 @@ def kontext_laden(basis_zeit: float | None) -> dict:
             seit |= pakete
     return {"dpkg": dp, "baum": baum, "baum_info": baum_info, "kopie": kopie, "basis": basis, "quelle_nachziehen": qn,
             "basis_zeit": basis_zeit, "laeufe": laeufe, "pakete_seit": seit, "logrotate": logrotate_laden(),
+            "info_uploads": infodokumente_laden(basis_zeit),
             "dpkg_seit_basis": basis_zeit is not None and any(e >= basis_zeit for _, e in laeufe)}
 
 
@@ -969,6 +1075,15 @@ _DPKG_SICHERUNG = re.compile(
 # Seit 2026-11-30 im eigenen Ordner (entbehrliche entfernt das Skript selbst,
 # Frist 30 Tage); der alte Ort lose in /root bleibt fuer das Entfernen erklaert.
 DEV_ABLAGE = "/root/jarvis-dev-reset"
+# Die feste, root-eigene Kopie von deploy/dev_reset.sh (DEV, CLAUDE.md: nach
+# Durchsicht per ``install -o root -g root -m 0755``). DEV 01.12.2026: nach dem
+# Erneuern am 30.11. stand sie als "geaendert, gehoert keinem Paket" in der Mail,
+# obwohl sie byteweise der signierte Stand war. Erklaert NUR, wenn sie genau
+# der Blob von deploy/dev_reset.sh an der SIGNIERTEN Spitze der Broker-Quelle
+# ist, dort ausfuehrbar steht und als gewoehnliche Datei root:root 0755 liegt.
+# Jeder andere Inhalt (auch ein aelterer signierter) bleibt ein Befund.
+DEV_RESET_KOPIE = "/usr/local/sbin/jarvis-dev-reset"
+DEV_RESET_QUELLE = "deploy/dev_reset.sh"
 # Sperrdatei der Serverueberwachung (ueberwachung._gesperrt, Befund N4
 # 2026-11-30): entsteht EINMAL beim ersten Lauf, bleibt leer und unveraendert.
 UEBERW_SPERRE = "/var/lib/jarvis-ueberwachung/sperre"
@@ -1066,6 +1181,23 @@ def _root_ordner_0700(pfad: str) -> bool:
     import stat as _st
     e = _eigentuemer(pfad)
     return e is not None and _st.S_ISDIR(e[2]) and _root_konto(e[0]) and (e[2] & 0o7777) == 0o700
+
+
+def _dev_reset_kopie(pfad: str, k: dict) -> str | None:
+    """Die feste Kopie des DEV-Resets – nur als signierter Stand mit root:root 0755."""
+    if pfad != DEV_RESET_KOPIE:
+        return None
+    # Ohne signierten Stand (baum None) gibt es keinen Soll-Blob: nicht erklaert
+    soll = (k.get("baum") or {}).get(DEV_RESET_QUELLE)
+    if not soll or DEV_RESET_QUELLE not in _AUSFUEHRBAR:
+        return None
+    e = _eigentuemer(pfad)
+    if e is None or not stat.S_ISREG(e[2]) or (e[2] & 0o7777) != 0o755 \
+            or not _root_konto(e[0]) or not _root_gruppe(e[1]):
+        return None
+    if _git_blob(_p(pfad)) != soll:
+        return None
+    return "Kopie von %s (signierter Stand %s)" % (DEV_RESET_QUELLE, k.get("baum_info", ""))
 
 
 def _ueberw_sperre(pfad: str) -> bool:
@@ -1349,6 +1481,12 @@ def einteilen(e: dict, k: dict) -> str | None:
         exe = _aimouse_exe(pfad, k)
         if exe:
             return exe
+        info = _info_erklaert(pfad, k)
+        if info:
+            return info
+        dr = _dev_reset_kopie(pfad, k)
+        if dr:
+            return dr
     rel = _code_rel(pfad)
     if rel is not None:
         # Ohne lesbare signierte Quelle erklaert der Jarvis-Stand nichts – auch

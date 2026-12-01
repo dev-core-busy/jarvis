@@ -3590,6 +3590,20 @@
                     (k.abgelaufen ? ' <b class="ak-abgelaufen">' + esc(_tt('app.key_abgelaufen_kurz', 'abgelaufen')) + '</b>' : '') +
                     '</label>';
             }
+            // Schalter aktiv/inaktiv je Schluessel (Vorgabe Betreiber 2026-12-01:
+            // wie "RDP erlauben", zwischen Kopieren und Neu-generieren). Aus =
+            // der Schluessel gilt an keinem Weg mehr, bleibt aber erhalten
+            // (agent_schluessel.aktiv). Fehlt das Feld (alter Server), gilt er
+            // als aktiv – wie im Backend.
+            function aktivTeil(k, _tt) {
+                const an = k.aktiv !== false;
+                const titel = an ? _tt('app.key_aktiv_an', 'Schlüssel aktiv – Ausschalten sperrt ihn, ohne ihn zu löschen')
+                                 : _tt('app.key_aktiv_aus', 'Schlüssel inaktiv – wird überall abgewiesen; Einschalten gibt ihn wieder frei');
+                return '<label class="toggle-switch ak-aktiv-schalter" style="flex:0 0 auto;" title="' + esc(titel) + '">' +
+                    '<input type="checkbox" class="ak-aktiv"' + (an ? ' checked' : '') +
+                    ' aria-label="' + esc(_tt('app.key_aktiv', 'Schlüssel aktiv')) + '">' +
+                    '<span class="toggle-slider"></span></label>';
+            }
             function stiftTeil(k, _tt) {
                 const titel = _tt('app.key_rechte_titel', 'Gültigkeitsbereich bearbeiten') + ' – ' +
                     _tt('app.key_bereiche', 'Gilt für:') + ' ' + bereicheText(k, _tt);
@@ -3691,6 +3705,7 @@
                         // der flex:1 aushebelte (Feld schmal, gemeldet 2026-11-12).
                         '<button class="btn-icon btn-small ak-show ak-eye" title="' + esc(_tt('app.key_show', 'Anzeigen/Verbergen')) + '">' + EYE + '</button>' +
                         '<button class="btn-icon btn-small ak-copy" title="' + esc(_tt('common.copy', 'Kopieren')) + '">' + COPY + '</button>' +
+                        aktivTeil(k, _tt) +
                         '<button class="btn-icon btn-small ak-regen" title="' + esc(_tt('app.key_regen', 'Neu generieren')) + '">' + JarvisIcons.refresh() + '</button>' +
                         ablaufTeil(k, _tt) +
                         stiftTeil(k, _tt) +
@@ -3798,6 +3813,26 @@
                     .catch(() => { if (fehlerEl) fehlerEl.textContent = _tt3('app.key_save_error', 'Speichern fehlgeschlagen.'); });
             }
             listEl.addEventListener('change', e => {
+                if (e.target.classList.contains('ak-aktiv')) {
+                    // Schlaegt das Speichern fehl, springt der Schalter zurueck –
+                    // er darf keinen Zustand zeigen, den der Server nicht hat.
+                    const cb = e.target, row = cb.closest('[data-id]'), soll = cb.checked;
+                    const fehlerEl = row.querySelector('.ak-fehler');
+                    const _tt4 = (k, d) => (window.t && window.t(k) !== k ? window.t(k) : d);
+                    const zurueck = (text) => {
+                        cb.checked = !soll;
+                        if (fehlerEl) fehlerEl.textContent = text || _tt4('app.key_save_error', 'Speichern fehlgeschlagen.');
+                    };
+                    api('/api/agent/keys/' + row.dataset.id, { method: 'PUT', body: JSON.stringify({ aktiv: soll }) })
+                        .then(r => r.json().catch(() => ({})).then(d => ({ ok: r.ok, d: d || {} })))
+                        .then(({ ok, d }) => {
+                            if (!ok || d.ok === false) { zurueck(d.error); return; }
+                            if (fehlerEl) fehlerEl.textContent = '';
+                            load();
+                        })
+                        .catch(() => zurueck());
+                    return;
+                }
                 if (e.target.classList.contains('ak-ablauf')) {
                     rechteSpeichern(e.target.closest('[data-id]'), { ablauf: e.target.value || '' });
                     return;

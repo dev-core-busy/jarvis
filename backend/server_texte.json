@@ -2910,6 +2910,12 @@
    "en": "Invalid claim name for the AD attribute.",
    "fr": "Nom de claim non valide pour l'attribut AD.",
    "nl": "Ongeldige claimnaam voor het AD-kenmerk."
+  },
+  {
+   "de": "aktiv muss true/false sein",
+   "en": "aktiv must be true/false",
+   "fr": "aktiv doit être true/false",
+   "nl": "aktiv moet true/false zijn"
   }
  ]
 }

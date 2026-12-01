@@ -59,11 +59,12 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 // Der Bestand wie auf ECHT: genau ein benannter Key.
 const KEYS = [{ id: 'k1', name: 'kundenverwaltung', key: 'geheim-abc-123',
                 bereiche: ['agent', 'dateien'], ablauf: '', abgelaufen: false },
-              { id: 'k2', name: 'alt', key: 'x', bereiche: [], ablauf: '2020-01-01', abgelaufen: true }];
+              { id: 'k2', name: 'alt', key: 'x', bereiche: [], ablauf: '2020-01-01', abgelaufen: true, aktiv: false }];
 // Katalog wie vom Server (backend/agent_schluessel.BEREICHE).
 const KATALOG = ['agent', 'chat', 'dateien', 'issues', 'jira', 'sprache', 'support', 'feedback'];
 
 let calls = [];
+let putFehler = false;   // 2c: Server weist das Speichern ab
 
 function j(obj, ok = true, status = 200) {
     return Promise.resolve({
@@ -82,6 +83,7 @@ function appFetch(url, opts) {
 
     if (u.startsWith('/api/agent/keys')) {
         if (method === 'GET') return j({ keys: KEYS, bereiche: KATALOG, legacy: false });
+        if (putFehler) return j({ ok: false, error: 'kaputt' }, false, 500);
         return j({ ok: true, keys: KEYS });
     }
     if (u.startsWith('/api/settings/ldap')) return j({ access_mode: 'none' });
@@ -192,9 +194,9 @@ async function ladeApp(dom) {
     check('Reihenfolge in DERSELBEN Zeile: Neu → Gueltig bis → Stift → Loeschen',
         iRegen >= 0 && iRegen < iAbl && iAbl < iStift && iStift < iDel,
         `regen=${iRegen} bis=${iAbl} stift=${iStift} del=${iDel}`);
-    check('keine Kaestchen mehr in der Liste',
-        liste1.querySelectorAll('input[type=checkbox]').length === 0,
-        `${liste1.querySelectorAll('input[type=checkbox]').length} Kaestchen`);
+    // Ausgenommen: der Aktiv-Schalter (.ak-aktiv) ist technisch ein Kaestchen.
+    const kaestchen = liste1.querySelectorAll('input[type=checkbox]:not(.ak-aktiv)').length;
+    check('keine Bereichs-Kaestchen mehr in der Liste', kaestchen === 0, `${kaestchen} Kaestchen`);
     const stift = zeile && zeile.querySelector('.ak-rechte');
     check('der Knopf traegt das Stift-Symbol aus icons.js',
         !!(stift && stift.querySelector('.jv-ico-pencil')));
@@ -244,6 +246,52 @@ async function ladeApp(dom) {
     const putA = calls.find(c => c.method === 'PUT' && c.url === '/api/agent/keys/k1');
     check('Gueltig bis wird bei Aenderung gespeichert',
         !!(putA && putA.body && putA.body.ablauf === '2027-01-31'), putA ? JSON.stringify(putA.body) : 'kein PUT');
+
+    // ══════════════════════════════════════════════════════════════════════
+    section('2c) Schalter aktiv/inaktiv zwischen Kopieren und Neu generieren');
+    // ══════════════════════════════════════════════════════════════════════
+    // Vorgabe des Betreibers 2026-12-01: Schalter wie "RDP erlauben".
+    const z1 = liste1.querySelector('[data-id="k1"]');
+    const k1Kinder = z1 ? Array.from(z1.children) : [];
+    const p1 = (sel) => k1Kinder.findIndex(el => el.matches(sel));
+    const [iCopy, iSchalter, iRegen2] = ['.ak-copy', '.ak-aktiv-schalter', '.ak-regen'].map(p1);
+    check('Reihenfolge: Kopieren → Schalter → Neu generieren (direkt nebeneinander)',
+        iCopy >= 0 && iSchalter === iCopy + 1 && iRegen2 === iSchalter + 1,
+        `copy=${iCopy} schalter=${iSchalter} regen=${iRegen2}`);
+    const sch = z1 && z1.querySelector('.ak-aktiv-schalter');
+    check('derselbe Schalter wie "RDP erlauben" (.toggle-switch mit .toggle-slider)',
+        !!(sch && sch.matches('label.toggle-switch') && sch.querySelector('input[type=checkbox].ak-aktiv')
+           && sch.querySelector('.toggle-slider')));
+    const cb1 = z1 && z1.querySelector('.ak-aktiv');
+    const cb2 = liste1.querySelector('[data-id="k2"] .ak-aktiv');
+    check('Schluessel ohne Feld aktiv: Schalter an', !!(cb1 && cb1.checked));
+    check('Schluessel mit aktiv:false: Schalter aus', !!(cb2 && !cb2.checked));
+    check('Tooltip nennt den Zustand', /aktiv/.test(sch ? sch.getAttribute('title') : ''),
+        sch ? sch.getAttribute('title') : '—');
+
+    calls = [];
+    if (cb1) {
+        cb1.checked = false;
+        cb1.dispatchEvent(new w1.Event('change', { bubbles: true }));
+    }
+    await sleep(40);
+    const putS = calls.find(c => c.method === 'PUT' && c.url === '/api/agent/keys/k1');
+    check('Ausschalten schickt {aktiv:false}',
+        !!(putS && putS.body && putS.body.aktiv === false && Object.keys(putS.body).length === 1),
+        putS ? JSON.stringify(putS.body) : 'kein PUT');
+
+    putFehler = true;
+    const cb2b = liste1.querySelector('[data-id="k2"] .ak-aktiv');
+    if (cb2b) {
+        cb2b.checked = true;
+        cb2b.dispatchEvent(new w1.Event('change', { bubbles: true }));
+    }
+    await sleep(40);
+    putFehler = false;
+    const z2 = liste1.querySelector('[data-id="k2"]');
+    check('Speichern abgewiesen: Schalter springt zurueck', !!(cb2b && !cb2b.checked));
+    check('Speichern abgewiesen: Fehler steht in der Zeile',
+        /kaputt/.test((z2 && z2.querySelector('.ak-fehler') || {}).textContent || ''));
 
     section('3) Kein doppelter Abruf beim zweiten Oeffnen');
     calls = [];

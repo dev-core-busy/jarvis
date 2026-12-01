@@ -14404,7 +14404,7 @@ def _agent_key_eigener_fehler(wert, keys: list, kid: str) -> str:
 async def agent_keys_update(kid: str, request: Request, user: str = Depends(require_local_auth)):
     """Benennt einen Key um, generiert ihn neu oder setzt einen selbst
     gewaehlten (body: ``name`` und/oder ``regenerate`` bzw. ``key``), setzt
-    ``bereiche`` (Liste) und ``ablauf`` ("" oder JJJJ-MM-TT)."""
+    ``bereiche`` (Liste), ``ablauf`` ("" oder JJJJ-MM-TT) und ``aktiv`` (bool)."""
     import secrets
     from backend import agent_schluessel as _aks
     body = await _json_objekt(request)
@@ -14428,6 +14428,13 @@ async def agent_keys_update(kid: str, request: Request, user: str = Depends(requ
                 k["ablauf"] = ablauf
                 print(f"[SECURITY] Agent-API-Key '{k.get('name', kid)}': gueltig bis "
                       f"{ablauf or 'unbefristet'} (durch {user})", flush=True)
+            if "aktiv" in body:
+                if not isinstance(body.get("aktiv"), bool):
+                    return JSONResponse({"ok": False, "error": "aktiv muss true/false sein"},
+                                        status_code=400)
+                k["aktiv"] = body["aktiv"]
+                print(f"[SECURITY] Agent-API-Key '{k.get('name', kid)}': "
+                      f"{'aktiv' if k['aktiv'] else 'inaktiv'} (durch {user})", flush=True)
             if "name" in body:
                 k["name"] = (body.get("name") or "").strip() or k.get("name", "Unbenannt")
             if body.get("regenerate"):

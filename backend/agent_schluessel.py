@@ -24,6 +24,11 @@ REGELN:
   abgelaufener Schluessel faellt aus ``kandidaten`` heraus – damit gilt er an
   JEDEM Weg nicht mehr, auch nicht ueber einen aus ihm abgeleiteten
   Abruf-Schluessel (``_agent_kennung_gueltig`` prueft gegen dieselbe Liste).
+- AKTIV (2026-12-01, Schalter je Schluessel): ``"aktiv": false`` legt einen
+  Schluessel still, ohne ihn zu loeschen – er faellt wie ein abgelaufener aus
+  ``kandidaten`` heraus und gilt damit an JEDEM Weg nicht. Fehlt das Feld
+  (Bestand), ist er aktiv; nur ein echtes ``False`` sperrt – alles andere
+  (kaputter Wert) sperrt ebenfalls, ausser ``True`` (fail-closed).
 - Der Legacy-Schluessel ``AGENT_API_KEY`` (.env) hat alle Bestands-Bereiche und
   kein Ablaufdatum – er ist nicht ueber die Oberflaeche verwaltbar.
 """
@@ -120,6 +125,17 @@ def abgelaufen(eintrag: dict, jetzt: float | None = None) -> bool:
     return (time.time() if jetzt is None else jetzt) >= ende
 
 
+def aktiv(eintrag: dict) -> bool:
+    """Ist der Schluessel eingeschaltet? Fehlendes Feld = ja (Bestand).
+
+    Ein vorhandenes Feld gilt nur als ``True`` – ein von Hand verbogener Wert
+    ("nein", 0, None) sperrt (fail-closed).
+    """
+    if not isinstance(eintrag, dict) or "aktiv" not in eintrag:
+        return True
+    return eintrag.get("aktiv") is True
+
+
 def kandidaten(eintraege: list, legacy: str = "", bereich: str | None = None,
                jetzt: float | None = None) -> list[str]:
     """Heute gueltige Schluesselwerte – optional nur die mit ``bereich``.
@@ -137,6 +153,8 @@ def kandidaten(eintraege: list, legacy: str = "", bereich: str | None = None,
         if not isinstance(e, dict) or not e.get("key"):
             continue
         if abgelaufen(e, jetzt):
+            continue
+        if not aktiv(e):
             continue
         if bereich is not None and bereich not in bereiche_von(e):
             continue
@@ -169,4 +187,5 @@ def anzeige(eintrag: dict, jetzt: float | None = None) -> dict:
     return {"bereiche": list(bereiche_von(eintrag)),
             "ablauf": str((eintrag or {}).get("ablauf") or ""),
             "abgelaufen": abgelaufen(eintrag, jetzt),
+            "aktiv": aktiv(eintrag),
             "bestand": isinstance(eintrag, dict) and "bereiche" not in eintrag}

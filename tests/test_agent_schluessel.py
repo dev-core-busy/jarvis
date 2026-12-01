@@ -91,6 +91,24 @@ check(aks.kandidaten(E, "L", "dateien") == ["L", "B"], "Bereich dateien: A nicht
 check(aks.kandidaten(E, "L", "") == [], "Pfad ohne Bereich: KEIN Schluessel")
 check("C" not in aks.kandidaten(E, "L", None), "abgelaufener Schluessel auch ohne Bereich ungueltig")
 
+# Schalter aktiv/inaktiv (2026-12-01): aus = gilt an keinem Weg, Bestand ohne
+# Feld bleibt aktiv, ein verbogener Wert sperrt (fail-closed).
+EA = [{"key": "A", "bereiche": ["agent"]}, {"key": "D", "bereiche": ["agent"], "aktiv": False},
+      {"key": "T", "bereiche": ["agent"], "aktiv": True}, {"key": "X", "bereiche": ["agent"], "aktiv": "ja"}]
+check(aks.kandidaten(EA, "", "agent") == ["A", "T"], "(Positivkontrolle) aktive Schluessel gelten",
+      str(aks.kandidaten(EA, "", "agent")))
+check("D" not in aks.kandidaten(EA, "", None), "inaktiver Schluessel gilt auch ohne Bereich nicht")
+check(aks.aktiv({"key": "A"}) is True, "Bestand ohne Feld: aktiv")
+check(aks.aktiv({"aktiv": "ja"}) is False, "verbogener Wert: inaktiv (fail-closed)")
+check(aks.anzeige({"key": "D", "aktiv": False}).get("aktiv") is False, "Anzeige meldet inaktiv")
+
+MAIN_TXT = (ROOT / "backend/main.py").read_text(encoding="utf-8")
+_put = re.search(r"async def agent_keys_update\(.*?\n(?=@app\.)", MAIN_TXT, re.S)
+check(bool(_put), "(Positivkontrolle) agent_keys_update gefunden")
+_put_s = _put.group(0) if _put else ""
+check('isinstance(body.get("aktiv"), bool)' in _put_s and 'k["aktiv"] = body["aktiv"]' in _put_s,
+      "PUT setzt aktiv nur als echtes bool")
+
 # ═══════════════════════════════════════════════════════════════════════════
 print("\n2. REGEL: jeder Schluessel-Endpunkt hat einen Bereich")
 # ═══════════════════════════════════════════════════════════════════════════

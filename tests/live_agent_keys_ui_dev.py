@@ -6,6 +6,9 @@ Neu-generieren und Loeschen, die Bereiche bearbeitet ein Stift in einem
 eigenen Fenster. jsdom rechnet kein Layout – ob die Zeile umbricht oder das
 Datumsfeld die Knoepfe verdraengt, sieht nur ein echter Browser.
 
+Seit 2026-12-01 zusaetzlich: der Schalter aktiv/inaktiv (wie "RDP erlauben")
+steht zwischen Kopieren und Neu-generieren, auf derselben Linie.
+
 Gemessen je Zeile (Bildschirmkoordinaten, nicht Markup-Reihenfolge):
   - Neu-generieren, "bis"-Feld, Stift, Muelleimer liegen auf EINER Linie
     (senkrechte Mitten innerhalb von 6 px) und in dieser Reihenfolge von links;
@@ -31,9 +34,35 @@ import websocket
 sys.path.insert(0, "/opt/jarvis")
 import urllib3  # noqa: E402
 urllib3.disable_warnings()
-from backend.main import generate_token  # noqa: E402
+sys.path.insert(0, "/opt/jarvis/tests/lib")
+import ssl  # noqa: E402
+from backend import main as M  # noqa: E402
 
-TOK = generate_token("jarvis")
+# Admin-Rechte gibt es seit dem Zahnrad nur nach Erhoehung mit Zwei-Faktor-Code
+# (ohne sie: 403 an /api/agent/keys, die Seite springt aufs Portal). Muster wie
+# live_interne_netze_ui_dev.py. Konto: erstes Argument, Vorgabe "jarvis".
+BENUTZER = sys.argv[1] if len(sys.argv) > 1 else "jarvis"
+try:
+    from zweifaktor_code import code_quelle
+except Exception as _e:  # noqa: BLE001
+    print(f"ABBRUCH: {_e}")
+    sys.exit(2)
+_auth = M._get_user_auth_state(BENUTZER)
+if not _auth.get("totp_enabled"):
+    print(f"ABBRUCH: Konto {BENUTZER} hat keine 2FA – ohne Code keine Admin-Sitzung")
+    sys.exit(2)
+TOK = M.generate_token(BENUTZER)
+_rq = urllib.request.Request("https://127.0.0.1/api/admin/erhoehen", method="POST",
+                             data=json.dumps({"code": code_quelle(_auth.get("totp_secret"))()}).encode(),
+                             headers={"Authorization": "Bearer " + TOK, "Content-Type": "application/json"})
+try:
+    with urllib.request.urlopen(_rq, context=ssl._create_unverified_context(), timeout=60) as _r:
+        _erh = json.loads(_r.read() or b"{}")
+except Exception as _e:  # noqa: BLE001
+    _erh = {"fehler": str(_e)}
+if not _erh.get("erhoeht"):
+    print(f"ABBRUCH: Erhoehung gelang nicht -> {str(_erh)[:200]}")
+    sys.exit(2)
 HOME = os.path.expanduser("~")
 PORT, prof = 9371, os.path.join(HOME, ".chrome-agent-keys")
 subprocess.run(["rm", "-rf", prof], check=False)
@@ -95,7 +124,7 @@ MESSEN = r"""(function(){
   return Array.from(liste.querySelectorAll('[data-id]')).map(function(z){
     function m(sel){var e=z.querySelector(sel); if(!e) return null; var b=e.getBoundingClientRect();
       return {l:b.left, r:b.right, mitte:(b.top+b.bottom)/2, w:b.width};}
-    return {id:z.dataset.id, regen:m('.ak-regen'), bis:m('.ak-ablauf-feld'), stift:m('.ak-rechte'),
+    return {id:z.dataset.id, copy:m('.ak-copy'), schalter:m('.ak-aktiv-schalter'), regen:m('.ak-regen'), bis:m('.ak-ablauf-feld'), stift:m('.ak-rechte'),
             del:m('.ak-del'), listeR: rl.right};
   });
 })()"""
@@ -111,8 +140,8 @@ try:
         cmd("Page.navigate", {"url": "https://127.0.0.1/api/health"})
         time.sleep(2)
         js("localStorage.clear(); localStorage.setItem('jarvis_token', %s);"
-           "localStorage.setItem('jarvis_user','jarvis'); localStorage.setItem('jarvis_theme', %s);"
-           "localStorage.setItem('jarvis_lang','de'); true" % (json.dumps(TOK), json.dumps(thema)))
+           "localStorage.setItem('jarvis_user',%s); localStorage.setItem('jarvis_theme', %s);"
+           "localStorage.setItem('jarvis_lang','de'); true" % (json.dumps(TOK), json.dumps(BENUTZER), json.dumps(thema)))
         cmd("Page.navigate", {"url": "https://127.0.0.1/portal"})
         for _ in range(30):
             if js("(localStorage.getItem('jarvis_token')||'').indexOf('JCS1.')===0"):
@@ -140,13 +169,16 @@ try:
             print("ABBRUCH: keine Schluesselzeile sichtbar – Messaufbau defekt")
             sys.exit(2)
         for z in zeilen:
-            teile = [z["regen"], z["bis"], z["stift"], z["del"]]
+            teile = [z["copy"], z["schalter"], z["regen"], z["bis"], z["stift"], z["del"]]
             if None in teile:
-                check(f"Zeile {z['id']}: alle vier Elemente da", False, str(teile))
+                check(f"Zeile {z['id']}: alle sechs Elemente da", False, str(teile))
                 continue
             mitten = [t["mitte"] for t in teile]
-            check(f"Zeile {z['id']}: Neu, bis, Stift, Loeschen auf EINER Linie",
+            check(f"Zeile {z['id']}: Kopieren, Schalter, Neu, bis, Stift, Loeschen auf EINER Linie",
                   max(mitten) - min(mitten) <= 6, "Mitten %s" % [round(x) for x in mitten])
+            check(f"Zeile {z['id']}: Schalter zwischen Kopieren und Neu generieren",
+                  z["copy"]["r"] <= z["schalter"]["l"] and z["schalter"]["r"] <= z["regen"]["l"]
+                  and z["schalter"]["w"] >= 30, str([z["copy"], z["schalter"], z["regen"]]))
             check(f"Zeile {z['id']}: Reihenfolge von links Neu → bis → Stift → Loeschen",
                   z["regen"]["r"] <= z["bis"]["l"] and z["bis"]["r"] <= z["stift"]["l"]
                   and z["stift"]["r"] <= z["del"]["l"])

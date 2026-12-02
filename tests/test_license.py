@@ -1036,7 +1036,13 @@ pruefe("license_banner" in main_py and "ist_admin" in main_py,
 # Kein Text im Panel ohne Übersetzung
 import re as _re
 block = settings_html[settings_html.find('data-i18n="license.section"'):]
-block = block[:block.find("</div>\n\n                            </div>")]
+# Ende: der naechste Unter-Container (seit 2026-12-02 je Gruppe einer) bzw.
+# das Ende des Abschnitts.
+_ende = [i for i in (block.find('class="kb-unterabschnitt"'),
+                     block.find("</div>\n\n                            </div>")) if i > 0]
+block = block[:min(_ende)] if _ende else ""
+pruefe('id="lic-token"' in block and 'id="gs-an"' not in block,
+       "Positivkontrolle: genau das Lizenz-Panel geschnitten")
 ohne = [m for m in _re.findall(r'<(?:button|h4|label|small)[^>]*>', block)
         if "data-i18n" not in m]
 pruefe(not ohne, "jedes Textelement im Panel hat einen i18n-Schlüssel", str(ohne[:2]))

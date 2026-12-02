@@ -3064,6 +3064,8 @@ _I18N.fr = {
     "lk.bereinigt": "✓ Enregistré et nettoyé ({n} entrées supprimées).",
     "knowledge.cleanup.btn_short": "Optimiser les prompts",
     "profile.section_prompt": "Prompt & instructions",
+    "profile.sub_werte": "Modèles et limites",
+    "profile.sub_dienst": "Service",
     "profile.prompt_opt_hint": "Chaque requête envoie au modèle le prompt de base, vos fichiers d'instructions et les descriptions de tous les outils. « Optimiser les prompts » mesure la taille réelle de cette part, trouve les instructions en double et contradictoires et propose des coupes. Rien n'est écrit tant que vous ne confirmez pas – vous voyez d'abord chaque modification dans une comparaison avant/après, et une sauvegarde de chaque fichier est effectuée.",
     "knowledge.cleanup.btn_title": "Vérifier les connaissances apprises et les prompts rédigés par l'assistant à la recherche de doublons et de contradictions – affiche une comparaison avant/après, n'écrit qu'après confirmation",
     "knowledge.cleanup.title": "Optimiser les prompts",

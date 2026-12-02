@@ -73,7 +73,12 @@ async function seite(status, antwort) {
     console.log('── 0. Einbindung');
     const voll = new JSDOM(html).window.document;
     const g = voll.getElementById('grub-schutz');
-    check('steht im selben Container wie AIDE und Paket-Updates', !!g && g.parentElement === voll.getElementById('sec-aide').parentElement);
+    // Seit 2026-12-02 eigener Unter-Container in den System-Einstellungen
+    // (vorher neben AIDE in "Paket-Updates und Integritaet").
+    const sub = voll.getElementById('prof-sub-grub-body'), sys = voll.getElementById('prof-sect-tuning-body');
+    check('steht im Unter-Container "Startschutz (GRUB)" der System-Einstellungen',
+          !!g && !!sub && !!sys && g.parentElement === sub && sys.contains(sub));
+    check('und nicht mehr im Container Paket-Updates', !!g && !voll.getElementById('prof-sect-pakete-body').contains(g));
     check('genau ein Skript-Tag, nach fernzugang.js', (html.match(/grub_schutz\.js\?v=\d+/g) || []).length === 1
           && html.indexOf('/static/js/fernzugang.js') < html.indexOf('/static/js/grub_schutz.js'));
     const rufe = (name) => {

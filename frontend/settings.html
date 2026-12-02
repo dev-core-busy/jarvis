@@ -20,7 +20,7 @@
          Wer Inter zwingend will, muss die Dateien selbst ausliefern
          (WOFF2 unter /static/fonts + @font-face) – NICHT wieder extern. -->
     <link rel="icon" href="/static/favicon.png?v=6" type="image/png">
-    <link rel="stylesheet" href="/static/css/theme.css?v=88">
+    <link rel="stylesheet" href="/static/css/theme.css?v=89">
     <link rel="stylesheet" href="/static/css/update_widget.css?v=10">
     <link rel="stylesheet" href="/static/vendor/clippy/clippy.css?v=1">
     <link rel="stylesheet" href="/static/css/avatar.css?v=11">
@@ -1803,368 +1803,453 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <span class="sk-sektion-toggle" id="prof-sect-tuning-tog">▶</span>
                             </div>
                             <div id="prof-sect-tuning-body" class="kb-collapse-body" style="display:none;">
+                                <!-- Unter-Container (2026-12-02, auf Wunsch des Betreibers): jede Gruppe
+                                     klappt einzeln auf (app.js _initProfilesCollapse, IDs prof-sub-*).
+                                     Bewusst OHNE Klasse kb-section: Waechter zaehlen die kb-section des
+                                     Reiters als Container der obersten Ebene. Und NICHT prof-sect-*:
+                                     test_aufraeumen_ui schneidet den Abschnitt bis zur naechsten solchen ID. -->
 
-                                <!-- Prompt optimieren. Der Knopf steht ZUSAETZLICH hier (er ist
-                                     seit jeher unter Wissen → Wissens-Verdichtung erreichbar):
-                                     was er aufraeumt, geht in JEDE Anfrage an das Modell ein und
-                                     ist damit eine System-Einstellung - nicht nur eine Frage der
-                                     Wissensdatenbank. Beide Knoepfe rufen DIESELBE Funktion; ein
-                                     zweiter Weg waere eine zweite Stelle zum Pflegen. -->
-                                <div class="tuning-group">
-                                    <h4 class="tuning-group-title" data-i18n="profile.section_prompt">Prompt &amp; Anweisungen</h4>
-                                    <p class="tuning-hint" data-i18n="profile.prompt_opt_hint">Bei jeder Anfrage gehen der Basis-Prompt, deine Anweisungsdateien und die Beschreibungen aller Werkzeuge an das Modell. „Prompt optimieren“ misst, wie groß dieser Anteil wirklich ist, findet doppelte und widersprüchliche Anweisungen und schlägt Kürzungen vor. Geschrieben wird erst nach deiner Bestätigung – vorher siehst du jede Änderung im Vorher/Nachher-Vergleich, und von jeder Datei wird eine Sicherung angelegt.</p>
-                                    <button class="btn-secondary" id="btn-prompt-optimieren"
-                                            data-klick="kb-cleanup-oeffnen"
-                                            data-i18n-title="knowledge.cleanup.btn_title"
-                                            title="Erlerntes Wissen und selbst geschriebene Prompts auf Dopplungen und Widersprüche prüfen"
-                                            style="width:auto;">🧹 <span data-i18n="knowledge.cleanup.btn_short">Prompt optimieren</span></button>
-                                </div>
-
-                                <!-- Globale Systemwerte als Tabelle (2026-10-14): eine Zeile je
-                                     Einstellung, Spalten Einstellung | Wert | Wirkung | Speichern.
-                                     Vorher sechs einzelne tuning-groups untereinander.
-                                     Alle IDs (setting-*, btn-save-*, *-status) sind UNVERAENDERT –
-                                     app.js verdrahtet sie darueber; ein Umbenennen haette die
-                                     Knoepfe still gebrochen. Die <h4> und <label> bleiben, weil die
-                                     Einstellungssuche (settings_search.js) genau sie indiziert.
-                                     Die ausfuehrliche Erlaeuterung steht je Zeile in einer
-                                     eigenen, zunaechst verborgenen Tabellenzeile (Knopf
-                                     "Details", data-klick="systab-details"). -->
-                                <div class="tuning-group">
-                                    <div class="systab-wrap">
-                                    <table class="systab">
-                                        <thead>
-                                            <tr>
-                                                <th data-i18n="profile.systab_col_name">Einstellung</th>
-                                                <th data-i18n="profile.systab_col_wert">Wert</th>
-                                                <th data-i18n="profile.systab_col_wirkung">Wirkung</th>
-                                                <th data-i18n="profile.systab_col_save">Speichern</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            <!-- Profil fuer die Bildgenerierung (global) -->
-                                            <tr>
-                                                <td>
-                                                    <h4 class="tuning-group-title" data-i18n="profile.section_imgprof">Profil für die Bildgenerierung</h4>
-                                                    <label for="setting-image-profile" class="systab-label" data-i18n="profile.imgprof_label">Dieses Profil erzeugt Bilder</label>
-                                                </td>
-                                                <td>
-                                                    <select id="setting-image-profile" class="systab-feld systab-select">
-                                                        <option value="" data-i18n="profile.imgprof_none">— wie das Chat-Profil (bisheriges Verhalten) —</option>
-                                                    </select>
-                                                </td>
-                                                <td>
-                                                    <span data-i18n="profile.systab_imgprof_wirkung">Legt fest, welches Modell Bilder erzeugt – unabhängig vom Modell im Chat. Gilt global und hat Vorrang vor dem Profil eines Rollen-Agenten.</span>
-                                                    <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
-                                                </td>
-                                                <td class="systab-save">
-                                                    <button class="btn-secondary btn-small" id="btn-save-image-profile" type="button" data-i18n="profile.save_btn">Speichern</button>
-                                                    <span id="image-profile-status" class="systab-status"></span>
-                                                </td>
-                                            </tr>
-                                            <tr class="systab-hint" hidden>
-                                                <td colspan="4"><small class="tab-note" data-i18n="profile.imgprof_hint">Ein Bildmodell ist kein Gesprächsmodell – deshalb wird hier getrennt eingestellt, wer Bilder malt. Ohne diese Angabe versucht es das Modell, mit dem gerade gesprochen wird: ein Textmodell lehnt Bildaufträge ab, und ein reines Bildmodell kann umgekehrt keine Werkzeuge aufrufen, sodass Vorgaben wie die Auflösung wirkungslos bleiben. Mit einem eingetragenen Bildprofil funktioniert die Bildgenerierung in jedem Chat, unabhängig vom gewählten Modell, und Größenangaben kommen beim Bild an. Der Eintrag gilt global und hat für Bildaufträge Vorrang – auch vor dem Profil eines Rollen-Agenten.</small></td>
-                                            </tr>
-
-                                            <!-- Profil fuer sensible Daten (global, nur interne) -->
-                                            <tr>
-                                                <td>
-                                                    <h4 class="tuning-group-title" data-i18n="profile.section_sensprof">Profil für sensible Daten</h4>
-                                                    <label for="setting-sensibel-profile" class="systab-label" data-i18n="profile.sensprof_label">Dieses interne Profil bearbeitet sensible Daten</label>
-                                                </td>
-                                                <td>
-                                                    <select id="setting-sensibel-profile" class="systab-feld systab-select">
-                                                        <option value="" data-i18n="profile.sensprof_none">— erstes erlaubtes internes Profil —</option>
-                                                    </select>
-                                                </td>
-                                                <td>
-                                                    <span data-i18n="profile.systab_sensprof_wirkung">Chats und Short Tracks mit dem Schalter „sensible Daten“ wechseln auf dieses Modell, wenn das gewählte extern ist. Zur Auswahl stehen nur interne Profile.</span>
-                                                    <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
-                                                </td>
-                                                <td class="systab-save">
-                                                    <button class="btn-secondary btn-small" id="btn-save-sensibel-profile" type="button" data-i18n="profile.save_btn">Speichern</button>
-                                                    <span id="sensibel-profile-status" class="systab-status"></span>
-                                                </td>
-                                            </tr>
-                                            <tr class="systab-hint" hidden>
-                                                <td colspan="4"><small class="tab-note" data-i18n="profile.sensprof_hint">Ist das Modell des Benutzers, seiner Rolle oder der Ablage extern, arbeitet ein sensibler Lauf mit diesem Profil – unabhängig davon, wer es sonst benutzen darf. Ohne Eintrag nimmt er das erste interne Profil, das der Benutzer benutzen darf. Gibt es keines, wird der Lauf mit einer Meldung abgebrochen, statt Inhalte an einen Cloud-Anbieter zu schicken.</small></td>
-                                            </tr>
-
-                                            <!-- Vorhaltezeit erzeugter Dokumente (global) -->
-                                            <tr>
-                                                <td>
-                                                    <h4 class="tuning-group-title" data-i18n="profile.section_docsret">Vorhaltezeit erzeugter Dokumente</h4>
-                                                    <label for="setting-docs-retention" class="systab-label" data-i18n="profile.docsret_label">Dateien aufbewahren (Tage)</label>
-                                                </td>
-                                                <td>
-                                                    <div class="systab-zeile">
-                                                        <input type="number" id="setting-docs-retention" class="systab-feld systab-zahl" min="15" max="90" step="1" value="30">
-                                                        <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="setting-docs-retention-forever" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="profile.docsret_forever">dauerhaft</span></div>
-                                                    </div>
-                                                    <small class="systab-bereich" data-i18n="profile.systab_docsret_bereich">15–90 Tage · Vorgabe 30</small>
-                                                </td>
-                                                <td>
-                                                    <span data-i18n="profile.systab_docsret_wirkung">Erzeugte Dateien werden nach Ablauf der Frist gelöscht; der Chat bleibt, nur der Download nicht. Bei „dauerhaft“ bleiben auch vertrauliche Dateien unbegrenzt abrufbar.</span>
-                                                    <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
-                                                </td>
-                                                <td class="systab-save">
-                                                    <button class="btn-secondary btn-small" id="btn-save-docs-retention" type="button" data-i18n="profile.save_btn">Speichern</button>
-                                                    <span id="docs-retention-status" class="systab-status"></span>
-                                                </td>
-                                            </tr>
-                                            <tr class="systab-hint" hidden>
-                                                <td colspan="4"><small class="tab-note" data-i18n="profile.docsret_hint">Erzeugte Dateien (Präsentationen, Tabellen, PDFs, Bilder) liegen auf dem Server und sind über den Download-Link im Chat erreichbar. Dieser Link verfällt nicht von selbst – das Löschen der Datei ist der einzige Widerruf. Nach Ablauf der Frist werden die Dateien beim täglichen Lauf entfernt; der Chat-Verlauf bleibt erhalten, nur der Download funktioniert dann nicht mehr. Erlaubt sind 15 bis 90 Tage. Mit „dauerhaft“ wird nie automatisch gelöscht – das bedeutet, dass auch Dateien mit vertraulichem Inhalt unbegrenzt abrufbar bleiben.</small></td>
-                                            </tr>
-
-                                            <!-- Kontext-Komprimierung (global).
-                                                 Verschoben 2026-08-05 aus „Logs & Debug -> Kontext / History"
-                                                 hierher: der Wert ist eine globale Einstellung fuer ALLE
-                                                 Benutzer (settings.json + laufender Hauptagent), keine
-                                                 Diagnose-Anzeige. Gespeichert wird weiter ueber
-                                                 POST /api/context/threshold – der Endpunkt setzt den
-                                                 Wert am laufenden Agenten UND in settings.json; ein
-                                                 Zweitweg ueber /api/settings haette diese Logik verdoppelt. -->
-                                            <tr>
-                                                <td>
-                                                    <h4 class="tuning-group-title" data-i18n="profile.section_ctxthr">Kontext-Komprimierung</h4>
-                                                    <label for="setting-compress-threshold" class="systab-label" data-i18n="profile.ctxthr_label">Schwellwert (Gesprächseinträge)</label>
-                                                </td>
-                                                <td>
-                                                    <input type="number" id="setting-compress-threshold" class="systab-feld systab-zahl" min="4" max="200" step="2" value="30">
-                                                    <small class="systab-bereich" data-i18n="profile.systab_ctxthr_bereich">4–200 Einträge · Vorgabe 30</small>
-                                                </td>
-                                                <td>
-                                                    <span data-i18n="profile.systab_ctxthr_wirkung">Ab dieser Zahl von Einträgen wird der Verlauf eines Chats zusammengefasst. Kleiner spart Kosten, verliert aber früher Details. Gilt für alle Benutzer.</span>
-                                                    <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
-                                                </td>
-                                                <td class="systab-save">
-                                                    <button class="btn-secondary btn-small" id="btn-save-compress-threshold" type="button" data-i18n="profile.save_btn">Speichern</button>
-                                                    <span id="compress-threshold-status" class="systab-status"></span>
-                                                </td>
-                                            </tr>
-                                            <tr class="systab-hint" hidden>
-                                                <td colspan="4"><small class="tab-note" data-i18n="profile.ctxthr_hint">Ab wie vielen Gesprächseinträgen der Verlauf eines Chats automatisch zusammengefasst wird, damit er in das Kontextfenster des Modells passt. Ein Eintrag ist eine Frage, eine Antwort oder ein Werkzeug-Ergebnis. Kleinere Werte sparen Token und Kosten, verlieren aber früher Details aus dem Gesprächsanfang; größere Werte behalten mehr, machen jede Anfrage aber teurer und langsamer. Erlaubt sind 4 bis 200 Einträge, Standard ist 30. Der Wert gilt global für alle Benutzer und alle Sitzungen; den aktuellen Füllstand einer Sitzung zeigt die Kontext-Anzeige im Chat.</small></td>
-                                            </tr>
-
-                                            <!-- Gleichzeitige Auftraege je Benutzer (Pentest C7, 2026-11-05).
-                                                 Eigener Endpunkt POST /api/agent/lauf-limit (nur Admin),
-                                                 gelesen ueber GET /api/settings (agent_lauf_limit). -->
-                                            <tr>
-                                                <td>
-                                                    <h4 class="tuning-group-title" data-i18n="profile.section_lauflimit">Gleichzeitige Aufträge</h4>
-                                                    <label for="setting-lauf-limit" class="systab-label" data-i18n="profile.lauflimit_label">Höchstens je Benutzer</label>
-                                                </td>
-                                                <td>
-                                                    <input type="number" id="setting-lauf-limit" class="systab-feld systab-zahl" min="0" max="50" step="1" value="3">
-                                                    <small class="systab-bereich" data-i18n="profile.systab_lauflimit_bereich">0–50 · 0 = unbegrenzt · Vorgabe 3</small>
-                                                </td>
-                                                <td>
-                                                    <span data-i18n="profile.systab_lauflimit_wirkung">So viele Aufträge darf ein Benutzer gleichzeitig laufen lassen. Ein weiterer Auftrag wird nicht gestartet, der Benutzer bekommt eine Meldung. Administratoren sind ausgenommen.</span>
-                                                </td>
-                                                <td class="systab-save">
-                                                    <button class="btn-secondary btn-small" id="btn-save-lauf-limit" type="button" data-i18n="profile.save_btn">Speichern</button>
-                                                    <span id="lauf-limit-status" class="systab-status"></span>
-                                                </td>
-                                            </tr>
-
-                                            <!-- Spracheingabe (STT): lokales Modell oder Fern-Dienst.
-                                                 Eigener Endpunkt /api/settings/stt (nur Admin); die
-                                                 Antwort meldet die Erreichbarkeit, die am Knopf steht. -->
-                                            <tr>
-                                                <td>
-                                                    <h4 class="tuning-group-title" data-i18n="profile.section_stt">Spracheingabe (STT)</h4>
-                                                    <label for="setting-stt-quelle" class="systab-label" data-i18n="profile.stt_quelle_label">Spracherkennung</label>
-                                                </td>
-                                                <td>
-                                                    <select id="setting-stt-quelle" class="systab-feld systab-select">
-                                                        <option value="lokal" data-i18n="profile.stt_quelle_lokal">Auf diesem Server</option>
-                                                        <option value="fern" data-i18n="profile.stt_quelle_fern">Spracherkennungs-Dienst im Netzwerk</option>
-                                                    </select>
-                                                    <input data-tabfill type="text" id="setting-stt-url" class="systab-feld systab-url" spellcheck="false" autocomplete="off"
-                                                           placeholder="wss://stt-dienst.firma.local/ws/stt" data-i18n-placeholder="profile.stt_url_ph"
-                                                           title="Adresse des Spracherkennungs-Dienstes" data-i18n-title="profile.stt_url_label" hidden>
-                                                    <!-- Zugangstoken: GET liefert nur "gesetzt"; das Auge holt den
-                                                         Wert ueber /api/secret/reveal (pwreveal.js, erneute Anmeldung,
-                                                         protokolliert). Ein- und ausgeblendet wird der CONTAINER:
-                                                         pwreveal.js legt einen Wrapper samt Auge um das Feld, ein
-                                                         hidden am Feld allein liesse das Auge stehen. -->
-                                                    <div id="stt-token-feld" hidden>
-                                                        <input type="password" id="setting-stt-token" class="systab-feld systab-url" spellcheck="false" autocomplete="new-password"
-                                                               placeholder="Zugangstoken (optional)" data-i18n-placeholder="profile.stt_token_ph"
-                                                               aria-label="Zugangstoken des Spracherkennungs-Dienstes" data-i18n-aria="profile.stt_token_label"
-                                                               data-pw-quelle="einstellung" data-pw-kennung="stt_fern_token">
-                                                    </div>
-                                                </td>
-                                                <td>
-                                                    <span data-i18n="profile.systab_stt_wirkung">Wo gesprochene Eingaben in Text umgewandelt werden – im Chat, im Windows-Client und bei Sprachnachrichten.</span>
-                                                    <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
-                                                </td>
-                                                <td class="systab-save">
-                                                    <button class="btn-secondary btn-small" id="btn-save-stt" type="button" data-i18n="profile.save_btn">Speichern</button>
-                                                    <span id="stt-status" class="systab-status"></span>
-                                                </td>
-                                            </tr>
-                                            <tr class="systab-hint" hidden>
-                                                <td colspan="4"><small class="tab-note" data-i18n="profile.stt_hint">„Auf diesem Server“ erkennt die Sprache mit dem eingebauten Modell; die Aufnahme verlässt den Server nicht, die Genauigkeit hängt aber stark von der Rechenleistung ab. Mit dem Spracherkennungs-Dienst im Netzwerk wird die Aufnahme an die angegebene Adresse geschickt und dort – meist auf einer Grafikkarte mit einem großen Modell – deutlich genauer und schneller erkannt. Ist der Dienst nicht erreichbar, wird automatisch auf diesem Server erkannt. Beim Speichern wird geprüft, ob der Dienst antwortet.</small></td>
-                                            </tr>
-
-                                            <!-- Sprachausgabe (TTS): speichert beim Auswaehlen (app.js,
-                                                 change-Zuhoerer) – deshalb in der letzten Spalte kein
-                                                 Knopf, sondern der Hinweis darauf. -->
-                                            <tr>
-                                                <td>
-                                                    <h4 class="tuning-group-title" data-i18n="profile.section_tts">Sprachausgabe (TTS)</h4>
-                                                    <label for="setting-tts-voice" class="systab-label" data-i18n="profile.voice_label">Stimme</label>
-                                                </td>
-                                                <td>
-                                                    <div class="systab-zeile">
-                                                        <select id="setting-tts-voice" class="systab-feld systab-select">
-                                                            <option value="">⏳ Stimmen werden geladen…</option>
-                                                        </select>
-                                                        <button id="btn-tts-preview" type="button" class="systab-vorhoeren" title="Stimme vorhören" data-i18n-title="profile.voice_preview">▶</button>
-                                                    </div>
-                                                </td>
-                                                <td>
-                                                    <span data-i18n="profile.systab_tts_wirkung">Stimme, mit der Antworten vorgelesen werden. ▶ spielt eine Hörprobe ab.</span>
-                                                </td>
-                                                <td class="systab-save">
-                                                    <span class="systab-status" data-i18n="profile.systab_auto">speichert sofort</span>
-                                                </td>
-                                            </tr>
-
-                                            <!-- Antwort-Timeout (global) -->
-                                            <tr>
-                                                <td>
-                                                    <h4 class="tuning-group-title" data-i18n="profile.section_timeout">Antwort-Timeout</h4>
-                                                    <label for="setting-llm-timeout" class="systab-label" data-i18n="profile.timeout_label">Timeout für LLM-Anfragen (Sekunden)</label>
-                                                </td>
-                                                <td>
-                                                    <input type="number" id="setting-llm-timeout" class="systab-feld systab-zahl" min="10" max="1800" step="5" value="180">
-                                                    <small class="systab-bereich" data-i18n="profile.systab_timeout_bereich">10–1800 s · Vorgabe 180</small>
-                                                </td>
-                                                <td>
-                                                    <span data-i18n="profile.timeout_hint">Wie lange auf die Antwort des Modells gewartet wird, bevor abgebrochen wird. Langsame lokale Modelle brauchen höhere Werte (10–1800&nbsp;s). Gilt global für alle Profile.</span>
-                                                </td>
-                                                <td class="systab-save">
-                                                    <button class="btn-secondary btn-small" id="btn-save-llm-timeout" type="button" data-i18n="profile.save_btn">Speichern</button>
-                                                    <span id="llm-timeout-status" class="systab-status"></span>
-                                                </td>
-                                            </tr>
-
-                                            <!-- Maximale Antwortlaenge (global) -->
-                                            <tr>
-                                                <td>
-                                                    <h4 class="tuning-group-title" data-i18n="profile.section_maxtok">Maximale Antwortlänge</h4>
-                                                    <label for="setting-llm-max-tokens" class="systab-label" data-i18n="profile.maxtok_label">Obergrenze der Antwort (Token)</label>
-                                                </td>
-                                                <td>
-                                                    <input type="number" id="setting-llm-max-tokens" class="systab-feld systab-zahl" min="256" max="131072" step="256" value="8192">
-                                                    <small class="systab-bereich" data-i18n="profile.systab_maxtok_bereich">256–131072 Token · Vorgabe 8192</small>
-                                                </td>
-                                                <td>
-                                                    <span data-i18n="profile.systab_maxtok_wirkung">Obergrenze für eine einzelne Antwort. Zu klein: Antworten brechen mitten im Satz ab. Bei hoher Denktiefe sind 16000 oder mehr sinnvoll.</span>
-                                                    <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
-                                                </td>
-                                                <td class="systab-save">
-                                                    <button class="btn-secondary btn-small" id="btn-save-llm-max-tokens" type="button" data-i18n="profile.save_btn">Speichern</button>
-                                                    <span id="llm-max-tokens-status" class="systab-status"></span>
-                                                </td>
-                                            </tr>
-                                            <tr class="systab-hint" hidden>
-                                                <td colspan="4"><small class="tab-note" data-i18n="profile.maxtok_hint">Dieser Wert begrenzt, wie viele Token ein Modell in einer einzelnen Antwort erzeugen darf. Er ist vor allem bei Reasoning-Modellen wichtig: ohne Obergrenze kann ein Modell einen sehr langen Gedankengang produzieren und dabei das Antwort-Timeout reißen, sodass die Anfrage komplett verloren geht. Ist der Wert zu klein gewählt, wird die Antwort mitten im Satz abgeschnitten – ein typisches Anzeichen sind Antworten, die ohne Punkt enden. Bei hoher Denktiefe zählen Denk- und Antworttoken gemeinsam gegen dieses Limit, hier sind 16000 oder mehr sinnvoll. Erlaubt sind 256 bis 131072 Token; der Wert gilt global für alle Profile und wirkt bei OpenAI-kompatiblen Anbietern sowie bei Anthropic.</small></td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
+                                <div class="kb-unterabschnitt">
+                                    <div class="kb-section-header kb-collapse-header is-collapsed" id="prof-sub-prompt-hdr">
+                                        <h4 data-i18n="profile.section_prompt">Prompt &amp; Anweisungen</h4>
+                                        <span class="sk-sektion-toggle" id="prof-sub-prompt-tog">▶</span>
+                                    </div>
+                                    <div id="prof-sub-prompt-body" class="kb-collapse-body" style="display:none;">
+                                        <!-- Prompt optimieren. Der Knopf steht ZUSAETZLICH hier (er ist
+                                             seit jeher unter Wissen → Wissens-Verdichtung erreichbar):
+                                             was er aufraeumt, geht in JEDE Anfrage an das Modell ein und
+                                             ist damit eine System-Einstellung - nicht nur eine Frage der
+                                             Wissensdatenbank. Beide Knoepfe rufen DIESELBE Funktion; ein
+                                             zweiter Weg waere eine zweite Stelle zum Pflegen. -->
+                                        <div class="tuning-group">
+                                            <p class="tuning-hint" data-i18n="profile.prompt_opt_hint">Bei jeder Anfrage gehen der Basis-Prompt, deine Anweisungsdateien und die Beschreibungen aller Werkzeuge an das Modell. „Prompt optimieren“ misst, wie groß dieser Anteil wirklich ist, findet doppelte und widersprüchliche Anweisungen und schlägt Kürzungen vor. Geschrieben wird erst nach deiner Bestätigung – vorher siehst du jede Änderung im Vorher/Nachher-Vergleich, und von jeder Datei wird eine Sicherung angelegt.</p>
+                                            <button class="btn-secondary" id="btn-prompt-optimieren"
+                                                    data-klick="kb-cleanup-oeffnen"
+                                                    data-i18n-title="knowledge.cleanup.btn_title"
+                                                    title="Erlerntes Wissen und selbst geschriebene Prompts auf Dopplungen und Widersprüche prüfen"
+                                                    style="width:auto;">🧹 <span data-i18n="knowledge.cleanup.btn_short">Prompt optimieren</span></button>
+                                        </div>
                                     </div>
                                 </div>
 
-                                <!-- Loeschfristen (BSI M9, frontend/js/loeschkonzept.js) -->
-                                <div class="tuning-group" id="lk-fristen">
-                                    <h4 class="tuning-group-title" data-i18n="lk.titel">Löschfristen</h4>
-                                    <small class="tab-note" style="opacity:0.7;display:block;margin-bottom:8px;" data-i18n="lk.hinweis">Wie lange gespeicherte Unterhaltungen und Protokolle aufbewahrt werden. Nach Ablauf entfernt der tägliche Lauf sie. 0 = dauerhaft aufbewahren, leer = Vorgabe.</small>
-                                    <div id="lk-zeilen" class="lk-zeilen"></div>
-                                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
-                                        <button class="btn-secondary btn-small" id="lk-speichern" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="profile.save_btn">Speichern</button>
-                                        <button class="btn-secondary btn-small" id="lk-jetzt" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="lk.jetzt">Speichern und jetzt bereinigen</button>
-                                        <span id="lk-status" style="font-size:0.8rem;color:var(--text-secondary);"></span>
+                                <div class="kb-unterabschnitt">
+                                    <div class="kb-section-header kb-collapse-header is-collapsed" id="prof-sub-werte-hdr">
+                                        <h4 data-i18n="profile.sub_werte">Modelle &amp; Grenzwerte</h4>
+                                        <span class="sk-sektion-toggle" id="prof-sub-werte-tog">▶</span>
                                     </div>
-                                    <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="lk.dauerhaft_hinweis">Gedächtnis und Lernnotizen laufen nicht ab. Jede Lernnotiz nennt, aus wessen Unterhaltung sie stammt, und lässt sich unter Wissen → Gelerntes Wissen einzeln löschen; das eigene Gedächtnis steht darunter.</small>
+                                    <div id="prof-sub-werte-body" class="kb-collapse-body" style="display:none;">
+                                        <!-- Globale Systemwerte als Tabelle (2026-10-14): eine Zeile je
+                                             Einstellung, Spalten Einstellung | Wert | Wirkung | Speichern.
+                                             Vorher sechs einzelne tuning-groups untereinander.
+                                             Alle IDs (setting-*, btn-save-*, *-status) sind UNVERAENDERT –
+                                             app.js verdrahtet sie darueber; ein Umbenennen haette die
+                                             Knoepfe still gebrochen. Die <h4> und <label> bleiben, weil die
+                                             Einstellungssuche (settings_search.js) genau sie indiziert.
+                                             Die ausfuehrliche Erlaeuterung steht je Zeile in einer
+                                             eigenen, zunaechst verborgenen Tabellenzeile (Knopf
+                                             "Details", data-klick="systab-details"). -->
+                                        <div class="tuning-group">
+                                            <div class="systab-wrap">
+                                            <table class="systab">
+                                                <thead>
+                                                    <tr>
+                                                        <th data-i18n="profile.systab_col_name">Einstellung</th>
+                                                        <th data-i18n="profile.systab_col_wert">Wert</th>
+                                                        <th data-i18n="profile.systab_col_wirkung">Wirkung</th>
+                                                        <th data-i18n="profile.systab_col_save">Speichern</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    <!-- Profil fuer die Bildgenerierung (global) -->
+                                                    <tr>
+                                                        <td>
+                                                            <h4 class="tuning-group-title" data-i18n="profile.section_imgprof">Profil für die Bildgenerierung</h4>
+                                                            <label for="setting-image-profile" class="systab-label" data-i18n="profile.imgprof_label">Dieses Profil erzeugt Bilder</label>
+                                                        </td>
+                                                        <td>
+                                                            <select id="setting-image-profile" class="systab-feld systab-select">
+                                                                <option value="" data-i18n="profile.imgprof_none">— wie das Chat-Profil (bisheriges Verhalten) —</option>
+                                                            </select>
+                                                        </td>
+                                                        <td>
+                                                            <span data-i18n="profile.systab_imgprof_wirkung">Legt fest, welches Modell Bilder erzeugt – unabhängig vom Modell im Chat. Gilt global und hat Vorrang vor dem Profil eines Rollen-Agenten.</span>
+                                                            <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
+                                                        </td>
+                                                        <td class="systab-save">
+                                                            <button class="btn-secondary btn-small" id="btn-save-image-profile" type="button" data-i18n="profile.save_btn">Speichern</button>
+                                                            <span id="image-profile-status" class="systab-status"></span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr class="systab-hint" hidden>
+                                                        <td colspan="4"><small class="tab-note" data-i18n="profile.imgprof_hint">Ein Bildmodell ist kein Gesprächsmodell – deshalb wird hier getrennt eingestellt, wer Bilder malt. Ohne diese Angabe versucht es das Modell, mit dem gerade gesprochen wird: ein Textmodell lehnt Bildaufträge ab, und ein reines Bildmodell kann umgekehrt keine Werkzeuge aufrufen, sodass Vorgaben wie die Auflösung wirkungslos bleiben. Mit einem eingetragenen Bildprofil funktioniert die Bildgenerierung in jedem Chat, unabhängig vom gewählten Modell, und Größenangaben kommen beim Bild an. Der Eintrag gilt global und hat für Bildaufträge Vorrang – auch vor dem Profil eines Rollen-Agenten.</small></td>
+                                                    </tr>
+
+                                                    <!-- Profil fuer sensible Daten (global, nur interne) -->
+                                                    <tr>
+                                                        <td>
+                                                            <h4 class="tuning-group-title" data-i18n="profile.section_sensprof">Profil für sensible Daten</h4>
+                                                            <label for="setting-sensibel-profile" class="systab-label" data-i18n="profile.sensprof_label">Dieses interne Profil bearbeitet sensible Daten</label>
+                                                        </td>
+                                                        <td>
+                                                            <select id="setting-sensibel-profile" class="systab-feld systab-select">
+                                                                <option value="" data-i18n="profile.sensprof_none">— erstes erlaubtes internes Profil —</option>
+                                                            </select>
+                                                        </td>
+                                                        <td>
+                                                            <span data-i18n="profile.systab_sensprof_wirkung">Chats und Short Tracks mit dem Schalter „sensible Daten“ wechseln auf dieses Modell, wenn das gewählte extern ist. Zur Auswahl stehen nur interne Profile.</span>
+                                                            <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
+                                                        </td>
+                                                        <td class="systab-save">
+                                                            <button class="btn-secondary btn-small" id="btn-save-sensibel-profile" type="button" data-i18n="profile.save_btn">Speichern</button>
+                                                            <span id="sensibel-profile-status" class="systab-status"></span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr class="systab-hint" hidden>
+                                                        <td colspan="4"><small class="tab-note" data-i18n="profile.sensprof_hint">Ist das Modell des Benutzers, seiner Rolle oder der Ablage extern, arbeitet ein sensibler Lauf mit diesem Profil – unabhängig davon, wer es sonst benutzen darf. Ohne Eintrag nimmt er das erste interne Profil, das der Benutzer benutzen darf. Gibt es keines, wird der Lauf mit einer Meldung abgebrochen, statt Inhalte an einen Cloud-Anbieter zu schicken.</small></td>
+                                                    </tr>
+
+                                                    <!-- Vorhaltezeit erzeugter Dokumente (global) -->
+                                                    <tr>
+                                                        <td>
+                                                            <h4 class="tuning-group-title" data-i18n="profile.section_docsret">Vorhaltezeit erzeugter Dokumente</h4>
+                                                            <label for="setting-docs-retention" class="systab-label" data-i18n="profile.docsret_label">Dateien aufbewahren (Tage)</label>
+                                                        </td>
+                                                        <td>
+                                                            <div class="systab-zeile">
+                                                                <input type="number" id="setting-docs-retention" class="systab-feld systab-zahl" min="15" max="90" step="1" value="30">
+                                                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="setting-docs-retention-forever" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="profile.docsret_forever">dauerhaft</span></div>
+                                                            </div>
+                                                            <small class="systab-bereich" data-i18n="profile.systab_docsret_bereich">15–90 Tage · Vorgabe 30</small>
+                                                        </td>
+                                                        <td>
+                                                            <span data-i18n="profile.systab_docsret_wirkung">Erzeugte Dateien werden nach Ablauf der Frist gelöscht; der Chat bleibt, nur der Download nicht. Bei „dauerhaft“ bleiben auch vertrauliche Dateien unbegrenzt abrufbar.</span>
+                                                            <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
+                                                        </td>
+                                                        <td class="systab-save">
+                                                            <button class="btn-secondary btn-small" id="btn-save-docs-retention" type="button" data-i18n="profile.save_btn">Speichern</button>
+                                                            <span id="docs-retention-status" class="systab-status"></span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr class="systab-hint" hidden>
+                                                        <td colspan="4"><small class="tab-note" data-i18n="profile.docsret_hint">Erzeugte Dateien (Präsentationen, Tabellen, PDFs, Bilder) liegen auf dem Server und sind über den Download-Link im Chat erreichbar. Dieser Link verfällt nicht von selbst – das Löschen der Datei ist der einzige Widerruf. Nach Ablauf der Frist werden die Dateien beim täglichen Lauf entfernt; der Chat-Verlauf bleibt erhalten, nur der Download funktioniert dann nicht mehr. Erlaubt sind 15 bis 90 Tage. Mit „dauerhaft“ wird nie automatisch gelöscht – das bedeutet, dass auch Dateien mit vertraulichem Inhalt unbegrenzt abrufbar bleiben.</small></td>
+                                                    </tr>
+
+                                                    <!-- Kontext-Komprimierung (global).
+                                                         Verschoben 2026-08-05 aus „Logs & Debug -> Kontext / History"
+                                                         hierher: der Wert ist eine globale Einstellung fuer ALLE
+                                                         Benutzer (settings.json + laufender Hauptagent), keine
+                                                         Diagnose-Anzeige. Gespeichert wird weiter ueber
+                                                         POST /api/context/threshold – der Endpunkt setzt den
+                                                         Wert am laufenden Agenten UND in settings.json; ein
+                                                         Zweitweg ueber /api/settings haette diese Logik verdoppelt. -->
+                                                    <tr>
+                                                        <td>
+                                                            <h4 class="tuning-group-title" data-i18n="profile.section_ctxthr">Kontext-Komprimierung</h4>
+                                                            <label for="setting-compress-threshold" class="systab-label" data-i18n="profile.ctxthr_label">Schwellwert (Gesprächseinträge)</label>
+                                                        </td>
+                                                        <td>
+                                                            <input type="number" id="setting-compress-threshold" class="systab-feld systab-zahl" min="4" max="200" step="2" value="30">
+                                                            <small class="systab-bereich" data-i18n="profile.systab_ctxthr_bereich">4–200 Einträge · Vorgabe 30</small>
+                                                        </td>
+                                                        <td>
+                                                            <span data-i18n="profile.systab_ctxthr_wirkung">Ab dieser Zahl von Einträgen wird der Verlauf eines Chats zusammengefasst. Kleiner spart Kosten, verliert aber früher Details. Gilt für alle Benutzer.</span>
+                                                            <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
+                                                        </td>
+                                                        <td class="systab-save">
+                                                            <button class="btn-secondary btn-small" id="btn-save-compress-threshold" type="button" data-i18n="profile.save_btn">Speichern</button>
+                                                            <span id="compress-threshold-status" class="systab-status"></span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr class="systab-hint" hidden>
+                                                        <td colspan="4"><small class="tab-note" data-i18n="profile.ctxthr_hint">Ab wie vielen Gesprächseinträgen der Verlauf eines Chats automatisch zusammengefasst wird, damit er in das Kontextfenster des Modells passt. Ein Eintrag ist eine Frage, eine Antwort oder ein Werkzeug-Ergebnis. Kleinere Werte sparen Token und Kosten, verlieren aber früher Details aus dem Gesprächsanfang; größere Werte behalten mehr, machen jede Anfrage aber teurer und langsamer. Erlaubt sind 4 bis 200 Einträge, Standard ist 30. Der Wert gilt global für alle Benutzer und alle Sitzungen; den aktuellen Füllstand einer Sitzung zeigt die Kontext-Anzeige im Chat.</small></td>
+                                                    </tr>
+
+                                                    <!-- Gleichzeitige Auftraege je Benutzer (Pentest C7, 2026-11-05).
+                                                         Eigener Endpunkt POST /api/agent/lauf-limit (nur Admin),
+                                                         gelesen ueber GET /api/settings (agent_lauf_limit). -->
+                                                    <tr>
+                                                        <td>
+                                                            <h4 class="tuning-group-title" data-i18n="profile.section_lauflimit">Gleichzeitige Aufträge</h4>
+                                                            <label for="setting-lauf-limit" class="systab-label" data-i18n="profile.lauflimit_label">Höchstens je Benutzer</label>
+                                                        </td>
+                                                        <td>
+                                                            <input type="number" id="setting-lauf-limit" class="systab-feld systab-zahl" min="0" max="50" step="1" value="3">
+                                                            <small class="systab-bereich" data-i18n="profile.systab_lauflimit_bereich">0–50 · 0 = unbegrenzt · Vorgabe 3</small>
+                                                        </td>
+                                                        <td>
+                                                            <span data-i18n="profile.systab_lauflimit_wirkung">So viele Aufträge darf ein Benutzer gleichzeitig laufen lassen. Ein weiterer Auftrag wird nicht gestartet, der Benutzer bekommt eine Meldung. Administratoren sind ausgenommen.</span>
+                                                        </td>
+                                                        <td class="systab-save">
+                                                            <button class="btn-secondary btn-small" id="btn-save-lauf-limit" type="button" data-i18n="profile.save_btn">Speichern</button>
+                                                            <span id="lauf-limit-status" class="systab-status"></span>
+                                                        </td>
+                                                    </tr>
+
+                                                    <!-- Spracheingabe (STT): lokales Modell oder Fern-Dienst.
+                                                         Eigener Endpunkt /api/settings/stt (nur Admin); die
+                                                         Antwort meldet die Erreichbarkeit, die am Knopf steht. -->
+                                                    <tr>
+                                                        <td>
+                                                            <h4 class="tuning-group-title" data-i18n="profile.section_stt">Spracheingabe (STT)</h4>
+                                                            <label for="setting-stt-quelle" class="systab-label" data-i18n="profile.stt_quelle_label">Spracherkennung</label>
+                                                        </td>
+                                                        <td>
+                                                            <select id="setting-stt-quelle" class="systab-feld systab-select">
+                                                                <option value="lokal" data-i18n="profile.stt_quelle_lokal">Auf diesem Server</option>
+                                                                <option value="fern" data-i18n="profile.stt_quelle_fern">Spracherkennungs-Dienst im Netzwerk</option>
+                                                            </select>
+                                                            <input data-tabfill type="text" id="setting-stt-url" class="systab-feld systab-url" spellcheck="false" autocomplete="off"
+                                                                   placeholder="wss://stt-dienst.firma.local/ws/stt" data-i18n-placeholder="profile.stt_url_ph"
+                                                                   title="Adresse des Spracherkennungs-Dienstes" data-i18n-title="profile.stt_url_label" hidden>
+                                                            <!-- Zugangstoken: GET liefert nur "gesetzt"; das Auge holt den
+                                                                 Wert ueber /api/secret/reveal (pwreveal.js, erneute Anmeldung,
+                                                                 protokolliert). Ein- und ausgeblendet wird der CONTAINER:
+                                                                 pwreveal.js legt einen Wrapper samt Auge um das Feld, ein
+                                                                 hidden am Feld allein liesse das Auge stehen. -->
+                                                            <div id="stt-token-feld" hidden>
+                                                                <input type="password" id="setting-stt-token" class="systab-feld systab-url" spellcheck="false" autocomplete="new-password"
+                                                                       placeholder="Zugangstoken (optional)" data-i18n-placeholder="profile.stt_token_ph"
+                                                                       aria-label="Zugangstoken des Spracherkennungs-Dienstes" data-i18n-aria="profile.stt_token_label"
+                                                                       data-pw-quelle="einstellung" data-pw-kennung="stt_fern_token">
+                                                            </div>
+                                                        </td>
+                                                        <td>
+                                                            <span data-i18n="profile.systab_stt_wirkung">Wo gesprochene Eingaben in Text umgewandelt werden – im Chat, im Windows-Client und bei Sprachnachrichten.</span>
+                                                            <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
+                                                        </td>
+                                                        <td class="systab-save">
+                                                            <button class="btn-secondary btn-small" id="btn-save-stt" type="button" data-i18n="profile.save_btn">Speichern</button>
+                                                            <span id="stt-status" class="systab-status"></span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr class="systab-hint" hidden>
+                                                        <td colspan="4"><small class="tab-note" data-i18n="profile.stt_hint">„Auf diesem Server“ erkennt die Sprache mit dem eingebauten Modell; die Aufnahme verlässt den Server nicht, die Genauigkeit hängt aber stark von der Rechenleistung ab. Mit dem Spracherkennungs-Dienst im Netzwerk wird die Aufnahme an die angegebene Adresse geschickt und dort – meist auf einer Grafikkarte mit einem großen Modell – deutlich genauer und schneller erkannt. Ist der Dienst nicht erreichbar, wird automatisch auf diesem Server erkannt. Beim Speichern wird geprüft, ob der Dienst antwortet.</small></td>
+                                                    </tr>
+
+                                                    <!-- Sprachausgabe (TTS): speichert beim Auswaehlen (app.js,
+                                                         change-Zuhoerer) – deshalb in der letzten Spalte kein
+                                                         Knopf, sondern der Hinweis darauf. -->
+                                                    <tr>
+                                                        <td>
+                                                            <h4 class="tuning-group-title" data-i18n="profile.section_tts">Sprachausgabe (TTS)</h4>
+                                                            <label for="setting-tts-voice" class="systab-label" data-i18n="profile.voice_label">Stimme</label>
+                                                        </td>
+                                                        <td>
+                                                            <div class="systab-zeile">
+                                                                <select id="setting-tts-voice" class="systab-feld systab-select">
+                                                                    <option value="">⏳ Stimmen werden geladen…</option>
+                                                                </select>
+                                                                <button id="btn-tts-preview" type="button" class="systab-vorhoeren" title="Stimme vorhören" data-i18n-title="profile.voice_preview">▶</button>
+                                                            </div>
+                                                        </td>
+                                                        <td>
+                                                            <span data-i18n="profile.systab_tts_wirkung">Stimme, mit der Antworten vorgelesen werden. ▶ spielt eine Hörprobe ab.</span>
+                                                        </td>
+                                                        <td class="systab-save">
+                                                            <span class="systab-status" data-i18n="profile.systab_auto">speichert sofort</span>
+                                                        </td>
+                                                    </tr>
+
+                                                    <!-- Antwort-Timeout (global) -->
+                                                    <tr>
+                                                        <td>
+                                                            <h4 class="tuning-group-title" data-i18n="profile.section_timeout">Antwort-Timeout</h4>
+                                                            <label for="setting-llm-timeout" class="systab-label" data-i18n="profile.timeout_label">Timeout für LLM-Anfragen (Sekunden)</label>
+                                                        </td>
+                                                        <td>
+                                                            <input type="number" id="setting-llm-timeout" class="systab-feld systab-zahl" min="10" max="1800" step="5" value="180">
+                                                            <small class="systab-bereich" data-i18n="profile.systab_timeout_bereich">10–1800 s · Vorgabe 180</small>
+                                                        </td>
+                                                        <td>
+                                                            <span data-i18n="profile.timeout_hint">Wie lange auf die Antwort des Modells gewartet wird, bevor abgebrochen wird. Langsame lokale Modelle brauchen höhere Werte (10–1800&nbsp;s). Gilt global für alle Profile.</span>
+                                                        </td>
+                                                        <td class="systab-save">
+                                                            <button class="btn-secondary btn-small" id="btn-save-llm-timeout" type="button" data-i18n="profile.save_btn">Speichern</button>
+                                                            <span id="llm-timeout-status" class="systab-status"></span>
+                                                        </td>
+                                                    </tr>
+
+                                                    <!-- Maximale Antwortlaenge (global) -->
+                                                    <tr>
+                                                        <td>
+                                                            <h4 class="tuning-group-title" data-i18n="profile.section_maxtok">Maximale Antwortlänge</h4>
+                                                            <label for="setting-llm-max-tokens" class="systab-label" data-i18n="profile.maxtok_label">Obergrenze der Antwort (Token)</label>
+                                                        </td>
+                                                        <td>
+                                                            <input type="number" id="setting-llm-max-tokens" class="systab-feld systab-zahl" min="256" max="131072" step="256" value="8192">
+                                                            <small class="systab-bereich" data-i18n="profile.systab_maxtok_bereich">256–131072 Token · Vorgabe 8192</small>
+                                                        </td>
+                                                        <td>
+                                                            <span data-i18n="profile.systab_maxtok_wirkung">Obergrenze für eine einzelne Antwort. Zu klein: Antworten brechen mitten im Satz ab. Bei hoher Denktiefe sind 16000 oder mehr sinnvoll.</span>
+                                                            <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
+                                                        </td>
+                                                        <td class="systab-save">
+                                                            <button class="btn-secondary btn-small" id="btn-save-llm-max-tokens" type="button" data-i18n="profile.save_btn">Speichern</button>
+                                                            <span id="llm-max-tokens-status" class="systab-status"></span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr class="systab-hint" hidden>
+                                                        <td colspan="4"><small class="tab-note" data-i18n="profile.maxtok_hint">Dieser Wert begrenzt, wie viele Token ein Modell in einer einzelnen Antwort erzeugen darf. Er ist vor allem bei Reasoning-Modellen wichtig: ohne Obergrenze kann ein Modell einen sehr langen Gedankengang produzieren und dabei das Antwort-Timeout reißen, sodass die Anfrage komplett verloren geht. Ist der Wert zu klein gewählt, wird die Antwort mitten im Satz abgeschnitten – ein typisches Anzeichen sind Antworten, die ohne Punkt enden. Bei hoher Denktiefe zählen Denk- und Antworttoken gemeinsam gegen dieses Limit, hier sind 16000 oder mehr sinnvoll. Erlaubt sind 256 bis 131072 Token; der Wert gilt global für alle Profile und wirkt bei OpenAI-kompatiblen Anbietern sowie bei Anthropic.</small></td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
 
-                                <!-- Sicherheitslücken-Prüfung (CVE): Vorgaben für die
-                                     automatische Behebung. Prüfen/Beheben selbst sitzt im
-                                     Fenster „Installierte Pakete" (syspackages.js) und in
-                                     Aufträgen der Art „Sicherheitslücken prüfen" (cron.js).
-                                     Verdrahtung: security_incidents.js (cve*). -->
-                                <div class="tuning-group" id="cve-einstellungen">
-                                    <h4 class="tuning-group-title" data-i18n="cve.titel">Sicherheitslücken-Prüfung</h4>
-                                    <div id="cve-stand" class="kb-hint" style="margin:0 0 4px;"></div>
-                                    <!-- Zeitplan der Pruefauftraege: wann zuletzt, wann als
-                                         Naechstes (security_incidents.js, renderCvePlan). -->
-                                    <div id="cve-plan" style="font-size:0.78rem;color:var(--text-secondary);line-height:1.6;margin:0 0 10px;"></div>
-                                    <label for="cve-schwelle" style="display:block;font-size:0.8rem;color:var(--text-secondary);margin-bottom:4px;" data-i18n="cve.schwelle">Automatisch beheben ab Debian-Einstufung</label>
-                                    <select id="cve-schwelle" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.8rem;">
-                                        <option value="alle" data-i18n="cve.schwelle_alle">alle Lücken, auch „unwichtig“</option>
-                                        <option value="ab_niedrig" data-i18n="cve.schwelle_ab_niedrig">ohne „unwichtig“ (Vorgabe)</option>
-                                        <option value="ab_mittel" data-i18n="cve.schwelle_ab_mittel">ohne „unwichtig“ und „niedrig“</option>
-                                    </select>
-                                    <small class="tab-note" style="opacity:0.7;display:block;margin:4px 0 8px;" data-i18n="cve.schwelle_hint">Debian stuft die meisten Lücken nicht ein – darunter fast alle, für die es eine Sicherheitsmeldung gibt. Nicht eingestufte Lücken werden deshalb immer behoben. Für Lücken, die laut der US-Behörde CISA aktiv ausgenutzt werden (KEV), gilt die Schwelle nicht.</small>
-                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="cve-regulaer" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="cve.regulaer">Behebungen auch aus der regulären Debian-Quelle einspielen</span></div>
-                                    <small class="tab-note" style="opacity:0.7;display:block;margin:4px 0 8px 22px;" data-i18n="cve.regulaer_hint">Lücken, die Debian ohne Sicherheitsmeldung behebt, kommen erst mit dem nächsten Zwischenrelease – und zwar über die reguläre Quelle, die die automatischen Sicherheitsupdates oben bewusst nicht anfassen. Eingeschaltet hebt die Behebung genau die betroffenen Pakete von dort, ohne Aufräumen und ohne Neustart.</small>
-                                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                                        <button class="btn-secondary btn-small" id="cve-speichern" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="profile.save_btn">Speichern</button>
-                                        <span id="cve-status" style="font-size:0.8rem;color:var(--text-secondary);"></span>
+                                <div class="kb-unterabschnitt">
+                                    <div class="kb-section-header kb-collapse-header is-collapsed" id="prof-sub-fristen-hdr">
+                                        <h4 data-i18n="lk.titel">Löschfristen</h4>
+                                        <span class="sk-sektion-toggle" id="prof-sub-fristen-tog">▶</span>
                                     </div>
-                                    <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="cve.hinweis">Geprüft werden alle installierten Debian-Pakete gegen den Debian Security Tracker sowie die Python-Pakete und – falls installiert – die WhatsApp-Bridge. Eingeordnet werden die Befunde zusätzlich danach, ob sie laut CISA aktiv ausgenutzt werden (KEV) und wie wahrscheinlich eine Ausnutzung ist (EPSS); beide Listen werden vollständig geladen, nicht je Lücke abgefragt. Von Hand im Fenster „Installierte Pakete“ (Info-Symbol in der Titelleiste), regelmäßig über einen Auftrag der Art „Sicherheitslücken prüfen“. Diese Vorgaben gelten für den Knopf und für Aufträge ohne eigene Schwelle.</small>
+                                    <div id="prof-sub-fristen-body" class="kb-collapse-body" style="display:none;">
+                                        <!-- Loeschfristen (BSI M9, frontend/js/loeschkonzept.js) -->
+                                        <div class="tuning-group" id="lk-fristen">
+                                            <small class="tab-note" style="opacity:0.7;display:block;margin-bottom:8px;" data-i18n="lk.hinweis">Wie lange gespeicherte Unterhaltungen und Protokolle aufbewahrt werden. Nach Ablauf entfernt der tägliche Lauf sie. 0 = dauerhaft aufbewahren, leer = Vorgabe.</small>
+                                            <div id="lk-zeilen" class="lk-zeilen"></div>
+                                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+                                                <button class="btn-secondary btn-small" id="lk-speichern" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="profile.save_btn">Speichern</button>
+                                                <button class="btn-secondary btn-small" id="lk-jetzt" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="lk.jetzt">Speichern und jetzt bereinigen</button>
+                                                <span id="lk-status" style="font-size:0.8rem;color:var(--text-secondary);"></span>
+                                            </div>
+                                            <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="lk.dauerhaft_hinweis">Gedächtnis und Lernnotizen laufen nicht ab. Jede Lernnotiz nennt, aus wessen Unterhaltung sie stammt, und lässt sich unter Wissen → Gelerntes Wissen einzeln löschen; das eigene Gedächtnis steht darunter.</small>
+                                        </div>
+                                    </div>
                                 </div>
 
-                                <!-- Lizenz. Steht hier, weil die Lizenz den Funktionsumfang des
-                                     ganzen Systems bestimmt (Updates, Profile, Skills, Benutzer,
-                                     Wissensdatenbank) – und weil dieser Reiter Administratoren
-                                     vorbehalten ist. Verdrahtung: app.js (_initLicensePanel). -->
-                                <div class="tuning-group">
-                                    <h4 class="tuning-group-title" data-i18n="license.section">Lizenz</h4>
-                                    <div id="lic-status" class="kb-hint" style="margin:0 0 8px;" data-i18n="license.loading">Lizenz wird geladen…</div>
-                                    <div id="lic-limits" style="display:none;font-size:0.8rem;color:var(--text-secondary);margin-bottom:8px;"></div>
-
-                                    <label style="display:block;font-size:0.8rem;color:var(--text-secondary);margin-bottom:4px;" data-i18n="license.hwid_label">Hardware-Kennung dieses Systems</label>
-                                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
-                                        <code id="lic-hwid" style="flex:1;min-width:240px;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.8rem;word-break:break-all;">–</code>
-                                        <button class="btn-secondary btn-small" id="btn-lic-copy-hwid" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="license.copy">Kopieren</button>
+                                <div class="kb-unterabschnitt">
+                                    <div class="kb-section-header kb-collapse-header is-collapsed" id="prof-sub-cve-hdr">
+                                        <h4 data-i18n="cve.titel">Sicherheitslücken-Prüfung</h4>
+                                        <span class="sk-sektion-toggle" id="prof-sub-cve-tog">▶</span>
                                     </div>
-
-                                    <label style="display:block;font-size:0.8rem;color:var(--text-secondary);margin-bottom:4px;" data-i18n="license.key_label">Lizenzschlüssel</label>
-                                    <textarea data-tabfill-nein="Formmuster mit Platzhalterteilen – uebernommen waere es falsch" id="lic-token" rows="3" spellcheck="false" autocomplete="off" placeholder="JARVIS-LIC-1.…" style="width:100%;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.78rem;font-family:ui-monospace,Menlo,Consolas,monospace;resize:vertical;"></textarea>
-                                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
-                                        <button class="btn-secondary btn-small" id="btn-lic-save" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="license.save">Schlüssel eintragen</button>
-                                        <button class="btn-secondary btn-small" id="btn-lic-check" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="license.check">Jetzt prüfen</button>
-                                        <button class="btn-secondary btn-small" id="btn-lic-clear" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="license.clear">Entfernen</button>
-                                        <span id="lic-save-status" style="font-size:0.8rem;color:var(--text-secondary);"></span>
+                                    <div id="prof-sub-cve-body" class="kb-collapse-body" style="display:none;">
+                                        <!-- Sicherheitslücken-Prüfung (CVE): Vorgaben für die
+                                             automatische Behebung. Prüfen/Beheben selbst sitzt im
+                                             Fenster „Installierte Pakete" (syspackages.js) und in
+                                             Aufträgen der Art „Sicherheitslücken prüfen" (cron.js).
+                                             Verdrahtung: security_incidents.js (cve*). -->
+                                        <div class="tuning-group" id="cve-einstellungen">
+                                            <div id="cve-stand" class="kb-hint" style="margin:0 0 4px;"></div>
+                                            <!-- Zeitplan der Pruefauftraege: wann zuletzt, wann als
+                                                 Naechstes (security_incidents.js, renderCvePlan). -->
+                                            <div id="cve-plan" style="font-size:0.78rem;color:var(--text-secondary);line-height:1.6;margin:0 0 10px;"></div>
+                                            <label for="cve-schwelle" style="display:block;font-size:0.8rem;color:var(--text-secondary);margin-bottom:4px;" data-i18n="cve.schwelle">Automatisch beheben ab Debian-Einstufung</label>
+                                            <select id="cve-schwelle" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.8rem;">
+                                                <option value="alle" data-i18n="cve.schwelle_alle">alle Lücken, auch „unwichtig“</option>
+                                                <option value="ab_niedrig" data-i18n="cve.schwelle_ab_niedrig">ohne „unwichtig“ (Vorgabe)</option>
+                                                <option value="ab_mittel" data-i18n="cve.schwelle_ab_mittel">ohne „unwichtig“ und „niedrig“</option>
+                                            </select>
+                                            <small class="tab-note" style="opacity:0.7;display:block;margin:4px 0 8px;" data-i18n="cve.schwelle_hint">Debian stuft die meisten Lücken nicht ein – darunter fast alle, für die es eine Sicherheitsmeldung gibt. Nicht eingestufte Lücken werden deshalb immer behoben. Für Lücken, die laut der US-Behörde CISA aktiv ausgenutzt werden (KEV), gilt die Schwelle nicht.</small>
+                                            <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="cve-regulaer" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="cve.regulaer">Behebungen auch aus der regulären Debian-Quelle einspielen</span></div>
+                                            <small class="tab-note" style="opacity:0.7;display:block;margin:4px 0 8px 22px;" data-i18n="cve.regulaer_hint">Lücken, die Debian ohne Sicherheitsmeldung behebt, kommen erst mit dem nächsten Zwischenrelease – und zwar über die reguläre Quelle, die die automatischen Sicherheitsupdates oben bewusst nicht anfassen. Eingeschaltet hebt die Behebung genau die betroffenen Pakete von dort, ohne Aufräumen und ohne Neustart.</small>
+                                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                                <button class="btn-secondary btn-small" id="cve-speichern" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="profile.save_btn">Speichern</button>
+                                                <span id="cve-status" style="font-size:0.8rem;color:var(--text-secondary);"></span>
+                                            </div>
+                                            <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="cve.hinweis">Geprüft werden alle installierten Debian-Pakete gegen den Debian Security Tracker sowie die Python-Pakete und – falls installiert – die WhatsApp-Bridge. Eingeordnet werden die Befunde zusätzlich danach, ob sie laut CISA aktiv ausgenutzt werden (KEV) und wie wahrscheinlich eine Ausnutzung ist (EPSS); beide Listen werden vollständig geladen, nicht je Lücke abgefragt. Von Hand im Fenster „Installierte Pakete“ (Info-Symbol in der Titelleiste), regelmäßig über einen Auftrag der Art „Sicherheitslücken prüfen“. Diese Vorgaben gelten für den Knopf und für Aufträge ohne eigene Schwelle.</small>
+                                        </div>
                                     </div>
-                                    <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="license.hint">Der Lizenzschlüssel wird vom Anbieter ausgestellt und ist an dieses System gebunden. Damit die gekaufte Stufe wirksam wird, muss die oben angezeigte Hardware-Kennung beim Anbieter hinterlegt sein – bis dahin läuft das System als FREE. Der Status (Gültigkeit, Widerruf, Stufenänderung) wird täglich beim Anbieter geprüft; ist der Prüfdienst vorübergehend nicht erreichbar, gilt der zuletzt bekannte Stand noch 14 Tage weiter. Ohne gültige Lizenz gelten die FREE-Grenzen: keine Software-Updates, ein LLM-Profil, fünf aktive Skills, fünf Benutzer und 50 Dateien in der Wissensdatenbank.</small>
                                 </div>
 
-                                <!-- Dienst neu starten. Steht am ENDE des Abschnitts, weil er die
-                                     Handlung ist, die NACH einer Änderung fällig wird: mehrere
-                                     Werte darüber wirken erst nach einem Neustart, und die
-                                     Nachwirkungs-Meldung des Aufräum-Dialogs
-                                     (wissen_aufraeumen._nachwirkung – das Gedächtnis liegt je
-                                     Benutzer im RAM) verweist ausdrücklich hierher.
-                                     ⚠ Bis 2026-09-07 gab es diesen Knopf NICHT: der Verweis
-                                     zeigte ins Leere, und der einzige Aufrufer von
-                                     /api/system/restart war das WebDAV-Formular unter „Wissen". -->
-                                <div class="tuning-group">
-                                    <h4 class="tuning-group-title" data-i18n="profile.section_restart">Dienst neu starten</h4>
-                                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                                        <button class="btn-secondary btn-small" id="btn-service-restart" type="button" style="flex:0 0 auto;width:auto;padding:4px 12px;font-size:0.78rem;" data-i18n="profile.restart_btn">Jetzt neu starten</button>
-                                        <!-- KEIN `color` im Inline-Style: ein Inline-Style schlaegt jede
-                                             Klassenregel, und die Farbe MUSS aus einer Klasse
-                                             kommen (sie ist je Thema verschieden – die
-                                             Signalfarben-Variablen sind im hellen Thema
-                                             gemessen zu blass). Grundfarbe steht in style.css. -->
-                                        <span id="service-restart-status" style="font-size:0.8rem;min-width:0;"></span>
+                                <div class="kb-unterabschnitt">
+                                    <div class="kb-section-header kb-collapse-header is-collapsed" id="prof-sub-lizenz-hdr">
+                                        <h4 data-i18n="license.section">Lizenz</h4>
+                                        <span class="sk-sektion-toggle" id="prof-sub-lizenz-tog">▶</span>
                                     </div>
-                                    <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="profile.restart_hint">Startet den {marke}-Dienst auf dem Server neu – nicht den Rechner. Nötig für Einstellungen, die erst beim Start gelesen werden, und nach dem Aufräumen der Gedächtnis-Dateien: die hält der Dienst je Benutzer im Speicher, ohne Neustart arbeitet der Agent mit dem alten Stand weiter und überschreibt die Korrektur beim nächsten Merken. Der Neustart dauert einige Sekunden und trennt in dieser Zeit ALLE angemeldeten Benutzer; laufende Agenten-Aufträge brechen ab. Dass er stattgefunden hat, wird an der Startzeit des Prozesses gemessen und hier gemeldet.</small>
+                                    <div id="prof-sub-lizenz-body" class="kb-collapse-body" style="display:none;">
+                                        <!-- Lizenz. Steht hier, weil die Lizenz den Funktionsumfang des
+                                             ganzen Systems bestimmt (Updates, Profile, Skills, Benutzer,
+                                             Wissensdatenbank) – und weil dieser Reiter Administratoren
+                                             vorbehalten ist. Verdrahtung: app.js (_initLicensePanel). -->
+                                        <div class="tuning-group">
+                                            <div id="lic-status" class="kb-hint" style="margin:0 0 8px;" data-i18n="license.loading">Lizenz wird geladen…</div>
+                                            <div id="lic-limits" style="display:none;font-size:0.8rem;color:var(--text-secondary);margin-bottom:8px;"></div>
+
+                                            <label style="display:block;font-size:0.8rem;color:var(--text-secondary);margin-bottom:4px;" data-i18n="license.hwid_label">Hardware-Kennung dieses Systems</label>
+                                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+                                                <code id="lic-hwid" style="flex:1;min-width:240px;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.8rem;word-break:break-all;">–</code>
+                                                <button class="btn-secondary btn-small" id="btn-lic-copy-hwid" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="license.copy">Kopieren</button>
+                                            </div>
+
+                                            <label style="display:block;font-size:0.8rem;color:var(--text-secondary);margin-bottom:4px;" data-i18n="license.key_label">Lizenzschlüssel</label>
+                                            <textarea data-tabfill-nein="Formmuster mit Platzhalterteilen – uebernommen waere es falsch" id="lic-token" rows="3" spellcheck="false" autocomplete="off" placeholder="JARVIS-LIC-1.…" style="width:100%;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.78rem;font-family:ui-monospace,Menlo,Consolas,monospace;resize:vertical;"></textarea>
+                                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+                                                <button class="btn-secondary btn-small" id="btn-lic-save" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="license.save">Schlüssel eintragen</button>
+                                                <button class="btn-secondary btn-small" id="btn-lic-check" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="license.check">Jetzt prüfen</button>
+                                                <button class="btn-secondary btn-small" id="btn-lic-clear" type="button" style="flex:0 0 auto;padding:4px 12px;font-size:0.78rem;" data-i18n="license.clear">Entfernen</button>
+                                                <span id="lic-save-status" style="font-size:0.8rem;color:var(--text-secondary);"></span>
+                                            </div>
+                                            <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="license.hint">Der Lizenzschlüssel wird vom Anbieter ausgestellt und ist an dieses System gebunden. Damit die gekaufte Stufe wirksam wird, muss die oben angezeigte Hardware-Kennung beim Anbieter hinterlegt sein – bis dahin läuft das System als FREE. Der Status (Gültigkeit, Widerruf, Stufenänderung) wird täglich beim Anbieter geprüft; ist der Prüfdienst vorübergehend nicht erreichbar, gilt der zuletzt bekannte Stand noch 14 Tage weiter. Ohne gültige Lizenz gelten die FREE-Grenzen: keine Software-Updates, ein LLM-Profil, fünf aktive Skills, fünf Benutzer und 50 Dateien in der Wissensdatenbank.</small>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="kb-unterabschnitt">
+                                    <div class="kb-section-header kb-collapse-header is-collapsed" id="prof-sub-dienst-hdr">
+                                        <h4 data-i18n="profile.sub_dienst">Dienst</h4>
+                                        <span class="sk-sektion-toggle" id="prof-sub-dienst-tog">▶</span>
+                                    </div>
+                                    <div id="prof-sub-dienst-body" class="kb-collapse-body" style="display:none;">
+                                        <!-- Dienst neu starten. Steht HINTER allen Werten, weil er die
+                                             Handlung ist, die NACH einer Änderung fällig wird: mehrere
+                                             Werte darüber wirken erst nach einem Neustart, und die
+                                             Nachwirkungs-Meldung des Aufräum-Dialogs
+                                             (wissen_aufraeumen._nachwirkung – das Gedächtnis liegt je
+                                             Benutzer im RAM) verweist ausdrücklich hierher.
+                                             ⚠ Bis 2026-09-07 gab es diesen Knopf NICHT: der Verweis
+                                             zeigte ins Leere, und der einzige Aufrufer von
+                                             /api/system/restart war das WebDAV-Formular unter „Wissen". -->
+                                        <div class="tuning-group">
+                                            <h4 class="tuning-group-title" data-i18n="profile.section_restart">Dienst neu starten</h4>
+                                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                                <button class="btn-secondary btn-small" id="btn-service-restart" type="button" style="flex:0 0 auto;width:auto;padding:4px 12px;font-size:0.78rem;" data-i18n="profile.restart_btn">Jetzt neu starten</button>
+                                                <!-- KEIN `color` im Inline-Style: ein Inline-Style schlaegt jede
+                                                     Klassenregel, und die Farbe MUSS aus einer Klasse
+                                                     kommen (sie ist je Thema verschieden – die
+                                                     Signalfarben-Variablen sind im hellen Thema
+                                                     gemessen zu blass). Grundfarbe steht in style.css. -->
+                                                <span id="service-restart-status" style="font-size:0.8rem;min-width:0;"></span>
+                                            </div>
+                                            <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="profile.restart_hint">Startet den {marke}-Dienst auf dem Server neu – nicht den Rechner. Nötig für Einstellungen, die erst beim Start gelesen werden, und nach dem Aufräumen der Gedächtnis-Dateien: die hält der Dienst je Benutzer im Speicher, ohne Neustart arbeitet der Agent mit dem alten Stand weiter und überschreibt die Korrektur beim nächsten Merken. Der Neustart dauert einige Sekunden und trennt in dieser Zeit ALLE angemeldeten Benutzer; laufende Agenten-Aufträge brechen ab. Dass er stattgefunden hat, wird an der Startzeit des Prozesses gemessen und hier gemeldet.</small>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="kb-unterabschnitt">
+                                    <div class="kb-section-header kb-collapse-header is-collapsed" id="prof-sub-grub-hdr">
+                                        <h4 data-i18n="gs.titel">Startschutz (GRUB)</h4>
+                                        <span class="sk-sektion-toggle" id="prof-sub-grub-tog">▶</span>
+                                    </div>
+                                    <div id="prof-sub-grub-body" class="kb-collapse-body" style="display:none;">
+                                        <!-- Startschutz (GRUB-Kennwort, Haertung D6): der Root-Broker
+                                             erzeugt das Kennwort und zeigt es EINMAL. Logik: grub_schutz.js
+                                             (window.GrubSchutz), Broker: backend/broker/grub.py, Regeln:
+                                             deploy/security/grub_kennwort.sh. Immer mit Freigabe-Code. -->
+                                        <div class="tuning-group" id="grub-schutz">
+                                            <div class="jv-schalter-zeile">
+                                                <label class="toggle-switch">
+                                                    <input type="checkbox" id="gs-an" disabled />
+                                                    <span class="toggle-slider"></span>
+                                                </label>
+                                                <span class="jv-schalter-text" data-i18n="gs.schalter">Startmenü schützen</span>
+                                            </div>
+                                            <div id="gs-status" class="kb-hint" style="margin:0 0 4px;" data-i18n="gs.laedt">Status wird geladen…</div>
+                                            <button type="button" id="gs-neu" class="sec-btn" style="display:none;margin-top:4px;" data-i18n="gs.neu">Neues Kennwort erzeugen</button>
+                                            <div id="gs-result" class="sec-ssh-result" style="display:none;margin-top:8px;"></div>
+                                            <div id="gs-kennwort" class="sec-ssh-result ok" style="display:none;margin-top:8px;white-space:normal;">
+                                                <div style="font-weight:600;margin-bottom:6px;" data-i18n="gs.kw_titel">Kennwort jetzt im Tresor ablegen</div>
+                                                <div><span data-i18n="gs.kw_benutzer">Benutzer</span>: <code id="gs-kw-benutzer"></code></div>
+                                                <div style="margin:4px 0;"><span data-i18n="gs.kw_wert">Kennwort</span>: <code id="gs-kw-wert" style="user-select:all;font-size:0.95rem;"></code></div>
+                                                <div class="kb-hint" style="margin:6px 0;" data-i18n="gs.kw_hinweis">Es wird nur dieses eine Mal angezeigt und nirgends gespeichert. Geht es verloren, lässt sich hier ein neues erzeugen.</div>
+                                                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                                    <button type="button" id="gs-kopieren" class="sec-btn primary">Kopieren</button>
+                                                    <button type="button" id="gs-fertig" class="sec-btn" data-i18n="gs.kw_fertig">Abgelegt, ausblenden</button>
+                                                </div>
+                                            </div>
+                                            <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="gs.hinweis">Schützt das Startmenü des Servers (GRUB). Ohne Schutz kann jeder mit Zugriff auf die Konsole, etwa in vSphere, beim Start die Anmeldung umgehen. Der normale Start und Neustarts laufen weiter ohne Abfrage. Das Kennwort wird automatisch erzeugt und nur im Notfall gebraucht, wenn jemand an der Konsole einen Starteintrag ändern muss. Ein- und Ausschalten brauchen den Freigabe-Code der Root-Freigaben.</small>
+                                        </div>
+                                    </div>
                                 </div>
 
                             </div>
@@ -2240,35 +2325,6 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     </div>
                                     <div id="sec-aide-result" style="display:none;font-size:0.78rem;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid;"></div>
                                     <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="security.aide_desc">Prüft jede Nacht, ob sich Dateien des Systems verändert haben. Änderungen, die ein Paket oder der signierte Stand dieser Anwendung erklärt, werden automatisch zum neuen Vergleichsstand. Alles andere wird hier zur Durchsicht vorgelegt und erst nach Ihrer Bestätigung übernommen.</small>
-                                </div>
-
-                                <!-- Startschutz (GRUB-Kennwort, Haertung D6): der Root-Broker
-                                     erzeugt das Kennwort und zeigt es EINMAL. Logik: grub_schutz.js
-                                     (window.GrubSchutz), Broker: backend/broker/grub.py, Regeln:
-                                     deploy/security/grub_kennwort.sh. Immer mit Freigabe-Code. -->
-                                <div class="tuning-group" id="grub-schutz">
-                                    <h4 class="tuning-group-title" data-i18n="gs.titel">Startschutz (GRUB)</h4>
-                                    <div class="jv-schalter-zeile">
-                                        <label class="toggle-switch">
-                                            <input type="checkbox" id="gs-an" disabled />
-                                            <span class="toggle-slider"></span>
-                                        </label>
-                                        <span class="jv-schalter-text" data-i18n="gs.schalter">Startmenü schützen</span>
-                                    </div>
-                                    <div id="gs-status" class="kb-hint" style="margin:0 0 4px;" data-i18n="gs.laedt">Status wird geladen…</div>
-                                    <button type="button" id="gs-neu" class="sec-btn" style="display:none;margin-top:4px;" data-i18n="gs.neu">Neues Kennwort erzeugen</button>
-                                    <div id="gs-result" class="sec-ssh-result" style="display:none;margin-top:8px;"></div>
-                                    <div id="gs-kennwort" class="sec-ssh-result ok" style="display:none;margin-top:8px;white-space:normal;">
-                                        <div style="font-weight:600;margin-bottom:6px;" data-i18n="gs.kw_titel">Kennwort jetzt im Tresor ablegen</div>
-                                        <div><span data-i18n="gs.kw_benutzer">Benutzer</span>: <code id="gs-kw-benutzer"></code></div>
-                                        <div style="margin:4px 0;"><span data-i18n="gs.kw_wert">Kennwort</span>: <code id="gs-kw-wert" style="user-select:all;font-size:0.95rem;"></code></div>
-                                        <div class="kb-hint" style="margin:6px 0;" data-i18n="gs.kw_hinweis">Es wird nur dieses eine Mal angezeigt und nirgends gespeichert. Geht es verloren, lässt sich hier ein neues erzeugen.</div>
-                                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                                            <button type="button" id="gs-kopieren" class="sec-btn primary">Kopieren</button>
-                                            <button type="button" id="gs-fertig" class="sec-btn" data-i18n="gs.kw_fertig">Abgelegt, ausblenden</button>
-                                        </div>
-                                    </div>
-                                    <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="gs.hinweis">Schützt das Startmenü des Servers (GRUB). Ohne Schutz kann jeder mit Zugriff auf die Konsole, etwa in vSphere, beim Start die Anmeldung umgehen. Der normale Start und Neustarts laufen weiter ohne Abfrage. Das Kennwort wird automatisch erzeugt und nur im Notfall gebraucht, wenn jemand an der Konsole einen Starteintrag ändern muss. Ein- und Ausschalten brauchen den Freigabe-Code der Root-Freigaben.</small>
                                 </div>
 
                             </div>
@@ -7120,9 +7176,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=578"></script>
-    <script src="/static/js/i18n_fr.js?v=52"></script>
-    <script src="/static/js/i18n_nl.js?v=36"></script>
+    <script src="/static/js/i18n.js?v=579"></script>
+    <script src="/static/js/i18n_fr.js?v=53"></script>
+    <script src="/static/js/i18n_nl.js?v=37"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7193,7 +7249,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/settings_search.js?v=7"></script>
     <script src="/static/js/loeschkonzept.js?v=3"></script>
     <script src="/static/js/wissensgraph_steuerung.js?v=2"></script>
-    <script src="/static/js/app.js?v=287"></script>
+    <script src="/static/js/app.js?v=288"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist) -->
 <script src="/static/vendor/clippy/jquery-3.7.1.min.js"></script>
 <script src="/static/vendor/clippy/clippy.min.js"></script>

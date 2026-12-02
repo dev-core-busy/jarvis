@@ -3065,6 +3065,8 @@ _I18N.nl = {
     "lk.bereinigt": "✓ Opgeslagen en opgeschoond ({n} items verwijderd).",
     "knowledge.cleanup.btn_short": "Prompts optimaliseren",
     "profile.section_prompt": "Prompt & instructies",
+    "profile.sub_werte": "Modellen en limieten",
+    "profile.sub_dienst": "Service",
     "profile.prompt_opt_hint": "Bij elk verzoek worden de basisprompt, uw instructiebestanden en de beschrijvingen van alle tools naar het model gestuurd. 'Prompts optimaliseren' meet hoe groot dat aandeel werkelijk is, vindt dubbele en tegenstrijdige instructies en stelt inkortingen voor. Er wordt niets geschreven voordat u bevestigt – u ziet elke wijziging eerst in een vergelijking voor/na, en van elk bestand wordt een back-up gemaakt.",
     "knowledge.cleanup.btn_title": "Geleerde kennis en zelfgeschreven prompts controleren op dubbelingen en tegenstrijdigheden – toont een vergelijking voor/na, schrijft alleen na bevestiging",
     "knowledge.cleanup.title": "Prompts optimaliseren",

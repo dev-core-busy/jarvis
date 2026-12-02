@@ -2354,3 +2354,23 @@ body .wi-section { margin-bottom: var(--jv-abstand); }
     cursor: pointer;
 }
 .jv-sitzung-ablauf-zu:hover { background: var(--bg-input); color: var(--text-primary); }
+
+/* Unter-Container IN einem Klapp-Container (KI & System -> System-Einstellungen,
+   seit 2026-12-02): eigene Rahmenflaeche je Gruppe, einzeln aufklappbar ueber
+   app.js _collapseInit. Bewusst nicht .kb-section (Waechter zaehlen die
+   Container der obersten Ebene ueber diese Klasse). */
+.kb-unterabschnitt {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    background: var(--bg-glass);
+}
+.kb-unterabschnitt + .kb-unterabschnitt { margin-top: 8px; }
+.kb-unterabschnitt > .kb-collapse-header { margin-bottom: 0; }
+.kb-unterabschnitt > .kb-collapse-header h4 {
+    margin: 0;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.kb-unterabschnitt > .kb-collapse-body { padding-top: 10px; }

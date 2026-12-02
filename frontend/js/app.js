@@ -711,6 +711,16 @@
                 // Tuning fasst Sprachausgabe, Antwort-Timeout und maximale
                 // Antwortlaenge zusammen (vorher drei eigene Klappabschnitte).
                 { hdr: 'prof-sect-tuning-hdr', body: 'prof-sect-tuning-body', tog: 'prof-sect-tuning-tog' },
+                // Unter-Container der System-Einstellungen (2026-12-02): jede
+                // Gruppe klappt einzeln und merkt sich ihren Zustand. Ausgeschrieben,
+                // nicht per map(): test_settings_suche_ui liest die hdr-Literale.
+                { hdr: 'prof-sub-prompt-hdr', body: 'prof-sub-prompt-body', tog: 'prof-sub-prompt-tog' },
+                { hdr: 'prof-sub-werte-hdr', body: 'prof-sub-werte-body', tog: 'prof-sub-werte-tog' },
+                { hdr: 'prof-sub-fristen-hdr', body: 'prof-sub-fristen-body', tog: 'prof-sub-fristen-tog' },
+                { hdr: 'prof-sub-cve-hdr', body: 'prof-sub-cve-body', tog: 'prof-sub-cve-tog' },
+                { hdr: 'prof-sub-lizenz-hdr', body: 'prof-sub-lizenz-body', tog: 'prof-sub-lizenz-tog' },
+                { hdr: 'prof-sub-dienst-hdr', body: 'prof-sub-dienst-body', tog: 'prof-sub-dienst-tog' },
+                { hdr: 'prof-sub-grub-hdr', body: 'prof-sub-grub-body', tog: 'prof-sub-grub-tog' },
                 // Automatische Sicherheitsupdates, offene Paket-Updates und
                 // Integritaetspruefung (seit 2026-11-24 eigener Container)
                 { hdr: 'prof-sect-pakete-hdr', body: 'prof-sect-pakete-body', tog: 'prof-sect-pakete-tog' },

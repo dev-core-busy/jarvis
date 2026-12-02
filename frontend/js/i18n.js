@@ -3203,6 +3203,8 @@ const _I18N = {
         // Wissens-Verdichtung
         'knowledge.cleanup.btn_short':    'Prompt optimieren',
         'profile.section_prompt':         'Prompt & Anweisungen',
+        'profile.sub_werte':              'Modelle & Grenzwerte',
+        'profile.sub_dienst':             'Dienst',
         'profile.prompt_opt_hint':        'Bei jeder Anfrage gehen der Basis-Prompt, deine Anweisungsdateien und die Beschreibungen aller Werkzeuge an das Modell. „Prompt optimieren“ misst, wie groß dieser Anteil wirklich ist, findet doppelte und widersprüchliche Anweisungen und schlägt Kürzungen vor. Geschrieben wird erst nach deiner Bestätigung – vorher siehst du jede Änderung im Vorher/Nachher-Vergleich, und von jeder Datei wird eine Sicherung angelegt.',
         'knowledge.cleanup.btn_title':    'Erlerntes Wissen und selbst geschriebene Prompts auf Dopplungen und Widersprüche prüfen – zeigt einen Vorher/Nachher-Vergleich, schreibt erst nach Bestätigung',
         'knowledge.cleanup.title':        'Prompt optimieren',
@@ -9717,6 +9719,8 @@ const _I18N = {
         // Wissens-Verdichtung
         'knowledge.cleanup.btn_short':    'Optimise prompts',
         'profile.section_prompt':         'Prompt & instructions',
+        'profile.sub_werte':              'Models & limits',
+        'profile.sub_dienst':             'Service',
         'profile.prompt_opt_hint':        'Every request sends the base prompt, your instruction files and the descriptions of all tools to the model. \'Optimise prompts\' measures how large that share really is, finds duplicate and contradictory instructions and proposes cuts. Nothing is written until you confirm – you see every change in a before/after comparison first, and a backup is made of each file.',
         'knowledge.cleanup.btn_title':    'Check learned knowledge and self-written prompts for duplicates and contradictions – shows a before/after comparison, writes only after confirmation',
         'knowledge.cleanup.title':        'Optimise prompts',

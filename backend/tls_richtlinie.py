@@ -6,10 +6,18 @@ Menge der Suites, die es schon in SSLv3/TLS 1.0 gab. Unter TLS 1.2 blieben
 damit genau ``ECDHE-RSA-AES128-SHA`` und ``ECDHE-RSA-AES256-SHA`` uebrig
 (CBC mit SHA-1-MAC; auf DEV gemessen 2026-10-04). TLS 1.3 war nicht betroffen.
 
-Erlaubt sind jetzt nur ECDHE-Suites (Forward Secrecy) mit AES-GCM bzw. AES-CBC
-mit SHA-2-MAC – alle aus TR-02102-2, Tabelle fuer TLS 1.2. GCM steht vorn; die
-CBC-SHA2-Suites sind der Rueckweg fuer aeltere Windows-Clients. Die ECDSA-Suites
-greifen erst mit einem EC-Zertifikat und schaden mit RSA nicht.
+Erlaubt sind nur ECDHE-Suites (Forward Secrecy) mit AES-GCM, alle aus
+TR-02102-2, Tabelle fuer TLS 1.2. Die ECDSA-Suites greifen erst mit einem
+EC-Zertifikat und schaden mit RSA nicht.
+
+**Haertung B17 (2026-12-02):** bis dahin waren auch die CBC-Suites mit SHA-2 an,
+als Rueckweg fuer aeltere Windows-Clients. Die TR laesst sie zu, die
+Haertungs-Checkliste nicht. Windows 10/11, jeder heutige Browser, .NET 8
+(AI-Maus) und Androids okhttp koennen GCM. SITZUNGSTICKETS sind aus
+(``openssl_tls.cnf``: ``-SessionTicket`` fuer TLS 1.2, ``NumTickets = 0`` fuer
+TLS 1.3): der Schluessel, der sie verschluesselt, lebt so lange wie der Prozess
+und hebelt die Forward Secrecy aller Sitzungen dieser Zeit aus. Preis: ein
+voller Handshake je neuer Verbindung.
 
 Nebenwirkung, gewollt: jede dieser Suites setzt TLS 1.2 voraus. Ein TLS-1.0/1.1-
 Handshake findet damit keine gemeinsame Suite – unabhaengig davon, welche
@@ -42,9 +50,7 @@ from pathlib import Path
 
 TLS12_SUITES = (
     "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:"
-    "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:"
-    "ECDHE-ECDSA-AES256-SHA384:ECDHE-RSA-AES256-SHA384:"
-    "ECDHE-ECDSA-AES128-SHA256:ECDHE-RSA-AES128-SHA256"
+    "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256"
 )
 
 TLS13_SUITES = "TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256"

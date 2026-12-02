@@ -154,4 +154,4 @@ echo ""
 # OPENSSL_CONF (BSI H6-Rest): TLS 1.3 nur mit den Suiten aus TR-02102-2 –
 # --ssl-ciphers wirkt nur bis TLS 1.2. Erklaerung: backend/tls_richtlinie.py.
 [ -r ./backend/openssl_tls.cnf ] && [ -r /etc/ssl/openssl.cnf ] && export OPENSSL_CONF="$SCRIPT_DIR/backend/openssl_tls.cnf"
-python -m uvicorn backend.main:app --host 0.0.0.0 --port "$SERVER_PORT" --ssl-keyfile ./certs/server.key --ssl-certfile ./certs/server.crt --ssl-ciphers 'ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-SHA384:ECDHE-RSA-AES256-SHA384:ECDHE-ECDSA-AES128-SHA256:ECDHE-RSA-AES128-SHA256' --no-server-header --reload --ws-max-size 100000000
+python -m uvicorn backend.main:app --host 0.0.0.0 --port "$SERVER_PORT" --ssl-keyfile ./certs/server.key --ssl-certfile ./certs/server.crt --ssl-ciphers 'ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256' --no-server-header --reload --ws-max-size 100000000

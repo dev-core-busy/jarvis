@@ -248,7 +248,7 @@ fi  # IS_ROOT (Teil 2)
 echo "Starte Backend (HTTPS)..."
 exec ./venv/bin/python -m uvicorn backend.main:app --host 0.0.0.0 --port 443 \
     --ssl-keyfile ./certs/server.key --ssl-certfile ./certs/server.crt \
-    --ssl-ciphers 'ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-SHA384:ECDHE-RSA-AES256-SHA384:ECDHE-ECDSA-AES128-SHA256:ECDHE-RSA-AES128-SHA256' \
+    --ssl-ciphers 'ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256' \
     --timeout-graceful-shutdown 5 \
     --no-server-header \
     --ws-max-size 100000000

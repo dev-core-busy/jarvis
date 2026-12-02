@@ -170,14 +170,15 @@ for c in ("ECDHE-RSA-AES128-SHA", "ECDHE-RSA-AES256-SHA"):
 # nur werten, wo die Positivkontrolle gegen den freizuegigen Server gelingt.
 FREI = frei_kontext()
 for c in ("AES256-GCM-SHA384", "AES128-SHA256", "AES128-SHA", "DES-CBC3-SHA",
-          "ECDHE-RSA-CHACHA20-POLY1305"):
+          "ECDHE-RSA-CHACHA20-POLY1305",
+          # CBC mit SHA-2: nach der TR zulaessig, seit Haertung B17 aus
+          "ECDHE-RSA-AES256-SHA384", "ECDHE-RSA-AES128-SHA256"):
     if handshake(FREI, cipher=c, version=T12) is None:
         print("  --   %s: lokales OpenSSL kann sie nicht – nicht messbar" % c)
         continue
     check("TLS 1.2 %s abgewiesen" % c, handshake(NEU, cipher=c, version=T12) is None)
 
-for c in ("ECDHE-RSA-AES256-GCM-SHA384", "ECDHE-RSA-AES128-GCM-SHA256",
-          "ECDHE-RSA-AES256-SHA384", "ECDHE-RSA-AES128-SHA256"):
+for c in ("ECDHE-RSA-AES256-GCM-SHA384", "ECDHE-RSA-AES128-GCM-SHA256"):
     erg = handshake(NEU, cipher=c, version=T12)
     check("TLS 1.2 %s angenommen" % c, erg == ("TLSv1.2", c))
 
@@ -193,13 +194,13 @@ for v in (ssl.TLSVersion.TLSv1, ssl.TLSVersion.TLSv1_1):
         continue
     check("%s abgewiesen" % v.name, handshake(NEU, version=v) is None)
 
-# Das Angebot selbst: jede TLS-1.2-Suite ist ECDHE mit SHA-2 bzw. AEAD
+# Das Angebot selbst: jede TLS-1.2-Suite ist ECDHE mit AES-GCM
 t12 = [c for c in NEU.get_ciphers() if c.get("protocol") == "TLSv1.2"]
 check("Kontext bietet TLS-1.2-Suites an (%d)" % len(t12), len(t12) > 0)
 schlecht = [c["name"] for c in t12
             if not c["name"].startswith("ECDHE-")
-            or not (c["name"].endswith("-SHA256") or c["name"].endswith("-SHA384"))]
-check("…alle ECDHE mit SHA-256/384 (abweichend: %s)" % schlecht, not schlecht)
+            or "-AES" not in c["name"] or "-GCM-" not in c["name"]]
+check("…alle ECDHE mit AES-GCM (abweichend: %s)" % schlecht, not schlecht)
 
 # ── 2. Jede Startstelle uebergibt GENAU diese Suites ───────────────────────
 print("\n[2] Startstellen")
@@ -367,6 +368,36 @@ check("Angebot TLS 1.3 == TLS13_SUITES (%s)" % kopf1.get("t13"),
       set(kopf1.get("t13") or []) == set(soll))
 check("konfig_uebernehmen meldet 'beschraenkt'", kopf1.get("beschraenkt") is True)
 check("Kindprozess erbt OPENSSL_CONF nicht (%r)" % kopf1.get("kind"), kopf1.get("kind") == "")
+
+# ── 4. Keine Sitzungstickets (Haertung B17) ────────────────────────────────
+print("\n[4] Sitzungstickets")
+
+
+def tickets_messen(mit_konfig: bool, version: str) -> int:
+    """Zahl der Tickets, die ein echter Client bekommt (-1 = kein Handshake)."""
+    env = dict(os.environ)
+    env.pop("OPENSSL_CONF", None)
+    if mit_konfig:
+        TR.konfig_fuer_start(env)
+    p = subprocess.Popen([sys.executable, "-c", KIND, str(ROOT), str(CRT), str(KEY), "1"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    try:
+        port = json.loads(p.stdout.readline() or "{}").get("port")
+        # Die Eingabe bleibt kurz offen: TLS-1.3-Tickets kommen erst NACH dem Handshake
+        r = subprocess.run(["sh", "-c", "sleep 1 | openssl s_client -connect 127.0.0.1:%s -%s" % (port, version)],
+                           capture_output=True, text=True, timeout=15,
+                           env={k: v for k, v in os.environ.items() if k != "OPENSSL_CONF"})
+        return r.stdout.count("TLS session ticket:") if re.search(r"Cipher is (?!\(NONE)", r.stdout) else -1
+    finally:
+        p.wait(timeout=15)
+
+
+for v in ("tls1_2", "tls1_3"):
+    ohne = tickets_messen(False, v)
+    if ohne < 1:
+        abbruch("Positivkontrolle %s: ohne Konfiguration kommt kein Ticket (%d) – Messung blind" % (v, ohne))
+    mit = tickets_messen(True, v)
+    check("%s: kein Sitzungsticket (ohne Konfiguration %d, mit %d)" % (v, ohne, mit), mit == 0)
 
 # Startstellen: jede Shell-Startstelle exportiert OPENSSL_CONF VOR dem
 # uvicorn-Aufruf; jede Python-Startstelle ruft konfig_fuer_start() vor

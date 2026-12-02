@@ -58,6 +58,10 @@ if _tls_richtlinie.konfig_uebernehmen():
 else:
     print("[TLS] WARNUNG: TLS 1.3 bietet Suiten ausserhalb von TR-02102-2 an - "
           "OPENSSL_CONF an der Startstelle nicht gesetzt?", flush=True)
+# Haertung B17: am fertigen Server-Kontext, NICHT in openssl_tls.cnf (gilt auch ausgehend).
+if not _tls_richtlinie.tickets_abschalten():
+    print("[TLS] WARNUNG: kein Server-Kontext gefunden - TLS 1.3 stellt "
+          "Sitzungstickets aus", flush=True)
 
 import httpx
 

@@ -313,6 +313,7 @@ async def app(scope, receive, send): pass
 cfg = Config(app, ssl_certfile=sys.argv[2], ssl_keyfile=sys.argv[3], ssl_ciphers=TR.TLS12_SUITES)
 cfg.load()
 beschraenkt = TR.konfig_uebernehmen()
+if len(sys.argv) > 5: TR.tickets_abschalten()
 kind = subprocess.run(["sh", "-c", "echo ${OPENSSL_CONF:-}"], capture_output=True, text=True).stdout.strip()
 t13 = sorted(c["name"] for c in cfg.ssl.get_ciphers() if c.get("protocol") == "TLSv1.3")
 l = socket.socket(); l.bind(("127.0.0.1", 0)); l.listen(4); l.settimeout(8)
@@ -379,7 +380,8 @@ def tickets_messen(mit_konfig: bool, version: str) -> int:
     env.pop("OPENSSL_CONF", None)
     if mit_konfig:
         TR.konfig_fuer_start(env)
-    p = subprocess.Popen([sys.executable, "-c", KIND, str(ROOT), str(CRT), str(KEY), "1"],
+    p = subprocess.Popen([sys.executable, "-c", KIND, str(ROOT), str(CRT), str(KEY), "1"]
+                         + (["tickets-aus"] if mit_konfig else []),
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
     try:
         port = json.loads(p.stdout.readline() or "{}").get("port")
@@ -398,6 +400,82 @@ for v in ("tls1_2", "tls1_3"):
         abbruch("Positivkontrolle %s: ohne Konfiguration kommt kein Ticket (%d) – Messung blind" % (v, ohne))
     mit = tickets_messen(True, v)
     check("%s: kein Sitzungsticket (ohne Konfiguration %d, mit %d)" % (v, ohne, mit), mit == 0)
+
+# ── 5. Ausgehende Verbindungen mit derselben Konfiguration ─────────────────
+# DEV 2026-12-02: "NumTickets = 0" in openssl_tls.cnf liess den Server gesund und
+# JEDEN Client-Kontext des Dienstes scheitern (AD, IdP, LLM, Mail). Der Waechter
+# mass nur den Server; sein Client lief ohne die Konfiguration.
+print("\n[5] Ausgehende Verbindungen des Dienstes")
+KIND_AUS = r"""
+import json, socket, ssl, sys
+sys.path.insert(0, sys.argv[1])
+from backend import tls_richtlinie as TR
+beschraenkt = TR.konfig_uebernehmen()
+erg = {}
+for name, bau in (("create_default_context", lambda: ssl.create_default_context(cafile=sys.argv[2])),
+                  ("PROTOCOL_TLS_CLIENT", lambda: ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))):
+    try:
+        c = bau()
+        c.check_hostname = False
+        c.load_verify_locations(sys.argv[2])
+        with socket.create_connection(("127.0.0.1", int(sys.argv[3])), timeout=5) as roh:
+            with c.wrap_socket(roh) as s:
+                erg[name] = s.version()
+    except Exception as e:
+        erg[name] = "%s: %s" % (type(e).__name__, e)
+print(json.dumps({"beschraenkt": beschraenkt, "erg": erg}))
+"""
+AUS_WEGE = ("create_default_context", "PROTOCOL_TLS_CLIENT")
+
+
+def ausgehend_messen(mit_konfig: bool) -> dict:
+    """Ein Dienstprozess als CLIENT gegen einen Server in diesem Prozess."""
+    env = dict(os.environ)
+    env.pop("OPENSSL_CONF", None)
+    if mit_konfig:
+        TR.konfig_fuer_start(env)
+    lsock = socket.socket()
+    lsock.bind(("127.0.0.1", 0))
+    lsock.listen(4)
+    lsock.settimeout(0.2)
+    ende = threading.Event()
+
+    def bedienen():
+        while not ende.is_set():
+            try:
+                conn, _ = lsock.accept()
+            except OSError:
+                continue
+            try:
+                conn.settimeout(5)
+                NEU.wrap_socket(conn, server_side=True).close()
+            except (ssl.SSLError, OSError):
+                conn.close()
+
+    t = threading.Thread(target=bedienen, daemon=True)
+    t.start()
+    try:
+        r = subprocess.run([sys.executable, "-c", KIND_AUS, str(ROOT), str(CRT),
+                            str(lsock.getsockname()[1])],
+                           capture_output=True, text=True, timeout=30, env=env)
+        try:
+            return json.loads(r.stdout)
+        except ValueError:
+            return {"erg": {}, "fehler": r.stderr[-300:]}
+    finally:
+        ende.set()
+        t.join(5)
+        lsock.close()
+
+
+aus0 = ausgehend_messen(False)
+if any(aus0["erg"].get(w) != "TLSv1.3" for w in AUS_WEGE):
+    abbruch("Positivkontrolle ausgehend: ohne Konfiguration kein Handshake (%s) – Messung blind" % aus0)
+aus1 = ausgehend_messen(True)
+check("Konfiguration ist im Client-Prozess wirksam", aus1.get("beschraenkt") is True)
+for w in AUS_WEGE:
+    check("ausgehend mit Konfiguration, %s: Handshake gelingt (%s)" % (w, aus1["erg"].get(w)),
+          aus1["erg"].get(w) == "TLSv1.3")
 
 # Startstellen: jede Shell-Startstelle exportiert OPENSSL_CONF VOR dem
 # uvicorn-Aufruf; jede Python-Startstelle ruft konfig_fuer_start() vor
@@ -433,11 +511,12 @@ for p in dateien("*.py"):
 check("TLS-1.3-Suche erfasst dieselben Startstellen (%d Shell, %d Python)" % (sh13, py13),
       sh13 == sh_stellen and py13 == py_stellen and sh13 >= 1 and py13 >= 1)
 mb = ast.parse((ROOT / "backend" / "main.py").read_text(encoding="utf-8"))
-modul = [c for n in mb.body for c in ast.walk(n)
-         if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-         and isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
-         and c.func.attr == "konfig_uebernehmen"]
-check("backend.main ruft konfig_uebernehmen() auf Modulebene", bool(modul))
+for fn in ("konfig_uebernehmen", "tickets_abschalten"):
+    modul = [c for n in mb.body for c in ast.walk(n)
+             if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+             and isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+             and c.func.attr == fn]
+    check("backend.main ruft %s() auf Modulebene" % fn, bool(modul))
 
 print("\n" + "=" * 60)
 print("Ergebnis: %d OK, %d FAIL" % (OK, FAIL))

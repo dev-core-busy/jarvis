@@ -48,7 +48,11 @@ PROBEN = [
      '    "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256"\n',
      '    "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-SHA256"\n'),
     ("Tickets TLS 1.2 wieder an (B17)", CNF, "Options = -SessionTicket\n", ""),
-    ("Tickets TLS 1.3 wieder an (B17)", CNF, "NumTickets = 0\n", ""),
+    ("Tickets TLS 1.3 wieder an (B17)", RL, "        ctx.num_tickets = 0\n", "        pass\n"),
+    ("main.py ruft tickets_abschalten nicht", MAIN,
+     "if not _tls_richtlinie.tickets_abschalten():\n", "if False:\n"),
+    ("NumTickets wieder in openssl_tls.cnf (DEV 2026-12-02)", CNF,
+     "Options = -SessionTicket\n", "Options = -SessionTicket\nNumTickets = 0\n"),
     ("Richtlinie mit CBC statt GCM", RL,
      '    "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:"\n'
      '    "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256"\n',

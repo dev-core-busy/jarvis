@@ -13,6 +13,9 @@ system_default = jarvis_tls_sect
 
 [jarvis_tls_sect]
 Ciphersuites = TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256
-# Keine Sitzungstickets (Haertung B17): erste Zeile TLS 1.2, zweite TLS 1.3
+# Keine Sitzungstickets unter TLS 1.2 (Haertung B17). Fuer TLS 1.3 NICHT
+# "NumTickets" hier eintragen: das ist ein reiner Server-Befehl, und dieser
+# Abschnitt gilt auch fuer AUSGEHENDE Verbindungen – jeder Client-Kontext wirft
+# dann ERROR_IN_SYSTEM_DEFAULT_CONFIG (DEV 2026-12-02: keine Anmeldung ueber AD
+# und IdP). TLS 1.3 macht tls_richtlinie.tickets_abschalten am Server-Kontext.
 Options = -SessionTicket
-NumTickets = 0

@@ -14,8 +14,8 @@ EC-Zertifikat und schaden mit RSA nicht.
 als Rueckweg fuer aeltere Windows-Clients. Die TR laesst sie zu, die
 Haertungs-Checkliste nicht. Windows 10/11, jeder heutige Browser, .NET 8
 (AI-Maus) und Androids okhttp koennen GCM. SITZUNGSTICKETS sind aus
-(``openssl_tls.cnf``: ``-SessionTicket`` fuer TLS 1.2, ``NumTickets = 0`` fuer
-TLS 1.3): der Schluessel, der sie verschluesselt, lebt so lange wie der Prozess
+(TLS 1.2: ``-SessionTicket`` in ``openssl_tls.cnf``; TLS 1.3:
+``tickets_abschalten`` am Server-Kontext): der Schluessel, der sie verschluesselt, lebt so lange wie der Prozess
 und hebelt die Forward Secrecy aller Sitzungen dieser Zeit aus. Preis: ein
 voller Handshake je neuer Verbindung.
 
@@ -37,12 +37,16 @@ setzt nur ``Ciphersuites``. Jede Startstelle setzt ``OPENSSL_CONF`` darauf
 
 Die Variable gilt prozessweit, also auch fuer AUSGEHENDE Verbindungen – dort
 harmlos, jeder TLS-1.3-Server muss TLS_AES_128_GCM_SHA256 koennen (RFC 8446
-9.1). Damit sie NICHT in Kindprozesse wandert (Shell-Werkzeug, Sandbox: ein
+9.1). **In die Datei gehoeren deshalb nur Befehle, die OpenSSL auch fuer Clients
+kennt.** ``NumTickets`` ist ein reiner Server-Befehl: damit scheiterte auf DEV am
+2026-12-02 JEDER Client-Kontext des Dienstes, also auch die Anmeldung ueber AD
+und IdP. Damit die Variable NICHT in Kindprozesse wandert (Shell-Werkzeug, Sandbox: ein
 anderer Benutzer kann die Datei evtl. nicht lesen), entfernt
 ``konfig_uebernehmen`` sie beim Import von ``backend.main`` wieder – OpenSSL
 hat die Konfiguration zu diesem Zeitpunkt schon geladen (uvicorn baut den
 TLS-Kontext vor dem Import der App), und sie bleibt fuer den Prozess wirksam.
 """
+import gc
 import os
 import ssl
 from pathlib import Path
@@ -82,3 +86,16 @@ def konfig_uebernehmen() -> bool:
     t13 = {c["name"] for c in ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).get_ciphers()
            if c.get("protocol") == "TLSv1.3"}
     return bool(t13) and t13 <= erlaubt
+
+
+def tickets_abschalten() -> int:
+    """Beim Import von ``backend.main``: keine TLS-1.3-Sitzungstickets (B17).
+    uvicorn hat den Server-Kontext da schon gebaut, reicht ihn aber nirgends
+    heraus und kennt keinen Schalter dafuer – deshalb die Suche ueber ``gc``.
+    Gilt fuer jede danach angenommene Verbindung. Rueckgabe: Zahl der
+    Server-Kontexte; 0 heisst, es wurde keiner gefunden."""
+    kontexte = [o for o in gc.get_objects()
+                if issubclass(type(o), ssl.SSLContext) and o.protocol == ssl.PROTOCOL_TLS_SERVER]
+    for ctx in kontexte:
+        ctx.num_tickets = 0
+    return len(kontexte)

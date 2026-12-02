@@ -256,6 +256,34 @@ def uebernehmen(b32: str, jetzt: float | None = None) -> str:
     return roh
 
 
+def marke() -> str:
+    """Assistenten-Name aus dem Branding fuer den Aussteller im Authenticator.
+
+    Gleiche Quelle wie im Dienst (``mail_accounts.kategorie_name``): Skill
+    ``branding`` aktiv + ``assistant_name``, sonst "Jarvis". Der Broker liest
+    ``settings.json`` des Dienstes hier NUR (root, Datei gehoert dem
+    Dienstbenutzer): kein Symlink folgen, Groesse gedeckelt, nur ein
+    bereinigter Name verlaesst die Funktion – jeder Fehler ergibt "Jarvis".
+    Bis 2026-12-02 stand "Jarvis" fest, auf einem White-Label-System hiess
+    der Eintrag in der App dann falsch."""
+    pfad = Path(os.environ.get("JARVIS_DIR", "/opt/jarvis")) / "data" / "settings.json"
+    try:
+        fd = os.open(pfad, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
+        with os.fdopen(fd, "rb") as f:
+            roh = f.read(32 * 1024 * 1024 + 1)
+        if len(roh) > 32 * 1024 * 1024:
+            return "Jarvis"
+        st = (json.loads(roh.decode("utf-8")).get("skills") or {}).get("branding") or {}
+        name = ((st.get("config") or {}).get("assistant_name") or "") if st.get("enabled") else ""
+    except Exception:  # noqa: BLE001
+        return "Jarvis"
+    if not isinstance(name, str):
+        return "Jarvis"
+    # Doppelpunkt trennt im otpauth-Label Aussteller und Konto; Steuerzeichen raus.
+    name = "".join(z for z in name if z.isprintable()).replace(":", " ").strip()
+    return name[:64] or "Jarvis"
+
+
 def einrichten(konto: str = "root-freigaben") -> tuple[str, str]:
     """Neuen Schluessel erzeugen (ersetzt den alten). Rueckgabe: (Base32, otpauth-URI)."""
     roh = secrets.token_bytes(20)
@@ -267,8 +295,9 @@ def einrichten(konto: str = "root-freigaben") -> tuple[str, str]:
         host = socket.gethostname()
     except Exception:  # noqa: BLE001
         host = "jarvis"
-    uri = (f"otpauth://totp/{quote('Jarvis-Root ' + host)}:{quote(konto)}"
-           f"?secret={b32}&issuer={quote('Jarvis-Root ' + host)}&digits={STELLEN}&period={SCHRITT_S}")
+    aussteller = f"{marke()}-Root {host}"
+    uri = (f"otpauth://totp/{quote(aussteller)}:{quote(konto)}"
+           f"?secret={b32}&issuer={quote(aussteller)}&digits={STELLEN}&period={SCHRITT_S}")
     return b32, uri
 
 

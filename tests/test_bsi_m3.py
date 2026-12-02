@@ -300,6 +300,8 @@ NS["_sitzung_cookie"] = __import__("backend.sitzung_cookie", fromlist=["x"])
 OIDC = {"cfg": None}
 NS["_oidc_konfig"] = lambda: OIDC["cfg"]
 NS.setdefault("_json_objekt", _json_objekt_aus_main(NS.get("HTTPException")))
+# Aussteller aus dem Branding (seit 2026-12-02) – echter Helfer importiert backend.config.
+NS["_totp_aussteller"] = lambda: "Jarvis"
 exec(_funktionen("generate_token", "verify_token", "_epoche_widerrufen", "_konto_ist_admin",
                  "_sitzung_ohne_admin", "_abruf_sitzung", "_totp_code_pruefen",
                  "admin_erhoehen", "admin_erhoehung_beenden", "_erhoehung_protokoll",

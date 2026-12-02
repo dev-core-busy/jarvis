@@ -201,6 +201,8 @@ _ns2 = {"JSONResponse": _Antwort, "Depends": lambda x: None, "require_auth": Non
         "_sitzung": types.SimpleNamespace(
             setze_mit_2fa=lambda sig, ts: _befoerdert.append((sig, ts)))}
 _befoerdert: list = []
+# Aussteller aus dem Branding (seit 2026-12-02) – echter Helfer importiert backend.config.
+_ns2["_totp_aussteller"] = lambda: "Jarvis"
 _ns2.setdefault("_json_objekt", _json_objekt_aus_main(_ns2.get("HTTPException")))
 exec(compile(_funktionen("totp_setup", "_totp_vormerken", "_totp_qr_daten",
                          "totp_verify", "totp_disable",

@@ -220,9 +220,11 @@ def _main(argv: list[str]) -> int:
             from urllib.parse import quote
             name = schluessel.split("\\")[-1]
             # Aussteller und Name wie bei der Einrichtung im Backend
-            # (main._totp_qr_daten), damit beide Eintraege gleich heissen.
-            uri = (f"otpauth://totp/{quote('Jarvis')}:{quote(name)}"
-                   f"?secret={b32}&issuer={quote('Jarvis')}")
+            # (main._totp_aussteller: Assistenten-Name aus dem Branding),
+            # damit beide Eintraege gleich heissen.
+            aussteller = freigabe.marke()
+            uri = (f"otpauth://totp/{quote(aussteller)}:{quote(name)}"
+                   f"?secret={b32}&issuer={quote(aussteller)}")
             policy.audit(_wer(), "broker.totp_zeigen", f"login:{schluessel}", "angezeigt",
                          peer="root-konsole")
             print(f"2FA-Schluessel von '{schluessel}' fuer eine weitere Authenticator-App:\n")

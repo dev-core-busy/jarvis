@@ -7990,6 +7990,21 @@ def _totp_vormerken(username: str) -> dict:
     return daten
 
 
+def _totp_aussteller() -> str:
+    """Aussteller im Authenticator: der Assistenten-Name aus dem Branding.
+
+    Fest "Jarvis" stand bis 2026-12-02 hier – auf einem White-Label-System hiess
+    der Eintrag in der App dann "Jarvis: <konto>" statt nach der Marke. Quelle
+    wie ueberall: ``mail_accounts.kategorie_name()`` (Rueckfall "Jarvis").
+    Ein Doppelpunkt trennt im otpauth-Label Aussteller und Konto – raus damit."""
+    try:
+        from backend.mail_accounts import kategorie_name  # noqa: PLC0415
+        name = (kategorie_name() or "").replace(":", " ").strip()
+    except Exception:  # noqa: BLE001
+        name = ""
+    return name[:64] or "Jarvis"
+
+
 def _totp_qr_daten(username: str, secret: str) -> dict:
     """``{secret, qr_code, uri}`` zu einem Secret – schreibt NICHTS.
 
@@ -8006,7 +8021,7 @@ def _totp_qr_daten(username: str, secret: str) -> dict:
     totp = pyotp.TOTP(secret)
     # Benutzer-Label: Domain-Prefix entfernen für Übersichtlichkeit
     display_name = username.split("\\")[-1] if "\\" in username else username
-    uri = totp.provisioning_uri(name=display_name, issuer_name="Jarvis")
+    uri = totp.provisioning_uri(name=display_name, issuer_name=_totp_aussteller())
 
     # QR-Code als Base64-PNG generieren
     img = qrcode.make(uri, image_factory=qrcode.image.pil.PilImage, box_size=6, border=2)

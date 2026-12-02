@@ -44,6 +44,28 @@ WAECHTER = REPO / "tests" / "test_aide_abgleich.py"
 
 # (Name, alt, neu, erwartete Trefferzahl von 'alt')
 PROBEN = [
+    # Arbeitsstand eines Entwicklungsservers (DEV 02.12.2026)
+    ("Arbeitsstand: auch in Produktion", '    return quelle == "lokal"\n', "    return True\n", 1),
+    ("Arbeitsstand: erste QUELLE-Zeile gilt", "                quelle = m.group(1)\n",
+     "                quelle = quelle or m.group(1)\n", 1),
+    ("Arbeitsstand: broker.conf egal wem", "    if not _root_privat(pfad, 0o022):\n        return False\n    quelle",
+     "    if not pfad.exists():\n        return False\n    quelle", 1),
+    ("Arbeitsstand: nie erkannt", "            if _arbeitsstand(e, k):", "            if False:", 1),
+    ("Arbeitsstand: gilt als erklaert", "            offen.append(o)\n",
+     '            if not o.get("arbeitsstand"):\n                offen.append(o)\n', 1),
+    ("Arbeitsstand: trotzdem Mail", 'if not jetzt and z.get("arbeitsstand") and not z.get("grund"):', "if False:", 1),
+    ("Arbeitsstand: im Abdruck", ' for o in offen if not o.get("arbeitsstand")})', " for o in offen})", 1),
+    ("Arbeitsstand: in der Mailliste", '[o for o in (z.get("offen") or []) if not o.get("arbeitsstand")]',
+     '(z.get("offen") or [])', 1),
+    ("Arbeitsstand: im Betreff gezaehlt", ' - int(z.get("arbeitsstand") or 0)\n', "\n", 1),
+    ("Arbeitsstand: vor echten Befunden", 'len(rang) + 1 if o.get("arbeitsstand") else', '-1 if o.get("arbeitsstand") else', 1),
+    ("Arbeitsstand: Rechte egal", '(typ != "f" or merkmale & {"p", "u", "g", "l", "A", "X", "E"})', '(typ != "f")', 1),
+    ("Arbeitsstand: s-Bit egal", "eig[2] & 0o7002 or", "eig[2] & 0o0002 or", 1),
+    ("Arbeitsstand: data/ zaehlt mit", 'return oben != "data/" and any(', "return any(", 1),
+    ("Arbeitsstand: jeder Ordner", 'any(r.startswith(oben) for r in k["baum"])', "True", 1),
+    ("Arbeitsstand: Kopie ungeprueft", "        return _kopie_wie_installiert(k)\n", "        return True\n", 1),
+    ("Arbeitsstand: signierte Quelle", '    if not pfad.startswith("/opt/jarvis/"):\n        return False\n    rel = pfad[len("/opt/jarvis/"):]',
+     "    rel = _code_rel(pfad)\n    if rel is None:\n        return False", 1),
     # Von Paketskripten erzeugt: ucf und AppArmor (ECHT 01.12.2026)
     ("ucf: Pruefsumme egal", '("Konfiguration von %s (ucf-Stand)" % paket) if _md5_datei(_p(pfad)) == soll else None',
      '("Konfiguration von %s (ucf-Stand)" % paket) if True else None', 1),
@@ -264,8 +286,8 @@ PROBEN = [
     ("Abdruck ohne neue Pruefsumme", '((sha or {}).get(e.get("pfad")) or ["", ""])[-1]]', '""]', 1),
     ("Uebernahme setzt Meldestand nicht zurueck", "            _gemeldet_schreiben(None)   # neuer Vergleichsstand",
      "            pass   # neuer Vergleichsstand", 1),
-    ("Abdruecke nur fuer den ersten Eintrag", '{_abdruck(o, k["sha256"]) for o in offen}',
-     '{_abdruck(o, k["sha256"]) for o in offen[:1]}', 1),
+    ("Abdruecke nur fuer den ersten Eintrag", '{_abdruck(o, k["sha256"]) for o in offen if',
+     '{_abdruck(o, k["sha256"]) for o in offen[:1] if', 1),
     # ── apt-Planer-Protokoll (2026-11-26) ──
     ("eipp: Modus egal", "if (e[2] & 0o7777) not in _EIPP_MODI:", "if False:", 1),
     ("eipp: auch 666/664 erlaubt", "_EIPP_MODI = (0o640, 0o644)", "_EIPP_MODI = (0o640, 0o644, 0o664, 0o666)", 1),

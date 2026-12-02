@@ -1741,6 +1741,85 @@ try:
            "Abgleich: Kopie auf ihrem Commit erklaert und uebernommen (%s, Kopie %s)"
            % (z10.get("zustand"), z10.get("kopie")))
     A._gemeldet_schreiben(None)
+
+    # ── 11. Arbeitsstand auf einem Entwicklungsserver (DEV 02.12.2026) ───────
+    # Fuenf noch nicht eingecheckte Dateien loesten nachts eine Mail aus. Auf
+    # einem Entwicklungsserver bleiben sie offen, aber ohne Mail – alles andere
+    # wird weiter gemailt, und ohne QUELLE=lokal aendert sich nichts.
+    print("[11] Arbeitsstand eines Entwicklungsservers: offen, aber keine Mail")
+    KONF = "/etc/jarvis/broker.conf"
+    GEAEND = "f >b... mc..H.. ."
+    NEU_F = "f++++++++++++++++++"
+    schreibe(KO + "/STAND", json.dumps({"quelle": "github", "commit": C_B, "branch": "master"}))
+    schreibe("/opt/jarvis/backend/x.py", "print('Arbeitsstand')\n")
+    schreibe("/opt/jarvis/data/neu.json", "{}")
+    schreibe("/opt/jarvis/venv/neu.py", "x\n")
+    schreibe("/usr/bin/fremd11", "fremd\n", 0o755)
+
+    def lauf11(eintraege, konf="QUELLE=lokal\n", modus=0o644):
+        if konf is None:
+            (W / KONF.lstrip("/")).unlink(missing_ok=True)
+        else:
+            schreibe(KONF, konf, modus)
+        schreibe("/var/lib/aide/aide.db", b"ALTER STAND", 0o600)
+        setze_bericht(eintraege)
+        neuer_stand(b"NEUER STAND 11")
+        return A.abgleichen()
+
+    def mail11(z):
+        A._gemeldet_schreiben(None)
+        return A.meldung_noetig(z)[0]
+
+    ARB = [("geaendert", GEAEND, "/opt/jarvis/backend/x.py"), ("neu", NEU_F, "/opt/jarvis/backend/y.py")]
+    z = lauf11(ARB, None)
+    pruefe(z.get("offen_anzahl") == 2 and z.get("arbeitsstand") == 0 and mail11(z),
+           "Positivkontrolle: ohne broker.conf werden beide Eintraege gemailt")
+    pruefe(mail11(lauf11(ARB, "QUELLE=github\n")), "QUELLE=github (Produktion): Mail wie bisher")
+    pruefe(mail11(lauf11(ARB, "QUELLE=lokal\nQUELLE=github\n")), "die letzte QUELLE-Zeile gilt: Mail")
+    pruefe(mail11(lauf11(ARB, "QUELLE=lokal\n", 0o666)), "fremd beschreibbare broker.conf zaehlt nicht: Mail")
+    z = lauf11(ARB)
+    pruefe(z.get("zustand") == "offen" and z.get("offen_anzahl") == 2 and lies("/var/lib/aide/aide.db") == b"ALTER STAND",
+           "Entwicklungsserver: beide bleiben OFFEN, nichts uebernommen")
+    pruefe(z.get("arbeitsstand") == 2 and not mail11(z), "…aber keine Mail (%s Arbeitsstand)" % z.get("arbeitsstand"))
+    pruefe(all(str(o.get("warum", "")).startswith("Arbeitsstand") for o in z.get("offen") or [{}]),
+           "die Durchsicht nennt sie Arbeitsstand")
+    # Gemischt: der fremde Eintrag wird gemailt, und nur er
+    z = lauf11(ARB + [("neu", NEU_F, "/usr/bin/fremd11")])
+    betreff, text = A.mail_text(z, "de") or ("", "")
+    pruefe(z.get("arbeitsstand") == 2 and mail11(z) and "fremd11" in text and "x.py" not in text and "y.py" not in text,
+           "mit einem fremden Eintrag daneben: Mail, und nur er steht darin")
+    pruefe("1" in betreff and "3" not in betreff, "Betreff zaehlt den Arbeitsstand nicht mit (%s)" % betreff)
+    pruefe(str(((z.get("offen") or [{}])[0]).get("pfad")) == "/usr/bin/fremd11",
+           "die Durchsicht stellt den echten Befund vor den Arbeitsstand")
+    # Was NIE Arbeitsstand ist
+    for was, eintrag in (
+            ("geaenderte Rechte", ("geaendert", "f >bp.. mc..H.. .", "/opt/jarvis/backend/x.py")),
+            ("neue Datei in venv/", ("neu", NEU_F, "/opt/jarvis/venv/neu.py")),
+            ("die signierte Quelle selbst", ("neu", NEU_F, A.QUELLE + "/backend/fremd.py")),
+            ("gebaute AI-Maus-Anwendung", ("neu", NEU_F, A.AIMOUSE_EXE))):
+        schreibe(A.QUELLE + "/backend/fremd.py", "x\n")
+        z = lauf11([eintrag])
+        pruefe(z.get("offen_anzahl") == 1 and z.get("arbeitsstand") == 0 and mail11(z), was + ": weiter mit Mail")
+    (W / A.QUELLE.lstrip("/") / "backend/fremd.py").unlink()
+    # data/ steht im echten Stand (Vorlagen), im Sandkasten nicht – hier ergaenzt
+    k11 = A.kontext_laden(JETZT - 86400)
+    k11["baum"] = dict(k11["baum"] or {}, **{"data/vorlage.md": "0" * 40})
+    pruefe(A._arbeitsstand({"art": "neu", "attrs": NEU_F, "pfad": "/opt/jarvis/backend/y.py"}, k11)
+           and not A._arbeitsstand({"art": "neu", "attrs": NEU_F, "pfad": "/opt/jarvis/data/neu.json"}, k11),
+           "neue Datei in data/ (Betriebsdaten): weiter mit Mail")
+    os.chmod(W / "opt/jarvis/backend/y.py", 0o4755)
+    pruefe(mail11(lauf11([ARB[1]])), "neue Datei mit s-Bit: weiter mit Mail")
+    os.chmod(W / "opt/jarvis/backend/y.py", 0o644)
+    # Broker-Kopie: nur solange sie genau die installierte ist
+    schreibe(KO + "/backend/x.py", "print('Arbeitsstand')\n")
+    schreibe(KO + "/STAND", json.dumps({"quelle": "lokal", "commit": "", "hash": A._kopie_hash(W / KO.lstrip("/"))}))
+    KOP = [("geaendert", GEAEND, KO + "/backend/x.py")]
+    z = lauf11(KOP)
+    pruefe(z.get("arbeitsstand") == 1 and not mail11(z), "Broker-Kopie aus dem Arbeitsstand, Hash stimmt: keine Mail")
+    schreibe(KO + "/backend/x.py", "print('nachtraeglich geaendert')\n")
+    z = lauf11(KOP)
+    pruefe(z.get("arbeitsstand") == 0 and mail11(z), "Broker-Kopie nach der Installation geaendert: Mail")
+    A._gemeldet_schreiben(None)
 finally:
     shutil.rmtree(SANDKASTEN, ignore_errors=True)
 

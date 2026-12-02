@@ -61,6 +61,11 @@ DIESES MODUL teilt jeden Eintrag des Berichts ein:
     (wireplumber), das leere dynamicmaps.cf aus Postfix' Paketskript;
   * nicht erklaert – alles andere.
 
+Auf einem ENTWICKLUNGSSERVER (``QUELLE=lokal`` in /etc/jarvis/broker.conf) ist
+Jarvis-Code, der vom signierten Stand abweicht, der Normalfall: noch nicht
+eingecheckter Arbeitsstand. Er bleibt "nicht erklaert" (Durchsicht, Zahnrad,
+keine Uebernahme), loest aber KEINE Mail aus (``_arbeitsstand``).
+
 Sind ALLE erklaert, wird ``aide.db.new`` zum neuen Stand. Sonst bleibt der alte
 stehen, der Zustand heisst "offen", und ein Administrator sieht die Liste in der
 Oberflaeche und kann sie nach Durchsicht uebernehmen (``uebernehmen``, mit
@@ -118,6 +123,8 @@ DB_VORHER = ZUSTAND_DIR + "/aide.db.vorher"
 ZUSTAND = ZUSTAND_DIR + "/abgleich.json"
 BASIS = ZUSTAND_DIR + "/basis.json.gz"
 SPERRE = ZUSTAND_DIR + "/.sperre"
+# Quelle des Broker-Codes: "lokal" heisst Entwicklungsserver (broker_installieren.sh)
+BROKER_KONF = "/etc/jarvis/broker.conf"
 # Was zuletzt per Mail gemeldet wurde (Abdruecke bzw. Fehlergrund)
 GEMELDET = ZUSTAND_DIR + "/gemeldet.json"
 # Kontenstand zum geprueften Bericht; wird bei der Uebernahme Teil der Basis
@@ -832,6 +839,7 @@ def kontext_laden(basis_zeit: float | None) -> dict:
             "basis_zeit": basis_zeit, "laeufe": laeufe, "pakete_seit": seit, "logrotate": logrotate_laden(),
             "ucf": ucf_laden(),
             "info_uploads": infodokumente_laden(basis_zeit),
+            "entwicklung": entwicklungsserver(),
             "dpkg_seit_basis": basis_zeit is not None and any(e >= basis_zeit for _, e in laeufe)}
 
 
@@ -1797,6 +1805,80 @@ def warum_offen(e: dict, k: dict) -> str:
     return "gehoert keinem Paket" if art == "neu" else "geaendert, gehoert keinem Paket"
 
 
+# ── Arbeitsstand auf dem Entwicklungsserver ──────────────────────────────────
+
+def entwicklungsserver() -> bool:
+    """Steht ``QUELLE=lokal`` in der root-eigenen broker.conf?
+
+    Gelesen wie in broker_installieren.sh (letzte gueltige Zeile gilt, fremd
+    beschreibbare Datei zaehlt nicht). Im Zweifel nein: dann wird gemailt."""
+    pfad = _p(BROKER_KONF)
+    if not _root_privat(pfad, 0o022):
+        return False
+    quelle = ""
+    try:
+        for zeile in pfad.read_text(errors="replace").splitlines():
+            m = re.fullmatch(r'QUELLE="?(github|lokal)"?', zeile)
+            if m:
+                quelle = m.group(1)
+    except OSError:
+        return False
+    return quelle == "lokal"
+
+
+def _kopie_wie_installiert(k: dict) -> bool:
+    """Ist die Broker-Kopie noch genau das, was der Installer aus /opt/jarvis
+    geholt hat (Hash im root-eigenen STAND)? Einmal je Abgleich gerechnet."""
+    if "kopie_wie_installiert" not in k:
+        wurzel, ok = _p(KOPIE), False
+        try:
+            stand = json.loads((wurzel / "STAND").read_text())
+            h = str(stand.get("hash") or "") if isinstance(stand, dict) and stand.get("quelle") == "lokal" else ""
+            ok = bool(h) and h == _kopie_hash(wurzel)
+        except (OSError, ValueError):
+            pass
+        k["kopie_wie_installiert"] = ok
+    return k["kopie_wie_installiert"]
+
+
+def _arbeitsstand(e: dict, k: dict) -> bool:
+    """Nicht erklaerter Eintrag, der auf einem Entwicklungsserver nur noch nicht
+    eingecheckter Jarvis-Code ist – bleibt offen, loest aber keine Mail aus.
+
+    WARUM (DEV 02.12.2026, "wieder eine voellig ueberfluessige Mail"): ein
+    ``c+p`` um 21:38 legte fuenf Dateien eines parallelen Arbeitsstands zurueck,
+    eingecheckt wurden sie um 05:58 – dazwischen lag die naechtliche Pruefung.
+    Auf einem Entwicklungsserver liegt fast jede Nacht solcher Stand.
+
+    Nur Inhalt: geaenderte Rechte oder Eigentuemer, s-Bits, Links und alles
+    ausserhalb des Codes bleiben ein Befund mit Mail, ebenso die signierte
+    Quelle selbst und eine Broker-Kopie, die nicht mehr die installierte ist."""
+    if not k.get("entwicklung") or k.get("baum") is None:
+        return False
+    pfad, art = e["pfad"], e["art"]
+    typ, merkmale, _ = _merkmale(e["attrs"])
+    if typ not in ("f", "d"):
+        return False
+    if art == "geaendert" and (typ != "f" or merkmale & {"p", "u", "g", "l", "A", "X", "E"}):
+        return False
+    if art != "entfernt":
+        eig = _eigentuemer(pfad)
+        if eig is None or eig[2] & 0o7002 or \
+                not (stat.S_ISREG(eig[2]) if typ == "f" else stat.S_ISDIR(eig[2])):
+            return False
+    if pfad.startswith(KOPIE + "/"):
+        return _kopie_wie_installiert(k)
+    if not pfad.startswith("/opt/jarvis/"):
+        return False
+    rel = pfad[len("/opt/jarvis/"):]
+    if rel in k["baum"]:
+        return True
+    # Neue Datei nur in einem Code-Ordner des Stands (data/ haelt Betriebsdaten,
+    # venv/, vendor/ und .git kennt der Stand nicht)
+    oben = rel.split("/", 1)[0] + "/"
+    return oben != "data/" and any(r.startswith(oben) for r in k["baum"])
+
+
 # ── Zustand, Sperre, Uebernahme ──────────────────────────────────────────────
 
 @contextmanager
@@ -1920,18 +2002,25 @@ def abgleichen() -> dict:
     for e in b["eintraege"]:
         grund = einteilen(e, k)
         if grund is None:
-            offen.append(dict(e, warum=warum_offen(e, k)))
+            o = dict(e, warum=warum_offen(e, k))
+            if _arbeitsstand(e, k):
+                o["arbeitsstand"] = True
+                o["warum"] = "Arbeitsstand, noch nicht eingecheckt (Entwicklungsserver) – " + o["warum"]
+            offen.append(o)
         else:
             schluessel = grund.split(" ", 1)[0] if grund.startswith(("Paket ", "Bytecode", "Konfiguration")) else grund
             z["erklaert"][schluessel] = z["erklaert"].get(schluessel, 0) + 1
     z["offen_anzahl"] = len(offen)
-    # Abdruck JEDES offenen Eintrags (auch jenseits von OFFEN_MAX): daran
+    # Davon nur Arbeitsstand eines Entwicklungsservers: angezeigt, nicht gemailt
+    z["arbeitsstand"] = sum(1 for o in offen if o.get("arbeitsstand"))
+    # Abdruck JEDES zu meldenden Eintrags (auch jenseits von OFFEN_MAX): daran
     # erkennt mail_melden, ob seit der letzten Mail etwas NEUES dazukam.
     # Die neue Pruefsumme gehoert dazu – eine erneut geaenderte Datei ist neu.
-    z["abdruecke"] = sorted({_abdruck(o, k["sha256"]) for o in offen})
+    z["abdruecke"] = sorted({_abdruck(o, k["sha256"]) for o in offen if not o.get("arbeitsstand")})
     # Die schwersten zuerst: wird die Liste gekuerzt, fallen nie sie heraus.
     rang = ("Rechte", "Linkziel", "Inhalt weicht", "Konfiguration")
-    offen.sort(key=lambda o: next((i for i, r in enumerate(rang) if o["warum"].startswith(r)), len(rang)))
+    offen.sort(key=lambda o: len(rang) + 1 if o.get("arbeitsstand") else
+               next((i for i, r in enumerate(rang) if o["warum"].startswith(r)), len(rang)))
     z["offen"] = offen[:OFFEN_MAX]
     # Lief dpkg WAEHREND der Pruefung, passen Bericht und Paketstand nicht
     # sicher zueinander – dann nie automatisch uebernehmen.
@@ -1999,7 +2088,8 @@ def mail_text(z: dict, sprache: str | None = None) -> tuple[str, str] | None:
                             t("mvm.aide_fehler_stand", "Der bisherige Vergleichsstand bleibt bestehen.")]))
     if z.get("zustand") != "offen":
         return None
-    n = int(z.get("offen_anzahl") or 0)
+    # Arbeitsstand eines Entwicklungsservers steht in der Durchsicht, nicht in der Mail
+    n = int(z.get("offen_anzahl") or 0) - int(z.get("arbeitsstand") or 0)
     zeilen = [t("mvm.aide_einleitung", "Die Integritätsprüfung hat Änderungen gefunden, die weder ein Paket "
                 "noch der signierte Stand von {marke} erklärt. Der Vergleichsstand wurde NICHT übernommen.",
                 marke=k.get("marke", "Jarvis")), "",
@@ -2009,7 +2099,7 @@ def mail_text(z: dict, sprache: str | None = None) -> tuple[str, str] | None:
     if z.get("grund"):
         zeilen.append(t("mvm.aide_hinweis", "Hinweis: {grund}", grund=z["grund"]))
     zeilen.append("")
-    for o in (z.get("offen") or [])[:MAIL_EINTRAEGE]:
+    for o in [o for o in (z.get("offen") or []) if not o.get("arbeitsstand")][:MAIL_EINTRAEGE]:
         art = t("mvm.aide_art_" + str(o.get("art", "")), str(o.get("art", "?")))
         zeilen.append("  [%s] %s – %s" % (art, o.get("pfad", "?"), o.get("warum", "")))
     if n > MAIL_EINTRAEGE:
@@ -2061,6 +2151,8 @@ def meldung_noetig(z: dict) -> tuple[bool, dict | None]:
     zustand = z.get("zustand")
     if zustand == "offen":
         jetzt = set(z.get("abdruecke") or [])
+        if not jetzt and z.get("arbeitsstand") and not z.get("grund"):
+            return False, None   # nur Arbeitsstand eines Entwicklungsservers
         if not jetzt:   # Altzustand ohne Abdruecke oder nur dpkg waehrend der Pruefung
             jetzt = {"grund:" + str(z.get("grund") or "")}
         vorher = set(_gemeldet_lesen().get("offen") or [])
@@ -2079,7 +2171,9 @@ def mail_melden(z: dict) -> dict | None:
             _gemeldet_schreiben(None)   # neuer Vergleichsstand: alles Spaetere ist neu
         if not noetig:
             if z.get("zustand") in ("offen", "fehler"):
-                _protokoll("AIDE-Abgleich: nichts Neues seit der letzten Mail – keine Mail")
+                _protokoll("AIDE-Abgleich: nur Arbeitsstand des Entwicklungsservers (%d) – keine Mail" % z["arbeitsstand"]
+                           if z.get("arbeitsstand") and not z.get("abdruecke") and not z.get("grund")
+                           else "AIDE-Abgleich: nichts Neues seit der letzten Mail – keine Mail")
             return None
         if W:
             return None

@@ -106,6 +106,8 @@ VERALTET_S = 3 * TAKT_S      # drei verpasste Laeufe = der Waechter steht
 HALTE_S = 24 * 3600          # so lange bleibt ein Ereignis sichtbar
 VERLAUF_MAX = 10             # so viele Laeufe mit SSH-Fehlversuchen nennt der Befund
 ERINNERN_S = 24 * 3600       # anhaltender Alarm: Erinnerung im Journal
+# Geladener Satz des Ausgangsfilters (deploy/security/ausgang.sh, ABLAGE)
+AUSGANG_ABLAGE = Path("/etc/jarvis/ausgang.nft")
 SPERRE_S = 60                # so lange wartet ein Lauf/eine Ruecksetzung auf die Sperre
 # Befunde, die ein Administrator zuruecksetzen darf: Befund-ID -> Ereignisart.
 # NUR Ereignisse, keine Zustaende (ein Dienst, der nicht laeuft, kaeme im
@@ -269,16 +271,24 @@ def _utc(text: str, fmt: str) -> float:
 
 
 def _ausgang_sperre() -> bool | None:
-    """Sperrt der Ausgangsfilter (D1) JETZT? True = Sperrmodus geladen,
-    False = Protokollmodus oder gar nicht geladen (entfernt), None = nicht
-    feststellbar (dann bleibt alles wie gemessen)."""
-    rc, out = _befehl(["nft", "list", "chain", "inet", "jarvis_ausgang", "out"], timeout=15)
-    if rc == 0:
-        return bool(re.search(r"\bpolicy drop\b", out))
-    if rc == 1:
-        # nft meldet eine fehlende Tabelle mit Exit 1 ("No such file or directory")
+    """Sperrt der Ausgangsfilter (D1)? True = Sperrmodus, False = Protokollmodus
+    oder entfernt, None = nicht feststellbar (dann bleibt alles wie gemessen).
+
+    Gelesen wird der gespeicherte Satz, NICHT ``nft``: die Unit laeuft mit
+    PrivateNetwork=yes, also in einem leeren Netz-Namensraum – dort gibt es die
+    Tabelle nie, und ``nft`` endet mit demselben Exit 1 wie nach dem Entfernen.
+    Bis 2026-12-02 galt der Filter deshalb IMMER als abgeschaltet, und jeder
+    Verwurf wurde geloescht: der Alarm "Dienst abgewiesen" konnte nie kommen
+    (DEV gemessen). ``ausgang.sh`` legt die Datei erst nach dem Laden ab und
+    entfernt sie mit ``--entfernen``."""
+    try:
+        text = AUSGANG_ABLAGE.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return False
-    return None
+    except (OSError, UnicodeDecodeError):
+        return None
+    m = re.search(r"\bhook output\b[^\n]*\bpolicy (accept|drop)\b", text)
+    return None if m is None else m.group(1) == "drop"
 
 
 def sammeln(konf: dict, vorher: dict) -> dict:

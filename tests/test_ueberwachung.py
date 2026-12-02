@@ -213,6 +213,37 @@ for stand, wort in ((False, "entfernt/Protokollmodus"), (None, "unbekannt")):
 s3, _ = ue.auswerten(eingabe(kern=j(*[AUS % ("frei", 0, 0)] * 2), ausgang_sperre=False), s1, KONF, JETZT + 300)
 pruefe(ids(s3).get("aus_frei") == "info", "Protokollmodus: Aufzeichnungen bleiben als Hinweis (%s)" % ids(s3))
 
+# Woher weiss die Ueberwachung, ob gesperrt wird? Aus dem GESPEICHERTEN Satz –
+# die Unit laeuft mit PrivateNetwork=yes und saehe per nft nie eine Tabelle
+# (bis 2026-12-02 kam der Alarm deshalb nie). Gemessen an der echten Ausgabe
+# von ausgang.sh, nicht an einer abgetippten.
+with tempfile.TemporaryDirectory() as _d:
+    _abl, _konf = Path(_d) / "ausgang.nft", Path(_d) / "ausgang.conf"
+    _alt, ue.AUSGANG_ABLAGE = ue.AUSGANG_ABLAGE, _abl
+    pruefe(str(_alt) == "/etc/jarvis/ausgang.nft", "Ablageort ist der von ausgang.sh (%s)" % _alt)
+    pruefe(ue._ausgang_sperre() is False, "kein gespeicherter Satz (entfernt): sperrt nicht")
+    for _modus, _soll in (("sperre", True), ("protokoll", False)):
+        _konf.write_text("MODUS=%s\nerlaube root tcp 22 *\n" % _modus)
+        _r = subprocess.run(["bash", str(ROOT / "deploy" / "security" / "ausgang.sh"), "--zeigen"], capture_output=True,
+                     text=True, env=dict(os.environ, JARVIS_AUSGANG_CONF=str(_konf)))
+        if _r.returncode != 0 or "table inet" not in _r.stdout:
+            print("ABBRUCH: ausgang.sh --zeigen liefert keinen Satz: %s" % _r.stderr[:200])
+            sys.exit(2)
+        _abl.write_text(_r.stdout)
+        pruefe(ue._ausgang_sperre() is _soll, "echter Satz MODUS=%s: sperrt=%s" % (_modus, _soll))
+    _abl.write_text("kaputt\n")
+    pruefe(ue._ausgang_sperre() is None, "unverstaendlicher Satz: unbekannt, nicht 'sperrt nicht'")
+    _abl.unlink()
+    _abl.mkdir()
+    pruefe(ue._ausgang_sperre() is None, "unlesbarer Satz: unbekannt, nicht 'sperrt nicht'")
+    ue.AUSGANG_ABLAGE = _alt
+_netz = {"nft", "ss", "ip", "iptables", "conntrack"}
+_rufe = [k.args[0].elts[0].value for k in ast.walk(ast.parse(MOD.read_text(encoding="utf-8")))
+         if isinstance(k, ast.Call) and getattr(k.func, "id", "") == "_befehl" and k.args
+         and isinstance(k.args[0], ast.List) and k.args[0].elts and isinstance(k.args[0].elts[0], ast.Constant)]
+pruefe(len(_rufe) >= 3 and not (_netz & {os.path.basename(str(r)) for r in _rufe}),
+       "kein Aufruf, der das Netz des Hosts braucht (Unit: PrivateNetwork=yes) – %s" % sorted(set(_rufe)))
+
 # ── 3. Dienste ───────────────────────────────────────────────────────────────
 print("[3] Dienste")
 d = {"a.service": {"enabled": "enabled", "active": "inactive"},

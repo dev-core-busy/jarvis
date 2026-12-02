@@ -6,7 +6,9 @@ Zusagen:
     wird an der JSON-Liste gemessen, nicht am Text.
   - Kette ``out`` am Hook output; MODUS=protokoll (auch wenn MODUS fehlt) ->
     policy accept, MODUS=sperre -> policy drop.
-  - Reihenfolge: loopback, dann bestehende Verbindungen, dann die Freigaben,
+  - Reihenfolge: loopback, dann bestehende Verbindungen, dann Pakete ohne
+    gueltige Verbindung (ct state invalid: gezaehlt, ohne Protokollzeile, je
+    Modus durchgelassen bzw. verworfen), dann die Freigaben,
     die Log-Regel ZULETZT (gedrosselt, mit uid, Praefix je Modus). Kein accept
     hinter der Log-Regel.
   - Jede Benutzer-Freigabe ist an genau die uid des Benutzers gebunden; eine
@@ -122,6 +124,15 @@ def ist_bestehend(regel):
     return False
 
 
+def ist_ungueltig(regel):
+    """Trifft die Regel GENAU ct state invalid – und nichts weiter?"""
+    treffer = [a["match"] for a in regel.get("expr", []) if "match" in a]
+    if len(treffer) != 1 or treffer[0].get("left") != {"ct": {"key": "state"}}:
+        return False
+    r = treffer[0].get("right")
+    return set(r if isinstance(r, list) else [r]) == {"invalid"}
+
+
 # Lokale Benutzer, die es auf jedem Debian gibt – der Waechter darf nicht von
 # Server-Konten abhaengen.
 NOBODY = pwd.getpwnam("nobody").pw_uid
@@ -169,7 +180,10 @@ if rc == 0:
           str(log))
     check("Praefix im Protokollmodus nft-aus-frei", bool(log) and log.get("prefix") == "nft-aus-frei: ", str(log))
     check("Log-Regel verwirft/erlaubt selbst nichts", not hat(letzte, "accept") and not hat(letzte, "drop"))
-    freigaben = regeln[2:-1]
+    ung = regeln[2] if len(regeln) > 2 else {}
+    check("dritte Regel: ct state invalid, gezaehlt, im Protokollmodus durchgelassen, ohne Log",
+          ist_ungueltig(ung) and hat(ung, "counter") and hat(ung, "accept") and not hat(ung, "log"), str(ung)[:200])
+    freigaben = regeln[3:-1]
     check("alle sechs Freigaben stehen zwischen Anfang und Log-Regel", len(freigaben) == 6, str(len(freigaben)))
     check("jede Freigabe endet mit accept", all(hat(r, "accept") for r in freigaben))
     erwartet = [None, None, 0, NOBODY, NOBODY, 4321]
@@ -187,6 +201,9 @@ if rc2 == 0:
     kette, regeln = kette_und_regeln(liste)
     log = next((a["log"] for a in regeln[-1].get("expr", []) if "log" in a), None) if regeln else None
     check("sperre -> policy drop", kette.get("policy") == "drop", str(kette))
+    ung = regeln[2] if len(regeln) > 2 else {}
+    check("ct state invalid im Sperrmodus verworfen, gezaehlt, ohne Log",
+          ist_ungueltig(ung) and hat(ung, "counter") and hat(ung, "drop") and not hat(ung, "log"), str(ung)[:200])
     check("Praefix im Sperrmodus nft-aus-drop", bool(log) and log.get("prefix") == "nft-aus-drop: ", str(log))
 else:
     check("Sperrsatz laedt", False, str(liste))
@@ -240,7 +257,7 @@ finally:
     os.unlink(f.name)
 if p.returncode == 0:
     _, regeln = kette_und_regeln(json.loads(p.stdout)["nftables"])
-    check("nach zwei Laeufen 9 Regeln (2 + 6 Freigaben + Log), nicht 18", len(regeln) == 9, str(len(regeln)))
+    check("nach zwei Laeufen 10 Regeln (3 + 6 Freigaben + Log), nicht 20", len(regeln) == 10, str(len(regeln)))
 else:
     check("zweiter Lauf laedt", False, (p.stderr or p.stdout)[:200])
 

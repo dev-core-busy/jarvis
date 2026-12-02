@@ -137,8 +137,14 @@ _laden() {
 # firewall.sh) und ist auch beim ersten Lauf fehlerfrei.
 # Reihenfolge: loopback und bestehende Verbindungen zuerst, dann die
 # Freigaben, die Log-Zeile ZULETZT – davor protokollierte sie Erlaubtes.
+# `ct state invalid` (FIN/RST einer Verbindung, die conntrack nicht mehr kennt)
+# kann nie eine Verbindung aufbauen und bekommt deshalb eine eigene, gezaehlte
+# Regel OHNE Protokollzeile. Auf DEV waren das 110 von 127 Zeilen in fuenf Tagen:
+# der Kernel schliesst eine verwaiste Verbindung (ohne Benutzer) und wiederholt
+# das FIN – im Sperrmodus haette die Ueberwachung dafuer taeglich gewarnt.
 _regeln_text() {
     local policy praefix r
+    # policy und das Urteil ueber `ct state invalid` sind je Modus dasselbe Wort
     if [[ "$MODUS" == "sperre" ]]; then policy="drop"; praefix="$PRAEFIX_DROP"
     else policy="accept"; praefix="$PRAEFIX_FREI"; fi
     echo "table inet $TABELLE {}"
@@ -148,6 +154,7 @@ _regeln_text() {
     echo "        type filter hook output priority filter; policy $policy;"
     echo "        oifname \"lo\" accept"
     echo "        ct state established,related accept"
+    echo "        ct state invalid counter $policy"
     for r in "${REGELN[@]}"; do echo "        $r"; done
     echo "        limit rate $LOG_RATE log prefix \"$praefix\" flags skuid"
     echo "    }"

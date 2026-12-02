@@ -39,6 +39,9 @@ VERFAELSCHUNGEN = {
     "Log ohne uid": (' flags skuid"', '"'),
     "Log ungedrosselt": ('echo "        limit rate $LOG_RATE log', 'echo "        log'),
     "bestehende Verbindungen fehlen": ('    echo "        ct state established,related accept"\n', ''),
+    "Abbaupakete wieder im Protokoll": ('    echo "        ct state invalid counter $policy"\n', ''),
+    "Abbaupakete im Sperrmodus durchgelassen": ('ct state invalid counter $policy"', 'ct state invalid counter accept"'),
+    "invalid-Regel verwirft auch neue": ('ct state invalid counter $policy"', 'ct state invalid,new counter $policy"'),
     "anhaengen statt ersetzen": ('    echo "delete table inet $TABELLE"\n', ''),
     "MODUS ungeprueft": ('*) fehler "Zeile $nr: MODUS muss', '*) MODUS=protokoll; : "'),
 }

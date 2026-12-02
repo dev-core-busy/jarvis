@@ -14,12 +14,16 @@ erlaube _chrony      udp  123     192.0.2.123
 # deshalb "alle", aber nur zu den Dateiservern
 erlaube alle         tcp  445     192.0.2.45,192.0.2.46
 
-# Dienst: nach aussen nur 22/443, intern jedes Ziel und jeder Port. Endpunkte
+# Dienst: nach aussen nur 22/80/443, intern jedes Ziel und jeder Port. Endpunkte
 # aus den Einstellungen (Modelle, LDAP, Freigaben) kommen und gehen – eine
 # Liste einzelner Ports blockierte jeden neuen, bis ihn jemand nachtraegt
 # (Festlegung Betreiber 2026-11-26).
-erlaube jarvis       tcp  22,443  *
+erlaube jarvis       tcp  22,80,443  *
 erlaube jarvis       tcp  -       192.0.2.0/24
+
+# Shell der Benutzer MIT Internet-Freigabe. Faellt in einem Mitschnitt leicht
+# unter den Tisch (niemand benutzt sie gerade) und im Sperrmodus dann aus.
+erlaube jarvis_sandbox tcp 80,443 *
 
 # Paketquellen (apt laeuft als _apt)
 erlaube _apt         tcp  80,443  *

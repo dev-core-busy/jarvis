@@ -12,6 +12,33 @@ def _get_env() -> dict:
     return os.environ.copy()
 
 
+# Die Konsole wird nach dem Hochfahren gesperrt (desktop_control.lock_desktop_screen,
+# Betreiberentscheid 2026-12-02). Ohne Entsperren saehe der Agent nur den
+# Sperrbildschirm und tippte ins Kennwortfeld. Der Broker bremst selbst (10 s),
+# hier zusaetzlich, damit nicht jeder Klick einen Broker-Aufruf kostet.
+_ENTSPERR_TAKT_S = 60.0
+_zuletzt_entsperrt = -1e9
+
+
+async def desktop_bereit() -> None:
+    """Hebt eine Konsolensperre auf, bevor der Agent den Desktop bedient."""
+    global _zuletzt_entsperrt
+    import time
+    jetzt = time.monotonic()
+    if jetzt - _zuletzt_entsperrt < _ENTSPERR_TAKT_S:
+        return
+    _zuletzt_entsperrt = jetzt
+    try:
+        from backend import broker_client
+        res = await broker_client.call("unlock_screen", {"target_user": "jarvis"},
+                                       user="system", timeout=60)
+        if not res.get("ok"):
+            print(f"[Desktop] Entsperren vor Agent-Aktion fehlgeschlagen: "
+                  f"{res.get('error') or res.get('stderr')}", flush=True)
+    except Exception as e:
+        print(f"[Desktop] Entsperren vor Agent-Aktion fehlgeschlagen: {e}", flush=True)
+
+
 
 class DesktopTool(BaseTool):
     """Steuert den Linux-Desktop: Mausklicks, Tastatur, Fenster, Programme."""
@@ -137,6 +164,7 @@ class DesktopTool(BaseTool):
     ) -> str:
         """Führt Desktop-Aktion aus."""
 
+        await desktop_bereit()
         try:
             if action == "click":
                 return await self._run(f"xdotool mousemove --sync {x} {y} sleep 0.05 click 1")

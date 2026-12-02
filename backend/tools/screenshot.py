@@ -88,6 +88,8 @@ class ScreenshotTool(BaseTool):
         **kwargs,
     ) -> str:
         """Screenshot erstellen und als Base64 zurückgeben."""
+        from backend.tools.desktop import desktop_bereit
+        await desktop_bereit()
         self.SCREENSHOT_DIR.mkdir(exist_ok=True)
 
         if not filename:
@@ -172,6 +174,8 @@ class WaitForChangeTool(BaseTool):
         }
 
     async def execute(self, timeout_sec: int = 15, threshold: float = 0.01, **kwargs) -> str:
+        from backend.tools.desktop import desktop_bereit
+        await desktop_bereit()
         try:
             from PIL import Image, ImageChops
             import io

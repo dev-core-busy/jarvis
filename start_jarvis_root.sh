@@ -240,6 +240,19 @@ DCONF
     dconf update 2>/dev/null || true
 fi
 
+# 3b. Konsole nach dem Hochfahren SOFORT sperren (Betreiberentscheid 2026-12-02).
+# Die automatische Anmeldung ist fuer den Desktop ueber noVNC noetig – ohne
+# Sperre sass jeder mit Zugang zur VM-Konsole sofort in der Sitzung. Einmal je
+# Boot: der Merker liegt in /run (tmpfs) und entsteht nur bei BESTAETIGTER
+# Sperre; ein Broker-Neustart im laufenden Betrieb sperrt also nicht erneut.
+# Im Hintergrund, weil Cinnamon beim Boot erst nach diesem Schritt steht.
+# Entsperrt wird beim Oeffnen des Desktops und wenn der Agent ihn braucht.
+# Abschaltbar mit JARVIS_KONSOLE_SPERREN=0.
+if [ "${JARVIS_KONSOLE_SPERREN:-1}" != "0" ] && [ ! -e /run/jarvis-konsole-gesperrt ] \
+        && systemctl is-enabled lightdm >/dev/null 2>&1; then
+    (cd "$CODE_DIR" && python3 -m backend.desktop_control konsole-sperren) &
+fi
+
 # 4. Bereinigung alter Locks + Xvfb-Fallback nur bei :10
 if [ "$DISPLAY" == ":10" ]; then
     rm -f /tmp/.X10-lock

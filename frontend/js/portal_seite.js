@@ -458,6 +458,11 @@
     if (_vncClose) _vncClose.addEventListener('click', function () {
         var ov = document.getElementById('vnc-overlay');
         if (ov) ov.style.display = 'none';
+        // Schliessen TRENNT die Verbindung (Betreiberentscheid 2026-12-02): bis dahin
+        // blendete das × nur aus, noVNC blieb verbunden – der Server sah kein Ende
+        // und sperrte die Konsole nie. Beim naechsten Oeffnen neu verbinden
+        // (frisches Einmal-Ticket).
+        if (_vnc) { try { _vnc.disconnect(); } catch (e) {} _vnc = null; }
     });
 
     if (window.refreshBranding) try { window.refreshBranding(); } catch(e){}

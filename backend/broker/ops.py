@@ -241,6 +241,16 @@ def _op_systemctl(args, stream):
     return _run(cmd, timeout=60)
 
 
+def _op_lock_screen(args, stream):
+    """Desktop-Sitzung auf seat0 sperren – nach dem Ende des Desktop-Zugriffs
+    ueber noVNC (Betreiberentscheid 2026-12-02). Keine Argumente: gesperrt wird
+    immer die Sitzung auf seat0, nie ein frei waehlbares Konto."""
+    from backend import desktop_control
+    ok = desktop_control.lock_desktop_screen(warten_s=10)
+    return {"ok": ok, "rc": 0 if ok else 1, "stdout": "Bildschirm gesperrt" if ok else "",
+            "stderr": "" if ok else "Sperre nicht bestaetigt (siehe Broker-Journal)"}
+
+
 def _op_unlock_screen(args, stream):
     """Bildschirmsperre aufheben – Ziel NUR ein Konto aus ``_DESKTOP_USERS``.
 
@@ -1598,6 +1608,12 @@ _REGISTRY = {
         _op_systemctl,
         lambda a: f"systemctl:{a.get('action')}:{a.get('unit') or '-'}",
         lambda a: f"Dienststeuerung: systemctl {a.get('action')} {a.get('unit') or ''}".strip(),
+        True, (),
+    ),
+    "lock_screen": (
+        _op_lock_screen,
+        lambda a: "lock_screen",
+        lambda a: "Desktop-Bildschirm sperren (nach VNC-Zugriff)",
         True, (),
     ),
     "unlock_screen": (

@@ -349,6 +349,92 @@ def unlock_desktop_screen(target_user: str = "jarvis", erzwingen: bool = False) 
         print(f"[VNC] Screensaver-Unlock Fehler: {e}", flush=True)
 
 
+# Konsole nach dem Hochfahren sperren (Betreiberentscheid 2026-12-02).
+# Die automatische Anmeldung (50-jarvis-autologin.conf) braucht der Desktop
+# ueber noVNC – ohne Sperre sass aber jeder mit Zugang zur VM-Konsole
+# (vSphere) sofort in der Sitzung von `jarvis`. Gesperrt wird EINMAL je Boot
+# aus dem Broker-Start (start_jarvis_root.sh, Merker in /run); entsperrt wird
+# wie bisher beim Oeffnen des Desktops (unlock_desktop_screen) und, wenn der
+# Agent den Desktop braucht (tools/desktop.py).
+# Die dconf-Vorgabe `lock-enabled=false` steht dem nicht entgegen: sie regelt
+# nur die Sperre nach Leerlauf, `cinnamon-screensaver-command --lock` sperrt
+# trotzdem (gemessen DEV 2026-12-02, Kennwortfeld per Bildschirmfoto belegt).
+KONSOLE_GESPERRT_MERKER = "/run/jarvis-konsole-gesperrt"
+_SPERRE_WARTEN_S = 180
+
+
+def _desktop_sitzung_seat0() -> tuple | None:
+    """(Benutzer, uid) der grafischen Sitzung auf seat0 – nie Greeter, lightdm oder root."""
+    try:
+        r = subprocess.run(["loginctl", "list-sessions", "--no-legend"],
+                           capture_output=True, text=True, timeout=5)
+    except Exception:
+        return None
+    for line in r.stdout.splitlines():
+        parts = line.split()
+        # Format: SESSION UID USER SEAT LEADER CLASS ... (Spalten je nach Version)
+        if len(parts) < 4 or parts[3] != "seat0" or parts[2] in ("lightdm", "root"):
+            continue
+        if "greeter" in parts[4:]:
+            continue
+        if not parts[1].isdigit():
+            continue
+        return parts[2], parts[1]
+    return None
+
+
+def lock_desktop_screen(warten_s: float = _SPERRE_WARTEN_S) -> bool:
+    """Sperrt die Desktop-Sitzung auf seat0. True nur, wenn die Sperre BESTAETIGT ist.
+
+    Wartet bis zu ``warten_s`` auf Sitzung und Bildschirmschoner – beim Boot
+    laeuft der Broker-Start parallel zu lightdm/Cinnamon. Bestaetigt wird ueber
+    ``--query`` (Bildschirmschoner aktiv), nicht ueber den Rueckgabewert."""
+    frist = time.monotonic() + max(0.0, warten_s)
+    letzter = "keine Desktop-Sitzung auf seat0"
+    while True:
+        sitzung = _desktop_sitzung_seat0()
+        if sitzung:
+            user, uid = sitzung
+            bus = f"/run/user/{uid}/bus"
+            if Path(bus).exists():
+                env = {"PATH": _SYSPFAD, "LANG": "C", "LC_ALL": "C", "DISPLAY": ":0",
+                       "DBUS_SESSION_BUS_ADDRESS": f"unix:path={bus}",
+                       "XDG_RUNTIME_DIR": f"/run/user/{uid}", "HOME": f"/home/{user}"}
+                als = [_bin("runuser"), "-u", user, "--"]
+                try:
+                    r = subprocess.run(als + ["cinnamon-screensaver-command", "--lock"],
+                                       env=env, capture_output=True, text=True, timeout=10)
+                    if r.returncode == 0:
+                        time.sleep(1)
+                        q = subprocess.run(als + ["cinnamon-screensaver-command", "--query"],
+                                           env=env, capture_output=True, text=True, timeout=10)
+                        if "is active" in q.stdout:
+                            print(f"[Konsole] Desktop-Sitzung von '{user}' gesperrt.", flush=True)
+                            # Die Entsperr-Bremse gilt nicht ueber eine Sperre hinweg:
+                            # wer den Desktop gleich wieder oeffnet, muss entsperrt werden.
+                            global _zuletzt_entsperrt
+                            _zuletzt_entsperrt = -1e9
+                            return True
+                        letzter = f"Abfrage nach dem Sperren: {q.stdout.strip()[:80]!r}"
+                    else:
+                        letzter = f"Sperrbefehl rc={r.returncode}: {(r.stderr or r.stdout).strip()[:120]}"
+                except FileNotFoundError:
+                    # Kein Cinnamon: logind bitten, die Sitzung zu sperren (wirkt bei
+                    # Desktops, die auf das Lock-Signal hoeren) – unbestaetigt.
+                    subprocess.run(["loginctl", "lock-sessions"], capture_output=True, timeout=5)
+                    print("[Konsole] WARNUNG: cinnamon-screensaver fehlt – nur 'loginctl lock-sessions' "
+                          "gesendet, Sperre unbestaetigt.", flush=True)
+                    return False
+                except Exception as e:
+                    letzter = f"Fehler: {e}"
+            else:
+                letzter = f"Sitzungsbus {bus} fehlt noch"
+        if time.monotonic() >= frist:
+            print(f"[Konsole] WARNUNG: Desktop NICHT gesperrt ({letzter}).", flush=True)
+            return False
+        time.sleep(2)
+
+
 def switch_desktop_session(username: str):
     """Wechselt die aktive Desktop-Session zum angegebenen Benutzer via LightDM-Autologin."""
 
@@ -472,3 +558,10 @@ if __name__ == "__main__":  # python3 -m backend.desktop_control shm-aufraeumen 
         sys.exit(0 if _x11vnc_laeuft() else 1)
     elif sys.argv[1:] == ["vnc-beenden"]:
         x11vnc_beenden()
+    elif sys.argv[1:] == ["konsole-sperren"]:
+        # start_jarvis_root.sh, einmal je Boot. Merker NUR bei bestaetigter
+        # Sperre – sonst versucht es der naechste Broker-Start erneut.
+        if lock_desktop_screen():
+            Path(KONSOLE_GESPERRT_MERKER).write_text(time.strftime("%Y-%m-%dT%H:%M:%S\n"))
+            sys.exit(0)
+        sys.exit(1)

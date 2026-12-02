@@ -591,46 +591,53 @@ async def vnc_websocket_proxy(websocket: WebSocket):
 
     # Desktop-Sperre beim VNC-Connect automatisch aufheben
     asyncio.create_task(asyncio.to_thread(_unlock_desktop_screen))
-
-    async def ws_to_tcp():
-        """WebSocket-Frames → TCP."""
-        try:
-            while True:
-                msg = await websocket.receive()
-                if msg.get("type") == "websocket.receive":
-                    data = msg.get("bytes") or (msg.get("text", "").encode())
-                    if data:
-                        writer.write(data)
-                        await writer.drain()
-                elif msg.get("type") == "websocket.disconnect":
-                    break
-        except Exception:
-            pass
-        finally:
-            writer.close()
-
-    async def tcp_to_ws():
-        """TCP → WebSocket-Frames."""
-        try:
-            while True:
-                data = await reader.read(65536)
-                if not data:
-                    break
-                await websocket.send_bytes(data)
-        except Exception:
-            pass
-
-    done, pending = await asyncio.wait(
-        [asyncio.create_task(ws_to_tcp()), asyncio.create_task(tcp_to_ws())],
-        return_when=asyncio.FIRST_COMPLETED,
-    )
-    for task in pending:
-        task.cancel()
-
+    # Konsole wieder sperren, sobald die LETZTE VNC-Verbindung endet (Fenster
+    # geschlossen, Tab zu, Verbindung weg) – Betreiberentscheid 2026-12-02.
+    # try/finally: auch ein Abbruch (Dienst-Ende, CancelledError) zaehlt ab,
+    # sonst bliebe der Zaehler stehen und es wuerde nie mehr gesperrt.
+    _vnc_verbunden()
     try:
-        await websocket.close()
-    except Exception:
-        pass
+        async def ws_to_tcp():
+            """WebSocket-Frames → TCP."""
+            try:
+                while True:
+                    msg = await websocket.receive()
+                    if msg.get("type") == "websocket.receive":
+                        data = msg.get("bytes") or (msg.get("text", "").encode())
+                        if data:
+                            writer.write(data)
+                            await writer.drain()
+                    elif msg.get("type") == "websocket.disconnect":
+                        break
+            except Exception:
+                pass
+            finally:
+                writer.close()
+
+        async def tcp_to_ws():
+            """TCP → WebSocket-Frames."""
+            try:
+                while True:
+                    data = await reader.read(65536)
+                    if not data:
+                        break
+                    await websocket.send_bytes(data)
+            except Exception:
+                pass
+
+        done, pending = await asyncio.wait(
+            [asyncio.create_task(ws_to_tcp()), asyncio.create_task(tcp_to_ws())],
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+    finally:
+        _vnc_getrennt()
 
 
 def _ws_systemweit(benutzer: str) -> bool:
@@ -657,6 +664,51 @@ def _unlock_desktop_screen(target_user: str = "jarvis") -> None:
                                   user="system", timeout=180)
     if not res.get("ok"):
         print(f"[VNC] unlock_screen via Broker fehlgeschlagen: {res.get('error') or res.get('stderr')}", flush=True)
+
+
+# Konsole nach dem Desktop-Zugriff wieder sperren (Betreiberentscheid 2026-12-02).
+# Gezaehlt werden die offenen /ws/vnc-Verbindungen; endet die letzte, wird nach
+# einer kurzen Frist gesperrt – die Frist faengt ein Neuladen der Seite ab, ohne
+# dass die Konsole dazwischen auf- und zugeht.
+_VNC_SPERRE_NACH_S = 5.0
+_vnc_offen = 0
+_vnc_sperr_aufgaben: set = set()
+
+
+def _vnc_verbunden() -> None:
+    global _vnc_offen
+    _vnc_offen += 1
+
+
+def _vnc_getrennt() -> None:
+    global _vnc_offen
+    _vnc_offen = max(0, _vnc_offen - 1)
+    # Ob es die LETZTE war, entscheidet allein _vnc_ende_sperren nach der Frist
+    # (eine Pruefung, nicht zwei – sie faengt auch das Wiederverbinden ab).
+    aufgabe = asyncio.get_running_loop().create_task(_vnc_ende_sperren())
+    _vnc_sperr_aufgaben.add(aufgabe)
+    aufgabe.add_done_callback(_vnc_sperr_aufgaben.discard)
+
+
+async def _vnc_ende_sperren() -> None:
+    await asyncio.sleep(_VNC_SPERRE_NACH_S)
+    if _vnc_offen == 0:
+        await asyncio.to_thread(_lock_desktop_screen)
+
+
+def _lock_desktop_screen() -> None:
+    """Desktop-Sitzung sperren (Root-Operation ueber den Broker, Logik in
+    backend/desktop_control.py). Danach darf der Agent sofort wieder
+    entsperren – sein Takt (tools/desktop.py) wird zurueckgesetzt."""
+    from backend import broker_client
+    res = broker_client.call_sync("lock_screen", {}, user="system", timeout=60)
+    if not res.get("ok"):
+        print(f"[VNC] lock_screen via Broker fehlgeschlagen: {res.get('error') or res.get('stderr')}", flush=True)
+    try:
+        from backend.tools import desktop as _desktop_werkzeug
+        _desktop_werkzeug._zuletzt_entsperrt = -1e9
+    except Exception:
+        pass
 
 
 # ─── State ────────────────────────────────────────────────────────────

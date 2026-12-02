@@ -2582,6 +2582,12 @@
    "nl": "Servicebesturing: systemctl {w1}"
   },
   {
+   "de": "Desktop-Bildschirm sperren (nach VNC-Zugriff)",
+   "en": "Lock the desktop screen (after VNC access)",
+   "fr": "Verrouiller l'écran du bureau (après un accès VNC)",
+   "nl": "Bureaubladscherm vergrendelen (na VNC-toegang)"
+  },
+  {
    "de": "Desktop-Bildschirmsperre aufheben (VNC-Zugriff)",
    "en": "Unlock the desktop screen lock (VNC access)",
    "fr": "Lever le verrouillage de l'écran du bureau (accès VNC)",

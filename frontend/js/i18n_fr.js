@@ -3307,7 +3307,7 @@ _I18N.fr = {
     "kbgroups.perms_r_users": "Lecture seule – utilisateurs AD",
     "kbgroups.perms_r_groups": "Lecture seule – groupes AD",
     "kbgroups.perms_r_alle_hint": "Si la case est cochée, les champs « Lecture seule » sont sans effet.",
-    "kbgroups.perms_hint": "Lecture : les personnes indiquées ici trouvent les connaissances de ce groupe dans le chat, le support et les applications. Lecture et écriture : elles peuvent en plus les modifier sur la page /wissen et y affecter des documents. Les administrateurs voient et modifient tous les groupes ; eux seuls attribuent ces droits. Les documents sans groupe de connaissances ne sont lisibles que par les administrateurs.",
+    "kbgroups.perms_hint": "Lecture : les personnes indiquées ici trouvent les connaissances de ce groupe dans le chat, le support et les applications. Lecture et écriture : elles peuvent en plus les modifier sur la page /wissen et y affecter des documents. Les administrateurs voient et modifient tous les groupes tant que leurs droits d'administrateur sont activés via l'icône d'engrenage ; il n'est pas nécessaire de les indiquer ici pour cela. Sans cette activation et lors des exécutions automatiques, seules les entrées indiquées ici s'appliquent à eux aussi. Seuls les administrateurs attribuent ces droits et lisent les documents sans groupe de connaissances.",
     "kbgroups.perms_users": "Lecture et écriture – utilisateurs AD",
     "kbgroups.perms_groups": "Lecture et écriture – groupes AD",
     "kbgroups.perms_saved": "Autorisations enregistrées",

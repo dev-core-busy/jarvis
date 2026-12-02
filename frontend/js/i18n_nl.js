@@ -3308,7 +3308,7 @@ _I18N.nl = {
     "kbgroups.perms_r_users": "Alleen lezen – AD-gebruikers",
     "kbgroups.perms_r_groups": "Alleen lezen – AD-groepen",
     "kbgroups.perms_r_alle_hint": "Is het vinkje gezet, dan hebben de velden ‘Alleen lezen’ geen effect.",
-    "kbgroups.perms_hint": "Lezen: wie hier staat, vindt de kennis van deze groep in de chat, in support en in de apps. Lezen en schrijven: kan deze bovendien bewerken op de pagina /wissen en documenten toewijzen. Beheerders zien en bewerken alle groepen; alleen zij kennen deze rechten toe. Documenten zonder kennisgroep kunnen alleen door beheerders worden gelezen.",
+    "kbgroups.perms_hint": "Lezen: wie hier staat, vindt de kennis van deze groep in de chat, in support en in de apps. Lezen en schrijven: kan deze bovendien bewerken op de pagina /wissen en documenten toewijzen. Beheerders zien en bewerken alle groepen zolang hun beheerdersrechten via het tandwielpictogram zijn ontgrendeld; daarvoor hoeven ze hier niet te staan. Zonder ontgrendeling en bij automatische uitvoeringen gelden ook voor hen alleen de vermeldingen hier. Alleen beheerders kennen deze rechten toe en lezen documenten zonder kennisgroep.",
     "kbgroups.perms_users": "Lezen en schrijven – AD-gebruikers",
     "kbgroups.perms_groups": "Lezen en schrijven – AD-groepen",
     "kbgroups.perms_saved": "Rechten opgeslagen",

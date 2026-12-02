@@ -1013,6 +1013,8 @@
                     if (window.MailVersand) window.MailVersand.onShow();
                     // Ausgangsfilter (ausgangsfilter.js) – dieselbe Lage
                     if (window.Ausgangsfilter) window.Ausgangsfilter.onShow();
+                    // Startschutz (grub_schutz.js) – dieselbe Lage
+                    if (window.GrubSchutz) window.GrubSchutz.onShow();
                     if (window.agentKeysOnShow) window.agentKeysOnShow();
                 } else if (target === 'instructions' && tabInstructions) {
                     tabInstructions.style.display = '';
@@ -1732,6 +1734,8 @@
             if (window.RdpSchalter) window.RdpSchalter.onShow();
             // Ebenso der Ausgangsfilter (ausgangsfilter.js, idempotent) – fehlte hier
             if (window.Ausgangsfilter) window.Ausgangsfilter.onShow();
+            // Startschutz (grub_schutz.js) – dieselbe Lage
+            if (window.GrubSchutz) window.GrubSchutz.onShow();
             // Ebenso der E-Mail-Versand (mailversand.js, idempotent)
             if (window.MailVersand) window.MailVersand.onShow();
             // Aus demselben Grund die Agent-API-Keys: ist ihr Abschnitt gemerkt

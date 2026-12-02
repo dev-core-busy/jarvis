@@ -48,7 +48,10 @@ W = os.environ.get("JARVIS_AIDE_WURZEL", "")
 
 PFADE = ("/etc/jarvis/broker.conf", "/etc/jarvis/broker-policy.json", "/etc/jarvis/broker-freigabe.state",
          # Ausgangsfilter (D1): Konfiguration aus der Oberflaeche, Satz aus ausgang.sh
-         "/etc/jarvis/ausgang.conf", "/etc/jarvis/ausgang.nft")
+         "/etc/jarvis/ausgang.conf", "/etc/jarvis/ausgang.nft",
+         # GRUB-Kennwort (D6). grub.cfg bleibt sonst bewusst zur Durchsicht (Startweg);
+         # erklaert ist nur der eine Uebergang, den der Broker selbst erzeugt hat
+         "/etc/grub.d/01_jarvis_kennwort", "/boot/grub/grub.cfg")
 # Im (AIDE-ausgenommenen, root-eigenen 0700) Zustandsverzeichnis des Abgleichs
 ZUSTAND_DIR = "/var/lib/jarvis-aide"
 REGISTER = ZUSTAND_DIR + "/eigene.json"

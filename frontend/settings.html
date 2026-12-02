@@ -2242,6 +2242,35 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="security.aide_desc">Prüft jede Nacht, ob sich Dateien des Systems verändert haben. Änderungen, die ein Paket oder der signierte Stand dieser Anwendung erklärt, werden automatisch zum neuen Vergleichsstand. Alles andere wird hier zur Durchsicht vorgelegt und erst nach Ihrer Bestätigung übernommen.</small>
                                 </div>
 
+                                <!-- Startschutz (GRUB-Kennwort, Haertung D6): der Root-Broker
+                                     erzeugt das Kennwort und zeigt es EINMAL. Logik: grub_schutz.js
+                                     (window.GrubSchutz), Broker: backend/broker/grub.py, Regeln:
+                                     deploy/security/grub_kennwort.sh. Immer mit Freigabe-Code. -->
+                                <div class="tuning-group" id="grub-schutz">
+                                    <h4 class="tuning-group-title" data-i18n="gs.titel">Startschutz (GRUB)</h4>
+                                    <div class="jv-schalter-zeile">
+                                        <label class="toggle-switch">
+                                            <input type="checkbox" id="gs-an" disabled />
+                                            <span class="toggle-slider"></span>
+                                        </label>
+                                        <span class="jv-schalter-text" data-i18n="gs.schalter">Startmenü schützen</span>
+                                    </div>
+                                    <div id="gs-status" class="kb-hint" style="margin:0 0 4px;" data-i18n="gs.laedt">Status wird geladen…</div>
+                                    <button type="button" id="gs-neu" class="sec-btn" style="display:none;margin-top:4px;" data-i18n="gs.neu">Neues Kennwort erzeugen</button>
+                                    <div id="gs-result" class="sec-ssh-result" style="display:none;margin-top:8px;"></div>
+                                    <div id="gs-kennwort" class="sec-ssh-result ok" style="display:none;margin-top:8px;white-space:normal;">
+                                        <div style="font-weight:600;margin-bottom:6px;" data-i18n="gs.kw_titel">Kennwort jetzt im Tresor ablegen</div>
+                                        <div><span data-i18n="gs.kw_benutzer">Benutzer</span>: <code id="gs-kw-benutzer"></code></div>
+                                        <div style="margin:4px 0;"><span data-i18n="gs.kw_wert">Kennwort</span>: <code id="gs-kw-wert" style="user-select:all;font-size:0.95rem;"></code></div>
+                                        <div class="kb-hint" style="margin:6px 0;" data-i18n="gs.kw_hinweis">Es wird nur dieses eine Mal angezeigt und nirgends gespeichert. Geht es verloren, lässt sich hier ein neues erzeugen.</div>
+                                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                            <button type="button" id="gs-kopieren" class="sec-btn primary">Kopieren</button>
+                                            <button type="button" id="gs-fertig" class="sec-btn" data-i18n="gs.kw_fertig">Abgelegt, ausblenden</button>
+                                        </div>
+                                    </div>
+                                    <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="gs.hinweis">Schützt das Startmenü des Servers (GRUB). Ohne Schutz kann jeder mit Zugriff auf die Konsole, etwa in vSphere, beim Start die Anmeldung umgehen. Der normale Start und Neustarts laufen weiter ohne Abfrage. Das Kennwort wird automatisch erzeugt und nur im Notfall gebraucht, wenn jemand an der Konsole einen Starteintrag ändern muss. Ein- und Ausschalten brauchen den Freigabe-Code der Root-Freigaben.</small>
+                                </div>
+
                             </div>
                         </div>
 
@@ -7091,9 +7120,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=577"></script>
-    <script src="/static/js/i18n_fr.js?v=51"></script>
-    <script src="/static/js/i18n_nl.js?v=35"></script>
+    <script src="/static/js/i18n.js?v=578"></script>
+    <script src="/static/js/i18n_fr.js?v=52"></script>
+    <script src="/static/js/i18n_nl.js?v=36"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7139,6 +7168,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/fernzugang.js?v=9"></script>
     <script src="/static/js/mailversand.js?v=9"></script>
     <script src="/static/js/ausgangsfilter.js?v=5"></script>
+    <script src="/static/js/grub_schutz.js?v=1"></script>
     <script src="/static/js/totp_admin.js?v=7"></script>
     <script src="/static/js/ldap_picker.js?v=18"></script>
     <script src="/static/js/freigabe_dialog.js?v=3"></script>
@@ -7163,7 +7193,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/settings_search.js?v=7"></script>
     <script src="/static/js/loeschkonzept.js?v=3"></script>
     <script src="/static/js/wissensgraph_steuerung.js?v=2"></script>
-    <script src="/static/js/app.js?v=286"></script>
+    <script src="/static/js/app.js?v=287"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist) -->
 <script src="/static/vendor/clippy/jquery-3.7.1.min.js"></script>
 <script src="/static/vendor/clippy/clippy.min.js"></script>

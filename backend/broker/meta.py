@@ -208,6 +208,24 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
                      rc=erg.get("rc"), detail=str(erg.get("meldung", ""))[:200], peer=peer)
         return erg
+    # ── GRUB-Kennwort (Haertung D6, Regeln in deploy/security/grub_kennwort.sh) ──
+    if op == "broker.grub_status":
+        from backend.broker import grub
+        return grub.status()
+    # Das Audit nennt die Aktion, NIE das Kennwort – es steht nur in der Antwort
+    if op == "broker.grub":
+        from backend.broker import grub
+        aktion = str(args.get("aktion", ""))
+        if aktion not in ("setzen", "entfernen"):
+            return {"ok": False, "meldung": f"Unbekannte Aktion: {aktion[:40]}"}
+        audit_key = f"{op}:{aktion}"
+        fehler = _nachweis(args, by, op, audit_key, peer)
+        if fehler:
+            return fehler
+        erg = grub.setzen() if aktion == "setzen" else grub.entfernen()
+        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
+                     rc=erg.get("rc"), detail=str(erg.get("meldung", ""))[:200], peer=peer)
+        return erg
     # Schluessel hinterlegen/entfernen: IMMER mit Code – ein Schluessel ist ein
     # dauerhafter Weg zu root, der Jarvis ueberlebt (Schranken in fernzugang.py)
     if op == "broker.ssh_schluessel":

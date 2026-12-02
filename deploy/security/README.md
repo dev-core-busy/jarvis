@@ -150,6 +150,26 @@ dabei weg.
 `--anwenden`. Liegt die eigene Sitzung nicht in den Netzen, bricht das Skript ab.
 Wer über Tailscale administriert, nimmt `100.64.0.0/10` mit auf.
 
+## GRUB-Kennwort (Härtung D6)
+
+**In der Oberfläche:** *Einstellungen → KI & System → Paket-Updates und Integrität →
+Startschutz (GRUB)*. Der Schalter lässt den Root-Broker ein Kennwort erzeugen und
+einrichten (Freigabe-Code nötig). Es wird **einmal** angezeigt und gehört in den Tresor;
+gespeichert wird nur der PBKDF2-Wert. Verloren heißt: dort ein neues erzeugen.
+
+Geschützt sind das Bearbeiten der Starteinträge (`e`) und die GRUB-Konsole (`c`),
+Benutzer `grubadmin`. Der normale Start bleibt ohne Abfrage, auch nach Kernel-Updates.
+
+Auf der Konsole, falls die Oberfläche nicht erreichbar ist (als root):
+
+```bash
+bash /usr/local/lib/jarvis-broker/deploy/security/grub_kennwort.sh --pruefen
+bash /usr/local/lib/jarvis-broker/deploy/security/grub_kennwort.sh --setzen      # fragt ein eigenes Kennwort ab
+bash /usr/local/lib/jarvis-broker/deploy/security/grub_kennwort.sh --entfernen
+```
+
+Boot-Probe in einer Wegwerf-VM: `python3 tests/live_grub_kennwort.py`.
+
 ## Abhängigkeiten, CI, Node (BSI M6)
 
 - **Sicherheits-CI** `.github/workflows/sicherheit.yml` (Push, PR, wöchentlich):

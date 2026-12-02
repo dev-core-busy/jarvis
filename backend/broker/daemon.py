@@ -30,6 +30,9 @@ Meta-Operationen (Admin-UI), Regeln in backend/broker/meta.py:
 - broker.ausgang_status – Ausgangsfilter (D1): Konfiguration, geladen, Protokoll {stunden}
 - broker.ausgang        – {aktion: pruefen|speichern|entfernen, text, nachweis};
                           speichern/entfernen nur mit Freigabe-Code (ausgang.py)
+- broker.grub_status    – GRUB-Kennwort (D6): geschuetzt, eingerichtet, Hinweise
+- broker.grub           – {aktion: setzen|entfernen, nachweis}; nur mit Freigabe-Code,
+                          das erzeugte Kennwort steht einmal in der Antwort (grub.py)
 - broker.mailversand_status – E-Mail-Versand: Postfix, Empfaenger, Relay, Quellen
 - broker.mailversand     – {aktion: einrichten|speichern|test, …}; ohne Freigabe-Code
 - broker.mail_melden     – {art, benutzer, kanal, muster, ip, anzahl}: Sicherheitsmeldung

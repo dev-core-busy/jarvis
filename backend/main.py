@@ -12205,6 +12205,45 @@ async def broker_ausgang(request: Request, user: str = Depends(require_local_aut
                         status_code=200 if res.get("ok") else 409)
 
 
+@app.get("/api/broker/grub/status")
+async def broker_grub_status(request: Request, user: str = Depends(require_local_auth)):
+    """GRUB-Kennwort (Haertung D6): verfuegbar, eingerichtet, geschuetzt, Hinweise.
+    Liest nur (Admin)."""
+    from backend import broker_client
+    res = await broker_client.call("broker.grub_status", {}, user=user, timeout=60)
+    if not res.get("ok"):
+        return JSONResponse({"ok": False, "error": res.get("error", "Broker nicht erreichbar")},
+                            status_code=502)
+    res.pop("type", None)
+    return JSONResponse(res)
+
+
+@app.post("/api/broker/grub")
+async def broker_grub(request: Request, user: str = Depends(require_local_auth)):
+    """GRUB-Kennwort erzeugen und setzen bzw. entfernen (Admin, immer mit Freigabe-Code,
+    den der BROKER prueft). Body: {aktion: setzen|entfernen, nachweis}. Das Kennwort
+    erzeugt der Broker; es steht genau einmal in dieser Antwort und wird nirgends
+    gespeichert – deshalb no-store."""
+    try:
+        body = await _json_objekt(request)
+    except Exception:  # noqa: BLE001
+        body = {}
+    aktion = str(body.get("aktion") or "").strip()
+    if aktion not in ("setzen", "entfernen"):
+        return JSONResponse({"ok": False, "error": "aktion: setzen|entfernen"}, status_code=400)
+    args = {"aktion": aktion, "by": user, "nachweis": str(body.get("nachweis") or "").strip()[:12]}
+    from backend import broker_client
+    res = await broker_client.call("broker.grub", args, user=user, timeout=240)
+    if not res.get("ok") and res.get("grund"):
+        return JSONResponse({"ok": False, "grund": res.get("grund"),
+                             "error": res.get("error", "")}, status_code=403)
+    antwort = {"ok": bool(res.get("ok")), "meldung": res.get("meldung") or res.get("error", "")}
+    if antwort["ok"] and aktion == "setzen":
+        antwort["benutzer"], antwort["kennwort"] = res.get("benutzer", ""), res.get("kennwort", "")
+    return JSONResponse(antwort, status_code=200 if antwort["ok"] else 409,
+                        headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/broker/mailversand/status")
 async def broker_mailversand_status(request: Request, user: str = Depends(require_local_auth)):
     """E-Mail-Versand (backend/mail_meldung.py): Postfix installiert/aktiv, lauscht

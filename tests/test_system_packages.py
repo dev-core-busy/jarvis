@@ -520,8 +520,43 @@ schnitt = I18N.find("'wissen.cpu_load': 'CPU load'")
 de = set(re.findall(r"'(pkg\.[a-z_]+)':", I18N[:schnitt]))
 en = set(re.findall(r"'(pkg\.[a-z_]+)':", I18N[schnitt:]))
 check("alle pkg.*-Texte gibt es in DE und EN", de and de == en, sorted(de ^ en))
-benutzt = set(re.findall(r"T\('(pkg\.[a-z_]+)'", JS))
-check("und jeder im JS benutzte Schluessel existiert", benutzt <= de, sorted(benutzt - de))
+
+
+def benutzte_schluessel(js):
+    """``(schluessel, unklar)`` – alle pkg.*-Texte, die das JS anfordert.
+
+    Ein zusammengesetzter Schluessel (``T('pkg.x_' + h.stufe, VORGABE[h.stufe])``)
+    ist nur ein ANFANG: bis 2026-12-02 galt er als ganzer Schluessel und fehlte
+    damit immer (Fehlalarm, Commit 8257e7ef). Er wird ueber seine Vorgabe-Tabelle
+    aufgeloest, also verlangt JEDE Stufe der Tabelle einen Text. Laesst er sich
+    nicht aufloesen (keine Tabelle, anderer Index, leer), steht er in ``unklar``:
+    eine Pruefung, die ihn still ausliesse, faende einen fehlenden Text nie.
+    """
+    fest = set(re.findall(r"T\('(pkg\.[a-z_]+)'(?!\s*\+)", js))
+    unklar = []
+    for m in re.finditer(r"T\('(pkg\.[a-z_]+)'\s*\+\s*", js):
+        teil = re.match(r"([\w.]+)\s*,\s*(\w+)\[([\w.]+)\]\s*\)", js[m.end():])
+        tabelle = teil and teil.group(1) == teil.group(3) and re.search(
+            r"var %s = \{\n(.*?)\n\s*\};" % re.escape(teil.group(2)), js, re.S)
+        stufen = re.findall(r"(?m)^\s*(\w+):\s*'", tabelle.group(1)) if tabelle else []
+        if stufen:
+            fest |= {m.group(1) + s for s in stufen}
+        else:
+            unklar.append(m.group(1))
+    return fest, unklar
+
+
+_tab = "var V = {\n    a: 'x',\n    b: 'y'\n};\n"
+check("Positivkontrolle: feste und zusammengesetzte Schluessel werden getrennt gelesen",
+      benutzte_schluessel(_tab + "T('pkg.fest', 'F'); T('pkg.x_' + h.s, V[h.s])")
+      == ({"pkg.fest", "pkg.x_a", "pkg.x_b"}, []))
+check("Positivkontrolle: ohne passende Vorgabe-Tabelle gilt er als unklar, nicht als geprueft",
+      [benutzte_schluessel(q)[1] for q in (
+          "T('pkg.x_' + h.s, V[h.s])", _tab + "T('pkg.x_' + h.s, 'fest')", _tab + "T('pkg.x_' + h.s, V[h.t])")]
+      == [["pkg.x_"]] * 3)
+benutzt, unklar = benutzte_schluessel(JS)
+check("und jeder im JS benutzte Schluessel existiert", benutzt and benutzt <= de, sorted(benutzt - de))
+check("…auch jeder zusammengesetzte ist ueber seine Vorgabe-Tabelle aufgeloest", not unklar, unklar)
 # Der Wert IST kein Installationsdatum - dpkg fuehrt keines. Eine Anzeige, die
 # das behauptet, sagt etwas, das sie nicht weiss.
 check("die Oberflaeche sagt, was das Datum wirklich ist",

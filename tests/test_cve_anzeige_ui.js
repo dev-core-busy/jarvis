@@ -25,11 +25,12 @@ function check(cond, label, detail) {
 // Funktionen per Name aus dem Syntaxbaum schneiden (nicht per Text).
 const baum = acorn.parse(QUELLE, { ecmaVersion: 'latest', sourceType: 'script' });
 const funktionen = {};
-let rang = null;
+let rang = null, hierVorgabe = null;
 (function lauf(k) {
     if (!k || typeof k.type !== 'string') return;
     if (k.type === 'FunctionDeclaration' && k.id) funktionen[k.id.name] = QUELLE.slice(k.start, k.end);
     if (k.type === 'VariableDeclarator' && k.id && k.id.name === 'CVE_RANG') rang = QUELLE.slice(k.init.start, k.init.end);
+    if (k.type === 'VariableDeclarator' && k.id && k.id.name === 'HIER_VORGABE') hierVorgabe = QUELLE.slice(k.init.start, k.init.end);
     for (const w of Object.values(k)) {
         if (Array.isArray(w)) w.forEach(lauf);
         else if (w && typeof w.type === 'string') lauf(w);
@@ -44,10 +45,14 @@ const NOETIG = ['esc', 'klasseText', 'einstufungText', 'trackerLink', 'befundLin
                 // Zusatz "laut Debian unwichtig", seit 2026-11-24
                 'kevDebianUnwichtig', 'kevKopf',
                 // Tooltip mit den betroffenen Paketen, seit 2026-12-01
-                'kevPaketeTitel'];
+                'kevPaketeTitel',
+                // EPSS als weltweiter Wert, ausgegraut bei "laut Debian unwichtig", seit 2026-12-02
+                'epssKurz', 'epssGedaempft',
+                // Betroffenheit HIER (Programme, Ports, Firewall), seit 2026-12-02
+                'hierText', 'hierZeile', 'hierUeberBibliothek'];
 const fehlt = NOETIG.filter(function (n) { return !funktionen[n]; });
-if (fehlt.length || !rang) {
-    console.log('ABBRUCH: nicht gefunden: ' + fehlt.concat(rang ? [] : ['CVE_RANG']).join(', '));
+if (fehlt.length || !rang || !hierVorgabe) {
+    console.log('ABBRUCH: nicht gefunden: ' + fehlt.concat(rang ? [] : ['CVE_RANG'], hierVorgabe ? [] : ['HIER_VORGABE']).join(', '));
     process.exit(2);
 }
 // T liefert die deutsche Vorgabe; "gesehen" ist leer.
@@ -55,7 +60,8 @@ if (fehlt.length || !rang) {
 // traefe sonst nur die lokale Kopie), gesetzt ueber setze().
 const prolog = 'function T(k, d) { return d; }\nvar _gesehen = {}, _nurLuecken = false, _nurUngesehen = false;\n'
     + 'function cveGesehen() { return _gesehen; }\nvar _cve = { laeuft: false };\n'
-    + 'var CVE_RANG = ' + rang + ';\nvar TITEL_MAX_PAKETE = 12;\n';
+    + 'var CVE_RANG = ' + rang + ';\nvar TITEL_MAX_PAKETE = 12;\n'
+    + 'var HIER_VORGABE = ' + hierVorgabe + ';\n';
 const AUSFUEHREN = NOETIG.filter(function (n) { return n !== 'zeichnen' && n !== 'cveBlock'; });
 const api = new Function(prolog + AUSFUEHREN.map(function (n) { return funktionen[n]; }).join('\n')
     + '\nreturn { befundZeilen: befundZeilen, inPaketliste: inPaketliste, einzelKnopf: einzelKnopf,'
@@ -289,11 +295,66 @@ check(zusatz(zeile({ kev: Object.assign({}, KEV, { ransomware: false }) })).inde
           'kev=' + w + ': keine KEV-Markierung', h.slice(0, 200));
 });
 const mitEpss = zeile({ epss: 0.4321, epss_perzentil: 0.987 });
-check(/Ausnutzung wahrscheinlich zu 43 %/.test(mitEpss), 'EPSS als Prozent in der Zeile', mitEpss.slice(0, 400));
+check(/weltweit ausgenutzt: 43 % \(EPSS\)/.test(mitEpss), 'EPSS als Prozent in der Zeile, als WELTWEITER Wert benannt', mitEpss.slice(0, 400));
+// Der Tooltip muss sagen, was der Wert NICHT aussagt – sonst liest sich
+// "90 %" neben "laut Debian unwichtig" als Widerspruch (2026-12-02).
+check(/irgendwo auf der Welt/.test(mitEpss) && /Ob gerade dieser Server angreifbar ist, sagt der Wert nicht/.test(mitEpss),
+      'Tooltip: weltweit, nicht dieser Server', mitEpss.slice(0, 600));
+function epssSpan(h) {
+    const m = /<span class="([^"]*jv-pkg-cve-epss[^"]*)" title="([^"]*)"/.exec(h);
+    return m ? { kl: m[1].split(/\s+/), titel: m[2] } : null;
+}
+const unw = epssSpan(zeile({ einstufung: 'unimportant', epss: 0.9 }));
+const hoch = epssSpan(zeile({ einstufung: 'high', epss: 0.9 }));
+const pyUnw = epssSpan(zeile({ bereich: 'python', einstufung: 'unimportant', epss: 0.9 }));
+check(!!unw && !!hoch && !!pyUnw, 'EPSS-Angabe als eigenes Element auffindbar', JSON.stringify([unw, hoch, pyUnw]));
+check(!!unw && unw.kl.indexOf('ist-gedaempft') >= 0 && /kaum Aussagekraft/.test(unw.titel),
+      'Debian "unwichtig": EPSS ausgegraut, Tooltip begruendet es', JSON.stringify(unw));
+check(!!hoch && hoch.kl.indexOf('ist-gedaempft') < 0 && !/kaum Aussagekraft/.test(hoch.titel),
+      'Debian "hoch": EPSS NICHT ausgegraut', JSON.stringify(hoch));
+check(!!pyUnw && pyUnw.kl.indexOf('ist-gedaempft') < 0,
+      'Nicht-Debian-Befund: keine Daempfung (Einstufung gibt es nur vom Debian-Tracker)', JSON.stringify(pyUnw));
 check(/höher als bei 98\.7 %|höher als bei 98,7 %/.test(mitEpss), 'Tooltip nennt das Perzentil', mitEpss.slice(0, 500));
-check(zeile({ epss: null }).indexOf('Ausnutzung') < 0, 'ohne EPSS-Wert keine EPSS-Angabe');
+check(zeile({ epss: null }).indexOf('EPSS') < 0, 'ohne EPSS-Wert keine EPSS-Angabe');
 check(/höher als bei 99[.,]9 %/.test(zeile({ epss: 0.9, epss_perzentil: 0.9996 })),
       'Perzentil wird abgerundet (nie "hoeher als bei 100 %")');
+// ── Betroffenheit HIER (Programme, Ports, Firewall), seit 2026-12-02 ────────
+function hierDiv(h) {
+    const m = /<div class="jv-pkg-cve-hier ([^"]*)" title="([^"]*)">([^<]*)<\/div>/.exec(h);
+    return m ? { kl: m[1], titel: m[2], text: m[3] } : null;
+}
+const hExt = hierDiv(zeile({ hier: { stufe: 'extern', programme: ['sshd (ssh.service)'], ports: ['22/tcp'], weitere: 2 } }));
+check(!!hExt && /(^| )ist-extern( |$)/.test(hExt.kl) && /von außen erreichbar/.test(hExt.text)
+      && /sshd \(ssh\.service\) nimmt/.test(hExt.text) && /22\/tcp/.test(hExt.text)
+      && /Weitere Programme, die das Paket nutzen: 2\.$/.test(hExt.text),
+      'extern: Satz nennt Programm und Port; die weiteren als eigener Satz am Ende', JSON.stringify(hExt));
+check(!!hExt && /Momentaufnahme/.test(hExt.titel) && /Voraussetzungen der Lücke/.test(hExt.titel),
+      'Tooltip: Momentaufnahme, Voraussetzungen werden NICHT geprueft', hExt && hExt.titel);
+const hRuht = hierDiv(zeile({ hier: { stufe: 'ruht', programme: [], ports: [], weitere: 0 } }));
+check(!!hRuht && /nicht in Gebrauch/.test(hRuht.text) && hRuht.text.indexOf('{') < 0,
+      'ruht: eigener Satz ohne offene Platzhalter', JSON.stringify(hRuht));
+const hUnb = hierDiv(zeile({ hier: { stufe: 'unbekannt', programme: [], ports: [], weitere: 0 } }));
+check(!!hUnb && /nicht ermittelt/.test(hUnb.text), '"unbekannt" wird als solches benannt (keine Entwarnung)', JSON.stringify(hUnb));
+// Jede Stufe des Backends hat einen Satz – Liste aus dem Modul GELESEN, nicht abgetippt.
+const BT = fs.readFileSync(path.join(__dirname, '..', 'backend', 'betroffenheit.py'), 'utf8');
+const stufenM = /^STUFEN = \(([^)]*)\)/m.exec(BT);
+const stufen = stufenM ? (stufenM[1].match(/"([a-z_]+)"/g) || []).map(function (x) { return x.slice(1, -1); }).concat(['kernel', 'unbekannt']) : [];
+check(stufen.length >= 8, 'Positivkontrolle: Stufen aus betroffenheit.py gelesen', stufen.join(','));
+const ohneSatz = stufen.filter(function (st) { return !hierDiv(zeile({ hier: { stufe: st, programme: ['x'], ports: ['1/tcp'], weitere: 0 } })); });
+check(stufen.length > 0 && ohneSatz.length === 0, 'jede Stufe des Backends erzeugt eine Zeile', ohneSatz.join(','));
+check(!hierDiv(zeile({})), 'Befund ohne Feld (alte Pruefung): keine Zeile');
+// Nur eine mitgeladene Bibliothek: der Satz SAGT es (DEV 2026-12-02: libuuid im
+// Jarvis-Dienst machte sonst jede util-linux-Luecke "von aussen erreichbar").
+const hBib = hierDiv(zeile({ hier: { stufe: 'extern', programme: ['python3.13 (jarvis.service)'], ports: ['443/tcp'], weitere: 0, ueber: 'bibliothek' } }));
+check(!!hBib && /mitgeladene Datei/.test(hBib.text) && /ist-bibliothek/.test(hBib.kl),
+      'ueber Bibliothek: Zusatzsatz und eigene Klasse', JSON.stringify(hBib));
+check(!!hExt && !/mitgeladene Datei/.test(hExt.text) && !/ist-bibliothek/.test(hExt.kl), 'eigenes Programm: kein Zusatzsatz');
+const hBibRuht = hierDiv(zeile({ hier: { stufe: 'ruht', programme: [], ports: [], weitere: 0, ueber: 'bibliothek' } }));
+check(!!hBibRuht && !/mitgeladene Datei/.test(hBibRuht.text), 'ruht: kein Bibliothekssatz');
+check(!hierDiv(zeile({ hier: { stufe: 'erfunden' } })), 'unbekannte Stufe: keine Zeile');
+const hEsc = zeile({ hier: { stufe: 'lokal', programme: ['<img src=x>'], ports: [], weitere: 0 } });
+check(hEsc.indexOf('<img') < 0 && hEsc.indexOf('&lt;img') >= 0, 'Programmname wird maskiert', hEsc.slice(0, 300));
+
 check(api.prozentText(0.00043).replace(',', '.') === '0.04 %' && api.prozentText(0.0123).replace(',', '.') === '1.2 %'
       && api.prozentText(0.5) === '50 %', 'Prozentformat je Groessenordnung',
       [api.prozentText(0.00043), api.prozentText(0.0123), api.prozentText(0.5)].join(' | '));

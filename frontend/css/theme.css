@@ -1329,6 +1329,15 @@ button.jv-pkg-cve { cursor: pointer; }
 .jv-pkg-cve-id a { color: inherit; text-decoration: underline; }
 .jv-pkg-cve-e, .jv-pkg-cve-z, .jv-pkg-cve-t { color: var(--text-secondary); }
 .jv-pkg-cve-z { margin-top: 2px; }
+/* EPSS bei "laut Debian unwichtig": ausgegraut (syspackages.js, epssGedaempft) –
+   der weltweite Wert sagt ueber diesen Server dann kaum etwas. */
+.jv-pkg-cve-hier { margin-top: 2px; color: var(--text-primary); }
+/* Die Aussage traegt der Satz; die Staerke unterstreicht nur, wo es drauf ankommt. */
+.jv-pkg-cve-hier.ist-extern, .jv-pkg-cve-hier.ist-netz { font-weight: 600; }
+.jv-pkg-cve-hier.ist-bibliothek { font-weight: 400; }
+.jv-pkg-cve-hier.ist-ruht, .jv-pkg-cve-hier.ist-gesperrt, .jv-pkg-cve-hier.ist-lokal,
+.jv-pkg-cve-hier.ist-unbekannt { color: var(--text-secondary); }
+.jv-pkg-cve-epss.ist-gedaempft { color: var(--text-muted); opacity: .75; }
 .jv-pkg-cve-t { margin-top: 2px; font-size: .74rem; }
 .jv-pkg-cve-andere { margin-top: 6px; }
 .jv-pkg-cve-andere > summary { cursor: pointer; color: var(--text-primary); }

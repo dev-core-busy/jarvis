@@ -2708,6 +2708,12 @@
    "nl": "Service met een oude programmaversie herstarten: {w1}"
   },
   {
+   "de": "Laufende Programme, lauschende Ports und Firewall-Freigaben lesen (Einordnung der Sicherheitsluecken, nur lesend)",
+   "en": "Read running programs, listening ports and firewall rules (classification of vulnerabilities, read-only)",
+   "fr": "Lire les programmes en cours, les ports en écoute et les règles du pare-feu (classement des failles, lecture seule)",
+   "nl": "Actieve programma's, luisterende poorten en firewallregels lezen (indeling van kwetsbaarheden, alleen lezen)"
+  },
+  {
    "de": "Zustand des AIDE-Abgleichs abfragen",
    "en": "Query the state of the AIDE comparison",
    "fr": "Consulter l'état de la comparaison AIDE",

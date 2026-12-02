@@ -662,6 +662,18 @@ def _op_cve_beheben(args, stream):
     return {"ok": True, "rc": 0, "result": erg, "stdout": "", "stderr": ""}
 
 
+def _op_betroffenheit_lage(args, stream):
+    """Lage dieses Servers fuer die Einordnung "Betroffenheit hier" der
+    CVE-Pruefung (``backend/betroffenheit.py``): laufende Programme mit
+    systemd-Einheit, geladene Dateien, lauschende Ports und deren Freigabe in
+    der Firewall. Nur lesend und ohne Argumente – nur root sieht, welcher
+    Prozess welchen Socket haelt und welche Bibliotheken er geladen hat.
+    Auditiert wie jede Op (kein READONLY_OPS-Eintrag): sie laeuft nur mit
+    der Pruefung, nicht beim Oeffnen einer Seite."""
+    from backend import betroffenheit
+    return {"ok": True, "rc": 0, "result": betroffenheit.lage_erfassen(), "stdout": "", "stderr": ""}
+
+
 def _op_tika_setup(args, stream):
     """Java + tika-app.jar bereitstellen (OneNote-Import, ``*.one``).
 
@@ -1717,6 +1729,12 @@ _REGISTRY = {
                                  else "auch regulaere Quelle")
                    + (", vorher Paketindex aktualisieren" if a.get("index") is True else "")
                    + "; kein Aufraeumen, kein Neustart)"),
+        True, (),
+    ),
+    "betroffenheit_lage": (
+        _op_betroffenheit_lage, lambda a: "betroffenheit_lage",
+        lambda a: "Laufende Programme, lauschende Ports und Firewall-Freigaben lesen "
+                  "(Einordnung der Sicherheitsluecken, nur lesend)",
         True, (),
     ),
     "tika_setup": (

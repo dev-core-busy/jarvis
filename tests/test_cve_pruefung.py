@@ -71,6 +71,10 @@ def ende(code=None):
 
 
 from backend import cve_apt, cve_pruefung  # noqa: E402
+from backend import betroffenheit  # noqa: E402
+# Betroffenheit HIER fragt sonst den ECHTEN Broker (auf einem Server als root
+# lokal ausgefuehrt) – gemessen wird sie in tests/test_betroffenheit.py.
+betroffenheit._lage_holen = lambda: {"ok": False, "hinweis": "im Waechter abgeklemmt"}
 
 if Path(cve_pruefung.DATEN) != SANDKASTEN:
     print("ABBRUCH: Datenordner zeigt aus dem Sandkasten heraus:", cve_pruefung.DATEN)

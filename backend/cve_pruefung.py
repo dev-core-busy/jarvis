@@ -1636,6 +1636,15 @@ def pruefen() -> dict:
         for b in befunde:
             b["kev"] = None
             b["epss"] = b["epss_perzentil"] = None
+    # Betroffenheit HIER (laufende Programme, Ports, Firewall) – NACH der
+    # Bedrohungslage: EPSS/KEV sagen "irgendwo", das hier sagt "auf diesem Server".
+    try:
+        from backend import betroffenheit
+        hier = betroffenheit.ergaenzen(befunde)
+    except Exception as e:  # noqa: BLE001 – die Einordnung darf die Pruefung nicht kippen
+        hier = {"ok": False, "hinweis": f"{type(e).__name__}: {e}"[:200], "stand": ""}
+        for b in befunde:
+            b["hier"] = {"stufe": "unbekannt", "programme": [], "ports": [], "weitere": 0, "ueber": ""}
     zaehler = {k: 0 for k in KLASSEN}
     for b in befunde:
         zaehler[b["klasse"]] = zaehler.get(b["klasse"], 0) + 1
@@ -1644,7 +1653,7 @@ def pruefen() -> dict:
             "erzeugt_am": dt.datetime.fromtimestamp(jetzt).astimezone().isoformat(timespec="seconds"),
             "host": socket.gethostname(), "dauer_s": round(jetzt - t0, 1),
             "bereiche": bereiche, "befunde": befunde, "zaehler": zaehler, "behebung": None,
-            "veroeffentlichung": veroeff, "bedrohung": bedrohung}
+            "veroeffentlichung": veroeff, "bedrohung": bedrohung, "hier": hier}
 
 
 def einstellungen() -> dict:

@@ -809,8 +809,7 @@
         var bd = d.bedrohung;
         if (bd && kevAktiv(bd)) zeilen.push(kevText(bd.kev));
         if (bd && epssHat(bd)) {
-            zeilen.push(T('pkg.cve_epss', 'Ausnutzung wahrscheinlich zu') + ' ' + prozentText(bd.epss)
-                + ' (' + epssTitel(bd) + ')');
+            zeilen.push(epssKurz(bd) + ' – ' + epssTitel(bd));
         }
         var u = d.urteil, art = 'ok', kopf;
         var gefiltert = (d.befunde || []).length && u === 'betroffen';
@@ -956,17 +955,85 @@
         return !!b && typeof b.epss === 'number' && isFinite(b.epss);
     }
 
+    /* EPSS ist eine WELTWEITE Zahl: ob irgendwo Angriffsversuche auf die
+     * Kennung beobachtet werden – nicht, ob dieser Server angreifbar ist.
+     * Neben "laut Debian unwichtig" las sich "zu 90 %" wie ein Widerspruch
+     * (ECHT 2026-12-02, OpenSSH-Luecke nur unter musl ohne PAM). Deshalb
+     * nennt der Text "weltweit", und der Tooltip sagt, was der Wert NICHT
+     * aussagt. */
+    function epssKurz(b) {
+        return T('pkg.cve_epss', 'weltweit ausgenutzt: {p} (EPSS)').replace('{p}', prozentText(b.epss));
+    }
+
+    /* Debian stuft die Luecke fuer seine Pakete als unwichtig ein – der
+     * weltweite Wert sagt dann ueber diesen Server besonders wenig und wird
+     * ausgegraut. Gilt nur fuer Debian-Befunde (Einstufung vom Tracker). */
+    function epssGedaempft(b) {
+        return !!b && b.bereich === 'debian' && b.einstufung === 'unimportant';
+    }
+
     function epssTitel(b) {
-        var t = T('pkg.cve_epss_titel', 'Wahrscheinlichkeit, dass diese Lücke in den nächsten 30 Tagen ausgenutzt wird (EPSS)');
+        var t = T('pkg.cve_epss_titel', 'Wie wahrscheinlich ist es, dass in den nächsten 30 Tagen irgendwo auf der Welt Angriffsversuche auf diese Lücke beobachtet werden (EPSS)? Ob gerade dieser Server angreifbar ist, sagt der Wert nicht – das hängt davon ab, ob die Voraussetzungen der Lücke hier erfüllt sind (Bauart, Einstellungen, erreichbarer Dienst).');
         if (typeof b.epss_perzentil === 'number' && isFinite(b.epss_perzentil)) {
             // Abgerundet auf eine Stelle: aufgerundet stuende bei 0,996 "hoeher
             // als bei 100 %" da – eine Aussage, die nie stimmen kann.
             var p = Math.floor(b.epss_perzentil * 1000) / 10, pt;
             try { pt = p.toLocaleString(undefined, { maximumFractionDigits: 1 }); } catch (e) { pt = String(p); }
-            t += ' – ' + T('pkg.cve_epss_perz', 'höher als bei {p} aller bekannten Lücken')
+            t += ' ' + T('pkg.cve_epss_perz', 'Der Wert ist höher als bei {p} aller bekannten Lücken.')
                 .replace('{p}', pt + ' %');
         }
+        if (epssGedaempft(b)) {
+            t += ' ' + T('pkg.cve_epss_debian_unwichtig', 'Debian stuft die Lücke für seine Pakete als unwichtig ein – meist, weil die Ausnutzung eine Bauart oder Einstellung voraussetzt, die Debian nicht verwendet. Für diesen Server hat der weltweite Wert deshalb kaum Aussagekraft.');
+        }
         return t;
+    }
+
+    /* Betroffenheit HIER (backend/betroffenheit.py): was die Luecke auf
+     * DIESEM Server erreicht – laufende Programme, Ports, Firewall. Ein
+     * Befund ohne Feld (Ergebnis aus einer Pruefung davor) zeigt nichts;
+     * "unbekannt" steht nur da, wenn die Pruefung es so gemeldet hat. */
+    var HIER_VORGABE = {
+        extern: 'Hier: von außen erreichbar – {prog} nimmt Verbindungen an ({ports}), und die Firewall lässt sie von überall zu.',
+        netz: 'Hier: im Netz erreichbar – {prog} lauscht auf {ports}; ob die Firewall das zulässt, ließ sich nicht feststellen.',
+        eingeschraenkt: 'Hier: nur aus bestimmten Netzen erreichbar – {prog} lauscht auf {ports}, die Firewall lässt nur ausgewählte Absender oder Schnittstellen zu.',
+        gesperrt: 'Hier: von außen gesperrt – {prog} lauscht auf {ports}, die Firewall lässt dorthin von außen nichts durch.',
+        lokal: 'Hier: in Betrieb, aber nicht über das Netz erreichbar – genutzt von {prog}.',
+        ruht: 'Hier: derzeit nicht in Gebrauch – kein laufendes Programm nutzt dieses Paket.',
+        kernel: 'Hier: betrifft den laufenden Kernel.',
+        unbekannt: 'Hier: nicht ermittelt – die Lage des Servers ließ sich bei der Prüfung nicht lesen.'
+    };
+
+    function hierText(b) {
+        var h = b && b.hier;
+        if (!h || typeof h !== 'object' || !HIER_VORGABE[h.stufe]) return '';
+        var progs = (Array.isArray(h.programme) ? h.programme : []).join(', ');
+        var t = T('pkg.cve_hier_' + h.stufe, HIER_VORGABE[h.stufe])
+            .replace('{prog}', progs || '–')
+            .replace('{ports}', (Array.isArray(h.ports) ? h.ports : []).join(', ') || '–');
+        // Nur eine mitgeladene Bibliothek des Quellpakets: das ist ein anderer
+        // Weg zur Luecke als ein laufendes Programm des Pakets – sagen, nicht verschweigen.
+        if (hierUeberBibliothek(h)) {
+            t += ' ' + T('pkg.cve_hier_bibliothek', 'Genutzt wird dabei nur eine mitgeladene Datei aus diesem Paket (meist eine Bibliothek desselben Quellpakets) – ob die Lücke dort steckt, steht in ihrer Beschreibung.');
+        }
+        // Die Zahl als eigener Satz: "sshd (und 30 weitere) nimmt Verbindungen
+        // an" las sich, als lauschten alle 31 – die weiteren NUTZEN das Paket nur.
+        if (h.weitere > 0 && ['ruht', 'kernel', 'unbekannt'].indexOf(h.stufe) < 0) {
+            t += ' ' + T('pkg.cve_hier_weitere', 'Weitere Programme, die das Paket nutzen: {n}.').replace('{n}', String(h.weitere));
+        }
+        return t;
+    }
+
+    function hierUeberBibliothek(h) {
+        return h.ueber === 'bibliothek' && ['ruht', 'kernel', 'unbekannt'].indexOf(h.stufe) < 0;
+    }
+
+    function hierZeile(b) {
+        var t = hierText(b);
+        if (!t) return '';
+        return '<div class="jv-pkg-cve-hier ist-' + esc(b.hier.stufe)
+            + (hierUeberBibliothek(b.hier) ? ' ist-bibliothek' : '') + '" title="'
+            + esc(T('pkg.cve_hier_titel', 'Momentaufnahme zum Zeitpunkt der Prüfung: welche laufenden Programme Dateien dieses Pakets nutzen, ob sie auf Netzwerk-Ports lauschen und ob die Firewall diese Ports von außen zulässt. Ob die Voraussetzungen der Lücke (Bauart, Einstellungen) hier erfüllt sind, prüft sie nicht. Programme, die nur kurz laufen (Befehle, zeitgesteuerte Aufgaben), erfasst sie nicht.'))
+            + '">' + esc(t) + '</div>';
     }
 
     /** Ausfuehrliche Zeile zum KEV-Eintrag (Aufnahme, Frist, Ransomware). */
@@ -1177,11 +1244,12 @@
                 + esc(klasseText(b.klasse)) + '</span> '
                 + (kevAktiv(b) ? kevChip([b]) + ' ' : '')
                 + '<span class="jv-pkg-cve-e">' + esc(einstufungText(b.einstufung)) + '</span>'
-                + (epssHat(b) ? ' <span class="jv-pkg-cve-e" title="' + esc(epssTitel(b)) + '">· '
-                    + esc(T('pkg.cve_epss', 'Ausnutzung wahrscheinlich zu') + ' ' + prozentText(b.epss)) + '</span>' : '')
+                + (epssHat(b) ? ' <span class="jv-pkg-cve-e jv-pkg-cve-epss' + (epssGedaempft(b) ? ' ist-gedaempft' : '')
+                    + '" title="' + esc(epssTitel(b)) + '">· ' + esc(epssKurz(b)) + '</span>' : '')
                 + (b.veroeffentlicht ? ' <span class="jv-pkg-cve-e">· '
                     + esc(T('pkg.cve_veroeff', 'veröffentlicht') + ' ' + b.veroeffentlicht) + '</span>' : '')
                 + (gesehen[b.id] ? ' <span class="jv-pkg-cve-e">· ' + esc(T('pkg.cve_gesehen', 'gesehen')) + '</span>' : '')
+                + hierZeile(b)
                 + (zusatz.length ? '<div class="jv-pkg-cve-z">' + esc(zusatz.join(' · ')) + '</div>' : '')
                 + (b.text ? '<div class="jv-pkg-cve-t">' + esc(b.text) + '</div>' : '')
                 + '</li>';

@@ -203,23 +203,44 @@ class MusterFrageTool(BaseTool):
         return "\n".join(z_)
 
 
+# Ein Aufruf liefert ein FENSTER des Belegs. Bis 2026-12-02 schnitt das Werkzeug
+# stumm bei 8.000 Zeichen ab und der Agent danach bei 5.000 – gemeldet wurde dann
+# "5000 von 8000", auch wenn der Beleg 20.000 lang war, und einen Weg zum Rest gab
+# es nicht. Das Fenster samt Kopf bleibt unter ``ergebnis_max``, damit der Agent
+# nicht noch einmal kappt.
+_FENSTER = 4500
+
+
+def _zahl(wert) -> int:
+    """``ab`` vom Modell: Zahl, Zahl als Text oder Unsinn (dann von vorn)."""
+    try:
+        return max(0, int(float(str(wert or 0).strip())))
+    except (ValueError, OverflowError):
+        return 0
+
+
 class MusterDokumentTool(BaseTool):
+    ergebnis_max = 6000
+
     @property
     def name(self):
         return "muster_dokument"
 
     @property
     def description(self):
-        return "Liest einen Beleg einer Mustererkennungs-Analyse im Volltext (Quelle- und Dokument-Kennung aus einem Befund)."
+        return ("Liest einen Beleg einer Mustererkennungs-Analyse (Quelle- und Dokument-Kennung aus einem "
+                "Befund). Lange Belege kommen in Abschnitten; das Ergebnis nennt die Gesamtlänge und den "
+                "Wert von 'ab' für den nächsten Abschnitt.")
 
     def parameters_schema(self):
         return {"type": "OBJECT", "properties": {
             "analyse": {"type": "STRING", "description": "Name oder Kennung der Analyse."},
             "quelle": {"type": "STRING", "description": "Kennung der Quelle (12 Zeichen)."},
             "dokument": {"type": "STRING", "description": "Kennung des Dokuments (z. B. d00042)."},
+            "ab": {"type": "INTEGER", "description": "Optional: ab diesem Zeichen weiterlesen (Vorgabe 0)."},
         }, "required": ["quelle", "dokument"]}
 
-    async def execute(self, analyse: str = "", quelle: str = "", dokument: str = "", **kwargs):
+    async def execute(self, analyse: str = "", quelle: str = "", dokument: str = "", ab=0, **kwargs):
         from backend import muster_analyse as M  # noqa: PLC0415
         if kwargs:
             return "Unbekannte Parameter: " + ", ".join(sorted(kwargs))
@@ -234,8 +255,19 @@ class MusterDokumentTool(BaseTool):
         d = await asyncio.to_thread(M.dokument_holen, meta["id"], quelle, dokument)
         if not d:
             return "Dokument nicht gefunden."
-        return (f"{d.get('titel')}\nDatum: {d.get('datum') or 'unbekannt'} ({d.get('datum_quelle') or '-'})\n"
-                f"Herkunft: {d.get('herkunft')}\n\n{(d.get('text') or '')[:8000]}")
+        text = d.get("text") or ""
+        ab = _zahl(ab)
+        if ab and ab >= len(text):
+            return f"Der Beleg hat nur {len(text)} Zeichen – ab {ab} steht nichts mehr."
+        bis = min(len(text), ab + _FENSTER)
+        # VOR dem Inhalt: hinten schnitte eine Kappung den Hinweis weg.
+        umfang = ""
+        if ab or bis < len(text):
+            umfang = f"Umfang: Zeichen {ab + 1} bis {bis} von {len(text)}"
+            umfang += f" – weiter mit ab={bis}\n" if bis < len(text) else " (Ende des Belegs)\n"
+        return (f"{str(d.get('titel'))[:300]}\n"
+                f"Datum: {d.get('datum') or 'unbekannt'} ({str(d.get('datum_quelle') or '-')[:100]})\n"
+                f"Herkunft: {str(d.get('herkunft'))[:400]}\n{umfang}\n{text[ab:bis]}")
 
 
 def get_tools():

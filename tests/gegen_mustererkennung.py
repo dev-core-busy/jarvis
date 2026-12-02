@@ -219,6 +219,13 @@ PROBEN = [
     ("Werkzeug fehlt in get_tools", SK,
      "    return [MusterAnalysenTool(), MusterBefundeTool(), MusterFrageTool(), MusterDokumentTool()]",
      "    return [MusterAnalysenTool(), MusterBefundeTool(), MusterFrageTool()]"),
+    ("muster_dokument: Gesamtlaenge aus dem Abschnitt", SK, "bis {bis} von {len(text)}\"", "bis {bis} von {len(text[:8000])}\""),
+    ("muster_dokument: 'ab' wirkungslos", SK, "        ab = _zahl(ab)\n", "        ab = 0\n"),
+    ("muster_dokument: Abschnitte ueberlappen", SK, "– weiter mit ab={bis}\\n", "– weiter mit ab={bis - 10}\\n"),
+    ("muster_dokument: Kopf ungekappt", SK, "{str(d.get('herkunft'))[:400]}", "{str(d.get('herkunft')) * 3}"),
+    ("muster_dokument: Agent kappt nach (ergebnis_max fehlt)", SK, "    ergebnis_max = 6000\n\n", ""),
+    ("muster_dokument: Unsinn in 'ab' wirft", SK, "    except (ValueError, OverflowError):\n        return 0\n",
+     "    except OverflowError:\n        return 0\n"),
     ("Seite prueft permissions.muster nicht", JS,
      "if (!d.permissions || !d.permissions.muster) { toPortal(); return; }", "if (!d.permissions) { toPortal(); return; }"),
     # ── Oberflaeche (test_muster_ui.js) ──

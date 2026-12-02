@@ -163,6 +163,10 @@ for name, fn in (("Analyse loeschen", lambda: A.loeschen(aid, "bert", False)),
     check(f"waehrend eines Laufs gesperrt: {name}", ok)
 check("verwaister Lauf wird beim Start beendet", A.verwaiste_laeufe_beenden() == 1
       and not A.holen(aid, "bert", False)["lauf"]["laeuft"])
+# Definierter Stand fuer die folgenden Abschnitte: schlaegt die Pruefung oben fehl,
+# bliebe die Analyse gesperrt und der naechste Zugriff wuerfe – ohne Bilanz, also von
+# "nicht gelaufen" nicht zu unterscheiden (Gegenprobe "verwaiste Laeufe" war deshalb stumm).
+A.lauf_setzen(aid, laeuft=False)
 # Befund Mythos 5.2, N9: "Dateien entfernen" und "Quelle loeschen" nehmen die
 # Sicherung (<qid>.json.bak) mit. Zweimal anhaengen, damit atomar sie anlegt.
 def _quelle_mit_bak(name):
@@ -728,6 +732,60 @@ check("get_tools liefert jede Werkzeugklasse", inst == klassen, (inst, klassen))
 skt = ast.unparse(sk)
 check("Werkzeuge pruefen Zugang ueber muster_zugang und den gebundenen Auftraggeber",
       "_m.muster_zugang(user)" in skt and "_actor_cv.get()" in skt)
+
+# ═══ [4a] muster_dokument: lange Belege abschnittsweise (ausgefuehrt) ═══════
+print("\n\033[1m[4a] muster_dokument in Abschnitten\033[0m")
+import importlib.util  # noqa: E402
+
+_sp = importlib.util.spec_from_file_location("muster_skill", ROOT / "skills" / "mustererkennung" / "main.py")
+SKM = importlib.util.module_from_spec(_sp)
+_sp.loader.exec_module(SKM)
+SKM._zugang = lambda: {"darf": True, "user": "dora", "admin": False}
+SKM._analyse_finden = lambda z, k: ({"id": "x", "name": "P", "quellen": [{"id": "q1", "name": "T"}]}, "")
+_dok_echt = M.dokument_holen
+# Jedes Zeichen traegt seine Lage – so faellt eine Luecke oder Dopplung zwischen zwei Abschnitten auf.
+LANG = "".join("<%05d>" % i for i in range(1700))          # 11.900 Zeichen
+_dok = {"titel": "T" * 900, "datum": "2026-10-01", "datum_quelle": "S" * 900, "herkunft": "H" * 900, "text": LANG}
+M.dokument_holen = lambda a, q, d: dict(_dok)
+WZ = SKM.MusterDokumentTool()
+
+
+def lies(**kw):
+    try:
+        return asyncio.run(WZ.execute(quelle="q1", dokument="d00000", **kw))
+    except Exception as ex:  # noqa: BLE001
+        return "WURF %s: %s" % (type(ex).__name__, ex)
+
+
+try:
+    teile, ab_, schritte = [], 0, 0
+    while schritte < 10:
+        schritte += 1
+        r_ = lies(ab=ab_) if ab_ else lies()
+        kopf_, _, inhalt_ = r_.partition("\n\n")
+        teile.append(inhalt_)
+        weiter = re.search(r"weiter mit ab=(\d+)", kopf_)
+        if schritte == 1:
+            check("erster Abschnitt nennt die WAHRE Gesamtlaenge, VOR dem Inhalt",
+                  f"von {len(LANG)}" in kopf_, kopf_[-120:])
+            check("… und den Wert zum Weiterlesen", weiter is not None, kopf_[-120:])
+        check(f"Abschnitt {schritte} bleibt unter ergebnis_max (der Agent kappt nicht noch einmal)",
+              len(r_) <= getattr(WZ, "ergebnis_max", 5000), len(r_))
+        if not weiter:
+            break
+        ab_ = int(weiter.group(1))
+    check("alle Abschnitte zusammen ergeben den Beleg luecken- und dopplungsfrei",
+          "".join(teile) == LANG, (schritte, len("".join(teile)), len(LANG)))
+    check("der letzte Abschnitt sagt, dass er der letzte ist", "Ende des Belegs" in r_[:3000], r_[:200])
+    check("hinter dem Ende: Auskunft statt leerem Ergebnis", f"nur {len(LANG)} Zeichen" in lies(ab=99999), lies(ab=99999)[:120])
+    check("'ab' als Text vom Modell wirkt wie die Zahl", lies(ab="4500") == lies(ab=4500) != lies())
+    check("Unsinn in 'ab' liest von vorn statt zu werfen", lies(ab="vorn") == lies() and lies(ab=-5) == lies())
+    _dok["text"] = "kurz"
+    check("kurzer Beleg ohne Umfangszeile", "Umfang:" not in lies() and lies().endswith("kurz"), lies()[-80:])
+    check("'ab' steht im Schema, ist aber keine Pflicht",
+          "ab" in WZ.parameters_schema()["properties"] and "ab" not in WZ.parameters_schema()["required"])
+finally:
+    M.dokument_holen = _dok_echt
 
 # ═══ [4b] Verwaltung (Einstellungen -> Mustererkennung) ═════════════════════
 print("\n\033[1m[4b] Verwaltung\033[0m")

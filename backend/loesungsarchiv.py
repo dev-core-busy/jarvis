@@ -20,7 +20,9 @@ ENTSCHEIDUNGEN DES BETREIBERS (2026-11-01), hier als Code:
   wirklich DASSELBE Problem ist. Ohne Kandidaten kein zweiter Aufruf.
 * **Anonymisiert.** Der Auftrag verlangt Problem und Loesung OHNE Personen-,
   Kunden- und Kontaktdaten; Tickets stehen nur als Schluessel + Link in der
-  Datei.
+  Datei. Weil ein Auftrag kein Riegel ist, geht jeder Text zusaetzlich durch
+  ``loesungsarchiv_filter`` (seit 2026-12-02): nach der Analyse und noch einmal
+  in der Schranke, also vor jedem Veroeffentlichen und auch fuer Altbestand.
 * **Sichtbarkeit ueber Wissensgruppen.** Die veroeffentlichte Datei liegt im
   Speicherordner der gewaehlten Gruppe(n) und bekommt sie als Zuordnung –
   derselbe Weg wie beim Confluence-Abgleich.
@@ -1107,13 +1109,17 @@ def _datei_weg(datei: str) -> None:
 
 def schranke(stand: dict, st: dict) -> dict:
     """Jeden Eintrag gegen den Schwellwert pruefen und die Wissensordner
-    nachziehen. Rueckgabe: {veroeffentlicht, aktualisiert, entfernt}.
+    nachziehen. Rueckgabe: {veroeffentlicht, aktualisiert, entfernt, bereinigt}.
+
+    ⚠ DER FILTER LAEUFT VOR DEM PFAD: der Titel steht im Dateinamen, ein Name
+    darin waere sonst aus dem Text verschwunden und im Pfad geblieben.
 
     Nur ``zaehler >= schwelle`` liegt im Wissensordner. Alles andere wird dort
     ENTFERNT – auch ein Eintrag, der frueher veroeffentlicht war (Schwelle
     erhoeht): sonst waere die Einstellung nach oben wirkungslos."""
     from backend import knowledge_groups as kg
-    erg = {"veroeffentlicht": 0, "aktualisiert": 0, "entfernt": 0}
+    from backend import loesungsarchiv_filter as filter_
+    erg = {"veroeffentlicht": 0, "aktualisiert": 0, "entfernt": 0, "bereinigt": 0}
     for eid, e in stand["eintraege"].items():
         alt = str(e.get("rag_datei") or "")
         if int(e.get("zaehler") or 0) < int(st["schwelle"]) or not st["gruppen"]:
@@ -1122,6 +1128,9 @@ def schranke(stand: dict, st: dict) -> dict:
                 e["rag_datei"] = ""
                 erg["entfernt"] += 1
             continue
+        if filter_.eintrag_saeubern(e):
+            erg["bereinigt"] += 1
+            _entwurf_schreiben(eid, e)
         ziel = _zielpfad(st["gruppen"], e, eid)
         rel = _rel(ziel)
         inhalt = markdown(e)
@@ -1218,6 +1227,7 @@ class Zeiten:
         self.prompt_zeichen = 0
         self.prompts = 0
         self.versuche = 0
+        self.bereinigt = 0       # Analysen, aus denen der Filter etwas entfernt hat
 
     def plus(self, schritt: str, sekunden: float) -> None:
         self.summe[schritt] = self.summe.get(schritt, 0.0) + max(0.0, sekunden)
@@ -1281,6 +1291,14 @@ async def ticket_analysieren(key: str, provider, modell: str, laden=None,
         # suchen muss – die Ursache vom 2026-11-05 lag gar nicht am Modell.
         raise ArchivFehler("keine gültige Auswertung vom Modell (2 Versuche): "
                            + "; ".join(dict.fromkeys(gruende)))
+    if analyse["relevant"]:
+        # NUR HIER sind die Namen des Tickets bekannt (gespeichert werden sie
+        # nicht) – die Schranke spaeter erkennt allein die Form.
+        from backend import loesungsarchiv_filter as filter_
+        namen = filter_.namen_aus([t.get("melder"), t.get("bearbeiter"),
+                                   *(k.get("autor") for k in t.get("kommentare") or [])])
+        if filter_.eintrag_saeubern(analyse, namen):
+            z.bereinigt += 1
     return t, analyse
 
 
@@ -1653,6 +1671,9 @@ async def _lauf(client, provider, laden, index_und_graph) -> dict:
              f"zugeordnet, {zahl['irrelevant']} ohne Lösung, {_fehler_text(zahl['fehler'], arten)} · "
              f"Wissensdatenbank: {sch['veroeffentlicht']} neu, {sch['aktualisiert']} "
              f"aktualisiert, {sch['entfernt']} entfernt")
+    sch["bereinigt"] += zeiten.bereinigt
+    if sch["bereinigt"]:
+        grund += f" · Datenschutz-Filter: {sch['bereinigt']} Text(e) bereinigt"
     if rest:
         grund += f" · {rest} Ticket(s) folgen im nächsten Lauf"
     if idx:

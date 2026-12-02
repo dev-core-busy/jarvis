@@ -1869,5 +1869,66 @@ finally:
     la.einstellungen_speichern(_vor23, cron_manager=CronAttrappe())
 
 
+# ── 24. Datenschutz-Filter: nach der Analyse und vor dem Veroeffentlichen ──
+# ECHT 2026-12-02: 15 von 9.944 veroeffentlichten Loesungen trugen Namen, Server
+# oder ein Kennwortmuster, obwohl der Auftrag es verbietet. Die Muster selbst
+# misst test_loesungsarchiv_filter.py; hier zaehlt, dass sie ANGESCHLOSSEN sind.
+print("\n\033[1m24. Datenschutz-Filter im Lauf und in der Schranke (ECHT 2026-12-02)\033[0m")
+_k24 = f"{BEREICH}-9901"
+TICKETS[_k24] = {**_ticket(_k24, "Faxversand bricht ab",
+                           "Faxgeraet verliert laut Rosa Testfeld die Leitung",
+                           "Kollege Probst hat Frau Beispielmann angerufen, Pfad \\\\srv-x24\\fax"),
+                 "melder": "Testfeld, Rosa"}
+TICKETS[_k24]["kommentare"][0]["autor"] = "Emil Probst"
+_vor24 = la.einstellungen()
+try:
+    la.einstellungen_speichern({**_vor24, "je_lauf": 50}, cron_manager=CronAttrappe())
+    with redirect_stdout(io.StringIO()):
+        _e24 = lauf(JiraAttrappe([_k24]), ProviderAttrappe())
+    _st24 = json.loads((la._wurzel() / "stand.json").read_text(encoding="utf-8"))
+    _id24 = (_st24["verarbeitet"].get(_k24) or {}).get("eintrag") or ""
+    _t24 = json.dumps(_st24["eintraege"].get(_id24) or {}, ensure_ascii=False)
+    check("Positivkontrolle: das Ticket hat einen Eintrag", "Faxversand" in _t24, (_e24, _t24))
+    check("⚠ Namen aus dem Ticket (Melder, Kommentarschreiber) stehen nicht im Stand",
+          "Testfeld" not in _t24 and "Probst" not in _t24, _t24)
+    check("Anrede und Server ebenso", "Beispielmann" not in _t24 and "srv-x24" not in _t24, _t24)
+    check("auch der Entwurf ist bereinigt (Einzelfall unter der Schwelle)",
+          _id24 and not re.search("Testfeld|Probst|Beispielmann|srv-x24",
+                                  la._entwurf_pfad(_id24).read_text(encoding="utf-8") if _id24 else "Testfeld"))
+    check("der Lauf nennt die Zahl, nie den Fund",
+          "Datenschutz-Filter: 1 Text(e) bereinigt" in _e24["grund"] and _e24.get("bereinigt") == 1
+          and "Testfeld" not in json.dumps(_e24, ensure_ascii=False), _e24["grund"])
+finally:
+    la.einstellungen_speichern(_vor24, cron_manager=CronAttrappe())
+
+
+def _alt24(titel, n):
+    return {"titel": titel, "problem": "P", "loesung": "Passwort: Abc#1234", "schlagworte": ["Praxis Testfeld"],
+            "zaehler": n, "tickets": [{"key": f"{BEREICH}-{i}", "link": "", "geloest": ""} for i in range(n)],
+            "rag_datei": ""}
+_s24 = {"eintraege": {"bbbbbbbbbb01": _alt24("Praxis Testfeld gestört", 3),
+                      "bbbbbbbbbb02": _alt24("Praxis Testfeld ruhig", 2)}}
+_c24 = {**la.einstellungen_pruefen({**gut, "schwelle": 3}), "schwelle": 3}
+# Altbestand: schon veroeffentlicht, mit dem Namen im Text UND im Dateinamen.
+_p24 = la._zielpfad(_c24["gruppen"], _s24["eintraege"]["bbbbbbbbbb01"], "bbbbbbbbbb01")
+_p24.parent.mkdir(parents=True, exist_ok=True)
+_p24.write_text(la.markdown(_s24["eintraege"]["bbbbbbbbbb01"]), encoding="utf-8")
+_s24["eintraege"]["bbbbbbbbbb01"]["rag_datei"] = la._rel(_p24)
+check("Positivkontrolle: der Name steht vorher im Dateinamen", "Testfeld" in _p24.name, _p24.name)
+la._entwurf_schreiben("bbbbbbbbbb01", _s24["eintraege"]["bbbbbbbbbb01"])      # wie im Betrieb: Entwurf aus der Analyse
+_r24 = la.schranke(_s24, _c24)
+_n24 = la._abs(_s24["eintraege"]["bbbbbbbbbb01"]["rag_datei"])
+_i24 = _n24.read_text(encoding="utf-8") if _n24.is_file() else "Testfeld"
+check("⚠ Altbestand wird vor dem Veroeffentlichen bereinigt",
+      _r24["bereinigt"] == 1 and "Testfeld" not in _i24 and "Abc#1234" not in _i24, (_r24, _i24))
+check("⚠ auch der Dateiname, die alte Datei ist weg", "Testfeld" not in _n24.name and not _p24.exists(), _n24.name)
+check("der Entwurf ist nachgezogen",
+      "Testfeld" not in (la._entwurf_pfad("bbbbbbbbbb01").read_text(encoding="utf-8")
+                         if la._entwurf_pfad("bbbbbbbbbb01").is_file() else "Testfeld"))
+_r24b = la.schranke(_s24, _c24)
+check("⚠ der naechste Lauf schreibt nichts neu", not any(_r24b.values()), _r24b)
+check("unter der Schwelle wird nichts veroeffentlicht", _s24["eintraege"]["bbbbbbbbbb02"]["rag_datei"] == "")
+
+
 print(f"\n\033[1mErgebnis: {OK}/{OK + FAIL}\033[0m")
 sys.exit(0 if FAIL == 0 else 1)

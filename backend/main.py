@@ -35453,15 +35453,22 @@ async def startup():
                 mount_type = m.get("type", "smb")
                 if mount_type not in ("smb", "nfs"):
                     continue
-                # Root-Operation → Root-Broker
+                # Root-Operation → Root-Broker. Nach einem Systemstart ist er oft
+                # erst nach diesem Haken bereit; ohne das Warten blieben die
+                # Freigaben bis zum naechsten Dienst-Neustart ausgehaengt.
                 from backend import broker_client
-                result = await broker_client.call("mount_share", {
+                result = await broker_client.call_wartend("mount_share", {
                     "type": mount_type,
                     "source": source,
                     "mountpoint": str(mp),
                     "username": m.get("username", ""),
                     "password": _mc_kennwort(m),
                 }, user="system", timeout=60)
+                if result.get("decision") == "unreachable":
+                    # Schon gewartet – die uebrigen Freigaben traefen dieselbe Wand
+                    print(f"[knowledge] Auto-Mount abgebrochen, Root-Broker blieb unerreichbar "
+                          f"({source} und folgende nicht eingehaengt)", flush=True)
+                    break
                 if result.get("ok"):
                     print(f"[knowledge] Auto-Mount: {source} → {mp}", flush=True)
                     needs_reindex = True

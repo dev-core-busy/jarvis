@@ -18,6 +18,7 @@ import asyncio
 import json
 import os
 import socket
+import time
 
 from backend.broker import SOCKET_PATH
 
@@ -71,7 +72,13 @@ def call_sync(op: str, args: dict | None = None, *, user: str = "",
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.settimeout(timeout + 60)   # Netz-Timeout > Op-Timeout (Broker meldet selbst)
-        s.connect(SOCKET_PATH)
+        try:
+            s.connect(SOCKET_PATH)
+        except (FileNotFoundError, ConnectionRefusedError, PermissionError) as e:
+            # Der Auftrag hat den Broker NICHT erreicht (Socket gerade angelegt,
+            # noch ohne Rechte oder ohne Zuhoerer) – anders als ein Abbruch
+            # danach darf das wiederholt werden (call_wartend).
+            return {"ok": False, "decision": "unreachable", "error": f"Root-Broker nicht erreichbar ({e.strerror})"}
         req = json.dumps({"op": op, "args": args or {}, "user": user,
                           "timeout": timeout}, ensure_ascii=False) + "\n"
         s.sendall(req.encode())
@@ -120,6 +127,25 @@ async def call(op: str, args: dict | None = None, *, user: str = "",
 
     return await asyncio.to_thread(call_sync, op, args, user=user,
                                    timeout=timeout, stream_cb=_cb)
+
+
+async def call_wartend(op: str, args: dict | None = None, *, user: str = "",
+                       timeout: int = DEFAULT_TIMEOUT, warte_s: float = 180, schritt_s: float = 2) -> dict:
+    """Wie ``call``, wartet aber bis zu ``warte_s`` auf einen Broker, der noch
+    nicht bereit ist – fuer Auftraege beim Systemstart. ``After=`` in der Unit
+    genuegt dafuer nicht: der Broker gilt systemd schon als gestartet, waehrend
+    er noch seine Kopie installiert (DEV 2026-12-02: Auftrag eine Sekunde vor
+    "Bereit", ECHT 2026-11-13 ebenso).
+
+    Wiederholt wird NUR ``unreachable``: dann ist nachweislich nichts ausgefuehrt
+    worden. Jede andere Antwort gilt sofort – ein vom Dateiserver abgelehntes
+    Kennwort zu wiederholen sperrte das Konto im Verzeichnis."""
+    ende = time.monotonic() + warte_s
+    while True:
+        res = await call(op, args, user=user, timeout=timeout)
+        if res.get("decision") != "unreachable" or time.monotonic() >= ende:
+            return res
+        await asyncio.sleep(schritt_s)
 
 
 def _sysctl_args(action: str, unit: str, context: str) -> dict:

@@ -105,16 +105,37 @@ function seite(opt) {
             write: (x) => { puffer = x; return Promise.resolve(); },
             // jsdom-Blob kennt kein .text() – festgehalten wird das OBJEKT,
             // verglichen wird die Identitaet mit dem Abruf.
-            close: () => { geschrieben[name] = puffer; return Promise.resolve(); } });
+            // `closeFehler`: Chrome verweigert den Tausch einer EXE nach der
+            // Safe-Browsing-Pruefung mit einem AbortError (echte Form der
+            // Meldung) – NACH dem Dialog, ohne dass der Benutzer abbrach.
+            close: () => {
+              if (stand.closeFehler) {
+                const e = new Error(stand.closeFehler); e.name = 'AbortError';
+                return Promise.reject(e);
+              }
+              geschrieben[name] = puffer; return Promise.resolve(); } });
         } }) };
     w.showDirectoryPicker = () => {
       stand.pickerAufrufe++;
       log.push('picker');
+      // Was steht am Knopf, WAEHREND der Dialog offen ist?
+      stand.hinweisBeiDialog = w.document.getElementById('amshare-dl-hint').textContent;
       if (stand.abbruch) {
         const e = new Error('abgebrochen'); e.name = 'AbortError';
         return Promise.reject(e);
       }
       return Promise.resolve(ordner);
+    };
+  }
+  // jsdom kennt execCommand nicht. Attrappe mit der echten Form: kopiert die
+  // Auswahl (hier: den Inhalt des gerade selektierten Textfelds), gibt bool.
+  stand.kopiert = null;
+  if (!opt.ohneKopie) {
+    w.document.execCommand = (cmd) => {
+      if (cmd !== 'copy') { return false; }
+      const ta = w.document.activeElement;
+      stand.kopiert = ta && 'value' in ta ? ta.value : null;
+      return stand.kopiert != null;
     };
   }
   for (const f of ['frontend/js/i18n.js', 'frontend/js/icons.js',
@@ -183,6 +204,12 @@ const tippe = (w, wert) => {
   c('Knopf nennt danach den gemerkten Ordner',
     $(S.w, 'amshare-up').textContent === 'In Ordner „tools“ schreiben');
 
+  c('Ordner aus dem Pfad liegt in der Zwischenablage (' + S.stand.kopiert + ')',
+    S.stand.kopiert === '\\\\srv\\tools');
+  c('waehrend der Dialog offen ist, nennt der Hinweis den Ordner und die Zwischenablage',
+    /„\\\\srv\\tools“/.test(S.stand.hinweisBeiDialog || '')
+    && /Zwischenablage/.test(S.stand.hinweisBeiDialog || ''));
+
   $(S.w, 'amshare-up').click();
   await warte(() => S.log.filter(x => x === 'fetch').length === 2);
   await warte(() => !$(S.w, 'amshare-up').disabled);
@@ -198,6 +225,22 @@ const tippe = (w, wert) => {
     await warte(() => Object.keys(N.geschrieben).length > 0);
     c('Pfad nennt nur den Ordner → Name vom Server (' + Object.keys(N.geschrieben) + ')',
       Object.keys(N.geschrieben).join(',') === 'AiMouse.exe');
+  }
+
+  {
+    // Kopieren scheitert: der Hinweis nennt den Ordner trotzdem, verspricht
+    // aber KEINE Zwischenablage.
+    const K = seite({ fs: true, ohneKopie: true, pfad: '\\\\srv\\tools\\AiMouse.exe' });
+    K.w.document.execCommand = () => false;
+    K.w.AiMouseAdmin.onShow();
+    await warte(() => sicht(K.w, 'amshare-up'));
+    $(K.w, 'amshare-up').click();
+    await warte(() => K.stand.pickerAufrufe === 1);
+    c('ohne Zwischenablage: Ordner genannt, keine leere Zusage ('
+      + (K.stand.hinweisBeiDialog || '').slice(0, 40) + '…)',
+      /„\\\\srv\\tools“/.test(K.stand.hinweisBeiDialog || '')
+      && !/Zwischenablage/.test(K.stand.hinweisBeiDialog || ''));
+    await warte(() => !$(K.w, 'amshare-up').disabled);
   }
 
   console.log('── Abbruch und Fehler');
@@ -223,6 +266,23 @@ const tippe = (w, wert) => {
     c('Serverfehler steht mit dem Servertext am Knopf',
       /gerade gebaut/.test($(F.w, 'amshare-dl-hint').textContent));
     c('…und es wurde nichts geschrieben', Object.keys(F.geschrieben).length === 0);
+  }
+
+  {
+    // Bis 2026-12-01 wurde dieser Fall wie ein abgebrochener Dialog
+    // verschluckt – der Knopf tat sichtbar nichts (gemeldeter Fehler).
+    const B = seite({ fs: true, pfad: '\\\\srv\\tools\\AiMouse.exe' });
+    B.stand.closeFehler = 'Write operation blocked by Safe Browsing.';
+    B.w.AiMouseAdmin.onShow();
+    await warte(() => sicht(B.w, 'amshare-up'));
+    $(B.w, 'amshare-up').click();
+    await warte(() => B.log.includes('fetch'));
+    await warte(() => !$(B.w, 'amshare-up').disabled);
+    const txt = $(B.w, 'amshare-dl-hint').textContent;
+    c('vom Browser verweigertes Schreiben (AbortError NACH dem Dialog) bleibt stehen ('
+      + txt.slice(0, 50) + '…)', /verweigert/.test(txt) && /Paket herunterladen/.test(txt));
+    c('…mit der Browsermeldung dahinter', /blocked by Safe Browsing/.test(txt));
+    c('…und es wurde nichts geschrieben', Object.keys(B.geschrieben).length === 0);
   }
 
   console.log('── i18n');

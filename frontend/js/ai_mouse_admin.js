@@ -132,6 +132,34 @@
         return vorgabe || 'AiMouse.exe';
     }
 
+    /* Der ORDNER aus dem eingetragenen Pfad: ein Dateiname auf .exe am Ende
+       wird abgeschnitten, sonst ist der Pfad selbst der Ordner. */
+    function ordnerAusPfad(pfad) {
+        var p = String(pfad || '').trim();
+        if (/\.exe$/i.test(p)) { p = p.replace(/[\\/][^\\/]*$/, ''); }
+        return p;
+    }
+
+    /* Text SYNCHRON in die Zwischenablage legen.
+       ⚠ BEWUSST execCommand, NICHT navigator.clipboard.writeText: das ist
+       asynchron, und der Ordner-Dialog oeffnet im selben Klick – das Dokument
+       verliert den Fokus, bevor writeText fertig ist, und es scheitert mit
+       "Document is not focused". execCommand ist veraltet, laeuft aber in
+       Chrome/Edge (die einzigen Browser mit dem Ordner-Dialog) sofort durch. */
+    function zwischenablage(text) {
+        if (!text) { return false; }
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        var ok = false;
+        try { ta.focus(); ta.select(); ok = !!document.execCommand('copy'); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        return ok;
+    }
+
     var Admin = {
         _bereiche: null,
         _gebunden: false,
@@ -346,6 +374,23 @@
                 });
             }
             if (!kannSchreiben()) { return Promise.resolve(null); }
+            // ⚠ DER DIALOG LAESST SICH NICHT AUF DEN PFAD VORBELEGEN. `startIn`
+            //   kennt nur feste Orte (documents, downloads …) oder ein Handle,
+            //   keinen Pfad als Text – auch keinen UNC-Pfad. Deshalb legen wir
+            //   den Ordner in die Zwischenablage und sagen, wohin damit (Adresszeile
+            //   des Dialogs). Nach der ersten Wahl merkt sich Chrome den Ort
+            //   ueber die `id`, der Dialog startet dann dort.
+            var feld = $('amshare-pfad');
+            var ziel = ordnerAusPfad(feld ? feld.value : '');
+            var hinweis = $('amshare-dl-hint');
+            if (ziel && hinweis) {
+                var kopiert = zwischenablage(ziel);
+                hinweis.style.color = '';
+                hinweis.textContent = (kopiert
+                    ? t('amshare.up_pick_clip', 'Im Dialog den Ordner „{p}“ wählen – der Pfad liegt in der Zwischenablage: oben in die Adresszeile des Dialogs klicken, Strg+V, Eingabetaste.')
+                    : t('amshare.up_pick', 'Im Dialog den Ordner „{p}“ wählen (oben in die Adresszeile des Dialogs eintippen).'))
+                    .replace('{p}', ziel);
+            }
             return window.showDirectoryPicker({ id: 'jarvis-ai-mouse', mode: 'readwrite',
                                                 startIn: 'documents' })
                 .then(function (h) {
@@ -376,8 +421,17 @@
             var alt = knopf.textContent;
             knopf.disabled = true;
             if (hinweis) { hinweis.textContent = ''; hinweis.style.color = ''; }
+            // Nur ein Abbruch IM DIALOG (Ordnerwahl/Rechtefrage) ist eine
+            // Entscheidung des Benutzers. Danach ist ein AbortError ein Fehler:
+            // Chrome bricht `close()` einer EXE mit "Write operation blocked by
+            // Safe Browsing." (AbortError) ab, wenn die Sicherheitspruefung die
+            // Datei als ungewoehnlich einstuft – und das ist bei einer selbst
+            // gebauten Anwendung der Normalfall. Bis 2026-12-01 wurde das wie
+            // ein abgebrochener Dialog verschluckt: der Knopf tat sichtbar nichts.
+            var imDialog = true;
             // ZUERST der Ordner (Benutzergeste!), dann die Anwendung holen.
             this.ordnerBesorgen().then(function (h) {
+                imDialog = false;
                 if (!h) {
                     throw new Error(t('amshare.up_nofs',
                         'Dieser Browser kann nicht in einen Ordner schreiben – bitte herunterladen.'));
@@ -420,12 +474,19 @@
             }).catch(function (e) {
                 // Ein abgebrochener Dialog ist KEIN Fehler – der Benutzer hat
                 // sich entschieden. Alles andere BLEIBT stehen.
-                if (e && (e.name === 'AbortError' || e.name === 'NotAllowedError')) {
+                var abbruch = !!(e && (e.name === 'AbortError' || e.name === 'NotAllowedError'));
+                if (abbruch && imDialog) {
                     if (hinweis) { hinweis.textContent = ''; }
                     return;
                 }
                 if (hinweis) {
-                    hinweis.textContent = t('amshare.up_err', 'Fehler: ') + ((e && e.message) || e);
+                    // Abbruch NACH dem Dialog: der Browser hat das Schreiben
+                    // verweigert. Die Wirkung benennen und den Ausweg nennen,
+                    // die Browsermeldung bleibt fuer die Fehlersuche dahinter.
+                    hinweis.textContent = abbruch
+                        ? t('amshare.up_blocked', 'Der Browser hat das Schreiben der Anwendung verweigert (Sicherheitsprüfung für Programmdateien). Bitte „Paket herunterladen“ verwenden und die Datei von Hand in den Ordner kopieren.')
+                          + (e.message ? ' (' + e.message + ')' : '')
+                        : t('amshare.up_err', 'Fehler: ') + ((e && e.message) || e);
                     hinweis.style.color = 'var(--danger)';
                 }
             }).then(function () {

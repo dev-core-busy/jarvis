@@ -1908,32 +1908,6 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                                         <td colspan="4"><small class="tab-note" data-i18n="profile.sensprof_hint">Ist das Modell des Benutzers, seiner Rolle oder der Ablage extern, arbeitet ein sensibler Lauf mit diesem Profil – unabhängig davon, wer es sonst benutzen darf. Ohne Eintrag nimmt er das erste interne Profil, das der Benutzer benutzen darf. Gibt es keines, wird der Lauf mit einer Meldung abgebrochen, statt Inhalte an einen Cloud-Anbieter zu schicken.</small></td>
                                                     </tr>
 
-                                                    <!-- Vorhaltezeit erzeugter Dokumente (global) -->
-                                                    <tr>
-                                                        <td>
-                                                            <h4 class="tuning-group-title" data-i18n="profile.section_docsret">Vorhaltezeit erzeugter Dokumente</h4>
-                                                            <label for="setting-docs-retention" class="systab-label" data-i18n="profile.docsret_label">Dateien aufbewahren (Tage)</label>
-                                                        </td>
-                                                        <td>
-                                                            <div class="systab-zeile">
-                                                                <input type="number" id="setting-docs-retention" class="systab-feld systab-zahl" min="15" max="90" step="1" value="30">
-                                                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="setting-docs-retention-forever" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="profile.docsret_forever">dauerhaft</span></div>
-                                                            </div>
-                                                            <small class="systab-bereich" data-i18n="profile.systab_docsret_bereich">15–90 Tage · Vorgabe 30</small>
-                                                        </td>
-                                                        <td>
-                                                            <span data-i18n="profile.systab_docsret_wirkung">Erzeugte Dateien werden nach Ablauf der Frist gelöscht; der Chat bleibt, nur der Download nicht. Bei „dauerhaft“ bleiben auch vertrauliche Dateien unbegrenzt abrufbar.</span>
-                                                            <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
-                                                        </td>
-                                                        <td class="systab-save">
-                                                            <button class="btn-secondary btn-small" id="btn-save-docs-retention" type="button" data-i18n="profile.save_btn">Speichern</button>
-                                                            <span id="docs-retention-status" class="systab-status"></span>
-                                                        </td>
-                                                    </tr>
-                                                    <tr class="systab-hint" hidden>
-                                                        <td colspan="4"><small class="tab-note" data-i18n="profile.docsret_hint">Erzeugte Dateien (Präsentationen, Tabellen, PDFs, Bilder) liegen auf dem Server und sind über den Download-Link im Chat erreichbar. Dieser Link verfällt nicht von selbst – das Löschen der Datei ist der einzige Widerruf. Nach Ablauf der Frist werden die Dateien beim täglichen Lauf entfernt; der Chat-Verlauf bleibt erhalten, nur der Download funktioniert dann nicht mehr. Erlaubt sind 15 bis 90 Tage. Mit „dauerhaft“ wird nie automatisch gelöscht – das bedeutet, dass auch Dateien mit vertraulichem Inhalt unbegrenzt abrufbar bleiben.</small></td>
-                                                    </tr>
-
                                                     <!-- Kontext-Komprimierung (global).
                                                          Verschoben 2026-08-05 aus „Logs & Debug -> Kontext / History"
                                                          hierher: der Wert ist eine globale Einstellung fuer ALLE
@@ -2114,6 +2088,52 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                                 <span id="lk-status" style="font-size:0.8rem;color:var(--text-secondary);"></span>
                                             </div>
                                             <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="lk.dauerhaft_hinweis">Gedächtnis und Lernnotizen laufen nicht ab. Jede Lernnotiz nennt, aus wessen Unterhaltung sie stammt, und lässt sich unter Wissen → Gelerntes Wissen einzeln löschen; das eigene Gedächtnis steht darunter.</small>
+                                        </div>
+
+                                        <!-- Vorhaltezeit erzeugter Dokumente: seit 2026-12-02 hier statt unter
+                                             „Modelle & Grenzwerte“ – sie ist eine Loeschfrist. Eigene Tabelle in
+                                             derselben Bauart (Details-Zeile, eigener Speichern-Knopf); alle IDs
+                                             unveraendert, app.js verdrahtet sie darueber. -->
+                                        <div class="tuning-group" id="docs-vorhaltezeit">
+                                        <div class="systab-wrap">
+                                            <table class="systab">
+                                                <thead>
+                                                    <tr>
+                                                        <th data-i18n="profile.systab_col_name">Einstellung</th>
+                                                        <th data-i18n="profile.systab_col_wert">Wert</th>
+                                                        <th data-i18n="profile.systab_col_wirkung">Wirkung</th>
+                                                        <th data-i18n="profile.systab_col_save">Speichern</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    <!-- Vorhaltezeit erzeugter Dokumente (global) -->
+                                                    <tr>
+                                                        <td>
+                                                            <h4 class="tuning-group-title" data-i18n="profile.section_docsret">Vorhaltezeit erzeugter Dokumente</h4>
+                                                            <label for="setting-docs-retention" class="systab-label" data-i18n="profile.docsret_label">Dateien aufbewahren (Tage)</label>
+                                                        </td>
+                                                        <td>
+                                                            <div class="systab-zeile">
+                                                                <input type="number" id="setting-docs-retention" class="systab-feld systab-zahl" min="15" max="90" step="1" value="30">
+                                                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="setting-docs-retention-forever" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="profile.docsret_forever">dauerhaft</span></div>
+                                                            </div>
+                                                            <small class="systab-bereich" data-i18n="profile.systab_docsret_bereich">15–90 Tage · Vorgabe 30</small>
+                                                        </td>
+                                                        <td>
+                                                            <span data-i18n="profile.systab_docsret_wirkung">Erzeugte Dateien werden nach Ablauf der Frist gelöscht; der Chat bleibt, nur der Download nicht. Bei „dauerhaft“ bleiben auch vertrauliche Dateien unbegrenzt abrufbar.</span>
+                                                            <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
+                                                        </td>
+                                                        <td class="systab-save">
+                                                            <button class="btn-secondary btn-small" id="btn-save-docs-retention" type="button" data-i18n="profile.save_btn">Speichern</button>
+                                                            <span id="docs-retention-status" class="systab-status"></span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr class="systab-hint" hidden>
+                                                        <td colspan="4"><small class="tab-note" data-i18n="profile.docsret_hint">Erzeugte Dateien (Präsentationen, Tabellen, PDFs, Bilder) liegen auf dem Server und sind über den Download-Link im Chat erreichbar. Dieser Link verfällt nicht von selbst – das Löschen der Datei ist der einzige Widerruf. Nach Ablauf der Frist werden die Dateien beim täglichen Lauf entfernt; der Chat-Verlauf bleibt erhalten, nur der Download funktioniert dann nicht mehr. Erlaubt sind 15 bis 90 Tage. Mit „dauerhaft“ wird nie automatisch gelöscht – das bedeutet, dass auch Dateien mit vertraulichem Inhalt unbegrenzt abrufbar bleiben.</small></td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
                                         </div>
                                     </div>
                                 </div>

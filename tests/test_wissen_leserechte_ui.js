@@ -188,9 +188,10 @@ check('settings_ad.js liest/schreibt keine globalen Editoren mehr',
 
 // ── 4. Ort der Gruppenverwaltung (2026-12-01) ─────────────────────────────
 // Vorgabe: der Container "Wissensgruppen" zieht von /wissen nach
-// Einstellungen -> Wissen, hinter "Ordner" an die 5. Stelle. Gemessen an der
+// Einstellungen -> Wissen; seit 2026-12-02 an 2. Stelle hinter "Statistiken"
+// (Reihenfolge aller Container: test_knowledge_sync_ui.js). Gemessen an der
 // DOM-Reihenfolge der ECHTEN settings.html (nicht am Markup-Text).
-section('4. Wissensgruppen in Einstellungen → Wissen an 5. Stelle');
+section('4. Wissensgruppen in Einstellungen → Wissen an 2. Stelle');
 {
     const html4 = fs.readFileSync(path.join(ROOT, 'frontend', 'settings.html'), 'utf8');
     const d4 = new JSDOM(html4, { url: 'https://localhost/settings', virtualConsole: new VirtualConsole() });
@@ -199,8 +200,8 @@ section('4. Wissensgruppen in Einstellungen → Wissen an 5. Stelle');
         .map((h) => h.getAttribute('data-i18n')) : [];
     check('Positivkontrolle: Reiter Wissen mit mindestens 6 Containern', kopf.length >= 6, kopf.join(','));
     const iG = kopf.indexOf('kbgroups.section');
-    check('Wissensgruppen stehen an 5. Stelle', iG === 4, kopf.join(','));
-    check('… direkt hinter "Ordner"', iG > 0 && kopf[iG - 1] === 'knowledge.section_folders', kopf[iG - 1]);
+    check('Wissensgruppen stehen an 2. Stelle', iG === 1, kopf.join(','));
+    check('… direkt hinter "Statistiken"', iG > 0 && kopf[iG - 1] === 'knowledge.section_stats', kopf[iG - 1]);
     const body = d4.window.document.getElementById('kb-sect-groups-body');
     check('… mit der Gruppenuebersicht im Koerper',
           !!body && !!body.querySelector('#kb-groups-overview') && !!body.querySelector('#kb-groups-files'));

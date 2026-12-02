@@ -226,7 +226,7 @@
     }
 
     // Massenzuordnung nur fuer Administratoren. Die Wissensgruppen-Verwaltung
-    // steht seit 2026-12-01 wieder in Einstellungen -> Wissen (5. Stelle).
+    // steht seit 2026-12-01 wieder in Einstellungen -> Wissen.
     function editorAbschnitte() {
         var mSec = $('wi-sec-matrix');
         if (mSec) mSec.style.display = SCOPE.is_editor ? '' : 'none';

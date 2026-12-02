@@ -171,19 +171,14 @@ abschnitt('Teil 1: Container im Wissen-Reiter');
     const body = d.getElementById('kb-sect-sync-body');
     pruefe(!!hdr && !!body, 'Klapp-Container vorhanden');
     pruefe(body.style.display === 'none', 'startet zugeklappt');
-    // Reihenfolge: Ordner -> Netzwerk-Freigaben -> WebDAV -> Pull-Synchronisation (letzter)
+    // Reihenfolge ALLER Container (Vorgabe des Betreibers 2026-12-02).
     const alle = [...d.querySelectorAll('#settings-tab-knowledge .kb-section-header')]
         .map(e => e.id);
-    const iO = alle.indexOf('kb-sect-folder-hdr');
-    // Seit 2026-12-01 stehen die Wissensgruppen hinter "Ordner" (5. Stelle,
-    // Vorgabe des Betreibers); die Freigaben folgen direkt danach.
-    const iG = alle.indexOf('kb-sect-groups-hdr');
-    const iN = alle.indexOf('kb-sect-net-hdr');
-    const iW = alle.indexOf('kb-sect-webdav-hdr');
-    const iS = alle.indexOf('kb-sect-sync-hdr');
-    pruefe(iO >= 0 && iG === iO + 1 && iN === iG + 1 && iW === iN + 1 && iS === iW + 1
-           && iS === alle.length - 1,
-        '„Wissensgruppen" direkt nach „Ordner", dann „Netzwerk-Freigaben", Pull-Synchronisation am Ende', alle.join(','));
+    const SOLL = ['stats', 'groups', 'folder', 'net', 'cfb', 'webdav', 'sync', 'wg']
+        .map(n => `kb-sect-${n}-hdr`);
+    pruefe(alle.join(',') === SOLL.join(','),
+        'Reihenfolge: Statistiken, Wissensgruppen, Ordner, Netzwerk-Freigaben, Confluence, WebDAV, Pull-Synchronisation, Wissensgraph',
+        alle.join(','));
     pruefe(!!d.getElementById('kbsync-share-modal'), 'Freigabe-Dialog im Markup');
     pruefe(d.getElementById('kbsync-share-modal').classList.contains('open') === false,
         'Freigabe-Dialog ist geschlossen');

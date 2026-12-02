@@ -2820,83 +2820,19 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                             </div>
                         </div>
 
-                        <!-- Dynamische Confluence-Einbindung: eigener Zugang des Abgleichs
-                             (backend/dienst_zugang.py, Betreiber 2026-11-17). Die Auswahl
-                             der Bereiche bleibt unter /wissen; hier steht nur, mit WELCHEM
-                             Token der Cron "Wissensabgleich" sie holt. Sichtbar nur mit
-                             aktivem Confluence-Skill (js/dienst_zugang.js). -->
-                        <div class="kb-section" data-dzg-sektion style="display:none;">
-                            <div class="kb-section-header kb-collapse-header is-collapsed" id="kb-sect-cfb-hdr">
-                                <h3 data-i18n="wissen.sec_cfbind">Dynamische Confluence-Einbindung</h3>
-                                <span class="sk-sektion-toggle" id="kb-sect-cfb-tog">▶</span>
-                            </div>
-                            <div id="kb-sect-cfb-body" class="kb-collapse-body" style="display:none;">
-                                <div class="form-group" data-dienstzugang="confluence_einbindung">
-                                    <label for="dzg-cfb-token" data-i18n="dzg.h">Eigener Zugang (Personal Access Token)</label>
-                                    <p class="kb-hint" style="margin:0 0 4px;" data-i18n="dzg.cfb_hint">Wird ein Token hinterlegt, holt der Wissensabgleich die unter /wissen eingebundenen Confluence-Seiten ausschließlich damit – unabhängig vom gemeinsamen Zugang. Ohne eigenen Token gilt der gemeinsame Zugang. Die Adresse kommt aus der Confluence-Verbindung.</p>
-                                    <div class="sec-ssh-neu">
-                                        <input type="password" id="dzg-cfb-token" class="sec-ssh-feld dzg-token" autocomplete="new-password" spellcheck="false">
-                                        <button type="button" class="sec-btn primary dzg-save" data-i18n="dzg.save">Token speichern</button>
-                                        <button type="button" class="sec-btn dzg-test" data-i18n="dzg.test">Verbindung prüfen</button>
-                                        <button type="button" class="sec-btn dzg-del" title="Eigenen Token entfernen" data-i18n-title="dzg.del" aria-label="Eigenen Token entfernen"></button>
-                                    </div>
-                                    <div class="kb-hint dzg-status" style="margin-top:6px;"></div>
-                                    <div class="dzg-meldung" role="status" aria-live="polite" hidden></div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Wissensgraph: Aufbau und Pflege (2026-11-01 von /wissensgraph
-                             hierher verlegt – die Kachel haengt damit nur noch an den
-                             Wissenseditoren). Logik: wissensgraph_steuerung.js; die
-                             Endpunkte verlangen require_local_auth. -->
+                        <!-- Wissensgruppen (hinter "Statistiken"). 2026-12-01 von /wissen
+                             zurueck hierher (Vorgabe des Betreibers): Rechte vergibt nur noch der
+                             Administrator, und der arbeitet hier. Gezeichnet von knowledge.js
+                             (init -> initGroups); die Meldungen gehen an #kb-notification oben. -->
                         <div class="kb-section">
-                            <div class="kb-section-header kb-collapse-header is-collapsed" id="kb-sect-wg-hdr">
-                                <h3 data-i18n="wissensgraph.settings_section">Wissensgraph</h3>
-                                <span class="sk-sektion-toggle" id="kb-sect-wg-tog">▶</span>
+                            <div class="kb-section-header kb-collapse-header is-collapsed" id="kb-sect-groups-hdr">
+                                <h3 data-i18n="kbgroups.section">Wissensgruppen</h3>
+                                <span class="sk-sektion-toggle" id="kb-sect-groups-tog">▶</span>
                             </div>
-                            <div id="kb-sect-wg-body" class="kb-collapse-body" style="display:none;">
-                                <p class="kb-hint" data-i18n-html="wissensgraph.settings_hint">Baut aus den Wissensdokumenten Begriffe und ihre Verbindungen. Ansehen, Prüfliste und Export: <a href="/wissensgraph">Wissensgraph</a> (für Wissenseditoren).</p>
-                                <div id="wg-status" class="kbwg-status" role="status" aria-live="polite"></div>
-
-                                <h4 data-i18n="wissensgraph.settings_h">Schalter</h4>
-                                <div class="kbwg-schalter">
-                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="aktiv" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_active">Wissensgraph an (liest neue und geänderte Dokumente; nur dann sehen Wissenseditoren die Kachel)</span></div>
-                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="expansion" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_expansion">Wissenssuche nutzt den Graphen (findet zusammengehörige Dokumente)</span></div>
-                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="widersprueche" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_contra">Quellen auf widersprüchliche Aussagen prüfen</span></div>
-                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="wiki_sammellauf" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_wiki">Wiki-Seiten im Hintergrund erzeugen (Begriffe mit mehreren Quellen)</span></div>
-                                </div>
-
-                                <h4 data-i18n="wissensgraph.rate_h">Modell-Last</h4>
-                                <div class="kbwg-schalter">
-                                    <label class="kbwg-zahl"><input type="number" class="kbwg-feld" data-wg-zahl="rate_min_abstand_s" min="0" max="600" step="0.5">
-                                        <span data-i18n="wissensgraph.rate_gap">Sekunden Abstand zwischen zwei Modellaufrufen (mindestens)</span></label>
-                                    <label class="kbwg-zahl"><input type="number" class="kbwg-feld" data-wg-zahl="rate_max_pro_stunde" min="0" max="100000" step="1">
-                                        <span data-i18n="wissensgraph.rate_max">Modellaufrufe je Stunde (höchstens; 0 = keine Obergrenze)</span></label>
-                                </div>
-                                <p class="kb-hint" data-i18n="wissensgraph.rate_hint">Gilt für Aufbau, Widerspruchsprüfung und Wiki-Seiten, ab dem nächsten Dokument oder Begriff. Mehr Abstand und weniger Aufrufe entlasten das Modell für alle anderen, der Aufbau dauert dann länger.</p>
-                                <div id="wg-einst-meldung" class="kbwg-meldung" role="status" aria-live="polite"></div>
-
-                                <h4 data-i18n="wissensgraph.rebuild_h">Neu aufbauen</h4>
-                                <div class="kbwg-leiste">
-                                    <select id="wg-umfang" class="kbwg-feld" data-i18n-aria="wissensgraph.scope" aria-label="Umfang">
-                                        <option value="eingestellt" data-i18n="wissensgraph.scope_set">Eingestellter Umfang</option>
-                                        <option value="alles" data-i18n="wissensgraph.scope_all">Alles</option>
-                                        <option value="gruppe" data-i18n="wissensgraph.scope_group">Eine Wissensgruppe</option>
-                                        <option value="ordner" data-i18n="wissensgraph.scope_folder">Ein Ordner</option>
-                                    </select>
-                                    <select id="wg-umfang-gruppe" class="kbwg-feld" style="display:none;" data-i18n-aria="wissensgraph.filter_group" aria-label="Wissensgruppe"></select>
-                                    <input data-tabfill-nein="Formmuster mit Platzhalterteilen – uebernommen waere es falsch" type="text" id="wg-umfang-ordner" class="kbwg-feld" style="display:none;" autocomplete="off"
-                                           placeholder="data/rag/…" data-i18n-aria="wissensgraph.filter_folder" aria-label="Ordner">
-                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="wg-voll" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.rebuild_full">Auch Unverändertes neu lesen</span></div>
-                                </div>
-                                <div class="kbwg-knoepfe">
-                                    <button type="button" class="sec-btn primary" id="wg-start"
-                                            data-i18n="wissensgraph.rebuild_start">Aufbau starten</button>
-                                    <button type="button" class="sec-btn" id="wg-abbrechen"
-                                            data-i18n="wissensgraph.rebuild_cancel">Abbrechen</button>
-                                </div>
-                                <div id="wg-aufbau-meldung" class="kbwg-meldung" role="status" aria-live="polite"></div>
+                            <div id="kb-sect-groups-body" class="kb-collapse-body" style="display:none;">
+                                <p class="kb-hint" data-i18n="kbgroups.hint">Ordne Dokumente logischen Gruppen zu (Mehrfachzuordnung möglich). Eine Datei ohne Gruppe gilt als „ungruppiert".</p>
+                                <div id="kb-groups-overview" class="kb-groups-overview"><div class="kb-loading" data-i18n="common.loading">Lade…</div></div>
+                                <div id="kb-groups-files" class="kb-groups-files" style="display:none;"></div>
                             </div>
                         </div>
 
@@ -2924,22 +2860,6 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                             </div>
                         </div>
 
-                        <!-- Wissensgruppen (5. Stelle, hinter "Ordner"). 2026-12-01 von /wissen
-                             zurueck hierher (Vorgabe des Betreibers): Rechte vergibt nur noch der
-                             Administrator, und der arbeitet hier. Gezeichnet von knowledge.js
-                             (init -> initGroups); die Meldungen gehen an #kb-notification oben. -->
-                        <div class="kb-section">
-                            <div class="kb-section-header kb-collapse-header is-collapsed" id="kb-sect-groups-hdr">
-                                <h3 data-i18n="kbgroups.section">Wissensgruppen</h3>
-                                <span class="sk-sektion-toggle" id="kb-sect-groups-tog">▶</span>
-                            </div>
-                            <div id="kb-sect-groups-body" class="kb-collapse-body" style="display:none;">
-                                <p class="kb-hint" data-i18n="kbgroups.hint">Ordne Dokumente logischen Gruppen zu (Mehrfachzuordnung möglich). Eine Datei ohne Gruppe gilt als „ungruppiert".</p>
-                                <div id="kb-groups-overview" class="kb-groups-overview"><div class="kb-loading" data-i18n="common.loading">Lade…</div></div>
-                                <div id="kb-groups-files" class="kb-groups-files" style="display:none;"></div>
-                            </div>
-                        </div>
-
                         <!-- Netzwerk-Freigaben -->
                         <div class="kb-section">
                             <div class="kb-section-header kb-collapse-header is-collapsed" id="kb-sect-net-hdr">
@@ -2963,6 +2883,32 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                         <button class="kb-btn-action" data-klick="mount-verbinden" data-i18n="knowledge.connect_btn">Verbinden</button>
                                         <button class="kb-btn-secondary" data-klick="mount-abbrechen" data-i18n="common.cancel">Abbrechen</button>
                                     </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Dynamische Confluence-Einbindung: eigener Zugang des Abgleichs
+                             (backend/dienst_zugang.py, Betreiber 2026-11-17). Die Auswahl
+                             der Bereiche bleibt unter /wissen; hier steht nur, mit WELCHEM
+                             Token der Cron "Wissensabgleich" sie holt. Sichtbar nur mit
+                             aktivem Confluence-Skill (js/dienst_zugang.js). -->
+                        <div class="kb-section" data-dzg-sektion style="display:none;">
+                            <div class="kb-section-header kb-collapse-header is-collapsed" id="kb-sect-cfb-hdr">
+                                <h3 data-i18n="wissen.sec_cfbind">Dynamische Confluence-Einbindung</h3>
+                                <span class="sk-sektion-toggle" id="kb-sect-cfb-tog">▶</span>
+                            </div>
+                            <div id="kb-sect-cfb-body" class="kb-collapse-body" style="display:none;">
+                                <div class="form-group" data-dienstzugang="confluence_einbindung">
+                                    <label for="dzg-cfb-token" data-i18n="dzg.h">Eigener Zugang (Personal Access Token)</label>
+                                    <p class="kb-hint" style="margin:0 0 4px;" data-i18n="dzg.cfb_hint">Wird ein Token hinterlegt, holt der Wissensabgleich die unter /wissen eingebundenen Confluence-Seiten ausschließlich damit – unabhängig vom gemeinsamen Zugang. Ohne eigenen Token gilt der gemeinsame Zugang. Die Adresse kommt aus der Confluence-Verbindung.</p>
+                                    <div class="sec-ssh-neu">
+                                        <input type="password" id="dzg-cfb-token" class="sec-ssh-feld dzg-token" autocomplete="new-password" spellcheck="false">
+                                        <button type="button" class="sec-btn primary dzg-save" data-i18n="dzg.save">Token speichern</button>
+                                        <button type="button" class="sec-btn dzg-test" data-i18n="dzg.test">Verbindung prüfen</button>
+                                        <button type="button" class="sec-btn dzg-del" title="Eigenen Token entfernen" data-i18n-title="dzg.del" aria-label="Eigenen Token entfernen"></button>
+                                    </div>
+                                    <div class="kb-hint dzg-status" style="margin-top:6px;"></div>
+                                    <div class="dzg-meldung" role="status" aria-live="polite" hidden></div>
                                 </div>
                             </div>
                         </div>
@@ -3089,6 +3035,60 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     </div>
                                     <div id="kbsync-form-err" class="kbsync-err" style="display:none;"></div>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- Wissensgraph: Aufbau und Pflege (2026-11-01 von /wissensgraph
+                             hierher verlegt – die Kachel haengt damit nur noch an den
+                             Wissenseditoren). Logik: wissensgraph_steuerung.js; die
+                             Endpunkte verlangen require_local_auth. -->
+                        <div class="kb-section">
+                            <div class="kb-section-header kb-collapse-header is-collapsed" id="kb-sect-wg-hdr">
+                                <h3 data-i18n="wissensgraph.settings_section">Wissensgraph</h3>
+                                <span class="sk-sektion-toggle" id="kb-sect-wg-tog">▶</span>
+                            </div>
+                            <div id="kb-sect-wg-body" class="kb-collapse-body" style="display:none;">
+                                <p class="kb-hint" data-i18n-html="wissensgraph.settings_hint">Baut aus den Wissensdokumenten Begriffe und ihre Verbindungen. Ansehen, Prüfliste und Export: <a href="/wissensgraph">Wissensgraph</a> (für Wissenseditoren).</p>
+                                <div id="wg-status" class="kbwg-status" role="status" aria-live="polite"></div>
+
+                                <h4 data-i18n="wissensgraph.settings_h">Schalter</h4>
+                                <div class="kbwg-schalter">
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="aktiv" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_active">Wissensgraph an (liest neue und geänderte Dokumente; nur dann sehen Wissenseditoren die Kachel)</span></div>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="expansion" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_expansion">Wissenssuche nutzt den Graphen (findet zusammengehörige Dokumente)</span></div>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="widersprueche" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_contra">Quellen auf widersprüchliche Aussagen prüfen</span></div>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" data-wg-einstellung="wiki_sammellauf" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.set_wiki">Wiki-Seiten im Hintergrund erzeugen (Begriffe mit mehreren Quellen)</span></div>
+                                </div>
+
+                                <h4 data-i18n="wissensgraph.rate_h">Modell-Last</h4>
+                                <div class="kbwg-schalter">
+                                    <label class="kbwg-zahl"><input type="number" class="kbwg-feld" data-wg-zahl="rate_min_abstand_s" min="0" max="600" step="0.5">
+                                        <span data-i18n="wissensgraph.rate_gap">Sekunden Abstand zwischen zwei Modellaufrufen (mindestens)</span></label>
+                                    <label class="kbwg-zahl"><input type="number" class="kbwg-feld" data-wg-zahl="rate_max_pro_stunde" min="0" max="100000" step="1">
+                                        <span data-i18n="wissensgraph.rate_max">Modellaufrufe je Stunde (höchstens; 0 = keine Obergrenze)</span></label>
+                                </div>
+                                <p class="kb-hint" data-i18n="wissensgraph.rate_hint">Gilt für Aufbau, Widerspruchsprüfung und Wiki-Seiten, ab dem nächsten Dokument oder Begriff. Mehr Abstand und weniger Aufrufe entlasten das Modell für alle anderen, der Aufbau dauert dann länger.</p>
+                                <div id="wg-einst-meldung" class="kbwg-meldung" role="status" aria-live="polite"></div>
+
+                                <h4 data-i18n="wissensgraph.rebuild_h">Neu aufbauen</h4>
+                                <div class="kbwg-leiste">
+                                    <select id="wg-umfang" class="kbwg-feld" data-i18n-aria="wissensgraph.scope" aria-label="Umfang">
+                                        <option value="eingestellt" data-i18n="wissensgraph.scope_set">Eingestellter Umfang</option>
+                                        <option value="alles" data-i18n="wissensgraph.scope_all">Alles</option>
+                                        <option value="gruppe" data-i18n="wissensgraph.scope_group">Eine Wissensgruppe</option>
+                                        <option value="ordner" data-i18n="wissensgraph.scope_folder">Ein Ordner</option>
+                                    </select>
+                                    <select id="wg-umfang-gruppe" class="kbwg-feld" style="display:none;" data-i18n-aria="wissensgraph.filter_group" aria-label="Wissensgruppe"></select>
+                                    <input data-tabfill-nein="Formmuster mit Platzhalterteilen – uebernommen waere es falsch" type="text" id="wg-umfang-ordner" class="kbwg-feld" style="display:none;" autocomplete="off"
+                                           placeholder="data/rag/…" data-i18n-aria="wissensgraph.filter_folder" aria-label="Ordner">
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="wg-voll" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="wissensgraph.rebuild_full">Auch Unverändertes neu lesen</span></div>
+                                </div>
+                                <div class="kbwg-knoepfe">
+                                    <button type="button" class="sec-btn primary" id="wg-start"
+                                            data-i18n="wissensgraph.rebuild_start">Aufbau starten</button>
+                                    <button type="button" class="sec-btn" id="wg-abbrechen"
+                                            data-i18n="wissensgraph.rebuild_cancel">Abbrechen</button>
+                                </div>
+                                <div id="wg-aufbau-meldung" class="kbwg-meldung" role="status" aria-live="polite"></div>
                             </div>
                         </div>
 

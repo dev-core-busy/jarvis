@@ -164,6 +164,54 @@ jobs:
       - name: exchangelib fuer die Adapter-Probe (Skill-Abhaengigkeit, nicht in der Lock)
         run: venv/bin/pip install -q exchangelib==5.6.0
 
+      # ⚠ JSIGN AUS DEM CACHE (2026-12-02): test_ai_mouse_keyvault signiert mit dem
+      # ECHTEN jsign und lud es bei jedem Lauf von Maven Central. Das weist die
+      # geteilten Runner-Adressen zeitweise ab (Laeufe 46813739595: 429,
+      # 46818565287: 403) -> Exit 2, roter Lauf ohne Befund. Fassung und
+      # Pruefsumme kommen aus dem Code (EINE Quelle), der Schluessel traegt die
+      # Pruefsumme, gesichert wird nur eine gepruefte Datei. Der Waechter prueft
+      # vendor/jsign.jar selbst noch einmal. Scheitert das Laden hier, versucht
+      # er es selbst und meldet Exit 2 - die Luecke bleibt sichtbar.
+      - name: jsign-Fassung und Pruefsumme aus dem Code
+        id: jsign_pin
+        run: |
+          v=$(sed -n 's/^JSIGN_VERSION = "\([0-9.]*\)"$/\1/p' backend/ai_mouse_signatur.py)
+          s=$(sed -n 's/^JSIGN_SHA256 = "\([0-9a-f]\{64\}\)"$/\1/p' backend/ai_mouse_signatur.py)
+          if [ -z "$v" ] || [ -z "$s" ]; then echo "FEHLER: jsign-Pin nicht lesbar" >&2; exit 1; fi
+          echo "fassung=$v" >> "$GITHUB_OUTPUT"
+          echo "sha256=$s" >> "$GITHUB_OUTPUT"
+
+      - name: jsign aus dem Cache wiederherstellen
+        id: jsign_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (Commit gepinnt)
+        with:
+          path: vendor/jsign.jar
+          key: jsign-${{ steps.jsign_pin.outputs.sha256 }}
+
+      - name: jsign laden und pruefen (nur ohne Treffer)
+        id: jsign_laden
+        if: steps.jsign_cache.outputs.cache-hit != 'true'
+        env:
+          FASSUNG: ${{ steps.jsign_pin.outputs.fassung }}
+          SHA256: ${{ steps.jsign_pin.outputs.sha256 }}
+        run: |
+          mkdir -p vendor
+          if curl -fsSL --retry 5 --retry-delay 20 --retry-all-errors --max-time 60 -o vendor/jsign.jar \
+               "https://repo1.maven.org/maven2/net/jsign/jsign/$FASSUNG/jsign-$FASSUNG.jar" \
+             && echo "$SHA256  vendor/jsign.jar" | sha256sum -c -; then
+            echo "geprueft=ja" >> "$GITHUB_OUTPUT"
+          else
+            rm -f vendor/jsign.jar
+            echo "::warning::jsign nicht ladbar - test_ai_mouse_keyvault versucht es selbst"
+          fi
+
+      - name: jsign im Cache sichern
+        if: steps.jsign_laden.outputs.geprueft == 'ja'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (Commit gepinnt)
+        with:
+          path: vendor/jsign.jar
+          key: jsign-${{ steps.jsign_pin.outputs.sha256 }}
+
       # ⚠ ERGEBNIS-CACHE DER BAUM-WAECHTER (2026-11-22): test_keine_echtwerte und
       # test_kommentare_deutsch nehmen ihr Ergebnis je Datei aus
       # tests/lib/ergebnis_cache.py, solange Pfad, Inhalt (sha256) und Waechter

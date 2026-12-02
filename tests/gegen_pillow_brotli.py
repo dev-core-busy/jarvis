@@ -42,9 +42,14 @@ BT = "backend/tools/bild_text.py"
 BS = "backend/branding_schriften.py"
 TW = "tests/test_pillow_brotli.py"
 
+# Anker aus der Datei gelesen, nicht fest: die Frist wandert mit jeder
+# Wiedervorlage, und ein veralteter Anker liesse die Probe ausfallen.
+_frist = re.search(r"(?m)^FRIST = datetime\.date\([^)\n]*\)\n", WAECHTER.read_text(encoding="utf-8"))
+_FRIST_ZEILE = _frist.group(0) if _frist else "FRIST = <nicht gefunden>\n"
+
 PROBEN = [
     ("Wiedervorlage abgelaufen", TW,
-     "FRIST = datetime.date(2026, 12, 1)\n", "FRIST = datetime.date(2020, 1, 1)\n"),
+     _FRIST_ZEILE, "FRIST = datetime.date(2020, 1, 1)\n"),
     ("addon_icons: Schrift aus fremder Quelle", AI,
      "    for pfad in _SCHRIFTEN:\n",
      "    for pfad in _SCHRIFTEN + (os.environ.get(\"JARVIS_SCHRIFT\", \"\"),):\n"),

@@ -911,6 +911,33 @@ check("…venv-Cache-Actions per Commit gepinnt (40 Hex), nicht per Tag",
       and all(re.fullmatch(r"actions/cache/(restore|save)@[0-9a-f]{40}", str(s.get("uses")))
               for _, s in _vw + _vs), [s.get("uses") for _, s in _vw + _vs])
 
+# jsign-Cache (2026-12-02): Maven Central weist Runner-Adressen zeitweise ab
+# (429/403), test_ai_mouse_keyvault endete dann mit Exit 2. Gemessen wird:
+# wiederhergestellt vor dem Waechterlauf, Schluessel = Pruefsumme (ohne
+# Teiltreffer), gesichert nur nach bestandener Pruefung.
+_jw = [(i, s) for i, s in _cache_schritte("restore") if _cpfad(s) == "vendor/jsign.jar"]
+_js = [(i, s) for i, s in _cache_schritte("save") if _cpfad(s) == "vendor/jsign.jar"]
+_jl = [(i, s) for i, s in enumerate(_ls) if "net/jsign/jsign/" in (s.get("run") or "")]
+_jp = [(i, s) for i, s in enumerate(_ls) if "JSIGN_SHA256" in (s.get("run") or "")]
+_jkeys = [str((s.get("with") or {}).get("key") or "") for _, s in _jw + _js]
+_jreihe = [x[0][0] for x in (_jp, _jw, _jl, _js) if len(x) == 1]
+check("jsign-Cache: Pin lesen, wiederherstellen, laden, sichern – in dieser Folge vor dem Waechterlauf",
+      len(_jreihe) == 4 and _li is not None and _jreihe == sorted(_jreihe) and _jreihe[-1] < _li, _jreihe)
+check("…Schluessel gleich fuer beide und aus der Pruefsumme im Code, ohne restore-keys",
+      len(_jkeys) == 2 and len(set(_jkeys)) == 1 and len(_jp) == 1
+      and f"steps.{_jp[0][1].get('id')}.outputs.sha256" in _jkeys[0]
+      and all("restore-keys" not in (s.get("with") or {}) for _, s in _jw), _jkeys)
+check("…gesichert nur eine Datei mit bestandener Pruefsumme",
+      len(_jl) == 1 and len(_js) == 1
+      and re.search(r"&&\s*echo \"\$SHA256  vendor/jsign\.jar\" \| sha256sum -c -; then\s+"
+                    r"echo \"geprueft=ja\"", _jl[0][1]["run"]) is not None
+      and str(_js[0][1].get("if", "")).strip() == f"steps.{_jl[0][1].get('id')}.outputs.geprueft == 'ja'",
+      [s.get("if") for _, s in _js])
+check("…jsign-Cache-Actions per Commit gepinnt (40 Hex), nicht per Tag",
+      bool(_jw) and bool(_js)
+      and all(re.fullmatch(r"actions/cache/(restore|save)@[0-9a-f]{40}", str(s.get("uses")))
+              for _, s in _jw + _js), [s.get("uses") for _, s in _jw + _js])
+
 _sichern = [(i, s) for i, s in _cache_schritte("save") if _cpfad(s) == _cenv]
 check("CI-Waechter mit Ergebnis-Cache ausserhalb des Workspace (runner.temp)",
       isinstance(_cenv, str) and re.fullmatch(r"\$\{\{\s*runner\.temp\s*\}\}/\S+", _cenv) is not None, _cenv)

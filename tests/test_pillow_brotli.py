@@ -6,15 +6,21 @@ Decoder mit (``pillow.libs/libbrotlidec-<kennung>.so.<fassung>``). Pillow 13.0.0
 (gesperrt in requirements.lock, neueste Fassung) buendelt 1.2.0 – verwundbar
 bis einschliesslich 1.2.0, behoben in 1.2.1. Kein System-Update erreicht diese
 Kopie (Debians libbrotli1 1.1.0-2+deb13u1 ist auf DEV und ECHT gepatcht, Node
-24.22.1 ebenfalls). Pillow zieht 1.2.1 ueber seine automatische Abhaengigkeits-
-Aktualisierung am 2026-11-03 nach (Pillow-PR 10305); ein Release dazu gab es
-noch nicht.
+24.22.1 ebenfalls). Pillow hat 1.2.1 am 2026-10-27 in den Hauptzweig uebernommen
+(Pillow-PR 10340; der frueher hier genannte PR 10305 wurde ohne Merge
+geschlossen). Ein Release damit gibt es noch nicht (gemessen 2026-12-02: neueste
+Fassung 13.0.0), 13.1.0 ist fuer den 2027-01-02 geplant.
 
 BEWERTUNG (Betreiberentscheid 2026-10-26: bewerten + Wiedervorlage): Pillow
 benutzt Brotli nur ueber FreeType zum Entpacken von WOFF2-Schriften. Jarvis
 laedt in Pillow ausschliesslich feste Systemschriften; der Branding-Upload
 nimmt nur TrueType/OpenType an (Inhaltskennung) und geht an fontconfig, nicht
 an Pillow. Ein Angreifer erreicht den Decoder damit nicht.
+
+Wiedervorlage 2026-12-01 -> 2027-01-15 verschoben (Betreiberentscheid
+2026-12-02): es gab noch kein Pillow mit der Behebung, und die Regeln 2 und 3
+unten waren weiter gruen. Der neue Termin liegt knapp zwei Wochen nach dem
+geplanten Release.
 
 Diese Bewertung darf NICHT still veralten. Geprueft wird deshalb:
   1. Fassung des gebuendelten Decoders im Interpreter dieses Laufs:
@@ -38,7 +44,7 @@ sys.path.insert(0, str(ROOT))
 # Wiedervorlage: bis hierhin gilt die Bewertung. Danach rot, bis entweder ein
 # Pillow mit Brotli >= 1.2.1 gesperrt ist oder neu bewertet (und die Frist
 # begruendet verschoben) wurde.
-FRIST = datetime.date(2026, 12, 1)
+FRIST = datetime.date(2027, 1, 15)
 BEHOBEN = (1, 2, 1)
 SCHRIFT_WURZEL = "/usr/share/fonts/"
 

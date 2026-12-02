@@ -207,6 +207,11 @@ PROBEN = [
      '      - name: Ergebnis-Cache der Waechter sichern\n'),
     ("Ergebnis-Cache mit festem Schluessel (zweites Speichern scheitert)", WF,
      '          path: ${{ runner.temp }}/waechter-cache\n'
+     '          key: waechter-cache-${{ github.run_id }}-${{ github.run_attempt }}\n'
+     '          restore-keys: |\n',
+     '          path: ${{ runner.temp }}/waechter-cache\n'
+     '          key: waechter-cache\n'
+     '          restore-keys: |\n'),
     # ── venv-Cache (2026-11-22) ──
     ("venv-Cache mit Teiltreffer (restore-keys)", WF,
      "-${{ hashFiles('requirements.lock') }}\n\n      - name: venv + Abhaengigkeiten",
@@ -230,11 +235,18 @@ PROBEN = [
      '        id: venv_cache\n'
      '        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (Commit gepinnt)\n',
      '        id: venv_cache\n        uses: actions/cache/restore@v6\n'),
-     '          key: waechter-cache-${{ github.run_id }}-${{ github.run_attempt }}\n'
-     '          restore-keys: |\n',
-     '          path: ${{ runner.temp }}/waechter-cache\n'
-     '          key: waechter-cache\n'
-     '          restore-keys: |\n'),
+    # ── jsign-Cache (2026-12-02) ──
+    ("jsign-Cache mit festem Schluessel (alte Fassung bliebe)", WF,
+     '          key: jsign-${{ steps.jsign_pin.outputs.sha256 }}\n\n      - name: jsign laden',
+     '          key: jsign\n\n      - name: jsign laden'),
+    ("jsign ohne Pruefsumme gesichert", WF,
+     '             && echo "$SHA256  vendor/jsign.jar" | sha256sum -c -; then\n', '             ; then\n'),
+    ("jsign auch nach gescheitertem Laden gesichert", WF,
+     "        if: steps.jsign_laden.outputs.geprueft == 'ja'\n", ''),
+    ("jsign-Cache-Action per Tag statt per Commit", WF,
+     '        id: jsign_cache\n'
+     '        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (Commit gepinnt)\n',
+     '        id: jsign_cache\n        uses: actions/cache/restore@v6\n'),
     ("Ergebnis-Cache-Action per Tag statt per Commit", WF,
      '        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (Commit gepinnt)\n'
      '        with:\n          path: ${{ runner.temp }}/waechter-cache\n',

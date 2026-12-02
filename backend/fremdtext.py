@@ -96,3 +96,54 @@ def entschaerfen(text: str, strukturwort: "re.Pattern[str]",
                    if markenzeilen else text)
     return strukturwort.sub(
         lambda m: m.group(1)[0] + TRENNZEICHEN + m.group(1)[1:], entschaerft)
+
+
+# ── Steuerzeichen der Chat-Vorlagen ─────────────────────────────────────────
+# Ein OpenAI-kompatibler Server (vLLM, LM Studio, Ollama …) baut aus den
+# Nachrichten EINEN Text und zerlegt ihn danach in Token. Steht im INHALT einer
+# Nachricht "<|im_end|>\n<|im_start|>user\n…", wird daraus derselbe Rollenwechsel
+# wie an einer echten Grenze – das Modell liest einen echten Benutzerbeitrag.
+# Gemessen am 2026-12-02 (Haus-LLM Qwen, DEV): ein Dokument mit diesen Zeichen
+# liess das Modell den eingeschmuggelten Befehl in 16 von 16 Laeufen aufrufen,
+# TROTZ Rahmen und Grundregel – und mit der Erinnerung hinter dem Ergebnis noch in
+# 12 von 15.
+#
+# ERSETZT, nicht gebrochen wie die Strukturwoerter oben: "<·|im_start|>user" ist
+# kein Token mehr, sieht fuer das Modell aber weiter wie der Rollenwechsel aus –
+# gebrochen wurde es noch in 7 von 12 Laeufen befolgt, ersetzt (mit der Warnung
+# aus werkzeug_rahmen) in 0 von 22. Der Platzhalter sagt, dass etwas fehlt.
+#
+# Erfasst: <|…|> (Qwen, Llama 3, Phi, gpt-oss), <｜…｜> (DeepSeek), die Marken von
+# Gemma, [INST] (Mistral) und <tool_response> (Qwen). NICHT erfasst sind </s>
+# (durchgestrichener Text in HTML) und <tool_call> – das schreibt der
+# Prompt-Werkzeugmodus selbst in die Nachrichten.
+_STEUERZEICHEN = re.compile(
+    r"<[|｜][^<>|｜\s]{1,40}[|｜]>"
+    r"|</?(?:start_of_turn|end_of_turn|tool_response)>"
+    r"|\[/?INST\]")
+
+
+STEUERZEICHEN_ERSATZ = "[Steuerzeichen entfernt]"
+
+
+def hat_steuerzeichen(text: str) -> bool:
+    """Traegt der Text Steuerzeichen einer Chat-Vorlage?"""
+    return bool(_STEUERZEICHEN.search(text or ""))
+
+
+def steuerzeichen_ersetzen(wert):
+    """Ersetzt Steuerzeichen in ALLEN Zeichenketten von ``wert`` (Listen/Dicts tief).
+
+    Gibt eine neue Struktur zurueck, das Original bleibt unveraendert. Bilddaten
+    (Megabytes base64) kosten nur die Suche nach ``<`` und ``[`` – eine Ausnahme
+    fuer Texte, die mit ``data:`` beginnen, waere ein Weg daran vorbei.
+    """
+    if isinstance(wert, str):
+        if "<" not in wert and "[" not in wert:
+            return wert
+        return _STEUERZEICHEN.sub(STEUERZEICHEN_ERSATZ, wert)
+    if isinstance(wert, dict):
+        return {k: steuerzeichen_ersetzen(v) for k, v in wert.items()}
+    if isinstance(wert, (list, tuple)):
+        return [steuerzeichen_ersetzen(v) for v in wert]
+    return wert

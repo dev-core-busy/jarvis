@@ -13,6 +13,8 @@ from typing import Optional, List, Any
 from google import genai
 from google.genai import types
 
+from backend import fremdtext
+
 
 @dataclass
 class LLMPart:
@@ -608,9 +610,10 @@ HINWEIS_UNVOLLSTAENDIG = (
 # Ausschnitt fuer vollstaendig, und die Endzeile des H8-Rahmens
 # ([ENDE WERKZEUGERGEBNIS <Kennung>]) fehlte. Jetzt: Hinweis VOR dem Inhalt
 # (hinten gelesen kaeme er zu spaet, und die naechste Kappung schnitte ihn weg),
-# Anfang UND Ende bleiben stehen, ausgelassen wird die Mitte.
+# Anfang UND Ende bleiben stehen, ausgelassen wird die Mitte. Das Ende traegt
+# Endzeile UND Erinnerung des Rahmens (zusammen rund 300 Zeichen) plus Inhalt.
 PROMPT_WERKZEUG_MAX = 3000
-_PROMPT_WERKZEUG_ENDE = 400
+_PROMPT_WERKZEUG_ENDE = 700
 
 
 def werkzeug_ergebnis_kappen(text, grenze: int = PROMPT_WERKZEUG_MAX) -> str:
@@ -1415,7 +1418,10 @@ class OpenAICompatibleProvider(LLMProvider):
 
         payload = {
             "model": model,
-            "messages": messages,
+            # Steuerzeichen der Chat-Vorlage in JEDEM Inhalt ersetzen – hier und
+            # nicht je Quelle: Werkzeugergebnis, Anhang, Mail, Verlauf und
+            # MCP-Beschreibung gehen alle durch diese Stelle.
+            "messages": fremdtext.steuerzeichen_ersetzen(messages),
             "stream": False,   # Kein Streaming – wir lesen die komplette JSON-Antwort
             # Cap gegen endlose Reasoning-Laeufe (sonst Read-Timeout bei Qwen3 & Co.)
             "max_tokens": _llm_max_tokens(),
@@ -1443,7 +1449,7 @@ class OpenAICompatibleProvider(LLMProvider):
                         "parameters": _normalize_schema(raw_schema),
                     },
                 })
-            payload["tools"] = openai_tools
+            payload["tools"] = fremdtext.steuerzeichen_ersetzen(openai_tools)
 
         payload["stream"] = False
         client = await _get_shared_client()
@@ -1659,7 +1665,8 @@ class OpenAICompatibleProvider(LLMProvider):
                 messages.append({"role": role, "content": "\n".join(parts_text)})
             messages.extend(tool_result_msgs)
 
-        payload = {"model": model, "messages": messages, "stream": False}
+        payload = {"model": model, "stream": False,
+                   "messages": fremdtext.steuerzeichen_ersetzen(messages)}
         if temperature is not None:    # None = Feld weglassen (Profil "auto")
             payload["temperature"] = temperature
         self._apply_reasoning(payload, reasoning_effort)

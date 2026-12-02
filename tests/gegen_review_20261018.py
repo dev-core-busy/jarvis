@@ -140,6 +140,13 @@ PROBEN = [
     ("A5 Merkmal immer wahr", AG,
      "        return bool(getattr(werkzeug, \"liefert_agenten_auftrag\", False))\n",
      "        return True\n", AR),
+    # ── Bild-Marker nur am Bild-Werkzeug (Befund Mythos 5.2, 2026-12-02) ──
+    ("Bild-Merkmal immer wahr", AG,
+     "        return bool(getattr(werkzeug, \"liefert_bild\", False))\n",
+     "        return True\n", AR),
+    ("Bild-Merkmal fehlt an wait_for_screen_change", "backend/tools/screenshot.py",
+     "(Screenshot-Diff).\"\"\"\n\n    liefert_bild = True   # Ergebnis traegt IMAGE_BASE64 (Marker)\n",
+     "(Screenshot-Diff).\"\"\"\n", AR),
     # ── A6: WhatsApp-Bridge ──
     ("A6 Bridge ohne Middleware", IDX, "app.use(schutz.pruefen);\n", "\n", WBJ),
     ("A6 /send-media liest wieder jeden Pfad", IDX,

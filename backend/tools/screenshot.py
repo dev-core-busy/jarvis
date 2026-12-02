@@ -23,6 +23,8 @@ def _get_env() -> dict:
 class ScreenshotTool(BaseTool):
     """Erstellt Screenshots des Linux-Desktops."""
 
+    liefert_bild = True   # Ergebnis traegt IMAGE_BASE64 (Marker)
+
     SCREENSHOT_DIR = Path("/tmp/jarvis_screenshots")
 
     @property
@@ -144,6 +146,8 @@ class ScreenshotTool(BaseTool):
 
 class WaitForChangeTool(BaseTool):
     """Wartet auf eine sichtbare Änderung auf dem Desktop (Screenshot-Diff)."""
+
+    liefert_bild = True   # Ergebnis traegt IMAGE_BASE64 (Marker)
 
     @property
     def name(self) -> str:

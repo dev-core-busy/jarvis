@@ -71,15 +71,17 @@ check("None wird zu Leerstring", kappen(None) == "")
 print("\n2. Ueber der Grenze: beziffert, Ende bleibt")
 lang = wr.rahmen("knowledge_search", "A" * 2000 + "MITTE" * 2000 + "Z" * 2000, "k9k9k9")
 aus = kappen(lang)
-endzeile = lang.strip().splitlines()[-1]
+# Seit 2026-12-02 folgt auf die Endzeile die Erinnerung – beide muessen bleiben.
+endzeile = "\n".join(lang.strip().splitlines()[-2:])
 check("Positivkontrolle: der Testrahmen ist laenger als die Grenze", len(lang) > MAX,
       str(len(lang)))
 check("Positivkontrolle: Endzeile ist die H8-Endmarke", wr.ENDE in endzeile, endzeile)
 check("⚠ der Hinweis steht VORN", aus.startswith("[GEKÜRZT:"), aus[:60])
 check("… und beziffert gezeigte und gesamte Zeichen",
       f"{MAX} von {len(lang)} Zeichen" in aus.splitlines()[0], aus.splitlines()[0])
-check("⚠ die Rahmen-Endzeile ist erhalten", aus.rstrip().endswith(endzeile),
+check("⚠ Rahmen-Endzeile und Erinnerung sind erhalten", aus.rstrip().endswith(endzeile),
       aus[-120:])
+check("… und davor bleibt ein Stueck Inhalt vom Ende", "Z" * 200 + "\n" + endzeile in aus, aus[-700:])
 check("der Rahmenkopf (Anfang) ist erhalten", lang[:80] in aus)
 check("eine Auslassungsmarke steht in der Mitte", "Zeichen ausgelassen" in aus)
 check("die Laenge bleibt begrenzt (Grenze + Hinweise < Grenze + 300)",

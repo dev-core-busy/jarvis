@@ -244,7 +244,7 @@ check("tools" not in payload, "kein tools-Feld ohne Werkzeuge")
 # Zweite Ebene neben dem Payload-Nachweis: falls jemand den Aufruf entfernt,
 # steht hier, WO er hingehoert.
 print("\n3. Quelltext")
-block = re.search(r'if tools:\s*\n\s*openai_tools = \[\].*?payload\["tools"\] = openai_tools',
+block = re.search(r'if tools:\s*\n\s*openai_tools = \[\].*?payload\["tools"\] = [^\n]*openai_tools',
                   LLM_SRC, re.S)
 check(block is not None, "nativer Werkzeug-Block gefunden")
 if block:

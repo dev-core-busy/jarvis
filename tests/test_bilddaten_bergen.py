@@ -112,7 +112,7 @@ if AGENT_KLS is None:
 _METHODEN = ("_b64_endung", "_b64_vollstaendig", "_data_url_nutzlast",
              "_b64_bloecke", "_md_bildrahmen", "_bilddaten_bergen",
              "_ohne_tote_bildrefs", "_verlauf_text", "_verlauf_content",
-             "_ergebnis_kappen")
+             "_ergebnis_kappen", "_liefert_bild")
 for _m in _METHODEN:
     if _methode(AGENT_KLS, _m) is None:
         abbruch(f"Methode {_m} fehlt in JarvisAgent – Fix nicht vorhanden?")
@@ -236,7 +236,9 @@ if len(_attrib) < 2:
     abbruch(f"nur {len(_attrib)} Regex-Attribute in JarvisAgent – Fix nicht vorhanden?")
 # Pentest F-02: _verlauf_text/_anzeigetext rufen zuerst den Prompt-Schutz – hier
 # durchlaessig, gemessen wird er in tests/test_prompt_schutz.py.
-exec("class Attrappe:\n    agent_id = 'test'\n    tools_map = {}\n\n"
+# Nur "screenshot" traegt das Merkmal `liefert_bild` – wie im echten Werkzeugkasten.
+_ns["_BILDWERKZEUG"] = type("_BildWerkzeug", (), {"liefert_bild": True})()
+exec("class Attrappe:\n    agent_id = 'test'\n    tools_map = {'screenshot': _BILDWERKZEUG}\n\n"
      "    def _ohne_prompt_leck(self, t, melden=True):\n        return t\n\n"
      + textwrap.indent("\n".join(_attrib), "    ") + "\n\n" + _körper, _ns)
 A = _ns["Attrappe"]()
@@ -403,6 +405,13 @@ raus = A._ergebnis_kappen("screenshot", text)
 pruef(len(_gemerkt) == 0,
       "Screenshot zusaetzlich ausgelagert – erzeugt eine zweite Kopie")
 pruef(URL_RE.search(raus) is None, "Screenshot-Ergebnis bekam eine URL")
+# Derselbe Marker aus einem LESENDEN Werkzeug ist Text (Befund Mythos 5.2,
+# 2026-12-02): er darf die Bergung nicht abschalten, sonst ginge der Blob
+# zerschnitten ans Modell.
+frisch()
+raus = A._ergebnis_kappen("filesystem", text)
+pruef(URL_RE.search(raus) is not None and PNG_B64[:200] not in raus,
+      "Bild-Marker aus filesystem schaltet die Bergung ab")
 
 # ═══════════════════════════════════════════════════════════════════════════
 print("\n8. Deckel gegen Bildfluten")

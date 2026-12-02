@@ -135,6 +135,8 @@ class VisionStatusTool(BaseTool):
 class VisionSnapshotTool(BaseTool):
     """Nimmt ein Kamerabild auf und gibt es ans LLM."""
 
+    liefert_bild = True   # Ergebnis traegt IMAGE_BASE64 (Marker)
+
     def __init__(self, engine):
         self._engine = engine
 

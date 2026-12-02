@@ -58,6 +58,8 @@ def _bildpfad(rid: str) -> Path:
 class WindowsDesktopTool(BaseTool):
     """Steuert den Windows-Desktop des verbundenen Jarvis Windows-Clients."""
 
+    liefert_bild = True   # Ergebnis traegt IMAGE_BASE64 (Marker)
+
     @property
     def name(self) -> str:
         return "windows_desktop"

@@ -4002,9 +4002,11 @@ KRITISCH – Ausfuehrungs-Regeln:
                         break
                     result_str = self._ergebnis_kappen(tool_name, result)
 
-                    # Screenshot-Bild erkennen (IMAGE_BASE64:pfad|base64data)
+                    # Screenshot-Bild erkennen (IMAGE_BASE64:pfad|base64data) –
+                    # nur von einem Werkzeug, das Bilder liefert (_liefert_bild).
                     image_part = None
-                    if isinstance(result, str) and result.startswith("IMAGE_BASE64:"):
+                    if (self._liefert_bild(tool_name) and isinstance(result, str)
+                            and result.startswith("IMAGE_BASE64:")):
                         try:
                             _, rest = result.split(":", 1)
                             _img_path, b64data = rest.split("|", 1)
@@ -4795,9 +4797,11 @@ KRITISCH – Ausfuehrungs-Regeln:
                                            "args": conv_log.args_fuer_verlauf(tool_args),
                                            "abbruch": _llm_abbruch_grund(response)})
 
-                    # Screenshot-Bild erkennen (IMAGE_BASE64:pfad|base64data)
+                    # Screenshot-Bild erkennen (IMAGE_BASE64:pfad|base64data) –
+                    # nur von einem Werkzeug, das Bilder liefert (_liefert_bild).
                     image_part = None
-                    if isinstance(result, str) and result.startswith("IMAGE_BASE64:"):
+                    if (self._liefert_bild(tool_name) and isinstance(result, str)
+                            and result.startswith("IMAGE_BASE64:")):
                         try:
                             _, rest = result.split(":", 1)
                             _img_path, b64data = rest.split("|", 1)
@@ -5917,6 +5921,14 @@ KRITISCH – Ausfuehrungs-Regeln:
         kann jede gelesene Datei enthalten."""
         werkzeug = getattr(self, "tools_map", {}).get(tool_name or "")
         return bool(getattr(werkzeug, "liefert_agenten_auftrag", False))
+
+    def _liefert_bild(self, tool_name: str) -> bool:
+        """Darf das Ergebnis dieses Werkzeugs den Bild-Marker tragen?
+
+        Fail-closed wie ``_liefert_auftrag`` und aus demselben Grund: der Anfang
+        eines Ergebnisses kann Fremdtext sein (Dateiinhalt, Dokumenttitel)."""
+        werkzeug = getattr(self, "tools_map", {}).get(tool_name or "")
+        return bool(getattr(werkzeug, "liefert_bild", False))
 
     async def _maybe_delegate(self, result_str: str, ws=None, tool_name: str = "",
                               tool_args: dict | None = None) -> str:
@@ -7155,8 +7167,9 @@ KRITISCH – Ausfuehrungs-Regeln:
             # Ergebnis (`IMAGE_BASE64:`) und haengt das Bild als Inline-Part an
             # das Modell. Hier zusaetzlich auszulagern erzeugte eine zweite
             # Kopie und eine URL, die niemand angefordert hat.
+            # Nur bei Bild-Werkzeugen – bei jedem anderen ist der Marker Text.
             from backend.tools.screenshot import IMAGE_PREFIX
-            if text.startswith(IMAGE_PREFIX):
+            if text.startswith(IMAGE_PREFIX) and self._liefert_bild(tool_name):
                 return text
         except Exception:  # noqa: BLE001
             pass

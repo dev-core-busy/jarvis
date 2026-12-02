@@ -14,6 +14,15 @@ class BaseTool(ABC):
     # autonomen Sub-Agenten (Prompt-Injection, Code-Review 2026-10-18).
     liefert_agenten_auftrag: bool = False
 
+    # True NUR fuer Werkzeuge, deren Ergebnis ein Bild traegt
+    # (``IMAGE_BASE64:<pfad>|<base64>``: Bildschirmfoto, Kamerabild). Der Agent
+    # wertet den Marker ausschliesslich bei diesen Werkzeugen aus. Vorher
+    # genuegte ein Ergebnis, das damit BEGINNT: eine gelesene Datei oder der
+    # Titel eines Fremddokuments ersetzte damit den echten Inhalt durch die
+    # Meldung "Screenshot" und brachte ein Bild OHNE den H8-Rahmen ans Modell
+    # (Befund Mythos 5.2, 2026-12-02).
+    liefert_bild: bool = False
+
     @property
     @abstractmethod
     def name(self) -> str:

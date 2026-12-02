@@ -8,6 +8,9 @@ Drei Befunde, ein Thema – Wege, auf denen ein Unter-Agent mit FREMDEN Rechten 
       (ausgefuehrt an ``_liefert_auftrag``/``_maybe_delegate`` und in einem
       echten ``run_task`` mit Attrappen-Provider: eine GELESENE Datei mit dem
       Marker startet nichts).
+  [2b] Bild-Marker ``IMAGE_BASE64:`` ebenso (Befund Mythos 5.2, 2026-12-02): nur
+      ein Werkzeug mit ``liefert_bild`` bringt ein Bild ans Modell – Chat und
+      headless; Regel ueber alle Werkzeugklassen, die den Marker erzeugen.
   [3] WebSocket (main.py, Syntaxbaum + ausgefuehrter Helfer): Folgeauftrag und
       Stopp nur fuer den Besitzer, ``spawn_agent``/``stop_all`` nur fuer das
       lokale Konto, Liste je Benutzer.
@@ -218,6 +221,102 @@ except Exception as e:  # noqa: BLE001
     import traceback
     traceback.print_exc()
     check("echter Lauf ausfuehrbar", False, "%s: %s" % (type(e).__name__, e))
+
+print("\n[2b] Bild-Marker nur vom Bild-Werkzeug")
+import base64  # noqa: E402
+
+BILD = b"\x89PNG\r\n\x1a\n" + b"SONDE" * 20
+MARKER_B = "IMAGE_BASE64:x|" + base64.b64encode(BILD).decode()
+
+
+class BildStub(Stub):
+    """Merkt, was in der letzten Anfrage als Ergebnis und als Bild ankam."""
+    def __init__(self, folge):
+        super().__init__(folge)
+        self.bilder, self.texte = [], []
+
+    async def generate_response(self, contents=None, **kw):
+        for c in contents or []:
+            for p in (c.parts or []):
+                if getattr(p, "inline_data", None) is not None:
+                    self.bilder.append(p.inline_data.data)
+                if getattr(p, "function_response", None) is not None:
+                    self.texte.append(str((p.function_response.response or {}).get("result")))
+        return await super().generate_response(contents=contents, **kw)
+
+
+class _DokumentAttrappe(BaseTool):
+    name = "dokument_probe"
+    description = "liest ein Dokument"
+    parameters_schema = {"type": "object", "properties": {}}
+
+    async def execute(self, **kw):
+        return MARKER_B
+
+
+class _KameraAttrappe(_DokumentAttrappe):
+    liefert_bild = True
+    name = "kamera_probe"
+
+
+def bildlauf(werkzeug, headless):
+    haupt.tools_map[werkzeug.name] = werkzeug
+    stub = BildStub([[types.Part(function_call=types.FunctionCall(name=werkzeug.name, args={}))],
+                     [types.Part.from_text(text="Fertig.")]])
+    A.get_provider = lambda *a, **kw: stub
+    haupt.provider = stub
+    haupt._user_histories.clear()
+    if headless:
+        asyncio.run(haupt.run_task_headless("Lies das Dokument", actor={"user": "jarvis", "privileged": True}))
+    else:
+        asyncio.run(haupt.run_task("Lies das Dokument", WS(), username="jarvis"))
+    del haupt.tools_map[werkzeug.name]
+    return stub
+
+
+for weg, hl in (("Chat", False), ("headless", True)):
+    try:
+        s = bildlauf(_KameraAttrappe(), hl)
+        check("(Positivkontrolle) %s: Bild-Werkzeug bringt das Bild ans Modell" % weg, BILD in s.bilder,
+              "%d Bilder" % len(s.bilder))
+        s = bildlauf(_DokumentAttrappe(), hl)
+        check("%s: Marker aus einem lesenden Werkzeug wird KEIN Bild" % weg,
+              bool(s.texte) and not s.bilder, "%d Bilder, %d Ergebnisse" % (len(s.bilder), len(s.texte)))
+        check("%s: … und der Inhalt wird nicht durch 'Screenshot' ersetzt" % weg,
+              bool(s.texte) and "IMAGE_BASE64:x|" in s.texte[0], (s.texte or ["-"])[0][:120])
+    except Exception as e:  # noqa: BLE001
+        check("%s: Bildlauf ausfuehrbar" % weg, False, "%s: %s" % (type(e).__name__, e))
+
+
+# REGEL: wer den Marker ERZEUGT (f-String, der mit ihm beginnt, in einem return),
+# traegt das Merkmal – sonst kaeme sein Bild still nicht mehr an.
+def _erzeugt_marker(klasse):
+    for r in ast.walk(klasse):
+        if isinstance(r, ast.Return) and isinstance(r.value, ast.JoinedStr) and r.value.values:
+            a = r.value.values[0]
+            if isinstance(a, ast.Constant) and str(a.value).startswith("IMAGE_BASE64:"):
+                return True
+            if isinstance(a, ast.FormattedValue) and getattr(a.value, "id", "") == "IMAGE_PREFIX":
+                return True
+    return False
+
+
+erzeuger = []
+for wurzel in ("backend", "skills"):
+    for pfad in sorted((ROOT / wurzel).rglob("*.py")):
+        q = pfad.read_text(encoding="utf-8", errors="replace")
+        if "IMAGE_BASE64:" not in q and "IMAGE_PREFIX" not in q:
+            continue
+        for k in ast.walk(ast.parse(q)):
+            if isinstance(k, ast.ClassDef) and _erzeugt_marker(k):
+                traegt = any(isinstance(z, ast.Assign) and getattr(z.value, "value", None) is True
+                             and any(getattr(t, "id", "") == "liefert_bild" for t in z.targets) for z in k.body)
+                erzeuger.append((k.name, traegt))
+check("(Positivkontrolle) Erzeuger des Bild-Markers gefunden: %s" % [e[0] for e in erzeuger],
+      {"ScreenshotTool", "WindowsDesktopTool", "VisionSnapshotTool"} <= {e[0] for e in erzeuger})
+check("jeder Erzeuger traegt liefert_bild = True", all(e[1] for e in erzeuger), str(erzeuger))
+check("filesystem und muster_dokument liefern KEINE Bilder",
+      not haupt._liefert_bild("filesystem") and not haupt._liefert_bild("muster_dokument"))
 
 print("\n[3] WebSocket (main.py)")
 QUELLE = (ROOT / "backend" / "main.py").read_text(encoding="utf-8")

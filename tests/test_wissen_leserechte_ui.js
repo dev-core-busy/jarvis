@@ -119,7 +119,21 @@ check('Beschriftungen sichtbar (lesen / lesen und schreiben)',
       && T('kbgroups.perms_users').startsWith('Lesen und Schreiben'));
 check('kein Hinweis mehr auf globale Wissens-Editoren', !/global/i.test(text), text.slice(0, 200));
 
-feld('kbgrp-perm-r-alle').checked = true;
+// Haken "alle Angemeldeten" graut die beiden Nur-lesen-Felder aus (Wirkung:
+// der Block ist inert, also nicht bedienbar) – und gibt sie beim Entfernen frei.
+const rBlock = feld('kbgrp-perm-r-felder');
+const gesperrt = (b) => !!b && b.hasAttribute('inert') && b.style.opacity !== '';
+check('Positivkontrolle: Block der Nur-lesen-Felder vorhanden und enthaelt beide Felder',
+      !!rBlock && rBlock.contains(feld('kbgrp-perm-r-users')) && rBlock.contains(feld('kbgrp-perm-r-groups')));
+check('ohne Haken: Nur-lesen-Felder bedienbar', !!rBlock && !gesperrt(rBlock));
+check('Lesen-und-Schreiben-Felder liegen NICHT im gesperrten Block',
+      !!rBlock && !rBlock.contains(feld('kbgrp-perm-users')) && !rBlock.contains(feld('kbgrp-perm-groups')));
+feld('kbgrp-perm-r-alle').click();
+check('Haken setzen: Nur-lesen-Felder ausgegraut und gesperrt', gesperrt(rBlock),
+      rBlock && rBlock.outerHTML.slice(0, 120));
+feld('kbgrp-perm-r-alle').click();
+check('Haken entfernen: Nur-lesen-Felder wieder frei', !!rBlock && !gesperrt(rBlock));
+feld('kbgrp-perm-r-alle').click();
 feld('kbgrp-perm-r-users').value = 'neu.leser';
 gesendet.length = 0;
 pm.querySelector('#kbgrp-perm-save').click();
@@ -136,6 +150,8 @@ await sleep(20);
 pm = dc.getElementById('kbgrp-perm-modal');
 check('Gruppe mit "alle Angemeldeten": Kaestchen gesetzt',
       !!pm && pm.querySelector('#kbgrp-perm-r-alle').checked === true);
+check('Gruppe mit "alle Angemeldeten": Nur-lesen-Felder schon beim Oeffnen ausgegraut',
+      !!pm && gesperrt(pm.querySelector('#kbgrp-perm-r-felder')));
 gesendet.length = 0;
 pm.querySelector('#kbgrp-perm-save').click();
 await sleep(50);

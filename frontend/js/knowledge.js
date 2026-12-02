@@ -360,10 +360,12 @@ class JarvisKnowledgeManager {
                         <span>${T('kbgroups.perms_r_alle', 'Lesen: alle angemeldeten Benutzer')}</span>
                     </label>
                     <p class="kb-hint" style="margin:0 0 4px;">${T('kbgroups.perms_r_alle_hint', '')}</p>
+                    <div id="kbgrp-perm-r-felder">
                     <label class="kb-form-label" style="display:block;margin:12px 0 4px;">${T('kbgroups.perms_r_users', 'Nur lesen – AD-Benutzer')}</label>
                     <input type="text" id="kbgrp-perm-r-users" class="kb-input" style="width:100%;box-sizing:border-box;">
                     <label class="kb-form-label" style="display:block;margin:16px 0 4px;">${T('kbgroups.perms_r_groups', 'Nur lesen – AD-Gruppen')}</label>
                     <textarea id="kbgrp-perm-r-groups" class="kb-input" rows="2" style="width:100%;box-sizing:border-box;"></textarea>
+                    </div>
                     <label class="kb-form-label" style="display:block;margin:16px 0 4px;">${T('kbgroups.perms_users', 'Lesen und Schreiben – AD-Benutzer')}</label>
                     <input type="text" id="kbgrp-perm-users" class="kb-input" style="width:100%;box-sizing:border-box;">
                     <label class="kb-form-label" style="display:block;margin:16px 0 4px;">${T('kbgroups.perms_groups', 'Lesen und Schreiben – AD-Gruppen')}</label>
@@ -396,6 +398,22 @@ class JarvisKnowledgeManager {
             window.LdapPicker.attachField(rUsersInp, { kind: 'users', sep: ',' });
             window.LdapPicker.attachField(rGroupsInp, { kind: 'groups', sep: '\n' });
         }
+
+        // "Lesen: alle angemeldeten Benutzer" macht die beiden Nur-lesen-Felder
+        // wirkungslos -> ausgegraut und nicht bedienbar (inert erfasst auch die
+        // Chips und den Durchsuchen-Knopf des LdapPicker, die im selben Block
+        // stehen). Die Eintraege bleiben erhalten und werden weiter gespeichert:
+        // wer den Haken wieder entfernt, hat seine Liste zurueck.
+        const rFelder = m.querySelector('#kbgrp-perm-r-felder');
+        const lesenFelderSperren = () => {
+            const aus = !!rAlleBox.checked;
+            rFelder.inert = aus;
+            rFelder.toggleAttribute('inert', aus);
+            rFelder.setAttribute('aria-disabled', aus ? 'true' : 'false');
+            rFelder.style.opacity = aus ? '0.45' : '';
+        };
+        rAlleBox.addEventListener('change', lesenFelderSperren);
+        lesenFelderSperren();
 
         const close = () => m.remove();
         m.querySelector('#kbgrp-perm-close').onclick = close;

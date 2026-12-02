@@ -452,9 +452,20 @@ fi
 # und data/logs (0750) setzt `sandbox.harden_data_dirs()` beim Start des
 # Backends, und die Secrets (0600) gehoeren setup_broker.sh. Zwei Stellen, die
 # dieselben Modi setzen, driften auseinander.
+#
+# MIT CODE-SCHUTZ (CODE_SCHUTZ=an in broker.conf, Haertung D3) gilt das Gegenteil:
+# der Programmcode gehoert root, nur die Ausnahmen dem Dienst. Das zieht
+# backend/broker/code_schutz.py gerade (--halten, Exit 3 = Schutz ist aus).
+CODE_SCHUTZ_RC=3
+if [ -f "$CODE_DIR/backend/broker/code_schutz.py" ]; then
+    (cd "$CODE_DIR" && JARVIS_PROJECT_ROOT="$JARVIS_DIR" python3 -m backend.broker.code_schutz --halten)
+    CODE_SCHUTZ_RC=$?
+    [ "$CODE_SCHUTZ_RC" = "0" ] || [ "$CODE_SCHUTZ_RC" = "3" ] \
+        || echo "[Code-Schutz] WARNUNG: Eigentuemer nicht geradegezogen (rc=$CODE_SCHUTZ_RC)." >&2
+fi
 SVC_USER="$(systemctl show -p User --value jarvis.service 2>/dev/null)"
 [ -z "$SVC_USER" ] && SVC_USER="jarvis"
-if [ "$SVC_USER" != "root" ] && id "$SVC_USER" &>/dev/null; then
+if [ "$CODE_SCHUTZ_RC" = "3" ] && [ "$SVC_USER" != "root" ] && id "$SVC_USER" &>/dev/null; then
     # Nur zaehlen und melden, wenn wirklich etwas abweicht – ein `chown -R` bei
     # jedem Boot ueber zehntausende Dateien kostet unnoetig Zeit.
     FREMD="$(find "$JARVIS_DIR" ! -user "$SVC_USER" -print -quit 2>/dev/null)"

@@ -630,7 +630,9 @@ def _repo_url() -> str:
     dessen git-HEAD ist alt (dort wird nicht committet) und die Arbeitskopie
     driftet per scp – ein Klon von dort passt zu keinem lokalen Stand."""
     try:
-        out = subprocess.run(["git", "-C", str(PROJECT_ROOT), "remote", "get-url", "origin"],
+        from backend import code_schutz
+        vor = code_schutz.git_optionen(PROJECT_ROOT) if code_schutz.gesperrt(PROJECT_ROOT) else []
+        out = subprocess.run(["git", *vor, "-C", str(PROJECT_ROOT), "remote", "get-url", "origin"],
                              capture_output=True, text=True, timeout=10)
         url = (out.stdout or "").strip()
         if url:

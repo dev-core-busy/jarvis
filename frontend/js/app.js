@@ -721,6 +721,7 @@
                 { hdr: 'prof-sub-lizenz-hdr', body: 'prof-sub-lizenz-body', tog: 'prof-sub-lizenz-tog' },
                 { hdr: 'prof-sub-dienst-hdr', body: 'prof-sub-dienst-body', tog: 'prof-sub-dienst-tog' },
                 { hdr: 'prof-sub-grub-hdr', body: 'prof-sub-grub-body', tog: 'prof-sub-grub-tog' },
+                { hdr: 'prof-sub-code-hdr', body: 'prof-sub-code-body', tog: 'prof-sub-code-tog' },
                 // Automatische Sicherheitsupdates, offene Paket-Updates und
                 // Integritaetspruefung (seit 2026-11-24 eigener Container)
                 { hdr: 'prof-sect-pakete-hdr', body: 'prof-sect-pakete-body', tog: 'prof-sect-pakete-tog' },
@@ -1025,6 +1026,7 @@
                     if (window.Ausgangsfilter) window.Ausgangsfilter.onShow();
                     // Startschutz (grub_schutz.js) – dieselbe Lage
                     if (window.GrubSchutz) window.GrubSchutz.onShow();
+                    if (window.CodeSchutz) window.CodeSchutz.onShow();
                     if (window.agentKeysOnShow) window.agentKeysOnShow();
                 } else if (target === 'instructions' && tabInstructions) {
                     tabInstructions.style.display = '';
@@ -1746,6 +1748,7 @@
             if (window.Ausgangsfilter) window.Ausgangsfilter.onShow();
             // Startschutz (grub_schutz.js) – dieselbe Lage
             if (window.GrubSchutz) window.GrubSchutz.onShow();
+            if (window.CodeSchutz) window.CodeSchutz.onShow();
             // Ebenso der E-Mail-Versand (mailversand.js, idempotent)
             if (window.MailVersand) window.MailVersand.onShow();
             // Aus demselben Grund die Agent-API-Keys: ist ihr Abschnitt gemerkt

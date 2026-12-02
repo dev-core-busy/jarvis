@@ -311,6 +311,7 @@ class SkillManager:
         den Skill danach und startet den gekoppelten Dienst."""
         log = status["log"]
         ok = True
+        from backend import code_schutz as _cs
         try:
             if missing_apt:
                 log.append(f"Installiere Systempakete: {', '.join(missing_apt)} …")
@@ -329,6 +330,12 @@ class SkillManager:
                         log.append("… aus der Skill-Lock (geprueft per Hash)")
                     if not aufruf:
                         log.append("Laut Skill-Lock ist nichts mehr zu installieren.")
+                    elif _cs.gesperrt():
+                        # Die venv gehoert root (Code-Schutz, D3)
+                        r = _cs.pip_ersatz("skill", name, melde=log.append)
+                        if r.returncode != 0:
+                            log.append(f"Installation über den Root-Broker fehlgeschlagen: {r.stderr}")
+                            ok = False
                     else:
                         proc = subprocess.Popen(
                             [sys.executable, "-m", "pip", *aufruf],
@@ -352,6 +359,13 @@ class SkillManager:
                         except OSError:
                             pass
 
+            if pending_cmds and _cs.gesperrt():
+                log.append("Installiere Node-Pakete über den Root-Broker …")
+                r = _cs.pip_ersatz("node", name, melde=log.append)
+                if r.returncode != 0:
+                    log.append(f"Befehl fehlgeschlagen: {r.stderr}")
+                    ok = False
+                pending_cmds = []
             for cmd in pending_cmds:
                 argv = cmd.get("cmd") or []
                 cwd = REPO_ROOT / cmd.get("cwd", ".")
@@ -541,6 +555,14 @@ class SkillManager:
                                                   + ", ".join(sorted(dependents)))
                     changed = True
 
+        from backend import code_schutz as _cs
+        if removal and _cs.gesperrt():
+            # Entfernen hiesse, dem Dienst Schreibrecht auf die venv zu geben. Die
+            # Pakete bleiben liegen; der naechste Neubau der venv laesst sie weg.
+            for c in sorted(removal):
+                report["kept_packages"][c] = "Programmcode ist geschützt"
+            removal = set()
+
         if removal:
             try:
                 r = subprocess.run(
@@ -700,6 +722,10 @@ class SkillManager:
         deps = skill_info.get("dependencies", [])
         if not deps:
             return "Keine Abhängigkeiten definiert"
+        from backend import code_schutz as _cs
+        if _cs.gesperrt():
+            r = _cs.pip_ersatz("skill", name)
+            return "Abhängigkeiten installiert" if r.returncode == 0 else f"Fehler: {r.stderr}"
 
         try:
             result = subprocess.run(
@@ -720,6 +746,9 @@ class SkillManager:
             if Path(s.get("path", "")).name == name:
                 if s.get("system", False):
                     return False
+                from backend import code_schutz as _cs
+                if _cs.gesperrt():
+                    return False   # der Programmordner gehoert root (Code-Schutz)
                 self.loader.unload_skill(name)
                 shutil.rmtree(s["path"])
                 config.remove_skill_state(name)

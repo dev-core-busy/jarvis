@@ -140,6 +140,7 @@ FREMD.write_text("nicht anfassen", encoding="utf-8")
 from backend import wissen_aufraeumen as w                    # noqa: E402
 
 w.DATA = SANDKASTEN
+w.VORGABEN = SANDKASTEN / "instructions_default"
 if not str(w.DATA).startswith(str(SANDKASTEN)):
     abbruch("DATA zeigt nicht in den Sandkasten: %s" % w.DATA)
 

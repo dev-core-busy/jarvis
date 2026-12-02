@@ -25,9 +25,9 @@ from pathlib import Path
 R = Path(__file__).resolve().parent.parent
 WAECHTER = R / "tests" / "test_autonomie_aussage.py"
 DATEIEN = ["backend/agent.py", "backend/tools/subagent.py", "frontend/js/app.js", "frontend/js/chat.js",
-           "frontend/manifest.json", "data/instructions_default/identity.md",
-           "data/instructions_default/agents.md", "data/instructions_default/tools.md",
-           "data/instructions_default/projektinfo.md"]
+           "frontend/manifest.json", "vorgaben/anweisungen/identity.md",
+           "vorgaben/anweisungen/agents.md", "vorgaben/anweisungen/tools.md",
+           "vorgaben/anweisungen/projektinfo.md"]
 # (Name, Datei, alt, neu)
 PROBEN = [
     ("Basis-Prompt nennt sich wieder autonom", "backend/agent.py",
@@ -42,9 +42,9 @@ PROBEN = [
      'if self._werkzeug_nutzbar("queue_next"):', "if True:"),
     ("Autonomie-Absatz an falschem Werkzeug", "backend/agent.py",
      'if self._werkzeug_nutzbar("queue_next"):', 'if self._werkzeug_nutzbar("memory_manage"):'),
-    ("Vorgabe identity.md wieder autonom", "data/instructions_default/identity.md",
+    ("Vorgabe identity.md wieder autonom", "vorgaben/anweisungen/identity.md",
      "ein KI-Chatbot mit enormem Funktionsumfang", "ein autonomer KI-Agent"),
-    ("Vorgabe agents.md wieder Autonomieprinzip", "data/instructions_default/agents.md",
+    ("Vorgabe agents.md wieder Autonomieprinzip", "vorgaben/anweisungen/agents.md",
      "## Ausführungsprinzip", "## Autonomieprinzip"),
     ("Werkzeugbeschreibung wieder autonom", "backend/tools/subagent.py",
      "OHNE RUECKFRAGEN ab und", "VOLLSTAENDIG AUTONOM und"),

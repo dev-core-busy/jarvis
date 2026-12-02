@@ -394,7 +394,7 @@ def _git(*args):
 # lief), kam eine leere Liste zurueck – und „git verfolgt keine Datei" war
 # GRUEN, ohne dass ein einziges Kommando gearbeitet hatte. „Konnte nicht
 # laufen" darf nie wie „bestanden" aussehen.
-_rc_pk, _pk = _git("ls-files", "data/instructions_default/")
+_rc_pk, _pk = _git("ls-files", "backend/broker/")
 _git_geht = _rc_pk is not None and len(_pk) > 3
 check("git arbeitet in diesem Repo (Positivkontrolle – Bedingung fuer 7.)",
       _git_geht, str(_pk)[:120])

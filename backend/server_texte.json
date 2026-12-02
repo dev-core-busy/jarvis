@@ -2934,6 +2934,24 @@
    "en": "aktiv must be true/false",
    "fr": "aktiv doit être true/false",
    "nl": "aktiv moet true/false zijn"
+  },
+  {
+   "de": "Der Programmcode ist geschützt: der Dienst darf ihn nicht ändern. Ausschalten unter KI & System → System-Einstellungen → Code-Schutz.",
+   "en": "The program code is protected: the service may not change it. Switch this off under AI & System → System settings → Code protection.",
+   "fr": "Le code du programme est protégé : le service ne peut pas le modifier. Désactivation sous IA et système → Paramètres système → Protection du code.",
+   "nl": "De programmacode is beveiligd: de dienst mag die niet wijzigen. Uitschakelen onder AI & systeem → Systeeminstellingen → Codebeveiliging."
+  },
+  {
+   "de": "Es läuft bereits ein Vorgang am Programmcode",
+   "en": "An operation on the program code is already running",
+   "fr": "Une opération sur le code du programme est déjà en cours",
+   "nl": "Er loopt al een bewerking aan de programmacode"
+  },
+  {
+   "de": "Unbekannter Auftrag",
+   "en": "Unknown job",
+   "fr": "Tâche inconnue",
+   "nl": "Onbekende opdracht"
   }
  ]
 }

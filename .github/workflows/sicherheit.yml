@@ -54,14 +54,17 @@ jobs:
       # `sshd -T` gegen eine Sandkasten-Konfiguration (ohne sshd -> Exit 2).
       # nftables: test_firewall_log prueft die Regelsaetze mit dem echten
       # nft-Parser im Wegwerf-Namensraum (unshare -rn; ohne nft -> Exit 2).
+      # uidmap: test_code_schutz misst mit ZWEI echten Kennungen (root und Dienst)
+      # in einem Benutzerraum (newuidmap, Eintrag in /etc/subuid).
       - name: Systempakete (OCR/PDF, Wortliste, Sandbox, ffmpeg, sshd, nft wie auf den Servern)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            tesseract-ocr tesseract-ocr-deu tesseract-ocr-fra poppler-utils wngerman bubblewrap ffmpeg openssh-server nftables >/dev/null
+            tesseract-ocr tesseract-ocr-deu tesseract-ocr-fra poppler-utils wngerman bubblewrap ffmpeg openssh-server nftables uidmap >/dev/null
           # Ubuntu 24.04 sperrt unprivilegierte User-Namespaces per AppArmor;
           # Debian (die Server) nicht. unshare -r / bwrap brauchen sie.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          grep -q "^$(id -un):" /etc/subuid || sudo usermod --add-subuids 200000-265535 --add-subgids 200000-265535 "$(id -un)"
 
       # Aus der Lock mit Hash-Pruefung (2026-10-21) – pip-audit und SBOM sehen
       # damit GENAU den festgelegten Stand. Vorher stand die torch-Fassung hier

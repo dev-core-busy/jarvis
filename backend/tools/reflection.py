@@ -628,6 +628,9 @@ class ReflectionTool(BaseTool):
 
         if not file or not new_text:
             return "❌ file und new_text sind Pflicht."
+        from backend import code_schutz
+        if code_schutz.gesperrt():
+            return f"❌ {code_schutz.MELDUNG}"
 
         filepath = PROJECT_ROOT / file
         if not filepath.exists():

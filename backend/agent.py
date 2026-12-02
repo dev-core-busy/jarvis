@@ -1605,11 +1605,11 @@ def _shell_hits_internet(cmd: str) -> bool:
 # der still ausfaellt, ist kein Schutz; deshalb sind die Dateien jetzt einfach
 # nicht mehr im Index.
 #
-# Die Vorgabe-Fassungen liegen versioniert unter ``data/instructions_default/``
+# Die Vorgabe-Fassungen liegen versioniert unter ``vorgaben/anweisungen/``
 # und werden beim ERSTEN Start kopiert – sonst startete eine Neuinstallation
 # ohne jede Instruktion und der Agent verhielte sich grundlos anders.
 INSTRUCTIONS_DIR = Path(__file__).parent.parent / "data" / "instructions"
-INSTRUCTIONS_DEFAULT_DIR = Path(__file__).parent.parent / "data" / "instructions_default"
+INSTRUCTIONS_DEFAULT_DIR = Path(__file__).parent.parent / "vorgaben" / "anweisungen"
 
 
 def _seed_instructions() -> None:

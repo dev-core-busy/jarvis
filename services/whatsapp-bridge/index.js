@@ -29,6 +29,15 @@ const BRIDGE_LOG_FILE = path.join(LOG_DIR, 'whatsapp-bridge.log');
 const MAX_LOG_LINES = 2000;
 
 // Verzeichnisse sicherstellen
+// Den INHALT loeschen, nie den Ordner: mit Code-Schutz (Haertung D3) gehoert der
+// Ordner darueber root, die Bridge koennte ihn danach nicht mehr anlegen.
+function anmeldungLoeschen() {
+    fs.mkdirSync(AUTH_DIR, { recursive: true });
+    for (const name of fs.readdirSync(AUTH_DIR)) {
+        fs.rmSync(path.join(AUTH_DIR, name), { recursive: true, force: true });
+    }
+}
+
 fs.mkdirSync(AUTH_DIR, { recursive: true });
 fs.mkdirSync(VOICE_DIR, { recursive: true });
 fs.mkdirSync(LOG_DIR, { recursive: true });
@@ -241,8 +250,7 @@ app.post('/logout', async (req, res) => {
             await sock.logout();
         }
         // Auth-Daten loeschen
-        fs.rmSync(AUTH_DIR, { recursive: true, force: true });
-        fs.mkdirSync(AUTH_DIR, { recursive: true });
+        anmeldungLoeschen();
         connectionState = 'disconnected';
         connectedNumber = null;
         currentQR = null;
@@ -450,8 +458,7 @@ async function startConnection() {
                 } else {
                     bridgeLog('INFO', 'connection', 'Ausgeloggt. Warte auf neuen QR-Scan.');
                     // Auth loeschen bei Logout
-                    fs.rmSync(AUTH_DIR, { recursive: true, force: true });
-                    fs.mkdirSync(AUTH_DIR, { recursive: true });
+                    anmeldungLoeschen();
                     setTimeout(startConnection, 2000);
                 }
             }

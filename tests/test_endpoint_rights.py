@@ -543,8 +543,8 @@ check("Gruppenliste bleibt fuer normale Benutzer erreichbar",
 section("Instruktionen sind nicht mehr git-verfolgt")
 _gi = (ROOT / ".gitignore").read_text(encoding="utf-8")
 check("data/instructions/ steht in .gitignore", "data/instructions/" in _gi)
-check("Vorgaben liegen versioniert unter data/instructions_default/",
-      (ROOT / "data" / "instructions_default").is_dir())
+check("Vorgaben liegen versioniert unter vorgaben/anweisungen/",
+      (ROOT / "vorgaben" / "anweisungen").is_dir())
 _ag = (ROOT / "backend" / "agent.py").read_text(encoding="utf-8")
 check("load_instructions() saet die Vorgaben", "_seed_instructions()" in _ag)
 check("Saat nur bei KEINER vorhandenen .md",

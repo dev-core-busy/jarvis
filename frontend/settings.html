@@ -2272,6 +2272,30 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     </div>
                                 </div>
 
+                                <div class="kb-unterabschnitt">
+                                    <div class="kb-section-header kb-collapse-header is-collapsed" id="prof-sub-code-hdr">
+                                        <h4 data-i18n="csz.titel">Code-Schutz</h4>
+                                        <span class="sk-sektion-toggle" id="prof-sub-code-tog">▶</span>
+                                    </div>
+                                    <div id="prof-sub-code-body" class="kb-collapse-body" style="display:none;">
+                                        <!-- Programmcode gehoert root (Haertung D3). Logik: code_schutz.js
+                                             (window.CodeSchutz), Regeln: backend/broker/code_schutz.py.
+                                             Immer mit Freigabe-Code; der Vorgang laeuft auf dem Server. -->
+                                        <div class="tuning-group" id="code-schutz">
+                                            <div class="jv-schalter-zeile">
+                                                <label class="toggle-switch">
+                                                    <input type="checkbox" id="csz-an" disabled />
+                                                    <span class="toggle-slider"></span>
+                                                </label>
+                                                <span class="jv-schalter-text" data-i18n="csz.schalter">Programmcode schützen</span>
+                                            </div>
+                                            <div id="csz-status" class="kb-hint" style="margin:0 0 4px;" data-i18n="csz.laedt">Status wird geladen…</div>
+                                            <div id="csz-result" class="sec-ssh-result" style="display:none;margin-top:8px;"></div>
+                                            <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="csz.hinweis">Programm und Python-Umgebung gehören dann dem System statt dem Dienst. Wer den Dienst übernimmt, kann sich nicht mehr dauerhaft einnisten. Updates und Pakete laufen wie gewohnt, eingespielt werden sie vom Root-Broker und nur aus dem signierten Stand. Es entfällt: {marke} kann sich keine eigenen Skills schreiben und seinen Code nicht selbst ändern. Ein- und Ausschalten brauchen den Freigabe-Code der Root-Freigaben.</small>
+                                        </div>
+                                    </div>
+                                </div>
+
                             </div>
                         </div>
 
@@ -7196,9 +7220,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=580"></script>
-    <script src="/static/js/i18n_fr.js?v=54"></script>
-    <script src="/static/js/i18n_nl.js?v=38"></script>
+    <script src="/static/js/i18n.js?v=581"></script>
+    <script src="/static/js/i18n_fr.js?v=55"></script>
+    <script src="/static/js/i18n_nl.js?v=39"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7245,6 +7269,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/mailversand.js?v=9"></script>
     <script src="/static/js/ausgangsfilter.js?v=5"></script>
     <script src="/static/js/grub_schutz.js?v=1"></script>
+    <script src="/static/js/code_schutz.js?v=1"></script>
     <script src="/static/js/totp_admin.js?v=7"></script>
     <script src="/static/js/ldap_picker.js?v=18"></script>
     <script src="/static/js/freigabe_dialog.js?v=3"></script>
@@ -7269,7 +7294,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/settings_search.js?v=7"></script>
     <script src="/static/js/loeschkonzept.js?v=3"></script>
     <script src="/static/js/wissensgraph_steuerung.js?v=2"></script>
-    <script src="/static/js/app.js?v=288"></script>
+    <script src="/static/js/app.js?v=289"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist) -->
 <script src="/static/vendor/clippy/jquery-3.7.1.min.js"></script>
 <script src="/static/vendor/clippy/clippy.min.js"></script>

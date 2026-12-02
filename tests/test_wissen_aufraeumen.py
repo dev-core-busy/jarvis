@@ -65,6 +65,7 @@ from backend import wissen_aufraeumen as wa       # noqa: E402
 # LAUFENDEN SYSTEMS - und genau das waere teurer als der Fehler, den er sucht.
 SAND = Path(tempfile.mkdtemp(prefix="jv-aufraeum-"))
 wa.DATA = SAND
+wa.VORGABEN = SAND / "instructions_default"
 if not str(wa.DATA).startswith(str(SAND)):
     sys.exit(2)
 # "erfahrung" statt "knowledge/learned": das Erfahrungswissen liegt seit

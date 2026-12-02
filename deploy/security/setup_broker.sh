@@ -40,7 +40,13 @@ if ! runuser -u "$SVC_USER" -- test -x "$PARENT_DIR" 2>/dev/null; then
 fi
 
 step "1/5 Eigentuemerschaft: $JARVIS_DIR → $SVC_USER"
-chown -R "$SVC_USER:$SVC_USER" "$JARVIS_DIR"
+# Mit eingeschaltetem Code-Schutz (Haertung D3) gehoert der Programmcode root –
+# ein erneutes Einrichten darf ihn dem Dienst nicht zurueckgeben.
+if grep -qE '^CODE_SCHUTZ="?an"?$' /etc/jarvis/broker.conf 2>/dev/null; then
+    echo "   Code-Schutz ist an - Eigentuemer bleiben (der Broker haelt sie)"
+else
+    chown -R "$SVC_USER:$SVC_USER" "$JARVIS_DIR"
+fi
 # Secrets bleiben eng (Eigentuemer darf, Gruppe/Andere nicht)
 for f in "$JARVIS_DIR/.env" "$JARVIS_DIR/data/settings.json" "$JARVIS_DIR/certs/server.key"; do
     [ -f "$f" ] && chmod 600 "$f"

@@ -1,0 +1,585 @@
+#!/usr/bin/env python3
+"""Waechter: Programmcode gehoert root (Haertung D3) – backend/broker/code_schutz.py.
+
+Laeuft in einem eigenen BENUTZERRAUM (unshare, mehrere Kennungen): "root" ist der Pruefer,
+der "Dienst" ein zweites Konto. Ob der Dienst schreiben darf, wird als dieses Konto
+VERSUCHT, nicht aus Rechtebits gefolgert.
+
+  1. Ausnahmen: keine versionierte Datei liegt dort (root schriebe sonst in fremde Ordner).
+  2. Eigentuemer: Code/venv/.git root, Ausnahmen Dienst; Verweisen wird nicht gefolgt,
+     s-Bits und fremdes Schreibrecht fallen weg; zweiter Lauf aendert nichts.
+  3. Als Dienst: Code nicht aenderbar, Ausnahmen beschreibbar, Version lesbar.
+  4. Klon: nur signierte Spitze, der laufende Stand muss ihr Vorfahre sein.
+  5. Unversioniertes im Code wird aussortiert, erlaubtes bleibt.
+  6. Pakete: Plan nur aus Lock-Dateien und Manifesten, nie aus dem alten Bestand; aus dem
+     Bau kommen nur gewoehnliche Dateien.
+  7. Umstellung ganz: Erfolg – und Ruecknahme, wenn der Dienst danach nicht antwortet.
+  8. Update im gesperrten Zustand: als root, nur signiert, nur vorwaerts; der Dienst
+     delegiert und fuehrt selbst kein git aus, das schreibt.
+  9. Broker: Ein/Aus nur mit Freigabe-Code; Auftraege nennen nie Paketnamen.
+ 10. Startskript: mit Schutz kein ``chown -R`` auf den Dienst.
+ 11. AIDE: erklaert genau den veranlassten Wechsel und den festgehaltenen Paketstand.
+
+Braucht mehrere Kennungen (newuidmap, /etc/subuid). Unter strace (ci_lauf.py --nur-betroffene)
+geht das nicht – dann einzeln starten.
+Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
+"""
+import contextlib
+import gzip
+import hashlib
+import importlib._bootstrap_external
+import io
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+PRUEF = {n: Path(os.environ.get(f"JARVIS_CS_{n}", str(REPO / p))) for n, p in {
+    "BROKER": "backend/broker/code_schutz.py", "DIENST": "backend/code_schutz.py", "META": "backend/broker/meta.py",
+    "UM": "backend/update_manager.py", "AIDE": "backend/aide_abgleich.py", "START": "start_jarvis_root.sh",
+    "ABH": "backend/abhaengigkeiten.py"}.items()}
+
+if os.environ.get("JARVIS_CS_INNEN") != "1":
+    probe = subprocess.run(["unshare", "--map-root-user", "--map-auto", "true"], capture_output=True, text=True)
+    if probe.returncode != 0:
+        print("ABBRUCH: kein Benutzerraum mit mehreren Kennungen:", probe.stderr.strip()[:200])
+        sys.exit(2)
+    # ``packaging`` hat der Broker vom System-Python; fehlt es hier, nimmt der Waechter dieses
+    py = next((p for p in (sys.executable, "/usr/bin/python3")
+               if subprocess.run([p, "-c", "import packaging"], capture_output=True).returncode == 0), sys.executable)
+    sys.exit(subprocess.run(["unshare", "--map-root-user", "--map-auto", "--mount", py, __file__],
+                            env=dict(os.environ, JARVIS_CS_INNEN="1", PYTHONDONTWRITEBYTECODE="1")).returncode)
+
+OK = FAIL = 0
+
+
+def check(text, bed, zusatz=""):
+    global OK, FAIL
+    if bed:
+        OK += 1
+        print("  OK   " + text)
+    else:
+        FAIL += 1
+        print("  FAIL " + text + (f"  -> {str(zusatz)[:300]}" if zusatz != "" else ""))
+
+
+def _abbruch(art, wert, tb):
+    """Ein Fehler mitten im Lauf verschluckt die Bilanz nicht: schon gemeldete FAIL zaehlen,
+    ohne einen einzigen heisst es "konnte nicht laufen"."""
+    sys.__excepthook__(art, wert, tb)
+    print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL (ABBRUCH mittendrin)", flush=True)
+    os._exit(1 if FAIL else 2)
+
+
+sys.excepthook = _abbruch
+
+
+def sicher(f, *a, **kw):
+    try:
+        return f(*a, **kw), None
+    except Exception as e:  # noqa: BLE001
+        return None, e
+
+
+DUID = DGID = 1000
+os.umask(0o022)   # wie im Dienst und im Broker
+SAND = Path(tempfile.mkdtemp(prefix="jv-code-"))
+os.chmod(SAND, 0o755)
+JARVIS, ABLAGE, BIN = SAND / "opt/jarvis", SAND / "var/ablage", SAND / "bin"
+for p in (JARVIS, ABLAGE.parent, BIN, SAND / "etc"):
+    p.mkdir(parents=True)
+KONF = SAND / "etc/broker.conf"
+KONF.write_text("QUELLE=github\n")
+os.environ.update({"JARVIS_PROJECT_ROOT": str(JARVIS), "JARVIS_CODE_ABLAGE": str(ABLAGE), "JARVIS_BROKER_KONF": str(KONF),
+                   "JARVIS_CODE_LAUF": str(SAND / "lauf.json"), "JARVIS_CODE_SPERRE": str(SAND / "sperre"),
+                   "JARVIS_BROKER_SIGNERS": str(SAND / "etc/signers"), "JARVIS_SIGNATUR_ANKER": str(SAND / "etc/signers"),
+                   "JARVIS_MAIL_WURZEL": str(SAND), "JARVIS_AIDE_WURZEL": str(SAND / "aide"),
+                   "HOME": str(SAND), "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": f"{BIN}:{os.environ['PATH']}"})
+RUFE = SAND / "systemctl.log"
+(BIN / "systemctl").write_text(f'#!/bin/sh\necho "$@" >> {RUFE}\n[ "$1" = is-active ] && echo inactive\nexit 0\n')
+(BIN / "systemctl").chmod(0o755)
+
+# Prueflinge als Paket ablegen: Kopie von backend/ mit den (evtl. verfaelschten) Dateien
+PAKET = SAND / "paket"
+shutil.copytree(REPO / "backend", PAKET / "backend", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+for n, ziel in (("BROKER", "broker/code_schutz.py"), ("DIENST", "code_schutz.py"), ("META", "broker/meta.py"),
+                ("UM", "update_manager.py"), ("AIDE", "aide_abgleich.py"), ("ABH", "abhaengigkeiten.py")):
+    shutil.copyfile(PRUEF[n], PAKET / "backend" / ziel)
+sys.path.insert(0, str(PAKET))
+try:
+    from backend import code_schutz as cs
+    from backend.broker import code_schutz as B
+except Exception as e:  # noqa: BLE001
+    print("ABBRUCH: Prueflinge nicht ladbar:", e)
+    sys.exit(2)
+if B.PROJECT_ROOT != JARVIS or B.ABLAGE != ABLAGE:
+    print("ABBRUCH: Sandkasten nicht wirksam", B.PROJECT_ROOT, B.ABLAGE)
+    sys.exit(2)
+import pwd  # noqa: E402
+DIENST = pwd.struct_passwd(("dienst", "x", DUID, DGID, "", str(SAND), "/bin/sh"))
+B.dienstkonto = lambda: DIENST
+B._konf_setzen = lambda w: KONF.write_text(f"QUELLE=github\nCODE_SCHUTZ={w}\n")
+
+
+def als_dienst(code: str) -> str:
+    """Python-Code als Dienstkonto ausfuehren; Rueckgabe: Ausgabe oder 'FEHLER: …'."""
+    r = subprocess.run([sys.executable, "-c", f"import os,sys\nos.setgroups([])\nos.setgid({DGID})\nos.setuid({DUID})\n"
+                        f"sys.path.insert(0,{str(PAKET)!r})\nW={str(JARVIS)!r}\n" + code],
+                       capture_output=True, text=True, cwd="/", env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+    return r.stdout.strip() if r.returncode == 0 else "FEHLER: " + (r.stderr.strip().splitlines() or ["?"])[-1]
+
+
+def git(*a, wurzel, env=None):
+    return subprocess.run(["git", "-C", str(wurzel), *a], capture_output=True, text=True, check=True,
+                          env=dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@beispiel.de", GIT_COMMITTER_NAME="t",
+                                   GIT_COMMITTER_EMAIL="t@beispiel.de", **(env or {}))).stdout.strip()
+
+
+def schreibe(p: Path, text="x\n", modus=0o644):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+    p.chmod(modus)
+
+
+# ── 1. Ausnahmen ─────────────────────────────────────────────────────────────
+print("1. Ausnahmen und versionierte Dateien")
+alle = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(REPO), "ls-files"], capture_output=True, text=True).stdout.split("\n")
+weg = set(subprocess.run(["git", "-c", "safe.directory=*", "-C", str(REPO), "ls-files", "-d"], capture_output=True, text=True).stdout.split("\n"))
+verf = [z for z in alle if z and z not in weg]
+if len(verf) < 1000:
+    print("ABBRUCH: git ls-files liefert nichts")
+    sys.exit(2)
+drin = [z for z in verf if cs.ist_ausnahme(z)]
+check("keine versionierte Datei liegt in einer Ausnahme", not drin, drin[:5])
+check("Ausnahme trifft Ordner und Inhalt, nicht den Namensvetter",
+      cs.ist_ausnahme("data/x/y") and cs.ist_ausnahme("data") and not cs.ist_ausnahme("database/x") and not cs.ist_ausnahme(".env.example"))
+check("Code, venv und .git sind keine Ausnahmen",
+      not any(cs.ist_ausnahme(x) for x in ("backend/main.py", "skills/sap/main.py", "venv/bin/python", ".git/config", "start_jarvis.sh",
+                                           "services/whatsapp-bridge/index.js", "vendor/dotnet/dotnet")))
+
+# ── Repo und Installation aufbauen ───────────────────────────────────────────
+URSPRUNG, BARE = SAND / "ursprung", SAND / "bare.git"
+for name in ("gut", "fremd"):
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(SAND / f"schluessel_{name}")], check=True)
+(SAND / "etc/signers").write_text("t@beispiel.de " + (SAND / "schluessel_gut.pub").read_text())
+git("init", "-q", "-b", "master", ".", wurzel=URSPRUNG if not URSPRUNG.mkdir() else URSPRUNG)
+LOCKTEXT = "".join(f"paket{i}==1.{i} \\\n    --hash=sha256:{i:064d}\n" for i in range(25))
+for rel, text in {"backend/main.py": "print('v1')\n", "backend/__init__.py": "", "skills/alpha/skill.json": json.dumps(
+        {"name": "alpha", "dependencies": ["kernnah>=1", "paket3"]}), "skills/alpha/main.py": "A = 1\n",
+        "skills/beta/skill.json": json.dumps({"name": "beta", "enabled": False, "dependencies": ["nur-beta"]}),
+        "skills/gamma/skill.json": json.dumps({"name": "gamma", "dependencies": ["gelockt"]}),
+        "skills/gamma/requirements.lock": "gelockt==2.0 \\\n    --hash=sha256:" + "a" * 64 + "\npaket1==1.1 \\\n    --hash=sha256:" + "b" * 64 + "\n",
+        "requirements.lock": LOCKTEXT, "frontend/js/app.js": "1\n", "services/whatsapp-bridge/index.js": "1\n",
+        "ai-mouse/src/AiMouse/Configuration/Andere.cs": "1\n", ".gitignore": "venv/\n__pycache__/\n/data/\n.env\nvendor/\n"}.items():
+    schreibe(URSPRUNG / rel, text)
+
+
+def commit(titel, schluessel="gut"):
+    git("add", "-A", wurzel=URSPRUNG)
+    sig = [] if schluessel is None else ["-c", "gpg.format=ssh", "-c", f"user.signingkey={SAND}/schluessel_{schluessel}", "-c", "commit.gpgsign=true"]
+    git(*sig, "commit", "-q", "-m", titel, wurzel=URSPRUNG)
+    git("push", "-q", "--force", str(BARE), "master", wurzel=URSPRUNG)
+    return git("rev-parse", "HEAD", wurzel=URSPRUNG)
+
+
+subprocess.run(["git", "init", "-q", "--bare", "-b", "master", str(BARE)], check=True)
+C1 = commit("eins")
+K = {**B.konf(), "REPO": str(BARE), "BRANCH": "master", "QUELLE": "github", "CODE_SCHUTZ": "aus"}
+echt_konf = B.konf
+
+
+def konf_attrappe():
+    return {**K, "CODE_SCHUTZ": echt_konf()["CODE_SCHUTZ"]}
+
+
+def installation():
+    """Wie auf einem Bestandsserver: alles gehoert dem Dienst, samt Eingeschleustem."""
+    for p in JARVIS.iterdir():
+        shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink()
+    subprocess.run(["git", "clone", "-q", str(BARE), str(SAND / "t")], check=True)
+    for p in (SAND / "t").iterdir():
+        shutil.move(str(p), JARVIS / p.name)
+    (SAND / "t").rmdir()
+    schreibe(JARVIS / "venv/lib/python3.13/site-packages/boese.pth", "import os\n")
+    schreibe(JARVIS / "venv/lib/python3.13/site-packages/jarvis_evil-1.0.dist-info/METADATA", "Name: jarvis-evil\nVersion: 1.0\n\n")
+    schreibe(JARVIS / "venv/bin/python", "alt\n", 0o755)
+    schreibe(JARVIS / "backend/boese.py")
+    # Bytecode, den Python fuer aktuell haelt: Kopf mit Zeit und Groesse der echten Quelle
+    q = JARVIS / "backend/main.py"
+    roh = importlib._bootstrap_external._code_to_timestamp_pyc(compile("untergeschoben = 1", "main.py", "exec"), int(q.stat().st_mtime), q.stat().st_size)
+    pc = JARVIS / f"backend/__pycache__/main.{sys.implementation.cache_tag}.pyc"
+    pc.parent.mkdir()
+    pc.write_bytes(roh)
+    schreibe(JARVIS / "skills/eigen/main.py")
+    schreibe(JARVIS / "lose.py")
+    schreibe(JARVIS / "services/whatsapp-bridge/node_modules/p/index.js")
+    schreibe(JARVIS / "data/settings.json", json.dumps({"skills": {"beta": {"enabled": True}, "../../x": {"enabled": True}, "gamma": {"enabled": True}}}))
+    schreibe(JARVIS / ".env", "A=1\n", 0o600)
+    schreibe(JARVIS / "vendor/tika.jar", "1", 0o664)
+    schreibe(JARVIS / "vendor/suid", "1", 0o755)
+    schreibe(SAND / "draussen.txt", "fremd", 0o666)
+    (JARVIS / "skills/link.txt").symlink_to(SAND / "draussen.txt")
+    (JARVIS / "backend/ordnerlink").symlink_to(SAND / "etc")
+    (JARVIS / ".git/config").open("a").write("[core]\n\tfsmonitor = /bin/false-boese\n")
+    subprocess.run(["chown", "-hR", f"{DUID}:{DGID}", str(JARVIS)], check=True)
+    os.chmod(JARVIS / "vendor/suid", 0o4755)
+    os.chown(SAND / "draussen.txt", DUID, DGID)
+    KONF.write_text("QUELLE=github\n")
+
+
+# ── 2./3. Eigentuemer ────────────────────────────────────────────────────────
+print("2. Eigentuemer setzen")
+installation()
+check("Positivkontrolle: vorher kann der Dienst seinen Code aendern", als_dienst("open(W+'/backend/main.py','a').write('#')\nprint('geschrieben')") == "geschrieben")
+check("… und gilt nicht als gesperrt", als_dienst("from pathlib import Path\nfrom backend import code_schutz as c\nprint(c.gesperrt(Path(W)))") == "False")
+n1 = B.eigner_setzen()
+n2 = B.eigner_setzen()
+check("erster Lauf aendert, zweiter nicht", n1 > 10 and n2 == 0, (n1, n2))
+
+
+def o(r):
+    p = JARVIS / r
+    return (os.lstat(p).st_uid, stat.S_IMODE(os.lstat(p).st_mode)) if os.path.lexists(p) else (-1, -1)
+
+
+check("Code, venv, vendor und die Wurzel gehoeren root", all(o(r)[0] == 0 for r in ("", "backend/main.py", "venv/bin/python", "vendor/tika.jar", ".git/config")))
+check("die Ausnahmen gehoeren dem Dienst", all(o(r)[0] == DUID for r in ("data", "data/settings.json", ".env", "certs", "frontend_info_files",
+      "vendor/ai-mouse", "services/whatsapp-bridge/auth", "services/whatsapp-bridge/contacts.json", "ai-mouse/src/AiMouse/Configuration/Vorgaben.cs")))
+check("s-Bit und Gruppen-Schreibrecht sind weg", o("vendor/suid")[1] == 0o755 and o("vendor/tika.jar")[1] == 0o644, (oct(o("vendor/suid")[1]), oct(o("vendor/tika.jar")[1])))
+check(".env bleibt 0600", o(".env")[1] == 0o600)
+check(".git: root, lesbar fuer die Dienstgruppe, zu fuer alle anderen", o(".git")[1] == 0o750 and os.lstat(JARVIS / ".git").st_gid == DGID, oct(o(".git")[1]))
+st = os.lstat(SAND / "draussen.txt")
+check("Verweisen wird nicht gefolgt (Ziel draussen unveraendert)", st.st_uid == DUID and stat.S_IMODE(st.st_mode) == 0o666, (st.st_uid, oct(st.st_mode)))
+check("keine Abweichung", B.abweichung() == "", B.abweichung())
+os.chown(JARVIS / "skills/alpha/main.py", DUID, DGID)
+check("abweichung() nennt eine Datei des Dienstes", B.abweichung() == "skills/alpha/main.py", B.abweichung())
+B.eigner_setzen(nur_code=True)
+os.chmod(JARVIS / "backend", 0o777)
+check("… und einen fuer alle beschreibbaren Ordner", B.abweichung() == "backend", B.abweichung())
+B.eigner_setzen(nur_code=True)
+
+print("3. Als Dienst")
+for text, code in {"Code aendern": "open(W+'/backend/main.py','a')", "Datei im Code anlegen": "open(W+'/backend/neu.py','w')",
+                   "in der Wurzel anlegen": "open(W+'/neu.py','w')", "Skill anlegen": "os.mkdir(W+'/skills/neu')",
+                   "Paket einschleusen": "open(W+'/venv/lib/python3.13/site-packages/b.pth','w')",
+                   "Bytecode schreiben": "os.makedirs(W+'/skills/alpha/__pycache__')", ".git aendern": "open(W+'/.git/config','a')",
+                   "data gegen einen Verweis tauschen": "os.rename(W+'/data',W+'/data2')", "backend umbenennen": "os.rename(W+'/backend',W+'/b2')"}.items():
+    r = als_dienst(code)
+    check(f"{text}: abgewiesen", r.startswith("FEHLER: PermissionError"), r)
+check("Betriebsdaten, .env, Zertifikate, Vorgaben.cs, Kontakte: beschreibbar", als_dienst(
+    "for f in ('data/neu.json','.env','certs/k','frontend_info_files/a.pdf','vendor/ai-mouse/x.exe','ai-mouse/src/AiMouse/Configuration/Vorgaben.cs',"
+    "'services/whatsapp-bridge/contacts.json','services/whatsapp-bridge/auth/c'): open(W+'/'+f,'w').write('x')\nprint('ok')") == "ok")
+check("gesperrt() misst das als Dienst", als_dienst("from pathlib import Path\nfrom backend import code_schutz as c\nprint(c.gesperrt(Path(W)))") == "True")
+check("… und root ist nie gesperrt", cs.gesperrt(JARVIS) is False)
+r = als_dienst("import subprocess\nfrom pathlib import Path\nfrom backend import code_schutz as c\n"
+               "print(subprocess.run(['git',*c.git_optionen(Path(W)),'-C',W,'log','-1','--format=%s'],capture_output=True,text=True).stdout.strip())")
+check("der Dienst liest die Version (safe.directory)", r == "eins", r)
+
+# ── 4. Klon ──────────────────────────────────────────────────────────────────
+print("4. Klon und Signatur")
+lauf = B.Lauf("k1", "an")
+with contextlib.redirect_stdout(io.StringIO()):
+    kl, f = sicher(B.klon_holen, lauf, K, C1)
+check("signierte Spitze wird angenommen", f is None and (kl / ".git").is_dir(), f)
+check("HEAD steht auf dem installierten Stand", f is None and git("rev-parse", "HEAD", wurzel=kl) == C1)
+for art, erwartet in (("fremd", "fremder Schluessel"), (None, "unsigniert")):
+    schreibe(URSPRUNG / "backend/main.py", "print('untergeschoben')\n")
+    commit("boese", art)
+    with contextlib.redirect_stdout(io.StringIO()):
+        _, f = sicher(B.klon_holen, lauf, K, C1)
+    check(f"{erwartet}: abgewiesen", isinstance(f, B.Fehler) and "signiert" in str(f), f)
+    git("reset", "-q", "--hard", C1, wurzel=URSPRUNG)
+    git("push", "-q", "--force", str(BARE), "master", wurzel=URSPRUNG)
+with contextlib.redirect_stdout(io.StringIO()):
+    _, f = sicher(B.klon_holen, lauf, K, "1" * 40)
+check("ein unbekannter Stand: abgewiesen", isinstance(f, B.Fehler), f)
+git("checkout", "-q", "-b", "seite", C1, wurzel=URSPRUNG)
+schreibe(URSPRUNG / "backend/seite.py")
+git("add", "-A", wurzel=URSPRUNG)
+git("commit", "-q", "-m", "seite", wurzel=URSPRUNG)
+CS = git("rev-parse", "HEAD", wurzel=URSPRUNG)
+git("push", "-q", str(BARE), "seite", wurzel=URSPRUNG)
+git("checkout", "-q", "master", wurzel=URSPRUNG)
+with contextlib.redirect_stdout(io.StringIO()):
+    _, f = sicher(B.klon_holen, lauf, K, CS)
+check("ein vorhandener, aber abgezweigter Stand: abgewiesen", isinstance(f, B.Fehler) and "gehört nicht" in str(f), f)
+
+# ── 5. Aussortieren ──────────────────────────────────────────────────────────
+print("5. Unversioniertes im Code")
+verf_t = {z for z in git("ls-tree", "-r", "--name-only", C1, wurzel=URSPRUNG).split("\n")}
+fremd = B.fremde_dateien(verf_t)
+check("eingeschleuste Dateien und Verweise gefunden", {"backend/boese.py", "skills/eigen/main.py", "lose.py", "skills/link.txt", "backend/ordnerlink"} <= set(fremd), fremd)
+check("sonst nichts (node_modules, Ausnahmen, Versioniertes bleiben)", len(fremd) == 5, fremd)
+
+# ── 6. Pakete ────────────────────────────────────────────────────────────────
+print("6. Paketplan und Uebernahme")
+QU = URSPRUNG
+an = B.skills_an(QU)
+check("Skills: Schalter vom Dienst, Auswahl nur aus dem Programm", an == ["alpha", "beta", "gamma"], an)
+plan = B.paketplan(QU, an, {}, kern=True)
+check("ganz neu: alle Kern-Eintraege mit Pruefsumme", len(plan["kern"]) == 25 and all("--hash=sha256:" in x for x in plan["kern"]))
+check("Skill-Lock liefert nur, was der Kern nicht fuehrt", len(plan["skill"]) == 1 and plan["skill"][0].startswith("gelockt==2.0"), plan["skill"])
+check("Manifest liefert nur, was keine Lock fuehrt", sorted(plan["rest"]) == ["kernnah>=1", "nur-beta"], plan["rest"])
+check("ausgeschalteter Skill mit installiertem Paket kommt mit", B.skills_mit_paketen(QU, {"nur-beta": "3.1", "jarvis-evil": "1.0"}) == ["beta"])
+pb = B.paketplan(QU, an, {}, kern=True, bisher={"nur-beta": "3.1", "kernnah": "1; rm -rf /", "jarvis-evil": "1.0"})
+check("… in der bisherigen Fassung; eine unsinnige Angabe zaehlt nicht", pb["gewohnt"] == {"nur-beta": "3.1", "jarvis-evil": "1.0"}, pb["gewohnt"])
+check("… und nie als Auftrag: der Name steht nur bei den Grenzen", "evil" not in json.dumps({k: v for k, v in pb.items() if k != "gewohnt"}))
+check("die Lock schlaegt die Gewohnheit", "paket3" not in B.paketplan(QU, an, {}, kern=True, bisher={"paket3": "0.9"})["gewohnt"])
+check("der alte Bestand (jarvis-evil) kommt nirgends vor", "jarvis-evil" in B.installiert(JARVIS / "venv") and "evil" not in json.dumps(plan))
+check("feste Versionen fuer die Aufloesung", plan["fest"].get("paket3") == "1.3" and plan["fest"].get("gelockt") == "2.0")
+voll = {f"paket{i}": f"1.{i}" for i in range(25)}
+p2 = B.paketplan(QU, [], {**voll, "paket7": "0.1"}, kern=True)
+check("bestehende venv: nur die Abweichung", len(p2["kern"]) == 1 and p2["kern"][0].startswith("paket7==") and not p2["rest"], p2["kern"])
+schreibe(SAND / "x/skill.json", json.dumps({"dependencies": ["untergeschoben"]}))
+r, f = sicher(B.skill_manifest, QU, "../../x")
+check("Skill-Name mit Pfad: abgewiesen, obwohl dort ein Manifest liegt", isinstance(f, B.Fehler), r)
+von = SAND / "raus"
+von.mkdir()
+for n in ("paket1-1.1-py3-none-any.whl", "torch-2.0+cpu-cp313-cp313-linux_x86_64.whl", "paket2-1.2-py3-none-any.whl", "paket2-9.9-py3-none-any.whl"):
+    schreibe(von / n, n)
+r, f = sicher(B.raeder_uebernehmen, von, SAND / "raeder1", {"paket2": "1.2", "paket1": "1.1"})
+check("Wheels als root-Kopie, je Paket eines, feste Version gewinnt", f is None and sorted(os.listdir(r)) ==
+      ["paket1-1.1-py3-none-any.whl", "paket2-1.2-py3-none-any.whl", "torch-2.0+cpu-cp313-cp313-linux_x86_64.whl"], f or os.listdir(r))
+(von / "boese-1.0-py3-none-any.whl").symlink_to(SAND / "etc/signers")
+_, f = sicher(B.raeder_uebernehmen, von, SAND / "raeder2", {})
+check("Verweis statt Wheel: abgewiesen", f is not None, f)
+(von / "boese-1.0-py3-none-any.whl").unlink()
+schreibe(von / "setup.py")
+_, f = sicher(B.raeder_uebernehmen, von, SAND / "raeder3", {})
+check("andere Dateiart: abgewiesen", isinstance(f, B.Fehler), f)
+nm = SAND / "nm"
+schreibe(nm / "a/index.js", "1", 0o6775)
+(nm / ".bin").mkdir()
+(nm / ".bin/a").symlink_to("../a/index.js")
+_, f = sicher(B.baum_uebernehmen, nm, SAND / "nm1")
+m = stat.S_IMODE(os.lstat(SAND / "nm1/a/index.js").st_mode) if f is None else 0
+check("node_modules: innere Verweise bleiben, s-Bits fallen weg", f is None and os.readlink(SAND / "nm1/.bin/a") == "../a/index.js" and m == 0o755, f or oct(m))
+(nm / ".bin/b").symlink_to("../../etc/signers")
+_, f = sicher(B.baum_uebernehmen, nm, SAND / "nm2")
+check("Verweis nach draussen: abgewiesen", isinstance(f, B.Fehler), f)
+
+# ── 7. Umstellung ────────────────────────────────────────────────────────────
+print("7. Umstellung und Ruecknahme")
+GESUND_ECHT = B._gesund
+B.konf = konf_attrappe
+B.vorpruefung = lambda: {"moeglich": True, "gruende": []}
+B.raeder_bauen = lambda lauf, plan, bau: (bau / "raeder").mkdir() or bau / "raeder"
+
+
+def inst_attrappe(raeder, venv, neu):
+    schreibe(venv / "bin/python", "neu\n", 0o755)
+    schreibe(venv / "lib/python3.13/site-packages/paket1-1.1.dist-info/METADATA", "Name: paket1\nVersion: 1.1\n\n")
+
+
+B.raeder_installieren = inst_attrappe
+B.venv_pruefen = lambda v: (True, "")
+
+
+def umstellen(gesund, geaendert=False):
+    installation()
+    if geaendert:
+        schreibe(JARVIS / "backend/main.py", "print('manipuliert')\n")
+        os.chown(JARVIS / "backend/main.py", DUID, DGID)
+    RUFE.write_text("")
+    B._gesund = lambda lauf: gesund
+    lauf = B.Lauf("k2", "an")
+    with contextlib.redirect_stdout(io.StringIO()):
+        _, f = sicher(B.einschalten, lauf)
+    return lauf, f
+
+
+lauf, f = umstellen(True, geaendert=True)
+check("laeuft durch", f is None, f)
+check("Schalter an, Schutz wirkt", echt_konf()["CODE_SCHUTZ"] == "an" and B.abweichung() == "", B.abweichung())
+check("venv ist die neue – nichts aus der alten", (JARVIS / "venv/bin/python").read_text() == "neu\n" and not list((JARVIS / "venv").rglob("*boese*")))
+check("manipulierter Code steht wieder auf dem signierten Stand", (JARVIS / "backend/main.py").read_text() == "print('v1')\n")
+check("… die Abweichung ist gesichert", len(list(ABLAGE.glob("abweichungen-*.tgz"))) == 1)
+check(".git ist frisch: keine fremde Konfiguration", "fsmonitor" not in (JARVIS / ".git/config").read_text())
+check("Eingeschleustes ist aussortiert und benannt", not (JARVIS / "backend/boese.py").exists() and not (JARVIS / "skills/eigen").exists()
+      and "backend/boese.py" in lauf.d["aussortiert"] and list((ABLAGE / "aussortiert").rglob("boese.py")), lauf.d["aussortiert"])
+pyc = JARVIS / f"backend/__pycache__/main.{sys.implementation.cache_tag}.pyc"
+check("Bytecode ist neu und von root", pyc.is_file() and b"untergeschoben" not in pyc.read_bytes() and os.lstat(pyc).st_uid == 0)
+check("Betriebsdaten unberuehrt", "beta" in (JARVIS / "data/settings.json").read_text() and (JARVIS / ".env").read_text() == "A=1\n")
+rufe = RUFE.read_text().splitlines()
+check("Dienst angehalten, dann gestartet", [r for r in rufe if r.startswith(("stop", "start"))] == ["stop jarvis.service", "start jarvis.service"], rufe)
+check("alte venv ist weg, Baustelle leer", not (ABLAGE / "vorher/venv").exists() and not list(ABLAGE.glob("bau-*")) and not (ABLAGE / "klon").exists())
+liste = json.loads(gzip.open(ABLAGE / "venv_stand.json.gz", "rt").read())
+check("Pruefsummen der venv festgehalten", liste.get("bin/python") == hashlib.sha256(b"neu\n").hexdigest(), list(liste)[:3])
+
+lauf, f = umstellen(False)
+check("Dienst antwortet nicht: Fehler", isinstance(f, B.Fehler), f)
+check("… Schalter aus, alte venv und altes .git zurueck", echt_konf()["CODE_SCHUTZ"] == "aus" and (JARVIS / "venv/bin/python").read_text() == "alt\n"
+      and "fsmonitor" in (JARVIS / ".git/config").read_text())
+check("… der ganze Baum gehoert wieder dem Dienst", not [p for p in JARVIS.rglob("*") if os.lstat(p).st_uid != DUID])
+check("… Aussortiertes liegt wieder da", (JARVIS / "backend/boese.py").is_file() and (JARVIS / "skills/eigen/main.py").is_file())
+check("… und der Dienst wird wieder gestartet", RUFE.read_text().splitlines()[-1].startswith("start jarvis.service"))
+
+lauf, f = umstellen(True)
+git("config", "core.sshCommand", "ssh -i /root/geheim", wurzel=JARVIS)
+git("config", "remote.origin.url", "git@beispiel:nur-root.git", wurzel=JARVIS)
+with contextlib.redirect_stdout(io.StringIO()):
+    _, f = sicher(B.ausschalten, B.Lauf("k9", "aus"))
+check("Ausschalten: Schalter aus, der ganze Baum gehoert wieder dem Dienst", f is None and echt_konf()["CODE_SCHUTZ"] == "aus"
+      and not [p for p in JARVIS.rglob("*") if os.lstat(p).st_uid != DUID] and os.lstat(JARVIS).st_uid == DUID, f)
+r = als_dienst("import subprocess\nprint(subprocess.run(['git','-C',W,'config','--get-regexp','^(core.sshcommand|remote.origin.url)'],capture_output=True,text=True).stdout.strip())")
+check("… mit dem Zugang von vorher, nicht mit dem Schluessel von root", r == f"remote.origin.url {BARE}", r)
+check("… und der Dienst fuehrt sein Update wieder selbst aus", als_dienst("open(W+'/backend/main.py','a').write('#')\nprint('ok')") == "ok")
+
+# Die Gesundheitsprobe selbst: gegen einen echten TLS-Server mit dem Zertifikat des Dienstes
+import http.server  # noqa: E402
+import ssl  # noqa: E402
+import threading  # noqa: E402
+for name in ("server", "fremd"):
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(SAND / f"{name}.key"), "-out", str(SAND / f"{name}.crt"),
+                    "-days", "1", "-subj", "/CN=server.beispiel.de"], check=True, capture_output=True)
+
+
+class Antwort(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+def probe_gesund(zertifikat):
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Antwort)
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    c.load_cert_chain(SAND / f"{zertifikat}.crt", SAND / f"{zertifikat}.key")
+    srv.socket = c.wrap_socket(srv.socket, server_side=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    B.GESUND_URL, B.GESUND_S = f"https://127.0.0.1:{srv.server_port}/api/health", 4
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return GESUND_ECHT(B.Lauf("g", "an"))
+    finally:
+        srv.shutdown()
+
+
+shutil.copyfile(SAND / "server.crt", JARVIS / "certs/server.crt") if (JARVIS / "certs").is_dir() else schreibe(JARVIS / "certs/server.crt", (SAND / "server.crt").read_text())
+check("Gesundheitsprobe: der eigene Dienst wird erkannt", probe_gesund("server") is True)
+check("… ein fremder Server auf dem Port nicht", probe_gesund("fremd") is False)
+
+# ── 8. Update ────────────────────────────────────────────────────────────────
+print("8. Update im gesperrten Zustand")
+umstellen(True)
+subprocess.run(["git", "-C", str(JARVIS), "config", "remote.origin.url", str(BARE)], check=True)
+schreibe(URSPRUNG / "backend/main.py", "print('v2')\n")
+schreibe(URSPRUNG / "backend/neu.py", "1\n")
+C2 = commit("zwei")
+with contextlib.redirect_stdout(io.StringIO()):
+    h, f1 = sicher(B.update_holen)
+    u, f2 = sicher(B.update_anwenden)
+check("holen und anwenden gelingen", f1 is None and h["ok"] and f2 is None and u["ok"], (f1, h, f2, u))
+check("neuer Stand, weiter root", (JARVIS / "backend/neu.py").is_file() and (JARVIS / "backend/main.py").read_text() == "print('v2')\n" and B.abweichung() == "", B.abweichung())
+schreibe(URSPRUNG / "backend/neu.py", "untergeschoben\n")
+commit("drei", "fremd")
+with contextlib.redirect_stdout(io.StringIO()):
+    u, f = sicher(B.update_anwenden)
+check("fremd signierter Stand: abgelehnt, HEAD bleibt", f is None and not u["ok"] and git("rev-parse", "HEAD", wurzel=JARVIS) == C2, (f, u))
+KONF.write_text("QUELLE=github\n")
+u, _ = sicher(B.update_anwenden)
+check("Schutz aus: der Broker fuehrt kein git im Baum des Dienstes aus", not u["ok"] and "aus" in u["error"], u)
+KONF.write_text("QUELLE=github\nCODE_SCHUTZ=an\n")
+os.chown(JARVIS / ".git/config", DUID, DGID)
+u, _ = sicher(B.update_anwenden)
+check(".git/config nicht root-eigen: kein git als root", not u["ok"] and ".git" in u["error"], u)
+B.eigner_setzen()
+r = als_dienst("from backend import update_manager as um, broker_client as bc\nrufe=[]\n"
+               "bc.call_sync=lambda op,args=None,**k:(rufe.append(op),{'ok':True,'output':'x','broker_betroffen':False})[1]\n"
+               "g=um._git\ndef _g(*a,**k):\n    rufe.append('git '+a[0]); return g(*a,**k)\num._git=_g\n"
+               "c=um.check_update(); a=um.apply_update(); print(c['ok'],a['ok'],[x for x in rufe if x.startswith('broker')],"
+               "[x for x in rufe if x.split()[-1] in ('fetch','pull','stash','checkout','reset')], c['current_hash_full'])")
+check("der Dienst delegiert und schreibt selbst nie", r == f"True True ['broker.code_holen', 'broker.code_update'] [] {C2}", r)
+
+# ── 9. Broker-Ops ────────────────────────────────────────────────────────────
+print("9. Broker-Ops")
+from backend.broker import meta  # noqa: E402
+audit, gestartet = [], []
+meta.policy.audit = lambda *a, **k: audit.append(a)
+B.starten = lambda art, skill="", wer="": (gestartet.append((art, skill)), {"ok": True, "kennung": "x"})[1]
+meta._nachweis = lambda args, *a: None if args.get("nachweis") == "123456" else {"ok": False, "grund": "nachweis_fehlt"}
+for akt in ("an", "aus"):
+    r = meta._behandeln("broker.code_schutz", {"aktion": akt})
+    check(f"{akt} ohne Code: abgewiesen, nichts gestartet", r.get("grund") == "nachweis_fehlt" and not gestartet, (r, gestartet))
+r = meta._behandeln("broker.code_schutz", {"aktion": "an", "nachweis": "123456", "by": "wer"})
+check("an mit Code: startet und steht im Audit", r["ok"] and gestartet == [("an", "")] and len(audit) == 1, (gestartet, audit))
+r = meta._behandeln("broker.code_schutz", {"aktion": "pruefen"})
+check("pruefen: ohne Code, startet nichts", r["ok"] and len(gestartet) == 1)
+gestartet.clear()
+for art in ("an", "aus", "boese", ""):
+    meta._behandeln("broker.code_auftrag", {"art": art})
+check("als Paketauftrag laesst sich der Schutz nicht umlegen", not gestartet, gestartet)
+meta._behandeln("broker.code_auftrag", {"art": "kern", "skill": "", "pakete": ["boese"], "specs": ["boese"]})
+check("ein Auftrag nennt nur Art und Skill, nie Pakete", gestartet == [("kern", "")], gestartet)
+os.chown(JARVIS / "skills/alpha", DUID, DGID)
+with contextlib.redirect_stdout(io.StringIO()):
+    _, f = sicher(B.paketlauf, B.Lauf("k3", "skill"), "skill", "alpha")
+check("Skill-Ordner nicht root-eigen: nichts installiert", isinstance(f, B.Fehler), f)
+B.eigner_setzen()
+
+# ── 10. Startskript ──────────────────────────────────────────────────────────
+print("10. Startskript (Schritt 6b)")
+roh = PRUEF["START"].read_text()
+a, e = roh.find("CODE_SCHUTZ_RC=3\n"), roh.find("# 6c. Python-Module")
+if not 0 < a < e:
+    print("ABBRUCH: Schritt 6b nicht gefunden")
+    sys.exit(2)
+for rc, soll in ((3, True), (0, False), (1, False)):
+    log = SAND / "chown.log"
+    log.write_text("")
+    stub = (f'CODE_DIR={PAKET}; JARVIS_DIR={JARVIS}\npython3() {{ return {rc}; }}\nchown() {{ echo "$@" >> {log}; }}\n'
+            'systemctl() { echo dienst; }\nid() { return 0; }\nfind() { echo x; }\n')
+    subprocess.run(["bash", "-c", stub + roh[a:e]], capture_output=True)
+    check(f"Code-Schutz meldet {rc}: chown auf den Dienst {'laeuft' if soll else 'unterbleibt'}", ("-R" in log.read_text()) is soll, log.read_text())
+
+# ── 11. AIDE ─────────────────────────────────────────────────────────────────
+print("11. AIDE-Abgleich")
+from backend import aide_abgleich as A  # noqa: E402
+if not A.W:
+    print("ABBRUCH: AIDE-Testwurzel nicht wirksam")
+    sys.exit(2)
+AW = Path(A.W)
+OJ = AW / "opt/jarvis"
+(AW / "var/lib/jarvis-code").mkdir(parents=True)
+os.chmod(AW / "var/lib/jarvis-code", 0o700)
+for rel in ("backend/a.py", "venv/lib/x.py", "venv/lib/fremd.py", "data/d.json"):
+    schreibe(OJ / rel, rel)
+A._dienst_benutzer = lambda uid: uid == DUID
+os.chown(OJ / "data/d.json", DUID, DGID)
+(AW / "var/lib/jarvis-code/schalter.json").write_text(json.dumps({"wert": "an", "zeit": 2000.0}))
+with gzip.open(AW / "var/lib/jarvis-code/venv_stand.json.gz", "wt") as g:
+    json.dump({"lib/x.py": hashlib.sha256(b"venv/lib/x.py").hexdigest()}, g)
+
+
+def grund(pfad, attrs, art="geaendert", basis=1000.0):
+    return A._code_schutz_erklaert({"pfad": pfad, "attrs": attrs, "art": art}, {"code_schutz": A.code_schutz_laden(basis)})
+
+
+NUR, INHALT = "f   p.ug...  ....", "f  >b... mc..H.. .ug"
+check("Eigentuemerwechsel nach dem Einschalten: erklaert", bool(grund("/opt/jarvis/backend/a.py", NUR)))
+check("… nicht, wenn auch der Inhalt anders ist", grund("/opt/jarvis/backend/a.py", INHALT) is None)
+check("… nicht, wenn seitdem niemand umgeschaltet hat", grund("/opt/jarvis/backend/a.py", NUR, basis=3000.0) is None)
+os.chown(OJ / "backend/a.py", DUID, DGID)
+check("… nicht, wenn die Datei dem Dienst gehoert", grund("/opt/jarvis/backend/a.py", NUR) is None)
+os.chown(OJ / "backend/a.py", 0, 0)
+os.chmod(OJ / "backend/a.py", 0o4755)
+check("… nie mit s-Bit", grund("/opt/jarvis/backend/a.py", NUR) is None)
+check("Paketdatei mit festgehaltener Pruefsumme: erklaert, auch spaeter", bool(grund("/opt/jarvis/venv/lib/x.py", INHALT, basis=3000.0)))
+check("… mit anderer Pruefsumme oder unbekannt: Befund", grund("/opt/jarvis/venv/lib/fremd.py", "f++++++++", "neu") is None)
+(OJ / "venv/lib/x.py").write_text("manipuliert")
+check("… nachtraeglich geaendert: Befund", grund("/opt/jarvis/venv/lib/x.py", INHALT) is None)
+os.chmod(OJ / "backend/a.py", 0o644)
+check("Gegenkontrolle: dieselbe Datei waere jetzt erklaert", bool(grund("/opt/jarvis/backend/a.py", NUR)))
+os.chmod(AW / "var/lib/jarvis-code", 0o755)
+check("Ablage nicht 0700: erklaert nichts", grund("/opt/jarvis/backend/a.py", NUR) is None and grund("/var/lib/jarvis-code/x", "f++", "neu") is None)
+
+shutil.rmtree(SAND, ignore_errors=True)
+print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL")
+sys.exit(1 if FAIL else 0)

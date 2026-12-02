@@ -48,6 +48,11 @@ Schwachstellen werden weiter bei OSV abgefragt, aber NUR gemeldet – behoben
 werden sie ueber die Lock im Repo (deploy/lock_erneuern.py), damit alle Server
 denselben Stand haben. pip check / Import-Test / Ruecknahme gelten wie oben.
 Pakete AUSSERHALB der Lock (Skill-Pakete wie face-recognition) bleiben unberuehrt.
+CODE-SCHUTZ (D3, seit 2026-12-02): gehoert die venv root, installiert dieses Modul
+nicht selbst, sondern gibt dem Root-Broker den Auftrag (``code_schutz.pip_ersatz``).
+Der liest die Pakete aus denselben Lock-Dateien, prueft nach dem Einspielen selbst
+(Import-Test, pip check) und nimmt einen gescheiterten Lauf selbst zurueck. Der
+Lock-Modus gilt dann immer: nur die Lock sagt root, was installiert werden darf.
 ⚠ Der Schalter liegt bewusst auf dem SERVER, nicht im Code: ECHT holt master
 selbst (pull --ff-only) – ein Vorgabewert "an" haette ECHT ohne Anweisung
 umgestellt. Ohne Schalter laeuft alles wie bisher.
@@ -67,6 +72,8 @@ from pathlib import Path
 
 from packaging.requirements import Requirement
 from packaging.version import InvalidVersion, Version
+
+from backend import code_schutz
 
 WURZEL = Path(__file__).resolve().parent.parent
 REQUIREMENTS = WURZEL / "requirements.txt"
@@ -301,6 +308,10 @@ def _import_test() -> tuple[bool, str]:
 
 def _zuruecksetzen(vorher: dict[str, str], nachher: dict[str, str],
                    geschuetzt: set[str] = NIE_HEBEN) -> list[str]:
+    if code_schutz.gesperrt(WURZEL):
+        # Der Broker hat nach dem Einspielen geprueft und einen Fehlschlag selbst
+        # zurueckgenommen; von hier aus laesst sich die venv nicht aendern.
+        return []
     alt = [f"{n}=={v}" for n, v in vorher.items() if nachher.get(n) != v and n not in geschuetzt]
     neu = [n for n in nachher if n not in vorher]
     if alt:
@@ -331,8 +342,9 @@ def _melden(art: str, **details) -> None:
 
 
 def lock_modus() -> bool:
-    """Lock-Modus nur mit Schalter AUF DEM SERVER und vorhandener Lock-Datei."""
-    return os.environ.get("JARVIS_ABH_LOCK", "0") == "1" and LOCK.is_file()
+    """Lock-Modus nur mit Schalter AUF DEM SERVER und vorhandener Lock-Datei.
+    Mit Code-Schutz immer: root installiert nur, was die Lock nennt."""
+    return LOCK.is_file() and (os.environ.get("JARVIS_ABH_LOCK", "0") == "1" or code_schutz.gesperrt(WURZEL))
 
 
 def lock_versionen(text: str | None = None) -> dict[str, str]:
@@ -413,8 +425,11 @@ def _lock_lauf(erg: dict, vorher: dict[str, str], installieren: bool) -> None:
         funde = []
         erg["fehler"] = f"OSV nicht erreichbar: {e}"
     if installieren and ab:
-        r = _pip("install", "--require-hashes", "-Ccompile-args=-j2",
-                 "--extra-index-url", TORCH_INDEX, "-r", str(LOCK), timeout=3600)
+        if code_schutz.gesperrt(WURZEL):
+            r = code_schutz.pip_ersatz("kern")
+        else:
+            r = _pip("install", "--require-hashes", "-Ccompile-args=-j2",
+                     "--extra-index-url", TORCH_INDEX, "-r", str(LOCK), timeout=3600)
         if r.returncode != 0:
             erg["fehler"] = "pip install (Lock): " + (r.stderr or r.stdout).strip()[-300:]
         nachher = installiert()
@@ -747,7 +762,9 @@ def skill_pakete_nachziehen(fehlend: dict[str, list[str]],
             with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as cf:
                 cf.write(_ist_stand_constraints(vorher))
             try:
-                if tmp_lock:
+                if code_schutz.gesperrt(WURZEL):
+                    r = code_schutz.pip_ersatz("skill", skill)
+                elif tmp_lock:
                     # Skill-Lock: ohne Aufloesung, also auch ohne Constraints.
                     r = _pip(*aufruf, timeout=1800)
                 else:

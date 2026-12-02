@@ -12311,6 +12311,41 @@ async def broker_grub(request: Request, user: str = Depends(require_local_auth))
                         headers={"Cache-Control": "no-store"})
 
 
+@app.get("/api/broker/code/status")
+async def broker_code_status(request: Request, user: str = Depends(require_local_auth)):
+    """Programmcode gehoert root (Haertung D3): an, wirksam, laufender Vorgang. Liest nur (Admin)."""
+    from backend import broker_client
+    res = await broker_client.call("broker.code_status", {}, user=user, timeout=60)
+    if not res.get("ok"):
+        return JSONResponse({"ok": False, "error": res.get("error", "Broker nicht erreichbar")},
+                            status_code=502)
+    res.pop("type", None)
+    return JSONResponse(res)
+
+
+@app.post("/api/broker/code")
+async def broker_code(request: Request, user: str = Depends(require_local_auth)):
+    """Code-Schutz pruefen, ein- oder ausschalten (Admin). Body: {aktion: pruefen|an|aus,
+    nachweis}. ``an`` und ``aus`` nur mit Freigabe-Code, den der BROKER prueft; sie starten
+    einen Vorgang, dessen Fortgang ueber /api/broker/code/status kommt."""
+    try:
+        body = await _json_objekt(request)
+    except Exception:  # noqa: BLE001
+        body = {}
+    aktion = str(body.get("aktion") or "").strip()
+    if aktion not in ("pruefen", "an", "aus"):
+        return JSONResponse({"ok": False, "error": "aktion: pruefen|an|aus"}, status_code=400)
+    args = {"aktion": aktion, "by": user, "nachweis": str(body.get("nachweis") or "").strip()[:12]}
+    from backend import broker_client
+    res = await broker_client.call("broker.code_schutz", args, user=user, timeout=90)
+    if not res.get("ok") and res.get("grund"):
+        return JSONResponse({"ok": False, "grund": res.get("grund"),
+                             "error": res.get("error", "")}, status_code=403)
+    res.pop("type", None)
+    res.setdefault("meldung", res.get("error", ""))
+    return JSONResponse(res, status_code=200 if res.get("ok") else 409)
+
+
 @app.get("/api/broker/mailversand/status")
 async def broker_mailversand_status(request: Request, user: str = Depends(require_local_auth)):
     """E-Mail-Versand (backend/mail_meldung.py): Postfix installiert/aktiv, lauscht
@@ -15850,6 +15885,9 @@ async def purge_skill(name: str, request: Request, user: str = Depends(require_l
 @app.delete("/api/skills/{name}")
 async def uninstall_skill(name: str, user: str = Depends(require_local_auth)):
     """Entfernt einen Skill (nur nicht-system Skills)."""
+    from backend import code_schutz
+    if code_schutz.gesperrt():
+        return JSONResponse({"success": False, "error": code_schutz.MELDUNG}, status_code=409)
     sm = _get_skill_manager()
     success = sm.uninstall_skill(name)
     if success:

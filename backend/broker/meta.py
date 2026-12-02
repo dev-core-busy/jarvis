@@ -226,6 +226,49 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
                      rc=erg.get("rc"), detail=str(erg.get("meldung", ""))[:200], peer=peer)
         return erg
+    # ── Programmcode gehoert root (Haertung D3, Regeln in code_schutz.py) ──
+    if op == "broker.code_status":
+        from backend.broker import code_schutz
+        return code_schutz.status()
+    # Ein- und Ausschalten mit Freigabe-Code: Ausschalten gaebe einem
+    # eingeschleusten Prozess den Programmcode zurueck, Einschalten haelt den
+    # Dienst an. ``pruefen`` aendert nichts.
+    if op == "broker.code_schutz":
+        from backend.broker import code_schutz
+        aktion = str(args.get("aktion", ""))
+        if aktion == "pruefen":
+            return {"ok": True, **code_schutz.vorpruefung()}
+        if aktion not in ("an", "aus"):
+            return {"ok": False, "meldung": f"Unbekannte Aktion: {aktion[:40]}"}
+        audit_key = f"{op}:{aktion}"
+        fehler = _nachweis(args, by, op, audit_key, peer)
+        if fehler:
+            return fehler
+        erg = code_schutz.starten(aktion, wer=by)
+        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
+                     detail=str(erg.get("meldung", ""))[:200], peer=peer)
+        return erg
+    # Update und Pakete im gesperrten Zustand. OHNE Code, wie bisher die
+    # Update-Pille: der Dienst bestimmt nur, DASS etwas geschieht. WAS eingespielt
+    # wird, steht im signierten Stand (Spitze von master, Lock-Dateien).
+    if op == "broker.code_holen":
+        from backend.broker import code_schutz
+        return code_schutz.update_holen(str(args.get("sprache", ""))[:5])
+    if op == "broker.code_update":
+        from backend.broker import code_schutz
+        erg = code_schutz.update_anwenden(str(args.get("sprache", ""))[:5])
+        policy.audit(by or "system", op, op, "executed" if erg.get("ok") else "fehler",
+                     detail=str(erg.get("error") or erg.get("output") or "")[:200], peer=peer)
+        return erg
+    if op == "broker.code_auftrag":
+        from backend.broker import code_schutz
+        art, skill = str(args.get("art", ""))[:16], str(args.get("skill", ""))[:64]
+        if art not in ("kern", "skill", "node"):
+            return {"ok": False, "meldung": "Unbekannter Auftrag"}
+        erg = code_schutz.starten(art, skill, wer=by)
+        policy.audit(by or "system", op, f"{op}:{art}:{skill}", "executed" if erg.get("ok") else "fehler",
+                     detail=str(erg.get("meldung", ""))[:200], peer=peer)
+        return erg
     # Schluessel hinterlegen/entfernen: IMMER mit Code – ein Schluessel ist ein
     # dauerhafter Weg zu root, der Jarvis ueberlebt (Schranken in fernzugang.py)
     if op == "broker.ssh_schluessel":

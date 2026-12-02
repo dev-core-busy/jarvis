@@ -43,10 +43,16 @@ FEHLER_MAX = 400
 _lock = threading.Lock()
 
 
+def _vorspann() -> list[str]:
+    """``safe.directory``, wenn der Baum root gehoert (Code-Schutz, D3)."""
+    from backend import code_schutz
+    return code_schutz.git_optionen(WURZEL) if code_schutz.gesperrt(WURZEL) else []
+
+
 def _git(*args: str, timeout: int = 15) -> str:
     """git im Projektverzeichnis; leere Zeichenkette bei jedem Fehler."""
     try:
-        r = subprocess.run(["git", *args], cwd=str(WURZEL), capture_output=True,
+        r = subprocess.run(["git", *_vorspann(), *args], cwd=str(WURZEL), capture_output=True,
                            text=True, timeout=timeout)
         return r.stdout.strip() if r.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):
@@ -83,7 +89,7 @@ def _commits(vorher: str, nachher: str) -> tuple[list[dict], bool]:
 
     Ist ``vorher`` kein Vorfahre von ``nachher`` (Historie umgeschrieben, oder
     zurueckgesetzt), gibt es keine sinnvolle Liste – dann leer und False."""
-    if subprocess.run(["git", "merge-base", "--is-ancestor", vorher, nachher], cwd=str(WURZEL),
+    if subprocess.run(["git", *_vorspann(), "merge-base", "--is-ancestor", vorher, nachher], cwd=str(WURZEL),
                       capture_output=True).returncode != 0:
         return [], False
     roh = _git("log", "--format=%h%x1f%cI%x1f%s", "-n", str(COMMITS_MAX + 1),

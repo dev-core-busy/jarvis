@@ -57,6 +57,10 @@ DIESES MODUL teilt jeden Eintrag des Berichts ein:
     NUR wenn im selben Bericht AI-Maus-Quelltext auf den signierten Stand
     wechselte – ihre Zwischenstaende legt der Bau gar nicht mehr unter
     /opt/jarvis ab (deploy/ai_mouse_build.sh);
+  * Code-Schutz (Haertung D3, backend/broker/code_schutz.py): der Wechsel des
+    Eigentuemers Dienst <-> root, wenn der Schalter seit dem letzten Stand
+    umgelegt wurde und der Inhalt gleich blieb; und jede Datei der venv, deren
+    Pruefsumme der Broker nach seinem eigenen Einspielen festgehalten hat;
   * Protokollrotation, Arbeitsordner der AIDE-Pruefung, Desktop-Zustand
     (wireplumber), das leere dynamicmaps.cf aus Postfix' Paketskript;
   * nicht erklaert – alles andere.
@@ -79,10 +83,11 @@ Ueberwachung (B13) meldet einen offenen Abgleich als Warnung.
   diesem Modul genau so passiert. Verglichen wird deshalb mit dem Baum der
   root-eigenen Broker-Quelle.
 
-⚠ GRENZE: das venv unter /opt/jarvis/venv gehoert dem Dienstbenutzer, seine
-  RECORD-Dateien auch. Eine Erklaerung daraus waere eine, die ein
-  kompromittierter Dienstbenutzer selbst schreiben kann – venv-Aenderungen
-  bleiben deshalb bewusst "nicht erklaert".
+⚠ GRENZE: ohne Code-Schutz gehoert das venv unter /opt/jarvis/venv dem
+  Dienstbenutzer, seine RECORD-Dateien auch. Eine Erklaerung daraus waere eine,
+  die ein kompromittierter Dienstbenutzer selbst schreiben kann –
+  venv-Aenderungen bleiben dann bewusst "nicht erklaert". Mit Code-Schutz gilt
+  die root-eigene Pruefsummenliste des Brokers, nie die RECORD-Dateien.
 
 Laeuft als root aus der root-eigenen Broker-Kopie mit dem System-Python, nur
 Standardbibliothek (Befund K1):
@@ -840,6 +845,7 @@ def kontext_laden(basis_zeit: float | None) -> dict:
             "ucf": ucf_laden(),
             "info_uploads": infodokumente_laden(basis_zeit),
             "entwicklung": entwicklungsserver(),
+            "code_schutz": code_schutz_laden(basis_zeit),
             "dpkg_seit_basis": basis_zeit is not None and any(e >= basis_zeit for _, e in laeufe)}
 
 
@@ -1504,6 +1510,80 @@ def _code_rechte(pfad: str, rel: str, merkmale: set, k: dict) -> str | None:
     return "Jarvis-Stand (signiert; Rechte nach umask %s)" % ("002" if modus & 0o020 else "022")
 
 
+# ── Code-Schutz (Haertung D3) ────────────────────────────────────────────────
+
+CODE_ABLAGE = "/var/lib/jarvis-code"
+JARVIS_WURZEL = "/opt/jarvis"
+
+
+def code_schutz_laden(basis_zeit: float | None) -> dict:
+    """``{"wert": an|aus|"", "neu": seit dem Stand umgelegt, "venv": Pruefsummen, "venv_neu": …}``
+
+    Gelesen wird nur, was root gehoert und niemand sonst schreiben kann."""
+    erg = {"wert": "", "neu": False, "venv": None, "venv_neu": False}
+    ablage = _p(CODE_ABLAGE)
+    if not _root_ordner_0700(CODE_ABLAGE):
+        return erg
+    try:
+        if _root_privat(ablage / "schalter.json", 0o022):
+            s = json.loads((ablage / "schalter.json").read_text())
+            erg["wert"] = s["wert"] if s.get("wert") in ("an", "aus") else ""
+            erg["neu"] = basis_zeit is None or float(s.get("zeit") or 0) >= basis_zeit
+        liste = ablage / "venv_stand.json.gz"
+        if _root_privat(liste, 0o022):
+            with gzip.open(liste, "rt", encoding="utf-8") as f:
+                erg["venv"] = json.load(f)
+            erg["venv_neu"] = basis_zeit is None or liste.stat().st_mtime >= basis_zeit
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return erg
+
+
+def _code_schutz_erklaert(e: dict, k: dict) -> str | None:
+    """Siehe Kopf dieser Datei. Nie erklaert: s-Bits, Schreibrecht fuer andere, ein
+    Eigentuemer, den der Schalter nicht vorsieht, und ein Inhalt ohne Beleg."""
+    try:
+        from backend import code_schutz as cs
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from backend import code_schutz as cs
+    c, pfad, art = k.get("code_schutz") or {}, e["pfad"], e["art"]
+    typ, merkmale, _ = _merkmale(e["attrs"])
+    if pfad == CODE_ABLAGE or pfad.startswith(CODE_ABLAGE + "/"):
+        eig = _eigentuemer(pfad)
+        return "Ablage des Code-Schutzes" if _root_ordner_0700(CODE_ABLAGE) and (
+            eig is None or _root_konto(eig[0])) else None
+    if not pfad.startswith(JARVIS_WURZEL) or not c.get("wert"):
+        return None
+    rel = pfad[len(JARVIS_WURZEL) + 1:]
+    in_venv = rel == "venv" or rel.startswith("venv/")
+    if art == "entfernt":
+        return "Paketstand des Brokers (entfernt)" if in_venv and c.get("venv") is not None and c["venv_neu"] \
+            and rel[5:] not in c["venv"] else None
+    eig = _eigentuemer(pfad)
+    if eig is None or (not stat.S_ISLNK(eig[2]) and eig[2] & 0o7022):
+        return None
+    ausnahme = cs.ist_ausnahme(rel)
+    soll_root = c["wert"] == "an" and not ausnahme
+    if not (_root_konto(eig[0]) if soll_root else _dienst_benutzer(eig[0])):
+        return None
+    if art == "neu" and ausnahme:
+        # Vom Broker angelegt, damit der Dienst dort schreiben kann
+        if typ == "d" and c["neu"] and rel + "/" in cs.AUSNAHMEN:
+            return "Ordner des Dienstes (Code-Schutz)"
+        return None
+    if in_venv and soll_root and c.get("venv") is not None:
+        if typ == "d":
+            return "Paketstand des Brokers (Ordner)"
+        ist = "-> " + os.readlink(_p(pfad)) if stat.S_ISLNK(eig[2]) else _sha256_datei(_p(pfad))
+        return "Paketstand des Brokers (Pruefsumme)" if ist and c["venv"].get(rel[5:]) == ist else None
+    # Nur der Eigentuemer hat gewechselt (und hoechstens Schreibrecht verloren)
+    if art == "geaendert" and c["neu"] and merkmale & {"u", "g", "p"} and \
+            merkmale <= {"u", "g", "p", "c", "m", "n", "b", "i", "A"}:
+        return "Eigentuemer gewechselt (Code-Schutz %s)" % c["wert"]
+    return None
+
+
 def _mail_verzeichnis(pfad: str) -> bool:
     """NEUES Verzeichnis, das mail_meldung als Elternordner seiner Datei
     angelegt hat (``_atomar`` -> mkdir), z. B. der Drop-in-Ordner der
@@ -1596,6 +1676,10 @@ def einteilen(e: dict, k: dict) -> str | None:
     dp = k["dpkg"]
     # Rechte, Eigentuemer, Gruppe, Linkziel, ACL/xattr: nie "erklaert" durch
     # eine passende Pruefsumme – ein gesetztes SUID-Bit aendert keinen Inhalt.
+    if pfad.startswith((JARVIS_WURZEL, CODE_ABLAGE)):
+        grund = _code_schutz_erklaert(e, k)
+        if grund:
+            return grund
     if art == "geaendert":
         if merkmale == {"c"} and not groesse:
             return "nur Inode-Zeit (ctime)"

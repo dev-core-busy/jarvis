@@ -351,7 +351,9 @@ if [ -n "$SICHERUNG" ] && [ "$WIEDERHER" = "0" ] && [ -f "$SICHERUNG" ]; then
 fi
 
 # Eigentuemer-Schaeden einsammeln, falls doch jemand als root git gerufen hat.
-ROOTIG=$(find "$DIR/.git" -user root | wc -l)
+# Mit Code-Schutz (D3) ist der Baum root-eigen und NUTZER=root: nichts zu richten.
+ROOTIG=0
+[ "$NUTZER" = "root" ] || ROOTIG=$(find "$DIR/.git" -user root | wc -l)
 if [ "$ROOTIG" -gt 0 ]; then
     meldung "$ROOTIG root-eigene Datei(en) in .git – richtiggestellt."
     chown -R "$NUTZER":"$NUTZER" "$DIR/.git"
@@ -470,7 +472,8 @@ if [ "$WIEDERHER" = "1" ]; then
     rm -f "$SOLL" "$IST"
     # Ein root-Rueckstand in .git waere genau der Schaden, den das Auspacken
     # sonst anrichtet - also noch einmal nachsehen.
-    R2=$(find "$DIR/.git" -user root | wc -l)
+    R2=0
+    [ "$NUTZER" = "root" ] || R2=$(find "$DIR/.git" -user root | wc -l)
     if [ "$R2" -gt 0 ]; then
         chown -R "$NUTZER":"$NUTZER" "$DIR/.git"
         meldung "$R2 root-eigene Datei(en) in .git nach dem Auspacken - richtiggestellt."

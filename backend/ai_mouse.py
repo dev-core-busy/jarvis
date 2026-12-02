@@ -1540,10 +1540,13 @@ def sdk_vorhanden() -> bool:
     import shutil  # noqa: PLC0415
     if shutil.which("dotnet"):
         return True
-    eigen = _projekt_wurzel() / "vendor" / "dotnet" / "dotnet"
+    # Zweiter Ort: mit Code-Schutz (D3) gehoert vendor/ root, ein dann erst
+    # geholtes SDK liegt unter data/ (dieselbe Regel im Bauskript).
+    import os  # noqa: PLC0415
     try:
-        import os  # noqa: PLC0415
-        return eigen.is_file() and os.access(eigen, os.X_OK)
+        return any(p.is_file() and os.access(p, os.X_OK) for p in (
+            _projekt_wurzel() / "vendor" / "dotnet" / "dotnet",
+            _projekt_wurzel() / "data" / "werkzeuge" / "dotnet" / "dotnet"))
     except Exception:  # noqa: BLE001
         return False
 

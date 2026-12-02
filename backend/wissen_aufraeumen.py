@@ -38,6 +38,8 @@ from pathlib import Path
 
 PROJEKT = Path(__file__).resolve().parent.parent
 DATA = PROJEKT / "data"
+# Versionierte Vorgabe-Fassungen der Anweisungen (nicht unter data/, Haertung D3)
+VORGABEN = PROJEKT / "vorgaben" / "anweisungen"
 
 # Eine Datei je Schluessel. Der Schluessel ist das, was der Client nennt -
 # niemals ein Pfad (siehe Modulkopf).
@@ -59,13 +61,13 @@ def _instructions_geaendert() -> list[tuple[str, Path, str]]:
     ⚠ ES GIBT KEINE HERKUNFTSMARKIERUNG. Ob eine Datei das ``reflection``-
     Werkzeug oder ein Administrator ueber die Oberflaeche geschrieben hat,
     steht nirgends – beide schreiben dieselbe Datei ohne Spur. Messbar ist nur
-    die ABWEICHUNG von ``data/instructions_default/``; genau das wird hier
+    die ABWEICHUNG von ``vorgaben/anweisungen/``; genau das wird hier
     genommen, und die Oberflaeche sagt es auch so. Eine Behauptung "das war der
     Agent" waere geraten.
     """
     out = []
     ordner = DATA / "instructions"
-    vorgabe = DATA / "instructions_default"
+    vorgabe = VORGABEN
     if not ordner.is_dir():
         return out
     for d in sorted(ordner.glob("*.md")):
@@ -160,7 +162,7 @@ def _pfad_zu(schluessel: str) -> Path | None:
 
     ⚠ ANWEISUNGSDATEIEN WERDEN AUCH UNVERAENDERT AUFGELOEST (seit 2026-09-07).
     ``bestand()`` bleibt bewusst eng – es ist die KANDIDATENLISTE fuer "was hat
-    der Agent geschrieben" und zeigt nur, was von ``instructions_default``
+    der Agent geschrieben" und zeigt nur, was von ``vorgaben/anweisungen``
     abweicht. Fuer die KONFLIKT-Behebung ist das das falsche Kriterium: ob eine
     Datei der Vorgabe entspricht, sagt nichts darueber, ob sie einer anderen
     widerspricht. Gemessen auf DEV waren **8 von 10** Anweisungsdateien nicht

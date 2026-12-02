@@ -108,6 +108,7 @@ mem._user_caches.clear()
 mig.DATA = D
 mig.PROJECT_ROOT = SAND
 wa.DATA = D
+wa.VORGABEN = D / "instructions_default"
 if not str(mem.gedaechtnis_dir()).startswith(str(SAND)):
     abbruch("Sandkasten nicht wirksam (gedaechtnis_dir zeigt nach draussen)")
 

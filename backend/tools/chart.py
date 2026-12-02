@@ -16,7 +16,7 @@ WARUM ES DAS GIBT (zwei Gruende, beide gemessen an echten Fehlerbildern):
    - ``source``: das Werkzeug liest CSV/TSV/XLSX selbst und aggregiert. Das
      Modell nennt nur Datei und Spalten. Bisher musste es jeden Wert aus einem
      Werkzeug-Ergebnis abschreiben – bei mehreren hundert Punkten teuer und
-     fehleranfaellig (data/instructions_default/tools.md warnt ausdruecklich
+     fehleranfaellig (vorgaben/anweisungen/tools.md warnt ausdruecklich
      davor, "ueber jeden Punkt einzeln nachzudenken").
    - Der Rueckgabewert ist ein kurzer MARKER ``[[JARVIS_CHART:<token>]]``.
      Die fertige Spezifikation liegt hier im Prozess; ``expand_markers()``

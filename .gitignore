@@ -34,18 +34,19 @@ services/whatsapp-bridge/contacts.json
 # (Oberflaeche bzw. reflection-Tool) und duerfen NICHT aus dem Repo
 # ueberschrieben werden - der Update-Pill machte aus ihnen sonst bei jedem
 # Pull einen Merge-Konflikt (Vorfall 2026-07-13 auf ECHT). Die Vorgaben liegen
-# versioniert unter data/instructions_default/ und werden beim ERSTEN Start
+# versioniert unter vorgaben/anweisungen/ und werden beim ERSTEN Start
 # kopiert.
+#
+# ⚠ UNTER data/ LIEGT KEINE VERSIONIERTE DATEI (seit 2026-12-02, Haertung D3):
+# data/ gehoert dem Dienstbenutzer, der Programmcode mit eingeschaltetem
+# Code-Schutz root. Ein Update laeuft dann als root – und root schreibt nicht
+# in einen Ordner, den der Dienst gegen einen Verweis tauschen kann. Vorlagen
+# liegen deshalb unter vorgaben/. Waechter: tests/test_code_schutz.py.
 #
 # ⚠ Die Ausnahmen muessen das VERZEICHNIS zuerst zurueckholen: ein mit
 # `/data/**` ignorierter Ordner wird von git gar nicht erst betreten, und
 # jede `!`-Regel darin bliebe wirkungslos.
 /data/*
-!/data/instructions_default/
-!/data/workflows/
-!/data/google_auth/
-/data/google_auth/*
-!/data/google_auth/credentials.json.example
 # ⚠ data/knowledge/ ist der WISSENSSPEICHER DES KUNDEN – hier liegt NICHTS aus
 # dem Repo (Vorgabe 2026-09-13). Bis dahin standen drei Ausnahmen darunter, die
 # genau das unterliefen: browser_automation.md, projektinfo.md und
@@ -54,7 +55,7 @@ services/whatsapp-bridge/contacts.json
 # zusaetzlich DOPPELT, weil es sie als Instruktion ohnehin gibt
 # (browser_automation.md byte-identisch, projektinfo.md in einer veralteten
 # Zweitfassung mit unaufgeloestem ${SERVER_IP}). Wer eine Verhaltensregel
-# ausliefern will, legt sie nach data/instructions_default/ – von dort geht
+# ausliefern will, legt sie nach vorgaben/anweisungen/ – von dort geht
 # sie in JEDEN Prompt, statt nur gefunden zu werden, wenn die semantische
 # Suche zufaellig anschlaegt. Waechter: tests/test_erfahrung_getrennt.py.
 !/data/knowledge/

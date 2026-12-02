@@ -5,7 +5,7 @@ Verwaltet den OAuth2-Flow und stellt authentifizierte Google-API-Services bereit
 
 Voraussetzung:
   data/google_auth/credentials.json  – OAuth2-Client-Daten aus Google Cloud Console
-  (Vorlage: data/google_auth/credentials.json.example)
+  (Vorlage: vorgaben/google/credentials.json.example)
 
 Token wird gespeichert in:
   data/google_auth/token.json  – automatisch erneuert bei Ablauf
@@ -61,7 +61,7 @@ def get_auth_url() -> str:
     if not CREDS_FILE.exists():
         raise FileNotFoundError(
             "data/google_auth/credentials.json fehlt. "
-            "Bitte nach der Vorlage (credentials.json.example) anlegen."
+            "Bitte nach der Vorlage (vorgaben/google/credentials.json.example) anlegen."
         )
     from google_auth_oauthlib.flow import Flow
     flow = Flow.from_client_secrets_file(

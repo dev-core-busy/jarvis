@@ -152,7 +152,7 @@ Wer über Tailscale administriert, nimmt `100.64.0.0/10` mit auf.
 
 ## GRUB-Kennwort (Härtung D6)
 
-**In der Oberfläche:** *Einstellungen → KI & System → Paket-Updates und Integrität →
+**In der Oberfläche:** *Einstellungen → KI & System → System-Einstellungen →
 Startschutz (GRUB)*. Der Schalter lässt den Root-Broker ein Kennwort erzeugen und
 einrichten (Freigabe-Code nötig). Es wird **einmal** angezeigt und gehört in den Tresor;
 gespeichert wird nur der PBKDF2-Wert. Verloren heißt: dort ein neues erzeugen.
@@ -169,6 +169,31 @@ bash /usr/local/lib/jarvis-broker/deploy/security/grub_kennwort.sh --entfernen
 ```
 
 Boot-Probe in einer Wegwerf-VM: `python3 tests/live_grub_kennwort.py`.
+
+## Code-Schutz (Härtung D3)
+
+**In der Oberfläche:** *Einstellungen → KI & System → System-Einstellungen → Code-Schutz*
+(Freigabe-Code nötig, Vorgabe aus). Danach gehören Programm, `.git` und Python-Umgebung
+root. Der Dienst schreibt nur noch in die `AUSNAHMEN` aus `backend/code_schutz.py`
+(`data/`, `certs/`, `frontend_info_files/`, …). Regeln und Grenzen stehen am Anfang von
+`backend/broker/code_schutz.py`.
+
+Das Einschalten dauert etwa 10 bis 20 Minuten, der Dienst läuft bis zur Umstellung weiter:
+
+1. `.git` frisch holen. Die Spitze muss signiert sein, der laufende Stand ihr Vorfahre.
+2. Python-Umgebung neu bauen, aus `requirements.lock`, den Skill-Locks und den Manifesten.
+   Laden und Bauen läuft als `_apt` ohne Rechte, eingespielt wird ohne Netz.
+3. Dienst anhalten, tauschen, unversionierte Dateien im Code aussortieren, starten.
+4. Antwortet der Dienst nicht, kommt der alte Zustand vollständig zurück.
+
+Beiseitegelegtes, gesicherte Abweichungen und die Prüfsummen der Python-Umgebung liegen
+unter `/var/lib/jarvis-code` (nur root). Fortschritt: `journalctl -u jarvis-code`.
+
+Ausschalten auf der Konsole, falls die Oberfläche nicht erreichbar ist (als root):
+
+```bash
+cd /usr/local/lib/jarvis-broker && JARVIS_PROJECT_ROOT=/opt/jarvis python3 -m backend.broker.code_schutz --auftrag aus konsole - root
+```
 
 ## Abhängigkeiten, CI, Node (BSI M6)
 

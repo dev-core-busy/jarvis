@@ -52,7 +52,7 @@ def hashes(wurzel, dateien):
 def fremde(wurzel, bekannt, praefixe):
     for p in praefixe:
         # Startpunkt selbst pruefen, nicht nur den Abstieg: "data" steht in
-        # der Praefixliste, weil data/instructions_default/ git-verfolgt ist –
+        # der Praefixliste, weil data/ frueher verfolgte Dateien trug –
         # ohne diese Zeile laeuft der Suchlauf mitten IN data/ los und meldet
         # die gesamte Laufzeitablage (gemessen: 197 Eintraege) als "verirrt".
         # Der eine Fund, auf den es ankommt, geht darin unter.

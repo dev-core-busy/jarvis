@@ -85,8 +85,8 @@ pruefe("der Autonomie-Absatz steht in dieser Verzweigung", im_zweig >= 1)
 pruefe("der Autonomie-Absatz steht NUR in dieser Verzweigung", im_zweig == autonomie_literale)
 
 # Der Skill-Name selbst ist die erlaubte Nennung.
-for rel in ("data/instructions_default/identity.md", "data/instructions_default/agents.md",
-            "data/instructions_default/tools.md", "data/instructions_default/projektinfo.md"):
+for rel in ("vorgaben/anweisungen/identity.md", "vorgaben/anweisungen/agents.md",
+            "vorgaben/anweisungen/tools.md", "vorgaben/anweisungen/projektinfo.md"):
     rest = re.sub(r"Agent Autonomy Kit", "", lies(rel))
     pruefe(rel + " behauptet keine Autonomie ohne den Skill",
            not re.search(r"(?m)^.*autonom.*$", rest, re.I)

@@ -536,6 +536,12 @@ async def apply_proposal(proposal: dict, force: bool = False) -> str:
     scope = proposal.get("type", "")
     results = []
 
+    from backend import code_schutz
+    if scope in ("new_skill", "self_patch", "code_fix") and code_schutz.gesperrt():
+        # Haertung D3: der Dienst darf seinen eigenen Code nicht aendern. Der
+        # Vorschlag bleibt liegen und laesst sich nach dem Ausschalten anwenden.
+        return f"❌ {code_schutz.MELDUNG}"
+
     if scope == "new_skill":
         results.append(await _apply_new_skill(proposal))
 

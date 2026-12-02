@@ -9,7 +9,15 @@ import threading
 import time
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).parent.parent
+from backend import code_schutz
+
+# Im Root-Broker laeuft dieses Modul aus dessen Kopie und arbeitet am Projektbaum
+# (JARVIS_PROJECT_ROOT, gesetzt von start_jarvis_root.sh) – siehe code_schutz.
+PROJECT_ROOT = Path(os.environ.get("JARVIS_PROJECT_ROOT") or Path(__file__).parent.parent)
+
+# Nur im Broker gesetzt (backend/broker/code_schutz.py): Umgebung fuer git als root –
+# Deploy Key, Host-Anker, keine fremde Konfiguration.
+ROOT_UMGEBUNG: dict | None = None
 
 # Reiht Fetch der Pruefung und Pull des Updates hintereinander (Vorfall
 # 2026-10-26, siehe check_update). Wirkt nur innerhalb des Dienstes; gegen
@@ -112,6 +120,10 @@ def diagnose_permissions() -> dict:
             return {"ok": True, "note": "als root ausgefuehrt – Eigentuemer sind hier ohne Belang"}
     except Exception:
         pass
+    # Mit Code-Schutz (D3) gehoert der Baum absichtlich root – ein "chown" als
+    # Behebung vorzuschlagen hiesse, den Schutz abzuschalten.
+    if code_schutz.gesperrt(PROJECT_ROOT):
+        return {"ok": True, "note": "Programmcode gehoert root (Code-Schutz)"}
     fremd = _fremde_pfade()
     if not fremd:
         return {"ok": True}
@@ -275,6 +287,8 @@ def _git_umgebung() -> dict | None:
     Zeichensatz und Sortierung bleiben. Die Rechte-/Zugangsmarker oben sind
     ohnehin die englischen Fragmente. Ohne Sprachkontext (Auto-Update) bleibt
     alles wie bisher (None = geerbte Umgebung)."""
+    if ROOT_UMGEBUNG is not None:
+        return ROOT_UMGEBUNG
     try:
         from backend import sprache as _sp  # noqa: PLC0415
         if _sp.aktuell() in ("", "de"):
@@ -287,8 +301,9 @@ def _git_umgebung() -> dict | None:
 def _git(*args, timeout=20) -> tuple[int, str, str]:
     """Führt einen Git-Befehl aus und gibt (returncode, stdout, stderr) zurück."""
     try:
+        vor = code_schutz.git_optionen(PROJECT_ROOT) if code_schutz.gesperrt(PROJECT_ROOT) else []
         r = subprocess.run(
-            ["git", *args],
+            ["git", *vor, *args],
             cwd=PROJECT_ROOT,
             capture_output=True, text=True, timeout=timeout,
             env=_git_umgebung(),
@@ -459,6 +474,25 @@ def commit_verlauf(limit: int = 50) -> dict:
             "commits": commits, "weitere": max(0, gesamt - len(commits))}
 
 
+def fetch_lokal(branch: str = "") -> tuple[int, str, str]:
+    """Der eine ``git fetch`` der Pruefung (Begruendung in check_update)."""
+    if not branch:
+        _, branch, _ = _git("rev-parse", "--abbrev-ref", "HEAD")
+        branch = branch or "master"
+    return _git("fetch", "--no-write-fetch-head", "origin", branch, timeout=15)
+
+
+def _ueber_broker(op: str, timeout: int) -> dict:
+    """Programmcode gehoert root (Code-Schutz, D3): holen und anwenden kann nur der Broker."""
+    from backend import broker_client
+    try:
+        from backend import sprache as _sp
+        sp = _sp.aktuell() or ""
+    except Exception:  # noqa: BLE001
+        sp = ""
+    return broker_client.call_sync(op, {"sprache": sp}, user="system", timeout=timeout)
+
+
 def check_update() -> dict:
     """Prüft ob Updates verfügbar sind. Führt git fetch aus."""
     # Aktuellen Commit
@@ -479,8 +513,11 @@ def check_update() -> dict:
     # kann die Pruefung den Pull nicht mehr stoeren - auch nicht einen
     # ``git pull`` aus einem anderen Prozess (Auto-Update per Agent-Shell).
     with _GIT_SPERRE:
-        rc_fetch, _, fetch_err = _git("fetch", "--no-write-fetch-head", "origin", branch,
-                                      timeout=15)
+        if code_schutz.gesperrt(PROJECT_ROOT):
+            r = _ueber_broker("broker.code_holen", 60)
+            rc_fetch, fetch_err = (0, "") if r.get("ok") else (1, str(r.get("meldung") or r.get("error") or ""))
+        else:
+            rc_fetch, _, fetch_err = fetch_lokal(branch)
     if rc_fetch != 0:
         # Auch der Fetch kann an Rechten scheitern: er schreibt .git/FETCH_HEAD.
         return {
@@ -544,6 +581,11 @@ def apply_update() -> dict:
     Unter ``_GIT_SPERRE``: zwei Updates (zwei Reiter) oder Update + Pruefung
     duerfen nicht gleichzeitig holen - siehe Vorfall in check_update()."""
     with _GIT_SPERRE:
+        if code_schutz.gesperrt(PROJECT_ROOT):
+            r = _ueber_broker("broker.code_update", 300)
+            # Ein Fehler VOR der Op (Broker weg) kommt ohne "output" – die
+            # Oberflaeche erwartet beide Felder.
+            return {"output": "", "error": "", **r} if not r.get("ok") else r
         return _apply_update_gesperrt()
 
 

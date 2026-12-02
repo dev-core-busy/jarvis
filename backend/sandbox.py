@@ -489,8 +489,7 @@ PRIVATE_DIRS = ("data/documents", "data/chats", "data/logs",
 # 0644 in data/instructions, dazu eine Handsicherung
 # data/instructions-safe-<zeit> – auf ECHT per Shell lesbar. Ein Muster statt
 # einer Liste: die naechste Sicherung heisst wieder anders. Nur VERZEICHNISSE
-# werden angefasst; data/instructions_default ist versioniert (also ohnehin
-# oeffentlich) und faellt hier ungefaehrlich mit.
+# werden angefasst. (Die versionierten Vorgaben liegen seit 2026-12-02 unter vorgaben/.)
 PRIVATE_DIR_GLOBS = ("data/instructions*",)
 PRIVATE_MODE = 0o750
 

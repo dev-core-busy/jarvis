@@ -96,7 +96,12 @@ fi
 # zweite Weg braucht KEINE Root-Rechte: er legt das SDK einfach in ein
 # Verzeichnis. Genau das tun wir, unter vendor/, das ohnehin dem Dienstbenutzer
 # gehoert. Kein apt, kein fremdes Repo, kein Broker.
+# Mit Code-Schutz (Haertung D3) gehoert vendor/ root: ein dort fehlendes SDK
+# kommt dann nach data/werkzeuge (Suchorte auch in backend/ai_mouse.py).
 DOTNET_EIGEN="$WURZEL/vendor/dotnet"
+if [ ! -x "$DOTNET_EIGEN/dotnet" ] && [ -d "$WURZEL/vendor" ] && [ ! -w "$WURZEL/vendor" ]; then
+    DOTNET_EIGEN="$WURZEL/data/werkzeuge/dotnet"
+fi
 if [ -x "$DOTNET_EIGEN/dotnet" ]; then
     export PATH="$DOTNET_EIGEN:$PATH"
     export DOTNET_ROOT="$DOTNET_EIGEN"

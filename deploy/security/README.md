@@ -351,9 +351,10 @@ Werkzeuge wirkt nur im Backend – Shell-Befehle von Domain-Benutzern laufen als
 Vorgabe-Rechten (0755) konnte damit jeder Domain-Benutzer die Ergebnisdateien
 und Chat-Verläufe **aller** anderen lesen.
 
-`data/knowledge` bleibt absichtlich lesbar (die Shell soll Wissensdateien
-verarbeiten). Angehängte Dateien bekommt der Agent deshalb als Arbeitskopie
-unter `/tmp/anhang_<12 Hex>_<name>`.
+`data` selbst steht seit 2026-12-03 auf **0700** (Härtungsliste, Punkt 97): nur
+der Dienst kommt hinein. Möglich ist das, weil die Shell seit 2026-12-01 keinen
+Wissensordner mehr einbindet. Wissensdateien und Anhänge bekommt der Agent als
+Arbeitskopie unter `/tmp`.
 
 Grenze: alle Domain-Benutzer teilen **einen** Sandbox-Benutzer – OS-Rechte
 trennen sie vom Dienst-Verzeichnis, aber nicht voneinander. Echte Trennung

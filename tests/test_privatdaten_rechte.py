@@ -159,8 +159,9 @@ check("auth_state.json.bak bekommt die STRENGE Stufe des Originals (0600)",
       modus(D / "auth_state.json.bak") == 0o600)
 check("oeffentlich.json.bak (kein privates Original) bleibt lesbar",
       fremd_lesbar(D / "oeffentlich.json.bak"))
-# Gegenrichtung: was die Shell lesen SOLL, bleibt lesbar.
-check("data/ bleibt begehbar (Wissen)", bool(modus(D) & stat.S_IXOTH))
+# Punkt 97 der Haertungsliste (2026-12-03): data/ selbst gehoert dem Dienst allein.
+check("data/ steht nach der Start-Haertung auf 0700", modus(D) == 0o700)
+# Gegenrichtung: die Wissensordner darunter fasst die Haertung nicht an.
 check("data/rag bleibt lesbar", bool(modus(D / "rag") & stat.S_IROTH))
 check("data/rag/handbuch.txt bleibt lesbar", fremd_lesbar(D / "rag/handbuch.txt"))
 check("data/knowledge bleibt begehbar", bool(modus(D / "knowledge") & stat.S_IXOTH))

@@ -25,15 +25,19 @@ Textvorkommen:
     zurueck), swapoff ueber eine ATTRAPPE nur bei genug freiem Speicher.
 10. E2 (Teil): eigene fstab-Zeile fuer /dev/shm mit noexec (fremde Zeile wird
     gemeldet, nicht geaendert), remount ueber eine mount-ATTRAPPE.
+12. D3 (Punkt 96): /etc/jarvis nur fuer root und die Gruppe des Dienstes; der
+    Modus wird erst gesetzt, wenn die Gruppe stimmt.
 
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 Das zu pruefende Skript kann ueber JARVIS_SYSTEM_HAERTUNG_SKRIPT umgelenkt
 werden (Gegenprobe tests/gegen_system_haertung.py).
 """
+import grp
 import hashlib
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -163,13 +167,18 @@ def pam_aufrufe(wurzel):
 
 
 def lauf(modus, wurzel, skript=None, test=True, attrappe=True, ipv6_conf=None, nm=None,
-         swaps=None, meminfo=None, shm=None, aide_prog=False):
+         swaps=None, meminfo=None, shm=None, aide_prog=False, gruppe=None, pfad_vorn=None):
     env = {k: v for k, v in os.environ.items()
            if k not in ("JARVIS_HAERTUNG_TEST", "JARVIS_SYS_WURZEL")}
     for k in ("JARVIS_VISUDO", "JARVIS_PAM_AUTH_UPDATE", "JARVIS_IP", "JARVIS_IPV6_CONF",
               "JARVIS_NMCLI", "JARVIS_NMCLI_STAND", "JARVIS_PROC_SWAPS", "JARVIS_MEMINFO",
-              "JARVIS_SWAPOFF", "JARVIS_MOUNT", "JARVIS_SHM_OPTIONEN", "JARVIS_AIDE_PROG_PRUEFEN"):
+              "JARVIS_SWAPOFF", "JARVIS_MOUNT", "JARVIS_SHM_OPTIONEN", "JARVIS_AIDE_PROG_PRUEFEN",
+              "JARVIS_DIENST_GRUPPE"):
         env.pop(k, None)
+    if test and gruppe:
+        env["JARVIS_DIENST_GRUPPE"] = gruppe
+    if pfad_vorn:
+        env["PATH"] = "%s:%s" % (pfad_vorn, env.get("PATH", "/usr/bin:/bin"))
     if test and aide_prog:
         env["JARVIS_AIDE_PROG_PRUEFEN"] = "1"
     if test and shm is not None:
@@ -956,6 +965,60 @@ try:
     pruefe(rc == 0 and dropin.is_file(), "mit Programm: --anwenden richtet den Drop-in ein (Exit %d)" % rc)
     rc, out = lauf("--pruefen", W11, aide_prog=True)
     pruefe(rc == 0, "mit Programm: --pruefen danach 'alles umgesetzt' (Exit %d)" % rc)
+
+    # ── 12. D3 (Punkt 96): /etc/jarvis nur fuer root und den Dienst ──────────
+    print("[12] D3 /etc/jarvis")
+    W12 = sandkasten / "konf"
+    ordner = W12 / "etc/jarvis"
+    ordner.mkdir(parents=True)
+    (ordner / "broker.conf").write_text("QUELLE=github\n", encoding="utf-8")
+    os.chmod(ordner / "broker.conf", 0o644)
+    os.chmod(ordner, 0o755)
+    eigene = grp.getgrgid(os.getegid()).gr_name
+    andere = [grp.getgrgid(g).gr_name for g in os.getgroups() if g != os.getegid()]
+
+    def recht():
+        st = ordner.stat()
+        return stat.S_IMODE(st.st_mode), grp.getgrgid(st.st_gid).gr_name
+
+    lauf("--anwenden", W12)     # alles andere herstellen; ohne Gruppe bleibt der Ordner
+    pruefe(recht() == (0o755, eigene), "ohne bekannte Gruppe bleibt der Ordner unveraendert (%o)" % recht()[0])
+    rc, out = lauf("--pruefen", W12, gruppe=eigene)
+    pruefe(rc == 1 and "RECHTE      %s ist" % ordner in out, "--pruefen meldet den offenen Ordner (Exit %d)" % rc)
+    pruefe(recht() == (0o755, eigene), "--pruefen aendert nichts")
+
+    # chown scheitert: der Modus darf dann NICHT enger werden (Dienst ausgesperrt)
+    att = sandkasten / "att_chown"
+    att.mkdir()
+    (att / "chown").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    os.chmod(att / "chown", 0o755)
+    rc, out = lauf("--anwenden", W12, gruppe=eigene, pfad_vorn=att)
+    pruefe(recht()[0] == 0o755 and "WARNUNG: Rechte von" in out,
+           "Gruppe nicht setzbar: Modus bleibt, Warnung (%o)" % recht()[0])
+
+    rc, out = lauf("--anwenden", W12, gruppe=eigene)
+    pruefe(rc == 0 and recht() == (0o750, eigene), "--anwenden setzt 0750 (%o, Exit %d)" % (recht()[0], rc))
+    pruefe(stat.S_IMODE((ordner / "broker.conf").stat().st_mode) == 0o644, "die Dateien darin bleiben unveraendert")
+    rc, out = lauf("--pruefen", W12, gruppe=eigene)
+    pruefe(rc == 0, "--pruefen danach 'alles umgesetzt' (Exit %d)" % rc)
+    rc, out = lauf("--anwenden", W12, gruppe=eigene)
+    pruefe("KONF_RECHTE" not in out, "zweiter --anwenden aendert nichts")
+    if andere:
+        rc, out = lauf("--pruefen", W12, gruppe=andere[0])
+        pruefe(rc == 1 and "RECHTE" in out, "falsche Gruppe wird gemeldet, auch bei 0750 (Exit %d)" % rc)
+        rc, out = lauf("--anwenden", W12, gruppe=andere[0])
+        pruefe(recht() == (0o750, andere[0]), "--anwenden berichtigt die Gruppe (%s)" % recht()[1])
+    else:
+        NICHT_GEPRUEFT.append("D3: falsche Gruppe (Pruefkonto hat nur eine)")
+    # Ein Verweis statt des Ordners: nie das Ziel umstellen
+    ziel = sandkasten / "fremd"
+    ziel.mkdir(mode=0o755)
+    os.chmod(ziel, 0o755)
+    W12b = sandkasten / "konf_verweis"
+    (W12b / "etc").mkdir(parents=True)
+    (W12b / "etc/jarvis").symlink_to(ziel)
+    lauf("--anwenden", W12b, gruppe=eigene)
+    pruefe(stat.S_IMODE(ziel.stat().st_mode) == 0o755, "ein Verweis wird nicht verfolgt")
 finally:
     shutil.rmtree(sandkasten, ignore_errors=True)
 

@@ -23,7 +23,7 @@ MEMORY_FILE = _DATA_DIR / "memory.json"
 
 # Gedaechtnisse je Benutzer liegen in einem EIGENEN Ordner (Pentest "Hardening"
 # F-14, 2026-11-18). Vorher lagen sie als data/memory_<vorname.nachname>.json
-# direkt in data/ – das muss fuer die Wissensordner begehbar bleiben (0755),
+# direkt in data/ – das musste fuer die Wissensordner begehbar sein (0755),
 # also konnte jedes lokale Konto die Namen auflisten: auf ECHT gemessen 79
 # Dateien, 45 Klarnamen, sichtbar fuer das Administrationskonto, nobody und jarvis_sandbox. Die
 # Inhalte waren 0640 und blieben zu – die Dateinamen selbst SIND die

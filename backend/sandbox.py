@@ -513,7 +513,13 @@ PRIVATE_DIRS = ("data/documents", "data/chats", "data/logs",
                 # samt Paketen), Quittungen und Einstellungen – die API zeigt sie
                 # nur Administratoren, die Dateien lagen mit 0644 da (DEV
                 # 2026-11-17 gemessen: 8 Dateien fuer jarvis_sandbox lesbar).
-                "data/cve")
+                "data/cve",
+                # Kamera-Skill: Gesichtsbilder, Gesichtsmerkmale und wer wann
+                # erkannt wurde – biometrische Daten. Auf DEV am 2026-12-03 mit
+                # 0755/0644 gemessen. Der Skill legt den Ordner selbst mit 0750
+                # an (VisionEngine._ordner_anlegen): er entsteht erst bei der
+                # ersten Benutzung, also NACH der Haertung beim Start.
+                "data/vision")
 # Verzeichnisse, deren Namen nicht feststehen (Sicherungen mit Zeitstempel).
 # Pentest F-02: die Anweisungsdateien (Bausteine des Systemprompts) lagen mit
 # 0644 in data/instructions, dazu eine Handsicherung
@@ -523,9 +529,18 @@ PRIVATE_DIRS = ("data/documents", "data/chats", "data/logs",
 PRIVATE_DIR_GLOBS = ("data/instructions*",)
 PRIVATE_MODE = 0o750
 
-# Einzelne Dateien direkt in data/, die kein Domain-Nutzer lesen darf. Das
-# Verzeichnis data/ selbst bleibt begehbar (Wissensdateien!), deshalb greift hier
-# nur der Dateimodus. Inhalt: zeitgesteuerte Auftraege und Trigger ALLER Benutzer
+# data/ selbst: nur der Dienst (Haertungsliste D3, Punkt 97). Damit ist auch ein
+# neuer Unterordner geschlossen, den noch keine Liste kennt (data/vision stand
+# bis 2026-12-03 offen). Bis zum 2026-12-01 ging das nicht: die Shell las
+# Wissensdateien als Sandbox-Benutzer. Seitdem bindet sie keinen Wissensort mehr
+# ein (lauf_tmp.WISSEN_ORTE). Wer dort wieder einen Ort unter data/ eintraegt,
+# braucht hier mindestens ein x fuer andere. Die Listen bleiben als zweite Lage.
+DATEN_ORDNER = "data"
+DATEN_MODE = 0o700
+
+# Einzelne Dateien direkt in data/, die kein Domain-Nutzer lesen darf. Zweite
+# Lage unter DATEN_MODE (bis 2026-12-03 die einzige, data/ war begehbar).
+# Inhalt: zeitgesteuerte Auftraege und Trigger ALLER Benutzer
 # (Aufgabentexte, Telefonnummern, Webhook-URLs) sowie der Sicherheits-Zustand
 # (wer wie oft auffaellig war). Die Werkzeug-Schranken in cron_tool.py filtern
 # fremde Auftraege – ein `cat` in der Sandbox umgeht das und braucht nur
@@ -592,8 +607,8 @@ PRIVATE_FILE_MODE = 0o640
 
 # Dateien mit Benutzernamen im Namen – eine feste Liste kann sie nicht kennen.
 # Das Gedaechtnis je Benutzer (tools/memory.py) liegt als data/memory_<name>.json
-# direkt in data/, das begehbar bleiben muss (Wissen). Der Name ist erratbar
-# (vorname.nachname), ein 0711 auf data/ wuerde also nicht helfen.
+# direkt in data/. Der Name ist erratbar (vorname.nachname), ein 0711 auf data/
+# wuerde also nicht helfen.
 # Seit F-14 (2026-11-18) liegen sie in data/gedaechtnis/ (0750); die Muster
 # direkt in data/ bleiben fuer den Altbestand, bis der Umzug beim Start lief.
 PRIVATE_FILE_GLOBS = ("data/gedaechtnis/memory_*.json",
@@ -668,7 +683,7 @@ PRIVATE_FILE_MODE_STRENG = 0o600
 
 
 def harden_data_dirs() -> list[str]:
-    """Setzt Dienst-Verzeichnisse auf 0750 und private Dateien auf 0640.
+    """Setzt data/ auf 0700, Dienst-Verzeichnisse auf 0750, private Dateien auf 0640.
     Idempotent, Rueckgabe = Aenderungen."""
     geaendert = []
     _dir_muster = []
@@ -679,16 +694,18 @@ def harden_data_dirs() -> list[str]:
                             if p.is_dir() and not p.is_symlink()]
         except Exception as e:  # noqa: BLE001
             geaendert.append(f"{muster}: FEHLER {e}")
-    for rel in tuple(PRIVATE_DIRS) + tuple(r for r in _dir_muster if r not in PRIVATE_DIRS):
+    for rel in (DATEN_ORDNER,) + tuple(PRIVATE_DIRS) + tuple(
+            r for r in _dir_muster if r not in PRIVATE_DIRS):
         d = PROJECT_ROOT / rel
+        soll = DATEN_MODE if rel == DATEN_ORDNER else PRIVATE_MODE
         try:
             if not d.is_dir():
                 continue
             ist = d.stat().st_mode & 0o777
-            if ist == PRIVATE_MODE:
+            if ist == soll:
                 continue
-            d.chmod(PRIVATE_MODE)
-            geaendert.append(f"{rel}: {oct(ist)} -> {oct(PRIVATE_MODE)}")
+            d.chmod(soll)
+            geaendert.append(f"{rel}: {oct(ist)} -> {oct(soll)}")
         except Exception as e:  # noqa: BLE001
             # Kein harter Fehler: laeuft das Backend nicht als Eigentuemer, bleibt
             # es beim alten Modus – dann muss ein Admin es einmal setzen.

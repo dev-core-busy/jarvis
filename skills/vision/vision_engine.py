@@ -232,8 +232,7 @@ class VisionEngine:
         self.config_path = self.data_dir / "config.json"
         self.events_path = self.data_dir / "events.json"
 
-        # Verzeichnisse anlegen
-        self.faces_dir.mkdir(parents=True, exist_ok=True)
+        self._ordner_anlegen()
 
         # Kamera-State
         self._cap: Optional[cv2.VideoCapture] = None
@@ -1238,6 +1237,23 @@ class VisionEngine:
             return jpeg.tobytes()
         except Exception:
             return None
+
+    # ── Ablage ────────────────────────────────────────────────────────────
+
+    def _ordner_anlegen(self) -> None:
+        """Legt die Ablage an und schliesst sie fuer fremde OS-Benutzer (0750).
+
+        Darin liegen Gesichtsbilder und Gesichtsmerkmale. ``sandbox.PRIVATE_DIRS``
+        zieht die Rechte nur beim Start des Dienstes nach, der Ordner entsteht
+        aber erst bei der ersten Benutzung des Skills.
+        """
+        self.data_dir.mkdir(mode=0o750, parents=True, exist_ok=True)
+        try:
+            # Bestand mit offenen Rechten: mkdir aendert daran nichts.
+            self.data_dir.chmod(0o750)
+        except OSError as e:
+            log.warning("Rechte der Kamera-Ablage nicht gesetzt: %s", e)
+        self.faces_dir.mkdir(parents=True, exist_ok=True)
 
     # ── Aktionen ──────────────────────────────────────────────────────────
 

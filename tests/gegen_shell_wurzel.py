@@ -26,7 +26,36 @@ ROOT = Path(__file__).resolve().parent.parent
 WAECHTER = ROOT / "tests" / "test_shell_wurzel.py"
 
 # (Name, Sabotage-Code, erwartete FAIL-Zeile)
+_ENGINE = (
+    "import pathlib as _pl\n"
+    "_rt = _pl.Path.read_text\n"
+    "def _falsch(self, *a, **k):\n"
+    "    s = _rt(self, *a, **k)\n"
+    "    if self.name == 'vision_engine.py':\n"
+    "        assert {alt!r} in s, 'Anker fehlt'\n"
+    "        s = s.replace({alt!r}, {neu!r})\n"
+    "    return s\n"
+    "_pl.Path.read_text = _falsch")
+
 PROBEN = [
+    ("Punkt 97: data bleibt fuer andere begehbar",
+     "sb.DATEN_MODE = 0o755",
+     "data danach 0700"),
+    ("Punkt 97: Shell bindet einen Wissensort unter data ein",
+     "lt.WISSEN_ORTE = (str(lt.PROJECT_ROOT / 'data' / 'rag'),)",
+     "kein Wissensort der Shell liegt unter data"),
+    ("Kamera: data/vision faellt aus PRIVATE_DIRS",
+     "sb.PRIVATE_DIRS = tuple(x for x in sb.PRIVATE_DIRS if x != 'data/vision')",
+     "data/vision danach 0750"),
+    ("Kamera: Skill schliesst einen offenen Bestand nicht",
+     _ENGINE.format(alt="self.data_dir.chmod(0o750)", neu="pass"),
+     "offen vorhandene Kamera-Ablage"),
+    ("Kamera: Skill legt die Ablage offen an",
+     _ENGINE.format(alt="0o750", neu="0o755"),
+     "neue Kamera-Ablage"),
+    ("Kamera: Engine ruft _ordner_anlegen nicht auf",
+     _ENGINE.format(alt="        self._ordner_anlegen()\n", neu=""),
+     "ueber _ordner_anlegen an"),
     ("F-15: data/cve faellt aus PRIVATE_DIRS",
      "sb.PRIVATE_DIRS = tuple(x for x in sb.PRIVATE_DIRS if x != 'data/cve')",
      "data/cve danach 0750"),
@@ -113,7 +142,8 @@ import backend.sandbox as sb
 _zust = lambda: (repr(lt.minimal_wurzel()), lt.minimal_wurzel, sb.WISSEN_ROOTS,
                  lt.WISSEN_ORTE, lt.ETC_VERBORGEN, sb.PRIVATE_DIRS,
                  sb.PRIVATE_FILES, lt.WISSEN_VERDECKT, sb.wissen_intern, sb.is_sensitive,
-                 sb.PRIVATE_DIR_GLOBS, __import__('pathlib').Path.is_symlink)
+                 sb.PRIVATE_DIR_GLOBS, sb.DATEN_MODE, __import__('pathlib').Path.is_symlink,
+                 __import__('pathlib').Path.read_text)
 vorher = _zust()
 {sabotage}
 nachher = _zust()

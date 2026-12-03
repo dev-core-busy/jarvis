@@ -1,6 +1,6 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────────────────
-# Systemhaertung B1-B8, B13, B14, D5, D8 und E2 (Teil) der Checkliste "hardening" (Confluence, Seite 342048622)
+# Systemhaertung B1-B8, B13, B14, D3 (Punkt 96), D5, D8 und E2 (Teil) der Checkliste "hardening" (Confluence, Seite 342048622)
 # – als root.
 #
 #   bash system_haertung.sh --pruefen     nur melden, nichts aendern
@@ -37,6 +37,11 @@
 #       geaendert. root bleibt ausgenommen (Notzugang ueber die Konsole).
 #       Die Web-Anmeldung lokaler Konten bekommt einen eigenen PAM-Dienst
 #       jarvis-web OHNE faillock (Begruendung bei PAM_WEB).
+#   D3  (Punkt 96) /etc/jarvis nur fuer root und die Gruppe des Dienstes
+#       (root:jarvis 0750). Am ORDNER statt an broker.conf und den
+#       Firewall-Dateien: vier Stellen schreiben broker.conf neu, und verloere
+#       sie dabei die Gruppe, laese ein Nicht-root-Leser still nichts. Der
+#       Dienst braucht den Ordner fuer allowed_signers (Signatur der Updates).
 #   D5  Kein Swap: jarvis.service und jarvis-broker.service bekommen
 #       MemorySwapMax=0 (eigener Drop-in 75-swap.conf - im Speicher beider
 #       liegen die entpackten Geheimnisse). Dazu wird der Swap abgeschaltet:
@@ -173,6 +178,11 @@ fi
 SHM_KOMMENTAR="# Haertung E2 (Checkliste 27) - deploy/security/system_haertung.sh: /dev/shm ohne Ausfuehrung"
 SHM_ZEILE="tmpfs /dev/shm tmpfs defaults,nosuid,nodev,noexec 0 0"
 BROKER_CONF="$W/etc/jarvis/broker.conf"
+# D3: Gruppe des Dienstbenutzers; im Testmodus die eigene des Waechters (ohne
+# root laesst sich keine fremde setzen).
+KONF_ORDNER="$W/etc/jarvis"
+DIENST_GRUPPE="$(id -gn jarvis 2>/dev/null)"
+[ -n "$TEST" ] && DIENST_GRUPPE="${JARVIS_DIENST_GRUPPE:-}"
 
 # ── Inhalte ──────────────────────────────────────────────────────────────────
 SUDOERS='# Haertung B1 (Checkliste 37, 75) - deploy/security/system_haertung.sh
@@ -947,8 +957,36 @@ shm_system() {
     fi
 }
 
+# konf_rechte pruefen|anwenden: /etc/jarvis nur fuer root und den Dienst (D3).
+# Erst die Gruppe, dann der Modus - umgekehrt waere der Dienst dazwischen
+# ausgesperrt. Ohne bekannte Gruppe bleibt der Ordner, wie er ist.
+konf_rechte() {
+    local aktion="$1" ist soll
+    [ -d "$KONF_ORDNER" ] && [ ! -L "$KONF_ORDNER" ] || return 0
+    if [ -z "$DIENST_GRUPPE" ]; then
+        [ -n "$TEST" ] && return 0
+        echo "  UNBEKANNT   Gruppe des Dienstbenutzers jarvis - $KONF_ORDNER nicht geprueft"
+        abweichungen=$((abweichungen + 1))
+        return 0
+    fi
+    ist="$(stat -c '%U:%G %a' "$KONF_ORDNER")"
+    soll="root:$DIENST_GRUPPE 750"
+    [ -n "$TEST" ] && soll="$(id -un):$DIENST_GRUPPE 750"
+    [ "$ist" = "$soll" ] && return 0
+    if [ "$aktion" = "pruefen" ]; then
+        echo "  RECHTE      $KONF_ORDNER ist $ist (soll $soll)"
+        abweichungen=$((abweichungen + 1))
+    elif chown "${soll%% *}" "$KONF_ORDNER" && chmod 0750 "$KONF_ORDNER"; then
+        echo "  Rechte       $KONF_ORDNER: $soll"
+        geaendert="$geaendert KONF_RECHTE"
+    else
+        echo "WARNUNG: Rechte von $KONF_ORDNER nicht gesetzt" >&2
+    fi
+}
+
 system_pruefen() {
     pam_pruefen
+    konf_rechte pruefen
     ipv6_system pruefen
     swap_fstab pruefen
     swap_system pruefen
@@ -1009,6 +1047,7 @@ system_pruefen() {
 
 anwenden_system() {
     pam_aktivieren
+    konf_rechte anwenden
     swap_fstab anwenden
     shm_fstab anwenden
     if [ -n "$TEST" ]; then

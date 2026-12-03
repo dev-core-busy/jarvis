@@ -123,7 +123,7 @@ PROBEN = [
     ("IPv6: lo wird abgeschaltet", '        case "$if" in all|default|lo) continue ;; esac',
      '        case "$if" in all|default) continue ;; esac', 1),
     ("IPv6: Laufzeitwert nicht gesetzt", '            if ipv6_aus "$if"; then', '            if true; then', 1),
-    ("IPv6: --pruefen blind fuer Laufzeit", '    pam_pruefen\n    ipv6_system pruefen\n', '    pam_pruefen\n', 1),
+    ("IPv6: --pruefen blind fuer Laufzeit", '    ipv6_system pruefen\n', '', 1),
     ("IPv6: NM-Profil nicht angepasst",
      '            if "$NMCLI" connection modify "$con" ipv6.method disabled; then', '            if true; then', 1),
     ("IPv6: NM auch fuer extern verbundene",
@@ -178,6 +178,14 @@ PROBEN = [
     ("shm: --pruefen blind fuer Laufzeit", "    shm_system pruefen\n", "", 1),
     ("shm: kein remount", '    shm_system anwenden\n        return 0', '        return 0', 1),
     ("shm: remount auch bei schon noexec", '    case ",$opts," in *",noexec,"*) return 0 ;; esac\n', "", 1),
+    # D3 (Punkt 96) /etc/jarvis
+    ("konf: Modus vor der Gruppe", 'elif chown "${soll%% *}" "$KONF_ORDNER" && chmod 0750 "$KONF_ORDNER"; then',
+     'elif chmod 0750 "$KONF_ORDNER" && chown "${soll%% *}" "$KONF_ORDNER"; then', 1),
+    ("konf: Ordner bleibt fuer alle lesbar", '&& chmod 0750 "$KONF_ORDNER"; then', '&& chmod 0755 "$KONF_ORDNER"; then', 1),
+    ("konf: --pruefen blind", "    konf_rechte pruefen\n", "", 1),
+    ("konf: --anwenden ohne Wirkung", "    konf_rechte anwenden\n", "", 1),
+    ("konf: Gruppe zaehlt nicht", '    [ "$ist" = "$soll" ] && return 0\n', '    [ "${ist##* }" = "${soll##* }" ] && return 0\n', 1),
+    ("konf: Verweis wird verfolgt", '&& [ ! -L "$KONF_ORDNER" ] || return 0', '|| return 0', 1),
     ("JARVIS_MOUNT auch im Produktivlauf", 'if [ -n "$TEST" ]; then\n    MOUNT=', 'if true; then\n    MOUNT=', 1),
 ]
 

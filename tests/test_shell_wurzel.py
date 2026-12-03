@@ -25,11 +25,13 @@ Live-settings.json). Exit 2 = konnte nicht messen.
 Lauf:  python3 tests/test_shell_wurzel.py
 """
 
+import ast
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -205,6 +207,75 @@ with tempfile.TemporaryDirectory() as tmp:
     pruefe((fremd.stat().st_mode & 0o777) == 0o755,
            "Verweis-Ziel bleibt unberuehrt (keine Rechte ueber einen Symlink)")
 pruefe("data/cve" in SB.PRIVATE_DIRS, "data/cve steht in PRIVATE_DIRS")
+
+# ─── 3d. Kamera-Skill: Gesichtsbilder und Gesichtsmerkmale ──────────────────
+# Anlass (DEV 2026-12-03): data/vision stand in keiner Liste, der Ordner lag mit
+# 0755 da. Zwei Zusagen: der Start zieht Bestand nach, und der Skill legt den
+# Ordner selbst geschlossen an – er entsteht erst bei der ersten Benutzung.
+print("3d. data/vision: Bestand beim Start, neuer Ordner durch den Skill")
+pruefe("data/vision" in SB.PRIVATE_DIRS, "data/vision steht in PRIVATE_DIRS")
+_engine = ast.parse((ROOT / "skills" / "vision" / "vision_engine.py")
+                    .read_text(encoding="utf-8"))
+_klasse = next((k for k in _engine.body
+                if isinstance(k, ast.ClassDef) and k.name == "VisionEngine"), None)
+if _klasse is None:
+    abbruch("Klasse VisionEngine nicht gefunden")
+_meth = {k.name: k for k in _klasse.body if isinstance(k, ast.FunctionDef)}
+if "__init__" not in _meth:
+    abbruch("VisionEngine.__init__ nicht gefunden")
+pruefe(any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+           and n.func.attr == "_ordner_anlegen" for n in ast.walk(_meth["__init__"])),
+       "die Engine legt ihre Ablage beim Start ueber _ordner_anlegen an")
+with tempfile.TemporaryDirectory() as tmp:
+    baum = Path(tmp)
+    (baum / "data" / "vision").mkdir(parents=True)
+    (baum / "data" / "vision").chmod(0o755)
+    alt = SB.PROJECT_ROOT
+    try:
+        SB.PROJECT_ROOT = baum
+        SB.harden_data_dirs()
+    finally:
+        SB.PROJECT_ROOT = alt
+    m = (baum / "data" / "vision").stat().st_mode & 0o777
+    pruefe(m == 0o750, "data/vision danach 0750", oct(m))
+    if "_ordner_anlegen" not in _meth:
+        pruefe(False, "neue Kamera-Ablage entsteht mit 0750", "Methode fehlt")
+    else:
+        _ns = {"log": types.SimpleNamespace(warning=lambda *a, **k: None)}
+        exec(compile(ast.Module([_meth["_ordner_anlegen"]], []), "engine", "exec"), _ns)
+        for name, vorhanden in (("neue", False), ("offen vorhandene", True)):
+            ziel = baum / name.replace(" ", "_")
+            if vorhanden:
+                ziel.mkdir()
+                ziel.chmod(0o755)
+            _alt_umask = os.umask(0o022)      # wie der Dienst
+            try:
+                _ns["_ordner_anlegen"](types.SimpleNamespace(
+                    data_dir=ziel, faces_dir=ziel / "faces"))
+            finally:
+                os.umask(_alt_umask)
+            m = ziel.stat().st_mode & 0o777
+            pruefe(m == 0o750 and (ziel / "faces").is_dir(),
+                   f"{name} Kamera-Ablage steht auf 0750", oct(m))
+
+# ─── 3e. data/ selbst gehoert dem Dienst allein (Haertungsliste, Punkt 97) ──
+print("3e. data/ auf 0700, und die Shell braucht keinen Weg dorthin")
+with tempfile.TemporaryDirectory() as tmp:
+    baum = Path(tmp)
+    (baum / "data" / "neuer_ordner").mkdir(parents=True)
+    (baum / "data").chmod(0o755)
+    alt = SB.PROJECT_ROOT
+    try:
+        SB.PROJECT_ROOT = baum
+        SB.harden_data_dirs()
+    finally:
+        SB.PROJECT_ROOT = alt
+    m = (baum / "data").stat().st_mode & 0o777
+    pruefe(m == 0o700, "data danach 0700", oct(m))
+_daten = LT.PROJECT_ROOT / "data"
+pruefe(not [w for w in LT.WISSEN_ORTE if Path(w).is_relative_to(_daten)],
+       "kein Wissensort der Shell liegt unter data (0700 sperrte ihn aus)",
+       str(LT.WISSEN_ORTE))
 
 # ─── 4. Echter Lauf ─────────────────────────────────────────────────────────
 print("4. Echter bwrap-Lauf")

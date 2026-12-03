@@ -513,6 +513,11 @@ class BildTextErsetzenTool(BaseTool):
         p = Path(pfad)
         if not p.is_file():
             return f"Fehler: Die Datei existiert nicht: {pfad}"
+        try:
+            from backend import sandbox
+            p = sandbox.fester_pfad(p)      # fuer tesseract und Pillow
+        except OSError as e:
+            return f"Fehler: Die Datei ist nicht lesbar: {e.strerror or e}"
         if not _tesseract_da():
             return ("HINWEIS_AN_NUTZER: Fuer das Ersetzen von Text im Bild wird die "
                     "Texterkennung (tesseract) gebraucht, sie ist auf diesem Server nicht "

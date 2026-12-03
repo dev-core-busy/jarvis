@@ -253,10 +253,10 @@ function tMitArg(src) {
 }
 check('Positivkontrolle: die Regel erkennt window.t(k, {e: 1})', tMitArg("window.t('x', {e: 1});").length === 1);
 check('Positivkontrolle: … und window.t(k, fallback)', tMitArg("window.t('x', 'Rueckfall');").length === 1);
-// Wirkung der fuenf Rueckfall-Helfer: echter Helfer aus dem Modul, window.t in
+// Wirkung der vier Rueckfall-Helfer: echter Helfer aus dem Modul, window.t in
 // ECHTER Form (fehlender Schluessel -> Schluessel selbst)
 for (const [f, name] of [['ai_mouse.js', 't'], ['ai_mouse_admin.js', 't'], ['feedback.js', 't'],
-                         ['feedback_admin.js', 't'], ['claude_portal.js', 'T']]) {
+                         ['feedback_admin.js', 't']]) {
     const src = funktion(lies('frontend/js/' + f), name);
     if (!src) { check(`${f}: Helfer ${name}() gefunden`, false); continue; }
     const da = { 'x.vorhanden': 'Übersetzt' };

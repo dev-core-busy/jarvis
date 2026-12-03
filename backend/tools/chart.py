@@ -316,6 +316,11 @@ def _series_from_source(src: dict):
         raise _Korrigierbar(f"Datei nicht gefunden: {datei}")
     if p.is_dir():
         raise _Korrigierbar(f"{datei} ist ein Verzeichnis, keine Tabelle.")
+    try:
+        from backend import sandbox
+        p = sandbox.fester_pfad(p)          # openpyxl/csv oeffnen einen Namen
+    except OSError as e:
+        raise _Korrigierbar(f"{datei} ist nicht lesbar: {e.strerror or e}") from e
 
     header, rows = _read_table(p, src.get("sheet"), int(src.get("header_row") or 1))
 

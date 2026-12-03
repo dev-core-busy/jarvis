@@ -107,11 +107,6 @@
             var xlCard = document.getElementById('pt-card-excel');
             if (xlCard) xlCard.classList.remove('hidden');
         }
-        // Claude Subagent: Freigabe UND aktiver Skill (wie sap/email/excel).
-        if (d.permissions && d.permissions.claudesub) {
-            var csCard = document.getElementById('pt-card-claudesub');
-            if (csCard) csCard.classList.remove('hidden');
-        }
         // Short Tracks: haengt NUR am Skill-Zustand (keine eigene Freigabe).
         if (d.permissions && d.permissions.tracks) {
             var trCard = document.getElementById('pt-card-tracks');

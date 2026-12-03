@@ -52,7 +52,7 @@ M._sitzung.flush()
 # stoert die Messung nicht; gemessen wird die ANMELDUNG, nicht die Freigabe.
 SEITEN = ["/portal", "/settings", "/chat", "/wissen", "/userchat", "/support",
           "/supportagent", "/email", "/sap", "/vemas", "/tracks", "/excel", "/api",
-          "/claude", "/feedback", "/ai-mouse"]
+          "/feedback", "/ai-mouse"]
 
 _ok = _fail = 0
 

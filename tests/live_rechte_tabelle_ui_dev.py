@@ -53,7 +53,7 @@ FREIGABEN = re.findall(
     r"\{\s*feld:\s*'([^']+)',\s*lesen:\s*'([^']+)',\s*schreiben:\s*'([^']+)'\s*\}", _SAD)
 # Skill-Spalten aus rechte_matrix.js: sub -> Skill-Verzeichnis (wie app.js)
 SKILL_DIR = {"sap": "sap", "vemas": "vemas", "email": "email", "tracks": "short-tracks",
-             "jiraassist": "jira", "aimouse": "ai_mouse", "claudesub": "claude_subagent",
+             "jiraassist": "jira", "aimouse": "ai_mouse",
              "excel": "excel-addin"}
 
 _ok = _fail = 0

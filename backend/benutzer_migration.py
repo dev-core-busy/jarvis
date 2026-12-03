@@ -206,7 +206,7 @@ def bekannte_benutzer() -> list[str]:
             # Kanal-Ablagen sind keine BENUTZER. Sie werden zugeordnet (ueber
             # `kanal_kandidaten`), gehoeren aber nicht in eine Liste, die
             # "bekannte Benutzer" heisst - eine Anzeige darf nicht behaupten,
-            # `api_claude-subagent-probe` sei ein Mensch.
+            # `api_monitoring-probe` sei ein Mensch.
             if any(e.lower().startswith(pre[:-1]) for pre in _KANAL_PRAEFIXE):
                 continue
             if e.lower() in erklaert:

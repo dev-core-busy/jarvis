@@ -59,7 +59,7 @@ import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from backend import documents, lauf_tmp, sandbox
+from backend import documents, lauf_tmp, pfad_sicher, sandbox
 from backend.mail_client import MailFehler
 
 GEN_DIR = Path(__file__).resolve().parent.parent / "data" / "generated_images"
@@ -309,7 +309,12 @@ def laden(roh, benutzer: str, mensch: bool | None = None) -> list[tuple[str, byt
             raise MailFehler(
                 "Die Anhaenge sind zusammen groesser als %d MB – so grosse Mails "
                 "lehnt der Mailserver ab." % (deckel // (1024 * 1024)), "eingabe")
-        ergebnis.append((name, pfad.read_bytes()))
+        # ``pfad`` ist aufgeloest und geprueft; keinem seitdem eingesetzten
+        # Verweis folgen (die Shell-Seite schreibt im selben Ordner).
+        try:
+            ergebnis.append((name, pfad_sicher.lesen(pfad)))
+        except OSError as e:
+            raise MailFehler("Die Datei '%s' ist nicht lesbar." % v, "eingabe") from e
     return ergebnis
 
 

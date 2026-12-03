@@ -187,7 +187,7 @@ async def require_probe(request: Request) -> str:
 
 
 async def require_probe_schluessel(request: Request) -> str:
-    """Anderer Nachweis als die Sitzung (wie require_claudesub_key/_or_agent)."""
+    """Anderer Nachweis als die Sitzung (wie require_auth_or_agent)."""
     if request.headers.get("X-Key") != "k":
         raise HTTPException(401, "Schluessel fehlt")
     return "api"

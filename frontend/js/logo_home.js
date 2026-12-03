@@ -33,7 +33,7 @@
     /* Der vorhandene Weg zum Portal auf DIESER Seite – oder null. */
     function hausSymbol() {
         // EIN Selektor fuer alle Bauformen: `/chat`, `/sap`, `/wissen` & Co.
-        // benutzen ein `<a href="/portal">`, `/claude`, `/tracks` und `/email`
+        // benutzen ein `<a href="/portal">`, `/tracks` und `/email`
         // einen `<button>` mit eigenem Handler. Beide tragen dieselbe
         // Beschriftung `nav.home` – die ist damit das verlaessliche Merkmal,
         // und eine Id-Liste (`cs-portal-btn`, `st-portal-btn`, …) muesste bei

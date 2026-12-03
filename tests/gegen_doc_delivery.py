@@ -147,10 +147,9 @@ probe("Zahlen-Pruefung weg: jeder Zusatz gilt als Seite", "py",
       "                    if not t or not t.group(1).isdigit():",
       "                    if not t:")
 
-probe("Suchraum auf das gemeinsame /tmp aufgezogen", "py",
-      "backend/agent.py",
-      "            for d in _lauf_tmp.such_wurzeln():",
-      "            for d in _search_dirs:")
+# Entfallen 2026-12-02: "Suchraum auf das gemeinsame /tmp aufgezogen". Mit eigenem
+# Arbeitsverzeichnis liefert schon `fremder_tmp_bereich` nichts mehr von dort aus
+# (eigene Probe unten) – die Sabotage des Suchraums allein bleibt wirkungslos.
 
 probe("mtime-Schranke der Namenstreffer uebersprungen", "py",
       "backend/agent.py",
@@ -365,8 +364,8 @@ probe("Eingabe-Schranke in Zweig (c) entfernt (Name in der Endantwort)", "py",
 
 probe("Liefer-Marker verschiebt auch eine Eingabe", "py",
       "backend/agent.py",
-      "_ingest(p, docs_dir / fname, behalten=_ist_eingabe(rp))",
-      "_ingest(p, docs_dir / fname)")
+      "_ingest(rp, docs_dir / fname, behalten=_ist_eingabe(rp))",
+      "_ingest(rp, docs_dir / fname)")
 
 probe("_ingest ignoriert `behalten`", "py",
       "backend/agent.py",
@@ -437,6 +436,11 @@ probe("F-19: Schranke prueft gar nicht (immer unprivilegiert gedacht -> nie)", "
       "backend/agent.py",
       "        _fremd_pruefen = _lauf_tmp.aktueller_lauf() is not None\n",
       "        _fremd_pruefen = False\n")
+
+probe("Auslieferung aus dem echten /tmp trotz eigenem Arbeitsverzeichnis", "py",
+      "backend/agent.py",
+      "                return _lauf_tmp.fremder_tmp_bereich(pfad, _owner)\n",
+      "                return False\n")
 
 
 # ── REGEL statt gepflegter Liste ────────────────────────────────────────────

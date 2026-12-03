@@ -58,7 +58,6 @@ SEITEN = {
     "/excel":        ("excel.html", ".xp-card"),
     "/jira-addon":   ("jira_addon.html", ".ja-card"),
     "/ai-mouse":     ("ai_mouse.html", ".ja-card"),
-    "/claude":       ("claude.html", ".cs-card"),
     "/supportagent": ("supportagent.html", ".sa-download-card"),
     "/api":          ("api.html", None),
 }

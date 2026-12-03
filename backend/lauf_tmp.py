@@ -108,6 +108,8 @@ import time
 import uuid
 from pathlib import Path
 
+from backend import pfad_sicher as _pfad_sicher
+
 # Im Root-Broker zeigt __file__ auf dessen root-eigene Code-Kopie – die
 # Verwaltungswurzel, die hier ausgeschlossen wird, ist aber der PROJEKTBAUM.
 PROJECT_ROOT = Path(os.environ.get("JARVIS_PROJECT_ROOT")
@@ -206,43 +208,6 @@ class Lauf:
 # Lauf-Verzeichnis des jeweils anderen Laufs mitregieren – und damit dessen
 # Dateien sichtbar machen.
 _lauf_cv: contextvars.ContextVar = contextvars.ContextVar("jarvis_lauf_tmp", default=None)
-
-
-# Zusaetzliche BESCHREIBBARE Bindungen, die ein AUFRUFER fuer einen Lauf
-# anmeldet – nicht das Modell. Gebraucht fuer Ablaeufe, deren Arbeitsverzeichnis
-# den Lauf ueberlebt und die deshalb nicht im Lauf-Verzeichnis liegen koennen:
-# der Claude-Subagent klont ein Repo nach /tmp/claude_subagent/<job>, sammelt
-# danach den Diff ein und braucht das Verzeichnis ueber mehrere Laeufe.
-#
-# Ohne diese Klammer waere der Pfad im Namespace NICHT VORHANDEN und der Skill
-# still kaputt – ein Beispiel dafuer, dass eine Isolation immer die Uebergaben
-# mitdenken muss, nicht nur die Grenze.
-_zusatz_cv: contextvars.ContextVar = contextvars.ContextVar("jarvis_lauf_zusatz", default=())
-
-
-@contextlib.contextmanager
-def zusatz_bind(*pfade):
-    """Meldet Verzeichnisse an, die im Lauf BESCHREIBBAR sichtbar sein muessen.
-
-    Um den Aufruf von ``run_task_headless`` legen, nicht um einzelne Werkzeuge:
-    die Bindung gilt fuer den ganzen Lauf. Nur absolute Pfade unter ``/tmp``
-    (der Broker prueft das noch einmal) – alles andere waere ein Weg, beliebige
-    Verzeichnisse in einen unprivilegierten Lauf zu holen.
-    """
-    gut = tuple(str(p) for p in pfade if str(p or "").startswith("/tmp/"))
-    token = _zusatz_cv.set(tuple(_zusatz_cv.get() or ()) + gut)
-    try:
-        yield
-    finally:
-        try:
-            _zusatz_cv.reset(token)
-        except Exception:  # noqa: BLE001
-            pass
-
-
-def zusatz_binds() -> tuple:
-    """Die angemeldeten RW-Verzeichnisse dieses Laufs."""
-    return tuple(_zusatz_cv.get() or ())
 
 
 def aktueller_lauf():
@@ -857,22 +822,21 @@ def aufloesen(pfad: str) -> str:
     if ausfuehrung_unwirksam():
         return pfad
     s = str(pfad)
-    if not s.startswith("/tmp"):
+    if not s.startswith("/"):
+        return pfad
+    # ERST normieren, dann vergleichen. Verglichen wurde bis 2026-12-02 die
+    # SCHREIBWEISE: ``/./tmp/x``, ``//tmp/x`` und ``/tmp/jarvis-arbeit/../x``
+    # liefen an der Uebersetzung vorbei und zeigten ins ECHTE /tmp – also in
+    # die Dateien aller (auf DEV gemessen).
+    s = "/" + os.path.normpath(s).lstrip("/")
+    if s != str(TMP_ECHT) and not s.startswith(str(TMP_ECHT) + "/"):
         return pfad
     try:
         rp = Path(s)
         # Verwaltungswurzeln unveraendert lassen (Host-Pfad = Modell-Pfad).
-        # Die ZUSATZ-Bindungen gehoeren dazu: der Claude-Subagent nennt dem
-        # Modell den Pfad seines Wegwerf-Klons, und der ist im Lauf unter genau
-        # diesem Pfad eingehaengt. Wuerde er hier umgeschrieben, suchten die
-        # Backend-Werkzeuge (filesystem, xlsx_*) im Lauf-Verzeichnis – und der
-        # Skill waere auf der anderen Seite kaputt.
         for wurzel in (ANH_ROOT, ARBEIT_ROOT):
             if rp == wurzel or str(rp).startswith(str(wurzel) + "/"):
-                return pfad
-        for zusatz in zusatz_binds():
-            if s == zusatz or s.startswith(zusatz.rstrip("/") + "/"):
-                return pfad
+                return s
         if rp == TMP_ECHT:
             return str(lauf.verzeichnis)
         rest = rp.relative_to(TMP_ECHT)
@@ -930,9 +894,13 @@ def im_lauf_freigeben(pfad) -> None:
     try:
         if not im_lauf(pfad):
             return
-        st = os.stat(pfad)
-        if not stat.S_ISREG(st.st_mode):
-            return
+        fd = _pfad_sicher.oeffnen(pfad)
+    except (OSError, ValueError):
+        return                      # fremde Datei ohne Leserecht, Verweis, weg
+    try:
+        # Am DESKRIPTOR: den Namen kann die Shell-Seite austauschen, ein
+        # ``chmod`` ueber den Pfad gaebe dann eine Dienstdatei frei.
+        st = os.fstat(fd)
         # NUR als Eigentuemer, und nur wenn wirklich etwas fehlt. Die Datei kann
         # der Shell-Seite gehoeren (dann ist sie durch setgid + umask 002 schon
         # richtig) – ``chmod`` auf eine fremde Datei ist EPERM, und die erste
@@ -942,9 +910,11 @@ def im_lauf_freigeben(pfad) -> None:
         # Normalbetrieb erscheint, entwertet das Journal.
         if (st.st_mode & 0o777) == LAUF_DATEI_MODUS or st.st_uid != os.getuid():
             return
-        os.chmod(pfad, LAUF_DATEI_MODUS)
+        os.fchmod(fd, LAUF_DATEI_MODUS)
     except OSError as e:
         _log(f"Datei im Lauf nicht freigebbar ({pfad}): {e}")
+    finally:
+        os.close(fd)
 
 
 def temp_datei_freigeben(pfad: str) -> None:
@@ -964,7 +934,11 @@ def temp_datei_freigeben(pfad: str) -> None:
     try:
         # Im Arbeitsverzeichnis gleich beidseitig beschreibbar (LAUF_DATEI_MODUS),
         # sonst wie bisher 0644: im echten /tmp waere 0666 eine Weltfreigabe.
-        os.chmod(pfad, LAUF_DATEI_MODUS if im_lauf(pfad) else 0o644)
+        fd = _pfad_sicher.oeffnen(pfad)
+        try:
+            os.fchmod(fd, LAUF_DATEI_MODUS if im_lauf(pfad) else 0o644)
+        finally:
+            os.close(fd)
     except OSError as e:
         _log(f"Temp-Skript nicht freigebbar ({pfad}): {e}")
 
@@ -1113,6 +1087,31 @@ def gehoert_arbeitsbereich(pfad, benutzer: str) -> bool | None:
                 and _norm_user(lauf.benutzer) == _norm_user(benutzer))
 
 
+def fremder_tmp_bereich(pfad, benutzer: str) -> bool:
+    """Liegt der (aufgeloeste) Pfad im echten ``/tmp``, aber nicht beim Benutzer?
+
+    ``/tmp`` ist fuer Domain-Benutzer Lese- und Schreibwurzel – gemeint ist ihr
+    EIGENES. Was im echten liegt (Dateien der Administratoren, Chrome-Profil,
+    Zwischenstaende des Dienstes), gehoert ihnen nicht. Deshalb gilt in einem
+    isolierten Lauf eine Positivliste: eigenes Arbeitsverzeichnis und eigene
+    Anhaenge. Eine Liste gesperrter Ordner waere mit dem naechsten neuen Ordner
+    wieder offen.
+
+    Ohne eigenes ``/tmp`` (Server ohne ``bwrap``) ist das echte der
+    Arbeitsbereich.
+    """
+    try:
+        rp = Path(os.path.realpath(str(pfad)))
+        tmp = Path(os.path.realpath(str(TMP_ECHT)))
+        if rp != tmp and tmp not in rp.parents:
+            return False
+        if gehoert_anhang(rp, benutzer) is True or gehoert_arbeitsbereich(rp, benutzer) is True:
+            return False
+        return _lauf_cv.get() is not None and not ausfuehrung_unwirksam()
+    except Exception:  # noqa: BLE001
+        return True                 # nicht pruefbar = nicht seins
+
+
 def einhaengepunkte(lauf_dir, ziele, sandbox_user: str) -> None:
     """ROOT-Seite: Einhaengepunkte im Lauf-Verzeichnis VORBEREITEN.
 
@@ -1125,7 +1124,7 @@ def einhaengepunkte(lauf_dir, ziele, sandbox_user: str) -> None:
 
     Deshalb erzeugt sie root: Eigentuemer Sandbox-Benutzer, Gruppe des Dienstes,
     0770 – beide Seiten kommen hinein. ``ziele`` sind die ZIELPFADE im Lauf
-    (Anhang-Verzeichnis, angemeldete Arbeitsverzeichnisse), nicht die Quellen.
+    (Anhang-Verzeichnis), nicht die Quellen.
     """
     if not lauf_dir or os.geteuid() != 0:
         return
@@ -1186,7 +1185,7 @@ def binds_pruefen(rohe, kennung: str = "") -> list:
     ``/tmp``, vorhanden, kein Symlink-Umweg nach draussen und nicht fuer Fremde
     beschreibbar (sonst koennte ein zweiter Lauf die Quelle austauschen).
 
-    Code-Review 2026-10-18: anders als ``rw_binds_pruefen`` schloss diese
+    Code-Review 2026-10-18: bis dahin schloss diese
     Pruefung die Verwaltungswurzeln NICHT aus. Eine lesende Bindung von
     ANH_ROOT oder ARBEIT_ROOT haette die Arbeitskopien und -verzeichnisse
     ALLER Domain-Benutzer in einen Lauf gebracht (sie gehoeren alle demselben
@@ -1217,36 +1216,6 @@ def binds_pruefen(rohe, kennung: str = "") -> list:
         except Exception:  # noqa: BLE001
             continue
     return ok[:64]
-
-
-def rw_binds_pruefen(rohe) -> list:
-    """Validiert BESCHREIBBARE Bindungen (ROOT-Seite).
-
-    Strenger als bei den ro-Bindungen, weil der Lauf hier schreiben darf: nur
-    vorhandene VERZEICHNISSE unter /tmp, kein Symlink, und niemals die
-    Verwaltungswurzeln – eine Bindung von ANH_ROOT waere ein Schreibrecht auf
-    die Arbeitskopien ALLER Benutzer, eine auf ARBEIT_ROOT der Blick in fremde
-    Arbeitsverzeichnisse.
-    """
-    ok = []
-    tabu = {str(ANH_ROOT), str(ARBEIT_ROOT), "/tmp"}
-    for eintrag in (rohe or []):
-        try:
-            p = Path(str(eintrag))
-            if not str(p).startswith("/tmp/") or not _BIND_RE.match(str(p)):
-                continue
-            if p.is_symlink():
-                continue
-            rp = p.resolve()
-            if str(rp) in tabu or not str(rp).startswith("/tmp/") or not rp.is_dir():
-                continue
-            if any(str(rp) == t or str(rp).startswith(t + "/") for t in
-                   (str(ANH_ROOT), str(ARBEIT_ROOT))):
-                continue
-            ok.append(str(rp))
-        except Exception:  # noqa: BLE001
-            continue
-    return ok[:8]
 
 
 class IsolationFehlt(RuntimeError):
@@ -1303,7 +1272,7 @@ def minimal_wurzel() -> list:
     """bwrap-Argumente fuer die eigene Wurzel eines isolierten Laufs.
 
     Reihenfolge ist Pflicht: erst die Wurzel, DANACH ``--bind <lauf> /tmp`` und
-    die Anhang-/Zusatzbindungen (sie landen in dieser Wurzel). ``--dev /dev``
+    die Anhang-Bindungen (sie landen in dieser Wurzel). ``--dev /dev``
     legt echte Geraeteknoten an – ``2>/dev/null`` funktioniert damit, was mit
     einer gewoehnlichen Bindung (nodev) nicht der Fall war.
     """
@@ -1350,7 +1319,7 @@ def minimal_wurzel() -> list:
 
 
 def sandbox_befehl(sandbox_user: str, command: str, lauf_dir=None,
-                   ro_binds=(), _pruefen: bool = False, rw_binds=(),
+                   ro_binds=(), _pruefen: bool = False,
                    *, pflicht: bool = False, ohne_netz: bool = False,
                    verbergen=(), praefix=()) -> str:
     """Baut den vollstaendigen Aufruf: ``runuser`` -> ``setpriv`` -> ``bwrap``.
@@ -1422,8 +1391,6 @@ def sandbox_befehl(sandbox_user: str, command: str, lauf_dir=None,
         teile += ["--bind", str(lauf_dir), "/tmp"]
     for v in (verbergen or ()):
         teile += ["--tmpfs", str(v)]
-    for q in rw_binds:
-        teile += ["--bind", str(q), str(q)]
     for q in ro_binds:
         teile += ["--ro-bind", str(q), str(q)]
     teile += [

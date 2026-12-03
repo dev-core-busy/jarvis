@@ -1,4 +1,4 @@
-"""jsdom und acorn fuer die Waechter und Riegel bereitstellen.
+"""jsdom und acorn fuer die Waechter bereitstellen.
 
 Seit 2026-11-28 auch **acorn** (dieselbe Fassung wie in ``package.json``):
 die Waechter messen Eigenschaften am Syntaxbaum (``tests/lib/acorn_laden.js``)
@@ -7,16 +7,10 @@ Debian-Paket ``node-acorn`` ist keine Loesung – es verlangt Debians eigenes
 ``nodejs`` und laesst sich neben Node von NodeSource nicht installieren
 (DEV 2026-11-28). Also derselbe Weg wie jsdom, auf JEDER Installation.
 
-WARUM ES DIESES MODUL GIBT: 47 der 50 JS-Tests dieses Projekts brauchen
-``jsdom``. Wer eine Codeaufgabe an eine Jarvis-Installation abgibt
-(``deploy/claude_subagent``), nennt dabei einen **Riegel** – die Testdatei, die
-das Ergebnis beweist. Der Riegel laeuft in einem frischen Klon des Repos, und
-``node_modules/`` steht in ``.gitignore``: dort ist also KEIN jsdom. Ein
-UI-Riegel meldet dann "rot", obwohl an der Aenderung nichts falsch ist.
-
-Genau so ist Auftrag ``be31e4825d52`` am 2026-08-31 gescheitert: 17 Pruefungen
-gruen, eine rot – und die eine war "jsdom vorhanden". Der Agent hatte alles
-richtig gemacht.
+WARUM ES DIESES MODUL GIBT: fast alle JS-Waechter dieses Projekts brauchen
+``jsdom``. ``node_modules/`` steht in ``.gitignore``, auf einem Server ist also
+KEINES – ein UI-Waechter kann dort nicht laufen, obwohl an der Oberflaeche
+nichts falsch ist.
 
 ⚠ WARUM AUTOMATISCH UND NICHT PER ANLEITUNG: es gibt mehrere Installationen,
 auf die der Betreiber keinen Zugriff hat. Ein Hinweis in einer Anleitung
@@ -29,10 +23,8 @@ ZWEI UNTERSCHIEDE ZU JENEM SCHRITT, beide bewusst:
 * **Kein root.** Installiert wird nach ``data/node_modules`` – das Verzeichnis
   gehoert dem Dienstbenutzer. Damit braucht es weder den Broker noch eine
   Root-Freigabe, und es funktioniert auch im Alt-Betrieb.
-* **Kein Repo-Ballast.** jsdom zieht 58 Pakete (13,2 MB, 1512 Dateien). Die ins
-  oeffentliche Repo zu committen hiesse, sie bei JEDEM Auftrag mitzuklonen
-  (``git clone --depth 1``) – fuer einen Lauf von 30 bis 60 Sekunden der
-  teuerste Teil. Deshalb liegt es neben dem Repo, nicht darin.
+* **Kein Repo-Ballast.** jsdom zieht 58 Pakete (13,2 MB, 1512 Dateien). Das
+  liegt neben dem Repo, nicht darin.
 
 Abschaltbar mit ``JARVIS_JSDOM_AUTO=0`` (Server ohne Egress oder mit bewusst
 handgepflegtem Paketstand).
@@ -48,17 +40,16 @@ from pathlib import Path
 WURZEL = Path(__file__).resolve().parent.parent
 
 # ⚠ DIESE LISTE IST DIE EINZIGE QUELLE FUER DEN ORT.
-# `claude_subagent.riegel_laufen()` setzt JSDOM_PATH aus derselben Funktion
-# (`pfad()`), und `installieren()` schreibt in `ZIEL`. Ein Test haelt fest, dass
-# beides zusammenpasst: zwei Orte, die auseinanderlaufen, ergeben einen Riegel,
-# der dauerhaft rot bleibt, ohne dass jemand sieht warum.
+# `pfad()` sucht hier, und `installieren()` schreibt in `ZIEL`. Ein Test haelt
+# fest, dass beides zusammenpasst: zwei Orte, die auseinanderlaufen, ergeben
+# Waechter, die dauerhaft nicht laufen, ohne dass jemand sieht warum.
 ZIEL = WURZEL / "data" / "node_modules"
 
 # ⚠ DIE VERSION IST FESTGENAGELT, UND ZWAR AUS EINEM GEMESSENEN GRUND.
 # `npm install jsdom` zog am 2026-08-31 die Fassung 30.0.1 – deren
 # `engines` verlangt `^22.22.2 || ^24.15.0 || >=26.0.0`. Auf dem Server laeuft
 # Node v20.19.2: die Installation MELDETE ERFOLG, und `require` warf danach
-# "webidl.util.markAsUncloneable is not a function". Ein Riegel uebersprang
+# "webidl.util.markAsUncloneable is not a function". Ein Waechter uebersprang
 # seinen jsdom-Abschnitt und war gruen, ohne etwas zu pruefen.
 #
 # jsdom 25 verlangt `node >= 18` und laeuft damit auf allem, was hier im Feld
@@ -153,7 +144,7 @@ def lauffaehig(ort: str = "") -> bool:
     ⚠ DIESE PRUEFUNG IST DER KERN. `vorhanden()` sagt nur, dass eine
     package.json daliegt – am 2026-08-31 lag dort eine jsdom-Fassung, die zur
     Node-Version des Servers nicht passt. Die Installation meldete Erfolg, und
-    erst `require` warf. Ein Riegel uebersprang daraufhin seinen
+    erst `require` warf. Ein Waechter uebersprang daraufhin seinen
     jsdom-Abschnitt und meldete gruen, ohne etwas zu pruefen: die Automatik
     haette sich selbst fuer fertig erklaert.
     """
@@ -192,7 +183,7 @@ def installieren(timeout: int = 300) -> tuple[bool, str]:
     if alles_lauffaehig():
         return True, ""
     if not shutil.which("npm"):
-        return False, ("npm ist nicht installiert – UI-Riegel (jsdom) koennen "
+        return False, ("npm ist nicht installiert – UI-Waechter (jsdom) koennen "
                        "auf diesem Server nicht laufen. Abhilfe: Node.js/npm "
                        "installieren, oder JARVIS_JSDOM_AUTO=0 setzen.")
     try:
@@ -230,18 +221,18 @@ def sicherstellen() -> str:
     if alles_lauffaehig():
         return ""
     # Liegt etwas da, das sich nicht laden laesst, ist das schlimmer als
-    # nichts: der Riegel ueberspringt dann seinen jsdom-Abschnitt und meldet
+    # nichts: der Waechter ueberspringt dann seinen jsdom-Abschnitt und meldet
     # gruen. Also austauschen, nicht daneben leben.
     kaputt = (pfad() and not lauffaehig()) or (acorn_pfad() and not acorn_lauffaehig())
     if not automatik_an():
-        return ("[jsdom] jsdom/acorn fehlt und JARVIS_JSDOM_AUTO=0 – UI-Riegel der "
+        return ("[jsdom] jsdom/acorn fehlt und JARVIS_JSDOM_AUTO=0 – UI-Waechter der "
                 "Delegation koennen hier nicht laufen (bewusst abgeschaltet).")
     ok, meldung = installieren()
     if ok:
         vorspann = ("nicht ladbare Fassung ersetzt – " if kaputt else "")
         return f"[jsdom] {vorspann}{meldung}"
-    return (f"[jsdom] WARNUNG: {meldung} Bis dahin lehnt jeder Auftrag mit "
-            "einem UI-Riegel ab, obwohl die Aenderung richtig sein kann.")
+    return (f"[jsdom] WARNUNG: {meldung} Bis dahin koennen die "
+            "UI-Waechter auf diesem Server nicht laufen.")
 
 
 def bericht() -> str:
@@ -255,7 +246,7 @@ def bericht() -> str:
         return f"jsdom vorhanden: {p}; acorn vorhanden: {a}"
     if p:
         return (f"jsdom liegt in {p}, laesst sich aber nicht laden (Fassung passt "
-                f"nicht zur Node-Version?) – UI-Riegel wuerden ihren "
+                f"nicht zur Node-Version?) – UI-Waechter wuerden ihren "
                 f"jsdom-Abschnitt ueberspringen.")
-    return ("jsdom fehlt – UI-Riegel (47 der 50 JS-Tests) koennen nicht laufen."
+    return ("jsdom fehlt – UI-Waechter (47 der 50 JS-Tests) koennen nicht laufen."
             + ("" if automatik_an() else " Automatik ist per JARVIS_JSDOM_AUTO=0 aus."))

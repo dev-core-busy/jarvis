@@ -699,7 +699,7 @@ pruefe("Dispatch: knowledge_search bekommt den Benutzer des Laufs (_kb_leser)",
 pruefe("knowledge_search reicht _kb_leser an den Schnitt weiter",
        bool(la_calls) and any(len(c.args) >= 2 and "_kb_leser" in ast.unparse(c.args[1]) for c in la_calls))
 pruefe("Dispatch: copy prueft zusaetzlich das ZIEL als Schreibziel",
-       'authorize_fs("write", str(args.get("target", ""))' in AG_NACKT)
+       'authorize_fs("write", str(exec_args.get("target", ""))' in AG_NACKT)
 f_um = funktion(ast.parse(AG_SRC), "_lauf_pfade_umleiten")
 pruefe("Dispatch: das Ziel von copy wird auf das Lauf-Verzeichnis uebersetzt",
        f_um is not None and "target" in ast.unparse(f_um))

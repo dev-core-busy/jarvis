@@ -1597,7 +1597,7 @@ button.jv-pkg-cve { cursor: pointer; }
 /* ── Titelleisten brechen um, statt ueberzulaufen ────────────────────────────
    ⚠ GEMESSEN 2026-09-22 im echten Chrome, nicht geschaetzt: bei 520 px
    Fensterbreite lief /portal um 344 px ueber, /chat um 328, /wissen um 129,
-   /sap um 98, /claude um 61, /vemas um 53 und /support um 47 – /portal und
+   /sap um 98, /vemas um 53 und /support um 47 – /portal und
    /chat sogar bei 700 px noch (164 bzw. 148). Die Ursache ist ueberall
    dieselbe: die Symbolreihe der Leiste bricht nicht um, und der Titel daneben
    schrumpft nicht unter seine Inhaltsbreite – ein Flex-Kind tut das von sich
@@ -1744,11 +1744,11 @@ body.light .ak-fehler { color: color-mix(in srgb, var(--danger) 78%, #000); }
    auf allen gemessenen dunklen Flaechen mindestens 4,68:1. Helles Thema:
    ``--accent`` pur (6,68:1). ``body`` im Selektor hebt die Spezifitaet ueber
    Seitenregeln, die NACH theme.css stehen. */
-body :is(.ja-card-head, .em-card-head, .st-card-head, .sq-card-head, .mu-card-head, .cs-card-head, .kb-collapse-header):hover > :is(h1, h2, h3, h4),
+body :is(.ja-card-head, .em-card-head, .st-card-head, .sq-card-head, .mu-card-head, .kb-collapse-header):hover > :is(h1, h2, h3, h4),
 body :is(.ja-sect, .sp-sect, .vm-sect, .chs-sect, .sec-sub) > summary:hover {
     color: color-mix(in srgb, var(--accent) 65%, #fff);
 }
-body.light :is(.ja-card-head, .em-card-head, .st-card-head, .sq-card-head, .mu-card-head, .cs-card-head, .kb-collapse-header):hover > :is(h1, h2, h3, h4),
+body.light :is(.ja-card-head, .em-card-head, .st-card-head, .sq-card-head, .mu-card-head, .kb-collapse-header):hover > :is(h1, h2, h3, h4),
 body.light :is(.ja-sect, .sp-sect, .vm-sect, .chs-sect, .sec-sub) > summary:hover {
     color: var(--accent);
 }
@@ -1816,7 +1816,6 @@ body.light :is(.ja-sect, .sp-sect, .vm-sect, .chs-sect, .sec-sub) > summary:hove
    ihrem eigenen Stylesheet. Hinweiskaesten INNERHALB einer Karte (.em-help,
    .st-help, .sq-detail) bleiben bewusst flach – Schatten auf Schatten wirkt
    wie ein Rahmenfehler, nicht wie eine Ebene. */
-.cs-card,                        /* /claude */
 .em-card, .em-noserver,          /* /email */
 .xp-card,                        /* /excel */
 .sq-card, .sq-schemabar,         /* /sql */
@@ -1990,7 +1989,7 @@ header.topbar, .pt-topbar, .wi-topbar, .ad-top, .sa-topbar,
    in einem eigenen <style> NACH theme.css – bei gleicher Spezifitaet gewaenne
    dieser. */
 body .ja-main, body .sp-wrap, body .vm-wrap, body .st-wrap, body .em-wrap,
-body .sq-wrap, body .sup-wrap, body .wi-wrap, body .xp-wrap, body .cs-wrap {
+body .sq-wrap, body .sup-wrap, body .wi-wrap, body .xp-wrap {
     padding-top: var(--jv-oben);
 }
 /* /wissen: Banner-Zeile und Abschnitte im selben Takt. */

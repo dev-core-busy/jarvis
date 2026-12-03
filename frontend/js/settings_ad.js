@@ -41,9 +41,7 @@
         { feld: 'aimouse-allowed-users',      lesen: 'aimouse_users',           schreiben: 'aimouse_allowed_users' },
         { feld: 'aimouse-allowed-group',      lesen: 'aimouse_group',           schreiben: 'aimouse_allowed_group' },
         { feld: 'excel-allowed-users',        lesen: 'excel_users',             schreiben: 'excel_allowed_users' },
-        { feld: 'excel-allowed-group',        lesen: 'excel_group',             schreiben: 'excel_allowed_group' },
-        { feld: 'claudesub-allowed-users',    lesen: 'claudesub_users',         schreiben: 'claudesub_allowed_users' },
-        { feld: 'claudesub-allowed-group',    lesen: 'claudesub_group',         schreiben: 'claudesub_allowed_group' }
+        { feld: 'excel-allowed-group',        lesen: 'excel_group',             schreiben: 'excel_allowed_group' }
     ];
     var _bestand = {};
     function _kennt(feld) {

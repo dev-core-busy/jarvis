@@ -71,7 +71,7 @@ const schlaf = (ms) => new Promise(r => setTimeout(r, ms));
 
     // WARUM `fehlt`/`huelle` unterschieden werden: eine Bereichsseite, die fuer
     // diesen Benutzer nicht freigegeben ist, haelt ihre GANZE Leiste verborgen
-    // (z.B. /claude bei "claudesub: false"). Dann ist dort nichts zu messen -
+    // (z.B. /tracks ohne Freigabe). Dann ist dort nichts zu messen -
     // und das muss DRANSTEHEN. Ein stiller Uebersprung meldet keinen Fehler, er
     // meldet gar nichts (Register).
     //

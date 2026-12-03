@@ -189,7 +189,7 @@ PROBEN = [
      'WISSEN_ORTE: tuple = ("/mnt/rag", str(PROJECT_ROOT / "data" / "rag"))'),
     ("Kopieren prueft das Ziel nicht", AG,
      '                    if _ok and str(args.get("action", "")).lower() == "copy":\n'
-     '                        _ok, _why = _sbx.authorize_fs("write", str(args.get("target", "")),\n'
+     '                        _ok, _why = _sbx.authorize_fs("write", str(exec_args.get("target", "")),\n'
      '                                                      username=_fs_akteur)\n',
      ""),
     ("Kopierziel wird nicht ins Lauf-Verzeichnis uebersetzt", AG,

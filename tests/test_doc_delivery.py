@@ -250,6 +250,13 @@ class LaufTmpStub:
             return str(self.arbeit / s[len("/tmp/"):])
         return pfad
 
+    def fremder_tmp_bereich(self, pfad, benutzer):
+        """Wie im Original: mit eigenem Arbeitsverzeichnis gilt eine Positivliste."""
+        if not self.arbeit:
+            return False
+        p = Path(pfad).resolve()
+        return not any(w and w.resolve() in p.parents for w in (self.arbeit, self.anhaenge))
+
     # Das Eingabe-Register (ECHT 2026-11-09) ist KEINE Attrappe, sondern das
     # ECHTE aus backend/lauf_tmp.py: es arbeitet nur auf Dateien (inode +
     # mtime) und hat keine Abhaengigkeiten. Eine nachgebaute Fassung wuerde
@@ -266,6 +273,7 @@ class LaufTmpStub:
         return False if self.anhang_blind else _LT_ECHT.ist_anhang_kopie(pfad)
 
 
+from backend import pfad_sicher as _PS_ECHT  # noqa: E402
 from backend import sensibel as _SENS_ECHT  # noqa: E402
 
 
@@ -276,6 +284,8 @@ def baue(tmpdir: Path, dok: DokStub, lauf=None):
         "_documents": dok,
         "_log": lambda *a, **k: None,
         "_lauf_tmp": lauf or LaufTmpStub(),
+        # ECHT: kopiert ohne einem Verweis zu folgen.
+        "_pfad_sicher": _PS_ECHT,
         # Schalter "sensible Daten" (backend/sensibel.py): _emit vermerkt
         # Ergebnisse dort. Das ECHTE Modul – ausserhalb eines Laufs ist jeder
         # Aufruf wirkungslos, eine Attrappe saehe nur die eigene Annahme.
@@ -1122,6 +1132,26 @@ def main() -> int:
                 eigen15.write_bytes(b"PK\x03\x04alice")
         pruefe("die fremde Datei liegt unberuehrt an ihrem Ort",
                fremd15.is_file() and fremd15.read_bytes().endswith(b"bob"))
+        # Echtes /tmp (Messung DEV 2026-12-02): dort liegen die Dateien anderer.
+        # Mit eigenem Arbeitsverzeichnis geht von dort nichts heraus – weder unter
+        # dem Namen noch ueber einen Verweis im eigenen Ordner.
+        tmp15 = Path("/tmp") / f"admin_{_k}.xlsx"
+        aufraeumen.append(tmp15)
+        tmp15.write_bytes(b"PK\x03\x04admin")
+        os.symlink(tmp15, arb15 / f"verweis_{_k}.xlsx")
+        (arb15 / f"eigen_{_k}.xlsx").write_bytes(b"PK\x03\x04eigen")
+        for _bez, _ref, _soll in (
+                ("eigene Datei (Positivkontrolle)", f"/tmp/eigen_{_k}.xlsx", 1),
+                ("Verweis ins echte /tmp", f"/tmp/verweis_{_k}.xlsx", 0),
+                ("Datei im echten /tmp", f"//{tmp15.as_posix().lstrip('/')}", 0)):
+            for _art, _vorlage in (("Marker", "Hier: [[JARVIS_DELIVER:%s]]"),
+                                   ("Pfad", "Liegt unter %s bereit.")):
+                s_ = AgentStub(EXT)
+                if _soll:
+                    (arb15 / f"eigen_{_k}.xlsx").write_bytes(b"PK\x03\x04eigen")
+                asyncio.run(deliver15(s_, None, _vorlage % _ref, set(), "alice", 0.0, True))
+                pruefe(f"{_art}: {_bez} -> {_soll} Chip", len(_chips15(s_)) == _soll,
+                       str(s_.gesendet))
         s_ = AgentStub(EXT)
         asyncio.run(deliver15(s_, None, "Hier: [[JARVIS_DELIVER:%s]]" % fremd15.as_posix(),
                               set(), "alice", 0.0, True))

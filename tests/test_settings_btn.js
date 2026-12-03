@@ -2,11 +2,10 @@
 /**
  * Waechter: das Einstellungs-Zahnrad haengt an /api/me, NIE am Bereichs-Abruf.
  *
- * VORFALL (dreimal gemeldet, zuletzt 2026-08-23): auf /tracks, /claude und
+ * VORFALL (dreimal gemeldet, zuletzt 2026-08-23): auf /tracks und
  * /wissen fehlte das Symbol. Ursache war nicht ein vergessener Knopf – das
  * Markup war da –, sondern die QUELLE des Admin-Signals:
  *     /tracks  ->  ist_admin aus GET /api/tracks/status
- *     /claude  ->  ist_admin aus GET /api/claude/status
  *     /wissen  ->  is_admin  aus GET /api/wissen/scope
  * Scheitert dieser Abruf, laeuft die Einblendung nie. Und er scheitert genau
  * dann, wenn der Bereich nicht freigegeben ist (403) – also wenn ein

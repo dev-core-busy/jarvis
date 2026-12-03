@@ -1,20 +1,13 @@
 #!/usr/bin/env python3
-"""Waechter: jsdom fuer die UI-Riegel der Delegation (backend/jsdom_bereit.py).
-
-⚠ WARUM ES DIESE DATEI GIBT: 47 der 50 JS-Tests brauchen jsdom, und der Riegel
-eines delegierten Auftrags laeuft in einem FRISCHEN Klon, in dem
-``node_modules/`` per .gitignore fehlt. Auftrag be31e4825d52 wurde am
-2026-08-31 deshalb abgelehnt – 17 Pruefungen gruen, eine rot, und die eine war
-"jsdom vorhanden". Der Agent hatte alles richtig gemacht.
+"""Waechter: jsdom auf jeder Installation (backend/jsdom_bereit.py).
 
 DIE WICHTIGSTE PRUEFUNG IST DIE DRIFT-SCHRANKE: `installieren()` schreibt nach
-`ZIEL`, und `riegel_laufen()` setzt `JSDOM_PATH` aus `pfad()`. Laufen die beiden
-Orte auseinander, bleibt jeder UI-Riegel rot, und niemand sieht warum – genau
-die Fehlerklasse, die dieses Projekt schon mehrfach Stunden gekostet hat.
+`ZIEL`, und `pfad()` sucht dort. Laufen die beiden Orte auseinander, kann auf
+einem Server kein UI-Waechter laufen, und niemand sieht warum.
 
 Seit 2026-11-28 stellt dasselbe Modul auch **acorn** bereit (Abschnitt 8):
 Fassung wie in package.json, beide Pakete in EINEM npm-Aufruf (sonst raeumt npm
-das jeweils andere als ueberzaehlig weg), ACORN_PATH fuer den Riegel.
+das jeweils andere als ueberzaehlig weg).
 
     python3 tests/test_jsdom_bereit.py
 """
@@ -177,33 +170,6 @@ finally:
             os.environ[k] = v
 
 # ══════════════════════════════════════════════════════════════════════════
-abschnitt("5) Der Riegel-Lauf gibt JSDOM_PATH weiter (Punkt 2)")
-# ══════════════════════════════════════════════════════════════════════════
-# Geprueft am Syntaxbaum, nicht per Textsuche: `riegel_laufen` muss den Wert
-# WIRKLICH an `_lauf` uebergeben – ein `pfad()`-Aufruf ohne Weitergabe waere
-# wirkungslos und im Quelltext nicht von der richtigen Fassung zu unterscheiden.
-cs = (WURZEL / "backend" / "claude_subagent.py").read_text(encoding="utf-8")
-baum = ast.parse(cs)
-fn = next((n for n in ast.walk(baum)
-           if isinstance(n, ast.FunctionDef) and n.name == "riegel_laufen"), None)
-check("riegel_laufen existiert", fn is not None)
-if fn:
-    rumpf = quell_ausschnitt.segment(cs, fn) or ""
-    check("es fragt jsdom_bereit.pfad()", "jsdom_bereit" in rumpf and "pfad()" in rumpf)
-    check("setzt JSDOM_PATH", "JSDOM_PATH" in rumpf)
-    check("und gibt es an _lauf weiter", re.search(r"_lauf\(.*zusatz=", rumpf, re.S) is not None)
-    check("nur fuer JS-Riegel (ein Python-Test braucht kein jsdom)",
-          'riegel.endswith(".py")' in rumpf)
-# _lauf muss den Zusatz auch anwenden - sonst ginge er ins Leere.
-fl = next((n for n in ast.walk(baum)
-           if isinstance(n, ast.FunctionDef) and n.name == "_lauf"), None)
-check("_lauf nimmt zusatz an", fl is not None and any(
-    a.arg == "zusatz" for a in (fl.args.args if fl else [])))
-if fl:
-    check("und mischt ihn in die Umgebung",
-          "**(zusatz or {})" in (quell_ausschnitt.segment(cs, fl) or ""))
-
-# ══════════════════════════════════════════════════════════════════════════
 abschnitt("6) Der Start stellt es bereit – auf JEDER Installation")
 # ══════════════════════════════════════════════════════════════════════════
 mn = (WURZEL / "backend" / "main.py").read_text(encoding="utf-8")
@@ -214,10 +180,9 @@ check("im HINTERGRUND (der Start darf nicht warten)", "create_task" in hook)
 check("und in einem Thread (npm ist blockierend)", "to_thread" in hook)
 check("mit Verzoegerung, damit die Oberflaeche zuerst steht",
       "asyncio.sleep" in hook)
-# An keine Freigabe gekoppelt: der Betreiber hat Installationen ohne Zugriff,
-# dort soll es auch ohne freigeschaltete Delegation vorhanden sein.
+# An keine Freigabe gekoppelt: es gibt Installationen ohne Zugriff.
 check("nicht an eine Bereichs-Freigabe gekoppelt",
-      "claudesub" not in hook and "allowed_users" not in hook)
+      "allowed_users" not in hook and "_skill_active" not in hook)
 
 # ══════════════════════════════════════════════════════════════════════════
 abschnitt("7) Die Fassung ist festgenagelt – und LADBARKEIT wird geprueft")
@@ -345,19 +310,6 @@ finally:
             os.environ.pop(k, None)
         else:
             os.environ[k] = v
-
-# Am Syntaxbaum: eine ZUWEISUNG umgebung["ACORN_PATH"] = <Wert aus acorn_pfad()>
-# (ein Kommentar oder ein toter Aufruf zaehlt nicht).
-if fn:
-    _aus_acorn = {z.targets[0].id for z in ast.walk(fn) if isinstance(z, ast.Assign)
-                  and isinstance(z.targets[0], ast.Name) and isinstance(z.value, ast.Call)
-                  and getattr(z.value.func, "attr", "") == "acorn_pfad"}
-    _setzt = [z for z in ast.walk(fn) if isinstance(z, ast.Assign)
-              and isinstance(z.targets[0], ast.Subscript)
-              and isinstance(z.targets[0].slice, ast.Constant) and z.targets[0].slice.value == "ACORN_PATH"
-              and isinstance(z.value, ast.Name) and z.value.id in _aus_acorn]
-    check("riegel_laufen setzt ACORN_PATH aus acorn_pfad() (Zuweisung im Syntaxbaum)", len(_setzt) == 1,
-          str(len(_setzt)))
 
 print(f"\n{'═' * 52}")
 print(f"Ergebnis: {_ok}/{_ok + _fail} bestanden")

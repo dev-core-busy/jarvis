@@ -38,7 +38,7 @@ from pathlib import Path
 BASIS = "https://127.0.0.1"
 START = "/portal"
 SEITEN = ["/chat", "/tracks", "/wissen", "/support", "/sap", "/vemas", "/email",
-          "/feedback", "/ai-mouse", "/settings", "/claude", "/userchat", "/portal"]
+          "/feedback", "/ai-mouse", "/settings", "/userchat", "/portal"]
 VERZOEGERUNG_MS = 2500
 MESSPUNKT_S = 0.8          # deutlich vor der verzoegerten Antwort
 BILDER = Path.home() / "kopfzeile-bilder"
@@ -57,7 +57,7 @@ def check(text, bed, info=""):
         print("  FAIL %s%s" % (text, ("  [%s]" % info) if info else ""))
 
 
-RECHTE = ["sap", "vemas", "email", "tracks", "jira_assist", "claudesub",
+RECHTE = ["sap", "vemas", "email", "tracks", "jira_assist",
           "ai_mouse", "feedback", "userchat", "excel", "internet"]
 
 VORLAUF = r"""

@@ -589,8 +589,11 @@ class ConfluenceClient:
             except Exception:  # noqa: BLE001
                 dest_dir = "/tmp"
         os.makedirs(dest_dir, exist_ok=True)
+        # Ohne einem Verweis zu folgen: den Namen bestimmt der Anhang, den Ordner
+        # beschreibt auch die Shell des Benutzers. Ein dort vorbereiteter Verweis
+        # gleichen Namens liesse den Dienst sonst eine beliebige eigene Datei mit
+        # dem Inhalt des Anhangs ueberschreiben.
+        from backend import pfad_sicher
         target = os.path.join(dest_dir, safe)
-        with open(target, "wb") as fh:
-            for chunk in chunks:
-                fh.write(chunk)
+        pfad_sicher.schreiben(os.path.join(os.path.realpath(dest_dir), safe), b"".join(chunks))
         return target, total

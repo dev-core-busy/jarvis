@@ -153,7 +153,7 @@ function baue(html, url) {
     w.close();
 }
 
-// (b) Die <button>-Bauform (/claude, /tracks, /email) - dort gibt es kein href.
+// (b) Die <button>-Bauform (/tracks, /email) - dort gibt es kein href.
 {
     const dom = baue('<div class="topbar-avatar">nx</div>' +
         '<button id="knopf" title="Zum Portal" data-i18n-title="nav.home">H</button>');

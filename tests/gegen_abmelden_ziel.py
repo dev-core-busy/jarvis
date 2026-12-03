@@ -39,7 +39,7 @@ gegen_ablage.abraeumen_bei_ende(SICHERUNG)
 ALTSTAND = "39f26608"   # letzter Stand vor der Korrektur
 
 ALT = ["frontend/js/chat.js", "frontend/js/userchat.js", "frontend/js/support.js",
-       "frontend/js/security_incidents.js", "frontend/js/claude_portal.js",
+       "frontend/js/security_incidents.js",
        "frontend/js/sql.js", "frontend/js/tracks.js"]
 SABOTAGE = [
     ("Kopfzeile fuehrt auf /chat", "frontend/js/kopfzeile.js",

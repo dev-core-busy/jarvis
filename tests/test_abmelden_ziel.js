@@ -16,7 +16,7 @@
  *     - fetch('/api/logout', …) ruft, ODER
  *     - das Sitzungs-Token aus localStorage loescht (removeItem mit 'token' im
  *       Namen oder ueber TOKEN_KEYS / tokenSchluessel()).
- *   Die dritte Erkennung ist der Grund fuer diese Liste: /support, /claude,
+ *   Die dritte Erkennung ist der Grund fuer diese Liste: /support,
  *   /sql und /tracks loeschten NUR das Token und hatten damit keinen
  *   JarvisSession-Aufruf, an dem man sie haette finden koennen.
  *   Er muss dann

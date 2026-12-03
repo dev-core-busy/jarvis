@@ -312,13 +312,8 @@ class ShellTool(BaseTool):
             # Spalte C") sie noch braucht. Die Temp-Skripte brauchen keine
             # Bindung: sie werden direkt im Lauf-Verzeichnis angelegt.
             _ro_binds = []
-            _rw_binds = []
             if _lauf:
                 _ro_binds += _lauf_tmp.anhang_binds(_lauf.benutzer)
-                # Vom AUFRUFER angemeldete Arbeitsverzeichnisse (z.B. der
-                # Wegwerf-Klon des Claude-Subagenten). Sie ueberleben den Lauf
-                # und koennen deshalb nicht im Lauf-Verzeichnis liegen.
-                _rw_binds += list(_lauf_tmp.zusatz_binds())
             if os.geteuid() == 0:
                 # Alt-Betrieb (Backend als root): runuser direkt – mit DENSELBEN
                 # Grenzen und derselben Pflichtpruefung wie der Broker.
@@ -341,7 +336,6 @@ class ShellTool(BaseTool):
                     command = _lauf_tmp.sandbox_befehl(
                         _sandbox_user, command, _ldir,
                         _lauf_tmp.binds_pruefen(_ro_binds),
-                        rw_binds=_lauf_tmp.rw_binds_pruefen(_rw_binds),
                         pflicht=True, ohne_netz=_ohne_netz, verbergen=_verb,
                         praefix=_sg.scope_praefix(_grenzen, timeout))
                 except Exception as _e:  # noqa: BLE001
@@ -364,7 +358,7 @@ class ShellTool(BaseTool):
                          "arbeit": _lauf.kennung if _lauf else "",
                          "ohne_lauf": _ohne_lauf and not _lauf,
                          "ohne_netz": _ohne_netz, "grenzen": _grenzen,
-                         "ro_binds": _ro_binds, "rw_binds": _rw_binds,
+                         "ro_binds": _ro_binds,
                          "_context": _broker_context},
                         _broker_user, timeout, _status_callback)
                 finally:

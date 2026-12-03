@@ -37,17 +37,15 @@ from backend.main import generate_token  # noqa: E402
 
 TOK = generate_token(BENUTZER)
 HOME = os.path.expanduser("~")
-SEITEN = ["/wissensgraph", "/settings", "/email", "/tracks", "/claude", "/sap", "/vemas",
+SEITEN = ["/wissensgraph", "/settings", "/email", "/tracks", "/sap", "/vemas",
           "/jira-addon", "/confluence-addon", "/chat", "/feedback", "/ai-mouse"]
-KOEPFE = [".ja-card-head", ".em-card-head", ".st-card-head", ".cs-card-head", ".kb-collapse-header"]
+KOEPFE = [".ja-card-head", ".em-card-head", ".st-card-head", ".kb-collapse-header"]
 ABSCHNITTE = [".ja-sect > summary", ".sp-sect > summary", ".vm-sect > summary",
               ".chs-sect > summary", ".sec-sub > summary"]
 # Sichtbar machen, was erst ein Dialog/eine Freigabe zeigt (nur fuer die Farbmessung).
 VORBEREITEN = {
     "/chat": "(function(){var m=document.getElementById('chat-settings-modal');if(!m)return false;"
              "m.classList.remove('hidden');m.classList.add('open');return true;})()",
-    "/claude": "(function(){var a=document.getElementById('cs-app');if(!a)return false;"
-               "a.classList.remove('hidden');return true;})()",
 }
 ok = fail = 0
 nicht = []

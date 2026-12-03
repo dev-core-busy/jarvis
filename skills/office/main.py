@@ -104,6 +104,24 @@ def _sichtbar(p: Path | None) -> Path | None:
     return p
 
 
+def _zum_oeffnen(p: Path) -> Path | None:
+    """Freigegebene Datei als Pfad, der sich nicht mehr austauschen laesst.
+
+    Erst aufloesen, dann GENAU DAS pruefen und als festen Pfad geben
+    (``sandbox.fester_pfad``): openpyxl, pdfplumber und LibreOffice oeffnen
+    einen Namen, und im Arbeitsverzeichnis kann die Shell hinter dem Namen
+    einen Verweis einsetzen. Ohne Benutzer (privilegiert) bleibt ``p``.
+    """
+    try:
+        rp = p.resolve()
+        if _sichtbar(rp) is None:
+            return None
+        from backend import sandbox as _sbx
+        return _sbx.fester_pfad(rp) if _sbx.tool_user() else p
+    except OSError:
+        return None                  # inzwischen ein Verweis oder weg
+
+
 def _resolve_existing(path: str) -> Path | None:
     """Loest einen Eingabepfad zu einer existierenden Datei auf.
 
@@ -119,7 +137,7 @@ def _resolve_existing(path: str) -> Path | None:
         path = path[len("/api/documents/"):]
     cand = DOCS_DIR / path
     if cand.exists():
-        return _sichtbar(cand)
+        return _zum_oeffnen(cand)
     # Privates /tmp pro Agent-Lauf: was die Shell als /tmp/ergebnis.docx
     # geschrieben hat, liegt auf dem Host im Lauf-Verzeichnis. Ohne diese
     # Uebersetzung meldet office_read/office_to_pdf "Datei nicht gefunden" fuer
@@ -133,7 +151,7 @@ def _resolve_existing(path: str) -> Path | None:
         pass
     p = Path(path)
     if p.exists():
-        return _sichtbar(p)
+        return _zum_oeffnen(p)
     # ANZEIGENAME: Auf Platte heisst die Datei '<32-Hex>__<Anzeigename>', der
     # Werkzeug-Erfolgstext nennt aber nur den Anzeigenamen. Das LLM gibt genau
     # den weiter ("office_to_pdf: IT-Projektangebot.docx") und lief bis

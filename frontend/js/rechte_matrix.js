@@ -33,7 +33,6 @@
         { sub: 'muster',     users: 'muster-allowed-users',     group: 'muster-allowed-group',       key: 'rmx.col_muster',     skill: true },
         { sub: 'jiraassist', users: 'jiraassist-allowed-users', group: 'jiraassist-allowed-group',   key: 'rmx.col_jiraassist', skill: true },
         { sub: 'aimouse',    users: 'aimouse-allowed-users',    group: 'aimouse-allowed-group',      key: 'rmx.col_aimouse',    skill: true },
-        { sub: 'claudesub',  users: 'claudesub-allowed-users',  group: 'claudesub-allowed-group',    key: 'rmx.col_claudesub',  skill: true },
         { sub: 'excel',      users: 'excel-allowed-users',      group: 'excel-allowed-group',        key: 'rmx.col_excel',      skill: true },
         { sub: 'internet',   users: 'ad-internet-users',        group: 'ad-internet-group',          key: 'rmx.col_internet' },
         { sub: 'admins',     users: 'ad-admins',                group: 'ad-admins-group',            key: 'rmx.col_admins' }

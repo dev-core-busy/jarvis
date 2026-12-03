@@ -177,7 +177,7 @@ const sichtbar = ['login', 'sap', 'email', 'internet', 'admins'].map(k => t('rmx
 const kopf = [...s.d.querySelectorAll('#rmx-tabwrap thead th')].slice(1, -1).map(th => th.textContent.replace(/[\u25B2\u25BC]/g, ''));
 check('Spalten = Bereiche ohne Skill + gemeldete Skill-Bereiche', kopf.join('|') === sichtbar.join('|'),
       kopf.join('|') + ' gegen ' + sichtbar.join('|'));
-for (const k of ['tracks', 'jiraassist', 'aimouse', 'claudesub', 'excel'])
+for (const k of ['tracks', 'jiraassist', 'aimouse', 'excel'])
     check('ohne Skill-Meldung keine Spalte: ' + k, !kopf.includes(t('rmx.col_' + k)));
 check('VEMAS (ausgeblendet) ist keine Spalte', !kopf.includes(t('rmx.col_vemas')));
 check('SAP (eingeblendet) ist Spalte', kopf.includes(t('rmx.col_sap')));

@@ -96,11 +96,10 @@ LDD = "backend/ldap_directory.py"
 WJS = "frontend/js/wissen.js"
 KH = "frontend/js/konto_hinweise.js"
 FB = "frontend/js/feedback.js"
-CP = "frontend/js/claude_portal.js"
 AM = "frontend/js/ai_mouse.js"
 I18N = "frontend/js/i18n.js"
 ERFASST = [MAIN, ST, SL, POL, META, OPS, NODE, CA, AG, SAD, SEC, SYS, KAM, API, CRON, DES, KNW,
-           WJS, KH, FB, CP, AM, I18N, LDD]
+           WJS, KH, FB, AM, I18N, LDD]
 
 PROBEN = [
     # ── Sitzung und Widerruf ──
@@ -260,9 +259,6 @@ PROBEN = [
     ("feedback.js: Rueckfall wieder wirkungslos", FB,
      "        return (window.t && window.t(key) !== key ? window.t(key) : null) || fallback;\n",
      "        return (window.t ? window.t(key, fallback) : fallback) || fallback;\n", W_UI),
-    ("claude_portal.js: Rueckfall wieder wirkungslos", CP,
-     "        return (window.t && window.t(key) !== key ? window.t(key) : null) || fallback;\n",
-     "        return (window.t ? window.t(key, fallback) : null) || fallback;\n", W_UI),
     ("ai_mouse.js: Rueckfall wieder wirkungslos", AM,
      "        return (window.t && window.t(key) !== key ? window.t(key) : null) || fallback;\n",
      "        return (window.t ? window.t(key) : fallback) || fallback;\n", W_UI),

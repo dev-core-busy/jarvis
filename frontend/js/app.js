@@ -949,7 +949,7 @@
         // Reiter, deren Inhalt generisch aus dem Skill-Manifest kommt (skillcfg.js)
         const SKILLCFG_TABS = ['telegram', 'browser_control',
                                'agent_orchestrator', 'agent_autonomy_kit', 'avatar',
-                               'claude_subagent', 'copilot'];
+                               'copilot'];
         const tabsSkillCfg = SKILLCFG_TABS.map(n => document.getElementById('settings-tab-' + n));
         const tabEmail   = document.getElementById('settings-tab-email');
         const tabTracks  = document.getElementById('settings-tab-tracks');
@@ -985,7 +985,6 @@
             agent_orchestrator: ['roles-sect'],
             telegram:           ['skcfg-sect-telegram'],
             browser_control:    ['skcfg-sect-browser_control'],
-            claude_subagent:    ['skcfg-sect-claude_subagent'],
             agent_autonomy_kit: ['skcfg-sect-agent_autonomy_kit'],
             avatar:             ['skcfg-sect-avatar'],
         };
@@ -1189,7 +1188,7 @@
         });
 
         // ── Reiter der manifest-konfigurierten Skills (Google, Telegram,
-        //    Browser, Orchestrator, Autonomie, Avatar, Claude-Subagent):
+        //    Browser, Orchestrator, Autonomie, Avatar):
         //    jeweils nur sichtbar, wenn der Skill aktiviert ist (skillcfg.js) ──
         window.updateSkillCfgTabVisibility = function updateSkillCfgTabVisibility() {
             if (window.SkillCfg) return window.SkillCfg.updateTabs();
@@ -1492,20 +1491,6 @@
         // keinen eigenen Berechtigungsblock mehr, der ein- oder auszublenden
         // waere. Eine Funktion ohne Bedienelement ist toter Code.
 
-        // ── Claude Subagent: Berechtigungs-Spalte nur bei aktivem Skill ──
-        // Begruendung bei _rechteBereich.
-        window.updateClaudesubSecVisibility = async function updateClaudesubSecVisibility() {
-            try {
-                const skills = await _skillsOnce();
-                const sp = Array.isArray(skills)
-                    ? skills.find(s => s.dir_name === 'claude_subagent')
-                    : null;
-                _rechteBereich('claudesub', !!(sp && sp.enabled));
-            } catch (e) {
-                // Fehler ignorieren – die Spalte bleibt weg
-            }
-        };
-
         // ── Excel-Assistent: Berechtigungs-Spalte nur bei aktivem Skill ──
         // Der REITER wird von skillcfg.js::updateTabs() geschaltet (er steht dort
         // in TAB_BUTTONS). Hier geht es nur um die Spalte in Sicherheit →
@@ -1722,7 +1707,6 @@
             await updateMusterSecVisibility();
             await updateJiraAssistSecVisibility();
             await updateAimouseSecVisibility();
-            await updateClaudesubSecVisibility();
             await updateExcelSecVisibility();
             await updateKundenverwaltungTabVisibility();
             await updateSupportTabVisibility();

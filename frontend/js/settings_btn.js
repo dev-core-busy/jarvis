@@ -2,17 +2,16 @@
  *
  * WARUM ZENTRAL (gemeldet dreimal, zuletzt 2026-08-23 "IMMER NOCH kein
  * Einstellungen Symbol"):
- * Jede Seite hatte ihre eigene Verdrahtung, und drei davon hingen am ABRUF DES
+ * Jede Seite hatte ihre eigene Verdrahtung, und mehrere davon hingen am ABRUF DES
  * BEREICHS statt am Administrator-Status:
  *     /tracks  -> `ist_admin` aus GET /api/tracks/status
- *     /claude  -> `ist_admin` aus GET /api/claude/status
  *     /wissen  -> `is_admin`  aus GET /api/wissen/scope
  * Scheitert dieser Abruf, laeuft die Einblendung NIE. Und er scheitert genau
  * dann, wenn der Bereich noch nicht freigegeben ist (403 "nicht in der
  * Benutzerliste/-Gruppe freigeschaltet") oder ein Zeitlimit zuschlaegt – also in
  * dem Moment, in dem ein Administrator den Weg in die Einstellungen am
  * dringendsten braucht, denn DORT wird die Freigabe gepflegt. Auf DEV
- * nachgemessen: `/api/tracks/status` und `/api/claude/status` antworten fuer
+ * nachgemessen: `/api/tracks/status` antwortet fuer
  * einen Administrator ohne Bereichs-Freigabe mit 403 – der Knopf blieb weg,
  * obwohl `/api/me` fuer denselben Benutzer `is_admin: true` liefert.
  *
@@ -497,8 +496,8 @@
     /* Malt die Badge in JEDEN Zahnrad-Knopf (bzw. entfernt sie wieder).
      *
      * Wird aus `zeige()` gerufen, damit ein NACHTRAEGLICH erzeugter Knopf sie
-     * ebenfalls bekommt (claude_portal.js baut bei 403 eine Absage-Seite samt
-     * Knopf) – und aus dem Sprachwechsel, weil der Titel uebersetzt ist.
+     * ebenfalls bekommt (eine Seite kann bei 403 eine Absage-Seite samt Knopf
+     * bauen) – und aus dem Sprachwechsel, weil der Titel uebersetzt ist.
      *
      * `pointer-events: auto` (und nicht `none` wie bei der alten
      * `.issues-badge`) ist Absicht – nur so kommen Zeigerereignisse an, und
@@ -940,7 +939,7 @@
     function pruefe() {
         // Ein ERNEUTER Aufruf blendet nochmals ein, statt nur das gemerkte
         // Ergebnis zurueckzugeben: eine Seite kann den Knopf NACH dem Laden
-        // erzeugen (claude_portal.js baut bei 403 eine Absage-Seite samt Knopf).
+        // erzeugen (z.B. eine Absage-Seite bei 403).
         // Gaebe `pruefe()` dann nur das Promise zurueck, blieben solche Knoepfe
         // verborgen – und der Roundtrip wird trotzdem nur einmal gemacht.
         if (_lauf) return _lauf.then(function (an) { zeige(an); return an; });

@@ -5,7 +5,7 @@
  * Gemeldet 2026-08-22: "'Avatar ausblenden' Symbol und CPU Anzeige fehlen in
  * einigen Seiten, SSL-Zertifikat bei allen entfernen ausser 'home'".
  *
- * Die REIHENFOLGE selbst prueft tests/test_claude_subagent_ui.js (dort steht
+ * Die REIHENFOLGE selbst prueft tests/test_bereichsseiten_ui.js (dort steht
  * der kanonische Rollen-Vergleich ueber alle Seiten). Hier geht es um die zwei
  * Symbole, die dort nicht auftauchen koennen:
  *   - die CPU-Anzeige (frontend/js/cpubar.js) – sie lag vorher in VIER
@@ -70,7 +70,7 @@ abschnitt('1. Eine Fassung statt vier');
     // Token) und wird trotzdem geladen, damit die Liste keine Ausnahme hat.
     const SEITEN = ['chat.html', 'userchat.html', 'support.html', 'wissen.html',
                     'portal.html', 'sap.html', 'email.html', 'tracks.html',
-                    'excel.html', 'claude.html'];
+                    'excel.html'];
     for (const f of SEITEN) {
         const q = lies('frontend/' + f);
         pruefe(/<script src="\/static\/js\/cpubar\.js/.test(q),
@@ -212,7 +212,7 @@ const gleich = () => new Promise((r) => setImmediate(r));
         // "Avatar, Issues, Hell/Dunkel".
         const SEITEN = ['chat.html', 'userchat.html', 'support.html', 'wissen.html',
                         'portal.html', 'sap.html', 'email.html', 'tracks.html',
-                        'excel.html', 'claude.html'];
+                        'excel.html'];
         for (const f of SEITEN) {
             const s = lies('frontend/' + f);
             const n = (s.match(/class="[^"]*jv-issues-btn/g) || []).length;
@@ -282,7 +282,7 @@ const gleich = () => new Promise((r) => setImmediate(r));
         const AUSSEN = ['topbar', 'pt-topbar', 'wi-topbar', 'ad-top', 'sa-topbar'];
         const SEITEN = ['chat.html', 'userchat.html', 'support.html', 'wissen.html',
                         'portal.html', 'sap.html', 'email.html', 'tracks.html',
-                        'excel.html', 'claude.html', 'api.html', 'supportagent.html'];
+                        'excel.html', 'api.html', 'supportagent.html'];
         for (const f of SEITEN) {
             const q = lies('frontend/' + f);
             const dom = new JSDOM(q);

@@ -454,7 +454,7 @@ def _liste(name: str) -> str:
 
     Frueher stand hier `'"data/sap_accounts.json")' in sbx` – das prueft die
     POSITION (letzter Eintrag vor der Klammer), nicht die Mitgliedschaft. Als
-    die Liste um short_tracks/claude_subagent wuchs, meldete der Test einen
+    die Liste um short_tracks wuchs, meldete der Test einen
     Fehler, den es nicht gab. Eine Positionsangabe in einer Pruefung ist eine
     Zeitbombe (gleiche Lehre wie bei der Einrueckungs-Pruefung im Mail-Test)."""
     start = sbx.index(name + " = (")

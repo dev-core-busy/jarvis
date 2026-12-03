@@ -1034,12 +1034,6 @@
    "nl": "Geen toegang tot Short Tracks – niet ingeschakeld in de gebruikerslijst/-groep (Instellingen → Beveiliging → Rechten, kolom “Short Tracks”; meld u zo nodig opnieuw aan om groepen te vernieuwen)"
   },
   {
-   "de": "Kein Zugriff auf den Bereich Claude Subagent – nicht in der Benutzerliste/-Gruppe freigeschaltet (Einstellungen → Sicherheit → Berechtigungen, Spalte „Claude“; ggf. neu einloggen für Gruppen-Aktualisierung)",
-   "en": "No access to the Claude subagent area – not enabled in the user list/group (Settings → Security → Permissions, column “Claude”; sign in again if needed to refresh groups)",
-   "fr": "Pas d'accès à l'espace sous-agent Claude – non activé dans la liste/le groupe d'utilisateurs (Paramètres → Sécurité → Autorisations, colonne « Claude » ; si nécessaire, reconnectez-vous pour actualiser les groupes)",
-   "nl": "Geen toegang tot het Claude-subagentdomein – niet ingeschakeld in de gebruikerslijst/-groep (Instellingen → Beveiliging → Rechten, kolom “Claude”; meld u zo nodig opnieuw aan om groepen te vernieuwen)"
-  },
-  {
    "de": "Kein Zugriff auf den E-Mail-Bereich – nicht in der Benutzerliste/-Gruppe freigeschaltet (Einstellungen → Sicherheit → Berechtigungen, Spalte „E-Mail“; ggf. neu einloggen für Gruppen-Aktualisierung)",
    "en": "No access to the email area – not enabled in the user list/group (Settings → Security → Permissions, column “Email”; sign in again if needed to refresh groups)",
    "fr": "Pas d'accès à l'espace e-mail – non activé dans la liste/le groupe d'utilisateurs (Paramètres → Sécurité → Autorisations, colonne « E-mail » ; si nécessaire, reconnectez-vous pour actualiser les groupes)",
@@ -1776,12 +1770,6 @@
    "en": "Invalid or missing API key",
    "fr": "Clé API non valide ou manquante",
    "nl": "Ongeldige of ontbrekende API-sleutel"
-  },
-  {
-   "de": "Ungültiger oder fehlender Delegations-Schlüssel. Neu erzeugen unter /claude → Mein Delegations-Schlüssel.",
-   "en": "Invalid or missing delegation key. Create a new one under /claude → My delegation key.",
-   "fr": "Clé de délégation non valide ou manquante. Créez-en une nouvelle sous /claude → Ma clé de délégation.",
-   "nl": "Ongeldige of ontbrekende delegatiesleutel. Maak een nieuwe aan onder /claude → Mijn delegatiesleutel."
   },
   {
    "de": "Ungültiger übergeordneter Ordner",

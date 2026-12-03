@@ -172,6 +172,7 @@ import backend.conv_log as conv_log
 import backend.log_kontext as _log_kontext
 import backend.documents as _documents
 import backend.lauf_tmp as _lauf_tmp
+import backend.pfad_sicher as _pfad_sicher
 import backend.sensibel as _sensibel
 import backend.prompt_schutz as _prompt_schutz
 import backend.werkzeug_rahmen as _rahmen
@@ -3077,6 +3078,41 @@ KRITISCH – Ausfuehrungs-Regeln:
         except Exception as e:  # noqa: BLE001
             _log(f"Pfad-Umleitung fuer {name} nicht moeglich: {e}")
 
+    @staticmethod
+    def _pfade_festlegen(name: str, tool, exec_args: dict) -> None:
+        """Setzt jeden Dateipfad auf seinen AUFGELOESTEN Wert (Domain-Benutzer).
+
+        Die Freigabe danach prueft genau diese Zeichenkette, und das Werkzeug
+        oeffnet genau sie, ohne einem Verweis zu folgen (``pfad_sicher``).
+
+        ⚠ WARUM (DEV 2026-12-02): bis hierher pruefte die Freigabe den Pfad, den
+        das MODELL nennt, geoeffnet wurde der umgelenkte. ``/tmp/x`` war damit
+        frei, und im Arbeitsverzeichnis war ``x`` ein ``ln -s`` auf eine Datei
+        des Dienstes: lesbar und beschreibbar mit dessen Rechten.
+        """
+        from backend import sandbox as _sbx
+
+        def fest(wert):
+            return str(_sbx._resolve(str(wert))) if wert else wert
+
+        if name == "filesystem":
+            for feld in ("path", "target"):
+                if exec_args.get(feld):
+                    exec_args[feld] = fest(exec_args[feld])
+            return
+        if name == "create_chart":
+            quelle = exec_args.get("source")
+            if isinstance(quelle, dict):
+                exec_args["source"] = {
+                    k: (fest(v) if k in ("file", "path") else v) for k, v in quelle.items()}
+            return
+        for feld in (getattr(tool, "pfad_parameter", None) or ()):
+            wert = str(exec_args.get(feld) or "")
+            # Einen blossen Dateinamen loest das Werkzeug selbst auf
+            # (data/documents) – siehe die Freigabe im Dispatch.
+            if "/" in wert or "\\" in wert:
+                exec_args[feld] = fest(wert)
+
     def _attach_extra_tools(self) -> None:
         """Haengt die NICHT aus Skills stammenden Werkzeuge an.
 
@@ -5196,6 +5232,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                 # Gleiche Ableitung wie bei set_tool_user: ein unprivilegierter
                 # Lauf OHNE Namen bekommt den Platzhalter, nie den leeren String.
                 _fs_akteur = _uname or _ANON_ACTOR
+                # Ab hier steht in exec_args der Pfad, der GEPRUEFT und GEOEFFNET wird.
+                self._pfade_festlegen(name, tool, exec_args)
                 if name in _BLOCKED_TOOLS_FOR_LDAP and not _reminder_exempt(name, _uname):
                     print(f"[AGENT] BLOCKED Tool '{name}' fuer Domain-User '{_uname}'", flush=True)
                     result = f"Zugriff verweigert: Das Tool '{name}' steht Netzwerk-Benutzern nicht zur Verfuegung."
@@ -5212,13 +5250,13 @@ KRITISCH – Ausfuehrungs-Regeln:
                     # Pfad-Confinement: Schreiben nur /tmp+data/documents, Lesen nur
                     # in Wissens-/Arbeitsverzeichnissen; Secrets/System/Root gesperrt.
                     _ok, _why = _sbx.authorize_fs(str(args.get("action", "")),
-                                                  str(args.get("path", "")),
+                                                  str(exec_args.get("path", "")),
                                                   username=_fs_akteur)
                     # copy (seit 2026-12-01): Quelle wird GELESEN (oben,
                     # authorize_fs kennt "copy" nicht als Schreibaktion), das
                     # Ziel wird GESCHRIEBEN – beides muss frei sein.
                     if _ok and str(args.get("action", "")).lower() == "copy":
-                        _ok, _why = _sbx.authorize_fs("write", str(args.get("target", "")),
+                        _ok, _why = _sbx.authorize_fs("write", str(exec_args.get("target", "")),
                                                       username=_fs_akteur)
                     if not _ok:
                         print(f"[AGENT] BLOCKED filesystem action={args.get('action')!r} path={args.get('path')!r} fuer '{_uname}': {_why}", flush=True)
@@ -5231,14 +5269,14 @@ KRITISCH – Ausfuehrungs-Regeln:
                         # "suche in allen CSV-Dateien" der Reihe nach /opt, /var,
                         # /home, '.' durch – vier Fehlversuche in einer Minute
                         # sperrten am 29.07.2026 auf ECHT ein Konto.
-                        _viol_soft = not _sbx.fs_target_sensitive(str(args.get("path", "")))
+                        _viol_soft = not _sbx.fs_target_sensitive(str(exec_args.get("path", "")))
                 elif name == "create_chart":
                     # create_chart darf mit `source.file` eine Tabelle LESEN.
                     # Damit ist es ein Datei-Leseweg und braucht dieselbe
                     # Freigabe wie filesystem – sonst waere es die bequemste
                     # Umgehung des Pfad-Confinements und der Eigentuemer-
                     # Schranke in data/documents (fremde Anhaenge!).
-                    _src = args.get("source") if isinstance(args.get("source"), dict) else None
+                    _src = exec_args.get("source") if isinstance(exec_args.get("source"), dict) else None
                     _spath = str((_src or {}).get("file") or (_src or {}).get("path") or "")
                     if _spath:
                         _ok, _why = _sbx.authorize_fs("read", _spath, username=_fs_akteur)
@@ -5266,7 +5304,7 @@ KRITISCH – Ausfuehrungs-Regeln:
                     # data/documents – ein xlsx_read_range auf den Anhang eines
                     # fremden Benutzers.
                     for _pf in getattr(self.tools_map.get(name), "pfad_parameter", ()):
-                        _pv = str(args.get(_pf) or "")
+                        _pv = str(exec_args.get(_pf) or "")
                         if not _pv:
                             continue
                         if "/" not in _pv and "\\" not in _pv:
@@ -7438,7 +7476,7 @@ KRITISCH – Ausfuehrungs-Regeln:
         # Zweige (b) und (c) durchsuchen sie nicht (gemeldet 2026-10-26).
         from backend.meta_marke import ohne_meta as _ohne_meta
         _suchtext = _ohne_meta(text)
-        import os as _os, uuid as _uuid, shutil as _shutil
+        import os as _os, uuid as _uuid
         from pathlib import Path as _Path
         proj = _Path(__file__).resolve().parent.parent
         docs_dir = proj / "data" / "documents"
@@ -7478,7 +7516,9 @@ KRITISCH – Ausfuehrungs-Regeln:
             Deshalb: kopieren (das muss klappen), dann loeschen versuchen (darf
             scheitern – eine Restdatei in tmpfs ist harmlos).
             """
-            _shutil.copy2(str(src), str(dst))
+            # ``src`` ist der gepruefte, aufgeloeste Pfad. Kopiert wird ohne einem
+            # Verweis zu folgen: die Shell-Seite koennte ihn inzwischen tauschen.
+            _pfad_sicher.kopieren(src, dst, zeiten=True)
             # Eine Journal-Zeile je Auslieferung: dass die Quelle hier
             # VERSCHWINDET, stand bis 2026-11-09 nirgends – die Fehleranalyse
             # hielt das Fehlen der Datei deshalb fuer eine Race Condition.
@@ -7576,8 +7616,12 @@ KRITISCH – Ausfuehrungs-Regeln:
         _fremd_pruefen = _lauf_tmp.aktueller_lauf() is not None
 
         def _fremde_ablage(pfad) -> bool:
-            if not _fremd_pruefen or _docs_root not in pfad.parents:
+            if not _fremd_pruefen:
                 return False
+            if _docs_root not in pfad.parents:
+                # Echtes /tmp: dort liegen die Dateien anderer (Administratoren,
+                # Dienst). Dieselbe Regel wie in sandbox.authorize_fs.
+                return _lauf_tmp.fremder_tmp_bereich(pfad, _owner)
             if re.fullmatch(r"[0-9a-f]{32}__.+", pfad.name):
                 return False
             # Dieselbe Regel wie am HTTP-Endpunkt und in sandbox.may_see_document:
@@ -7764,7 +7808,7 @@ KRITISCH – Ausfuehrungs-Regeln:
                 # Ein Marker ist eine AUSDRUECKLICHE Bitte – auch eine Eingabe
                 # (Download) darf so heraus, aber als KOPIE: der Lauf kann sie
                 # im naechsten Schritt noch brauchen.
-                _ingest(p, docs_dir / fname, behalten=_ist_eingabe(rp))
+                _ingest(rp, docs_dir / fname, behalten=_ist_eingabe(rp))
             except Exception as e:
                 _verfehlt_merken(raw, disp_name, f"Ingest fehlgeschlagen: {e}")
                 continue
@@ -7850,7 +7894,7 @@ KRITISCH – Ausfuehrungs-Regeln:
                 # in data/documents) wird zur Capability-Datei -> es bleibt nur EINE
                 # Datei. Scheitert nur das Loeschen der Quelle (fremder Eigentuemer in
                 # sticky /tmp), zaehlt der Ingest trotzdem als Erfolg – siehe _ingest().
-                _ingest(p, docs_dir / fname)
+                _ingest(rp, docs_dir / fname)
             except Exception as e:
                 _log(f"Doc-Ingest fehlgeschlagen fuer {raw}: {e}")
                 continue
@@ -8031,7 +8075,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             fname = f"{_uuid.uuid4().hex}__{base}.{ext}"
             try:
                 docs_dir.mkdir(parents=True, exist_ok=True)
-                _shutil.copy(str(found), str(docs_dir / fname))
+                _pfad_sicher.kopieren(found, docs_dir / fname)
             except Exception as e:
                 _log(f"Doc-Ingest (bare) fehlgeschlagen fuer {raw}: {e}")
                 return

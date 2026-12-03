@@ -42,7 +42,7 @@ PROBEN = [
     ("Platzhalter {marke} verloren", NL,
      '"input.placeholder": "Voer een taak in voor {marke}..."', '"input.placeholder": "Voer een taak in..."'),
     ("schliessendes </b> verloren", NL,
-     '<b>De sleutel blijft hier zichtbaar.</b>', '<b>De sleutel blijft hier zichtbaar.'),
+     '<b>precies één modelaanroep met het vastgelegde gebied</b>', '<b>precies één modelaanroep met het vastgelegde gebied'),
     ("Seite bindet i18n_nl.js nicht ein", PORTAL,
      '<script src="/static/js/i18n_nl.js?v=', '<script src="/static/js/i18n_nl_weg.js?v='),
     ("Seite ohne NL-Knopf", PORTAL,

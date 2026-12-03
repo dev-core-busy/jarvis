@@ -474,18 +474,17 @@ def _op_sandbox_lauf(args, stream):
     grenzen = _sg.grenzen_pruefen(args.get("grenzen"))
     kennung = str(args.get("arbeit") or "")
     lauf_dir = None
-    binds, rw, verbergen = [], [], []
+    binds, verbergen = [], []
     try:
         if kennung:
             lauf_dir = _lt.arbeit_bereitstellen(kennung, user)
             if not lauf_dir:
                 return _abgelehnt("privates Arbeitsverzeichnis nicht bereitstellbar")
             binds = _lt.binds_pruefen(args.get("ro_binds"), kennung)
-            rw = _lt.rw_binds_pruefen(args.get("rw_binds"))
             # Einhaengepunkte VORHER anlegen (root). Ueberlaesst man das bwrap,
             # gehoeren sie dem Sandbox-Benutzer samt eigener Gruppe und das
             # Backend kann darin nichts mehr aufraeumen.
-            _lt.einhaengepunkte(lauf_dir, list(binds) + list(rw), user)
+            _lt.einhaengepunkte(lauf_dir, list(binds), user)
         elif args.get("ohne_lauf") is True:
             # Echtes /tmp, aber die privaten Bereiche der Domain-Benutzer sind
             # darin NICHT VORHANDEN. Die Wurzeln legt root an – fehlten sie,
@@ -496,7 +495,7 @@ def _op_sandbox_lauf(args, stream):
         else:
             return _abgelehnt("kein privates Arbeitsverzeichnis angefordert")
         wrapped = _lt.sandbox_befehl(
-            user, command, lauf_dir, binds, rw_binds=rw, pflicht=True,
+            user, command, lauf_dir, binds, pflicht=True,
             ohne_netz=ohne_netz, verbergen=verbergen,
             praefix=_sg.scope_praefix(grenzen, timeout))
     except Exception as e:  # noqa: BLE001

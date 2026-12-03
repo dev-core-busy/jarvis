@@ -468,7 +468,7 @@ check("die Admin-Frage beantwortet /api/me – nicht ein Bereichs-Abruf",
       "'/api/me'" in JS and "is_admin" in JS)
 # ⚠ Genau der Fehler, der beim Einstellungs-Zahnrad dreimal gemeldet wurde.
 check("und KEIN Bereichs-Endpunkt entscheidet ueber die Sichtbarkeit",
-      not any(x in JS for x in ("/api/tracks/status", "/api/claude/status",
+      not any(x in JS for x in ("/api/tracks/status",
                                 "/api/wissen/scope")))
 check("der Knopf sitzt hinter der CPU-Anzeige", "'cpu-bar'" in JS and "nextSibling" in JS)
 # Das Symbol ist ein Inline-SVG: ein Emoji wird je System farbig gerendert und

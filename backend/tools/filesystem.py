@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 
+from backend import pfad_sicher
 from backend.tools.base import BaseTool
 
 
@@ -99,10 +100,10 @@ class FileSystemTool(BaseTool):
         seit demselben Tag prueft es auch beim Schreiben, dass der Arbeitsbereich
         dem Benutzer gehoert.
         """
-        modus = "a" if anhaengen else "w"
         try:
-            with open(p, modus, encoding="utf-8") as f:
-                f.write(text)
+            pfad_sicher.schreiben(p, text.encode("utf-8"), anhaengen)
+        except pfad_sicher.VerweisImPfad:
+            raise                 # kein Rechteproblem: hier wird nichts ersetzt
         except PermissionError:
             from backend import lauf_tmp as _lt
             if not (p.is_file() and _lt.im_lauf(p)):
@@ -110,11 +111,11 @@ class FileSystemTool(BaseTool):
             alt = ""
             if anhaengen:
                 try:
-                    alt = p.read_text(encoding="utf-8", errors="replace")
+                    alt = pfad_sicher.lesen(p).decode("utf-8", errors="replace")
                 except OSError:
                     raise                       # nicht lesbar -> nichts erfinden
-            p.unlink()
-            p.write_text(alt + text, encoding="utf-8")
+            pfad_sicher.entfernen(p)
+            pfad_sicher.schreiben(p, (alt + text).encode("utf-8"))
             print(f"[FS] {p} gehoerte der Shell-Seite – ersetzt", flush=True)
         # Beide Seiten sollen die Datei anfassen koennen: das Backend hat gerade
         # mit umask 022 geschrieben, der Sandbox-Benutzer ist in keiner
@@ -134,7 +135,14 @@ class FileSystemTool(BaseTool):
         **kwargs,
     ) -> str:
         """Dateisystem-Operation ausführen."""
+        # Geoeffnet wird ueber ``pfad_sicher``: keinem Verweis folgen. Fuer einen
+        # Domain-Benutzer hat der Dispatch den Pfad schon aufgeloest und GENAU
+        # DIESEN freigegeben – hier noch einmal aufzuloesen hiesse, einem
+        # Verweis zu folgen, der seitdem hineingetauscht wurde. Administratoren
+        # duerfen Verweise benutzen, fuer sie wird hier aufgeloest.
+        from backend import sandbox as _sbx
         p = Path(path).expanduser()
+        p = Path(os.path.abspath(p)) if _sbx.tool_user() else p.resolve()
         # ⚠ WARUM (DEV 2026-10-25): ein abgeschnittener Werkzeugaufruf (270.000
         # Zeichen CSV sollten als `content` wiederholt werden) kam OHNE `content`
         # an – `write` legte eine 0-Byte-Datei an und meldete "✅ … (0 Zeichen)".
@@ -156,19 +164,18 @@ class FileSystemTool(BaseTool):
                 BINARY_EXTENSIONS = {".docx", ".doc", ".pdf", ".xlsx", ".xls", ".pptx", ".ppt", ".odt", ".ods", ".odp", ".zip", ".tar", ".gz", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".mp3", ".mp4", ".wav"}
                 if p.suffix.lower() in BINARY_EXTENSIONS:
                     return f"❌ '{p.name}' ist eine Binärdatei ({p.suffix}) und kann nicht direkt gelesen werden. Für Dokumentinhalte knowledge_search verwenden – der Inhalt ist dort bereits korrekt geparst."
-                text = p.read_text(encoding="utf-8", errors="replace")
+                text = pfad_sicher.lesen(p).decode("utf-8", errors="replace")
+                text = text.replace("\r\n", "\n").replace("\r", "\n")
                 if len(text) > 10000:
                     return text[:10000] + f"\n\n... (gekürzt, {len(text)} Zeichen gesamt)"
                 return text
 
             elif action == "write":
-                p.parent.mkdir(parents=True, exist_ok=True)
                 self._schreibe(p, content, anhaengen=False)
                 self._claim(p)
                 return f"✅ Datei geschrieben: {p} ({len(content)} Zeichen)"
 
             elif action == "append":
-                p.parent.mkdir(parents=True, exist_ok=True)
                 self._schreibe(p, content, anhaengen=True)
                 self._claim(p)
                 return f"✅ An Datei angehängt: {p}"
@@ -179,28 +186,27 @@ class FileSystemTool(BaseTool):
                 if not p.is_dir():
                     return f"{p} ist kein Verzeichnis"
 
-                from backend import sandbox as _sbx
                 entries = []
                 verborgen = 0
-                for item in sorted(p.iterdir()):
+                for name, ist_ordner, groesse in pfad_sicher.auflisten(p):
                     # Eigentuemer-Schranke: in data/documents liegen die Ergebnis-
                     # und Anhangsdateien ALLER Benutzer. Ein Domain-Benutzer sah
                     # hier bis 2026-07-28 fremde Dateinamen (Jira-Exporte,
                     # Angebote). Die Entscheidung trifft backend/sandbox.py.
-                    if not _sbx.may_list_entry(p, item.name):
+                    if not _sbx.may_list_entry(p, name):
                         verborgen += 1
                         continue
-                    prefix = "📁" if item.is_dir() else "📄"
+                    prefix = "📁" if ist_ordner else "📄"
                     size = ""
-                    if item.is_file():
-                        s = item.stat().st_size
+                    if groesse is not None:
+                        s = groesse
                         if s < 1024:
                             size = f" ({s} B)"
                         elif s < 1024 * 1024:
                             size = f" ({s / 1024:.1f} KB)"
                         else:
                             size = f" ({s / (1024 * 1024):.1f} MB)"
-                    entries.append(f"{prefix} {item.name}{size}")
+                    entries.append(f"{prefix} {name}{size}")
 
                 # Die Zahl der ausgeblendeten Einträge nennen, aber KEINE Namen:
                 # sonst wüsste das Modell wieder, dass fremde Dateien existieren.
@@ -219,7 +225,7 @@ class FileSystemTool(BaseTool):
                 return f"❌ Existiert nicht: {p}"
 
             elif action == "mkdir":
-                p.mkdir(parents=True, exist_ok=True)
+                pfad_sicher.ordner_anlegen(p)
                 return f"✅ Verzeichnis erstellt: {p}"
 
             elif action == "copy":
@@ -234,14 +240,13 @@ class FileSystemTool(BaseTool):
                 if not p.is_file():
                     return f"Datei nicht gefunden: {p}"
                 ziel = Path(ziel_roh).expanduser()
+                ziel = Path(os.path.abspath(ziel)) if _sbx.tool_user() else ziel.resolve()
                 if ziel.is_dir():
                     ziel = ziel / p.name
                 if p.stat().st_size > self.KOPIE_MAX_BYTES:
                     return (f"❌ '{p.name}' ist größer als {self.KOPIE_MAX_BYTES // (1024 * 1024)} MB "
                             "und wird nicht kopiert.")
-                import shutil
-                ziel.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(p, ziel)
+                pfad_sicher.kopieren(p, ziel)
                 try:
                     from backend import lauf_tmp as _lt
                     _lt.im_lauf_freigeben(ziel)

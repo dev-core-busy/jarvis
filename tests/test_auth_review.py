@@ -84,11 +84,10 @@ for n in ("_gruppen_passen", "_member_of_any_group"):
     check("%s benutzt _gruppe_passt (kein eigener startswith-Vergleich)" % n, rufe and not alt)
 
 print("\n[2] Sperre an jeder Anmeldedaten-pruefenden Abhaengigkeit")
-# Bis 2026-11-05 zaehlte hier nur, wer verify_token SELBST ruft. Der
-# Delegations-Schluessel (require_claudesub_key) loest seine Identitaet ueber
-# einen HELFER und einen ANDEREN Aufloeser auf (benutzer_zu_schluessel) – er
+# Bis 2026-11-05 zaehlte hier nur, wer verify_token SELBST ruft. Ein Schluessel,
+# der seine Identitaet ueber einen HELFER und einen ANDEREN Aufloeser bekam,
 # fiel durch die Regel und ueberlebte Kontosperre, Entzug und Zwangsabmeldung
-# (Befund A5). Jetzt: jeder Aufloeser von Anmeldedaten, auch ueber Helfer bis
+# (Befund A5, der Schluessel selbst ist seit 2026-12-02 entfernt). Jetzt: jeder Aufloeser von Anmeldedaten, auch ueber Helfer bis
 # Tiefe 3. Die Sperre muss in der Abhaengigkeit selbst stehen ODER in JEDER
 # Funktion, die dort Anmeldedaten aufloest.
 AUFLOESER = {"verify_token", "benutzer_zu_schluessel", "_query_benutzer", "pruefen_voll"}
@@ -118,7 +117,6 @@ def _huelle(name, tiefe=3):
 
 
 geprueft = 0
-ueber_helfer = []
 for name in sorted(FN):
     if not name.startswith("require_"):
         continue
@@ -126,8 +124,6 @@ for name in sorted(FN):
     if not orte:
         continue
     geprueft += 1
-    if orte != [name]:
-        ueber_helfer.append(name)
     for pflicht, was in (("is_blocked", "weist gesperrte Konten ab"),
                          ("_login_still_allowed", "prueft die Anmeldeberechtigung")):
         ok = pflicht in DIREKT[name] or all(pflicht in DIREKT[f] for f in orte)
@@ -140,8 +136,15 @@ for name in sorted(FN):
                   "_epoche_widerrufen" in DIREKT[f])
 check("(Positivkontrolle) Anmeldedaten-pruefende Abhaengigkeiten gefunden (%d)" % geprueft,
       geprueft >= 4)
-check("(Positivkontrolle) mindestens eine loest ueber einen Helfer auf (%s)"
-      % ", ".join(ueber_helfer), bool(ueber_helfer))
+# Seit 2026-12-02 loest keine Abhaengigkeit mehr ueber einen Helfer auf. Dass die
+# Regel den Umweg trotzdem sieht, zeigt eine gestellte Kette von zwei Helfern.
+_echt = dict(DIREKT), dict(FN)
+FN.update({"require_probe": None, "_probe_a": None, "_probe_b": None})
+DIREKT.update({"require_probe": {"_probe_a"}, "_probe_a": {"_probe_b"}, "_probe_b": {"verify_token"}})
+check("(Positivkontrolle) ein Aufloeser hinter zwei Helfern wird gefunden",
+      sorted(f for f in _huelle("require_probe") if DIREKT[f] & AUFLOESER) == ["_probe_b"])
+DIREKT.clear(), DIREKT.update(_echt[0])
+FN.clear(), FN.update(_echt[1])
 
 print("\n[3] kein Namens-Freibrief fuer root")
 for n in ("_user_is_admin",):

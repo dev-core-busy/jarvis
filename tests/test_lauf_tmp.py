@@ -508,40 +508,6 @@ pruef("Symlink wird nicht verfolgt",
       "lstat statt stat – sonst raeumt der Kehrbesen /etc ab")
 
 # ═══════════════════════════════════════════════════════════════════════════
-abschnitt("8c. Zusatz-Bindungen (Arbeitsverzeichnisse, die den Lauf ueberleben)")
-
-arbeit = Path("/tmp") / ("claude_probe_" + os.urandom(4).hex())
-(arbeit / "work").mkdir(parents=True, exist_ok=True)
-try:
-    pruef("ohne Anmeldung: keine Zusatz-Bindung", lt.zusatz_binds() == ())
-    with lt.zusatz_bind(str(arbeit)):
-        pruef("angemeldet", lt.zusatz_binds() == (str(arbeit),))
-        with lt.lauf_scope("alice", privilegiert=False):
-            pruef("Zusatz-Pfad wird NICHT umgeschrieben",
-                  lt.aufloesen(str(arbeit / "work" / "x.py")) == str(arbeit / "work" / "x.py"),
-                  "sonst suchen die Backend-Werkzeuge im Lauf-Verzeichnis")
-            pruef("gewoehnlicher /tmp-Pfad wird weiter umgeschrieben",
-                  lt.aufloesen(str(lt.TMP_ECHT / "y.txt")) != str(lt.TMP_ECHT / "y.txt"))
-        b = lt.sandbox_befehl("jarvis_sandbox", "echo hi", lt.ARBEIT_ROOT / ("1" * 8),
-                              (), _pruefen=True, rw_binds=[str(arbeit)])
-        pruef("RW-Bindung landet im bwrap-Aufruf",
-              "--bind %s %s" % (arbeit, arbeit) in b)
-    pruef("nach dem Verlassen wieder leer", lt.zusatz_binds() == ())
-    with lt.zusatz_bind("/etc", "relativ/x", str(arbeit)):
-        pruef("fremde Pfade werden verworfen", lt.zusatz_binds() == (str(arbeit),),
-              "sonst holt ein Aufrufer beliebige Verzeichnisse in einen Lauf")
-    pruef("RW-Validierung: Verzeichnis ok", lt.rw_binds_pruefen([str(arbeit)]) == [str(arbeit)])
-    pruef("RW-Validierung: Datei abgewiesen",
-          lt.rw_binds_pruefen([str(arbeit / "work" / "gibtsnicht")]) == [])
-    pruef("RW-Validierung: /tmp selbst abgewiesen", lt.rw_binds_pruefen(["/tmp"]) == [])
-    pruef("RW-Validierung: Verwaltungswurzeln abgewiesen",
-          lt.rw_binds_pruefen([str(lt.ANH_ROOT), str(lt.ARBEIT_ROOT)]) == [],
-          "eine RW-Bindung auf ANH_ROOT waere Schreibrecht auf ALLE Arbeitskopien")
-    pruef("RW-Validierung: Deckel bei 8", len(lt.rw_binds_pruefen([str(arbeit)] * 40)) <= 8)
-finally:
-    shutil.rmtree(arbeit, ignore_errors=True)
-
-# ═══════════════════════════════════════════════════════════════════════════
 abschnitt("9. Drift-Schranken (die Naehte zwischen den Dateien)")
 
 def quelle(rel):
@@ -637,12 +603,6 @@ pruef("Zustand wird beim Start gemeldet", "startup_lauf_isolation" in mn)
 
 st = quelle("backend/short_tracks_runner.py")
 pruef("Short Tracks gibt den Besitzer mit", "_lauf_tmp.anhang_ziel(besitzer" in st)
-
-cs = quelle("backend/claude_subagent.py")
-pruef("Claude-Subagent meldet seinen Wegwerf-Klon an", "zusatz_bind(" in cs,
-      "sonst existiert /tmp/claude_subagent/<job> im Lauf NICHT und der Skill ist still kaputt")
-pruef("shell.py reicht RW-Bindungen durch", '"rw_binds": _rw_binds' in sh)
-pruef("Broker validiert RW-Bindungen", "rw_binds_pruefen" in ops)
 
 off = quelle("skills/office/main.py")
 pruef("office_read/-to_pdf uebersetzen /tmp-Pfade", "_lt.aufloesen(path)" in off,

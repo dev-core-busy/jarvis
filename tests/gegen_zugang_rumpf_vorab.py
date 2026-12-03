@@ -62,8 +62,8 @@ PROBEN = [
     ("Anwesenheit zaehlt in der Vorabpruefung doppelt", MA,
      '    if _vorab_lauf.get():\n        return      # Vorabpruefung der ZugangsMiddleware (N3) – die Route zaehlt selbst\n', ''),
     ("Wurzel mit zusaetzlichem Parameter", MA,
-     'async def require_claudesub_key(request: Request) -> str:\n',
-     'async def require_claudesub_key(request: Request, extra: str = "") -> str:\n'),
+     'async def require_auth_or_agent(request: Request) -> str:\n',
+     'async def require_auth_or_agent(request: Request, extra: str = "") -> str:\n'),
     # ── Teil 2: Rumpf-Grenzen ──
     ("angekuendigte Laenge ueber der Grenze nicht abgewiesen", RG,
      '    if grenze is not None and laenge is not None and laenge > grenze:\n'

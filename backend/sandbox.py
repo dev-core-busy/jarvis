@@ -21,6 +21,8 @@ import re
 import shlex
 from pathlib import Path
 
+from backend import pfad_sicher
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DOCS_ROOT = (PROJECT_ROOT / "data" / "documents").resolve()
 
@@ -35,15 +37,38 @@ _tool_user: contextvars.ContextVar = contextvars.ContextVar("jarvis_tool_user", 
 
 
 def set_tool_user(username: str):
-    """Setzt den Benutzer fuer diesen Werkzeug-Aufruf; Rueckgabe = Reset-Token."""
-    return _tool_user.set(username or "")
+    """Setzt den Benutzer fuer diesen Werkzeug-Aufruf; Rueckgabe = Reset-Token.
+
+    Dieselbe Klammer traegt die festen Dateipfade dieses Aufrufs
+    (``fester_pfad``): sie entstehen im Werkzeug und fallen hier weg."""
+    return _tool_user.set(username or ""), pfad_sicher.griffe_beginnen()
 
 
 def reset_tool_user(token) -> None:
     try:
-        _tool_user.reset(token)
+        benutzer, griffe = token
+        _tool_user.reset(benutzer)      # zuerst: das Aufraeumen darf ihn nie behalten
+        pfad_sicher.griffe_beenden(griffe)
     except Exception:
         pass
+
+
+def fester_pfad(pfad) -> Path:
+    """Pfad, den ein Werkzeug gefahrlos an eine Bibliothek geben kann.
+
+    Nur fuer Domain-Benutzer und nur unter ``/tmp``: ausserhalb davon schreibt
+    ihre Shell nirgends, dort kann niemand eine Datei gegen einen Verweis
+    tauschen. ``pfad`` ist der AUFGELOESTE, schon freigegebene Pfad. Wirft
+    ``OSError``, wenn er inzwischen ein Verweis ist.
+    """
+    p = Path(pfad)
+    if not tool_user():
+        return p
+    from backend import lauf_tmp as _lt
+    tmp = Path(os.path.realpath(str(_lt.TMP_ECHT)))
+    if tmp not in p.parents:
+        return p
+    return pfad_sicher.griff(p, tmp)
 
 
 def tool_user() -> str:
@@ -115,6 +140,8 @@ READ_ROOTS = _roots(
     str(PROJECT_ROOT / "data" / "knowledge"),
     str(PROJECT_ROOT / "data" / "documents"),
 )
+
+_TMP_ROOT = Path("/tmp").resolve()
 
 # Wissensorte (seit 2026-12-01 mit Leserecht je Wissensgruppe): eine Datei
 # darunter liest ein Domain-Benutzer nur, wenn sie einer Gruppe angehoert, die
@@ -356,12 +383,9 @@ _APP_DENY_REL = (
     # der Besitz (muster_ablage.darf); ein Lauf mit Dateiwerkzeug oder Shell
     # ginge daran vorbei. Gesperrt als GANZES Verzeichnis.
     "data/muster_analysen",
-    # Claude Subagent (backend/claude_subagent.py): bildet Delegations-Schluessel
-    # auf BENUTZER ab. Seit 2026-08-23 steht der Schluessel dort im KLARTEXT
-    # (er wird dauerhaft angezeigt) – Lesen ist damit gleichbedeutend mit
-    # "fremde Vollmacht in der Hand". Schreiben bleibt die zweite Gefahr: ein
-    # eigener Eintrag laesst kuenftige Laeufe unter fremder Kennung starten.
-    # Deshalb steht die Datei zusaetzlich in PRIVATE_FILES_STRENG (0600).
+    # Claude Subagent (Altbestand): der Skill ist am 2026-12-02 entfernt, die
+    # Datei kann auf Installationen noch liegen – mit Schluesseln im Klartext
+    # und den Auftragstexten der Benutzer. Die Sperren bleiben deshalb.
     "data/claude_subagent.json",
     # Gedaechtnisse je Benutzer (tools/memory.py, Pentest "Hardening" F-14):
     # Dateiname = Klarname, Inhalt = persoenliche Fakten und Vorlieben. Das
@@ -600,9 +624,7 @@ def privat_machen(pfad, modus: int = PRIVATE_FILE_MODE) -> None:
 # entschluesseln die Kennwoerter. 0600 heisst, dass nicht einmal die Gruppe
 # `jarvis` sie lesen kann – ein zusaetzlicher Riegel, falls jemand einen weiteren
 # Dienst in diese Gruppe aufnimmt.
-# `claude_subagent.json` gehoert seit 2026-08-23 in dieselbe Stufe: der
-# Delegations-Schluessel wird dauerhaft angezeigt und liegt deshalb im Klartext
-# darin – wer ihn liest, kann Codeauftraege unter fremder Kennung starten.
+# `claude_subagent.json` ist Altbestand eines entfernten Skills (siehe oben).
 PRIVATE_FILES_STRENG = ("data/.mailkey", "data/.sapkey", "data/.jirakey",
                         "data/.vemaskey", "data/.mountkey",
                         "data/.confluencekey",
@@ -802,6 +824,13 @@ def _fremdes_arbeitsverzeichnis(rp: Path, benutzer: str) -> str:
             return "dieser Anhang gehört einem anderen Benutzer"
         if _lt.gehoert_arbeitsbereich(rp, benutzer) is False:
             return "diese Datei gehört einem anderen Benutzer"
+        # Nur die Wurzel /tmp selbst: data/documents und Wissensorte haben ihre
+        # eigene Regel (in Waechtern liegen sie in einem Sandkasten unter /tmp).
+        if (_under(rp, [_TMP_ROOT])
+                and not _under(rp, [r for r in READ_ROOTS if r != _TMP_ROOT])
+                and _lt.fremder_tmp_bereich(rp, benutzer)):
+            return ("das liegt außerhalb deines Arbeitsbereichs. Deine Dateien "
+                    "erreichst du unter /tmp/<Dateiname>")
     except Exception:  # noqa: BLE001
         pass
     return ""
@@ -1015,8 +1044,7 @@ SHELL_SECRET_PATHS = re.compile(
     r'sql_schema_graph\b|'
     # Analysen der Mustererkennung (siehe _APP_DENY_REL), auch relativ.
     r'muster_analysen\b|'
-    # Claude Subagent: Delegations-Schluessel -> Benutzer. Ein eigener Eintrag
-    # laesst kuenftige Laeufe unter fremder Kennung starten.
+    # Claude Subagent: Altbestand eines entfernten Skills (siehe _APP_DENY_REL).
     r'claude_subagent\.json\b|'
     # Gedaechtnisse je Benutzer (F-14, siehe _APP_DENY_REL)
     r'/gedaechtnis\b|'
@@ -1081,7 +1109,7 @@ def authorize_shell(cmd: str) -> tuple[bool, str, str]:
 
 
 def wrap_sandboxed(command: str, sandbox_user: str, lauf_dir=None,
-                   ro_binds=(), rw_binds=()) -> str:
+                   ro_binds=()) -> str:
     """Verpackt einen Befehl so, dass er als unprivilegierter OS-User laeuft
     (harte Grenze via OS-Rechte, unabhaengig von Base64/Python/etc.).
 
@@ -1092,5 +1120,4 @@ def wrap_sandboxed(command: str, sandbox_user: str, lauf_dir=None,
     auseinandergelaufen.
     """
     from backend import lauf_tmp as _lt
-    return _lt.sandbox_befehl(sandbox_user, command, lauf_dir, ro_binds,
-                              rw_binds=rw_binds)
+    return _lt.sandbox_befehl(sandbox_user, command, lauf_dir, ro_binds)

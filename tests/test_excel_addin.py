@@ -1218,7 +1218,7 @@ abschnitt("15. Die einstellbaren Deckel WIRKEN")
 # GEFUNDEN 2026-08-22: `max_runden` und `max_aenderungen` standen im Manifest,
 # der Admin-Reiter zeigte und speicherte sie – GELESEN hat sie keine Zeile
 # Code. Massgeblich waren die Modulkonstanten. Dieselbe Fehlerklasse wie
-# `prompt_tool_calling` und die drei Schalter des Skills `claude_subagent`:
+# `prompt_tool_calling` und die drei Schalter eines inzwischen entfernten Skills:
 # eine Zusage, die der Code nicht haelt.
 #
 # Geprueft wird deshalb die WIRKUNG (Wert setzen -> Verhalten aendert sich),

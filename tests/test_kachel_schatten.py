@@ -30,7 +30,6 @@ FE = os.path.join(ROOT, "frontend")
 
 # Klasse -> Seiten, auf denen sie als Container vorkommt
 CONTAINER = {
-    "cs-card": ["claude"],
     "em-card": ["email"],
     "xp-card": ["excel"],
     "sq-card": ["sql"],

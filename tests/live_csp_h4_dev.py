@@ -53,7 +53,7 @@ CTX.check_hostname = False
 CTX.verify_mode = ssl.CERT_NONE
 
 SEITEN = ["/", "/chat", "/settings", "/portal", "/wissen", "/api", "/support-api",
-          "/supportagent", "/sap", "/vemas", "/excel", "/email", "/tracks", "/claude",
+          "/supportagent", "/sap", "/vemas", "/excel", "/email", "/tracks",
           "/support", "/userchat", "/jira-addon", "/confluence-addon", "/ai-mouse",
           "/feedback", "/addin/taskpane.html", "/excel-addin/taskpane.html"]
 

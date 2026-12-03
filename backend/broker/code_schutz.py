@@ -85,6 +85,16 @@ CODE_ORDNER = ("backend", "skills", "deploy", "services", "tests", "frontend/js"
 # Nicht versioniert, gehoert trotzdem dorthin
 BLEIBT = re.compile(r"(^|/)node_modules(/|$)|^frontend/js/vendor/")
 
+# Schritte je Auftrag mit ihrem Anteil an der Dauer in Prozent (gemessen DEV 2026-12-03:
+# 384 s, davon 283 Laden/Bauen). Auftraege ohne Eintrag zeigen keinen Balken.
+ABLAUF = {
+    "an": (("holen", 2), ("laden", 73), ("einspielen", 17), ("umstellen", 3), ("start", 3), ("festhalten", 2)),
+    "kern": (("laden", 80), ("einspielen", 20)),
+    "skill": (("laden", 80), ("einspielen", 20)),
+}
+# Wird aus Quellen uebersetzt und braucht so lange wie rund 100 andere Pakete zusammen
+SCHWER = {"numpy": 100, "dlib": 100}
+
 _SKILL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
@@ -217,7 +227,9 @@ class Lauf:
 
     def __init__(self, kennung: str, art: str, wer: str = ""):
         self.d = {"kennung": kennung, "art": art, "wer": wer, "laeuft": True, "schritt": "", "start": time.time(),
-                  "ende": None, "erfolg": None, "fehler": "", "geaendert": [], "aussortiert": [], "protokoll": []}
+                  "ende": None, "erfolg": None, "fehler": "", "geaendert": [], "aussortiert": [], "protokoll": [],
+                  "prozent": 0 if art in ABLAUF else None, "schritt_nr": 0, "schritte": len(ABLAUF.get(art, ())),
+                  "paket": None}
         self._schreiben()
 
     def _schreiben(self) -> None:
@@ -228,7 +240,24 @@ class Lauf:
 
     def schritt(self, name: str, text: str) -> None:
         self.d["schritt"] = name
+        self._anteil(0.0)
         self.zeile(text)
+
+    def _anteil(self, bruch: float, paket: dict | None = None) -> None:
+        """Anteil am Ganzen. Der Balken laeuft nie zurueck; bei einer Ruecknahme gibt es keinen."""
+        ablauf = ABLAUF.get(self.d["art"], ())
+        nr = next((i for i, (n, _) in enumerate(ablauf) if n == self.d["schritt"]), None)
+        self.d["paket"] = paket
+        if nr is None:
+            self.d.update(prozent=None, schritt_nr=0)
+            return
+        ist = sum(g for _, g in ablauf[:nr]) + ablauf[nr][1] * min(max(bruch, 0.0), 1.0)
+        self.d.update(prozent=max(self.d["prozent"] or 0, int(ist)), schritt_nr=nr + 1)
+
+    def paketstand(self, bruch: float, paket: dict) -> None:
+        """Stand im Schritt "laden" – nur fuer die Anzeige, nicht ins Journal."""
+        self._anteil(bruch, paket)
+        self._schreiben()
 
     def zeile(self, text: str) -> None:
         self.d["protokoll"] = (self.d["protokoll"] + [text[:400]])[-400:]
@@ -236,7 +265,7 @@ class Lauf:
         self._schreiben()
 
     def ende(self, erfolg: bool, fehler: str = "") -> None:
-        self.d.update(laeuft=False, erfolg=erfolg, fehler=fehler[:600], ende=time.time(), schritt="")
+        self.d.update(laeuft=False, erfolg=erfolg, fehler=fehler[:600], ende=time.time(), schritt="", paket=None)
         self._schreiben()
 
 
@@ -249,7 +278,49 @@ def lauf_lesen() -> dict | None:
             not in ("active", "activating", "deactivating"):
         # Die Einheit ist weg, ohne ihr Ende zu vermerken (abgeschossen, Neustart)
         d.update(laeuft=False, erfolg=False, fehler=d.get("fehler") or "Der Vorgang wurde unterbrochen")
+    # Dauer vom Server: die Uhr des Browsers kann anders gehen
+    d["dauer_s"] = max(0, int((d.get("ende") or time.time()) - d["start"])) if d.get("start") else 0
     return d
+
+
+class Paketzaehler:
+    """Liest aus der Ausgabe von ``pip wheel``, wie weit der Bau ist.
+
+    Die Zeilen kommen aus dem Bau ohne Rechte, sind also nur eine Anzeige: ausgewertet
+    werden Paketnamen in fester Form, gesteuert wird damit nichts."""
+
+    NAME = r"([A-Za-z0-9][A-Za-z0-9._-]{0,80})"
+
+    def __init__(self, lauf: Lauf, plan: dict):
+        self.lauf, self.norm = lauf, _abh()._norm
+        specs = [*plan["kern"], *plan["skill"], *plan["rest"]]
+        namen = {self.norm(m[1]) for m in (re.match(self.NAME, str(x)) for x in specs) if m}
+        self.geplant = len(namen)
+        # dlib steht in keiner Liste, es kommt ueber face-recognition – deshalb auch "gewohnt"
+        self.erwartet = namen | set(plan.get("gewohnt") or {})
+        self.gesehen: set[str] = set()
+        self.fertig: set[str] = set()
+        self.name, self.bau = "", False
+
+    def zeile(self, z: str) -> None:
+        z = z.strip()
+        if m := re.match(rf"Collecting {self.NAME}", z):
+            self.name, self.bau = m[1], False
+            self.gesehen.add(self.norm(m[1]))
+        elif m := re.match(rf"Building wheel for {self.NAME} \(.*\): (started|finished)", z):
+            self.name, self.bau = m[1], m[2] == "started"
+            if not self.bau:
+                self.fertig.add(self.norm(m[1]))
+        elif m := re.match(r"Preparing metadata \(.*\): (started|finished)", z):
+            # numpy uebersetzt sich schon hier, nicht erst bei "Building wheel"
+            self.bau = m[1] == "started"
+        else:
+            return
+        von = max(self.geplant, len(self.gesehen))
+        schwer = {n: g for n, g in SCHWER.items() if n in self.erwartet or n in self.gesehen}
+        ist = len(self.gesehen) + sum(g for n, g in schwer.items() if n in self.fertig)
+        self.lauf.paketstand(ist / max(1, von + sum(schwer.values())),
+                             {"name": self.name, "bau": self.bau, "nr": len(self.gesehen), "von": von})
 
 
 # ── Eigentuemer ──────────────────────────────────────────────────────────────
@@ -623,7 +694,7 @@ def paketplan(quelle: Path, skills: list[str], inst: dict[str, str], kern: bool,
 
 
 def _einheit(argv: list, eigenschaften: list[str], *, konto: str = "", lauf: Lauf | None = None,
-             timeout: int = 3600) -> subprocess.CompletedProcess:
+             timeout: int = 3600, zaehler: Paketzaehler | None = None) -> subprocess.CompletedProcess:
     """Befehl in einer eigenen, eingesperrten Einheit; die Ausgabe geht in das Protokoll."""
     grund = ["ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "NoNewPrivileges=yes", "UMask=0022",
              "ProtectKernelModules=yes", "ProtectKernelTunables=yes", "ProtectControlGroups=yes",
@@ -640,6 +711,8 @@ def _einheit(argv: list, eigenschaften: list[str], *, konto: str = "", lauf: Lau
     for z in p.stdout:
         z = z.rstrip()
         zeilen.append(z)
+        if zaehler:
+            zaehler.zeile(z)
         if lauf and re.match(r"(Building wheel|Successfully|ERROR|added \d+ packages|npm error)", z):
             lauf.zeile(z)
     rc = p.wait()
@@ -680,7 +753,8 @@ def raeder_bauen(lauf: Lauf, plan: dict, bau: Path) -> Path:
     (ein / "bau.sh").write_text("\n".join(zeilen) + "\n", encoding="utf-8")
     r = _einheit(["/bin/bash", "/mnt/ein/bau.sh"],
                  [f"BindReadOnlyPaths={ein}:/mnt/ein", f"BindPaths={arbeit}:/mnt/arbeit",
-                  f"BindPaths={raus}:/mnt/raus", *_unter_verbergen()], konto=BAUKONTO, lauf=lauf)
+                  f"BindPaths={raus}:/mnt/raus", *_unter_verbergen()], konto=BAUKONTO, lauf=lauf,
+                 zaehler=Paketzaehler(lauf, plan))
     if r.returncode != 0:
         raise Fehler("Pakete laden/bauen: " + " / ".join(r.stdout.splitlines()[-4:])[-400:])
     return raeder_uebernehmen(raus, bau / "raeder", plan["fest"])

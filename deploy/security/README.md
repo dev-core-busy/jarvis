@@ -178,7 +178,7 @@ root. Der Dienst schreibt nur noch in die `AUSNAHMEN` aus `backend/code_schutz.p
 (`data/`, `certs/`, `frontend_info_files/`, …). Regeln und Grenzen stehen am Anfang von
 `backend/broker/code_schutz.py`.
 
-Das Einschalten dauert etwa 10 bis 20 Minuten, der Dienst läuft bis zur Umstellung weiter:
+Das Einschalten dauert meist 5 bis 20 Minuten (der Fortschritt steht am Schalter), der Dienst läuft bis zur Umstellung weiter:
 
 1. `.git` frisch holen. Die Spitze muss signiert sein, der laufende Stand ihr Vorfahre.
 2. Python-Umgebung neu bauen, aus `requirements.lock`, den Skill-Locks und den Manifesten.

@@ -7,6 +7,11 @@
  * wer die Seite neu laedt oder waehrend des Neustarts ins Leere fragt, sieht danach
  * denselben Vorgang weiterlaufen.
  *
+ * Nach dem Start braucht der Vorgang einen Augenblick, bis er seinen Stand schreibt. Bis
+ * dahin kennt ihn die Statusantwort nicht – das ist "noch nicht da", nicht "zu Ende". (Auf
+ * DEV fragte die Seite deshalb am 2026-12-03 genau einmal und blieb auf "Wird vorbereitet"
+ * stehen, waehrend der Server nach gut 6 Minuten laengst fertig war.)
+ *
  * Vor dem Einschalten fragt die Seite den Broker, ob es ueberhaupt ginge ("pruefen",
  * aendert nichts). Ein und Aus brauchen den Freigabe-Code (wie fernzugang.js).
  */
@@ -23,6 +28,7 @@
     function json(r) { return r.json().catch(function () { return {}; }); }
 
     var TAKT_MS = 3000;
+    var OHNE_MELDUNG_MAX = 20;      // so viele Abfragen (rund 1 Minute) darf der Vorgang unbekannt bleiben
 
     var Cs = {
         _gebunden: false,
@@ -30,6 +36,8 @@
         _stand: null,
         _wecker: null,
         _beobachtet: '',    // Kennung des Vorgangs, dessen Ende hier gemeldet werden soll
+        _art: '',           // was hier gestartet wurde, bis der Vorgang sich selbst meldet
+        _ohneMeldung: 0,
 
         onShow: function () { this._bind(); this._gezeigt = true; return this.laden(); },
 
@@ -44,8 +52,11 @@
         laden: function () {
             var self = this;
             return fetch('/api/broker/code/status', { headers: authHeaders() })
-                .then(json)
-                .then(function (d) { self.zeigen(d && d.ok ? d : null); })
+                .then(function (r) {
+                    // Abgelaufene Anmeldung: weiterfragen hilft nicht, der Vorgang laeuft trotzdem
+                    if (self._beobachtet && (r.status === 401 || r.status === 403)) { self._abgemeldet(); return; }
+                    return json(r).then(function (d) { self.zeigen(d && d.ok ? d : null); });
+                })
                 .catch(function () { self.zeigen(null); });
         },
 
@@ -77,12 +88,26 @@
             if (!d && this._beobachtet) return this._wieder();
             this._stand = d;
             var lauf = (d && d.lauf) || {}, laeuft = !!lauf.laeuft, cb = $('csz-an');
-            if (cb) { cb.checked = !!(d && d.an) || (laeuft && lauf.art === 'an'); cb.disabled = !d || laeuft; }
+            var wartet = !!this._beobachtet && !laeuft && lauf.kennung !== this._beobachtet;
+            if (wartet && ++this._ohneMeldung > OHNE_MELDUNG_MAX) {
+                wartet = false;
+                this._beobachtet = '';
+                this._ergebnis('fehler', T('csz.verloren', 'Zu diesem Vorgang gibt es keine Rückmeldung mehr. Der Zustand oben ist der aktuelle.'));
+            }
+            if (cb) {
+                cb.checked = wartet ? this._art === 'an' : !!(d && d.an) || (laeuft && lauf.art === 'an');
+                cb.disabled = !d || laeuft || wartet;
+            }
             var st = $('csz-status');
             if (st) st.textContent = this.statusText(d);
+            if (wartet) {
+                this._laufend({ art: this._art });
+                return this._wieder();
+            }
             if (laeuft) {
                 this._beobachtet = lauf.kennung;
-                this._ergebnis('laeuft', this.schrittText(lauf));
+                this._ohneMeldung = 0;
+                this._laufend(lauf);
                 return this._wieder();
             }
             if (this._beobachtet && this._beobachtet === lauf.kennung) {
@@ -95,6 +120,67 @@
             var self = this;
             clearTimeout(this._wecker);
             this._wecker = setTimeout(function () { self.laden(); }, TAKT_MS);
+        },
+
+        _abgemeldet: function () {
+            clearTimeout(this._wecker);
+            this._beobachtet = '';
+            this._ergebnis('fehler', T('csz.abgemeldet', 'Die Anmeldung ist abgelaufen. Der Vorgang läuft auf dem Server weiter, nach dem Anmelden steht hier der Stand.'));
+        },
+
+        // Wo steht er? Schritt, Paket und was gerade lange dauert
+        standText: function (lauf) {
+            var teile = [], p = lauf.paket;
+            function setze(text, n, m) { return text.replace('{n}', n).replace('{m}', m); }
+            if (lauf.schritt_nr && lauf.schritte > 1) teile.push(setze(T('csz.f_schritt', 'Schritt {n} von {m}'), lauf.schritt_nr, lauf.schritte));
+            if (p && p.von) teile.push(setze(T('csz.f_paket', 'Paket {n} von {m}'), p.nr, p.von));
+            if (p && p.name) teile.push(p.bau ? T('csz.f_bau', '{paket} wird gebaut, große Pakete brauchen einige Minuten').replace('{paket}', function () { return p.name; }) : p.name);
+            return teile.join(' · ');
+        },
+
+        dauerText: function (lauf) {
+            var s = lauf.dauer_s, teile = [];
+            if (s >= 0) teile.push(T('csz.f_zeit', 'Läuft seit {zeit} min.').replace('{zeit}', Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2)));
+            if (lauf.art === 'an') teile.push(T('csz.f_dauer', 'Meist dauert es 5 bis 20 Minuten. Die Seite kann geschlossen werden, der Vorgang läuft auf dem Server weiter.'));
+            return teile.join(' ');
+        },
+
+        // Einmal aufbauen, danach nur fuellen – sonst faengt der Kreis bei jeder Abfrage neu an
+        _laufend: function (lauf) {
+            var el = $('csz-result');
+            if (!el) return;
+            if (!el.querySelector('.vis-progress-bar')) {
+                this._ergebnis('laeuft', ' ');
+                var text = document.createElement('span');
+                text.className = 'csz-schritt';
+                el.replaceChild(text, el.lastChild);
+                ['csz-stand', 'vis-progress-bar', 'csz-dauer'].forEach(function (k) {
+                    var z = document.createElement('div');
+                    z.className = k;
+                    el.appendChild(z);
+                });
+                var balken = el.querySelector('.vis-progress-bar'), fuell = document.createElement('div');
+                balken.setAttribute('role', 'progressbar');
+                balken.setAttribute('aria-valuemin', '0');
+                balken.setAttribute('aria-valuemax', '100');
+                fuell.className = 'vis-progress-fill vis-progress-pulse';
+                balken.appendChild(fuell);
+            }
+            function fuelle(klasse, inhalt) {
+                var z = el.querySelector(klasse);
+                z.textContent = inhalt;
+                z.style.display = inhalt ? '' : 'none';
+            }
+            fuelle('.csz-schritt', this.schrittText(lauf));
+            fuelle('.csz-stand', this.standText(lauf));
+            fuelle('.csz-dauer', this.dauerText(lauf));
+            var b = el.querySelector('.vis-progress-bar'), hat = typeof lauf.prozent === 'number';
+            b.style.display = hat ? '' : 'none';
+            if (hat) {
+                // Ein Rest bleibt sichtbar: bei 0 saehe man keinen Balken, nur eine Linie
+                b.firstChild.style.width = Math.max(2, Math.min(100, lauf.prozent)) + '%';
+                b.setAttribute('aria-valuenow', String(lauf.prozent));
+            }
         },
 
         _fertig: function (lauf) {
@@ -148,6 +234,8 @@
                 return self._post({ aktion: an ? 'an' : 'aus', nachweis: code }).then(function (d) {
                     if (!d || !d.ok) return fehler(d);
                     self._beobachtet = d.kennung;
+                    self._art = an ? 'an' : 'aus';
+                    self._ohneMeldung = 0;
                     return self.laden();
                 });
             }
@@ -161,7 +249,7 @@
                 self._ergebnis('ok', '');
                 if (!d || !d.ok) return fehler(d);
                 if (!d.moeglich) return fehler({ meldung: (d.gruende || []).join('; ') });
-                return los(T('csz.frage_an', 'Programmcode schützen? Die Python-Umgebung wird neu aufgebaut, das dauert 10 bis 20 Minuten. Am Ende startet der Dienst einmal neu, dabei werden alle Benutzer getrennt. Klappt etwas nicht, gilt der jetzige Zustand weiter.')
+                return los(T('csz.frage_an', 'Programmcode schützen? Die Python-Umgebung wird neu aufgebaut, das dauert meist 5 bis 20 Minuten. Am Ende startet der Dienst einmal neu, dabei werden alle Benutzer getrennt. Klappt etwas nicht, gilt der jetzige Zustand weiter.')
                     + ((d.hinweise || []).length ? '\n\n' + d.hinweise.join('\n') : ''));
             }).catch(function (e) { fehler({ error: e && e.message }); });
         }

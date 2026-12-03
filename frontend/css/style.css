@@ -5685,6 +5685,9 @@ body.light .kb-cl-spanne { color: #5b6678; }
     color: var(--text-primary); white-space: pre-wrap; word-break: break-word; }
 .sec-ssh-result.ok     { border-color: rgba(var(--success-rgb), 0.5); background: rgba(var(--success-rgb), 0.08); }
 .sec-ssh-result.fehler { border-color: rgba(var(--danger-rgb), 0.5);  background: rgba(var(--danger-rgb), 0.08); }
+/* Fortschritt des Code-Schutzes (code_schutz.js), Balken aus .vis-progress-* */
+.csz-stand, .csz-dauer { color: var(--text-secondary); margin-top: 4px; }
+.sec-ssh-result > .vis-progress-bar { margin-top: 8px; }
 /* Ausgangsfilter (ausgangsfilter.js): Tabellen mit Eingabefeldern, waagerecht
    rollbar statt die Spalten zu quetschen */
 .af-box { overflow-x: auto; }

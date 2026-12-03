@@ -18,7 +18,9 @@ VERSUCHT, nicht aus Rechtebits gefolgert.
      delegiert und fuehrt selbst kein git aus, das schreibt.
   9. Broker: Ein/Aus nur mit Freigabe-Code; Auftraege nennen nie Paketnamen.
  10. Startskript: mit Schutz kein ``chown -R`` auf den Dienst.
- 11. AIDE: erklaert genau den veranlassten Wechsel und den festgehaltenen Paketstand.
+ 11. Fortschritt: jeder Schritt einer Umstellung steht im Ablauf, der Anteil waechst nur,
+     die Paketzaehlung folgt der echten Ausgabe von pip.
+ 12. AIDE: erklaert genau den veranlassten Wechsel und den festgehaltenen Paketstand.
 
 Braucht mehrere Kennungen (newuidmap, /etc/subuid). Unter strace (ci_lauf.py --nur-betroffene)
 geht das nicht – dann einzeln starten.
@@ -388,12 +390,16 @@ def umstellen(gesund, geaendert=False):
     RUFE.write_text("")
     B._gesund = lambda lauf: gesund
     lauf = B.Lauf("k2", "an")
+    lauf.verlauf = []
+    schreiben = lauf._schreiben
+    lauf._schreiben = lambda: (lauf.verlauf.append((lauf.d["schritt"], lauf.d["schritt_nr"], lauf.d["prozent"])), schreiben())
     with contextlib.redirect_stdout(io.StringIO()):
         _, f = sicher(B.einschalten, lauf)
     return lauf, f
 
 
 lauf, f = umstellen(True, geaendert=True)
+VERLAUF_GUT = list(dict.fromkeys(lauf.verlauf))
 check("laeuft durch", f is None, f)
 check("Schalter an, Schutz wirkt", echt_konf()["CODE_SCHUTZ"] == "an" and B.abweichung() == "", B.abweichung())
 check("venv ist die neue – nichts aus der alten", (JARVIS / "venv/bin/python").read_text() == "neu\n" and not list((JARVIS / "venv").rglob("*boese*")))
@@ -412,6 +418,7 @@ liste = json.loads(gzip.open(ABLAGE / "venv_stand.json.gz", "rt").read())
 check("Pruefsummen der venv festgehalten", liste.get("bin/python") == hashlib.sha256(b"neu\n").hexdigest(), list(liste)[:3])
 
 lauf, f = umstellen(False)
+VERLAUF_ZURUECK = list(dict.fromkeys(lauf.verlauf))
 check("Dienst antwortet nicht: Fehler", isinstance(f, B.Fehler), f)
 check("… Schalter aus, alte venv und altes .git zurueck", echt_konf()["CODE_SCHUTZ"] == "aus" and (JARVIS / "venv/bin/python").read_text() == "alt\n"
       and "fsmonitor" in (JARVIS / ".git/config").read_text())
@@ -539,8 +546,75 @@ for rc, soll in ((3, True), (0, False), (1, False)):
     subprocess.run(["bash", "-c", stub + roh[a:e]], capture_output=True)
     check(f"Code-Schutz meldet {rc}: chown auf den Dienst {'laeuft' if soll else 'unterbleibt'}", ("-R" in log.read_text()) is soll, log.read_text())
 
-# ── 11. AIDE ─────────────────────────────────────────────────────────────────
-print("11. AIDE-Abgleich")
+# ── 11. Fortschritt ──────────────────────────────────────────────────────────
+print("11. Fortschritt")
+namen = [n for n, _ in B.ABLAUF["an"]]
+check("eine Umstellung geht genau die Schritte des Ablaufs", [(s, n) for s, n, _ in VERLAUF_GUT] == [(s, i + 1) for i, s in enumerate(namen)], VERLAUF_GUT)
+anteile = [p for *_, p in VERLAUF_GUT]
+check("der Anteil beginnt bei 0 und waechst mit jedem Schritt", anteile[:1] == [0] and all(a < b for a, b in zip(anteile, anteile[1:])) and anteile[-1] < 100, anteile)
+check("jeder Ablauf ergibt 100 Prozent", all(sum(g for _, g in a) == 100 for a in B.ABLAUF.values()), B.ABLAUF)
+check("Ruecknahme: kein Anteil mehr", VERLAUF_ZURUECK[-1] == ("zurueck", 0, None), VERLAUF_ZURUECK[-1:])
+
+lauf = B.Lauf("f1", "an")
+with contextlib.redirect_stdout(io.StringIO()):
+    lauf.schritt("holen", "x")
+    lauf.schritt("laden", "x")
+start_laden = lauf.d["prozent"]
+z = B.Paketzaehler(lauf, {"kern": ["aiohttp==3.14.4 \\\n    --hash=sha256:ab", "numpy==2.0.2 \\\n    --hash=sha256:cd"],
+                          "skill": ["dlib==20.0.0 \\\n    --hash=sha256:ef", "face-recognition-models==0.3.0"], "rest": ["pip"]})
+
+
+def pip_zeile(text):
+    """Ausgabezeile von pip, wie auf DEV am 2026-12-03 mitgeschrieben; gelesen wird die DATEI."""
+    z.zeile(text)
+    d = json.loads(Path(os.environ["JARVIS_CODE_LAUF"]).read_text())
+    return d["prozent"], d["paket"]
+
+
+_, p1 = pip_zeile("Collecting aiohttp==3.14.4 (from -r /mnt/ein/kern.txt (line 7))")
+check("erstes Paket: 1 von 5", p1 == {"name": "aiohttp", "bau": False, "nr": 1, "von": 5}, p1)
+pip_zeile("Collecting numpy==2.0.2 (from -r /mnt/ein/kern.txt (line 1326))")
+_, p2 = pip_zeile("  Preparing metadata (pyproject.toml): started")
+check("numpy baut schon beim Vorbereiten", p2["name"] == "numpy" and p2["bau"] is True and p2["nr"] == 2, p2)
+_, p2 = pip_zeile("  Preparing metadata (pyproject.toml): still running...")
+check("… 'still running' aendert nichts", p2["bau"] is True, p2)
+_, p2 = pip_zeile("  Preparing metadata (pyproject.toml): finished with status 'done'")
+check("… danach nicht mehr", p2["bau"] is False, p2)
+pip_zeile("Collecting dlib==20.0.0 (from -r /mnt/ein/skill.txt (line 1))")
+v1, _ = pip_zeile("Collecting face-recognition-models==0.3.0 (from -r /mnt/ein/skill.txt (line 9))")
+v2, p3 = pip_zeile("  Building wheel for numpy (pyproject.toml): finished with status 'done'")
+check("ein fertig uebersetztes grosses Paket bringt den Balken deutlich voran", v2 - v1 >= 20 and p3["bau"] is False, (v1, v2))
+v3, p3 = pip_zeile("  Building wheel for dlib (pyproject.toml): started")
+check("gebaut wird dlib, der Balken wartet", p3["name"] == "dlib" and p3["bau"] is True and v3 == v2, (v3, p3))
+pip_zeile("  Building wheel for dlib (pyproject.toml): finished with status 'done'")
+v4, p4 = pip_zeile("Collecting pip")
+ende_laden = sum(g for _, g in B.ABLAUF["an"][:2])
+check("alles geladen: der Schritt ist voll, nicht mehr", start_laden < v1 and v4 == ende_laden and p4["nr"] == p4["von"] == 5, (start_laden, v4, ende_laden))
+v5, p5 = pip_zeile("Collecting six (from irgendwas)")
+check("ein indirekt gebrauchtes Paket: nie mehr als alle, nie zurueck", v5 == v4 and p5["nr"] == p5["von"] == 6, (v5, p5))
+v6, p6 = pip_zeile("Collecting numpy==2.0.2 (from -r /mnt/ein/rest.txt)")
+check("dasselbe Paket zaehlt einmal", p6["nr"] == 6, p6)
+check("Fremdes in der Ausgabe ist kein Paketname", pip_zeile("Collecting <img src=x>")[1] == p6)
+for was, gewohnt in (("erwartet", {"dlib": "20.0.0"}), ("unerwartet", {})):
+    lauf = B.Lauf("f4", "an")
+    with contextlib.redirect_stdout(io.StringIO()):
+        lauf.schritt("laden", "x")
+    z = B.Paketzaehler(lauf, {"kern": ["aiohttp==1"], "skill": ["face-recognition==1"], "rest": [], "gewohnt": gewohnt})
+    pip_zeile("Collecting aiohttp==1")
+    w1, _ = pip_zeile("Collecting face-recognition==1")
+    w2, _ = pip_zeile("Collecting dlib>=19.7 (from face-recognition==1)")
+    w3, _ = pip_zeile("  Building wheel for dlib (pyproject.toml): finished with status 'done'")
+    check(f"dlib kommt nur indirekt ({was}): nie zurueck, am Ende ist der Schritt voll", w1 <= w2 and w3 == ende_laden, (w1, w2, w3))
+    check("… und erwartet bleibt bis zum Bau Platz im Balken", was != "erwartet" or w2 < ende_laden - 30, w2)
+check("der Paketstand steht nicht im Protokoll", not [q for q in lauf.d["protokoll"] if "Collecting" in q], lauf.d["protokoll"])
+check("ohne Ablauf kein Balken (Ausschalten)", B.Lauf("f2", "aus").d["prozent"] is None)
+lauf = B.Lauf("f3", "an")
+lauf.d["start"] -= 125
+lauf.ende(True)
+check("die Dauer rechnet der Server", 125 <= (B.lauf_lesen() or {}).get("dauer_s", -1) <= 130, B.lauf_lesen())
+
+# ── 12. AIDE ─────────────────────────────────────────────────────────────────
+print("12. AIDE-Abgleich")
 from backend import aide_abgleich as A  # noqa: E402
 if not A.W:
     print("ABBRUCH: AIDE-Testwurzel nicht wirksam")

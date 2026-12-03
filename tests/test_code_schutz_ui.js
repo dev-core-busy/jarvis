@@ -10,6 +10,9 @@
  *      startet nichts, der Schalter steht wieder wie vorher.
  *   3. Laufender Vorgang: Schritt mit drehendem Kreis, Schalter gesperrt; ein Ausfall des
  *      Servers (Neustart des Dienstes) beendet die Beobachtung nicht.
+ *      Gleich nach dem Start kennt der Server den Vorgang noch nicht – das ist kein Ende
+ *      (DEV 2026-12-03: eine Abfrage, danach blieb "Wird vorbereitet" fuer immer stehen).
+ *      Balken, Schritt, Paket und Laufzeit kommen vom Server; abgemeldet wird gesagt.
  *   4. Ende: Erfolg nennt Beiseitegelegtes, Fehler nennt den Grund; ein FRUEHERER Vorgang
  *      wird nach dem Laden der Seite nicht noch einmal gemeldet.
  *   5. Ausschalten mit Rueckfrage und Code, ohne Vorpruefung.
@@ -49,8 +52,9 @@ async function seite(status) {
         const a = { url: String(url), methode: (opt && opt.method) || 'GET', body: opt && opt.body ? JSON.parse(opt.body) : null };
         s.aufrufe.push(a);
         if (a.methode === 'GET' && s.stand === 'weg') return Promise.reject(new Error('Verbindung abgelehnt'));
+        if (a.methode === 'GET' && s.stand === '401') return Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({ detail: 'x' }) });
         const inhalt = a.methode === 'GET' ? s.stand : (a.body.aktion === 'pruefen' ? s.pruef : s.antwort);
-        return Promise.resolve({ ok: true, json: () => Promise.resolve(inhalt) });
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(inhalt) });
     };
     w.fetch = f; global.fetch = f;
     // Den Takt von Hand schlagen statt Sekunden zu warten
@@ -120,8 +124,38 @@ async function seite(status) {
     check('Dienst startet neu: die Anzeige bleibt, gefragt wird weiter', /geladen und gebaut/.test(s.text()) && s.wecker.length === 1, s.text() + ' ' + s.wecker.length);
     s.stand = stand(Object.assign({ lauf: vorgang({ laeuft: false, erfolg: true, schritt: '', aussortiert: ['backend/boese.py'] }) }, AN)); await s.takt();
 
+    const alt = vorgang({ kennung: 'k0', laeuft: false, erfolg: true });
+    for (const [was, vorher] of [['keinen Vorgang', null], ['nur einen frueheren', alt]]) {
+        const t = await seite(stand({ lauf: vorher })); await t.klick();
+        check(`gleich nach dem Start kennt der Server ${was}: es wird weitergefragt`, /Wird vorbereitet/.test(t.text()) && t.wecker.length === 1 && t.$('csz-an').checked && t.$('csz-an').disabled, t.text() + ' ' + t.wecker.length);
+        t.stand = stand({ lauf: vorgang() }); await t.takt();
+        check('… dann steht der Schritt da', /geladen und gebaut/.test(t.text()), t.text());
+        t.stand = stand(Object.assign({ lauf: vorgang({ laeuft: false, erfolg: true }) }, AN)); await t.takt();
+        check('… und am Ende das Ergebnis', /ist geschützt/.test(t.text()) && !t.wecker.length, t.text());
+    }
+    let t = await seite(stand(AN)); await t.klick();
+    check('ebenso beim Ausschalten: der Schalter steht schon auf aus', !t.$('csz-an').checked && t.$('csz-an').disabled && t.wecker.length === 1 && !/5 bis 20/.test(t.text()), t.text());
+    t = await seite(stand()); await t.klick();
+    let n = 0; while (t.wecker.length && n < 100) { n++; await t.takt(); }
+    check('meldet er sich nie, hoert das Fragen auf und wird gesagt', n >= 5 && n < 100 && /keine Rückmeldung/.test(t.text()) && !t.$('csz-an').disabled && !t.$('csz-an').checked, n + ' ' + t.text());
+    t = await seite(stand({ lauf: vorgang() })); t.stand = '401'; await t.takt();
+    check('Anmeldung abgelaufen: wird gesagt, kein ewiges Weiterfragen', /Anmeldung ist abgelaufen/.test(t.text()) && !t.wecker.length, t.text());
+
+    const weit = (x) => vorgang(Object.assign({ prozent: 37, schritt_nr: 2, schritte: 6, dauer_s: 192, paket: { name: 'numpy', bau: true, nr: 65, von: 171 } }, x || {}));
+    t = await seite(stand({ lauf: weit() }));
+    const balken = () => t.$('csz-result').querySelector('[role=progressbar]');
+    check('Balken zeigt den Anteil des Servers', !!balken() && balken().style.display !== 'none' && balken().firstChild.style.width === '37%' && balken().getAttribute('aria-valuenow') === '37', balken() && balken().outerHTML);
+    check('Schritt, Paket und was gerade lange dauert', /Schritt 2 von 6 · Paket 65 von 171 · numpy wird gebaut/.test(t.text()), t.text());
+    check('Laufzeit und wie lange es meist dauert', /Läuft seit 3:12 min/.test(t.text()) && /5 bis 20 Minuten/.test(t.text()) && /geschlossen werden/.test(t.text()), t.text());
+    const kreis = t.$('csz-result').querySelector('.jv-pkg-spin');
+    t.stand = stand({ lauf: weit({ prozent: 60, dauer_s: 245, paket: { name: '<b>x</b>', bau: false, nr: 120, von: 171 } }) }); await t.takt();
+    check('naechster Stand: Balken waechst, der Kreis faengt nicht neu an', balken().firstChild.style.width === '60%' && t.$('csz-result').querySelector('.jv-pkg-spin') === kreis && /4:05/.test(t.text()), t.text());
+    check('Paketnamen sind Text, kein Markup', !t.$('csz-result').querySelector('b') && t.text().indexOf('<b>x</b>') > 0);
+    t.stand = stand({ lauf: weit({ schritt: 'zurueck', prozent: null, schritt_nr: 0, paket: null }) }); await t.takt();
+    check('Ruecknahme: kein Balken, kein Schrittzaehler', balken().style.display === 'none' && !/Schritt \d/.test(t.text()) && /vorige Zustand wird/.test(t.text()), t.text());
+
     console.log('4. Ende');
-    check('Erfolg nennt das Beiseitegelegte, Schalter frei', /ist geschützt.*1 Datei.*backend\/boese\.py/.test(s.text()) && !s.$('csz-an').disabled && !s.wecker.length && !s.$('csz-result').querySelector('.jv-pkg-spin'), s.text());
+    check('Erfolg nennt das Beiseitegelegte, Schalter frei', /ist geschützt.*1 Datei.*backend\/boese\.py/.test(s.text()) && !s.$('csz-an').disabled && !s.wecker.length && !s.$('csz-result').querySelector('.jv-pkg-spin, [role=progressbar]'), s.text());
     s = await seite(stand({ lauf: vorgang() }));
     s.stand = stand({ lauf: vorgang({ laeuft: false, erfolg: false, fehler: 'Import-Test: kaputt' }) }); await s.takt();
     check('Fehler nennt den Grund und dass der alte Zustand gilt', /vorige Zustand gilt weiter: Import-Test: kaputt/.test(s.text()) && !s.$('csz-an').checked, s.text());

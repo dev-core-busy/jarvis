@@ -12133,8 +12133,8 @@ async def broker_ausgang_status(request: Request, user: str = Depends(require_lo
 @app.post("/api/broker/ausgang")
 async def broker_ausgang(request: Request, user: str = Depends(require_local_auth)):
     """Ausgangsfilter pruefen/speichern/entfernen (Admin). Body: {aktion:
-    pruefen|speichern|entfernen|warnung_zuruecksetzen, text, nachweis}. Alles ausser
-    pruefen braucht den Freigabe-Code (der BROKER prueft ihn); pruefen schreibt
+    pruefen|speichern|entfernen|warnung_zuruecksetzen, text, nachweis}. speichern und
+    entfernen brauchen den Freigabe-Code (der BROKER prueft ihn); pruefen schreibt
     nichts. Speichern, Entfernen und warnung_zuruecksetzen nehmen die Warnung am
     Zahnrad weg (``ueberwachung.ausgang_quittieren``), ``entfernt`` nennt die Pakete."""
     try:

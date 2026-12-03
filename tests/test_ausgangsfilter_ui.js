@@ -24,8 +24,8 @@
  *   6c. Gleiches Ziel = eine Zeile mit Portliste, in beiden Tabellen.
  *   7. Loeschen entfernt genau die Zeile und behaelt die Eingaben der anderen;
  *      ein Sprachwechsel behaelt sie ebenfalls.
- *   7b. Warnung am Zahnrad: steht mit Anzahl da, "Warnung zuruecksetzen" nur mit
- *      Rueckfrage und Code; danach neu geladen und Badge nachgezogen. Speichern
+ *   7b. Warnung am Zahnrad: steht mit Anzahl da, "Warnung zuruecksetzen" mit
+ *      Rueckfrage, ohne Code; danach neu geladen und Badge nachgezogen. Speichern
  *      zieht beides ebenfalls nach; nicht abrufbar ist nicht "keine Warnung".
  *   8. Laufender Vorgang mit drehendem Kreis; abgewiesener Code im Klartext.
  */
@@ -425,20 +425,19 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
     check('Warnung steht mit der Summe beider Befunde da (ohne SSH), Knopf sichtbar', dw.zu && dw.knopf && /\b130 /.test(dw.text), JSON.stringify(dw));
     s.w.__confirm = false; klick(s.w, 'af-warnung-weg'); await warte(5);
     check('Rueckfrage verneint: kein Aufruf', posts(s).length === 0);
-    s.w.__confirm = true; s.w.__prompt = null; klick(s.w, 'af-warnung-weg'); await warte(5);
-    check('Code abgebrochen: kein Aufruf', posts(s).length === 0);
-    s.w.__prompt = '123 456'; antw[UE] = ohneW; klick(s.w, 'af-warnung-weg'); await warte(15);
+    let codeFragen = 0; s.w.prompt = () => { codeFragen++; return null; };
+    s.w.__confirm = true; antw[UE] = ohneW; klick(s.w, 'af-warnung-weg'); await warte(15);
     let pw = posts(s);
-    check('mit Code: genau ein Aufruf, richtige Aktion', pw.length === 1 && pw[0].pfad === AG && pw[0].body.aktion === 'warnung_zuruecksetzen' && pw[0].body.nachweis === '123456', JSON.stringify(pw));
+    check('bestaetigt: genau ein Aufruf, richtige Aktion, keine Code-Abfrage', pw.length === 1 && pw[0].pfad === AG && pw[0].body.aktion === 'warnung_zuruecksetzen' && codeFragen === 0, JSON.stringify(pw) + codeFragen);
     dw = dieW(s.w);
     check('danach: Warnung und Knopf weg, Erfolg am Knopf, Badge nachgezogen', !dw.zu && !dw.knopf && /zurückgesetzt/.test(text(s.w, 'af-warnung-result')) && badge === 1, JSON.stringify(dw) + badge);
     check('letzte Ruecksetzung genannt, Konto als TEXT', /<b id=boese>x/.test(text(s.w, 'af-warnung-quittung')) && !s.w.document.getElementById('boese'), text(s.w, 'af-warnung-quittung'));
     s.w.close();
 
-    antw = { [UE]: mitW, [AG]: { ok: false, grund: 'nachweis_falsch' } };
+    antw = { [UE]: mitW, [AG]: { ok: false, meldung: 'Zustand gesperrt' } };
     s = await seite(stand(), antw);
     klick(s.w, 'af-warnung-weg'); await warte(15);
-    check('abgewiesener Code: Fehler am Knopf, Warnung bleibt, Knopf wieder frei', /Fehlgeschlagen/.test(text(s.w, 'af-warnung-result')) && dieW(s.w).knopf
+    check('Fehlschlag: Grund am Knopf, Warnung bleibt, Knopf wieder frei', /Fehlgeschlagen: Zustand gesperrt/.test(text(s.w, 'af-warnung-result')) && dieW(s.w).knopf
         && s.w.document.getElementById('af-warnung-weg').disabled === false, text(s.w, 'af-warnung-result'));
     // Speichern nimmt die Warnung serverseitig mit weg – Anzeige und Badge folgen
     badge = 0; s.w.JarvisSettingsBtn = { aktualisiere: () => { badge++; } };

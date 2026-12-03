@@ -17,7 +17,8 @@ Zusagen:
       ``zurueck``.
   [4] Freigabe-Code (meta.py): speichern und entfernen nur mit gueltigem
       Code, pruefen ohne; jede Entscheidung steht im Audit.
-  [4b] Warnung am Zahnrad (DEV 2026-12-03): zuruecksetzen nur mit Code;
+  [4b] Warnung am Zahnrad (DEV 2026-12-03): zuruecksetzen OHNE Code
+      (Betreiberentscheid), auditiert;
       ein gelungenes Speichern nimmt sie mit weg, ein gescheitertes nicht.
   [5] Status: Konfiguration, Gueltigkeit, geladen/Policy, Unit und Treffer;
       "Protokoll nicht lesbar" ist etwas anderes als "keine Zeilen".
@@ -279,12 +280,9 @@ check("Audit: abgewiesene und ausgefuehrte Speicherung",
       ("broker.ausgang:speichern", "abgewiesen") in ops and ("broker.ausgang:speichern", "executed") in ops, ops)
 
 print("[4b] Warnung am Zahnrad")
-ue_vor = warnung_stellen()
+warnung_stellen()
 r = meta.behandeln("broker.ausgang", {"aktion": "warnung_zuruecksetzen", "by": "admin"})
-check("zuruecksetzen ohne Code: abgewiesen, Warnung steht noch",
-      r.get("grund") == "nachweis_fehlt" and UE_Z.read_text() == ue_vor, r)
-r = mit_code("warnung_zuruecksetzen")
-check("zuruecksetzen mit Code: Warnung weg, Anzahl genannt, Konfiguration unberuehrt",
+check("zuruecksetzen ohne Code: Warnung weg, Anzahl genannt, Konfiguration unberuehrt",
       r.get("ok") is True and r.get("entfernt") == 7 and not json.loads(UE_Z.read_text())["befunde"]
       and KONF.read_text() == GUT, r)
 ue_vor = warnung_stellen()
@@ -300,9 +298,8 @@ check("Ueberwachung unlesbar: Speichern gelingt trotzdem, ohne Behauptung",
 UE_Z.unlink()
 audit = [json.loads(z) for z in (SK / "audit.jsonl").read_text().splitlines() if z.strip()]
 ops = [(e.get("key"), e.get("decision")) for e in audit]
-check("Audit: Zuruecksetzen abgewiesen und ausgefuehrt",
-      ("broker.ausgang:warnung_zuruecksetzen", "abgewiesen") in ops
-      and ("broker.ausgang:warnung_zuruecksetzen", "executed") in ops, ops[-6:])
+check("Audit: Zuruecksetzen steht drin",
+      ("broker.ausgang:warnung_zuruecksetzen", "executed") in ops, ops[-6:])
 
 print("[5] Status")
 (SK / "journal").write_text("\n".join(zeilen[:3]) + "\n")

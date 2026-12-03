@@ -17,7 +17,7 @@
  *   - Pruefen (ohne Code, schreibt nichts); Speichern und anwenden (mit Code)
  *     nur bei eingeschaltetem Filter – sonst schaltete Speichern ihn still ein
  *   - Warnung am Zahnrad (Serverueberwachung, aus_dienst/aus_drop): anzeigen und
- *     zuruecksetzen (mit Code). Speichern und Ausschalten setzen sie mit zurueck;
+ *     zuruecksetzen (ohne Code, Betreiberentscheid 2026-12-03). Speichern und Ausschalten setzen sie mit zurueck;
  *     vorher blieb sie nach dem Freigeben bis zu 24 h stehen (DEV 2026-12-03)
  *
  * Kommentare der Datei bleiben erhalten: Kopfzeilen vor der ersten Regel
@@ -308,21 +308,14 @@
             try { if (window.JarvisSettingsBtn) window.JarvisSettingsBtn.aktualisiere(); } catch (e) { /* der Takt holt es nach */ }
         },
 
-        _codeFragen: function () {
-            var c = fz() ? fz()._code() : window.prompt(T('security.broker_code_prompt', 'Freigabe-Code:'), '');
-            return c === null ? null : String(c).replace(/\D/g, '');
-        },
-
         warnungZuruecksetzen: function () {
             var self = this, knopf = $('af-warnung-weg');
             if (!window.confirm(T('af.warnung_frage', 'Warnung zum Ausgangsfilter zurücksetzen? Die Meldung am Zahnrad verschwindet. Wird erneut eine Verbindung abgewiesen, erscheint sie wieder.'))) return;
-            var c = self._codeFragen();
-            if (c === null) return;
             if (knopf) knopf.disabled = true;
             self._ergebnis('laeuft', T('af.warnung_laeuft', 'Wird zurückgesetzt …'), 'af-warnung-result');
             return fetch('/api/broker/ausgang', {
                 method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
-                body: JSON.stringify({ aktion: 'warnung_zuruecksetzen', nachweis: c })
+                body: JSON.stringify({ aktion: 'warnung_zuruecksetzen' })
             }).then(function (r) { return r.json().catch(function () { return {}; }); })
               .then(function (d) {
                   if (d && d.ok) {
@@ -545,9 +538,9 @@
                             ? T('af.frage_an', 'Ausgangsfilter mit den Freigaben aus der Tabelle einschalten?')
                             : T('af.frage_speichern', 'Freigaben speichern und anwenden?')));
                 if (!window.confirm(frage)) { abbruch(); return; }
-                var c = self._codeFragen();
+                var c = fz() ? fz()._code() : window.prompt(T('security.broker_code_prompt', 'Freigabe-Code:'), '');
                 if (c === null) { abbruch(); return; }
-                body.nachweis = c;
+                body.nachweis = String(c).replace(/\D/g, '');
             }
             self._belegt = true;
             ['af-pruefen', 'af-speichern', 'af-an'].forEach(function (id) { var b = $(id); if (b) b.disabled = true; });

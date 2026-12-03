@@ -206,8 +206,9 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         return ausgang.status(args.get("stunden", ausgang.STUNDEN_VORGABE))
     # pruefen schreibt nichts (Wegwerf-Kopie) und braucht keinen Code;
     # speichern und entfernen entscheiden, was der Server nach aussen darf.
-    # warnung_zuruecksetzen nimmt die Meldung am Zahnrad weg – mit Code aus
-    # demselben Grund wie broker.ssh_fehl_zuruecksetzen (K2).
+    # warnung_zuruecksetzen nimmt nur die Meldung am Zahnrad weg – OHNE Code
+    # (Betreiberentscheid 2026-12-03, anders als broker.ssh_fehl_zuruecksetzen):
+    # der Filter sperrt weiter, Journal und Audit behalten alles.
     if op == "broker.ausgang":
         from backend.broker import ausgang
         aktion = str(args.get("aktion", ""))
@@ -216,9 +217,10 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
             return ausgang.pruefen(args.get("text"))
         if aktion not in ("speichern", "entfernen", "warnung_zuruecksetzen"):
             return {"ok": False, "meldung": f"Unbekannte Aktion: {aktion[:40]}"}
-        fehler = _nachweis(args, by, op, audit_key, peer)
-        if fehler:
-            return fehler
+        if aktion != "warnung_zuruecksetzen":
+            fehler = _nachweis(args, by, op, audit_key, peer)
+            if fehler:
+                return fehler
         from backend import ueberwachung
         if aktion == "warnung_zuruecksetzen":
             erg = ueberwachung.ausgang_quittieren(by)

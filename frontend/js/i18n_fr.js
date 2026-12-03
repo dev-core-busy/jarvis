@@ -3812,6 +3812,7 @@ _I18N.fr = {
     "tv.d.fehleranalyse": "Analyse d'erreurs",
     "tv.d.jira_assist": "Assistant Jira",
     "tv.d.mail_zusammenfassung": "Résumé d'e-mails",
+    "tv.d.mail_postfach": "Assistant de messagerie",
     "tv.d.knowledge_compactor": "Compactage des connaissances",
     "tv.d.learning": "Apprentissage automatique",
     "tv.d.loesungsarchiv": "Archive de solutions",

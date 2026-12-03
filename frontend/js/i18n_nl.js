@@ -3813,6 +3813,7 @@ _I18N.nl = {
     "tv.d.fehleranalyse": "Foutanalyse",
     "tv.d.jira_assist": "Jira-assistent",
     "tv.d.mail_zusammenfassung": "E-mailsamenvatting",
+    "tv.d.mail_postfach": "Postvakassistent",
     "tv.d.knowledge_compactor": "Kennis comprimeren",
     "tv.d.learning": "Automatisch leren",
     "tv.d.loesungsarchiv": "Oplossingenarchief",

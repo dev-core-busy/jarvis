@@ -26,6 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 WAECHTER = ROOT / "tests" / "test_skill_lock.py"
 L = "skills/ai_mouse/requirements.lock"
 M = "skills/ai_mouse/skill.json"
+LA = "skills/anonymisierer/requirements.lock"
+W = "tests/test_skill_lock.py"
 
 
 def _zeile(muster):
@@ -59,8 +61,17 @@ PROBEN = [
      lambda: '    "opencv-python-headless==4.13.0.92",\n    "tldextract==1.0.0"\n'),
     ("Kopf ohne Erzeuger", L,
      lambda: "--skill ai_mouse – NICHT", lambda: "– NICHT"),
+    # Abschnitt 6 (sentencepiece/protobuf, ECHT 2026-12-03): je EIN Weg zum Treffer.
+    ("Lock zurueck auf sentencepiece 0.2.3 (pb2 verlangt protobuf 7)", LA,
+     lambda: "sentencepiece==0.2.2 \\\n", lambda: "sentencepiece==0.2.3 \\\n"),
+    ("Gencode-Tabelle: 0.2.2 verlangt protobuf 7.36.1", W,
+     lambda: '    "0.2.2": None,', lambda: '    "0.2.2": (7, 36, 1),'),
+    ("Gencode-Tabelle: 0.2.2 nicht nachgemessen", W,
+     lambda: '    "0.2.2": None,', lambda: '    "0.2.9": None,'),
+    ("protobuf weder in Skill- noch Kern-Lock (nur Abschnitt 6)", W,
+     lambda: 'pb = ver.get("protobuf") or kern.get("protobuf")', lambda: 'pb = None'),
 ]
-DATEIEN = [L, M, "tests/test_skill_lock.py"]
+DATEIEN = [L, M, LA, W]
 
 
 def md5(p):

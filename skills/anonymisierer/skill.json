@@ -13,7 +13,9 @@
         "presidio-analyzer==2.2.365",
         "spacy==3.8.18",
         "de-core-news-md @ https://github.com/explosion/spacy-models/releases/download/de_core_news_md-3.8.0/de_core_news_md-3.8.0-py3-none-any.whl#sha256=b903f59220f1e76dd672acdaa7fa454d6703fe056c5ccd6457820e70874116d0",
-        "gliner==0.2.30"
+        "gliner==0.2.30",
+        "sentencepiece<0.2.3",
+        "protobuf>=5.29,<7"
     ],
     "data_dirs": [],
     "config_schema": {

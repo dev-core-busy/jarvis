@@ -678,6 +678,85 @@ check('id="anon-an"' in ch and ch.find("/static/js/anonym_chat.js?v=") < ch.find
       and ch.find("/static/js/anonym_rueckfrage.js?v=") < ch.find("/static/js/anonym_chat.js?v="),
       "Chat: Schalter im Markup, Module vor chat.js")
 
+# ── GLiNER im Hilfsprozess: torch folgt der OpenMP-Grenze (DEV/ECHT 2026-12-03) ──
+# Gemessen: mit OMP_THREAD_LIMIT=1 und torch auf 8 Threads liefert GLiNER STILL
+# eine leere Liste. Die Attrappe bildet genau das nach (leer, solange torch mehr
+# Threads hat als die Grenze) – gemessen wird also die WIRKUNG, nicht der Aufruf.
+print("\n[GLiNER] torch folgt OMP_THREAD_LIMIT")
+import importlib.util  # noqa: E402
+import os  # noqa: E402
+
+
+class _TorchAttrappe(types.ModuleType):
+    def __init__(self):
+        super().__init__("torch")
+        self.n = 8
+
+    def get_num_threads(self):
+        return self.n
+
+    def set_num_threads(self, n):
+        self.n = int(n)
+
+
+_torch = _TorchAttrappe()
+
+
+class _GlinerAttrappe:
+    @classmethod
+    def from_pretrained(cls, name):
+        return cls()
+
+    def predict_entities(self, text, labels, threshold=0.5):
+        grenze = int(os.environ.get("OMP_THREAD_LIMIT") or 0)
+        if grenze and _torch.n > grenze:
+            return []
+        i = text.find("Erika Mustermann")
+        return [] if i < 0 else [{"start": i, "end": i + 16, "label": "person", "score": 1.0}]
+
+
+_gl_mod = types.ModuleType("gliner")
+_gl_mod.GLiNER = _GlinerAttrappe
+_vorher_mod = {k: sys.modules.get(k) for k in ("torch", "gliner")}
+_vorher_env = os.environ.get("OMP_THREAD_LIMIT")
+_vorher_out = sys.stdout
+sys.modules["torch"], sys.modules["gliner"] = _torch, _gl_mod
+try:
+    _spec = importlib.util.spec_from_file_location("_helfer_probe", ROOT / "backend" / "anonym_helfer.py")
+    H = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(H)          # lenkt sys.stdout um – unten zurueck
+    sys.stdout = _vorher_out
+    _t = "Bitte rufen Sie Erika Mustermann zurueck."
+    # Positivkontrolle: die Attrappe stellt den Fehler WIRKLICH her.
+    os.environ["OMP_THREAD_LIMIT"] = "1"
+    _torch.n = 8
+    check(_GlinerAttrappe().predict_entities(_t, ["person"]) == [],
+          "Positivkontrolle: Attrappe liefert leer bei torch 8 / Grenze 1")
+    _r = H.gliner([_t], ["person"], 0.5, "")
+    check(_r and _r[0] and _t[_r[0][0]["start"]:_r[0][0]["end"]] == "Erika Mustermann",
+          "mit OMP_THREAD_LIMIT=1 findet GLiNER den Namen (torch auf die Grenze gesetzt)", _r)
+    check(_torch.n == 1, "torch-Threads = Grenze", _torch.n)
+    # Ohne Grenze bleibt torch unberuehrt.
+    del os.environ["OMP_THREAD_LIMIT"]
+    H._gliner_modell = None
+    _torch.n = 8
+    H.gliner([_t], ["person"], 0.5, "")
+    check(_torch.n == 8, "ohne Grenze bleibt torch bei seiner Threadzahl", _torch.n)
+except Exception as e:  # noqa: BLE001
+    sys.stdout = _vorher_out
+    check(False, "GLiNER-Abschnitt lief durch", f"{type(e).__name__}: {e}")
+finally:
+    sys.stdout = _vorher_out
+    for _k, _v in _vorher_mod.items():
+        if _v is None:
+            sys.modules.pop(_k, None)
+        else:
+            sys.modules[_k] = _v
+    if _vorher_env is None:
+        os.environ.pop("OMP_THREAD_LIMIT", None)
+    else:
+        os.environ["OMP_THREAD_LIMIT"] = _vorher_env
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nErgebnis: {OK} OK, {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

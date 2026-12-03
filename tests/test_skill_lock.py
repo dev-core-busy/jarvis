@@ -128,6 +128,57 @@ for lk in locks:
     check(f"{s}: Kopf nennt den Erzeuger",
           f"deploy/lock_erneuern.py --skill {s}" in text.split("\n", 1)[0], text[:120])
 
+# ── 6. sentencepiece passt zu protobuf ─────────────────────────────────────
+# ⚠ WARUM (ECHT 2026-12-03): GLiNER fiel bei JEDEM Aufruf aus. sentencepiece
+# 0.2.3 bringt ein ``sentencepiece_model_pb2`` mit, das protobuf >= 7.36.1
+# verlangt (``ValidateProtobufRuntimeVersion``); auf den Servern laeuft protobuf
+# 6.33 (google-api-core u. a. verlangen < 7). transformers konnte den
+# SentencePiece-Tokenizer von mdeberta nicht lesen, fiel auf tiktoken zurueck
+# und warf "`tiktoken` is required". Zudem stand protobuf in KEINER Lock – eine
+# Neuinstallation ohne google-Pakete haette es gar nicht gehabt.
+# Regel: jede Lock mit sentencepiece fuehrt protobuf (selbst oder ueber die
+# Kern-Lock), und die Gencode-Fassung der sentencepiece-Version passt dazu.
+# Eine UNBEKANNTE sentencepiece-Version ist ein FAIL: ihr pb2 muss erst
+# nachgemessen und hier eingetragen werden (``unzip -p <rad>
+# sentencepiece/sentencepiece_model_pb2.py | head -20``).
+SP_GENCODE = {
+    "0.2.1": None,            # pb2 ohne Laufzeitpruefung (gemessen 2026-12-03)
+    "0.2.2": None,            # dito
+    "0.2.3": (7, 36, 1),      # "Protobuf Python Version: 7.36.1"
+}
+
+
+def _pb_passt(gencode, pb):
+    """Regel von protobuf: Laufzeit nicht aelter als Gencode, gleiche Hauptversion."""
+    if gencode is None:
+        return Version(pb) >= Version("3.20")  # builder-Modul ab 3.20
+    v = Version(pb)
+    return v.major == gencode[0] and v.release[:3] >= gencode
+
+
+print("\n── 6. sentencepiece passt zu protobuf")
+# .get statt [..]: eine fehlende Fassung soll FAIL melden, nicht werfen.
+check("Positivkontrolle: 0.2.3 verlangt protobuf 7.36.1 (6.33.6 passt nicht)",
+      SP_GENCODE.get("0.2.3") is not None and not _pb_passt(SP_GENCODE.get("0.2.3"), "6.33.6")
+      and _pb_passt(SP_GENCODE.get("0.2.3"), "7.36.1"))
+check("Positivkontrolle: 0.2.2 mit protobuf 6.33.6 passt",
+      "0.2.2" in SP_GENCODE and _pb_passt(SP_GENCODE.get("0.2.2"), "6.33.6"))
+mit_sp = 0
+for lk in [ROOT / "requirements.lock", *locks]:
+    ver = versionen(lk.read_text(encoding="utf-8"))
+    sp = ver.get("sentencepiece")
+    if sp is None:
+        continue
+    mit_sp += 1
+    name = lk.relative_to(ROOT)
+    pb = ver.get("protobuf") or kern.get("protobuf")
+    check(f"{name}: protobuf gefuehrt (neben sentencepiece {sp})", pb is not None, pb)
+    check(f"{name}: sentencepiece {sp} nachgemessen (in SP_GENCODE)", sp in SP_GENCODE, sp)
+    if pb is not None and sp in SP_GENCODE:
+        check(f"{name}: sentencepiece {sp} laeuft mit protobuf {pb}",
+              _pb_passt(SP_GENCODE[sp], pb), (SP_GENCODE[sp], pb))
+check("Positivkontrolle: mindestens eine Lock fuehrt sentencepiece (anonymisierer)", mit_sp >= 1, mit_sp)
+
 print("\n" + "=" * 60)
 print(f"Ergebnis: {OK} OK, {FAIL} FAIL")
 print("=" * 60)

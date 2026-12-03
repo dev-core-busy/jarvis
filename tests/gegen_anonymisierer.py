@@ -37,6 +37,10 @@ JSDOM = ROOT / "node_modules" / "jsdom"
 
 # (Name, Datei relativ zur Wurzel, alt, neu, Waechter "py"|"js")
 PROBEN = [
+    ("GLiNER: torch nicht auf die OpenMP-Grenze gesetzt", "backend/anonym_helfer.py",
+     "        _torch_threads_begrenzen()\n", "", "py"),
+    ("GLiNER: Grenze gelesen, aber nie angewandt", "backend/anonym_helfer.py",
+     "    if torch.get_num_threads() > grenze:\n", "    if False:\n", "py"),
     ("IBAN-Pruefziffer immer gueltig", "backend/anonym_regeln.py",
      "    return int(zahl) % 97 == 1\n", "    return True\n", "py"),
     ("Geheimnis verliert gegen laengeren Treffer", "backend/anonym_regeln.py",

@@ -158,6 +158,27 @@ _gliner_modell = None
 _gliner_name = ""
 
 
+def _torch_threads_begrenzen() -> None:
+    """torch auf die OpenMP-Grenze des Prozesses setzen, BEVOR GLiNER rechnet.
+
+    ⚠ WARUM (DEV 2026-12-03, gemessen): der Dienst startet diesen Prozess mit
+    ``OMP_THREAD_LIMIT=1`` (``anonymisieren._Helfer._starten``). torch richtet
+    seinen Pool trotzdem nach der Kernzahl ein (8) – und GLiNER liefert dann
+    STILL eine leere Trefferliste, ohne Fehler (auch mit Grenze 2). Mit
+    ``torch.set_num_threads`` auf die Grenze stimmt das Ergebnis wieder, mit
+    derselben Rechenlast-Bremse. Ohne Grenze bleibt torch unberuehrt."""
+    import os  # noqa: PLC0415
+    try:
+        grenze = int(os.environ.get("OMP_THREAD_LIMIT") or 0)
+    except ValueError:
+        grenze = 0
+    if grenze < 1:
+        return
+    import torch  # noqa: PLC0415
+    if torch.get_num_threads() > grenze:
+        torch.set_num_threads(grenze)
+
+
 def gliner(texte: list, labels: list, schwelle: float, modell: str) -> list:
     """GLiNER-Namenserkennung (zuschaltbar, Apache-2.0). Das Modell wird erst
     beim ERSTEN Gebrauch geladen – wer den Schalter nie setzt, bezahlt keinen
@@ -166,6 +187,7 @@ def gliner(texte: list, labels: list, schwelle: float, modell: str) -> list:
     global _gliner_modell, _gliner_name
     modell = modell or "urchade/gliner_multi_pii-v1"
     if _gliner_modell is None or _gliner_name != modell:
+        _torch_threads_begrenzen()
         from gliner import GLiNER  # noqa: PLC0415
         _gliner_modell = GLiNER.from_pretrained(modell)
         _gliner_name = modell

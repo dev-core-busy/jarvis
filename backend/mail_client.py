@@ -144,6 +144,11 @@ class MailNachricht:
     kategorien: list[str] = field(default_factory=list)
     anhaenge: list[str] = field(default_factory=list)
     hat_anhaenge: bool = False
+    # Was beim Einlesen wegfiel (unsichtbarer Text, ``mail_sichtbar.hinweis``) –
+    # ein eigenes Feld, damit es nie als Zitat in einer Antwort landet.
+    hinweis: str = ""
+    # Der entfernte Text – nur fuer Pruefungen im Server, NIE an ein Modell.
+    verborgen: str = field(default="", repr=False)
 
     def kurz(self, text_max: int = 4000) -> dict:
         """Fuer die Uebergabe an das Modell bzw. die Oberflaeche."""
@@ -168,31 +173,35 @@ class MailNachricht:
 
 # ── gemeinsame Helfer ───────────────────────────────────────────────────────
 
-_HTML_TAG = re.compile(r"<[^>]+>")
-_HTML_BR = re.compile(r"(?i)<\s*(br|/p|/div|/tr)\s*/?>")
-_LEERZEILEN = re.compile(r"\n{3,}")
+_HTML_FORM = re.compile(r"(?i)<(?:html|body|div|p|br|span|table|font|!doctype|style|meta)\b")
 
 
 def html_zu_text(html: str) -> str:
-    """Grobe HTML-Entschaerfung fuer den Modell-Kontext.
+    """Nur der SICHTBARE Text einer HTML-Nachricht (``backend/mail_sichtbar.py``).
 
     Bewusst KEIN HTML an das Modell: eine HTML-Mail besteht zu neun Zehnteln aus
-    Stil-Attributen und Layout-Tabellen. Das ist Kontext-Verbrauch ohne Aussage –
-    und es versteckt Anweisungen in Attributen, die im Klartext auffallen wuerden.
+    Stil-Attributen und Layout-Tabellen. Und was der Empfaenger nicht sieht, soll
+    auch das Modell nicht lesen – dort versteckt man Anweisungen.
     """
-    if not html:
-        return ""
-    t = re.sub(r"(?is)<(script|style|head)[^>]*>.*?</\1>", " ", html)
-    t = _HTML_BR.sub("\n", t)
-    t = _HTML_TAG.sub(" ", t)
-    for roh, klar in (("&nbsp;", " "), ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"),
-                      ("&quot;", '"'), ("&#39;", "'"), ("&auml;", "ä"), ("&ouml;", "ö"),
-                      ("&uuml;", "ü"), ("&Auml;", "Ä"), ("&Ouml;", "Ö"), ("&Uuml;", "Ü"),
-                      ("&szlig;", "ß"), ("&euro;", "€")):
-        t = t.replace(roh, klar)
-    t = re.sub(r"[ \t\r\f\v]+", " ", t)
-    t = _LEERZEILEN.sub("\n\n", t)
-    return t.strip()
+    from backend import mail_sichtbar
+    return mail_sichtbar.aus_html(html).text
+
+
+def _text_setzen(n: "MailNachricht", html: str, text: str) -> None:
+    """Rumpf und Hinweis einer gelesenen Nachricht setzen – fuer BEIDE Kanaele.
+
+    Gibt es einen HTML-Teil, gilt NUR er: den zeigt das Mailprogramm. Der
+    beigelegte Nur-Text-Teil darf etwas voellig anderes enthalten, ohne dass der
+    Empfaenger es je sieht. Ebenso Exchanges eigene Textfassung (``text_body``):
+    sie entsteht aus dem HTML samt seinen unsichtbaren Stellen.
+    """
+    from backend import mail_sichtbar
+    e = mail_sichtbar.aus_html(html) if (html or "").strip() else mail_sichtbar.aus_text(text)
+    n.text = e.text
+    n.hinweis = mail_sichtbar.hinweis(e)
+    n.verborgen = e.verborgen
+    n.betreff = mail_sichtbar.zeichen_saeubern(n.betreff)[0]
+    n.von_name = mail_sichtbar.zeichen_saeubern(n.von_name)[0]
 
 
 _ANKER_ADAPTER = None
@@ -640,11 +649,13 @@ class _Ews:
         m = self._suche_item(msg_id)
         n = self._kopf(m, ordner or "")
         try:
-            koerper = getattr(m, "text_body", None)
-            if not koerper:
-                roh = getattr(m, "body", "") or ""
-                koerper = html_zu_text(str(roh))
-            n.text = koerper or ""
+            roh = getattr(m, "body", None) or ""
+            # exchangelib: ``HTMLBody`` traegt body_type "HTML", ``Body`` "Text".
+            # Ohne diese Angabe entscheidet der Inhalt.
+            art = str(getattr(roh, "body_type", "") or "").lower()
+            ist_html = art == "html" or (not art and _HTML_FORM.search(str(roh)) is not None)
+            _text_setzen(n, str(roh) if ist_html else "",
+                         str(getattr(m, "text_body", None) or roh))
             n.anhaenge = [getattr(a, "name", "") or "" for a in (getattr(m, "attachments", None) or [])]
             n.hat_anhaenge = bool(n.anhaenge) or n.hat_anhaenge
         except Exception as e:  # noqa: BLE001
@@ -1156,7 +1167,8 @@ class _Imap:
             if msg.get("Date"):
                 dt = email.utils.parsedate_to_datetime(msg.get("Date"))
                 n.datum, n.zeitstempel = _iso(dt), _stempel(dt)
-            n.text, n.anhaenge = self._koerper(msg)
+            html, text, n.anhaenge = self._koerper(msg)
+            _text_setzen(n, html, text)
             n.hat_anhaenge = bool(n.anhaenge)
             return n
         except MailFehler:
@@ -1165,8 +1177,9 @@ class _Imap:
             raise _einordnen(e, "imap") from e
 
     @staticmethod
-    def _koerper(msg) -> tuple[str, list[str]]:
-        """Nur-Text bevorzugen, HTML entschaerfen, Anhangsnamen sammeln."""
+    def _koerper(msg) -> tuple[str, str, list[str]]:
+        """``(html, text, anhangsnamen)`` – welcher Teil gilt, entscheidet
+        ``_text_setzen``."""
         text, html, anhaenge = "", "", []
         if msg.is_multipart():
             for teil in msg.walk():
@@ -1196,7 +1209,7 @@ class _Imap:
                 html = inhalt
             else:
                 text = inhalt
-        return (text or html_zu_text(html) or ""), anhaenge
+        return html, text, anhaenge
 
     # ── Schreiben ───────────────────────────────────────────────────────────
     def _smtp(self):

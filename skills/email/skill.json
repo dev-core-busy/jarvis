@@ -4,7 +4,7 @@
     "version": "1.0.0",
     "author": "Jarvis",
     "module": "main",
-    "tools": ["email_ordner", "email_liste", "email_lesen", "email_senden", "email_entwurf", "email_antworten", "email_weiterleiten", "email_verschieben", "email_loeschen", "email_kategorie", "email_adresse_suchen"],
+    "tools": ["email_ordner", "email_liste", "email_lesen", "email_zusammenfassen", "email_senden", "email_entwurf", "email_antworten", "email_weiterleiten", "email_verschieben", "email_loeschen", "email_kategorie", "email_adresse_suchen"],
     "category": "kommunikation",
     "icon": "mail",
     "system": false,
@@ -133,7 +133,8 @@
         "details": "Bindet den firmeninternen Exchange an. Der Administrator hinterlegt hier EINMAL die Serverdaten (EWS-URL bzw. Autodiscover, optional IMAP/SMTP als Rueckfall) und gibt frei, welche Werkzeug-Bereiche eine Regel benutzen darf. Jeder freigegebene Benutzer hinterlegt danach im Bereich 'E-Mail' im Portal SEIN Postfach mit eigenem Kennwort (verschluesselt gespeichert, verlaesst den Server nie) und legt beliebig viele Regeln an. Jede Regel hat ein frei editierbares Prompt; trifft eine neue Nachricht ein, entscheidet das Modell anhand des Prompts, was zu tun ist. Der Regel-Lauf ist immer unprivilegiert und laeuft unter der Kennung des Regel-Besitzers. Verarbeitete Nachrichten werden in einer Zustandsdatei vermerkt UND im Postfach mit einer Kategorie markiert (der Name kommt aus dem Branding). Wer den Bereich betreten darf, wird unter Einstellungen -> Sicherheit -> Berechtigungen, Spalte 'E-Mail', festgelegt - ohne Eintrag darf niemand.",
         "tools": [
             {"name": "email_liste", "label": "Nachrichten auflisten", "desc": "Kopfdaten aus einem Ordner des eigenen Postfachs."},
-            {"name": "email_lesen", "label": "Nachricht lesen", "desc": "Volltext samt Anhangsnamen (HTML wird zu Text vereinfacht)."},
+            {"name": "email_lesen", "label": "Nachricht lesen", "desc": "Sichtbarer Volltext samt Anhangsnamen (HTML wird zu Text vereinfacht)."},
+            {"name": "email_zusammenfassen", "label": "Nachrichten zusammenfassen", "desc": "Liest mehrere Nachrichten in einem Modellaufruf ohne Werkzeuge und liefert nur die Zusammenfassung."},
             {"name": "email_antworten", "label": "Antworten", "desc": "Antwort senden oder als Entwurf ablegen, mit Gespraechsfaden."},
             {"name": "email_weiterleiten", "label": "Weiterleiten", "desc": "Ueber EWS mit Originalanhaengen; ueber IMAP nur der Text (mit Hinweis)."},
             {"name": "email_verschieben", "label": "Verschieben", "desc": "In einen vorhandenen Ordner des eigenen Postfachs."},
@@ -141,6 +142,7 @@
         ],
         "use_cases": [
             "Zeig mir die ungelesenen Nachrichten in meinem Posteingang",
+            "Fasse meine ungelesenen Nachrichten zusammen",
             "Lies die letzte Mail von Herrn Sander vor",
             "Beantworte die Anfrage von heute Morgen mit einem Entwurf",
             "Verschiebe alle Rechnungen in den Ordner Buchhaltung"

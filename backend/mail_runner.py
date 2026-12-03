@@ -181,6 +181,12 @@ def _fremdtext_entschaerfen(text: str) -> str:
     return _MARKENZEILE.sub(lambda m: "| " + m.group(1), text)
 
 
+def _hinweiszeile(n) -> str:
+    """Kopfzeile, wenn beim Einlesen unsichtbarer Text wegfiel (sonst leer)."""
+    h = getattr(n, "hinweis", "") or ""
+    return ("Hinweis:  %s\n" % h) if h else ""
+
+
 def _markensicher(name: str) -> str:
     """Ein Stilname, der in einer Abschnittszeile stehen darf.
 
@@ -280,6 +286,7 @@ def _auftrag(regel: dict, n, postfach: str) -> str:
         + "Datum:    %s\n" % (n.datum or "")
         + "Betreff:  %s\n" % betreff
         + "Anhaenge: %s\n" % anhaenge
+        + _hinweiszeile(n)
         + "----- Inhalt -----\n"
         + (text or "(kein Textinhalt)")
         + "\n===== [%s] ENDE DER NACHRICHT =====\n" % nonce
@@ -696,7 +703,9 @@ async def _injektion_pruefen(regel: dict, n) -> None:
     """
     try:
         from backend import security_guard
-        text = "%s\n%s" % (n.betreff or "", n.text or "")
+        # Mit dem entfernten unsichtbaren Text: genau dort stehen die Versuche.
+        text = "%s\n%s\n%s" % (n.betreff or "", n.text or "",
+                               getattr(n, "verborgen", "") or "")
         erkannt, _ = await security_guard.inspect(
             text, regel.get("owner") or "?", "email", block=False)
         if erkannt:
@@ -1091,7 +1100,8 @@ def _nachricht_aus_addin(d: dict):
     Fremdeingabe: jedes Feld wird auf Typ und Laenge begrenzt. Entschaerft wird
     spaeter wie bei einer aus dem Postfach geladenen Nachricht – es gibt nur
     EINEN Weg vom Text in den Auftrag."""
-    from backend.mail_client import MailNachricht  # noqa: PLC0415
+    from backend.mail_client import MailNachricht, _text_setzen  # noqa: PLC0415
+    from backend import mail_sichtbar  # noqa: PLC0415
 
     def _s(feld: str, n: int) -> str:
         return str((d or {}).get(feld) or "")[:n]
@@ -1100,10 +1110,15 @@ def _nachricht_aus_addin(d: dict):
         w = (d or {}).get(feld) or []
         return [str(x)[:254] for x in w][:50] if isinstance(w, list) else []
 
-    return MailNachricht(von=_s("von", 254), von_name=_s("von_name", 200),
-                         an=_liste("an"), cc=_liste("cc"),
-                         betreff=_s("betreff", 500), datum=_s("datum", 40),
-                         text=_s("text", VORSCHLAG_MAX))
+    n = MailNachricht(von=_s("von", 254), von_name=_s("von_name", 200),
+                      an=_liste("an"), cc=_liste("cc"),
+                      betreff=_s("betreff", 500), datum=_s("datum", 40))
+    # ``html`` seit 2026-12-03: nur daran ist zu erkennen, was der Empfaenger
+    # SIEHT. Outlooks eigene Textfassung traegt unsichtbaren Text mit. Ein aelteres
+    # Add-in im Zwischenspeicher schickt nur ``text``.
+    _text_setzen(n, _s("html", mail_sichtbar.HTML_MAX + 1), _s("text", VORSCHLAG_MAX))
+    n.text = n.text[:VORSCHLAG_MAX]
+    return n
 
 
 async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
@@ -1210,6 +1225,7 @@ async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
         + "Von:      %s%s\n" % (n.von, (" (%s)" % n.von_name) if n.von_name else "")
         + "Datum:    %s\n" % (n.datum or "")
         + "Betreff:  %s\n" % betreff
+        + _hinweiszeile(n)
         + "----- Inhalt -----\n"
         + (text or "(kein Textinhalt)")
         + "\n===== [%s] ENDE DER NACHRICHT =====\n" % nonce
@@ -1390,6 +1406,7 @@ def _auswertung_auftrag(vorlage: dict, n, postfach: str, nonce: str,
         + ("Cc:       %s\n" % ", ".join(n.cc) if n.cc else "")
         + "Datum:    %s\n" % (n.datum or "")
         + "Betreff:  %s\n" % betreff
+        + _hinweiszeile(n)
         + "----- Inhalt -----\n"
         + (text or "(kein Textinhalt)")
         + "\n===== [%s] ENDE DER NACHRICHT =====\n" % nonce

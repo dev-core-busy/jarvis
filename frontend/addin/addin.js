@@ -304,6 +304,7 @@
        OUTLOOK, nicht aus einem Serverzugriff. `body.getAsync` gibt es ab
        Mailbox 1.3 – genau der Satz, den das Manifest verlangt. Loest mit dem
        Nachrichtenobjekt fuer `/api/email/reply/preview` auf. */
+    var HTML_MAX = 1000000;      // wie mail_sichtbar.HTML_MAX
     function nachrichtLesen() {
         return new Promise(function (ok, fehler) {
             if (!_item || !_item.body || !_item.body.getAsync) {
@@ -311,23 +312,37 @@
                     'Outlook stellt den Inhalt dieser Nachricht nicht bereit.')));
                 return;
             }
-            var art = (typeof Office !== 'undefined' && Office.CoercionType)
-                ? Office.CoercionType.Text : 'text';
-            _item.body.getAsync(art, function (erg) {
-                if (!erg || erg.status !== 'succeeded') {
-                    fehler(new Error(T('addin.no_body',
-                        'Outlook stellt den Inhalt dieser Nachricht nicht bereit.')));
-                    return;
-                }
-                ok({
-                    von: _office.vonAdresse || _office.von || '',
-                    von_name: _office.vonName || '',
-                    an: _office.an || [], cc: _office.cc || [],
-                    betreff: _office.betreff || '',
-                    datum: _office.datum || '',
-                    text: String(erg.value || '')
+            var arten = (typeof Office !== 'undefined' && Office.CoercionType) || {};
+            // HTML UND Text (2026-12-03): nur am HTML erkennt der Server, was der
+            // Empfaenger sieht. Outlooks Textfassung traegt unsichtbare Stellen mit
+            // (weisse Schrift, display:none) und ist nur der Rueckfall.
+            lesen(arten.Html || 'html', function (html) {
+                lesen(arten.Text || 'text', function (text) {
+                    if (html === null && text === null) {
+                        fehler(new Error(T('addin.no_body',
+                            'Outlook stellt den Inhalt dieser Nachricht nicht bereit.')));
+                        return;
+                    }
+                    ok({
+                        von: _office.vonAdresse || _office.von || '',
+                        von_name: _office.vonName || '',
+                        an: _office.an || [], cc: _office.cc || [],
+                        betreff: _office.betreff || '',
+                        datum: _office.datum || '',
+                        // Eingebettete Bilder sind kein Text und machen Megabytes aus.
+                        html: String(html || '')
+                            .replace(/data:[a-z]+\/[^"'\s)>]{60,}/gi, 'data:,')
+                            .slice(0, HTML_MAX),
+                        text: String(text || '')
+                    });
                 });
             });
+
+            function lesen(art, weiter) {
+                _item.body.getAsync(art, function (erg) {
+                    weiter(erg && erg.status === 'succeeded' ? String(erg.value || '') : null);
+                });
+            }
         });
     }
 

@@ -1728,6 +1728,31 @@ body.light .frg-fehler { color: color-mix(in srgb, var(--danger) 78%, #000); }
 body.light .ak-fehler { color: color-mix(in srgb, var(--danger) 78%, #000); }
 .frg-knoepfe { display: flex; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap; }
 
+/* ── Rueckfrage vor externen Adressen in KI-Antworten (linkwarnung.js) ──────
+   Rahmen und Flaeche kommen aus .jv-erh-* (oben), das liegt auf jeder Seite. */
+.jv-linkw .jv-erh-dlg { width: min(520px, 100%); }
+.jv-linkw-text { margin: 0 0 12px; color: var(--text-secondary); line-height: 1.45; }
+.jv-linkw-host { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.jv-linkw-adresse {
+    margin: 6px 0 0; padding: 8px 10px; max-height: 110px; overflow-y: auto;
+    border: 1px solid rgba(var(--fg-rgb), .22); border-radius: 8px;
+    font-family: var(--font-mono, monospace); font-size: 12px; overflow-wrap: anywhere;
+    color: var(--text-secondary); user-select: text;
+}
+.jv-linkw-warn {
+    margin: 10px 0 0; padding-left: 10px; border-left: 3px solid var(--danger);
+    font-weight: 600; line-height: 1.4;
+}
+.jv-linkw-knoepfe { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.jv-linkw-btn {
+    flex: 0 0 auto; padding: 8px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid rgba(var(--fg-rgb), .22); background: transparent; color: var(--text-primary);
+    font: inherit;
+}
+.jv-linkw-btn:hover { background: rgba(var(--fg-rgb), .08); }
+.jv-linkw-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jv-linkw-btn:first-child { margin-right: auto; }
+
 /* ═══ Container-Kopfzeilen: Titel beim Ueberfahren in der Akzentfarbe ═══════
    Vorgabe des Betreibers (2026-10-31): wie die Container unter /wissensgraph –
    fuer ALLE aufklappbaren Seitenabschnitte, auch kuenftige. EINE Regel hier

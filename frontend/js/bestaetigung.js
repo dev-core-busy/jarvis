@@ -23,7 +23,7 @@
         return String(v).split('{marke}').join(marke);
     }
 
-    var KLASSEN = ['aussen', 'loeschen', 'shell', 'zeitplan'];
+    var KLASSEN = ['aussen', 'loeschen', 'shell', 'zeitplan', 'nach_mail'];
 
     // Entprellung des Tippvorschlags. Jede Abfrage ist eine Anmeldung am
     // Exchange bzw. eine Verzeichnis-Abfrage, trifft also fremde Infrastruktur
@@ -47,11 +47,17 @@
         return e;
     }
 
-    function _werkzeugText(name) {
+    function _werkzeugText(name, klasse) {
         // Wirkung statt Technik: bekannte Werkzeuge mit Klartext, sonst der Name.
-        var key = 'bestaetigung.wz.' + name;
-        var v = (typeof window.t === 'function') ? window.t(key) : key;
-        return (v && v !== key) ? v : String(name || '');
+        // Nach einer gelesenen E-Mail fragt dasselbe Werkzeug auch fuer andere
+        // Aktionen (Gedaechtnis SPEICHERN statt loeschen) – eigener Text dafuer.
+        var keys = ['bestaetigung.wz.' + name];
+        if (klasse === 'nach_mail') keys.unshift(keys[0] + '.' + klasse);
+        for (var i = 0; i < keys.length; i++) {
+            var v = (typeof window.t === 'function') ? window.t(keys[i]) : keys[i];
+            if (v && v !== keys[i]) return v;
+        }
+        return String(name || '');
     }
 
     /**
@@ -268,7 +274,7 @@
         karte.setAttribute('aria-label', titel.textContent);
         karte.appendChild(_el('div', 'jv-best-klasse',
                               T('bestaetigung.klasse.' + klasse, klasse)));
-        karte.appendChild(_el('div', 'jv-best-aktion', _werkzeugText(msg.werkzeug)));
+        karte.appendChild(_el('div', 'jv-best-aktion', _werkzeugText(msg.werkzeug, klasse)));
 
         // Welche Felder der Server zum Korrigieren freigibt (Weissliste
         // `wirkung.AENDERBAR`). ⚠ Die Liste ist eine ANZEIGE-Erlaubnis, keine

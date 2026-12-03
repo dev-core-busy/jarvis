@@ -53,7 +53,8 @@ PROBEN = [
      "                gruende = _weiterleitung_pruefen(c, mid, an, text)\n",
      "                gruende = []\n"),
     ("Zitat einer fremden Nachricht wird nicht geprueft", SK,
-     '    texte = [text] + ([alt.betreff or "", alt.text or ""] if fremd else [])\n',
+     '    texte = [text] + ([alt.betreff or "", alt.text or "", alt.verborgen or ""]\n'
+     '                      if fremd else [])\n',
      "    texte = [text]\n"),
     ("Regel-Lauf setzt die Schranke nicht", RU,
      "        marke_l = _schutz.lauf_cv.set(_schutz.lauf_fuer(\n"

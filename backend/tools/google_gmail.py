@@ -26,24 +26,26 @@ def _get_service():
 
 
 def _decode_body(payload) -> str:
-    """Extrahiert den Textinhalt aus dem Gmail-Payload."""
-    body = ""
-    if "parts" in payload:
-        for part in payload["parts"]:
-            if part["mimeType"] == "text/plain":
-                data = part["body"].get("data", "")
-                if data:
-                    body = base64.urlsafe_b64decode(data).decode("utf-8", errors="replace")
-                    break
-            elif part["mimeType"] == "text/html" and not body:
-                data = part["body"].get("data", "")
-                if data:
-                    body = "[HTML] " + base64.urlsafe_b64decode(data).decode("utf-8", errors="replace")[:500]
-    else:
-        data = payload.get("body", {}).get("data", "")
-        if data:
-            body = base64.urlsafe_b64decode(data).decode("utf-8", errors="replace")
-    return body.strip()
+    """Sichtbarer Text einer Nachricht (``backend/mail_sichtbar.py``).
+
+    Gibt es einen HTML-Teil, gilt nur er – den zeigt das Mailprogramm; der
+    Nur-Text-Teil daneben darf etwas voellig anderes enthalten."""
+    from backend import mail_sichtbar
+    funde = {"text/plain": "", "text/html": ""}
+
+    def _sammeln(teil, tiefe=0):
+        art = str(teil.get("mimeType") or "").lower()
+        daten = (teil.get("body") or {}).get("data", "")
+        if art in funde and daten and not funde[art] and not teil.get("filename"):
+            funde[art] = base64.urlsafe_b64decode(daten).decode("utf-8", errors="replace")
+        for t in (teil.get("parts") or []) if tiefe < 20 else []:
+            _sammeln(t, tiefe + 1)
+
+    _sammeln(payload or {})
+    e = (mail_sichtbar.aus_html(funde["text/html"]) if funde["text/html"].strip()
+         else mail_sichtbar.aus_text(funde["text/plain"]))
+    hinweis = mail_sichtbar.hinweis(e)
+    return (("[Hinweis: %s]\n" % hinweis) if hinweis else "") + e.text.strip()
 
 
 def _header(headers: list, name: str) -> str:

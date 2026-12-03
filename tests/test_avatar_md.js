@@ -219,7 +219,7 @@ check('`**` INNERHALB einer Adresse zerreisst sie NICHT',
       && !urlStern.includes('<strong>'));
 const nurLink = bot('siehe https://x.de', true);
 check('ein gewoehnlicher Link funktioniert weiter',
-      nurLink !== null && nurLink.includes('<a href="https://x.de"') && nurLink.includes('rel="noopener"'));
+      nurLink !== null && nurLink.includes('<a href="https://x.de"') && /rel="noopener\b/.test(nurLink));
 
 /* ⚠ EIN EINZELNES `*` GEHOERT ZUR ADRESSE, ein PAAR ist Markdown. Wer beides
    trimmt, laesst den Link auf ein ANDERES Ziel zeigen als der sichtbare Text

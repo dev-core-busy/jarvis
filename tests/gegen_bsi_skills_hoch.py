@@ -97,8 +97,8 @@ PROBEN = [
      "            # ohne Zuschauer Fremdtext verarbeiten (BSI-Abgleich, Skill memory).\n"
      "            system_prompt += f\"\\n\\n{memory_context}\"\n"),
     ("headless: Auto-Learning ohne Bindung an die Sperre", AG,
-     "                    and not _memory_schreiben_gesperrt()):\n",
-     "                    and True):\n"),
+     "                    and not _memory_schreiben_gesperrt() and not _mail_im_gespraech()):\n",
+     "                    and True and not _mail_im_gespraech()):\n"),
 ]
 
 DATEIEN = [MT, MC, SSO, EJ, ME, AG]

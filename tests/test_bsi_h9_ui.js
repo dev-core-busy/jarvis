@@ -125,6 +125,20 @@ check('zwei Knoepfe: Ausfuehren, Ablehnen',
       knoepfe.length === 2 && knoepfe[0].textContent === 'Ausführen' && knoepfe[1].textContent === 'Ablehnen');
 check('Karte traegt KEIN data-agent-id (immer sichtbar)', row && !row.dataset.agentId);
 
+// Nach einer gelesenen E-Mail fragt dasselbe Werkzeug fuer eine ANDERE Aktion.
+const boxM = w.document.createElement('div');
+w.JarvisBestaetigung.anfrage({
+    type: 'bestaetigung_anfrage', id: 'kM', werkzeug: 'memory_manage', klasse: 'nach_mail',
+    argumente: [['action', 'save'], ['value', 'x']], frist_s: 300,
+}, { container: boxM, senden: function () {}, scroll: function () {} });
+check('nach einer Mail: Karte sagt SPEICHERN, nicht loeschen',
+      /speichern/i.test((boxM.querySelector('.jv-best-aktion') || {}).textContent || ''),
+      (boxM.querySelector('.jv-best-aktion') || {}).textContent);
+check('und nennt den Grund (E-Mail gelesen)',
+      /E-Mail gelesen/.test((boxM.querySelector('.jv-best-klasse') || {}).textContent || '')
+      && !/\{marke\}/.test((boxM.querySelector('.jv-best-klasse') || {}).textContent || '{marke}'),
+      (boxM.querySelector('.jv-best-klasse') || {}).textContent);
+
 // ── 2. Klick ─────────────────────────────────────────────────────────────────
 section('2. Klick sendet genau eine Antwort');
 knoepfe[0].click();
@@ -258,7 +272,7 @@ const tab = (WIRKUNG.split('TABELLE: dict')[1] || '').split('\n}\n')[0] || '';
 const tabNamen = (tab.match(/^    "([a-z_]+)":/gm) || []).map(function (z) { return z.trim().slice(1, -2); });
 check('Positivkontrolle: Tabelle aus wirkung.py gelesen (' + tabNamen.length + ')', tabNamen.length >= 15);
 tabNamen.concat(['shell_execute']).forEach(function (n) { schluessel.add('bestaetigung.wz.' + n); });
-['aussen', 'loeschen', 'shell', 'zeitplan'].forEach(function (k) { schluessel.add('bestaetigung.klasse.' + k); });
+['aussen', 'loeschen', 'shell', 'zeitplan', 'nach_mail'].forEach(function (k) { schluessel.add('bestaetigung.klasse.' + k); });
 ['erlaubt', 'abgelehnt', 'frist', 'abgebrochen', 'nicht_gesendet']
     .forEach(function (k) { schluessel.add('bestaetigung.status.' + k); });
 check('Positivkontrolle: Schluessel gesammelt (' + schluessel.size + ')', schluessel.size >= 12);

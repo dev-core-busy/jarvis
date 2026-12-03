@@ -114,7 +114,7 @@
                waere ein abgetrenntes `**` fuer die Fett-Regel unsichtbar und
                `**Siehe https://x/doku**` bliebe ohne Fett. Am gerenderten
                Ergebnis aendert die Umstellung nichts. */
-            urls.push('<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>');
+            urls.push('<a href="' + u + '" target="_blank" rel="noopener noreferrer" class="jv-ext">' + u + '</a>');
             return '@@' + marke + (urls.length - 1) + '@@' + tail;
         });
         if (md) html = fett(html);

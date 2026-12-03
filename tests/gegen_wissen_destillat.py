@@ -317,9 +317,9 @@ PROBEN = [
 
     ("javascript:-Links werden verlinkt", JS,
      "        s = s.replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)/g,\n"
-     "            '<a href=\"$2\" target=\"_blank\" rel=\"noopener noreferrer\">$1</a>');",
+     "            '<a href=\"$2\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"jv-ext\">$1</a>');",
      "        s = s.replace(/\\[([^\\]]+)\\]\\(([^)\\s]+)\\)/g,\n"
-     "            '<a href=\"$2\" target=\"_blank\" rel=\"noopener noreferrer\">$1</a>');", JS_W),
+     "            '<a href=\"$2\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"jv-ext\">$1</a>');", JS_W),
 
     ("fremdes Bild-Schema wird durchgelassen", JS,
      "            if (/^data:image\\/(png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/=]+$/.test(url)\n"

@@ -75,7 +75,8 @@ async function baueAddin(vorlagen) {
     w.Office = { onReady: (cb) => cb({}), CoercionType: { Text: 'text' }, context: { mailbox: {
         userProfile: { emailAddress: 'a@beispiel.de' },
         item: { itemId: 'AAA', subject: 'Lieferung', from: { emailAddress: 'x@beispiel.de' },
-                body: { getAsync: (a, cb) => cb({ status: 'succeeded', value: 'INHALT AUS OUTLOOK' }) },
+                body: { getAsync: (a, cb) => cb({ status: 'succeeded', value: a === 'html'
+                    ? '<p>INHALT</p><img src="data:image/png;base64,' + 'A'.repeat(500) + '">' : 'INHALT AUS OUTLOOK' }) },
                 displayReplyForm: () => {}, displayReplyAllForm: () => {} } } } };
     w.eval(SITZUNG); w.eval(ICONS); w.eval(I18N); w.eval(ADDINJS);
     await sleep(300);
@@ -139,6 +140,8 @@ function bauePortal(vorlagen, istAdmin) {
         check(posts.length === 1, 'genau ein Aufruf an /api/email/auswerten', String(posts.length));
         const b = posts[0] || {};
         check(b.vorlage === 'g1', 'gewaehlte Kennung wird geschickt', String(b.vorlage));
+        check(b.nachricht && /^<p>INHALT<\/p>/.test(b.nachricht.html || '') && b.nachricht.html.length < 100,
+              'die Nachricht traegt auch ihr HTML, ohne eingebettete Bilder');
         check(b.nachricht && b.nachricht.text === 'INHALT AUS OUTLOOK',
               'Inhalt kommt aus Outlook', JSON.stringify(b.nachricht || {}));
         check(JSON.stringify(b).indexOf('GEHEIMER VORLAGENTEXT') < 0,

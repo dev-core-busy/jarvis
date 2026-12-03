@@ -146,7 +146,9 @@ class Provider:
         return type("R", (), {"parts": [Part(text=self.text)]})()
 
 
-_ns = {"json": json, "re": re, "types": _Types, "print": lambda *a, **k: None}
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from backend import wirkung as _wirkung  # noqa: E402 - echt, nur Standardbibliothek
+_ns = {"_wirkung": _wirkung, "json": json, "re": re, "types": _Types, "print": lambda *a, **k: None}
 exec("class Attrappe:\n    agent_id = 'test'\n    _compress_threshold = 6\n"
      "    current_model = 'm'\n\n"
      + textwrap.indent("\n".join(_ATTRIBUTE), "    ") + "\n\n"

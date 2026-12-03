@@ -37,6 +37,16 @@ die Antwort kommt als eigene WebSocket-Nachricht des angemeldeten Benutzers.
   selbst ist die Zustimmung. Wer das aendert, aendert es hier UND in
   ``einstufen()``.
 
+* **Nach dem Lesen einer E-Mail** (Empfehlung aus dem Test mit Mythos 5.2,
+  2026-12-03): ab da braucht im Gespraech JEDE zustandsaendernde Aktion den
+  Klick, auch solche ohne Aussenwirkung – Gedaechtniseintrag, Entwurf,
+  Verschieben, Datei ausserhalb von /tmp, Sandbox-Befehl MIT Internet (die
+  Internet-Freigabe als Zustimmung gilt fuer den selbst getippten Auftrag, nicht
+  fuer einen, den eine fremde Mail mitformuliert). Siehe ``nach_mail_frei``.
+  Laeufe ohne Oberflaeche beruehrt das nicht: dort entscheidet weiter die
+  Freigabe des Auftrags, das Gedaechtnis ist ohnehin nur lesbar, und eine
+  Mail-Regel, die nicht verschieben darf, waere keine.
+
 Unterscheidbar wird "Lauf ohne Oberflaeche" von "Client ohne Dialog" ueber den
 ``kanal_cv``: ``run_task`` setzt ihn (mit oder ohne Dialogfaehigkeit), ein
 headless-Lauf nicht. Ein Rollen-/Unter-Agent, den ein Chat-Lauf startet, ERBT
@@ -66,8 +76,9 @@ AUSSEN = "aussen"          # erreicht andere Menschen oder fremde Systeme
 LOESCHEN = "loeschen"      # entfernt Daten
 SHELL = "shell"            # Befehl ohne Sandbox – Wirkung nicht eingegrenzt
 ZEITPLAN = "zeitplan"      # legt einen Auftrag an, der spaeter OHNE Rueckfrage laeuft
+NACH_MAIL = "nach_mail"    # aendert etwas, nachdem in diesem Gespraech eine Mail gelesen wurde
 
-KLASSEN = (AUSSEN, LOESCHEN, SHELL, ZEITPLAN)
+KLASSEN = (AUSSEN, LOESCHEN, SHELL, ZEITPLAN, NACH_MAIL)
 
 # Wie lange eine Anfrage auf den Klick wartet. Danach gilt sie als abgelehnt –
 # ein vergessener Tab darf den Lauf nicht unbegrenzt festhalten.
@@ -138,13 +149,158 @@ TABELLE: dict[str, "str | Callable[[dict], str | None]"] = {
 }
 
 
+# ── Nach dem Lesen einer E-Mail ─────────────────────────────────────────────
+#
+# Werkzeuge, deren Ergebnis Text aus einer E-Mail traegt. Auch die Liste: ein
+# Betreff ist Fremdtext. ``google_gmail`` gilt mit jeder Aktion – im Verlauf
+# steht nur der Werkzeugname.
+MAIL_LESEND = frozenset({"email_liste", "email_lesen", "email_zusammenfassen",
+                         "google_gmail"})
+
+# ⚠ EINE ERLAUBNISLISTE, KEINE VERBOTSLISTE. Was hier fehlt, fragt nach einer
+# gelesenen Mail nach – ein neuer Skill faellt damit auf die vorsichtige Seite
+# und meldet sich durch eine Karte zu viel statt durch eine Luecke. Eingetragen
+# ist, was nur liest oder dem Benutzer ein NEUES Ergebnis hinlegt (Dokument,
+# Diagramm, Bild). Delegationen stehen hier, weil der Unter-Lauf Marke und Kanal
+# erbt: gefragt wird dort, wo etwas geschieht.
+_NACH_MAIL_FREI = frozenset({
+    "email_ordner", "email_adresse_suchen", "knowledge_search",
+    "confluence_search", "confluence_get_page", "confluence_list_spaces",
+    "confluence_list_attachments", "confluence_download_attachment",
+    "confluence_test_connection",
+    "jira_search", "jira_get_issue", "jira_list_projects", "jira_customer_tickets",
+    "jira_org_analysis", "jira_org_profile", "jira_test_connection", "jira_ticket_chart",
+    "kv_tickets_by_buzzwords",
+    "sap_describe_table", "sap_list_tables", "sap_odata_entity_sets", "sap_odata_query",
+    "sap_odata_services", "sap_reporting_endpoints", "sap_rfc_read_table", "sap_sql_query",
+    "sap_test_connection",
+    "schema_index", "schema_sql", "schema_suche", "schema_tabelle", "schema_verbindung",
+    "vemas_discover", "vemas_get", "vemas_query", "vemas_reporting_endpoints",
+    "vemas_resources", "vemas_test_connection",
+    "muster_analysen", "muster_befunde", "muster_dokument", "muster_frage",
+    "copilot_recherche", "search_image",
+    "office_read", "office_template_info", "office_to_pdf", "office_create_word",
+    "office_create_excel", "office_create_powerpoint", "pdf_formular_extrakt",
+    "xlsx_inspect", "xlsx_read_range", "excel_vorschlag", "create_chart", "generate_image",
+    "bild_text_ersetzen", "avatar_info", "branding_info", "example_greet",
+    "cron_list", "queue_list", "whatsapp_contacts", "whatsapp_status",
+    "screenshot", "wait_for_screen_change", "read_clipboard", "vision_status",
+    "vision_snapshot", "werkzeuge_anfordern", "evolution_analyze",
+    "delegate", "spawn_agent", "coding_agent",
+}) | MAIL_LESEND
+
+# Werkzeuge mit ``action``: nur diese Aktionen lesen.
+_NACH_MAIL_LESEAKTION = {
+    "memory_manage": {"get", "list", "load_all", "get_all", "search", "compress"},
+    "knowledge_manage": {"list_folders", "list_docs", "stats"},
+    "google_calendar": {"list_events", "get_event"},
+    "google_drive": {"list_files", "search_files", "read_file", "get_link"},
+    "filesystem": {"read", "list", "exists"},
+    "reflection": {"find_pattern", "list_reports", "get_stats"},
+    "vision_profiles": {"list"},
+    "windows_desktop": {"screenshot"},
+    "android_desktop": {"screenshot"},
+    "browser_control": {"get_url"},
+    "browser_cdp": {"get_page_content", "get_page_info", "get_element", "get_elements",
+                    "get_links", "list_tabs"},
+}
+
+
+def _nur_tmp(args: dict) -> bool:
+    """Schreibt ein ``filesystem``-Aufruf nur in den Arbeitsbereich /tmp?"""
+    a = args or {}
+    ziel = a.get("target") if _aktion(a) == "copy" else a.get("path")
+    p = str(ziel or "").strip()
+    return p.startswith("/tmp/") and ".." not in p.split("/")
+
+
+def nach_mail_frei(name: str, args: dict) -> bool:
+    """Darf ``name`` nach einer gelesenen E-Mail ohne Klick laufen?"""
+    if name in _NACH_MAIL_FREI:
+        return True
+    if _aktion(args) in _NACH_MAIL_LESEAKTION.get(name, ()):
+        return True
+    return name == "filesystem" and _nur_tmp(args)
+
+
+# Marke im verdichteten Verlauf: die Zusammenfassung nennt keine Werkzeuge mehr,
+# der Inhalt der Mail lebt in ihr aber weiter (``agent._compress_history``).
+VERLAUF_MARKE = "[Dieser Abschnitt enthielt Inhalte aus E-Mails]"
+
+mail_cv: contextvars.ContextVar = contextvars.ContextVar(
+    "jarvis_mail_gelesen", default=None)
+
+
+def mail_oeffnen():
+    """Marke fuer den Lauf anlegen; eine offene wird GEERBT (Rueckgabe ``None``).
+
+    Ein Woerterbuch, kein Wert: liest ein Unter-Agent die Mail, gilt die Marke
+    auch fuer den Lauf, der ihn gerufen hat und seine Antwort bekommt."""
+    if isinstance(mail_cv.get(), dict):
+        return None
+    return mail_cv.set({"gelesen": False})
+
+
+def mail_merken(name: str) -> None:
+    cur = mail_cv.get()
+    if isinstance(cur, dict) and name in MAIL_LESEND:
+        cur["gelesen"] = True
+
+
+def mail_im_verlauf(verlauf) -> bool:
+    """Steht in diesem Chatverlauf schon der Inhalt einer E-Mail?"""
+    for eintrag in (verlauf or []):
+        for teil in (getattr(eintrag, "parts", None) or []):
+            antwort = getattr(teil, "function_response", None)
+            if antwort is not None and (
+                    getattr(antwort, "name", "") in MAIL_LESEND
+                    or VERLAUF_MARKE in str((getattr(antwort, "response", None) or {}).get("result", ""))):
+                return True
+            if VERLAUF_MARKE in str(getattr(teil, "text", None) or ""):
+                return True
+    return False
+
+
+def verlauf_kennzeichnen(name: str, ergebnis: str, verlauf) -> str:
+    """Ergebnis eines ANDEREN Werkzeugs kennzeichnen, das Mailinhalt mitbringt.
+
+    Liest eine Rolle die Mail, steht im Verlauf nur ``delegate`` – die naechste
+    Frage im selben Chat faende den Namen des Mail-Werkzeugs nicht mehr."""
+    cur = mail_cv.get()
+    if (not isinstance(cur, dict) or not cur["gelesen"] or name in MAIL_LESEND
+            or mail_im_verlauf(verlauf)):
+        return ergebnis
+    return VERLAUF_MARKE + "\n" + str(ergebnis or "")
+
+
+def mail_gelesen(verlauf=None) -> bool:
+    """Traegt dieses GESPRAECH Text aus einer E-Mail (dieser Lauf oder frueher)?"""
+    cur = mail_cv.get()
+    return bool(isinstance(cur, dict) and cur["gelesen"]) or mail_im_verlauf(verlauf)
+
+
 def einstufen(name: str, args: dict, *, tool: Any = None,
-              sandbox: bool = False, fremd: bool = False) -> "str | None":
+              sandbox: bool = False, fremd: bool = False,
+              nach_mail: bool = False, netz: bool = False) -> "str | None":
     """Wirkungsklasse eines Aufrufs oder ``None`` (keine Bestaetigung noetig).
 
     ``sandbox``: der Shell-Befehl laeuft als Sandbox-Benutzer.
     ``fremd``: MCP-Werkzeug (fremder Code).
+    ``nach_mail``: im Gespraech steht Text aus einer E-Mail (``mail_gelesen``).
+    ``netz``: der Sandbox-Befehl hat Internet.
     """
+    klasse = _einstufen(name, args, tool=tool, sandbox=sandbox, fremd=fremd)
+    # Ohne Kanal (Regel, Cron, Messenger) nicht: dort gilt die Freigabe des
+    # Auftrags, siehe Modulkopf.
+    if klasse is not None or not nach_mail or kanal_cv.get() is None:
+        return klasse
+    if name == "shell_execute":
+        return NACH_MAIL if netz else None
+    return None if nach_mail_frei(name, args) else NACH_MAIL
+
+
+def _einstufen(name: str, args: dict, *, tool: Any, sandbox: bool,
+               fremd: bool) -> "str | None":
     if name == "shell_execute":
         return None if sandbox else SHELL
     if tool is not None and hasattr(tool, "wirkung"):
@@ -192,17 +348,11 @@ def einstufen(name: str, args: dict, *, tool: Any = None,
 #   - `email_loeschen`/`email_verschieben`: eine Kennung oder ein Ordner ist
 #     keine Angabe, die ein Mensch sinnvoll frei tippt.
 #
-# ⚠ `email_entwurf` STEHT HIER OHNE WIRKUNG – benannt, nicht entfernt
-# (Code-Review 2026-10-24). Es ist in `KLASSEN`/`einstufen` NICHT eingestuft
-# (`einstufen("email_entwurf", …)` gibt None), bekommt also gar keine Karte:
-# ein Entwurf verlaesst das Haus nicht, und das ist Absicht. Damit ist die
-# Zeile heute toter Code. Sie bleibt, weil sie beim Einstufen von
-# `email_entwurf` sofort das Richtige tut – aber sie darf nicht als Zusage
-# gelesen werden: "in der Karte korrigierbar" gilt fuer den Entwurf NICHT, und
-# `pflichtfelder` liefert dort folgerichtig []. Wer das aendert, prueft
-# `tests/test_email_rules.py` Abschnitt 12c mit (die Regel dort haelt beide
-# Enden zusammen). Register: wer einen Zweig stehenlaesst, dessen Bedingung
-# nicht erfuellbar ist, hinterlaesst eine ZUSAGE, nicht nur toten Code.
+# `email_entwurf` bekommt eine Karte nur, wenn im Gespraech eine Mail gelesen
+# wurde (``NACH_MAIL``, seit 2026-12-03) – sonst verlaesst ein Entwurf das Haus
+# nicht und laeuft ohne Klick. `pflichtfelder` liefert dort [], ein Entwurf ohne
+# Empfaenger ist zulaessig. Die Regel dazu steht in `tests/test_email_rules.py`
+# Abschnitt 12c.
 AENDERBAR: dict[str, tuple] = {
     "email_senden": ("an", "cc"),
     "email_entwurf": ("an", "cc"),

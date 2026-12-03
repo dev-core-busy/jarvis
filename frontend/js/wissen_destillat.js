@@ -101,7 +101,7 @@
             if (/^https?:\/\//.test(url)) {
                 var hw = esc(t('media.ext_img'));
                 bilder.push('<a href="' + url + '" target="_blank" rel="noopener noreferrer"'
-                    + ' class="wi-dest-img-extern" title="' + hw + '">'
+                    + ' class="wi-dest-img-extern jv-ext" title="' + hw + '">'
                     + (alt || esc(t('media.ext_img_label'))) + '</a>'
                     + ' <span class="wi-dest-img-extern-hinweis">(' + hw + ')</span>');
                 return '\u0000BILD' + (bli++) + '\u0000';
@@ -111,7 +111,7 @@
         // Nur http(s) wird verlinkt. `javascript:` und `data:` bleiben damit
         // strukturell aussen vor – ein Link darauf liefe im Origin von /wissen.
         s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
-            '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+            '<a href="$2" target="_blank" rel="noopener noreferrer" class="jv-ext">$1</a>');
 
         s = s.replace(/^###### (.+)$/gm, '<h3>$1</h3>')
              .replace(/^##### (.+)$/gm, '<h3>$1</h3>')

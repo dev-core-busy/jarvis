@@ -88,7 +88,7 @@ class RegelFehler(Exception):
 # Oberflaeche; "mail" ist nicht abwaehlbar (eine Regel ohne Mail-Werkzeuge
 # koennte gar nichts tun).
 MAIL_WERKZEUGE = (
-    "email_liste", "email_lesen", "email_senden", "email_entwurf",
+    "email_liste", "email_lesen", "email_zusammenfassen", "email_senden", "email_entwurf",
     "email_antworten", "email_weiterleiten", "email_verschieben",
     "email_loeschen", "email_ordner", "email_kategorie",
 )

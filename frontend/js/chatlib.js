@@ -272,7 +272,7 @@
                         'Externes Bild – wird nicht automatisch geladen. Klick öffnet es in einem neuen Tab.'));
                     const titel = alt || escapeHtml(_tt('media.ext_img_label', 'Externes Bild'));
                     return _hold(`<a href="${_A(raw)}" target="_blank" rel="noopener noreferrer" `
-                         + `class="chat-img-extern" title="${_A(hinweis)}">${titel}</a>`
+                         + `class="chat-img-extern jv-ext" title="${_A(hinweis)}">${titel}</a>`
                          + ` <span class="chat-img-extern-hinweis">(${hinweis})</span>`);
                 }
                 const safe = _withToken(raw);
@@ -319,7 +319,9 @@
                 // Auch hier Token anhaengen: per Liefer-Marker koennen Dateien
                 // beliebigen Typs (zip/csv/mp4 …) kommen, die kein Chip werden.
                 const safe = /^https?:\/\/|^\//.test(raw) ? _withToken(raw) : '#';
-                return `<a href="${_A(safe)}" target="_blank" rel="noopener noreferrer">${tit}</a>`;
+                // Fremde Ziele fragen vor dem Oeffnen nach (linkwarnung.js).
+                return `<a href="${_A(safe)}" target="_blank" rel="noopener noreferrer"`
+                     + `${/^(?:https?:)?\/\//i.test(safe) ? ' class="jv-ext"' : ''}>${tit}</a>`;
             });
 
             // Nackte URLs (http/https/www) klickbar machen. Bestehende Markdown-<a>-
@@ -333,7 +335,7 @@
             t = t.replace(/(https?:\/\/[^\s<>"{}|\\^`[\]]+|www\.[a-zA-Z0-9][^\s<>"{}|\\^`[\]]*)/gi, (url) => {
                 const raw = url.replace(/&amp;/g, '&');
                 const href = /^www\./i.test(raw) ? 'https://' + raw : raw;
-                return `<a href="${_A(href)}" target="_blank" rel="noopener noreferrer">${url}</a>`;
+                return `<a href="${_A(href)}" target="_blank" rel="noopener noreferrer" class="jv-ext">${url}</a>`;
             });
             // Nackte Netzwerkpfade – NACH _protect(<a>), damit ein bereits
             // gebauter Link nicht ein zweites Mal verlinkt wird.

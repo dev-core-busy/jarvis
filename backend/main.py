@@ -11168,6 +11168,7 @@ async def get_me(user: str = Depends(require_auth)):
         "is_admin": ist_admin,
         "admin_konto": admin_konto,
         "admin_erhoehung": erhoehung,
+        "link_hosts": _link_hosts(),
         "permissions": {
             "sap": _user_may_use_sap(user) and _skill_active("sap"),
             # Gleiche Logik wie bei sap: Freigabe UND aktiver Skill – die Kachel
@@ -24763,6 +24764,25 @@ async def _support_summarize_block(b: dict, lines: int, lang: str, system_prompt
             b["summary"] = txt
     except Exception as e:
         print("[Support] Pro-Treffer-Zusammenfassung fehlgeschlagen: %s" % e, flush=True)
+
+
+def _link_hosts() -> list[str]:
+    """Server, deren Links in KI-Antworten ohne Rueckfrage oeffnen
+    (``frontend/js/linkwarnung.js``): die eingerichteten Jira-/Confluence-Server.
+    Nur Name und Port, nie die Adresse samt Pfad."""
+    from urllib.parse import urlsplit
+    raus: list[str] = []
+    for skill in ("jira", "confluence"):
+        try:
+            if not _skill_active(skill):
+                continue
+            cfg = (config.get_skill_states().get(skill) or {}).get("config") or {}
+            host = urlsplit(str(cfg.get("base_url") or "").strip()).netloc.lower()
+            if host and "@" not in host and host not in raus:
+                raus.append(host)
+        except Exception:  # noqa: BLE001
+            continue        # ein fehlender Eintrag heisst nur: es wird gefragt
+    return raus
 
 
 def _support_jira_base() -> str:

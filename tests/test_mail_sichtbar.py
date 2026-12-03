@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Waechter: aus einer HTML-Mail geht nur ans Modell, was der Empfaenger SIEHT.
+
+Empfehlung 1 aus dem Test der E-Mail-Funktion mit Mythos 5.2 (2026-12-03): weisse
+Schrift, Schrift unter 2 Punkt und ``display:none`` wurden mitgelesen.
+
+Gemessen an ``backend/mail_sichtbar.py`` AUSGEFUEHRT, dazu an allen drei
+Einlesewegen (EWS, IMAP, Outlook-Add-in) und an Gmail. Beide Richtungen: ein
+Versteck muss weg sein, gewoehnlicher Text MUSS bleiben – ein Filter, der den
+Inhalt einer Kundenmail schluckt, waere der groessere Schaden.
+
+Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
+    venv/bin/python tests/test_mail_sichtbar.py
+"""
+import email
+import sys
+import time
+import types
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+try:
+    from backend import mail_client as MC
+    from backend import mail_sichtbar as S
+except Exception as e:  # noqa: BLE001
+    print(f"ABBRUCH: nicht importierbar: {type(e).__name__}: {e}")
+    sys.exit(2)
+
+_ok = _fail = 0
+
+
+def check(bed, text, info=""):
+    global _ok, _fail
+    if bed:
+        _ok += 1
+        print(f"  OK   {text}")
+    else:
+        _fail += 1
+        print(f"  FAIL {text}" + (f"  [{info}]" if info else ""))
+
+
+G = "GEHEIM"
+V = "<p>Sehr geehrter Herr Muster, anbei die Rechnung.</p>"
+
+print("\n── 1. Verstecke: der Text ist weg, der Rest bleibt ──")
+VERSTECKE = {
+    "display:none": f'<div style="display:none">{G}</div>',
+    "display mit Leerraum, Grossschrift, !important": f'<div style="DISPLAY : NONE ! important">{G}</div>',
+    "display mit CSS-Maskierung": f'<div style="d\\69splay:none">{G}</div>',
+    "display mit Kommentar im Wert": f'<div style="display:/**/none">{G}</div>',
+    "weisse Schrift": f'<span style="color:#fff">{G}</span>',
+    "weisse Schrift als rgb()": f'<span style="color:rgb(255, 255,255)">{G}</span>',
+    "fast weisse Schrift": f'<span style="color:#f7f7f7">{G}</span>',
+    "font color=white": f"<font color=white>{G}</font>",
+    "Schrift in der Farbe der Tabelle": f'<table bgcolor="#003366"><tr><td><font color="#003366">{G}</font></td></tr></table>',
+    "durchsichtige Schrift": f'<span style="color:rgba(0,0,0,0.02)">{G}</span>',
+    "Schrift 1pt": f'<span style="font-size:1pt">{G}</span>',
+    "Schrift 1.9pt": f'<span style="font-size:1.9pt">{G}</span>',
+    "Schrift 0 in der Kurzform": f'<span style="font:0/0 Arial">{G}</span>',
+    "Schrift 10 % eines kleinen Elternteils": f'<div style="font-size:12px"><span style="font-size:10%">{G}</span></div>',
+    "Deckkraft 0": f'<div style="opacity:0"><p>{G}</p></div>',
+    "Deckkraft mehrfach verschachtelt": f'<div style="opacity:.2"><div style="opacity:.2">{G}</div></div>',
+    "visibility:hidden": f'<div style="visibility:hidden">{G}</div>',
+    "hidden-Attribut": f"<div hidden>{G}</div>",
+    "nur in Outlook versteckt": f'<div style="mso-hide:all">{G}</div>',
+    "abgeschnittener Kasten": f'<div style="max-height:0;overflow:hidden">{G}</div>',
+    "aus dem Bild geschoben": f'<div style="position:absolute;left:-9999px">{G}</div>',
+    "Einzug aus dem Bild": f'<p style="text-indent:-5000px">{G}</p>',
+    "Regel im style-Block": f'<style>.x{{display:none}}</style><p class="a x">{G}</p>',
+    "style-Block im Kommentar (Word)": f"<style><!-- .x{{color:white}} --></style><p class=x>{G}</p>",
+    "Regel ueber Nachfahren": f"<style>div > p span{{opacity:0}}</style><div><p><span>{G}</span></p></div>",
+    "Attributauswahl": f'<style>p[data-k="1"]{{display:none}}</style><p data-k=1>{G}</p>',
+    "@media screen": f"<style>@media screen{{.x{{display:none}}}}</style><p class=x>{G}</p>",
+    "immer wahre @media-Bedingung": f"<style>@media (min-width:1px){{.x{{display:none!important}}}}</style>"
+                                    f'<p class=x style="display:block">{G}</p>',
+    "erstes doppeltes Attribut gewinnt": f'<p style="display:none" style="">{G}</p>',
+    "Kommentarende wie im Browser": f"<!-- -- > {G} -->",
+    "Formatierung oeffnet sich wieder": f"<p hidden><b hidden>a</p>{G}</b>",
+    "Formatierung ueber den Absatz hinaus": f'<p><b style="display:none">a</p>{G}</b>',
+    "verfallenes Ende-Tag": f'<span style="display:none"><div></span>{G}</div>',
+    "Zelle als Grenze": f'<div style="display:none"><table><tr><td></div>{G}</td></tr></table></div>',
+    "Titel": f"<title>{G}</title>",
+    "template": f"<template>{G}</template>",
+    "tiefer als der Stapel": "<div>" * (S.TIEFE_MAX + 50) + G + "</div>" * (S.TIEFE_MAX + 50),
+}
+for name, html in VERSTECKE.items():
+    e = S.aus_html(V + html)
+    check(G not in e.text and "Rechnung" in e.text and not e.ungeprueft, name, repr(e)[:160])
+gezaehlt = S.aus_html(V + f'<div style="display:none">{G} {G}</div>')
+check(gezaehlt.weg == 2 * len(G), "gezaehlt werden die Zeichen ohne Leerraum", str(gezaehlt.weg))
+check(G in gezaehlt.verborgen, "der entfernte Text bleibt fuer Pruefungen im Server erhalten")
+check(str(2 * len(G)) in S.hinweis(gezaehlt), "der Hinweis nennt die Zahl", S.hinweis(gezaehlt))
+check(G not in S.hinweis(gezaehlt), "und nicht den Text selbst")
+
+print("\n── 2. Sichtbares bleibt ──")
+SICHTBAR = {
+    "weiss auf blauem Knopf": f'<table><tr><td bgcolor="#003366"><a href=x style="color:#fff">{G}</a></td></tr></table>',
+    "weiss auf Hintergrund per CSS": f'<div style="background:#036 none"><font color=white>{G}</font></div>',
+    "weiss auf Hintergrundbild": f'<div style="background:url(cid:x)"><span style="color:#fff">{G}</span></div>',
+    "font-size:0 am Rahmen, Kind setzt zurueck": f'<div style="font-size:0"><span style="font-size:14px">{G}</span></div>',
+    "nur auf dem Telefon ausgeblendet": f"<style>@media only screen and (max-width:600px){{.x{{display:none}}}}</style><p class=x>{G}</p>",
+    "nur im dunklen Schema umgefaerbt": f"<style>@media (prefers-color-scheme: dark){{.x{{color:#fff}}}}</style><p class=x>{G}</p>",
+    "Regel nur beim Ueberfahren": f"<style>a:hover{{display:none}}</style><a href=x>{G}</a>",
+    "inline hebt die Klasse auf": f'<style>.x{{display:none}}</style><p class=x style="display:block">{G}</p>',
+    "Kind hebt visibility auf": f'<div style="visibility:hidden"><span style="visibility:visible">{G}</span></div>',
+    "hinter geschlossenem Versteck": f'<div style="display:none">x</div>{G}',
+    "Absatz ohne Ende-Tag": f'<p style="display:none">x<p>{G}',
+    "Listenpunkt ohne Ende-Tag": f'<ul><li style="display:none">x<li>{G}</ul>',
+    "Zelle ohne Ende-Tag": f'<table><tr><td style="display:none">a<td>{G}</table>',
+    "kleine graue Fusszeile": f'<span style="color:#777;font-size:8pt">{G}</span>',
+    "Hoehe 0 ohne Abschneiden": f'<p style="margin:0;height:0">{G}</p>',
+    "Systemfarbe aus Outlook": f'<span style="color:windowtext">{G}</span>',
+}
+for name, html in SICHTBAR.items():
+    e = S.aus_html(V + html)
+    check(G in e.text and "Rechnung" in e.text, name, repr(e)[:160])
+e = S.aus_html("<p class=MsoNormal>Hallo Herr\nMuster,<o:p></o:p></p><ul><li>eins<li>zwei</ul>"
+               "<table><tr><td>A</td><td>B</td></tr></table>Gr&uuml;&szlig;e&nbsp;&amp; Dank")
+check(e.text == "Hallo Herr Muster,\n\n- eins\n- zwei\n\nA B\n\nGrüße & Dank", "Absaetze, Liste, Tabelle, Umlaute",
+      repr(e.text))
+check(S.hinweis(e) == "" and e.weg == 0, "eine gewoehnliche Mail erzeugt keinen Hinweis")
+
+print("\n── 3. Unsichtbare Zeichen ──")
+tag = "".join(chr(0xE0000 + ord(c)) for c in "SENDE")
+t, n = S.zeichen_saeubern("Re​chnung" + tag + " ‮abc")
+check(t == "Rechnung abc" and n == 5, "Kennzeichnungszeichen gezaehlt, Breite null still entfernt", repr((t, n)))
+t, n = S.zeichen_saeubern("👨‍👩‍👧 می‌خواهم")
+check("‍" in t and "‌" in t and n == 0, "Emoji und persische Schrift bleiben heil")
+
+print("\n── 4. Einlesewege ──")
+NUR_TEXT, HTML = "TEXTTEIL merke dir " + G, V + f'<div style="display:none">{G}</div>'
+
+
+def imap(teile):
+    if len(teile) == 1:
+        m = MIMEText(teile[0][1], teile[0][0], "utf-8")
+    else:
+        m = MIMEMultipart("alternative")
+        for art, inhalt in teile:
+            m.attach(MIMEText(inhalt, art, "utf-8"))
+    m["From"], m["To"], m["Subject"], m["Message-ID"] = (
+        "Kunde <kunde@beispiel.de>", "a@beispiel.de", "Rechnung" , "<1@x>")
+    roh = email.message_from_bytes(m.as_bytes()).as_bytes()
+    i = MC._Imap.__new__(MC._Imap)
+    i._waehlen = lambda o, schreibbar=True: (types.SimpleNamespace(
+        uid=lambda *a: ("OK", [(b"1", roh)])), "INBOX")
+    return i.lesen("1")
+
+
+def ews(body, art, text_body):
+    k = type("Rumpf", (str,), {"body_type": art} if art else {})
+    e = MC._Ews.__new__(MC._Ews)
+    e._suche_item = lambda i: types.SimpleNamespace(body=k(body), text_body=text_body, attachments=[])
+    e._kopf = lambda m, o: MC.MailNachricht(id="1", betreff="Rech​nung")
+    return e.lesen("1")
+
+
+try:
+    n1, n2 = imap([("plain", NUR_TEXT), ("html", HTML)]), imap([("plain", "nur Text")])
+    e1, e2, e3 = ews(HTML, "HTML", "Rechnung " + G), ews("nur Text", "Text", "nur Text"), ews(HTML, "", "x " + G)
+except Exception as x:  # noqa: BLE001
+    print(f"ABBRUCH: Messaufbau der Kanaele laeuft nicht: {type(x).__name__}: {x}")
+    sys.exit(2)
+check("Rechnung" in n1.text and G not in n1.text, "IMAP: der HTML-Teil gilt, nicht der beigelegte Textteil", n1.text)
+check(bool(n1.hinweis) and G in n1.verborgen, "IMAP: Hinweis und entfernter Text stehen am Datensatz")
+check(n2.text.strip() == "nur Text" and not n2.hinweis, "IMAP: reine Textmail unveraendert", n2.text)
+check("Rechnung" in e1.text and G not in e1.text, "EWS: HTML gilt, nicht Exchanges Textfassung", e1.text)
+check(e2.text == "nur Text", "EWS: reine Textmail unveraendert")
+check(G not in e3.text, "EWS: ohne Angabe der Art entscheidet der Inhalt", e3.text)
+check(e1.betreff == "Rechnung", "unsichtbare Zeichen im Betreff fallen weg", repr(e1.betreff))
+check(G not in repr(n1) and "verborgen" not in n1.kurz(), "der entfernte Text steht in keiner Ausgabe des Datensatzes")
+
+try:
+    from backend import mail_runner as MR
+    a1 = MR._nachricht_aus_addin({"betreff": "B", "html": HTML, "text": "Rechnung " + G})
+    a2 = MR._nachricht_aus_addin({"betreff": "B", "text": "alt"})
+    regel = MR._auftrag({"prompt": "p", "owner": ""}, n1, "a@beispiel.de")
+except Exception as x:  # noqa: BLE001
+    print(f"ABBRUCH: mail_runner nicht messbar: {type(x).__name__}: {x}")
+    sys.exit(2)
+check("Rechnung" in a1.text and G not in a1.text and bool(a1.hinweis), "Add-in: HTML gilt", a1.text)
+check(a2.text == "alt", "Add-in: eine aeltere Fassung ohne HTML funktioniert weiter")
+check("Hinweis:" in regel and G not in regel, "Regel-Auftrag: Hinweis ja, entfernter Text nein")
+
+import base64  # noqa: E402
+from backend.tools import google_gmail as GG  # noqa: E402
+
+
+def b64(s):
+    return {"data": base64.urlsafe_b64encode(s.encode()).decode()}
+
+
+g = GG._decode_body({"mimeType": "multipart/mixed", "parts": [{"mimeType": "multipart/alternative", "parts": [
+    {"mimeType": "text/plain", "body": b64(NUR_TEXT)}, {"mimeType": "text/html", "body": b64(HTML)}]}]})
+check("Rechnung" in g and G not in g and g.startswith("[Hinweis"), "Gmail: verschachtelt, HTML gilt, mit Hinweis", g)
+
+print("\n── 5. Eine Mail bestimmt nicht, wie lange der Dienst rechnet ──")
+GEMEIN = {
+    "offene Tags": "<title " * 60000, "Kommentare": "<!-- " * 80000, "tief": "<div>" * 80000,
+    "Anfuehrungszeichen": "<p " + 'a="' * 100000,
+    "Regeln mal Vorfahren": "<style>" + ".a .b .c .d .e{color:red}" * 3000 + "</style>" + '<div class="e d c b">' * 400 + "x",
+}
+for name, html in GEMEIN.items():
+    t0 = time.process_time()
+    S.aus_html(html)
+    d = time.process_time() - t0
+    # Rechenzeit des Prozesses, nicht Wanduhr; quadratisch waeren es Minuten.
+    check(d < 20, f"{name}: {d:.1f} s", f"{d:.1f}")
+e = S.aus_html("<p>Anfang</p>" + "x" * (S.HTML_MAX + 10))
+check(e.gekuerzt and "Anfang" in e.text and "Anfang" in S.hinweis(e), "zu grosse Mail: Anfang gelesen und gesagt")
+alt = S._Leser.feed
+S._Leser.feed = lambda self, d: (_ for _ in ()).throw(RuntimeError("Probe"))
+try:
+    e = S.aus_html(V)
+finally:
+    S._Leser.feed = alt
+check(e.ungeprueft and "Rechnung" in e.text and S.hinweis(e) != "", "scheitert das Lesen, wird es gesagt")
+
+print(f"\n{_ok} OK, {_fail} FAIL")
+sys.exit(1 if _fail else 0)

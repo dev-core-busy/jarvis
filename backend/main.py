@@ -2332,6 +2332,9 @@ _ACTION_DETAILS = [
     ("DELETE", r"/api/admin/muster/analysen/[^/]+",     "Einstellungen · Mustererkennung · Analyse gelöscht"),
     ("PUT",    r"/api/admin/muster/einstellungen",      "Einstellungen · Mustererkennung · Repository-Server geändert"),
     ("POST",   r"/api/muster/analysen/[^/]+/quellen/[^/]+/repo", "Mustererkennung · Repository abgerufen"),
+    # Anonymisierer (Einstellungen -> Anonymisierer)
+    ("POST",   r"/api/anonymisierer/probe",             "Einstellungen · Anonymisierer · Probe"),
+    ("POST",   r"/api/anonymisierer/forensik/[^/]+/aufdecken", "Einstellungen · Anonymisierer · Zuordnung aufgedeckt"),
     # Fehleranalyse (Einstellungen -> Fehleranalyse)
     ("POST",   r"/api/fehleranalyse/dossier",           "Einstellungen · Fehleranalyse · Dossier erstellt"),
     ("POST",   r"/api/fehleranalyse/analyse",           "Einstellungen · Fehleranalyse · Analyse angefordert"),
@@ -15565,6 +15568,83 @@ async def get_skill_config(name: str, user: str = Depends(require_local_auth)):
     from backend import secret_reveal as _sr
     cfg, gesetzt = _sr.skill_config_maskiert(cfg)
     return JSONResponse({"config": cfg, "geheim_gesetzt": gesetzt})
+
+
+# ── Anonymisierer (skills/anonymisierer, backend/anonymisierer.py) ─────────
+
+@app.get("/api/anonymisierer/zustand")
+async def anonymisierer_zustand(user: str = Depends(require_auth)):
+    """Fuer den Chat-Schalter: aktiv? vorgeschrieben? Vorgaben je Chatart.
+
+    Jeder angemeldete Benutzer: der Schalter steht in seinem Chat. Es geht
+    nichts heraus ausser vier Wahrheitswerten."""
+    from backend import anonymisierer as _anon
+    normal = _anon.entscheiden(None, False)
+    sens = _anon.entscheiden(None, True)
+    return JSONResponse({"aktiv": normal["aktiv"], "pflicht": normal["gesperrt"],
+                         "vorgabe_chat": normal["an"], "vorgabe_sensibel": sens["an"]})
+
+
+@app.get("/api/anonymisierer/status")
+async def anonymisierer_status(user: str = Depends(require_local_auth)):
+    """Einstellungsreiter: welche Erkennungsstufen stehen bereit (Admin)."""
+    from backend import anonymisierer as _anon
+    return JSONResponse({"ok": True, "aktiv": _anon.skill_aktiv(),
+                         **(await _anon.faehigkeiten())})
+
+
+@app.post("/api/anonymisierer/probe")
+async def anonymisierer_probe(request: Request, user: str = Depends(require_local_auth)):
+    """Probetext: so saehe das Modell ihn (Admin, nichts wird gespeichert)."""
+    from backend import anonymisierer as _anon
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    text = str((body or {}).get("text") or "")[:20000] if isinstance(body, dict) else ""
+    if not text.strip():
+        return JSONResponse({"ok": False, "error": "Kein Probetext angegeben."}, status_code=400)
+    return JSONResponse({"ok": True, **(await _anon.probe(text))})
+
+
+@app.get("/api/anonymisierer/forensik")
+async def anonymisierer_forensik(user: str = Depends(require_local_auth)):
+    """Abgelegte Zuordnungen, nur Metadaten (Admin)."""
+    from backend import anonym_forensik as _af
+    return JSONResponse({"ok": True, "eintraege": await asyncio.to_thread(_af.liste, 300)})
+
+
+@app.post("/api/anonymisierer/forensik/{kennung}/aufdecken")
+async def anonymisierer_aufdecken(kennung: str, request: Request,
+                                  user: str = Depends(require_local_auth)):
+    """Zuordnung eines Laufs aufdecken – Admin UND Freigabe-Code.
+
+    Den Code prueft der Root-Broker (``broker.anonym_aufdecken``), der die
+    Aufdeckung auch in seinem Audit vermerkt; zusaetzlich steht sie im
+    Aktivitaetsprotokoll. Der Schluessel liegt beim Dienst – der Broker ist
+    die Schranke, nicht der Tresor."""
+    from backend import anonym_forensik as _af
+    if not re.fullmatch(r"[0-9a-f]{16}", kennung or ""):
+        return JSONResponse({"ok": False, "error": "Unbekannter Eintrag."}, status_code=404)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    nachweis = str((body or {}).get("nachweis") or "").strip()[:12] if isinstance(body, dict) else ""
+    res = await broker_client.call("broker.anonym_aufdecken",
+                                   {"eintrag": kennung, "by": user, "nachweis": nachweis},
+                                   user=user, timeout=30)
+    if not res.get("ok"):
+        return JSONResponse({"ok": False, "grund": res.get("grund") or "",
+                             "error": res.get("error") or "Freigabe-Code ungültig."},
+                            status_code=403)
+    zuordnung = await asyncio.to_thread(_af.aufdecken, kennung)
+    if zuordnung is None:
+        return JSONResponse({"ok": False, "error": "Unbekannter Eintrag."}, status_code=404)
+    _aktivitaet(user, "skills", "forensik_aufgedeckt", kennung)
+    return JSONResponse({"ok": True, "zuordnung": [
+        {"platzhalter": f"«{n}»", "wert": (v or ["", ""])[0], "art": (v or ["", ""])[1]}
+        for n, v in sorted(zuordnung.items())]})
 
 
 @app.post("/api/skills/{name}/config")
@@ -30260,6 +30340,21 @@ async def wissen_destillat_confluence(request: Request,
     if not titel:
         return JSONResponse({"ok": False, "error": "Bitte einen Seitentitel angeben."},
                             status_code=400)
+    # Anonymisierer (Festlegung 2026-12-03): enthaelt die Seite erkannte
+    # personenbezogene Daten oder Geheimnisse, fragt die Oberflaeche zurueck
+    # ("ausgeblendet" | "im Klartext" | abbrechen) – VOR jeder Netzrundreise.
+    # Die Antwort kommt als `anonym` im zweiten Aufruf.
+    from backend import anonymisierer as _anon
+    _anon_wahl = str(body.get("anonym") or "")
+    if _anon.ziel_rueckfrage("confluence") and _anon_wahl not in ("ausblenden", "klartext"):
+        _anon_arten = await _anon.pruefen({"titel": titel, "text": markdown})
+        if _anon_arten:
+            return JSONResponse({"ok": False, "anonym_rueckfrage": {"arten": _anon_arten},
+                                 "error": "Der Text enthält personenbezogene Daten oder Geheimnisse."},
+                                status_code=409)
+    if _anon_wahl == "ausblenden" and _anon.skill_aktiv():
+        _anon_neu = await _anon.einweg({"titel": titel, "text": markdown})
+        titel, markdown = _anon_neu["titel"], _anon_neu["text"]
     # ABGEWIESEN, NICHT GEKUERZT: ein stillschweigend gekuerzter Titel ist ein
     # ANDERER Titel – die Seite hiesse dann anders, als der Benutzer gelesen
     # hat (dieselbe Lehre wie beim Space-Key der Einbindung).
@@ -33386,6 +33481,15 @@ async def websocket_endpoint(ws: WebSocket):
 _ws_sensible_chats: dict = {}
 
 
+def _anon_wunsch(msg):
+    """Stellung des Chat-Schalters "Anonymisieren": ``True``/``False`` nur bei
+    einem echten Wahrheitswert, sonst ``None`` (Vorgabe gilt). Die Pflicht
+    entscheidet ``anonymisierer.entscheiden`` – ein Client kann sie mit
+    ``anonym: false`` nicht aushebeln."""
+    w = msg.get("anonym") if isinstance(msg, dict) else None
+    return w if isinstance(w, bool) else None
+
+
 def _ist_sensibler_auftrag(msg) -> bool:
     """Nur ein ausdrueckliches ``true`` an einem Auftrag zaehlt."""
     return (isinstance(msg, dict) and msg.get("type") == "task"
@@ -34000,7 +34104,10 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
                 target._current_user_vemas = _ws_vemas
                 from backend.agent import _hintergrund
                 from backend import sensibel as _sensibel
-                _hintergrund(_sensibel.uebergeben(target.run_task(task_text, ws, client_type=client_type, client_ip=client_ip, username=_ws_user, lang=ui_lang, attachments=image_attachments, kb_groups=kb_groups, sql_schemata=sql_schemata, reasoning_effort=reasoning_effort, bestaetigung=_kann_bestaetigen, rechte=_ws_rechte)), "Folgeauftrag")
+                from backend import anonymisierer as _anon
+                _hintergrund(_sensibel.uebergeben(_anon.mit_lauf(target.run_task(task_text, ws, client_type=client_type, client_ip=client_ip, username=_ws_user, lang=ui_lang, attachments=image_attachments, kb_groups=kb_groups, sql_schemata=sql_schemata, reasoning_effort=reasoning_effort, bestaetigung=_kann_bestaetigen, rechte=_ws_rechte),
+                    _anon_wunsch(msg), sensibel=_sensibel.aktiv(), benutzer=_ws_user,
+                    sitzung=chat_sid, kanal="chat")), "Folgeauftrag")
                 return
 
         agent = agent_manager.get_or_create_main()
@@ -34084,6 +34191,17 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
                 # Vorher still verschluckt (Code-Review 2026-10-18)
                 print(f"[WS] Lauf mit Fehler beendet: {_lauf_err!r}", flush=True)
             finally:
+                # Anonymisierer: was vor dem Modell verborgen und in der Antwort
+                # wieder eingesetzt wurde – VOR "finished", damit die Oberflaeche
+                # die Antwortblase noch markieren kann.
+                try:
+                    from backend import anonymisierer as _anon
+                    _anon_b = _anon.bericht()
+                    if _anon_b:
+                        await ws.send_json({"type": "anonym_bericht",
+                                            "agent_id": agent.agent_id, **_anon_b})
+                except Exception:
+                    pass
                 try:
                     await ws.send_json({
                         "type": "agent_event",
@@ -34095,7 +34213,10 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
                     pass
         from backend.agent import _hintergrund
         from backend import sensibel as _sensibel
-        _hintergrund(_sensibel.uebergeben(_run_main_agent_and_notify()), "Hauptlauf")
+        from backend import anonymisierer as _anon
+        _hintergrund(_sensibel.uebergeben(_anon.mit_lauf(
+            _run_main_agent_and_notify(), _anon_wunsch(msg), sensibel=_sensibel.aktiv(),
+            benutzer=_ws_user, sitzung=chat_sid, kanal="chat")), "Hauptlauf")
 
     elif msg_type == "spawn_agent":
         # Sub-Agent starten (vom Frontend oder Hauptagent)
@@ -34183,9 +34304,12 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
         # `aenderungen` sind Korrekturen aus der Karte (nur Empfaenger-Felder,
         # Weissliste `wirkung.AENDERBAR`) – sie kommen aus dem Klick eines
         # Menschen, nicht vom Modell: es kann diese Nachricht nicht erzeugen.
+        # `ausblenden`: Knopf "Ausgeblendet ausführen" (Anonymisierer) – die
+        # erkannten Angaben gehen mit Platzhaltern statt im Klartext hinaus.
         _wirkung.antwort(str(msg.get("id") or ""), _ws_usernames.get(id(ws), ""),
                          ws, msg.get("erlaubt") is True,
-                         msg.get("aenderungen"))
+                         msg.get("aenderungen"),
+                         ausblenden=msg.get("ausblenden") is True)
 
     elif msg_type == "get_agents":
         # Agent-Liste anfordern

@@ -1,0 +1,676 @@
+"""Anonymisierer: Geheimnisse und personenbezogene Daten vor dem Sprachmodell verbergen.
+
+AUFTRAG DES BETREIBERS (2026-12-03)
+===================================
+Zwischen Jarvis und JEDES Sprachmodell geschaltet: Kennwoerter, Tokens,
+Patientennamen, Kontaktangaben, IBAN, Kennnummern werden durch Platzhalter
+(``«PERSON_1»``) ersetzt, bevor eine Anfrage das Haus verlaesst – und in der
+Antwort wieder eingesetzt. Festlegungen:
+
+* **Umkehrbar** (Pseudonymisierung mit Vault je Lauf). Das Modell sieht
+  ``«PERSON_1»``, der Benutzer in der Antwort wieder den Namen, ein Werkzeug
+  bekommt den echten Wert.
+* **Geheimnisse nur EINWEG**: ``«GEHEIMNIS_1»`` geht nie zurueck – weder in die
+  Antwort noch an ein Werkzeug. Ein Kennwort aus einem Dokument soll das Modell
+  nicht weiterreichen koennen.
+* **Geltung** einstellbar: alle Modelle (Vorgabe) oder nur externe
+  (Einstufung ``llm_standort``).
+* **Chat-Schalter** je Auftrag; schreibt der Administrator die Anonymisierung
+  vor (``pflicht``), gilt sie fuer ALLE, auch fuer Administratoren und in
+  sensiblen Chats – der Schalter ist dann aktiv und gesperrt. Vorgabe des
+  Schalters im sensiblen Chat: aus.
+* **Forensik**: die Zuordnung Platzhalter → Original wird verschluesselt
+  abgelegt (``anonym_forensik``), Administratoren decken sie mit Freigabe-Code
+  auf. Frist = Loeschfrist des Protokolls. Im sensiblen Lauf: NICHT abgelegt.
+* **Jira/Confluence**: vor dem Schreiben eine Rueckfrage, wenn die Daten
+  Erkanntes enthalten (``pruefen``/``einweg``, Aufrufer in ``wirkung.py`` und
+  ``main.py``).
+
+WO ES GREIFT
+============
+``llm.LLMProvider.__init_subclass__`` umhuellt jedes ``generate_response`` und
+``generate_image`` mit ``umhuellen``. Damit laeuft JEDER Modellaufruf hindurch
+– Chat, Unter-Agenten, Lernen, Zusammenfassungen, Werkzeugergebnisse. Ein Weg zu
+einem Modell, der nicht ueber eine Provider-Klasse in ``llm.py`` geht, ist eine
+Luecke (dieselbe Regel wie beim Riegel ``llm_standort``).
+
+Der Lauf (``lauf``/``mit_lauf``) ist eine ContextVar mit VERAENDERLICHEM Wert:
+Unter-Agenten und Hintergrundaufgaben erben ihn und teilen denselben Vault –
+``«PERSON_1»`` meint im ganzen Lauf dieselbe Person. Ohne offenen Lauf (Cron,
+Telegram …) gilt die Vorgabe bzw. Pflicht je Aufruf mit eigenem Vault.
+
+WIE ERKANNT WIRD
+================
+1. Regeln (``anonym_regeln``): Geheimnisse, Kontakt, Finanz, Kennnummern mit
+   Pruefziffern, Namen nach Anrede.
+2. Presidio (Hilfsprozess ``anonym_helfer.py``, derselbe wie bei der AI-Maus)
+   fuer Personennamen.
+3. Zuschaltbar: GLiNER (Hilfsprozess) und das INTERNE Sprachmodell als
+   Nachpruefer (nur intern, sonst ginge der Klartext genau dorthin, wovor
+   geschuetzt werden soll).
+Was einmal im Vault steht, wird in JEDEM weiteren Text ersetzt, auch wo die
+Erkennung es dort nicht faende („Herr Schulz" oben, „Schulz" unten).
+
+EHRLICHKEIT: faellt eine Stufe aus (Paket fehlt, Modell nicht erreichbar),
+laeuft der Rest weiter und der Bericht an die Oberflaeche NENNT die Luecke.
+Scheitert das Maskieren selbst, geht der Aufruf NICHT unmaskiert hinaus
+(``AnonymFehler``) – der Benutzer hat ausdruecklich Anonymisierung verlangt.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import contextvars
+import functools
+import hashlib
+import inspect
+import json
+import re
+import secrets
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from backend import anonym_regeln as regeln
+
+SKILL = "anonymisierer"
+_SKILL_JSON = Path(__file__).resolve().parent.parent / "skills" / SKILL / "skill.json"
+
+VORGABEN = {
+    "pflicht": False,
+    "vorgabe_chat": False,
+    "vorgabe_sensibel": False,
+    "geltung": "alle",            # alle | extern
+    "kategorien": "geheimnis,person,kontakt,finanz",
+    "ausnahmen": "",
+    "gliner": False,
+    "gliner_modell": "urchade/gliner_multi_pii-v1",
+    "llm_nachpruefung": False,
+    "jira_rueckfrage": True,
+    "confluence_rueckfrage": True,
+    "forensik": True,
+}
+
+# Hoechstzahl gemerkter Erkennungsergebnisse je Lauf (Texthash -> Treffer).
+# Der Verlauf wird bei JEDEM Modellaufruf erneut maskiert; ohne Cache liefe die
+# Namenserkennung fuer jeden alten Eintrag wieder.
+CACHE_MAX = 4000
+# Texte darunter tragen keine Angabe, die sich zu verbergen lohnt.
+MIN_LAENGE = 3
+# Zeitdeckel je Erkennungsstufe (Sekunden).
+HELFER_FRIST_S = 60.0
+GLINER_FRIST_S = 300.0
+LLM_FRIST_S = 60.0
+# Interner Nachpruefer: so viel Text je Aufruf.
+LLM_MAX_ZEICHEN = 6000
+
+GEHEIM = "GEHEIMNIS"
+ARTEN = tuple(regeln.KATEGORIE.keys())
+_PLATZHALTER_RE = re.compile(r"«?\b(" + "|".join(sorted(ARTEN, key=len, reverse=True))
+                             + r")_(\d+)\b»?")
+
+SYSTEM_HINWEIS = (
+    "\n\n[Datenschutz] Einige Angaben in diesem Gespräch sind durch Platzhalter "
+    "wie «PERSON_1», «EMAIL_2» oder «IBAN_1» ersetzt. Übernimm Platzhalter "
+    "unverändert samt «», wenn du dich auf die Angabe beziehst – auch in "
+    "Werkzeugaufrufen. Errate oder erfinde keine echten Werte dafür; sie werden "
+    "nach deiner Antwort automatisch eingesetzt. «GEHEIMNIS_n» bleibt immer "
+    "verborgen und kann nicht verwendet werden."
+)
+
+
+class AnonymFehler(RuntimeError):
+    """Maskieren gescheitert – der Aufruf geht NICHT unmaskiert hinaus."""
+
+
+# ── Einstellungen ──────────────────────────────────────────────────────────
+
+def _wahr(w) -> bool:
+    if isinstance(w, bool):
+        return w
+    return str(w).strip().lower() in ("1", "true", "ja", "an", "on", "yes")
+
+
+def _manifest_aktiv() -> bool:
+    try:
+        return bool(json.loads(_SKILL_JSON.read_text(encoding="utf-8")).get("enabled", True))
+    except (OSError, ValueError):
+        return False
+
+
+def _zustand() -> dict:
+    try:
+        from backend.config import config
+        return (config.get_skill_states() or {}).get(SKILL, {}) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def skill_aktiv() -> bool:
+    """Wie ``main._skill_active``: gespeicherter Schalter, sonst das Manifest."""
+    st = _zustand()
+    if "enabled" in st:
+        return bool(st["enabled"])
+    return _manifest_aktiv()
+
+
+def einstellungen() -> dict:
+    roh = dict(_zustand().get("config") or {})
+    cfg = dict(VORGABEN)
+    for k, v in roh.items():
+        if k in cfg:
+            cfg[k] = v
+    for k in ("pflicht", "vorgabe_chat", "vorgabe_sensibel", "gliner", "llm_nachpruefung",
+              "jira_rueckfrage", "confluence_rueckfrage", "forensik"):
+        cfg[k] = _wahr(cfg[k])
+    cfg["geltung"] = "extern" if str(cfg["geltung"]).strip().lower() == "extern" else "alle"
+    kats = [k.strip() for k in str(cfg["kategorien"] or "").split(",")]
+    cfg["kategorien"] = [k for k in regeln.KATEGORIEN if k in kats]
+    cfg["ausnahmen"] = {z.strip().casefold() for z in re.split(r"[\n,;]", str(cfg["ausnahmen"] or ""))
+                        if len(z.strip()) >= 2}
+    return cfg
+
+
+def entscheiden(gewuenscht=None, sensibel: bool = False) -> dict:
+    """Wirksamer Zustand fuer einen Auftrag.
+
+    ``gewuenscht``: Stellung des Chat-Schalters (``True``/``False``) oder
+    ``None`` (kein Schalter – Vorgabe gilt). Die Pflicht schlaegt jeden Wunsch,
+    auch den eines Administrators (Festlegung 2026-12-03)."""
+    if not skill_aktiv():
+        return {"aktiv": False, "an": False, "gesperrt": False}
+    cfg = einstellungen()
+    if cfg["pflicht"]:
+        return {"aktiv": True, "an": True, "gesperrt": True}
+    vorgabe = cfg["vorgabe_sensibel"] if sensibel else cfg["vorgabe_chat"]
+    an = gewuenscht if isinstance(gewuenscht, bool) else vorgabe
+    return {"aktiv": True, "an": bool(an), "gesperrt": False}
+
+
+def ziel_rueckfrage(ziel: str) -> bool:
+    """Rueckfrage vor dem Schreiben nach ``jira`` bzw. ``confluence``?"""
+    if not skill_aktiv():
+        return False
+    return bool(einstellungen().get(f"{ziel}_rueckfrage"))
+
+
+# ── Vault ──────────────────────────────────────────────────────────────────
+
+@dataclass
+class Tresor:
+    """Zuordnung je Lauf. ``werte``: Original -> Platzhalter; ``zuordnung``:
+    Platzhaltername (``PERSON_1``) -> (Original, Art)."""
+    werte: dict = field(default_factory=dict)
+    zuordnung: dict = field(default_factory=dict)
+    zaehler: dict = field(default_factory=dict)
+    cache: dict = field(default_factory=dict)
+    namensteile: set = field(default_factory=set)
+    zurueck: dict = field(default_factory=dict)
+    luecken: set = field(default_factory=set)
+
+    def platzhalter(self, original: str, art: str) -> str:
+        vorhanden = self.werte.get(original)
+        if vorhanden:
+            return vorhanden
+        n = self.zaehler.get(art, 0) + 1
+        self.zaehler[art] = n
+        name = f"{art}_{n}"
+        ph = f"«{name}»"
+        self.werte[original] = ph
+        self.zuordnung[name] = (original, art)
+        if art == "PERSON":
+            for teil in re.split(r"[\s\-]+", original):
+                if len(teil) >= 3 and teil[:1].isupper():
+                    self.namensteile.add(teil)
+        return ph
+
+    def _bekannte(self, text: str) -> list:
+        """Treffer fuer alles, was schon im Vault steht (und Namensteile)."""
+        raus = []
+        kandidaten = [(orig, art) for orig, art in self.zuordnung.values()]
+        kandidaten += [(t, "PERSON") for t in self.namensteile if t not in self.werte]
+        for wert, art in kandidaten:
+            if len(wert) < MIN_LAENGE or wert not in text:
+                continue
+            for m in re.finditer(r"(?<!\w)" + re.escape(wert) + r"(?!\w)", text):
+                raus.append(regeln.Treffer(m.start(), m.end(), art))
+        return raus
+
+    def maskieren(self, text: str, treffer) -> str:
+        alle = regeln.bereinigen(list(treffer) + self._bekannte(text))
+        if not alle:
+            return text
+        teile, pos = [], 0
+        for t in alle:
+            teile.append(text[pos:t.start])
+            teile.append(self.platzhalter(text[t.start:t.ende], t.art))
+            pos = t.ende
+        teile.append(text[pos:])
+        return "".join(teile)
+
+    def demaskieren(self, text: str, werkzeug: bool = False) -> str:
+        """Platzhalter -> Original; Geheimnisse bleiben verborgen. Nur bei
+        Text fuer den Benutzer (``werkzeug=False``) wird mitgezaehlt, was
+        wieder eingesetzt wurde – das markiert die Oberflaeche."""
+        if not text or "_" not in text or not self.zuordnung:
+            return text
+
+        def ersetzen(m: re.Match) -> str:
+            name = f"{m.group(1)}_{m.group(2)}"
+            eintrag = self.zuordnung.get(name)
+            if eintrag is None or eintrag[1] == GEHEIM:
+                return m.group(0)
+            if not werkzeug:
+                self.zurueck[name] = self.zurueck.get(name, 0) + 1
+            return eintrag[0]
+        return _PLATZHALTER_RE.sub(ersetzen, text)
+
+
+# ── Lauf ───────────────────────────────────────────────────────────────────
+
+@dataclass
+class Lauf:
+    an: bool
+    gesperrt: bool
+    sensibel: bool
+    benutzer: str
+    sitzung: str
+    kanal: str
+    tresor: Tresor = field(default_factory=Tresor)
+    beginn: float = field(default_factory=time.time)
+    kennung: str = field(default_factory=lambda: secrets.token_hex(8))
+
+
+_cv: contextvars.ContextVar = contextvars.ContextVar("jarvis_anonym", default=None)
+# Gesetzt waehrend des internen Nachpruefers: dessen Aufruf darf nicht selbst
+# wieder maskiert werden (er braucht den Klartext, und es waere eine Schleife).
+_umgehen: contextvars.ContextVar = contextvars.ContextVar("jarvis_anonym_umgehen", default=False)
+
+
+def aktueller() -> Lauf | None:
+    return _cv.get()
+
+
+@contextlib.contextmanager
+def lauf(gewuenscht=None, *, sensibel: bool = False, benutzer: str = "",
+         sitzung: str = "", kanal: str = "chat"):
+    """Klammer um einen Auftrag. Verschachtelt: der aeussere Lauf gilt."""
+    if _cv.get() is not None:
+        yield _cv.get()
+        return
+    z = entscheiden(gewuenscht, sensibel)
+    lf = Lauf(an=z["an"], gesperrt=z["gesperrt"], sensibel=bool(sensibel),
+              benutzer=str(benutzer or ""), sitzung=str(sitzung or ""), kanal=kanal)
+    token = _cv.set(lf)
+    try:
+        yield lf
+    finally:
+        try:
+            _cv.reset(token)
+        except (ValueError, RuntimeError):
+            pass
+        ablegen(lf)
+
+
+async def mit_lauf(coro, gewuenscht=None, *, sensibel: bool = False, benutzer: str = "",
+                   sitzung: str = "", kanal: str = "chat"):
+    """``await``-Fassung fuer einen Hintergrundlauf (die WebSocket-Behandlung
+    kehrt zurueck, bevor der Lauf fertig ist)."""
+    with lauf(gewuenscht, sensibel=sensibel, benutzer=benutzer, sitzung=sitzung, kanal=kanal):
+        return await coro
+
+
+def ablegen(lf: Lauf) -> None:
+    """Zuordnung des Laufs fuer die Forensik ablegen – nie im sensiblen Lauf,
+    nie leer, nie wenn der Administrator die Ablage abgeschaltet hat."""
+    if not lf.an or not lf.tresor.zuordnung or lf.sensibel:
+        return
+    try:
+        if not einstellungen().get("forensik"):
+            return
+        from backend import anonym_forensik
+        anonym_forensik.speichern(
+            {"lauf": lf.kennung, "benutzer": lf.benutzer, "sitzung": lf.sitzung,
+             "kanal": lf.kanal, "beginn": lf.beginn},
+            {name: list(v) for name, v in lf.tresor.zuordnung.items()})
+    except Exception as e:  # noqa: BLE001
+        print(f"[Anonymisierer] Forensik-Ablage fehlgeschlagen: {type(e).__name__}: {e}",
+              flush=True)
+
+
+def bericht(lf: Lauf | None = None) -> dict | None:
+    """Fuer die Oberflaeche: was wurde verborgen, was wieder eingesetzt."""
+    lf = lf or _cv.get()
+    if lf is None or not lf.an:
+        return None
+    t = lf.tresor
+    werte = [{"wert": t.zuordnung[n][0], "art": t.zuordnung[n][1]}
+             for n in t.zurueck if n in t.zuordnung]
+    return {"an": True, "gesperrt": lf.gesperrt, "verborgen": len(t.zuordnung),
+            "geheim": sum(1 for v in t.zuordnung.values() if v[1] == GEHEIM),
+            "werte": werte, "luecken": sorted(t.luecken)}
+
+
+# ── Erkennung ──────────────────────────────────────────────────────────────
+
+def _schluessel(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def _helfer():
+    from backend.anonymisieren import _helfer as h  # noqa: PLC0415
+    return h
+
+
+def _person_treffer(text: str, funde: list) -> list:
+    raus = []
+    for f in funde or []:
+        try:
+            a, e = int(f["start"]), int(f["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        wert = text[a:e]
+        # Ein "Name" ohne Grossbuchstaben ist Rauschen der NER (Satzanfaenge,
+        # Fachwoerter); ein Platzhalter ist nie ein Name.
+        if not (0 <= a < e <= len(text)) or not any(c.isupper() for c in wert):
+            continue
+        if _PLATZHALTER_RE.fullmatch(wert.strip()) or "«" in wert or "»" in wert:
+            continue
+        raus.append(regeln.Treffer(a, e, "PERSON"))
+    return raus
+
+
+async def _llm_namen(texte: list, tresor: Tresor) -> list:
+    """Personennamen laut INTERNEM Sprachmodell, je Text eine Namensliste.
+
+    Nur ein internes Profil (``llm_standort.sensibles_profil``) – der
+    Nachpruefer sieht den Klartext. Ohne internes Profil: Luecke."""
+    from backend import llm, llm_standort  # noqa: PLC0415
+    from google.genai import types  # noqa: PLC0415
+    lf = _cv.get()
+    profil = llm_standort.sensibles_profil(lf.benutzer if lf else "")
+    if not profil:
+        tresor.luecken.add("llm_kein_internes")
+        return [[] for _ in texte]
+    if not llm_standort.ist_intern(profil):
+        tresor.luecken.add("llm_kein_internes")
+        return [[] for _ in texte]
+    from backend.config import config  # noqa: PLC0415
+    provider = llm.get_provider(profil.get("provider") or config.LLM_PROVIDER,
+                                llm.clean_api_key(profil.get("api_key") or ""),
+                                profil.get("api_url") or config.current_api_url,
+                                auth_method=profil.get("auth_method") or "api_key",
+                                session_key=llm.clean_api_key(profil.get("session_key") or ""),
+                                prompt_tool_calling=False)
+    modell = profil.get("model") or config.current_model
+    raus = []
+    token = _umgehen.set(True)
+    try:
+        for text in texte:
+            stueck = text[:LLM_MAX_ZEICHEN]
+            antwort = await asyncio.wait_for(provider.generate_response(
+                model=modell,
+                system_prompt="Du findest Personennamen in Text. Antworte NUR mit JSON.",
+                contents=[types.Content(role="user", parts=[types.Part.from_text(text=(
+                    "Nenne alle Vor- und Nachnamen von Personen im folgenden Text, "
+                    "genau so geschrieben wie dort. Keine Firmen, Orte, Produkte. "
+                    "Antworte NUR mit JSON: {\"namen\": [\"...\"]}.\n\nTEXT:\n" + stueck))])],
+                tools=[], reasoning_effort="low"), LLM_FRIST_S)
+            roh = "".join(getattr(p, "text", "") or "" for p in (getattr(antwort, "parts", None) or []))
+            m = re.search(r"\{.*\}", roh, re.S)
+            namen = []
+            if m:
+                try:
+                    namen = [str(n) for n in (json.loads(m.group(0)).get("namen") or [])
+                             if isinstance(n, str)]
+                except ValueError:
+                    tresor.luecken.add("llm_antwort")
+            raus.append(namen)
+    finally:
+        _umgehen.reset(token)
+    return raus
+
+
+async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
+    """Texthash -> Treffer (bereinigt) fuer alle noch unbekannten Texte."""
+    kats = cfg["kategorien"]
+    neu = []
+    for t in texte:
+        h = _schluessel(t)
+        if h not in tresor.cache and t not in neu:
+            neu.append(t)
+    if not neu:
+        return tresor.cache
+    funde = {t: regeln.finden(t, kats) for t in neu}
+
+    if "person" in kats:
+        try:
+            antw = await _helfer().anfrage({"op": "pii", "texte": neu, "arten": ["PERSON"]},
+                                           frist=HELFER_FRIST_S)
+            for t, f in zip(neu, antw.get("treffer") or []):
+                funde[t] += _person_treffer(t, f)
+        except Exception as e:  # noqa: BLE001
+            tresor.luecken.add("namen")
+            print(f"[Anonymisierer] Namenserkennung nicht verfuegbar: {type(e).__name__}: "
+                  f"{str(e)[:160]}", flush=True)
+        if cfg.get("gliner"):
+            try:
+                antw = await _helfer().anfrage(
+                    {"op": "gliner", "texte": neu, "labels": ["person", "name"],
+                     "schwelle": 0.5, "modell": cfg.get("gliner_modell") or ""},
+                    frist=GLINER_FRIST_S)
+                for t, f in zip(neu, antw.get("treffer") or []):
+                    funde[t] += _person_treffer(t, f)
+            except Exception as e:  # noqa: BLE001
+                tresor.luecken.add("gliner")
+                print(f"[Anonymisierer] GLiNER nicht verfuegbar: {type(e).__name__}: "
+                      f"{str(e)[:160]}", flush=True)
+        if cfg.get("llm_nachpruefung"):
+            try:
+                for t, namen in zip(neu, await _llm_namen(neu, tresor)):
+                    for n in namen:
+                        n = n.strip()
+                        if len(n) < MIN_LAENGE:
+                            continue
+                        for m in re.finditer(r"(?<!\w)" + re.escape(n) + r"(?!\w)", t):
+                            funde[t] += _person_treffer(t, [{"start": m.start(), "end": m.end()}])
+            except Exception as e:  # noqa: BLE001
+                tresor.luecken.add("llm")
+                print(f"[Anonymisierer] interner Nachpruefer fehlgeschlagen: {type(e).__name__}: "
+                      f"{str(e)[:160]}", flush=True)
+
+    ausnahmen = cfg.get("ausnahmen") or set()
+    if len(tresor.cache) + len(neu) > CACHE_MAX:
+        tresor.cache.clear()
+    for t in neu:
+        gefiltert = [x for x in funde[t] if t[x.start:x.ende].strip().casefold() not in ausnahmen]
+        tresor.cache[_schluessel(t)] = regeln.bereinigen(gefiltert)
+    return tresor.cache
+
+
+# ── Baumweise Bearbeitung (genai-Contents, Werkzeugargumente) ──────────────
+
+def _ueberspringen(s: str) -> bool:
+    return len(s) < MIN_LAENGE or s.startswith(("IMAGE_BASE64:", "data:image"))
+
+
+def _baum(obj, fn):
+    """Alle Zeichenketten in Listen/dicts durch ``fn`` schicken (Schluessel bleiben)."""
+    if isinstance(obj, str):
+        return obj if _ueberspringen(obj) else fn(obj)
+    if isinstance(obj, dict):
+        return {k: _baum(v, fn) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return type(obj)(_baum(v, fn) for v in obj)
+    return obj
+
+
+def _part(p, fn):
+    aenderung = {}
+    if getattr(p, "text", None):
+        aenderung["text"] = _baum(p.text, fn)
+    fc = getattr(p, "function_call", None)
+    if fc is not None and getattr(fc, "args", None):
+        aenderung["function_call"] = fc.model_copy(update={"args": _baum(dict(fc.args), fn)})
+    fr = getattr(p, "function_response", None)
+    if fr is not None and getattr(fr, "response", None):
+        aenderung["function_response"] = fr.model_copy(update={"response": _baum(dict(fr.response), fn)})
+    return p.model_copy(update=aenderung) if aenderung else p
+
+
+def _contents(contents, fn):
+    raus = []
+    for c in contents or []:
+        if hasattr(c, "parts") and hasattr(c, "model_copy"):
+            raus.append(c.model_copy(update={"parts": [_part(p, fn) for p in (c.parts or [])]}))
+        else:
+            raus.append(_baum(c, fn))
+    return raus
+
+
+async def maskieren_baum(obj, cfg: dict, tresor: Tresor, contents: bool = False):
+    """Zweistufig: erst alle Texte sammeln und auf einmal erkennen (EIN
+    Hilfsprozess-Aufruf), dann ersetzen."""
+    gesammelt: list = []
+
+    def sammeln(s):
+        gesammelt.append(s)
+        return s
+    (_contents if contents else _baum)(obj, sammeln)
+    await erkennen(gesammelt, cfg, tresor)
+
+    def ersetzen(s):
+        return tresor.maskieren(s, tresor.cache.get(_schluessel(s), []))
+    return (_contents if contents else _baum)(obj, ersetzen)
+
+
+# ── Huelle fuer die Provider ───────────────────────────────────────────────
+
+def _plan(provider) -> tuple | None:
+    """``(lauf_oder_None, tresor, cfg)`` wenn dieser Aufruf maskiert wird."""
+    if _umgehen.get() or not skill_aktiv():
+        return None
+    cfg = einstellungen()
+    lf = _cv.get()
+    if lf is not None:
+        if not lf.an:
+            return None
+        tresor = lf.tresor
+    else:
+        if not (cfg["pflicht"] or cfg["vorgabe_chat"]):
+            return None
+        tresor = Tresor()
+    if cfg["geltung"] == "extern":
+        try:
+            from backend import llm_standort  # noqa: PLC0415
+            kennung, adresse = provider._standort_ziel()
+            if llm_standort.ziel_intern(kennung, adresse)[0]:
+                return None
+        except Exception:  # noqa: BLE001
+            pass  # Einstufung unbekannt -> wie extern behandeln (maskieren)
+    return lf, tresor, cfg
+
+
+def _antwort_demaskieren(resp, tresor: Tresor):
+    for p in (getattr(resp, "parts", None) or []):
+        if getattr(p, "text", None):
+            p.text = tresor.demaskieren(p.text)
+        fc = getattr(p, "function_call", None)
+        if fc is not None and getattr(fc, "args", None):
+            neu = _baum(dict(fc.args), lambda s: tresor.demaskieren(s, werkzeug=True))
+            try:
+                fc.args = neu
+            except Exception:  # noqa: BLE001
+                p.function_call = fc.model_copy(update={"args": neu})
+    return resp
+
+
+def umhuellen(original):
+    """Huelle um ``generate_response``/``generate_image`` einer Provider-Klasse."""
+    sig = inspect.signature(original)
+    bild = original.__name__ == "generate_image"
+
+    @functools.wraps(original)
+    async def _mit_anonym(self, *args, **kwargs):
+        plan = _plan(self)
+        if plan is None:
+            return await original(self, *args, **kwargs)
+        lf, tresor, cfg = plan
+        ba = sig.bind(self, *args, **kwargs)
+        try:
+            if bild:
+                if isinstance(ba.arguments.get("prompt"), str):
+                    ba.arguments["prompt"] = await maskieren_baum(ba.arguments["prompt"], cfg, tresor)
+            else:
+                ba.arguments["contents"] = await maskieren_baum(
+                    ba.arguments.get("contents") or [], cfg, tresor, contents=True)
+                sp = ba.arguments.get("system_prompt")
+                if isinstance(sp, str):
+                    ba.arguments["system_prompt"] = (await maskieren_baum(sp, cfg, tresor)
+                                                     + SYSTEM_HINWEIS)
+        except Exception as e:  # noqa: BLE001
+            print(f"[Anonymisierer] Maskieren fehlgeschlagen: {type(e).__name__}: {e}", flush=True)
+            raise AnonymFehler("Anonymisierung fehlgeschlagen – die Anfrage wurde nicht an das "
+                               "KI-Modell gesendet.") from e
+        resp = await original(*ba.args, **ba.kwargs)
+        if lf is None and not bild:
+            # Ohne Lauf: eigener Vault je Aufruf, Forensik je Aufruf.
+            _antwort_demaskieren(resp, tresor)
+            ablegen(Lauf(an=True, gesperrt=cfg["pflicht"], sensibel=_sensibel_aktiv(),
+                         benutzer="", sitzung="", kanal="hintergrund", tresor=tresor))
+            return resp
+        return resp if bild else _antwort_demaskieren(resp, tresor)
+
+    _mit_anonym.__anonymisierer__ = True
+    return _mit_anonym
+
+
+def _sensibel_aktiv() -> bool:
+    try:
+        from backend import sensibel  # noqa: PLC0415
+        return sensibel.aktiv()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+# ── Rueckfrage Jira/Confluence, Probe ──────────────────────────────────────
+
+async def pruefen(obj) -> dict:
+    """Art -> Anzahl der erkannten Angaben in ``obj`` (Text/dict/Liste) mit
+    den eingestellten Kategorien. Leer = nichts gefunden."""
+    cfg = einstellungen()
+    tresor = Tresor()
+    await maskieren_baum(obj, cfg, tresor)
+    zaehl: dict = {}
+    for _orig, art in tresor.zuordnung.values():
+        zaehl[art] = zaehl.get(art, 0) + 1
+    return zaehl
+
+
+async def einweg(obj):
+    """``obj`` mit Platzhaltern, ohne Rueckweg (fuer Jira/Confluence)."""
+    return await maskieren_baum(obj, einstellungen(), Tresor())
+
+
+async def probe(text: str) -> dict:
+    """Admin-Probe im Einstellungsreiter: wie saehe das Modell diesen Text?"""
+    tresor = Tresor()
+    maskiert = await maskieren_baum(str(text or ""), einstellungen(), tresor)
+    return {"maskiert": maskiert,
+            "treffer": [{"platzhalter": f"«{n}»", "wert": v[0], "art": v[1]}
+                        for n, v in tresor.zuordnung.items()],
+            "luecken": sorted(tresor.luecken)}
+
+
+async def faehigkeiten() -> dict:
+    """Welche Erkennungsstufen stehen bereit? (Einstellungsreiter)"""
+    import importlib.util  # noqa: PLC0415
+    erg = {"presidio": False, "gliner_paket": importlib.util.find_spec("gliner") is not None,
+           "fehler": {}}
+    try:
+        f = await _helfer().faehigkeiten()
+        erg["presidio"] = bool(f.get("personen"))
+        erg["fehler"] = {k: v for k, v in (f.get("fehler") or {}).items() if k == "personen"}
+    except Exception as e:  # noqa: BLE001
+        erg["fehler"] = {"personen": f"{type(e).__name__}: {str(e)[:160]}"}
+    return erg

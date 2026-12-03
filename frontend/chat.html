@@ -7,7 +7,7 @@
          bleibt dadurch immer sichtbar. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
     <title>Jarvis Chat</title>
-    <link rel="stylesheet" href="/static/css/theme.css?v=91">
+    <link rel="stylesheet" href="/static/css/theme.css?v=92">
     <link rel="stylesheet" href="/static/css/update_widget.css?v=10">
     <link rel="stylesheet" href="/static/css/chat.css?v=69">
     <link rel="stylesheet" href="/static/css/chat-bubbles.css?v=7">
@@ -251,6 +251,15 @@
                     style="cursor:pointer;padding:3px 7px;border-radius:20px;line-height:1;display:inline-flex;align-items:center;gap:4px;">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l1.5 1.5M16 2l-1.5 1.5"/><path d="M9 7V6a3 3 0 0 1 6 0v1"/><rect x="8" y="7" width="8" height="12" rx="4"/><path d="M12 11v7M8 11H4M8 15H3M8 18l-3 2M16 11h4M16 15h5M16 18l3 2"/></svg>
             </button>
+            <!-- Anonymisierer (anonym_chat.js): nur sichtbar, wenn der Skill aktiv ist;
+                 gesperrt, wenn der Administrator die Anonymisierung vorschreibt. -->
+            <label class="jv-schalter-zeile anon-schalter" id="anon-schalter" hidden>
+                <span class="toggle-switch">
+                    <input type="checkbox" id="anon-an" />
+                    <span class="toggle-slider"></span>
+                </span>
+                <span class="jv-schalter-text" data-i18n="anon.schalter">Anonymisieren</span>
+            </label>
         </div>
         <!-- Anhang-Vorschau (versteckt wenn leer) -->
         <div class="attach-preview-bar" id="attach-preview-bar" style="display:none;"></div>
@@ -456,9 +465,9 @@ sudo update-ca-certificates</code></pre>
 <script src="/static/js/cpubar.js?v=4"></script>
 <script src="/static/js/syspackages.js?v=32"></script>
 <script src="/static/js/sysload.js?v=12"></script>
-<script src="/static/js/i18n.js?v=584"></script>
-<script src="/static/js/i18n_fr.js?v=58"></script>
-<script src="/static/js/i18n_nl.js?v=42"></script>
+<script src="/static/js/i18n.js?v=585"></script>
+<script src="/static/js/i18n_fr.js?v=59"></script>
+<script src="/static/js/i18n_nl.js?v=43"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
 <!-- Gemeinsame Chat-Helfer (escapeHtml, renderMarkdown, History, Edit-Workflow) -->
 <script src="/static/js/chatlib.js?v=33"></script>
@@ -474,8 +483,10 @@ sudo update-ca-certificates</code></pre>
 <script src="/static/js/logo_home.js?v=2"></script>
 <!-- stt.js VOR chat.js: chat.js prueft window.JarvisSTT beim Laden (sonst Mic-Knopf weg) -->
 <script src="/static/js/stt.js?v=3"></script>
-<script src="/static/js/bestaetigung.js?v=7"></script>
-<script src="/static/js/chat.js?v=141"></script>
+<script src="/static/js/bestaetigung.js?v=8"></script>
+<script src="/static/js/anonym_rueckfrage.js?v=1"></script>
+<script src="/static/js/anonym_chat.js?v=1"></script>
+<script src="/static/js/chat.js?v=142"></script>
 <script src="/static/js/chat_vorlage.js?v=2"></script>
 <!-- Interaktive Charts (```chartjs) – Chart.js lokal gevendort (CSP: kein CDN) -->
 <script src="/static/js/vendor/chart.umd.min.js?v=1"></script>

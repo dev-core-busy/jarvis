@@ -92,6 +92,7 @@
         newsfeed:          'newsfeed',
         'short-tracks':    'tracks',
         'excel-addin':     'excel',
+        anonymisierer:     'anonym',
         kundenverwaltung:  'kundenverwaltung',
         support_assistant: 'support',
         knowledge:         'knowledge',

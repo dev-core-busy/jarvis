@@ -13,7 +13,8 @@ Gemessen an der WIRKUNG, alles im Sandkasten:
       gekennzeichnet, nichts bekannt, PID-Wiederverwendung, Zwischenspeicher.
   [2] ``eintrag()``: mit Anfrage-Kontext die Client-Adresse, sonst der Prozess.
   [3] Die Senken: Audit, Token-Erfassung, Verstoss und Vorfall
-      (security_guard), Sicherheitsprotokoll (Kette schuetzt die Herkunft).
+      (security_guard), Sicherheitsprotokoll (Kette schuetzt die Herkunft),
+      Forensik-Ablage des Anonymisierers.
       Positivkontrolle ist der Vorfall selbst: tor.probe aus einer
       SSH-Sitzung -> die Gegenstelle steht im Eintrag.
   [4] Broker: die Aufruferbeschreibung traegt Einheit und Gegenstelle, vor der
@@ -238,6 +239,16 @@ try:
     AK.eintragen("max", "wissen", "geaendert", "x", ip="203.0.113.60")
     ak = json.loads(AK.DATEI.read_text().splitlines()[-1])
     pruefe(ak["details"].get("ip") == "203.0.113.60", "Aktivitaet: uebergebene Adresse bleibt")
+
+    # Anonymisierer: Forensik-Ablage (backend/anonym_forensik.py, 2026-12-03)
+    from backend import anonym_forensik as AF
+    AF.DATA_DIR = TMP
+    AF.DATEI = TMP / "anonym_forensik.jsonl"
+    AF.SCHLUESSEL_DATEI = TMP / ".anonymkey"
+    AF.speichern({"benutzer": "tor.probe", "kanal": "chat"}, {"PERSON_1": ["Probe", "PERSON"]})
+    af = json.loads(AF.DATEI.read_text().splitlines()[-1])
+    pruefe(af.get("ip") == "192.0.2.15" and (af.get("herkunft") or {}).get("beleg") == "logind",
+           "Anonymisierer-Forensik: Gegenstelle mit Beleg im Eintrag")
 
     from backend import security_guard as SG
     SG._STATE_FILE = TMP / "security_state.json"

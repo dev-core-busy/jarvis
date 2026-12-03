@@ -1,0 +1,683 @@
+#!/usr/bin/env python3
+"""Waechter: Anonymisierer (backend/anonymisierer.py, anonym_regeln.py, anonym_forensik.py).
+
+ZUSAGEN (Auftrag des Betreibers 2026-12-03):
+  [1] Regeln: Geheimnisse, Kontakt, Finanz- und Kennnummern werden erkannt –
+      Pruefziffern dort, wo es sie gibt; eine Zahl mit falscher Pruefziffer
+      ist KEIN Treffer (Muss-frei-Liste).
+  [2] Vault: Platzhalter hin und zurueck; GEHEIMNIS geht nie zurueck (weder
+      Antwort noch Werkzeug); was einmal im Vault steht, wird auch in anderen
+      Texten ersetzt.
+  [3] Entscheidung: Pflicht schlaegt den Schalter (auch "aus"); Vorgabe im
+      sensiblen Chat getrennt; Skill aus = nichts.
+  [4] Huelle um den Provider: das Modell sieht KEINEN Klartext (System-Prompt,
+      Verlauf, Werkzeugergebnisse), die Antwort kommt demaskiert, Werkzeug-
+      argumente ohne Geheimnis; ausserhalb eines Laufs nur mit Pflicht/Vorgabe;
+      ausgeschaltet BYTE-GLEICH (dieselben Objekte gehen durch); Maskieren
+      scheitert -> kein Aufruf (fail-closed); Namenserkennung faellt aus ->
+      Luecke im Bericht, Regeln wirken weiter; Geltung "extern" laesst interne
+      Ziele unmaskiert.
+  [5] Forensik: verschluesselt, aufdeckbar, Frist, im sensiblen Lauf nichts.
+  [6] Jira-Rueckfrage (wirkung.py): Hinweis in der Karte, "ausgeblendet"
+      ersetzt in den Ausfuehrungsargumenten; ohne Oberflaeche wird
+      ausgeblendet; anderer Werkzeugname = keine Pruefung.
+  [7] Verdrahtung als REGEL am Syntaxbaum: llm.py (Reihenfolge der Huellen),
+      main.py (Hauptlauf/Folgeauftrag im Lauf, Bericht VOR "finished",
+      Endpunkte mit den richtigen Rechten, Broker-Op beim Aufdecken,
+      Confluence-Rueckfrage VOR der Netzrundreise), Broker-Op mit
+      Freigabe-Code, Sperrlisten, Frist, Skill-Manifest, kein Portal-Kachel.
+
+``backend.config`` nur als Stub. Der Hilfsprozess (Presidio) wird durch eine
+Attrappe mit der ECHTEN Signatur ersetzt (``anfrage(auftrag, frist=None)``).
+
+Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
+"""
+from __future__ import annotations
+
+import ast
+import asyncio
+import json
+import re
+import shutil
+import sys
+import tempfile
+import types
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+OK = FAIL = 0
+
+
+def check(bed, text, detail=""):
+    global OK, FAIL
+    if bed:
+        OK += 1
+        print(f"  OK   {text}")
+    else:
+        FAIL += 1
+        print(f"  FAIL {text}" + (f"  ({detail})" if detail != "" else ""))
+
+
+def abbruch(grund):
+    print(f"\nABBRUCH (konnte nicht laufen): {grund}")
+    sys.exit(2)
+
+
+TMP = Path(tempfile.mkdtemp(prefix="test_anonymisierer_"))
+
+# ── backend.config als Stub VOR jedem Import ───────────────────────────────
+_ZUSTAND: dict = {}
+
+
+class _Cfg:
+    profiles: list = []
+
+    def get_setting(self, key, default=None):
+        return default
+
+    def get_skill_states(self):
+        return _ZUSTAND
+
+    def __getattr__(self, name):
+        return None
+
+
+_cfg_mod = types.ModuleType("backend.config")
+_cfg_mod.config = _Cfg()
+sys.modules["backend.config"] = _cfg_mod
+
+
+def skill(enabled=True, **cfg):
+    _ZUSTAND.clear()
+    _ZUSTAND["anonymisierer"] = {"enabled": enabled, "config": dict(cfg)}
+
+
+try:
+    from google.genai import types as gt
+except Exception as e:  # noqa: BLE001
+    abbruch(f"google.genai fehlt: {e}")
+
+from backend import anonym_regeln as R  # noqa: E402
+from backend import anonymisierer as A  # noqa: E402
+from backend import anonym_forensik as AF  # noqa: E402
+from backend import sensibel  # noqa: E402
+
+AF.DATA_DIR = TMP
+AF.DATEI = TMP / "anonym_forensik.jsonl"
+AF.SCHLUESSEL_DATEI = TMP / ".anonymkey"
+if TMP not in AF.DATEI.parents or TMP not in AF.SCHLUESSEL_DATEI.parents:
+    abbruch("Forensik-Ablage zeigt aus dem Sandkasten")
+
+
+# Attrappe des Hilfsprozesses: echte Signatur, echte Antwortform.
+class _Helfer:
+    def __init__(self, namen=("Anna Schulz",), fehler=None):
+        self.namen = namen
+        self.fehler = fehler
+        self.auftraege = []
+
+    async def anfrage(self, auftrag, frist=None):
+        self.auftraege.append(auftrag)
+        if self.fehler:
+            raise self.fehler
+        raus = []
+        for t in auftrag.get("texte") or []:
+            funde = []
+            for n in self.namen:
+                for m in re.finditer(re.escape(n), t):
+                    funde.append({"start": m.start(), "end": m.end(), "typ": "PERSON", "score": 0.85})
+            raus.append(funde)
+        return {"ok": True, "treffer": raus}
+
+    async def faehigkeiten(self):
+        return {"personen": not self.fehler, "fehler": {}}
+
+
+HELFER = [_Helfer()]          # Liste: der Ausfall-Fall tauscht den Helfer aus
+A._helfer = lambda: HELFER[0]
+
+
+def aufdecken_sicher(kennung):
+    """Aufdecken ohne Wurf – ein kaputtes Chiffrat ist ein Befund, kein Absturz."""
+    try:
+        return AF.aufdecken(kennung)
+    except Exception as e:  # noqa: BLE001
+        return {"__fehler__": type(e).__name__}
+
+
+def arten(text, kats=R.KATEGORIEN):
+    return [(t.art, text[t.start:t.ende]) for t in R.finden(text, kats)]
+
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[1] Regeln")
+IBAN = "DE89 3704 0044 0532 0130 00"           # bekanntes Musterbeispiel
+IBAN_FALSCH = "DE88 3704 0044 0532 0130 00"
+STID = "86095742719"                           # bekanntes Musterbeispiel
+KARTE = "4111 1111 1111 1111"
+
+
+def kvnr_bauen(buchstabe, acht):
+    folge = "%02d" % (ord(buchstabe) - 64) + acht
+    s = sum(R._quersumme(int(c) * (1 if i % 2 == 0 else 2)) for i, c in enumerate(folge))
+    return buchstabe + acht + str(s % 10)
+
+
+def sv_bauen(basis):   # basis = "12" + "150380" + "M" + "12"
+    folge = basis[:8] + "%02d" % (ord(basis[8]) - 64) + basis[9:11]
+    g = (2, 1, 2, 5, 7, 1, 2, 1, 2, 1, 2, 1)
+    s = sum(R._quersumme(int(c) * w) for c, w in zip(folge, g))
+    return basis + str(s % 10)
+
+
+KVNR = kvnr_bauen("A", "12345678")
+SV = sv_bauen("12150380M12")
+check(R.kvnr_gueltig(KVNR) and R.sv_nummer_gueltig(SV), "Positivkontrolle: Testnummern mit gueltiger Pruefziffer gebaut")
+probe = (f"Patientin: Anna Schulz, geb. 03.04.1961, IBAN {IBAN}, Tel. 030 1234567, "
+         f"Mail a.schulz@beispiel.de, Hauptstraße 5, 10115 Berlin. Kennwort: Sommer2026! "
+         f"token=ghp_{'a' * 36} Steuer-ID {STID}, Karte {KARTE}, KVNR {KVNR}, SV {SV}.")
+gef = dict((w, a) for a, w in arten(probe))
+for wert, art in (("Anna Schulz", "PERSON"), ("03.04.1961", "GEBURTSDATUM"), (IBAN, "IBAN"),
+                  ("030 1234567", "TELEFON"), ("a.schulz@beispiel.de", "EMAIL"),
+                  ("Hauptstraße 5, 10115 Berlin", "ADRESSE"), ("Sommer2026!", "GEHEIMNIS"),
+                  ("ghp_" + "a" * 36, "GEHEIMNIS"), (STID, "STEUER_ID"), (KARTE, "KREDITKARTE"),
+                  (KVNR, "KV_NUMMER"), (SV, "SV_NUMMER")):
+    check(gef.get(wert) == art, f"erkannt: {art}", gef.get(wert))
+frei = (f"Bestellung 12345678901, Rechnung 2026-0042, Datum 03.04.2026, Version 4.11.1, "
+        f"IBAN {IBAN_FALSCH}, Karte 4111 1111 1111 1112, Raum 1234567, Kennwort ändern bitte.")
+check(arten(frei) == [], "Muss-frei: falsche Pruefziffern, Datum ohne Stichwort, Nummern ohne Vorwahl", arten(frei))
+check(arten(probe, ("finanz",)) and all(R.KATEGORIE[a] == "finanz" for a, _ in arten(probe, ("finanz",))),
+      "nur eingeschaltete Kategorien")
+check(arten('password="geheim123"') == [("GEHEIMNIS", "geheim123")], "Wert ohne Anfuehrungszeichen",
+      arten('password="geheim123"'))
+check(arten("postgres://app:Pw!x9@db.beispiel.de/x") == [("GEHEIMNIS", "Pw!x9")], "Kennwort in einer Adresse",
+      arten("postgres://app:Pw!x9@db.beispiel.de/x"))
+ub = R.bereinigen([R.Treffer(0, 10, "PERSON"), R.Treffer(2, 5, "IBAN"), R.Treffer(0, 10, "GEHEIMNIS")])
+check(ub == [R.Treffer(0, 10, "GEHEIMNIS")], "Ueberlappung: laengster, bei Gleichstand Geheimnis", ub)
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[2] Vault")
+t = A.Tresor()
+m = t.maskieren("Herr Anna Schulz zahlt", [R.Treffer(5, 16, "PERSON")])
+check(m == "Herr «PERSON_1» zahlt", "maskiert", m)
+check(t.maskieren("Anna Schulz ruft an", []) == "«PERSON_1» ruft an",
+      "bekannter Wert wird ohne erneute Erkennung ersetzt (gleicher Platzhalter)")
+check(t.maskieren("Frau Schulz kommt", []) == "Frau «PERSON_2» kommt", "Namensteil wird ebenfalls verborgen")
+t.platzhalter("Sommer2026!", "GEHEIMNIS")
+d = t.demaskieren("Gruss an «PERSON_1» und PERSON_2, Kennwort «GEHEIMNIS_1»")
+check(d == "Gruss an Anna Schulz und Schulz, Kennwort «GEHEIMNIS_1»",
+      "demaskiert (auch ohne «»), Geheimnis bleibt verborgen", d)
+check(t.zurueck == {"PERSON_1": 1, "PERSON_2": 1}, "Antworttext zaehlt die wieder eingesetzten Werte", t.zurueck)
+t.zurueck.clear()
+w = t.demaskieren("«PERSON_1» / «GEHEIMNIS_1»", werkzeug=True)
+check(w == "Anna Schulz / «GEHEIMNIS_1»" and not t.zurueck,
+      "Werkzeugargument: Name zurueck, Geheimnis NICHT, nicht gezaehlt", (w, t.zurueck))
+check(t.demaskieren("«PERSON_9» bleibt") == "«PERSON_9» bleibt", "unbekannter Platzhalter bleibt stehen")
+check(t.demaskieren("PERSON_10") == "PERSON_10", "PERSON_10 ist nicht PERSON_1 (kein 'Anna Schulz0')",
+      t.demaskieren("PERSON_10"))
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[3] Entscheidung")
+skill(True)
+check(A.entscheiden(None, False) == {"aktiv": True, "an": False, "gesperrt": False}, "Vorgaben aus: aus")
+check(A.entscheiden(True, False)["an"] is True, "Schalter an: an")
+skill(True, pflicht=True)
+z = A.entscheiden(False, True)
+check(z["an"] is True and z["gesperrt"] is True, "Pflicht schlaegt Schalter 'aus', auch im sensiblen Chat", z)
+skill(True, vorgabe_chat=True, vorgabe_sensibel=False)
+check(A.entscheiden(None, False)["an"] and not A.entscheiden(None, True)["an"], "Vorgabe getrennt je Chatart")
+skill(False, pflicht=True)
+check(A.entscheiden(True, False)["an"] is False, "Skill aus: nichts, auch nicht mit Pflicht")
+skill(True, pflicht="true", kategorien="person, finanz,quatsch")
+c = A.einstellungen()
+check(c["pflicht"] is True and c["kategorien"] == ["person", "finanz"], "Einstellungen normiert", c)
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[4] Huelle um den Provider")
+
+
+class _FC:
+    """Wie ein Provider-FunctionCall: name + veraenderliches args."""
+    def __init__(self, name, args):
+        self.name, self.args = name, args
+
+
+class _Part:
+    def __init__(self, text=None, function_call=None):
+        self.text, self.function_call = text, function_call
+
+
+class _Resp:
+    def __init__(self, parts):
+        self.parts, self.raw, self.usage = parts, None, None
+
+
+class Attrappe:
+    """Provider mit der ECHTEN Signatur von generate_response."""
+    anbieter_kennung = "openai"
+
+    def __init__(self, antwort_text="Antwort", werkzeug=None):
+        self.gesehen = []
+        self.antwort_text = antwort_text
+        self.werkzeug = werkzeug
+
+    def _standort_ziel(self):
+        return ("openai", "")
+
+    async def generate_response(self, model: str, system_prompt: str, contents: list,
+                                tools: list = None, reasoning_effort=None, temperature=None):
+        self.gesehen.append({"system_prompt": system_prompt, "contents": contents})
+        parts = [_Part(text=self.antwort_text)]
+        if self.werkzeug:
+            parts.append(_Part(function_call=_FC("jira_add_comment", dict(self.werkzeug))))
+        return _Resp(parts)
+
+
+Attrappe.generate_response = A.umhuellen(Attrappe.generate_response)
+
+
+def verlauf():
+    return [
+        gt.Content(role="user", parts=[gt.Part.from_text(text="Schreib Anna Schulz wegen IBAN " + IBAN)]),
+        gt.Content(role="model", parts=[gt.Part(function_call=gt.FunctionCall(
+            name="suche", args={"q": "Anna Schulz"}))]),
+        gt.Content(role="user", parts=[gt.Part.from_function_response(
+            name="suche", response={"result": "Akte: Anna Schulz, Kennwort: Sommer2026!"})]),
+    ]
+
+
+def gesamt(gesehen):
+    return json.dumps([gesehen["system_prompt"]] + [c.model_dump(mode="json") for c in gesehen["contents"]],
+                      ensure_ascii=False)
+
+
+async def ablauf_huelle():
+    skill(True)
+    p = Attrappe(antwort_text="Erledigt fuer «PERSON_1», Kennwort «GEHEIMNIS_1»",
+                 werkzeug={"key": "PRJA-1", "body": "Kunde «PERSON_1», PW «GEHEIMNIS_1»"})
+    v = verlauf()
+    with A.lauf(True, benutzer="max", sitzung="s1") as lf:
+        r = await p.generate_response(model="m", system_prompt="Du hilfst Anna Schulz.",
+                                      contents=v, tools=[])
+        bericht = A.bericht()
+    g = gesamt(p.gesehen[0])
+    check("PERSON_1" in g and "IBAN_1" in g and "GEHEIMNIS_1" in g, "Positivkontrolle: Platzhalter erreichen das Modell")
+    for klar in ("Anna Schulz", IBAN, "Sommer2026!"):
+        check(klar not in g, f"Modell sieht keinen Klartext: {klar[:12]}")
+    check(A.SYSTEM_HINWEIS.strip()[:20] in p.gesehen[0]["system_prompt"], "Hinweis an das Modell im System-Prompt")
+    check("Anna Schulz" in json.dumps(v[0].model_dump(mode="json"), ensure_ascii=False),
+          "der Verlauf des Aufrufers bleibt unveraendert (Kopie maskiert)")
+    check(r.parts[0].text == "Erledigt fuer Anna Schulz, Kennwort «GEHEIMNIS_1»",
+          "Antwort demaskiert, Geheimnis verborgen", r.parts[0].text)
+    check(r.parts[1].function_call.args == {"key": "PRJA-1", "body": "Kunde Anna Schulz, PW «GEHEIMNIS_1»"},
+          "Werkzeugargumente demaskiert ohne Geheimnis", r.parts[1].function_call.args)
+    check(bericht and bericht["verborgen"] >= 3 and {"wert": "Anna Schulz", "art": "PERSON"} in bericht["werte"]
+          and not any(x["art"] == "GEHEIMNIS" for x in bericht["werte"]),
+          "Bericht: verborgen/wieder eingesetzt, Geheimnis nie als Wert", bericht)
+    check(bericht and bericht["luecken"] == [], "ohne Ausfall keine Luecke", bericht and bericht["luecken"])
+    eintraege = AF.liste(100)
+    check(len(eintraege) == 1 and eintraege[0]["benutzer"] == "max" and eintraege[0]["sitzung"] == "s1",
+          "Laufende: Zuordnung fuer die Forensik abgelegt", eintraege)
+    check(eintraege and "Anna Schulz" in json.dumps(aufdecken_sicher(eintraege[0]["id"]), ensure_ascii=False),
+          "Forensik deckt das Original auf")
+    check("Anna Schulz" not in AF.DATEI.read_text(encoding="utf-8"), "Forensik-Datei ohne Klartext")
+
+    # Zweiter Aufruf im selben Lauf: gleicher Platzhalter, Cache greift.
+    p2 = Attrappe()
+    with A.lauf(True) as lf2:
+        await p2.generate_response(model="m", system_prompt="x", contents=verlauf(), tools=[])
+        n1 = len(HELFER[0].auftraege)
+        await p2.generate_response(model="m", system_prompt="x", contents=verlauf(), tools=[])
+        check(len(HELFER[0].auftraege) == n1, "zweiter Aufruf: Erkennung aus dem Cache (kein Helferaufruf)")
+        check(gesamt(p2.gesehen[0]) == gesamt(p2.gesehen[1]), "gleiche Platzhalter ueber Aufrufe im Lauf")
+
+    # Schalter aus: BYTE-GLEICH, dieselben Objekte.
+    p3 = Attrappe()
+    v3 = verlauf()
+    with A.lauf(False):
+        await p3.generate_response(model="m", system_prompt="Du hilfst Anna Schulz.", contents=v3, tools=[])
+    check(p3.gesehen[0]["contents"] is v3 and p3.gesehen[0]["system_prompt"] == "Du hilfst Anna Schulz.",
+          "Schalter aus: unveraendert durchgereicht (dieselben Objekte)")
+
+    # Ohne Lauf: nur mit Pflicht bzw. Vorgabe.
+    p4 = Attrappe()
+    await p4.generate_response(model="m", system_prompt="Anna Schulz", contents=[], tools=[])
+    check(p4.gesehen[0]["system_prompt"] == "Anna Schulz", "ohne Lauf, ohne Pflicht: unmaskiert")
+    skill(True, pflicht=True)
+    vorher = len(AF.liste(100))
+    await p4.generate_response(model="m", system_prompt="Anna Schulz", contents=[], tools=[])
+    check("Anna Schulz" not in p4.gesehen[1]["system_prompt"], "ohne Lauf, mit Pflicht: maskiert")
+    check(len(AF.liste(100)) == vorher + 1 and AF.liste(1)[0]["kanal"] == "hintergrund",
+          "ohne Lauf: Forensik je Aufruf (Kanal hintergrund)")
+    with A.lauf(False) as lf5:
+        check(lf5.an is True, "Pflicht: Lauf ist an, obwohl der Schalter 'aus' meldet")
+
+    # Geltung "extern": internes Ziel bleibt unmaskiert.
+    skill(True, geltung="extern")
+    import backend.llm_standort as LS
+    alt = LS.ziel_intern
+    LS.ziel_intern = lambda k, a, profile=None: (True, "test")
+    try:
+        p6 = Attrappe()
+        with A.lauf(True):
+            await p6.generate_response(model="m", system_prompt="Anna Schulz", contents=[], tools=[])
+        check(p6.gesehen[0]["system_prompt"] == "Anna Schulz", "Geltung extern: internes Ziel unmaskiert")
+        LS.ziel_intern = lambda k, a, profile=None: (False, "test")
+        p7 = Attrappe()
+        with A.lauf(True):
+            await p7.generate_response(model="m", system_prompt="Anna Schulz", contents=[], tools=[])
+        check("Anna Schulz" not in p7.gesehen[0]["system_prompt"], "Geltung extern: externes Ziel maskiert")
+    finally:
+        LS.ziel_intern = alt
+
+    # Namenserkennung faellt aus: Luecke, Regeln wirken weiter.
+    skill(True)
+    alt_h = HELFER[0]
+    HELFER[0] = _Helfer(fehler=RuntimeError("Paket fehlt"))
+    try:
+        p8 = Attrappe()
+        with A.lauf(True):
+            await p8.generate_response(model="m", system_prompt="Anna Schulz IBAN " + IBAN, contents=[], tools=[])
+            b8 = A.bericht()
+        check(IBAN not in p8.gesehen[0]["system_prompt"], "Ausfall der Namenserkennung: Regeln wirken weiter")
+        check(b8 and "namen" in b8["luecken"], "Ausfall wird im Bericht genannt", b8)
+    finally:
+        HELFER[0] = alt_h
+
+    # Maskieren scheitert: KEIN Aufruf.
+    alt_f = R.finden
+    R.finden = lambda *a, **k: (_ for _ in ()).throw(ValueError("kaputt"))
+    try:
+        p9 = Attrappe()
+        geworfen = False
+        with A.lauf(True):
+            try:
+                await p9.generate_response(model="m", system_prompt="neuer Text 9", contents=[], tools=[])
+            except A.AnonymFehler:
+                geworfen = True
+        check(geworfen and not p9.gesehen, "Maskieren scheitert: AnonymFehler und KEIN Modellaufruf")
+    finally:
+        R.finden = alt_f
+
+    # Umgehung (interner Nachpruefer) maskiert nicht sich selbst.
+    p10 = Attrappe()
+    tok = A._umgehen.set(True)
+    try:
+        with A.lauf(True):
+            await p10.generate_response(model="m", system_prompt="Anna Schulz", contents=[], tools=[])
+    finally:
+        A._umgehen.reset(tok)
+    check(p10.gesehen[0]["system_prompt"] == "Anna Schulz", "Nachpruefer-Aufruf wird nicht maskiert")
+
+    # Unter-Agent (eigene Task) teilt den Vault.
+    async def unter(p):
+        await p.generate_response(model="m", system_prompt="Anna Schulz", contents=[], tools=[])
+    pa, pb = Attrappe(), Attrappe()
+    with A.lauf(True):
+        await pa.generate_response(model="m", system_prompt="Sommer: Anna Schulz", contents=[], tools=[])
+        await asyncio.create_task(unter(pb))
+    check(pb.gesehen[0]["system_prompt"].startswith("«PERSON_1»"),
+          "Unter-Agent erbt den Lauf und denselben Platzhalter", pb.gesehen[0]["system_prompt"][:30])
+
+
+asyncio.run(ablauf_huelle())
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[5] Forensik")
+k = AF.speichern({"benutzer": "x"}, {"IBAN_1": [IBAN, "IBAN"]})
+roh = AF.DATEI.read_text()
+check(k and IBAN not in roh and "IBAN" in roh, "verschluesselt; offen nur Metadaten (Art)")
+with sensibel.scope(True):
+    check(AF.speichern({"benutzer": "x"}, {"IBAN_1": [IBAN, "IBAN"]}) == "", "sensibler Lauf: nichts abgelegt")
+check(aufdecken_sicher("0" * 16) is None, "unbekannte Kennung: None")
+check(AF.prune_older_than(9e18) >= 2 and AF.liste(100) == [], "Frist raeumt ab")
+check(oct(AF.DATEI.stat().st_mode & 0o777) == "0o600", "Datei 0600", oct(AF.DATEI.stat().st_mode & 0o777))
+skill(True, forensik=False)
+lfx = A.Lauf(an=True, gesperrt=False, sensibel=False, benutzer="b", sitzung="", kanal="chat")
+lfx.tresor.platzhalter("Anna Schulz", "PERSON")
+A.ablegen(lfx)
+check(AF.liste(100) == [], "Schalter Forensik aus: nichts abgelegt")
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[6] Jira-Rueckfrage (wirkung.py)")
+from backend import wirkung as W  # noqa: E402
+
+
+async def ablauf_wirkung():
+    skill(True)
+    ds = await W.datenschutz_pruefen("jira_add_comment", {"key": "PRJA-1", "body": "Anna Schulz, " + IBAN})
+    check(ds == {"PERSON": 1, "IBAN": 1}, "Treffer je Art fuer ein Jira-Werkzeug", ds)
+    check(await W.datenschutz_pruefen("email_senden", {"body": "Anna Schulz"}) is None,
+          "anderes Werkzeug: keine Pruefung")
+    skill(True, jira_rueckfrage=False)
+    check(await W.datenschutz_pruefen("jira_add_comment", {"body": "Anna Schulz"}) is None,
+          "Schalter Jira-Rueckfrage aus: keine Pruefung")
+    skill(False)
+    check(await W.datenschutz_pruefen("jira_add_comment", {"body": "Anna Schulz"}) is None, "Skill aus: keine Pruefung")
+    skill(True)
+    ea = {"key": "PRJA-1", "body": "Anna Schulz, " + IBAN}
+    await W._ausblenden(ea)
+    check(ea["key"] == "PRJA-1" and "Anna Schulz" not in ea["body"] and IBAN not in ea["body"]
+          and "«PERSON_1»" in ea["body"], "ausgeblendet: Platzhalter in den Ausfuehrungsargumenten", ea)
+
+    # Ganzer Ablauf ueber freigabe(): Karte traegt den Hinweis, Klick "ausgeblendet".
+    gesendet = []
+
+    class _WS:
+        async def send_json(self, m):
+            gesendet.append(m)
+
+    ws = _WS()
+    kanal = W.Kanal(ws=ws, username="max", kann_bestaetigen=True, agent_id="a1") \
+        if "agent_id" in W.Kanal.__dataclass_fields__ else W.Kanal(ws=ws, username="max", kann_bestaetigen=True)
+    tok = W.kanal_cv.set(kanal)
+    try:
+        exec_args = {"key": "PRJA-1", "body": "Anna Schulz, " + IBAN}
+        aufgabe = asyncio.ensure_future(W.freigabe("jira_add_comment", dict(exec_args), W.AUSSEN, exec_args))
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if any(m.get("type") == "bestaetigung_anfrage" for m in gesendet):
+                break
+        karte = next((m for m in gesendet if m.get("type") == "bestaetigung_anfrage"), None)
+        check(karte is not None, "Positivkontrolle: Karte gesendet")
+        check(karte and (karte.get("datenschutz") or {}).get("arten") == {"PERSON": 1, "IBAN": 1},
+              "Karte traegt den Datenschutz-Hinweis", karte and karte.get("datenschutz"))
+        if karte:
+            W.antwort(karte["id"], "max", ws, True, None, ausblenden=True)
+        erg = await asyncio.wait_for(aufgabe, 5)
+        check(erg is None and "Anna Schulz" not in exec_args["body"] and "«PERSON_1»" in exec_args["body"],
+              "Klick 'ausgeblendet': ausgefuehrt mit Platzhaltern", (erg, exec_args))
+        gesendet.clear()
+        exec_args = {"key": "PRJA-1", "body": "Anna Schulz"}
+        aufgabe = asyncio.ensure_future(W.freigabe("jira_add_comment", dict(exec_args), W.AUSSEN, exec_args))
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if any(m.get("type") == "bestaetigung_anfrage" for m in gesendet):
+                break
+        karte = next((m for m in gesendet if m.get("type") == "bestaetigung_anfrage"), None)
+        if karte:
+            W.antwort(karte["id"], "max", ws, True, None)
+        erg = await asyncio.wait_for(aufgabe, 5)
+        check(erg is None and exec_args["body"] == "Anna Schulz", "Klick 'Ausführen': Klartext bleibt", exec_args)
+    finally:
+        W.kanal_cv.reset(tok)
+
+    # Ohne Oberflaeche, Auftrag mit Aussenwirkung: ausgeblendet.
+    a = W.Auftrag(quelle="cron", aussenwirkung=True) if "quelle" in W.Auftrag.__dataclass_fields__ else None
+    if a is None:
+        check(False, "Auftrag-Datenklasse unbekannt")
+    else:
+        tok = W.auftrag_cv.set(a)
+        try:
+            ea = {"key": "PRJA-1", "body": "Anna Schulz"}
+            erg = await W.freigabe("jira_add_comment", dict(ea), W.AUSSEN, ea)
+            check(erg is None and "Anna Schulz" not in ea["body"], "ohne Oberflaeche: ausgeblendet ausgefuehrt", ea)
+        finally:
+            W.auftrag_cv.reset(tok)
+
+
+asyncio.run(ablauf_wirkung())
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[7] Verdrahtung (Regeln am Syntaxbaum)")
+
+
+def baum(pfad):
+    return ast.parse((ROOT / pfad).read_text(encoding="utf-8"))
+
+
+def funktion(tree, name):
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name:
+            return n
+    return None
+
+
+def aufrufe(knoten):
+    raus = []
+    for n in ast.walk(knoten):
+        if isinstance(n, ast.Call):
+            f = n.func
+            raus.append(f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", ""))
+    return raus
+
+
+# llm.py: Anonymisierer innen, Riegel aussen.
+llm_t = baum("backend/llm.py")
+init_sub = next((n for n in ast.walk(llm_t) if isinstance(n, ast.FunctionDef) and n.name == "__init_subclass__"), None)
+if init_sub is None:
+    abbruch("__init_subclass__ in llm.py nicht gefunden")
+src = ast.unparse(init_sub)
+i_anon, i_riegel = src.find("anonymisierer.umhuellen(_f)"), src.find("_riegel_umhuellen(_f)")
+check(i_anon > 0 and i_riegel > i_anon, "llm.py: erst maskieren, dann Riegel darum (Riegel entscheidet zuerst)")
+check("generate_response" in src and "generate_image" in src, "llm.py: beide Netzwege umhuellt")
+
+main_t = baum("backend/main.py")
+hws = funktion(main_t, "handle_ws_message")
+if hws is None:
+    abbruch("handle_ws_message nicht gefunden")
+hintergrund = [n for n in ast.walk(hws) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_hintergrund"]
+for name in ("Hauptlauf", "Folgeauftrag"):
+    c = next((n for n in hintergrund if any(isinstance(a, ast.Constant) and a.value == name for a in n.args)), None)
+    check(c is not None and "mit_lauf" in aufrufe(c) and "_anon_wunsch" in aufrufe(c),
+          f"main.py: {name} laeuft im Anonymisierer-Lauf mit dem Schalter des Auftrags")
+run_main = funktion(hws, "_run_main_agent_and_notify")
+rs = ast.unparse(run_main) if run_main else ""
+i_b, i_f = rs.find("'anonym_bericht'"), rs.find("'finished'")
+check(0 < i_b < i_f, "main.py: Bericht VOR 'finished' gesendet")
+aw = funktion(main_t, "_anon_wunsch")
+ns: dict = {}
+if aw is not None:
+    exec(compile(ast.Module(body=[aw], type_ignores=[]), "main.py", "exec"), ns)
+f_aw = ns.get("_anon_wunsch", lambda m: "fehlt")
+check([f_aw({"anonym": True}), f_aw({"anonym": False}), f_aw({"anonym": "false"}), f_aw({}), f_aw(None)]
+      == [True, False, None, None, None], "_anon_wunsch: nur echte Wahrheitswerte")
+
+
+def endpunkt(pfad):
+    for n in ast.walk(main_t):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for d in n.decorator_list:
+                if isinstance(d, ast.Call) and d.args and isinstance(d.args[0], ast.Constant) and d.args[0].value == pfad:
+                    return n
+    return None
+
+
+def abhaengigkeit(fn):
+    for a in fn.args.args + fn.args.kwonlyargs:
+        pass
+    for dflt in fn.args.defaults + fn.args.kw_defaults:
+        if isinstance(dflt, ast.Call) and getattr(dflt.func, "id", "") == "Depends" and dflt.args:
+            return getattr(dflt.args[0], "id", "")
+    return ""
+
+
+for pfad, soll in (("/api/anonymisierer/zustand", "require_auth"),
+                   ("/api/anonymisierer/status", "require_local_auth"),
+                   ("/api/anonymisierer/probe", "require_local_auth"),
+                   ("/api/anonymisierer/forensik", "require_local_auth"),
+                   ("/api/anonymisierer/forensik/{kennung}/aufdecken", "require_local_auth")):
+    fn = endpunkt(pfad)
+    check(fn is not None and abhaengigkeit(fn) == soll, f"Endpunkt {pfad}: {soll}", fn and abhaengigkeit(fn))
+auf = endpunkt("/api/anonymisierer/forensik/{kennung}/aufdecken")
+if auf is not None:
+    s_auf = ast.unparse(auf)
+    # Am Syntaxbaum, nicht am Text: der Op-Name steht auch im Docstring.
+    # Gesucht: res = await broker_client.call('broker.anonym_aufdecken', ...)
+    # und ein `if not res.get('ok'): return ...` VOR dem Entschluesseln.
+    zuw = None
+    for n in ast.walk(auf):
+        if (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+                and n.targets[0].id == "res" and isinstance(n.value, ast.Await)
+                and isinstance(n.value.value, ast.Call)
+                and getattr(n.value.value.func, "attr", "") == "call"
+                and n.value.value.args and isinstance(n.value.value.args[0], ast.Constant)
+                and n.value.value.args[0].value == "broker.anonym_aufdecken"):
+            zuw = n
+    pruef = None
+    for n in ast.walk(auf):
+        if (isinstance(n, ast.If) and "res.get('ok')" in ast.unparse(n.test)
+                and isinstance(n.test, ast.UnaryOp) and any(isinstance(b, ast.Return) for b in n.body)):
+            pruef = n
+    # `_af.aufdecken` steht als Argument von asyncio.to_thread – also das Attribut suchen.
+    deck = next((n for n in ast.walk(auf) if isinstance(n, ast.Attribute) and n.attr == "aufdecken"
+                 and isinstance(n.value, ast.Name) and n.value.id == "_af"), None)
+    check(zuw is not None and pruef is not None and deck is not None
+          and zuw.lineno < pruef.lineno < deck.lineno,
+          "Aufdecken: Broker prueft den Freigabe-Code, Abweisung VOR dem Entschluesseln")
+    check("_aktivitaet(" in s_auf, "Aufdecken wird im Aktivitaetsprotokoll vermerkt")
+cf = endpunkt("/api/wissen/destillat/confluence")
+s_cf = ast.unparse(cf) if cf else ""
+i_rf = s_cf.find("ziel_rueckfrage('confluence')")
+i_netz = s_cf.find("_wissen_visible_spaces")
+check(0 < i_rf < i_netz and "status_code=409" in s_cf, "Confluence: Rueckfrage (409) VOR der ersten Netzrundreise")
+check("_anon.einweg" in s_cf, "Confluence: 'ausblenden' ersetzt Titel und Text")
+
+meta_src = (ROOT / "backend/broker/meta.py").read_text(encoding="utf-8")
+from backend.broker import meta as BM  # noqa: E402
+alt_n = BM._nachweis
+BM._nachweis = lambda args, by, op, key, peer: {"ok": False, "grund": "nachweis_falsch"}
+r1 = BM.behandeln("broker.anonym_aufdecken", {"eintrag": "ab", "nachweis": "1"})
+BM._nachweis = lambda args, by, op, key, peer: None
+_audits = []
+alt_audit = BM.policy.audit
+BM.policy.audit = lambda *a, **k: _audits.append((a, k))
+r2 = BM.behandeln("broker.anonym_aufdecken", {"eintrag": "ab", "nachweis": "1"})
+BM._nachweis, BM.policy.audit = alt_n, alt_audit
+check(r1 == {"ok": False, "grund": "nachweis_falsch"} and r2 == {"ok": True},
+      "Broker-Op: ohne gueltigen Code kein ok", (r1, r2))
+check(_audits and "broker.anonym_aufdecken" in json.dumps(_audits[0][0]), "Broker-Op: Aufdeckung auditiert")
+
+from backend import log_retention as LR  # noqa: E402
+check("anonym_forensik" in ast.unparse(funktion(ast.parse((ROOT / "backend/log_retention.py").read_text()), "run_all")),
+      "Frist: Forensik im taeglichen Aufraeumen")
+from backend import geheimnis_tresor as GT  # noqa: E402
+check(".anonymkey" in GT.MODUL_SCHLUESSEL, "Modulschluessel wird mit dem Hauptschluessel verpackt")
+sb = (ROOT / "backend/sandbox.py").read_text(encoding="utf-8")
+check(sb.count('"data/anonym_forensik.jsonl", "data/.anonymkey"') >= 2 and "anonym_forensik\\.jsonl" in sb,
+      "Sandbox-Sperrlisten fuehren Forensik und Schluessel")
+
+man = json.loads((ROOT / "skills/anonymisierer/skill.json").read_text(encoding="utf-8"))
+check(man.get("system") is True and man.get("enabled") is True and man.get("tools") == [],
+      "Manifest: System-Skill, ab Werk aktiv, keine Werkzeuge")
+check(set(man.get("config_schema") or {}) == set(A.VORGABEN) - {"gliner_modell"} | {"gliner_modell"},
+      "Manifest: config_schema deckt genau die Vorgaben ab", set(man.get("config_schema") or {}) ^ set(A.VORGABEN))
+check(all((man["config_schema"][k].get("default") == v) for k, v in A.VORGABEN.items()),
+      "Manifest-Vorgaben gleich backend/anonymisierer.VORGABEN")
+check((ROOT / "skills/anonymisierer/requirements.lock").is_file(), "Skill-Lock vorhanden")
+portal = (ROOT / "frontend/portal.html").read_text(encoding="utf-8")
+check("anonym" not in portal.lower(), "keine Kachel im Portal")
+sc = (ROOT / "frontend/js/skillcfg.js").read_text(encoding="utf-8")
+check(re.search(r"anonymisierer:\s*'settings-tab-btn-anonym'", sc) is not None, "Reiter erscheint nur bei aktivem Skill")
+st = (ROOT / "frontend/settings.html").read_text(encoding="utf-8")
+check('id="settings-tab-anonym"' in st and "/static/js/anonymisierer_admin.js?v=" in st
+      and "/static/js/anonym_rueckfrage.js?v=" in st, "Reiter-Markup und Module eingebunden")
+ch = (ROOT / "frontend/chat.html").read_text(encoding="utf-8")
+check('id="anon-an"' in ch and ch.find("/static/js/anonym_chat.js?v=") < ch.find("/static/js/chat.js?v=")
+      and ch.find("/static/js/anonym_rueckfrage.js?v=") < ch.find("/static/js/anonym_chat.js?v="),
+      "Chat: Schalter im Markup, Module vor chat.js")
+
+shutil.rmtree(TMP, ignore_errors=True)
+print(f"\nErgebnis: {OK} OK, {FAIL} FAIL")
+sys.exit(1 if FAIL else 0)

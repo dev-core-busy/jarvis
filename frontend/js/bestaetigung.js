@@ -433,6 +433,7 @@
             if (!ja) return;
             if (karte.dataset.zustand !== 'offen') return;
             ja.disabled = !!fehlt;
+            if (aus) aus.disabled = !!fehlt;
             if (_pflichtHinweis) {
                 _pflichtHinweis.textContent = fehlt
                     ? T('bestaetigung.pflicht_fehlt',
@@ -442,6 +443,19 @@
             }
         }
 
+        // Anonymisierer: das Werkzeug schreibt nach aussen (Jira), und im Text
+        // stehen erkannte Angaben. Hinweis plus dritter Knopf "Ausgeblendet
+        // ausführen" – dann gehen Platzhalter statt der Angaben hinaus.
+        var aus = null;
+        var _ds = msg.datenschutz && msg.datenschutz.arten;
+        if (_ds && typeof _ds === 'object' && Object.keys(_ds).length) {
+            // Tabelle der Datenarten: anonym_rueckfrage.js (eine Quelle).
+            var _liste = window.JarvisAnonymText ? window.JarvisAnonymText.liste(_ds)
+                : Object.keys(_ds).sort().map(function (a) { return _ds[a] + '× ' + a; }).join(', ');
+            karte.appendChild(_el('div', 'anon-hinweis',
+                T('anon.karte_hinweis', 'Der Text enthält erkannte Angaben: {liste}. „Ausgeblendet ausführen" ersetzt sie durch Platzhalter.')
+                    .replace('{liste}', _liste)));
+        }
         var knoepfe = _el('div', 'jv-best-knoepfe');
         var ja = _el('button', 'jv-best-btn jv-best-ja',
                      T('bestaetigung.ausfuehren', 'Ausführen'));
@@ -449,6 +463,12 @@
         var nein = _el('button', 'jv-best-btn jv-best-nein',
                        T('bestaetigung.ablehnen', 'Ablehnen'));
         nein.type = 'button';
+        if (_ds && Object.keys(_ds).length) {
+            aus = _el('button', 'jv-best-btn jv-best-ja jv-best-aus',
+                      T('anon.ausgeblendet_ausfuehren', 'Ausgeblendet ausführen'));
+            aus.type = 'button';
+            knoepfe.appendChild(aus);
+        }
         knoepfe.appendChild(ja);
         knoepfe.appendChild(nein);
         karte.appendChild(knoepfe);
@@ -464,13 +484,14 @@
         // Jetzt stehen Knoepfe und Felder: Sperre setzen, falls etwas fehlt.
         _pflichtPruefen();
 
-        function klick(erlaubt) {
+        function klick(erlaubt, ausblenden) {
             // Genau EINE Antwort: das Sperren beider Knoepfe traegt das – ein
             // gesperrter Knopf loest keinen Klick mehr aus. Eine zusaetzliche
             // Zustandsabfrage hier war wirkungslos (Gegenprobe 2026-10-04).
             karte.dataset.zustand = 'gesendet';
             ja.disabled = true;
             nein.disabled = true;
+            if (aus) aus.disabled = true;
             // Nur WIRKLICH geaenderte Felder mitschicken. Ein unveraendertes
             // Feld als "Korrektur" zu senden waere eine Zeile im Journal, die
             // nichts bewirkt hat – und das Journal ist hier der Beleg, an
@@ -496,6 +517,7 @@
                 // ohnehin, aber eine Nachricht, die etwas mitschickt, das nie
                 // wirkt, ist eine Falschaussage).
                 if (erlaubt === true && anzahl) paket.aenderungen = korrekturen;
+                if (erlaubt === true && ausblenden === true) paket.ausblenden = true;
                 gesendet = umgebung.senden(paket);
             } catch (e) {
                 gesendet = false;
@@ -510,6 +532,7 @@
                 karte.dataset.zustand = 'offen';
                 ja.disabled = false;
                 nein.disabled = false;
+                if (aus) aus.disabled = false;
                 status.textContent = T('bestaetigung.status.nicht_gesendet',
                                        'Antwort konnte nicht gesendet werden');
                 _pflichtPruefen();   // Sperre gilt weiter, falls etwas fehlt
@@ -527,6 +550,7 @@
             });
         }
         ja.addEventListener('click', function () { klick(true); });
+        if (aus) aus.addEventListener('click', function () { klick(true, true); });
         nein.addEventListener('click', function () { klick(false); });
 
         row.appendChild(karte);

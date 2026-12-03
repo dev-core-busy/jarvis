@@ -216,13 +216,16 @@ check("⚠ Start: rohe Modulschluessel werden verpackt (nicht erst beim ersten Z
       and T.ist_verpackt(DD0 / ".mailkey") and T.ist_verpackt(DD0 / ".jirakey"), erg)
 check("… fehlende werden NICHT angelegt", not (DD0 / ".sapkey").exists() and erg.get(".sapkey") == "fehlt")
 check("… zweiter Lauf: nichts mehr zu tun", T.alle_modulschluessel_verpacken(DD0).get(".mailkey") == "war verpackt")
-check("die Liste deckt alle sieben Module", len(T.MODUL_SCHLUESSEL) == 7)
-
-# ══ 3. Die sieben Module ═══════════════════════════════════════════════════
-abschnitt("3 – Die sieben Konten-Module gehen ueber den Tresor")
-
 MODULE = ["mail_accounts", "sap_accounts", "vemas_accounts", "jira_accounts",
-          "confluence_accounts", "mount_credentials", "ai_mouse_signatur"]
+          "confluence_accounts", "mount_credentials", "ai_mouse_signatur",
+          "anonym_forensik"]
+# Formel statt Konstante: die Liste der Schluesseldateien deckt genau die
+# Module unten (seit 2026-12-03 acht – der Anonymisierer kam dazu).
+check("die Liste deckt alle Konten-Module", len(T.MODUL_SCHLUESSEL) == len(MODULE),
+      (len(T.MODUL_SCHLUESSEL), len(MODULE)))
+
+# ══ 3. Die Konten-Module ═══════════════════════════════════════════════════
+abschnitt("3 – Die Konten-Module gehen ueber den Tresor")
 for name in MODULE:
     baum = ast.parse((ROOT / "backend" / (name + ".py")).read_text())
     fn = next((n for n in baum.body if isinstance(n, ast.FunctionDef) and n.name == "_fernet"), None)

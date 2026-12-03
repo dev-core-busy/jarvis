@@ -1,0 +1,269 @@
+"""Anonymisierer: regelbasierte Erkennung (nur Standardbibliothek).
+
+WAS DAS IST
+===========
+Der deterministische Teil der Erkennung fuer ``backend/anonymisierer.py``:
+Geheimnisse, Kontaktangaben, Finanzdaten und deutsche Kennnummern. Namen
+findet dieser Teil NUR ueber eine Anrede ("Herr Mueller", "Patientin: Anna
+Schulz") – den Rest liefern Presidio/GLiNER im Hilfsprozess. Fehlen diese,
+laeuft dieser Teil allein weiter.
+
+WARUM PRUEFZIFFERN
+==================
+Eine 11-stellige Zahl ist meist eine Bestellnummer, keine Steuer-ID. Wo es
+eine Pruefziffer gibt (IBAN, Kreditkarte, Steuer-ID, KVNR, SV-Nummer), wird
+sie gerechnet; wo es keine gibt (Ausweis, BIC, Geburtsdatum), braucht der
+Treffer ein Stichwort in der Naehe. Ein falsch maskierter Wert kostet die
+Antwortqualitaet, ein durchgelassener den Datenschutz – Stichwort-Pflicht nur
+dort, wo das Muster allein zu viel trifft.
+
+TREFFER: ``Treffer(start, ende, art)``; die Kategorie liefert ``KATEGORIE``.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+# Art -> Kategorie. Die Kategorien schaltet der Administrator einzeln.
+KATEGORIE = {
+    "GEHEIMNIS": "geheimnis",
+    "PERSON": "person",
+    "EMAIL": "kontakt",
+    "TELEFON": "kontakt",
+    "ADRESSE": "kontakt",
+    "GEBURTSDATUM": "kontakt",
+    "IBAN": "finanz",
+    "BIC": "finanz",
+    "KREDITKARTE": "finanz",
+    "STEUER_ID": "finanz",
+    "SV_NUMMER": "finanz",
+    "KV_NUMMER": "finanz",
+    "AUSWEIS": "finanz",
+}
+KATEGORIEN = ("geheimnis", "person", "kontakt", "finanz")
+
+# Vorrang bei Ueberlappung (gleich lang): kleinere Zahl gewinnt.
+_RANG = {"geheimnis": 0, "finanz": 1, "kontakt": 2, "person": 3}
+
+
+@dataclass(frozen=True)
+class Treffer:
+    start: int
+    ende: int
+    art: str
+
+    @property
+    def kategorie(self) -> str:
+        return KATEGORIE.get(self.art, "person")
+
+
+# ── Pruefziffern ────────────────────────────────────────────────────────────
+
+def iban_gueltig(roh: str) -> bool:
+    s = re.sub(r"\s", "", roh).upper()
+    if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", s):
+        return False
+    s = s[4:] + s[:4]
+    zahl = "".join(str(int(c, 36)) for c in s)
+    return int(zahl) % 97 == 1
+
+
+def luhn_gueltig(roh: str) -> bool:
+    ziffern = [int(c) for c in roh if c.isdigit()]
+    if not 13 <= len(ziffern) <= 19:
+        return False
+    summe = 0
+    for i, d in enumerate(reversed(ziffern)):
+        if i % 2 == 1:
+            d *= 2
+            if d > 9:
+                d -= 9
+        summe += d
+    return summe % 10 == 0
+
+
+def steuer_id_gueltig(roh: str) -> bool:
+    """Steuerliche Identifikationsnummer, ISO 7064 MOD 11,10."""
+    z = re.sub(r"\s", "", roh)
+    if not re.fullmatch(r"[1-9]\d{10}", z):
+        return False
+    produkt = 10
+    for c in z[:10]:
+        summe = (int(c) + produkt) % 10
+        if summe == 0:
+            summe = 10
+        produkt = (summe * 2) % 11
+    pruef = 11 - produkt
+    if pruef == 10:
+        pruef = 0
+    return pruef == int(z[10])
+
+
+def _quersumme(n: int) -> int:
+    return sum(int(c) for c in str(n))
+
+
+def kvnr_gueltig(roh: str) -> bool:
+    """Krankenversichertennummer: Buchstabe + 8 Ziffern + Pruefziffer."""
+    z = roh.strip().upper()
+    if not re.fullmatch(r"[A-Z]\d{9}", z):
+        return False
+    folge = "%02d" % (ord(z[0]) - 64) + z[1:9]
+    summe = sum(_quersumme(int(c) * (1 if i % 2 == 0 else 2)) for i, c in enumerate(folge))
+    return summe % 10 == int(z[9])
+
+
+def sv_nummer_gueltig(roh: str) -> bool:
+    """Rentenversicherungsnummer: BB TTMMJJ A SS P."""
+    z = re.sub(r"\s", "", roh).upper()
+    m = re.fullmatch(r"(\d{2})(\d{2})(\d{2})(\d{2})([A-Z])(\d{2})(\d)", z)
+    if not m:
+        return False
+    tag, monat = int(m.group(2)), int(m.group(3))
+    if not (1 <= tag <= 31 or 51 <= tag <= 81) or not 1 <= monat <= 12:
+        return False
+    folge = z[:8] + "%02d" % (ord(m.group(5)) - 64) + m.group(6)
+    gewichte = (2, 1, 2, 5, 7, 1, 2, 1, 2, 1, 2, 1)
+    summe = sum(_quersumme(int(c) * g) for c, g in zip(folge, gewichte))
+    return summe % 10 == int(m.group(7))
+
+
+# ── Muster ──────────────────────────────────────────────────────────────────
+
+# Geheimnisse mit bekanntem Praefix (Auswahl nach dem Regelsatz von gitleaks,
+# MIT-Lizenz). Der GANZE Treffer ist das Geheimnis.
+_GEHEIM_PRAEFIX = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----"
+    r"|\bAKIA[0-9A-Z]{16}\b"
+    r"|\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b"
+    r"|\bgithub_pat_[A-Za-z0-9_]{60,}\b"
+    r"|\bglpat-[A-Za-z0-9_\-]{20,}\b"
+    r"|\bxox[abposr]-[A-Za-z0-9\-]{10,}\b"
+    r"|\bsk-(?:ant-|proj-|live-)?[A-Za-z0-9_\-]{20,}\b"
+    r"|\b(?:sk|rk)_live_[A-Za-z0-9]{20,}\b"
+    r"|\bAIza[0-9A-Za-z_\-]{35}\b"
+    r"|\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"
+)
+# Schluessel=Wert: maskiert wird nur der WERT (Gruppe "w").
+_GEHEIM_SCHLUESSEL = re.compile(
+    r"(?i)\b(?:passwor[dt]|kennwort|passwd|pwd|pass|passphrase|secret|geheimnis|"
+    r"client[_-]?secret|api[_-]?key|apikey|access[_-]?key|auth[_-]?token|token|"
+    r"private[_-]?key|pin)\b"
+    r"[\"']?\s*(?:[:=]|=>|\bist\b|\blautet\b)\s*"
+    r"(?P<w>\"[^\"\n]{3,}\"|'[^'\n]{3,}'|[^\s\"',;]{3,})"
+)
+_BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+(?P<w>[A-Za-z0-9_\-\.=+/]{12,})")
+# Kennwort in einer Adresse: scheme://benutzer:KENNWORT@host
+_URL_KENNWORT = re.compile(r"[a-z][a-z0-9+.\-]*://[^\s:/@]+:(?P<w>[^\s@/]+)@", re.I)
+
+_EMAIL = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
+# Telefon: + oder 0 am Anfang, 7–15 Ziffern, Trenner erlaubt. Ohne fuehrende
+# 0/+ (Bestell-, Rechnungsnummern) kein Treffer.
+_TELEFON = re.compile(r"(?<![\w+])(?:\+|00)?(?:\(?0?\d{1,5}\)?[\s/\-]?)\d[\d\s/\-]{4,16}\d(?!\w)")
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,4})?\b")
+_KARTE = re.compile(r"(?<!\d)(?:\d[ \-]?){12,18}\d(?!\d)")
+_STEUER_ID = re.compile(r"(?<!\d)[1-9]\d(?:\s?\d{3}){3}(?!\d)")
+_KVNR = re.compile(r"\b[A-Z]\d{9}\b")
+_SV = re.compile(r"\b\d{2}\s?\d{6}\s?[A-Z]\s?\d{3}\b")
+_BIC = re.compile(r"(?i)\b(?:bic|swift)(?:[\s\-]?code)?\s*[:=]?\s*(?P<w>[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b")
+_AUSWEIS = re.compile(
+    r"(?i)\b(?:personalausweis|ausweis|reisepass|pass)(?:[\s\-]?(?:nr|nummer|no))?\.?\s*[:=]?\s*"
+    r"(?P<w>[CFGHJKLMNPRTVWXYZ][CFGHJKLMNPRTVWXYZ0-9]{8}\d?)\b")
+_DATUM = r"(?:\d{1,2}\.\s?\d{1,2}\.\s?(?:19|20)?\d{2}|(?:19|20)\d{2}-\d{2}-\d{2})"
+_GEBURT = re.compile(
+    r"(?i)\b(?:geb\.|geboren(?:\s+am)?|geburtsdatum|geburtstag|date of birth|dob|born)"
+    r"\s*[:=]?\s*(?P<w>" + _DATUM + r")")
+_STRASSE = re.compile(
+    r"\b[A-ZÄÖÜ][a-zäöüß\-]+(?:[\s\-][A-ZÄÖÜ][a-zäöüß\-]+)*"
+    r"(?:stra(?:ß|ss)e|str\.|weg|gasse|allee|platz|ring|damm|ufer|chaussee|steig|pfad)"
+    r"\s+\d{1,4}\s?[a-zA-Z]?"
+    r"(?:\s*,?\s*\d{5}\s+[A-ZÄÖÜ][a-zäöüß\-]+(?:\s[A-ZÄÖÜ][a-zäöüß\-]+)?)?")
+# Namen ueber eine Anrede/Rolle: der Name SELBST ist der Treffer.
+_ANREDE_NAME = re.compile(
+    r"\b(?:Herrn?|Frau|Dr\.|Prof\.|Patient(?:in)?|Klient(?:in)?|Mandant(?:in)?|"
+    r"Bewohner(?:in)?|Versicherte[rn]?|Mr\.|Mrs\.|Ms\.)\s*:?\s+"
+    r"(?:(?:Dr\.|Prof\.)\s+)?"
+    r"(?P<w>[A-ZÄÖÜ][a-zäöüß]+(?:[\s\-][A-ZÄÖÜ][a-zäöüß]+){0,2})")
+
+
+def _gruppe(m: re.Match) -> tuple[int, int]:
+    if "w" in m.re.groupindex and m.group("w") is not None:
+        return m.start("w"), m.end("w")
+    return m.start(), m.end()
+
+
+def finden(text: str, kategorien=KATEGORIEN) -> list[Treffer]:
+    """Alle Regeltreffer in ``text`` – nur fuer die eingeschalteten Kategorien,
+    ohne Ueberlappungen (siehe ``bereinigen``)."""
+    if not text:
+        return []
+    kat = set(kategorien)
+    roh: list[Treffer] = []
+
+    def dazu(m: re.Match, art: str) -> None:
+        a, e = _gruppe(m)
+        wert = text[a:e]
+        # Anfuehrungszeichen eines Werts gehoeren nicht zum Geheimnis.
+        if len(wert) >= 2 and wert[0] == wert[-1] and wert[0] in "\"'":
+            a, e = a + 1, e - 1
+        if e > a:
+            roh.append(Treffer(a, e, art))
+
+    if "geheimnis" in kat:
+        for rx in (_GEHEIM_PRAEFIX, _GEHEIM_SCHLUESSEL, _BEARER, _URL_KENNWORT):
+            for m in rx.finditer(text):
+                dazu(m, "GEHEIMNIS")
+    if "finanz" in kat:
+        for m in _IBAN.finditer(text):
+            if iban_gueltig(m.group(0)):
+                dazu(m, "IBAN")
+        for m in _KARTE.finditer(text):
+            if luhn_gueltig(m.group(0)) and m.group(0).strip()[0] in "3456":
+                dazu(m, "KREDITKARTE")
+        for m in _STEUER_ID.finditer(text):
+            if steuer_id_gueltig(m.group(0)):
+                dazu(m, "STEUER_ID")
+        for m in _KVNR.finditer(text):
+            if kvnr_gueltig(m.group(0)):
+                dazu(m, "KV_NUMMER")
+        for m in _SV.finditer(text):
+            if sv_nummer_gueltig(m.group(0)):
+                dazu(m, "SV_NUMMER")
+        for m in _BIC.finditer(text):
+            dazu(m, "BIC")
+        for m in _AUSWEIS.finditer(text):
+            dazu(m, "AUSWEIS")
+    if "kontakt" in kat:
+        for m in _EMAIL.finditer(text):
+            dazu(m, "EMAIL")
+        for m in _GEBURT.finditer(text):
+            dazu(m, "GEBURTSDATUM")
+        for m in _STRASSE.finditer(text):
+            dazu(m, "ADRESSE")
+        for m in _TELEFON.finditer(text):
+            wert = m.group(0)
+            ziffern = sum(c.isdigit() for c in wert)
+            beginn = wert.lstrip("(")
+            if 7 <= ziffern <= 15 and beginn[:1] in "+0" and not re.fullmatch(_DATUM, wert.strip()):
+                dazu(m, "TELEFON")
+    if "person" in kat:
+        for m in _ANREDE_NAME.finditer(text):
+            dazu(m, "PERSON")
+    return bereinigen(roh)
+
+
+def bereinigen(treffer) -> list[Treffer]:
+    """Ueberlappungen aufloesen. Ein GEHEIMNIS gewinnt immer (es geht nur
+    einweg hinaus – in ``app:Kennwort@host`` darf der laengere E-Mail-Treffer
+    das Kennwort nicht verdraengen, sonst kaeme es ueber den Rueckweg wieder
+    an ein Werkzeug). Sonst gewinnt der laengere Treffer, bei gleicher Laenge
+    die wichtigere Kategorie (Finanz vor Kontakt vor Person). Ergebnis nach
+    Startposition sortiert."""
+    sortiert = sorted(set(treffer), key=lambda t: (t.kategorie != "geheimnis", -(t.ende - t.start),
+                                                   _RANG.get(t.kategorie, 9), t.start))
+    belegt: list[Treffer] = []
+    for t in sortiert:
+        if any(t.start < b.ende and b.start < t.ende for b in belegt):
+            continue
+        belegt.append(t)
+    return sorted(belegt, key=lambda t: t.start)

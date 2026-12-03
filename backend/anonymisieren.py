@@ -308,7 +308,10 @@ class _Helfer:
             self._zuletzt = time.time()
             return dict(self._faehig)
 
-    async def anfrage(self, auftrag: dict) -> dict:
+    async def anfrage(self, auftrag: dict, frist: float | None = None) -> dict:
+        """``frist``: Zeitdeckel fuer DIESE Antwort (Vorgabe HELFER_ANTWORT_S).
+        Der Anonymisierer braucht beim ersten GLiNER-Aufruf laenger (Modell
+        laden), alle anderen Aufrufer bleiben beim alten Deckel."""
         async with self._lock():
             if not self.laeuft():
                 await self._starten()
@@ -317,7 +320,7 @@ class _Helfer:
                 self._proc.stdin.write((json.dumps(auftrag) + "\n").encode("utf-8"))
                 await self._proc.stdin.drain()
                 zeile = await asyncio.wait_for(self._proc.stdout.readline(),
-                                               HELFER_ANTWORT_S)
+                                               frist or HELFER_ANTWORT_S)
                 if not zeile:
                     raise RuntimeError("Hilfsprozess hat sich beendet")
                 antwort = json.loads(zeile.decode("utf-8"))

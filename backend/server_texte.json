@@ -2940,6 +2940,30 @@
    "en": "Unknown job",
    "fr": "Tâche inconnue",
    "nl": "Onbekende opdracht"
+  },
+  {
+   "de": "Kein Probetext angegeben.",
+   "en": "No sample text given.",
+   "fr": "Aucun texte d’essai indiqué.",
+   "nl": "Geen proeftekst opgegeven."
+  },
+  {
+   "de": "Unbekannter Eintrag.",
+   "en": "Unknown entry.",
+   "fr": "Entrée inconnue.",
+   "nl": "Onbekende vermelding."
+  },
+  {
+   "de": "Freigabe-Code ungültig.",
+   "en": "Approval code invalid.",
+   "fr": "Code d’autorisation non valide.",
+   "nl": "Vrijgavecode ongeldig."
+  },
+  {
+   "de": "Der Text enthält personenbezogene Daten oder Geheimnisse.",
+   "en": "The text contains personal data or secrets.",
+   "fr": "Le texte contient des données personnelles ou des secrets.",
+   "nl": "De tekst bevat persoonsgegevens of geheimen."
   }
  ]
 }

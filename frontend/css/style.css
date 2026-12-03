@@ -5147,39 +5147,8 @@ body.light .kb-cl-spanne { color: #5b6678; }
     cursor: pointer;
     font-size: 0.8rem;
 }
-.toggle-switch { position: relative; display: inline-block; width: 40px; height: 22px; }
-.toggle-switch input { opacity: 0; width: 0; height: 0; }
-.toggle-slider {
-    position: absolute; inset: 0; cursor: pointer;
-    background: rgba(var(--fg-rgb), 0.15); border-radius: 22px;
-    transition: 0.3s;
-}
-.toggle-slider::before {
-    content: ''; position: absolute; width: 16px; height: 16px;
-    left: 3px; bottom: 3px; background: white; border-radius: 50%;
-    transition: 0.3s;
-}
-.toggle-switch input:checked + .toggle-slider { background: var(--accent); }
-.toggle-switch input:checked + .toggle-slider::before { transform: translateX(18px); }
-.toggle-switch input:disabled + .toggle-slider { opacity: 0.5; cursor: not-allowed; }
-.toggle-switch input:focus-visible + .toggle-slider { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* Eine Zeile "Schalter + Beschriftung" (2026-11-29, Einheitlichkeit: jede
-   Ein/Aus-Einstellung in den Einstellungen sieht aus wie "RDP erlauben").
-   Die Beschriftung steht NEBEN dem <label class="toggle-switch"> (so findet sie
-   auch die Einstellungs-Suche, settings_search.js beschriftungDaneben).
-   ⚠ In einer .form-group schlagen `.form-group label` (display:block,
-   margin-bottom) und Eingabe-Regeln (width:100 %) die Klassen des Schalters
-   bei gleicher Spezifitaet – deshalb hier eine Stufe hoeher. */
-.jv-schalter-zeile { display: flex; align-items: center; gap: 10px; margin: 4px 0 6px; }
-.jv-schalter-zeile[hidden] { display: none; }
-.jv-schalter-zeile label.toggle-switch {
-    display: inline-block; flex: 0 0 auto; margin: 0; padding: 0;
-    text-transform: none; letter-spacing: normal;
-}
-.jv-schalter-zeile .toggle-switch input[type="checkbox"] {
-    position: absolute; opacity: 0; width: 0; height: 0; min-width: 0; margin: 0; padding: 0;
-}
-.jv-schalter-text { font-size: 0.82rem; color: var(--text-secondary); min-width: 0; }
+/* .toggle-switch / .jv-schalter-zeile stehen seit 2026-12-03 in theme.css
+   (der Chat-Schalter "Anonymisieren" braucht sie auf /chat, das style.css nicht laedt). */
 
 /* Ordner-Liste */
 .kb-folder-list {

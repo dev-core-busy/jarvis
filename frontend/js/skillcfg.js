@@ -68,6 +68,8 @@
         schema_graph:       'settings-tab-btn-sql',
         // Wie schema_graph: handgebaute Oberflaeche (muster_admin.js).
         mustererkennung:    'settings-tab-btn-muster',
+        // Wie mustererkennung: handgebaute Oberflaeche (anonymisierer_admin.js).
+        anonymisierer:      'settings-tab-btn-anonym',
     };
 
 

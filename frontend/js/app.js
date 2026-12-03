@@ -897,6 +897,16 @@
             ]);
         }
 
+        function _initAnonymCollapse() {
+            _collapseInit([
+                { hdr: 'an-sect-grund-hdr',     body: 'an-sect-grund-body',     tog: 'an-sect-grund-tog'     },
+                { hdr: 'an-sect-erkennung-hdr', body: 'an-sect-erkennung-body', tog: 'an-sect-erkennung-tog' },
+                { hdr: 'an-sect-ziele-hdr',     body: 'an-sect-ziele-body',     tog: 'an-sect-ziele-tog'     },
+                { hdr: 'an-sect-probe-hdr',     body: 'an-sect-probe-body',     tog: 'an-sect-probe-tog'     },
+                { hdr: 'an-sect-forensik-hdr',  body: 'an-sect-forensik-body',  tog: 'an-sect-forensik-tog'  },
+            ]);
+        }
+
         function _initFeedbackCollapse() {
             _collapseInit([
                 { hdr: 'fb-sect-form-hdr', body: 'fb-sect-form-body', tog: 'fb-sect-form-tog' },
@@ -944,6 +954,7 @@
         const tabNewsfeed = document.getElementById('settings-tab-newsfeed');
         const tabSql = document.getElementById('settings-tab-sql');
         const tabMuster = document.getElementById('settings-tab-muster');
+        const tabAnonym = document.getElementById('settings-tab-anonym');
         const tabSap     = document.getElementById('settings-tab-sap');
         const tabVemas   = document.getElementById('settings-tab-vemas');
         const tabKundenverwaltung = document.getElementById('settings-tab-kundenverwaltung');
@@ -965,7 +976,7 @@
             Array.from(document.querySelectorAll('.settings-tab-content'))
                 .concat([tabProfiles, tabInstructions, tabSkills, tabWhatsApp, tabKnowledge, tabGoogle,
                          tabVision, tabBranding, tabConfluence, tabJira, tabSap, tabVemas, tabEmail,
-                         tabTracks, tabExcel, tabAimouse, tabFeedback, tabNewsfeed, tabSql, tabMuster,
+                         tabTracks, tabExcel, tabAimouse, tabFeedback, tabNewsfeed, tabSql, tabMuster, tabAnonym,
                          tabKundenverwaltung, tabSupport, tabMcp, tabTelemetry, tabFehleranalyse,
                          tabSecurity, tabCron], tabsSkillCfg)
                 .filter(Boolean)));
@@ -1125,6 +1136,11 @@
                     tabMuster.classList.add('active');
                     _initMusterCollapse();
                     if (window.MusterAdmin) window.MusterAdmin.onShow();
+                } else if (target === 'anonym' && tabAnonym) {
+                    tabAnonym.style.display = '';
+                    tabAnonym.classList.add('active');
+                    _initAnonymCollapse();
+                    if (window.AnonymAdmin) window.AnonymAdmin.onShow();
                 } else if (target === 'sap' && tabSap) {
                     tabSap.style.display = '';
                     tabSap.classList.add('active');

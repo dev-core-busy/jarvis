@@ -18,6 +18,9 @@ PROTOKOLL – eine JSON-Zeile je Anfrage auf stdin, eine je Antwort auf stdout:
   Start:  {"bereit": true, "personen": bool, "gesichter": bool, "fehler": {...}}
   {"op": "personen", "text": "..."}  -> {"ok": true, "treffer": [{"start","end","typ","score"}]}
   {"op": "gesichter", "pfad": "..."} -> {"ok": true, "boxen": [[x, y, w, h, score], ...]}
+  {"op": "pii", "texte": [...], "arten": [...]} -> {"ok": true, "treffer": [[{start,end,typ,score}], ...]}
+  {"op": "gliner", "texte": [...], "labels": [...], "schwelle": 0.5, "modell": "..."} -> wie "pii"
+  (beide fuer den Anonymisierer, backend/anonymisierer.py)
 Fehlt eine Faehigkeit (Paket nicht installiert), meldet der Start das, statt zu
 sterben: das Anonymisieren laeuft dann ohne diesen Teil und SAGT das.
 
@@ -106,6 +109,81 @@ def personen(text: str) -> list:
     return raus
 
 
+# Anonymisierer (backend/anonymisierer.py): lange Texte in Stuecken, damit
+# spaCy nicht an seiner Laengengrenze scheitert und ein einzelnes riesiges
+# Werkzeugergebnis den Prozess nicht minutenlang belegt. Die Ueberlappung
+# faengt einen Namen auf, der genau auf der Schnittkante liegt.
+PII_STUECK = 20000
+PII_UEBERLAPP = 200
+PII_ARTEN = ("PERSON", "EMAIL_ADDRESS", "PHONE_NUMBER", "IBAN_CODE", "CREDIT_CARD")
+
+
+def _stuecke(text: str):
+    """(versatz, stueck) – mit Ueberlappung, damit kein Name zerschnitten wird."""
+    if len(text) <= PII_STUECK:
+        yield 0, text
+        return
+    pos = 0
+    while pos < len(text):
+        yield pos, text[pos:pos + PII_STUECK]
+        pos += PII_STUECK - PII_UEBERLAPP
+
+
+def pii(texte: list, arten: list) -> list:
+    """Je Text die Presidio-Treffer der gewuenschten Arten (Anonymisierer)."""
+    if _analyzer is None:
+        raise RuntimeError("Namenserkennung nicht verfuegbar")
+    arten = [a for a in arten if a in PII_ARTEN] or ["PERSON"]
+    raus = []
+    for text in texte:
+        text = str(text or "")
+        funde, gesehen = [], set()
+        for versatz, stueck in _stuecke(text):
+            if not stueck.strip():
+                continue
+            for r in _analyzer.analyze(text=stueck, language="de", entities=arten):
+                if r.score < MIN_SCORE:
+                    continue
+                schl = (versatz + int(r.start), versatz + int(r.end), str(r.entity_type))
+                if schl in gesehen:
+                    continue
+                gesehen.add(schl)
+                funde.append({"start": schl[0], "end": schl[1], "typ": schl[2],
+                              "score": round(float(r.score), 3)})
+        raus.append(funde)
+    return raus
+
+
+_gliner_modell = None
+_gliner_name = ""
+
+
+def gliner(texte: list, labels: list, schwelle: float, modell: str) -> list:
+    """GLiNER-Namenserkennung (zuschaltbar, Apache-2.0). Das Modell wird erst
+    beim ERSTEN Gebrauch geladen – wer den Schalter nie setzt, bezahlt keinen
+    Speicher dafuer. Fehlt Paket oder Modell, wirft es: der Aufrufer nennt die
+    Luecke, statt still ohne diese Stufe zu laufen."""
+    global _gliner_modell, _gliner_name
+    modell = modell or "urchade/gliner_multi_pii-v1"
+    if _gliner_modell is None or _gliner_name != modell:
+        from gliner import GLiNER  # noqa: PLC0415
+        _gliner_modell = GLiNER.from_pretrained(modell)
+        _gliner_name = modell
+    labels = [str(x) for x in labels if str(x).strip()] or ["person"]
+    raus = []
+    for text in texte:
+        text = str(text or "")
+        funde = []
+        for versatz, stueck in _stuecke(text):
+            if not stueck.strip():
+                continue
+            for e in _gliner_modell.predict_entities(stueck, labels, threshold=schwelle):
+                funde.append({"start": versatz + int(e["start"]), "end": versatz + int(e["end"]),
+                              "typ": str(e["label"]), "score": round(float(e.get("score", 0)), 3)})
+        raus.append(funde)
+    return raus
+
+
 def _faktor(breite: int, hoehe: int) -> int:
     """Hochskalieren fuer kleine Gesichter – gemessen, nicht geschaetzt.
 
@@ -165,6 +243,14 @@ def main() -> int:
             op = auftrag.get("op")
             if op == "personen":
                 _antwort({"ok": True, "treffer": personen(str(auftrag.get("text") or ""))})
+            elif op == "pii":
+                _antwort({"ok": True, "treffer": pii(auftrag.get("texte") or [],
+                                                     auftrag.get("arten") or ["PERSON"])})
+            elif op == "gliner":
+                _antwort({"ok": True, "treffer": gliner(auftrag.get("texte") or [],
+                                                        auftrag.get("labels") or [],
+                                                        float(auftrag.get("schwelle") or 0.5),
+                                                        str(auftrag.get("modell") or ""))})
             elif op == "gesichter":
                 _antwort({"ok": True, "boxen": gesichter(str(auftrag.get("pfad") or ""))})
             else:

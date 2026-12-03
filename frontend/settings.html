@@ -20,11 +20,11 @@
          Wer Inter zwingend will, muss die Dateien selbst ausliefern
          (WOFF2 unter /static/fonts + @font-face) – NICHT wieder extern. -->
     <link rel="icon" href="/static/favicon.png?v=6" type="image/png">
-    <link rel="stylesheet" href="/static/css/theme.css?v=91">
+    <link rel="stylesheet" href="/static/css/theme.css?v=92">
     <link rel="stylesheet" href="/static/css/update_widget.css?v=10">
     <link rel="stylesheet" href="/static/vendor/clippy/clippy.css?v=1">
     <link rel="stylesheet" href="/static/css/avatar.css?v=11">
-    <link rel="stylesheet" href="/static/css/style.css?v=248">
+    <link rel="stylesheet" href="/static/css/style.css?v=249">
     <link rel="stylesheet" href="/static/css/chat-bubbles.css?v=7">
     <!-- Feedback-Reiter. EINE Datei fuer /settings und /feedback: Tabelle,
          Sterne und Abgabe-Karte werden an beiden Orten gebraucht, zwei
@@ -1721,6 +1721,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                 <button class="settings-tab-btn" data-settings-tab="tracks" id="settings-tab-btn-tracks" style="display:none;" data-i18n="settings.tab.tracks">Short Tracks</button>
                 <button class="settings-tab-btn" data-settings-tab="sql" id="settings-tab-btn-sql" style="display:none;" data-i18n="settings.tab.sql">SQL-Assistent</button>
                 <button class="settings-tab-btn" data-settings-tab="muster" id="settings-tab-btn-muster" style="display:none;" data-i18n="settings.tab.muster">Mustererkennung</button>
+                <button class="settings-tab-btn" data-settings-tab="anonym" id="settings-tab-btn-anonym" style="display:none;" data-i18n="settings.tab.anonym">Anonymisierer</button>
                 <button class="settings-tab-btn" data-settings-tab="excel" id="settings-tab-btn-excel" style="display:none;" data-i18n="settings.tab.excel">Excel</button>
                 <button class="settings-tab-btn" data-settings-tab="kundenverwaltung" id="settings-tab-btn-kundenverwaltung" style="display:none;" data-i18n="settings.tab.kundenverwaltung">Kundenverwaltung</button>
                 <button class="settings-tab-btn" data-settings-tab="support" id="settings-tab-btn-support" style="display:none;">Support</button>
@@ -5497,6 +5498,140 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                     </div>
                 </div>
 
+                <!-- ═══ Reiter Anonymisierer ═══
+                     Handgebaute Oberflaeche (anonymisierer_admin.js), deshalb in
+                     TAB_BUTTONS und NICHT in TARGETS von skillcfg.js. Einstellungen
+                     ueber /api/skills/anonymisierer/config, Status/Probe/Forensik
+                     ueber /api/anonymisierer/* (nur Admins). Keine Kachel. -->
+                <div id="settings-tab-anonym" class="settings-tab-content" style="display:none;">
+                    <div class="kb-container">
+                        <p class="kb-hint" data-i18n-html="anadm.intro">Der <b>Anonymisierer</b> ersetzt Namen, Kontaktangaben, Kennnummern und Geheimnisse durch Platzhalter wie «PERSON_1», bevor eine Anfrage ein KI-Modell erreicht, und setzt die echten Werte in der Antwort wieder ein. Bilder werden nicht anonymisiert.</p>
+                        <p class="kb-hint" id="anadm-skill-aus" style="display:none;" data-i18n-html="anadm.skill_aus">Der Skill <b>Anonymisierer</b> ist ausgeschaltet – im Chat erscheint kein Schalter, und es wird nichts ausgeblendet.</p>
+
+                        <div class="kb-section" id="an-sect-grund">
+                            <div class="kb-section-header kb-collapse-header" id="an-sect-grund-hdr">
+                                <h3 data-i18n="anadm.grund_h">Chat-Schalter und Umfang</h3>
+                                <span class="sk-sektion-toggle" id="an-sect-grund-tog">▼</span>
+                            </div>
+                            <div class="kb-collapse-body" id="an-sect-grund-body">
+                                <p class="kb-hint" data-i18n-html="anadm.grund_hint">Der Chat-Schalter <b>Anonymisieren</b> gilt je Chat. Hier stehen seine Vorgaben – oder die Pflicht: dann ist er für <b>alle</b> Benutzer an und gesperrt, auch für Administratoren und in sensiblen Chats.</p>
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch"><input type="checkbox" id="anadm-pflicht" /><span class="toggle-slider"></span></label>
+                                    <span class="jv-schalter-text" data-i18n="anadm.pflicht">Anonymisierung vorschreiben</span>
+                                </div>
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch"><input type="checkbox" id="anadm-vorgabe-chat" /><span class="toggle-slider"></span></label>
+                                    <span class="jv-schalter-text" data-i18n="anadm.vorgabe_chat">Vorgabe im normalen Chat: an (gilt auch für Zeitpläne und Messenger)</span>
+                                </div>
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch"><input type="checkbox" id="anadm-vorgabe-sensibel" /><span class="toggle-slider"></span></label>
+                                    <span class="jv-schalter-text" data-i18n="anadm.vorgabe_sensibel">Vorgabe im sensiblen Chat: an</span>
+                                </div>
+                                <div class="form-group">
+                                    <label for="anadm-geltung" data-i18n="anadm.geltung">Gilt für</label>
+                                    <select id="anadm-geltung" class="config-input">
+                                        <option value="alle" data-i18n="anadm.geltung_alle">jedes KI-Modell</option>
+                                        <option value="extern" data-i18n="anadm.geltung_extern">nur KI-Modelle außerhalb des eigenen Netzes</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label data-i18n="anadm.kategorien">Was ausgeblendet wird</label>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" class="anadm-kat" value="geheimnis" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="anadm.kat_geheimnis">Geheimnisse: Kennwörter, Tokens, Schlüssel (nie zurück, auch nicht an Werkzeuge)</span></div>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" class="anadm-kat" value="person" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="anadm.kat_person">Personen- und Patientennamen</span></div>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" class="anadm-kat" value="kontakt" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="anadm.kat_kontakt">Kontakt: E-Mail, Telefon, Anschrift, Geburtsdatum</span></div>
+                                    <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" class="anadm-kat" value="finanz" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="anadm.kat_finanz">Finanz und Kennnummern: IBAN, BIC, Kreditkarte, Steuer-ID, Versicherten- und Ausweisnummern</span></div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="anadm-ausnahmen" data-i18n="anadm.ausnahmen">Nie ausblenden (ein Begriff je Zeile)</label>
+                                    <textarea id="anadm-ausnahmen" rows="3" class="config-input" spellcheck="false"
+                                              data-tabfill-nein="Begriffe, die nie ersetzt werden – frei vom Administrator gepflegt"></textarea>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="kb-section" id="an-sect-erkennung">
+                            <div class="kb-section-header kb-collapse-header" id="an-sect-erkennung-hdr">
+                                <h3 data-i18n="anadm.erkennung_h">Erkennung</h3>
+                                <span class="sk-sektion-toggle" id="an-sect-erkennung-tog">▼</span>
+                            </div>
+                            <div class="kb-collapse-body" id="an-sect-erkennung-body">
+                                <p class="kb-hint" data-i18n="anadm.erkennung_hint">Immer aktiv: Regeln mit Prüfziffern und die Namenserkennung. Die beiden Verstärkungen finden mehr Namen, kosten aber Arbeitsspeicher bzw. Zeit.</p>
+                                <div id="anadm-faehig" class="kb-hint" role="status"></div>
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch"><input type="checkbox" id="anadm-gliner" /><span class="toggle-slider"></span></label>
+                                    <span class="jv-schalter-text" data-i18n="anadm.gliner">Verstärkte Namenserkennung (rund 1 GB Arbeitsspeicher, lädt beim ersten Gebrauch)</span>
+                                </div>
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch"><input type="checkbox" id="anadm-llm" /><span class="toggle-slider"></span></label>
+                                    <span class="jv-schalter-text" data-i18n="anadm.llm">Internes KI-Modell prüft zusätzlich auf Namen (ein weiterer Modellaufruf je Nachricht)</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="kb-section" id="an-sect-ziele">
+                            <div class="kb-section-header kb-collapse-header" id="an-sect-ziele-hdr">
+                                <h3 data-i18n="anadm.ziele_h">Jira und Confluence</h3>
+                                <span class="sk-sektion-toggle" id="an-sect-ziele-tog">▼</span>
+                            </div>
+                            <div class="kb-collapse-body" id="an-sect-ziele-body">
+                                <p class="kb-hint" data-i18n="anadm.ziele_hint">Enthält ein Text, der nach Jira oder Confluence geschrieben werden soll, erkannte Angaben, fragt {marke} vorher: ausgeblendet schreiben, im Klartext schreiben oder abbrechen.</p>
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch"><input type="checkbox" id="anadm-jira" /><span class="toggle-slider"></span></label>
+                                    <span class="jv-schalter-text" data-i18n="anadm.jira">Rückfrage vor dem Schreiben nach Jira</span>
+                                </div>
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch"><input type="checkbox" id="anadm-confluence" /><span class="toggle-slider"></span></label>
+                                    <span class="jv-schalter-text" data-i18n="anadm.confluence">Rückfrage vor dem Schreiben nach Confluence</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:4px 0 14px;">
+                            <button class="btn-primary" id="anadm-speichern" type="button" data-i18n="common.save" style="flex:0 0 auto;width:auto;">Speichern</button>
+                            <span id="anadm-status" style="font-size:0.9em;"></span>
+                        </div>
+
+                        <div class="kb-section" id="an-sect-probe">
+                            <div class="kb-section-header kb-collapse-header" id="an-sect-probe-hdr">
+                                <h3 data-i18n="anadm.probe_h">Probe</h3>
+                                <span class="sk-sektion-toggle" id="an-sect-probe-tog">▼</span>
+                            </div>
+                            <div class="kb-collapse-body" id="an-sect-probe-body">
+                                <p class="kb-hint" data-i18n="anadm.probe_hint">So sähe das KI-Modell einen Text. Es wird nichts gespeichert und nichts an ein Modell gesendet (außer bei eingeschalteter Nachprüfung an das interne).</p>
+                                <div class="form-group">
+                                    <textarea id="anadm-probe-text" rows="4" class="config-input" spellcheck="false"
+                                              data-tabfill-nein="Probetext des Administrators"></textarea>
+                                </div>
+                                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                                    <button class="btn-secondary" id="anadm-probe-go" type="button" data-i18n="anadm.probe_go" style="flex:0 0 auto;width:auto;">Prüfen</button>
+                                    <span id="anadm-probe-status" style="font-size:0.9em;"></span>
+                                </div>
+                                <pre id="anadm-probe-erg" class="anon-hinweis" style="display:none;white-space:pre-wrap;"></pre>
+                            </div>
+                        </div>
+
+                        <div class="kb-section" id="an-sect-forensik">
+                            <div class="kb-section-header kb-collapse-header" id="an-sect-forensik-hdr">
+                                <h3 data-i18n="anadm.forensik_h">Forensik</h3>
+                                <span class="sk-sektion-toggle" id="an-sect-forensik-tog">▼</span>
+                            </div>
+                            <div class="kb-collapse-body" id="an-sect-forensik-body">
+                                <p class="kb-hint" data-i18n="anadm.forensik_hint">Je Lauf wird verschlüsselt abgelegt, welche Angabe hinter welchem Platzhalter stand – mit derselben Frist wie das Protokoll, nie für sensible Chats. Aufdecken verlangt den Freigabe-Code und wird protokolliert.</p>
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch"><input type="checkbox" id="anadm-forensik" /><span class="toggle-slider"></span></label>
+                                    <span class="jv-schalter-text" data-i18n="anadm.forensik">Zuordnung für die Aufdeckung aufbewahren</span>
+                                </div>
+                                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0;">
+                                    <button class="btn-secondary" id="anadm-forensik-laden" type="button" data-i18n="anadm.forensik_laden" style="flex:0 0 auto;width:auto;">Liste laden</button>
+                                    <span id="anadm-forensik-status" style="font-size:0.9em;"></span>
+                                </div>
+                                <div id="anadm-forensik-liste"></div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
                 <!-- ═══ Reiter Mustererkennung ═══
                      Handgebaute Oberflaeche (muster_admin.js), deshalb in
                      TAB_BUTTONS und NICHT in TARGETS von skillcfg.js – wie sql.
@@ -7222,9 +7357,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=584"></script>
-    <script src="/static/js/i18n_fr.js?v=58"></script>
-    <script src="/static/js/i18n_nl.js?v=42"></script>
+    <script src="/static/js/i18n.js?v=585"></script>
+    <script src="/static/js/i18n_fr.js?v=59"></script>
+    <script src="/static/js/i18n_nl.js?v=43"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7234,9 +7369,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/token_verbrauch.js?v=7"></script>
     <script src="/static/js/fehleranalyse.js?v=6"></script>
     <script src="/static/js/kbgroups.js?v=7"></script>
-    <script src="/static/js/skills.js?v=61"></script>
+    <script src="/static/js/skills.js?v=62"></script>
     <script src="/static/js/chatlib.js?v=33"></script>
-    <script src="/static/js/skillcfg.js?v=21"></script>
+    <script src="/static/js/skillcfg.js?v=22"></script>
     <script src="/static/js/google.js?v=18"></script>
     <script src="/static/js/copilot.js?v=2"></script>
     <script src="/static/js/whatsapp.js?v=20"></script>
@@ -7261,6 +7396,8 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/newsfeed_admin.js?v=3"></script>
     <script src="/static/js/sql_admin.js?v=10"></script>
     <script src="/static/js/muster_admin.js?v=4"></script>
+    <script src="/static/js/anonym_rueckfrage.js?v=1"></script>
+    <script src="/static/js/anonymisierer_admin.js?v=1"></script>
     <script src="/static/js/kundenverwaltung.js?v=10"></script>
     <script src="/static/js/support_admin.js?v=13"></script>
     <script src="/static/js/telemetry.js?v=17"></script>
@@ -7296,7 +7433,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/settings_search.js?v=8"></script>
     <script src="/static/js/loeschkonzept.js?v=3"></script>
     <script src="/static/js/wissensgraph_steuerung.js?v=2"></script>
-    <script src="/static/js/app.js?v=291"></script>
+    <script src="/static/js/app.js?v=292"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist) -->
 <script src="/static/vendor/clippy/jquery-3.7.1.min.js"></script>
 <script src="/static/vendor/clippy/clippy.min.js"></script>

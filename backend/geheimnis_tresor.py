@@ -206,7 +206,7 @@ def modul_schluessel(datei: Path, modus: int = 0o600, anlegen: bool = True) -> b
 
 # Die Schluesseldateien der Konten-Module (Namen wie in den Modulen selbst).
 MODUL_SCHLUESSEL = (".mailkey", ".sapkey", ".vemaskey", ".jirakey", ".confluencekey",
-                    ".mountkey", ".aimousesignkey")
+                    ".mountkey", ".aimousesignkey", ".anonymkey")
 
 
 def alle_modulschluessel_verpacken(data_dir: Path) -> dict:

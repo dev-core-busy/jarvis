@@ -445,10 +445,19 @@ class LLMProvider(ABC):
         # Netzwege: ein gesperrter Aufruf erreicht weder den Anbieter noch die
         # Token-Statistik. Nur Methoden, die die Klasse SELBST definiert –
         # geerbte sind in der Elternklasse schon umhuellt.
+        # Anonymisierer (backend/anonymisierer.py) ZWISCHEN Riegel und Anbieter:
+        # der Riegel entscheidet ueber das Ziel, danach wird maskiert, und der
+        # Anbieter (samt Token-Statistik) sieht nur noch Platzhalter. Die
+        # Antwort kommt durch dieselbe Huelle zurueck und wird dort demaskiert.
         for _name in ("generate_response", "generate_image"):
             _f = cls.__dict__.get(_name)
+            if _f is not None and not getattr(_f, "__anonymisierer__", False):
+                from backend import anonymisierer
+                _f = anonymisierer.umhuellen(_f)
             if _f is not None and not getattr(_f, "__sensibel_riegel__", False):
-                setattr(cls, _name, _riegel_umhuellen(_f))
+                _f = _riegel_umhuellen(_f)
+            if _f is not None:
+                setattr(cls, _name, _f)
 
     def _standort_ziel(self) -> tuple[str, str]:
         """``(anbieter_kennung, adresse)`` des Ziels – fuer den Riegel.

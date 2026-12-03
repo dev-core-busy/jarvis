@@ -121,7 +121,8 @@ def run_all() -> dict:
                      ("csp_berichte", _prune_csp_berichte),
                      ("update_verlauf", _prune_update_verlauf),
                      ("aktivitaet", _prune_aktivitaet),
-                     ("token_verbrauch", _prune_token_verbrauch)):
+                     ("token_verbrauch", _prune_token_verbrauch),
+                     ("anonym_forensik", _prune_anonym_forensik)):
         try:
             removed[name] = int(fn(cut) or 0)
         except Exception as e:  # noqa: BLE001
@@ -162,6 +163,13 @@ def _prune_conv_log(cut: float) -> int:
 def _prune_telemetry_errors(cut: float) -> int:
     from backend.telemetry import tracer
     return tracer.prune_errors_older_than(cut)
+
+
+def _prune_anonym_forensik(cut: float) -> int:
+    """Zuordnungen des Anonymisierers – gleiche Frist wie das Audit-Protokoll
+    (Festlegung 2026-12-03)."""
+    from backend import anonym_forensik
+    return anonym_forensik.prune_older_than(cut)
 
 
 def _prune_audit_log(cut: float) -> int:

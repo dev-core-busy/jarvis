@@ -963,7 +963,7 @@
         cfGoKnopf();
     }
 
-    function cfAnlegen() {
+    function cfAnlegen(anonymWahl) {
         var sp = $('wi-dest-cfspace'), pa = $('wi-dest-cfparent'), ti = $('wi-dest-cftitel');
         var space = sp ? sp.value : '', titel = ti ? ti.value.trim() : '';
         if (!space || !titel) { cfGoKnopf(); return; }
@@ -984,13 +984,29 @@
         status('wi-dest-cfstatus', t('wissen.dest_cf_running'), 'busy');
         fetch('/api/wissen/destillat/confluence', {
             method: 'POST', headers: authH({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({
+            body: JSON.stringify(Object.assign({
                 markdown: destillat, space: space, parent: parent,
                 titel: titel, bilder: bilder
-            })
+            }, anonymWahl ? { anonym: anonymWahl } : {}))
         })
             .then(antwortLesen)
             .then(function (res) {
+                // Anonymisierer: der Text enthaelt erkannte Angaben – fragen,
+                // dann mit der Wahl erneut senden (abgebrochen = nichts angelegt).
+                if (res.s === 409 && res.d && res.d.anonym_rueckfrage && !anonymWahl
+                        && window.JarvisAnonymText) {
+                    status('wi-dest-cfstatus', '');
+                    return window.JarvisAnonymText.fragen(res.d.anonym_rueckfrage.arten || {})
+                        .then(function (wahl) {
+                            if (!wahl) {
+                                status('wi-dest-cfstatus', t('anon.abgebrochen'), 'err');
+                                return;
+                            }
+                            cfLaeuft = false;
+                            cfAnlegen(wahl);
+                            return 'weiter';
+                        });
+                }
                 if (res.s !== 201 || !res.d.ok) {
                     status('wi-dest-cfstatus', res.d.error || t('wissen.dest_cf_failed'), 'err');
                     return;
@@ -1000,7 +1016,12 @@
             .catch(function (e) {
                 status('wi-dest-cfstatus', t('wissen.dest_cf_failed'), 'err');
             })
-            .then(function () { cfLaeuft = false; cfGoKnopf(); });
+            .then(function (weiter) {
+                // Nach der Rueckfrage laeuft schon der zweite Aufruf – dessen
+                // Ende gibt den Knopf frei, nicht dieser.
+                if (weiter === 'weiter') return;
+                cfLaeuft = false; cfGoKnopf();
+            });
     }
 
     function cfFertig(d) {
@@ -1163,7 +1184,7 @@
         });
 
         var cfb = $('wi-dest-cf'); if (cfb) cfb.addEventListener('click', cfZeigen);
-        var cfg = $('wi-dest-cfgo'); if (cfg) cfg.addEventListener('click', cfAnlegen);
+        var cfg = $('wi-dest-cfgo'); if (cfg) cfg.addEventListener('click', function () { cfAnlegen(); });
         var cfc = $('wi-dest-cfcancel');
         if (cfc) cfc.addEventListener('click', function () {
             var b = $('wi-dest-cfbox'); if (b) b.hidden = true;

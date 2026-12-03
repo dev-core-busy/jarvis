@@ -169,6 +169,19 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
                      detail=str(erg.get("meldung", ""))[:200],
                      info=f"entfernt={erg.get('entfernt', 0)}", peer=peer)
         return erg
+    # ── Anonymisierer: Zuordnung eines Laufs aufdecken (Forensik) ──
+    # Der Schluessel liegt beim Dienst; der Broker ist die SCHRANKE: ohne
+    # gueltigen Freigabe-Code kein "ok", und jede Aufdeckung steht in seinem
+    # Audit (root-eigen, vom Dienst nicht zu tilgen).
+    if op == "broker.anonym_aufdecken":
+        eintrag = str(args.get("eintrag", ""))[:32]
+        audit_key = f"{op}:{eintrag}"
+        fehler = _nachweis(args, by, op, audit_key, peer)
+        if fehler:
+            return fehler
+        policy.audit(by, op, audit_key, "executed",
+                     detail="Forensik: Zuordnung des Anonymisierers aufgedeckt", peer=peer)
+        return {"ok": True}
     # ── RDP erlauben (xrdp/3389, Schalter unter KI & System) ──
     if op == "broker.rdp_status":
         from backend.broker import fernzugang

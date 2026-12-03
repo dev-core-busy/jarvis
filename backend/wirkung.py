@@ -467,9 +467,47 @@ class _Offen:
     werkzeug: str
     klasse: str
     angelegt: float = field(default=0.0)
+    # Anonymisierer: "Ausgeblendet ausführen" geklickt (nur sinnvoll, wenn die
+    # Karte einen Datenschutz-Hinweis trug).
+    ausblenden: bool = field(default=False)
 
 
 _offen: dict[str, _Offen] = {}
+
+# Anonymisierer (backend/anonymisierer.py): Werkzeuge, die Text nach AUSSEN
+# schreiben, und das Ziel, dessen Rueckfrage-Schalter gilt. Confluence hat kein
+# schreibendes Werkzeug (nur den Knopf "Destillat nach Confluence", geprueft im
+# Endpunkt selbst).
+ANONYM_ZIELE = {"jira_add_comment": "jira", "jira_create_issue": "jira"}
+
+
+async def datenschutz_pruefen(name: str, args: dict) -> dict | None:
+    """``{art: anzahl}``, wenn ``name`` ein Rueckfrage-Ziel ist, der Schalter
+    dafuer an steht und ``args`` erkannte Angaben enthaelt – sonst ``None``.
+
+    Ein Fehler der Erkennung ergibt ``None`` (die Freigabekarte erscheint
+    ohnehin; fail-closed waere hier eine Funktionssperre fuer Jira)."""
+    ziel = ANONYM_ZIELE.get(name)
+    if not ziel:
+        return None
+    try:
+        from backend import anonymisierer
+        if not anonymisierer.ziel_rueckfrage(ziel):
+            return None
+        arten = await anonymisierer.pruefen(args or {})
+        return arten or None
+    except Exception as e:  # noqa: BLE001
+        print(f"[H9] Datenschutz-Pruefung fuer {name} fehlgeschlagen: {type(e).__name__}: {e}",
+              flush=True)
+        return None
+
+
+async def _ausblenden(exec_args: dict) -> None:
+    """Erkannte Angaben in ``exec_args`` einweg durch Platzhalter ersetzen."""
+    from backend import anonymisierer
+    neu = await anonymisierer.einweg(dict(exec_args))
+    exec_args.clear()
+    exec_args.update(neu)
 
 
 @dataclass(frozen=True)
@@ -648,9 +686,16 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
     (Anzeige korrigiert, Mail an die alte Adresse).
     """
     kanal = kanal_cv.get()
+    datenschutz = await datenschutz_pruefen(name, exec_args)
     if kanal is None:
         a = auftrag_cv.get()
         if a is not None and a.aussenwirkung is True:
+            # Ohne Oberflaeche kann niemand gefragt werden: erkannte Angaben
+            # gehen dann ausgeblendet hinaus (die vorsichtige Seite).
+            if datenschutz:
+                await _ausblenden(exec_args)
+                print(f"[H9] {name}: Lauf ohne Oberflaeche – erkannte Angaben "
+                      f"ausgeblendet ({', '.join(sorted(datenschutz))})", flush=True)
             return None
         quelle = a.quelle if a is not None else None
         print(f"[H9] {name} ({klasse}) abgewiesen: Lauf ohne Oberflaeche "
@@ -690,6 +735,7 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
             "pflicht": pflichtfelder(name),
             "frist_s": FRIST_S,
             "agent_id": kanal.agent_id,
+            **({"datenschutz": {"arten": datenschutz}} if datenschutz else {}),
         }):
             erledigt_grund = "nicht_zustellbar"
             return hinweis_nicht_zustellbar(name)
@@ -736,6 +782,10 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
             print(f"[H9] {name} fuer '{kanal.username}': freigegeben, aber "
                   f"Pflichtfeld(er) leer {fehlt} – NICHT ausgefuehrt", flush=True)
             return hinweis_pflicht_fehlt(name, fehlt)
+        if datenschutz and eintrag.ausblenden:
+            await _ausblenden(exec_args)
+            print(f"[H9] {name} fuer '{kanal.username}': erkannte Angaben auf "
+                  f"Wunsch ausgeblendet ({', '.join(sorted(datenschutz))})", flush=True)
         return None
     finally:
         _offen.pop(kennung, None)
@@ -752,7 +802,7 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
 
 
 def antwort(kennung: str, username: str, ws: Any, erlaubt: bool,
-            aenderungen=None) -> bool:
+            aenderungen=None, ausblenden: bool = False) -> bool:
     """Klick aus der Oberflaeche zustellen. ``True`` = zugestellt.
 
     Antworten darf nur der Benutzer, dem die Anfrage gilt – ein zweiter
@@ -775,6 +825,7 @@ def antwort(kennung: str, username: str, ws: Any, erlaubt: bool,
             return False
     elif ws is not eintrag.kanal.ws:
         return False
+    eintrag.ausblenden = ausblenden is True
     eintrag.zukunft.set_result(
         (erlaubt is True, aenderungen if isinstance(aenderungen, dict) else {}))
     return True

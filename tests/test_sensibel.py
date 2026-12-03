@@ -17,7 +17,8 @@ Senken (je eine Positivkontrolle + eine Pruefung im sensiblen Lauf):
   Sitzungsablage (chat_sessions) · Lernen · Gedaechtnis-Schreibsperre ·
   Telemetrie-Spans · Sicherheitsprotokoll · Short-Tracks-Protokoll ·
   Broker-Journal/Audit · Dokumentablage (Loeschen, Ergebnisfrist,
-  Access-Log-Schwaerzung) · privates /tmp (eigene Kennung je Lauf).
+  Access-Log-Schwaerzung) · privates /tmp (eigene Kennung je Lauf) ·
+  Forensik-Ablage des Anonymisierers.
 Dazu die Verdrahtung in main.py, short_tracks_runner.py und chat.js als
 REGEL am Syntaxbaum (main.py laesst sich ohne den ganzen Dienst nicht laden).
 
@@ -633,6 +634,31 @@ check(GEHEIM in json.dumps(_str.verlauf_fuer(j_sens)[0]), "Positivkontrolle: sen
 check(GEHEIM not in json.dumps(_str.verlauf_fuer(j_norm)[0]),
       "normaler Folgelauf bekommt keinen sensiblen Vorgaenger")
 _str._jobs.clear()
+
+# Anonymisierer: Forensik-Ablage (backend/anonym_forensik.py, 2026-12-03).
+# Die Zuordnung steht VERSCHLUESSELT in der Datei – gemessen wird deshalb ueber
+# die Zahl der Eintraege und die Aufdeckung, nicht ueber den Dateitext.
+section("Anonymisierer-Forensik")
+from backend import anonym_forensik as _af  # noqa: E402
+from backend import anonymisierer as _anon  # noqa: E402
+_af.DATA_DIR = TMP
+_af.DATEI = TMP / "anonym_forensik.jsonl"
+_af.SCHLUESSEL_DATEI = TMP / ".anonymkey"
+if TMP not in _af.DATEI.parents:
+    abbruch("anonym_forensik.DATEI liegt nicht im Sandkasten")
+_k = _af.speichern({"benutzer": "m", "kanal": "chat"}, {"PERSON_1": [GEHEIM, "PERSON"]})
+check(bool(_k) and GEHEIM in json.dumps(_af.aufdecken(_k)),
+      "Positivkontrolle: ausserhalb des sensiblen Laufs wird die Zuordnung abgelegt")
+check(GEHEIM not in lesen(_af.DATEI), "die Zuordnung steht nicht im Klartext in der Datei")
+_vorher = len(_af.liste(1000))
+with sensibel.scope(True):
+    _af.speichern({"benutzer": "m", "kanal": "chat"}, {"PERSON_1": [GEHEIM, "PERSON"]})
+check(len(_af.liste(1000)) == _vorher, "im sensiblen Lauf: keine Forensik-Ablage")
+# Der Weg ueber den Lauf des Anonymisierers (sensibel=True) legt ebenfalls nichts ab.
+_lf = _anon.Lauf(an=True, gesperrt=False, sensibel=True, benutzer="m", sitzung="s", kanal="chat")
+_lf.tresor.platzhalter(GEHEIM, "PERSON")
+_anon.ablegen(_lf)
+check(len(_af.liste(1000)) == _vorher, "Anonymisierer-Lauf mit sensibel=True legt nichts ab")
 
 # Frontend: chat.js – jeder Speicherweg prueft zuerst den sensiblen Chat
 _acorn_test = ROOT / "tests" / "test_sensibel_chat.js"

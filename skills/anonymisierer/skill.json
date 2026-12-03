@@ -1,0 +1,99 @@
+{
+    "name": "Anonymisierer",
+    "description": "Verbirgt Geheimnisse und personenbezogene Daten (Namen, Kontaktangaben, IBAN, Kennnummern, Kennwoerter) vor dem KI-Modell: sie werden vor jeder Anfrage durch Platzhalter ersetzt und in der Antwort wieder eingesetzt. Im Chat per Schalter ein- und ausschaltbar, vom Administrator vorschreibbar. Fragt vor dem Schreiben nach Jira und Confluence zurueck, wenn der Text solche Angaben enthaelt.",
+    "version": "1.0.0",
+    "author": "Jarvis",
+    "module": "main",
+    "tools": [],
+    "category": "system",
+    "icon": "shield",
+    "system": true,
+    "enabled": true,
+    "dependencies": [
+        "presidio-analyzer==2.2.365",
+        "spacy==3.8.18",
+        "de-core-news-md @ https://github.com/explosion/spacy-models/releases/download/de_core_news_md-3.8.0/de_core_news_md-3.8.0-py3-none-any.whl#sha256=b903f59220f1e76dd672acdaa7fa454d6703fe056c5ccd6457820e70874116d0",
+        "gliner==0.2.30"
+    ],
+    "data_dirs": [],
+    "config_schema": {
+        "pflicht": {
+            "type": "boolean",
+            "label": "Anonymisierung vorschreiben",
+            "description": "Gilt fuer alle Benutzer, auch Administratoren und sensible Chats; der Chat-Schalter ist dann an und gesperrt.",
+            "default": false
+        },
+        "vorgabe_chat": {
+            "type": "boolean",
+            "label": "Vorgabe im normalen Chat",
+            "description": "Stellung des Chat-Schalters in einem neuen Chat; gilt auch fuer Laeufe ohne Schalter (Zeitplaene, Messenger).",
+            "default": false
+        },
+        "vorgabe_sensibel": {
+            "type": "boolean",
+            "label": "Vorgabe im sensiblen Chat",
+            "description": "Stellung des Chat-Schalters in einem sensiblen Chat.",
+            "default": false
+        },
+        "geltung": {
+            "type": "string",
+            "label": "Geltung",
+            "description": "alle = jedes KI-Modell, extern = nur Modelle ausserhalb des eigenen Netzes.",
+            "default": "alle"
+        },
+        "kategorien": {
+            "type": "string",
+            "label": "Datenarten",
+            "description": "Kommagetrennt: geheimnis, person, kontakt, finanz.",
+            "default": "geheimnis,person,kontakt,finanz"
+        },
+        "ausnahmen": {
+            "type": "text",
+            "label": "Nie ausblenden",
+            "description": "Ein Begriff je Zeile (z. B. Firmen- oder Produktnamen), der nie ersetzt wird.",
+            "default": ""
+        },
+        "gliner": {
+            "type": "boolean",
+            "label": "Verstaerkte Namenserkennung (GLiNER)",
+            "description": "Zusaetzliches Erkennungsmodell, braucht rund 1 GB Arbeitsspeicher und laedt beim ersten Gebrauch.",
+            "default": false
+        },
+        "gliner_modell": {
+            "type": "string",
+            "label": "GLiNER-Modell",
+            "description": "Name des Modells.",
+            "default": "urchade/gliner_multi_pii-v1"
+        },
+        "llm_nachpruefung": {
+            "type": "boolean",
+            "label": "Internes KI-Modell prueft nach",
+            "description": "Ein internes Modell sucht zusaetzlich nach Namen; kostet je Nachricht einen weiteren Modellaufruf.",
+            "default": false
+        },
+        "jira_rueckfrage": {
+            "type": "boolean",
+            "label": "Rueckfrage vor dem Schreiben nach Jira",
+            "description": "",
+            "default": true
+        },
+        "confluence_rueckfrage": {
+            "type": "boolean",
+            "label": "Rueckfrage vor dem Schreiben nach Confluence",
+            "description": "",
+            "default": true
+        },
+        "forensik": {
+            "type": "boolean",
+            "label": "Zuordnung fuer die Aufdeckung aufbewahren",
+            "description": "Verschluesselt, Frist wie das Protokoll; nie in sensiblen Chats.",
+            "default": true
+        }
+    },
+    "knowledge_docs": [],
+    "permissions": [],
+    "help": {
+        "details": "Der Anonymisierer sitzt zwischen Jarvis und jedem KI-Modell. Erkannte Angaben werden vor dem Senden durch Platzhalter wie «PERSON_1» ersetzt; die Antwort bekommt die echten Werte zurueck, Werkzeuge ebenso. Geheimnisse (Kennwoerter, Tokens, Schluessel) werden nur einweg ersetzt und gehen nie zurueck. Erkennung: Regeln mit Pruefziffern (IBAN, Kreditkarte, Steuer-ID, Versichertennummern), Presidio fuer Personennamen, zuschaltbar GLiNER und ein internes Modell. Fuer die Forensik liegt die Zuordnung verschluesselt vor; Administratoren decken sie unter Einstellungen → Anonymisierer mit Freigabe-Code auf. Bilder in Anfragen werden NICHT anonymisiert.",
+        "tools": []
+    }
+}

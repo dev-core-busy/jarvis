@@ -367,6 +367,10 @@
             _csSensBtn.innerHTML = JarvisIcons.lock();
             _csSensBtn.addEventListener('click', _newSensibelSession);
         }
+        if (window.JarvisAnonym) {
+            window.JarvisAnonym.init({ token: () => token, aktiveSid: () => _activeSid,
+                                       sensibel: (sid) => _istSensibel(sid) });
+        }
         const _sensIco = document.querySelector('#sens-banner .sens-banner-ico');
         if (_sensIco && !_sensIco.firstChild) _sensIco.innerHTML = JarvisIcons.lock();
         // Auswahlmodus der Verlaufsleiste (mehrere Chats zusammen loeschen)
@@ -1149,6 +1153,12 @@
     function _auswahlMitgeben(msg) {
         // Nur ein ausdrueckliches true zaehlt im Backend (main._ist_sensibler_auftrag).
         if (_istSensibel(_activeSid)) msg.sensibel = true;
+        // Anonymisierer: Stellung des Schalters (null = Skill aus, nichts senden).
+        // Eine Pflicht des Administrators erzwingt das Backend unabhaengig davon.
+        if (window.JarvisAnonym) {
+            const _anon = window.JarvisAnonym.wert();
+            if (_anon !== null) msg.anonym = _anon;
+        }
         if (_kbFilter) msg.kb_groups = _kbFilter.getSelection();
         if (_sqlFilter) {
             const _sq = _sqlFilter.getSelection();
@@ -1307,6 +1317,11 @@
 
             case 'bestaetigung_erledigt':
                 if (window.JarvisBestaetigung) window.JarvisBestaetigung.erledigt(msg);
+                break;
+
+            // Anonymisierer: verborgene/wieder eingesetzte Angaben der Antwort
+            case 'anonym_bericht':
+                if (window.JarvisAnonym) window.JarvisAnonym.markieren(currentBotBubble, _lastBotCol, msg);
                 break;
 
             case 'error':
@@ -2725,6 +2740,8 @@
         if (band) band.hidden = !_istSensibel(_activeSid);
         const knopf = document.getElementById('cs-new-sens');
         if (knopf) knopf.setAttribute('aria-pressed', _istSensibel(_activeSid) ? 'true' : 'false');
+        // Der Anonymisierungs-Schalter haengt am Chat (eigene Vorgabe im sensiblen).
+        if (window.JarvisAnonym) window.JarvisAnonym.zeigen();
     }
 
     // ── Chat-Sitzungen: Persistenz je aktiver Sitzung (statt geteilter History) ──

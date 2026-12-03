@@ -319,6 +319,12 @@ _APP_DENY_REL = (
     # unterzuschieben und damit kuenftige Auslieferungen zu signieren.
     "data/ai_mouse_signatur.json", "data/.aimousesignkey",
     "data/.aimouse_sign.pfx",
+    # Anonymisierer (backend/anonym_forensik.py): die Zuordnung Platzhalter ->
+    # Original JEDES anonymisierten Laufs, verschluesselt mit `.anonymkey`.
+    # Beides zusammen sind genau die Namen, Kennwoerter und IBANs, die vor dem
+    # Modell verborgen werden sollten. SCHREIBEN hiesse, die forensische Spur
+    # zu faelschen oder zu tilgen.
+    "data/anonym_forensik.jsonl", "data/.anonymkey",
     # Outlook-Add-in (backend/addin_sso.py): ordnet Exchange-Postfaecher den
     # Jarvis-Konten zu und ist damit die Grundlage der kennwortlosen Anmeldung.
     # SCHREIBEN heisst hier: das eigene Postfach auf einen fremden – gern einen
@@ -632,6 +638,8 @@ PRIVATE_FILES_STRENG = ("data/.mailkey", "data/.sapkey", "data/.jirakey",
                         # Der private Signierschluessel des Hauses und sein
                         # Kennwort – die strengste Stufe ist hier das Mindeste.
                         "data/.aimouse_sign.pfx", "data/.aimousesignkey",
+                        # Forensik des Anonymisierers samt Schluessel.
+                        "data/anonym_forensik.jsonl", "data/.anonymkey",
                         # SECRET_KEY signiert JEDES Sitzungstoken: wer ihn liest,
                         # stellt sich ein Admin-Token aus. auth_state.json traegt
                         # die 2FA-Geheimnisse, .erstkennwort ein Erstkennwort (Altbestand).
@@ -1026,6 +1034,8 @@ SHELL_SECRET_PATHS = re.compile(
     # Hauses, .aimousesignkey entschluesselt sein Kennwort. Zusammen erlauben
     # sie, beliebigen Code im Namen der Firma zu signieren.
     r'ai_mouse_signatur\.json\b|\.aimousesignkey\b|\.aimouse_sign\.pfx\b|'
+    # Anonymisierer: verschluesselte Zuordnung Platzhalter -> Original samt Schluessel.
+    r'anonym_forensik\.jsonl\b|\.anonymkey\b|'
     # Kennwoerter der Netzwerk-Freigaben: .mountkey entschluesselt die
     # password_enc-Felder in settings.json (das ohnehin gesperrt ist).
     r'\.mountkey\b|'

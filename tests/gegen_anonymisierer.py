@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Gegenprobe: beissen tests/test_anonymisierer.py und tests/test_anonymisierer_ui.js?
+
+DER ARBEITSBAUM WIRD NIE ANGEFASST. Jede Probe laeuft in einer frischen KOPIE
+der beteiligten Baeume (backend/, frontend/, skills/anonymisierer/, tests/lib/
+und die beiden Waechter) in einem Wegwerf-Verzeichnis; die Waechter leiten ihre
+Wurzel aus dem eigenen Pfad ab und pruefen damit die Kopie. So kann ein
+abgebrochener Lauf keine Sabotage im Arbeitsbaum hinterlassen, und ein Deploy
+waehrend des Laufs erwischt keine Probe (Register 2026-11-30).
+
+Je Probe GENAU EINE Ersetzung an EINER Stelle (Anker muss genau einmal stehen,
+sonst "???" und Exit 1). Erwartet wird Exit 1 (Befund) – ein Absturz zaehlt
+nicht als Biss (Exit 2 oder fehlende Bilanz ist "ZAHN?").
+
+Exit 0 = alle Proben beissen, 1 = mindestens eine nicht, 2 = konnte nicht laufen
+"""
+
+# Schreibschutz (2026-11-18): dieser Harness ueberschreibt keine fremde Arbeit –
+# Regeln und Vorfall in tests/lib/schreibschutz.py.
+import sys as _sys, pathlib as _pathlib  # noqa: E401
+_sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parent / "lib"))
+import schreibschutz  # noqa: E402
+schreibschutz.aktivieren(__file__)
+
+import os  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+import tempfile  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+HIER = Path(__file__).resolve().parent
+ROOT = HIER.parent
+PY = str(ROOT / "venv" / "bin" / "python") if (ROOT / "venv" / "bin" / "python").exists() else sys.executable
+NODE = shutil.which("node")
+JSDOM = ROOT / "node_modules" / "jsdom"
+
+# (Name, Datei relativ zur Wurzel, alt, neu, Waechter "py"|"js")
+PROBEN = [
+    ("IBAN-Pruefziffer immer gueltig", "backend/anonym_regeln.py",
+     "    return int(zahl) % 97 == 1\n", "    return True\n", "py"),
+    ("Geheimnis verliert gegen laengeren Treffer", "backend/anonym_regeln.py",
+     "key=lambda t: (t.kategorie != \"geheimnis\", -(t.ende - t.start),",
+     "key=lambda t: (False, -(t.ende - t.start),", "py"),
+    ("Geheimnis geht in der Antwort zurueck", "backend/anonymisierer.py",
+     "            if eintrag is None or eintrag[1] == GEHEIM:\n",
+     "            if eintrag is None:\n", "py"),
+    ("Werkzeugargumente werden mitgezaehlt", "backend/anonymisierer.py",
+     "            if not werkzeug:\n                self.zurueck[name]",
+     "            if True:\n                self.zurueck[name]", "py"),
+    ("bekannte Werte nicht in anderen Texten ersetzt", "backend/anonymisierer.py",
+     "        alle = regeln.bereinigen(list(treffer) + self._bekannte(text))\n",
+     "        alle = regeln.bereinigen(list(treffer))\n", "py"),
+    ("System-Prompt nicht maskiert", "backend/anonymisierer.py",
+     "                    ba.arguments[\"system_prompt\"] = (await maskieren_baum(sp, cfg, tresor)\n",
+     "                    ba.arguments[\"system_prompt\"] = (sp\n", "py"),
+    ("Werkzeugergebnisse nicht maskiert", "backend/anonymisierer.py",
+     "    if fr is not None and getattr(fr, \"response\", None):\n",
+     "    if False:\n", "py"),
+    ("Pflicht schlaegt den Schalter nicht", "backend/anonymisierer.py",
+     "    if cfg[\"pflicht\"]:\n        return {\"aktiv\": True, \"an\": True, \"gesperrt\": True}\n",
+     "    if cfg[\"pflicht\"] and gewuenscht is None:\n        return {\"aktiv\": True, \"an\": True, \"gesperrt\": True}\n", "py"),
+    ("Schalter aus wird ignoriert", "backend/anonymisierer.py",
+     "        if not lf.an:\n            return None\n        tresor = lf.tresor\n",
+     "        tresor = lf.tresor\n", "py"),
+    ("Maskieren scheitert -> unmaskiert weiter (fail-open)", "backend/anonymisierer.py",
+     "            raise AnonymFehler(\"Anonymisierung fehlgeschlagen",
+     "            return await original(self, *args, **kwargs)\n            raise AnonymFehler(\"Anonymisierung fehlgeschlagen", "py"),
+    ("Ausfall der Namenserkennung verschwiegen", "backend/anonymisierer.py",
+     "            tresor.luecken.add(\"namen\")\n", "            pass\n", "py"),
+    ("Geltung 'extern' ignoriert", "backend/anonymisierer.py",
+     "            if llm_standort.ziel_intern(kennung, adresse)[0]:\n                return None\n",
+     "            if llm_standort.ziel_intern(kennung, adresse)[0]:\n                pass\n", "py"),
+    ("Forensik im sensiblen Lauf abgelegt", "backend/anonym_forensik.py",
+     "    if _sensibel() or not zuordnung:\n", "    if not zuordnung:\n", "py"),
+    ("Forensik im Klartext", "backend/anonym_forensik.py",
+     "        \"daten\": _fernet().encrypt(json.dumps(zuordnung, ensure_ascii=False).encode()).decode(),\n",
+     "        \"daten\": json.dumps(zuordnung, ensure_ascii=False),\n", "py"),
+    ("Jira-Karte ohne Datenschutz-Hinweis", "backend/wirkung.py",
+     "            **({\"datenschutz\": {\"arten\": datenschutz}} if datenschutz else {}),\n", "", "py"),
+    ("Klick 'ausgeblendet' wirkungslos", "backend/wirkung.py",
+     "    eintrag.ausblenden = ausblenden is True\n", "", "py"),
+    ("ohne Oberflaeche nicht ausgeblendet", "backend/wirkung.py",
+     "            if datenschutz:\n                await _ausblenden(exec_args)\n                print(f\"[H9] {name}: Lauf ohne",
+     "            if False:\n                await _ausblenden(exec_args)\n                print(f\"[H9] {name}: Lauf ohne", "py"),
+    ("Hauptlauf ohne Anonymisierer-Lauf", "backend/main.py",
+     "        _hintergrund(_sensibel.uebergeben(_anon.mit_lauf(\n            _run_main_agent_and_notify(), _anon_wunsch(msg),",
+     "        _hintergrund(_sensibel.uebergeben(_anon_x(\n            _run_main_agent_and_notify(), _anon_wunsch(msg),", "py"),
+    ("Aufdecken ohne Freigabe-Code", "backend/main.py",
+     "    res = await broker_client.call(\"broker.anonym_aufdecken\",",
+     "    res = {\"ok\": True} or await broker_client.call(\"broker.x\",", "py"),
+    ("Confluence ohne Rueckfrage", "backend/main.py",
+     "    if _anon.ziel_rueckfrage(\"confluence\") and _anon_wahl not in", "    if False and _anon_wahl not in", "py"),
+    ("Huellen vertauscht (Riegel innen)", "backend/llm.py",
+     "            if _f is not None and not getattr(_f, \"__anonymisierer__\", False):\n                from backend import anonymisierer\n                _f = anonymisierer.umhuellen(_f)\n            if _f is not None and not getattr(_f, \"__sensibel_riegel__\", False):\n                _f = _riegel_umhuellen(_f)\n",
+     "            if _f is not None and not getattr(_f, \"__sensibel_riegel__\", False):\n                _f = _riegel_umhuellen(_f)\n            if _f is not None and not getattr(_f, \"__anonymisierer__\", False):\n                from backend import anonymisierer\n                _f = anonymisierer.umhuellen(_f)\n", "py"),
+    ("Broker-Op ohne Code-Pruefung", "backend/broker/meta.py",
+     "        audit_key = f\"{op}:{eintrag}\"\n        fehler = _nachweis(args, by, op, audit_key, peer)\n",
+     "        audit_key = f\"{op}:{eintrag}\"\n        fehler = None\n", "py"),
+    ("Chat: Pflicht nicht beachtet", "frontend/js/anonym_chat.js",
+     "        if (_zustand.pflicht) return true;\n", "", "js"),
+    ("Chat: Werte als Markup", "frontend/js/anonym_chat.js",
+     "                sp.textContent = t.wert;\n", "                sp.innerHTML = t.wert;\n", "js"),
+    ("Karte: ausblenden nicht gesendet", "frontend/js/bestaetigung.js",
+     "                if (erlaubt === true && ausblenden === true) paket.ausblenden = true;\n", "", "js"),
+    ("Admin: Forensik-Schalter nicht gespeichert", "frontend/js/anonymisierer_admin.js",
+     "        'anadm-confluence': 'confluence_rueckfrage', 'anadm-forensik': 'forensik'\n",
+     "        'anadm-confluence': 'confluence_rueckfrage'\n", "js"),
+    ("Admin: Code nicht bereinigt", "frontend/js/anonymisierer_admin.js",
+     "            code = String(code).replace(/\\D/g, '');\n", "", "js"),
+]
+
+KOPIEREN = ["backend", "frontend", "skills/anonymisierer", "tests/lib",
+            "tests/test_anonymisierer.py", "tests/test_anonymisierer_ui.js"]
+
+
+def kopie_anlegen(ziel: Path) -> None:
+    for rel in KOPIEREN:
+        q = ROOT / rel
+        z = ziel / rel
+        z.parent.mkdir(parents=True, exist_ok=True)
+        if q.is_dir():
+            shutil.copytree(q, z, ignore=shutil.ignore_patterns("__pycache__", "vendor", "*.pyc"))
+        else:
+            shutil.copy2(q, z)
+
+
+def lauf(wurzel: Path, art: str) -> tuple:
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", JSDOM_PATH=str(JSDOM))
+    if art == "py":
+        cmd = [PY, str(wurzel / "tests" / "test_anonymisierer.py")]
+    else:
+        cmd = [NODE, str(wurzel / "tests" / "test_anonymisierer_ui.js")]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=env, cwd=str(wurzel))
+    bilanz = "Ergebnis:" in r.stdout
+    fails = r.stdout.count("\n  FAIL ")
+    return r.returncode, bilanz, fails
+
+
+def main() -> int:
+    if NODE is None or not JSDOM.exists():
+        print("ABBRUCH: node oder jsdom fehlt")
+        return 2
+    datei_fehlt = sorted({p[1] for p in PROBEN if not (ROOT / p[1]).is_file()})
+    if datei_fehlt:
+        print(f"ABBRUCH: Dateien der Proben fehlen: {datei_fehlt}")
+        return 2
+    with tempfile.TemporaryDirectory(prefix="gegen_anonymisierer_") as tmp:
+        basis = Path(tmp) / "basis"
+        kopie_anlegen(basis)
+        for art in ("py", "js"):
+            rc, bil, fails = lauf(basis, art)
+            if rc != 0 or not bil:
+                print(f"ABBRUCH: Basislauf ({art}) nicht gruen (Exit {rc}, {fails} FAIL)")
+                return 2
+        print("Basislauf gruen (py + js).\n")
+        treffer = 0
+        for name, rel, alt, neu, art in PROBEN:
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            if text.count(alt) != 1:
+                print(f"  ???  {name} – Anker {text.count(alt)}x gefunden")
+                continue
+            wurzel = Path(tmp) / "probe"
+            if wurzel.exists():
+                shutil.rmtree(wurzel)
+            shutil.copytree(basis, wurzel)
+            (wurzel / rel).write_text(text.replace(alt, neu), encoding="utf-8")
+            rc, bil, fails = lauf(wurzel, art)
+            biss = rc == 1 and bil and fails >= 1
+            treffer += biss
+            print(f"  {'OK  ' if biss else 'ZAHN'} {name:<52} Exit {rc}, {fails} FAIL"
+                  + ("" if bil else " (ohne Bilanz)"))
+    print(f"\n{treffer}/{len(PROBEN)} Proben beissen")
+    return 0 if treffer == len(PROBEN) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

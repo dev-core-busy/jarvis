@@ -5,8 +5,12 @@
  * (backend/broker/ausgang.py, Regeln in deploy/security/ausgang.sh):
  *   - Freigaben als Tabelle (Benutzer, Protokoll, Ports, Ziele, Notiz)
  *   - Modus: protokollieren oder sperren
- *   - Verbindungen OHNE Freigabe der letzten 24 h, je Ziel ein Knopf
- *     "Freigeben", der die Zeile in die Tabelle uebernimmt
+ *   - Verbindungen OHNE Freigabe der letzten 24 h, je Ziel eine Zeile mit allen
+ *     Ports und ein Knopf "Freigeben", der sie in die Tabelle uebernimmt. Was
+ *     eine Freigabe der Tabelle abdeckt, steht dort nicht mehr: das Protokoll
+ *     kennt den Eintrag noch bis zu 24 h, und er wurde deshalb mehrfach
+ *     freigegeben (DEV 2026-12-03, doppelte Zeilen)
+ *   - Freigaben, die sich nur in den Ports unterscheiden, stehen in EINER Zeile
  *   - Schalter "Ausgangsfilter einschalten" wie "RDP erlauben" (2026-11-29):
  *     an = mit den Freigaben der Tabelle laden, aus = entfernen (beides mit
  *     Freigabe-Code); er zeigt immer den Stand des Servers
@@ -89,6 +93,98 @@
         return aus.join('\n') + '\n';
     }
 
+    // ── Ports und Ziele ──────────────────────────────────────────────────────
+    // "22,8000-8100" -> [[22,22],[8000,8100]]; null = unlesbar (auch "-")
+    function portBereiche(text) {
+        var aus = [];
+        var gut = String(text == null ? '' : text).split(',').every(function (teil) {
+            var m = /^(\d{1,5})(?:-(\d{1,5}))?$/.exec(teil.trim());
+            if (!m) return false;
+            aus.push([+m[1], m[2] ? +m[2] : +m[1]]);
+            return aus[aus.length - 1][0] <= aus[aus.length - 1][1];
+        });
+        return gut ? aus : null;
+    }
+
+    // Zwei Portangaben vereinen; null = geht nicht. Ueberlappendes wird EIN
+    // Bereich, weil nft sich ueberschneidende Angaben in einer Liste abweist;
+    // benachbarte Ports bleiben einzeln stehen.
+    function portsVereinen(a, b) {
+        if (a === b) return a;
+        if (a === '-' || b === '-') return '-';
+        var x = portBereiche(a), y = portBereiche(b);
+        if (!x || !y) return null;
+        var aus = [];
+        x.concat(y).sort(function (p, q) { return p[0] - q[0] || p[1] - q[1]; }).forEach(function (p) {
+            var l = aus[aus.length - 1];
+            if (l && p[0] <= l[1]) l[1] = Math.max(l[1], p[1]);
+            else aus.push(p.slice());
+        });
+        return aus.map(function (p) { return p[0] === p[1] ? String(p[0]) : p[0] + '-' + p[1]; }).join(',');
+    }
+
+    // Freigaben mit gleichem Benutzer, Protokoll, Ziel UND gleicher Notiz zu einer
+    // Zeile vereinen. Erlaubt ist danach genau dasselbe; eine abweichende Notiz
+    // bleibt eine eigene Zeile, sonst beschriebe sie fremde Ports.
+    function zusammenfassen(zeilen) {
+        var aus = [], je = {};
+        (zeilen || []).forEach(function (r) {
+            if (r.roh != null || !r.benutzer || !r.ports || !r.ziele) { aus.push(r); return; }
+            var k = JSON.stringify([r.benutzer, r.proto, r.ziele, r.notiz || '']);
+            var ports = je[k] ? portsVereinen(je[k].ports, r.ports) : null;
+            if (ports !== null) { je[k].ports = ports; return; }
+            var neu = Object.assign({}, r);
+            if (!je[k]) je[k] = neu;
+            aus.push(neu);
+        });
+        return aus;
+    }
+
+    function ipZahl(s) {
+        var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+        return m ? ((+m[1] * 256 + +m[2]) * 256 + +m[3]) * 256 + +m[4] : null;
+    }
+    function imZiel(ip, ziele) {
+        return String(ziele).split(',').some(function (z) {
+            z = z.trim();
+            if (z === '*' || z === ip) return true;
+            var m = /^([\d.]+)\/(\d{1,2})$/.exec(z);
+            var netz = m ? ipZahl(m[1]) : null, zahl = ipZahl(ip);
+            if (netz === null || zahl === null || +m[2] > 32) return false;
+            var groesse = Math.pow(2, 32 - m[2]);
+            return Math.floor(netz / groesse) === Math.floor(zahl / groesse);
+        });
+    }
+
+    // Deckt eine Freigabe der Tabelle diesen Protokolleintrag ab? Nur fuer die
+    // ANZEIGE – was wirklich durchgeht, entscheidet allein der geladene Filter.
+    // Ohne Benutzer (Kernel) hilft nur "alle", wie im Regelsatz.
+    function abgedeckt(tr, zeilen) {
+        var proto = String(tr.proto || '').toLowerCase();
+        return (zeilen || []).some(function (r) {
+            if (r.roh != null || !r.benutzer || !r.ports || !r.ziele || r.proto !== proto) return false;
+            if (r.benutzer !== 'alle' && r.benutzer !== tr.benutzer && r.benutzer !== tr.uid) return false;
+            if (!imZiel(tr.ziel, r.ziele)) return false;
+            if (r.ports === '-') return true;
+            return !!tr.port && (portBereiche(r.ports) || []).some(function (p) { return +tr.port >= p[0] && +tr.port <= p[1]; });
+        });
+    }
+
+    // Eintraege, die sich nur im Port unterscheiden, zu einer Zeile: Ports als
+    // Liste, Anzahl summiert, juengster Zeitpunkt.
+    function gruppieren(treffer) {
+        var aus = [], je = {};
+        treffer.forEach(function (t) {
+            var k = JSON.stringify([t.art, t.uid, t.proto, t.ziel, !!t.port]);
+            var g = je[k];
+            if (!g) { aus.push(je[k] = Object.assign({}, t)); return; }
+            g.port = portsVereinen(g.port, t.port);
+            g.anzahl += t.anzahl;
+            g.zuletzt = Math.max(g.zuletzt, t.zuletzt);
+        });
+        return aus.sort(function (a, b) { return b.anzahl - a.anzahl || b.zuletzt - a.zuletzt; });
+    }
+
     // Eine Zeile "ohne Freigabe" als Vorschlag fuer die Tabelle
     function vorschlag(tr) {
         var proto = String(tr.proto || '').toLowerCase();
@@ -129,6 +225,12 @@
                 self._ausTabelle();
                 self._stand.zeilen.splice(i, 1);
                 self._tabelle();
+                self._trefferZeigen(self._daten);
+            });
+            // Auch eine von Hand eingetragene Freigabe nimmt ihre Eintraege aus der Liste
+            if (tab) tab.addEventListener('change', function () {
+                self._ausTabelle();
+                self._trefferZeigen(self._daten);
             });
             var tr = $('af-treffer');
             if (tr) tr.addEventListener('click', function (e) {
@@ -136,7 +238,11 @@
                 if (!b) return;
                 var t = (self._treffer || [])[parseInt(b.getAttribute('data-af-frei'), 10)];
                 var v = t && vorschlag(t);
-                if (v) { self._zeileHinzu(v); b.disabled = true; }
+                if (!v) return;
+                self._zeileHinzu(v);
+                self._stand.zeilen = zusammenfassen(self._stand.zeilen);
+                self._tabelle();
+                self._trefferZeigen(self._daten);
             });
         },
 
@@ -153,7 +259,8 @@
             if (!d) return T('af.st_fehler', 'Der Zustand ließ sich nicht abfragen.');
             if (!d.skript) return T('af.st_ohne_skript', 'Dieser Server hat das Programm für den Ausgangsfilter noch nicht – erst ein Update einspielen.');
             if (!d.konfiguration) return T('af.st_keine', 'Nicht eingerichtet – ausgehende Verbindungen werden nicht gefiltert. Lege Freigaben an und schalte den Filter ein.');
-            var n = (d.freigaben || []).length;
+            // Gezaehlt wie in der Tabelle, nicht die Zeilen der Datei
+            var n = zusammenfassen(zerlegen(d.text).zeilen).filter(function (r) { return r.roh == null; }).length;
             // Entfernt (nicht geladen, kein Start-Eintrag) ist AUS, kein Fehler: der
             // Satz "nicht geladen – Speichern laedt ihn" liess das Entfernen wie
             // einen Defekt aussehen, und es wurde gleich wieder eingeschaltet
@@ -179,6 +286,7 @@
             var st = $('af-status');
             if (st) st.textContent = this.statusText(d);
             var z = zerlegen(d && d.text);
+            z.zeilen = zusammenfassen(z.zeilen);
             if (d && !d.konfiguration) z.modus = 'protokoll';
             this._stand = z;
             var m = $('af-modus');
@@ -262,14 +370,26 @@
         _trefferZeigen: function (d) {
             var box = $('af-treffer');
             if (!box) return;
-            this._treffer = (d && d.treffer) || [];
-            if (!d) { box.innerHTML = ''; return; }
+            var alle = (d && d.treffer) || [];
+            var zeilen = (this._stand && this._stand.zeilen) || [];
+            var offen = alle.filter(function (t) { return !abgedeckt(t, zeilen); });
+            this._treffer = gruppieren(offen);
+            // Nur bei geaendertem Inhalt neu zeichnen: ein Klick auf "Freigeben" direkt aus
+            // einem bearbeiteten Feld loest erst dessen 'change' aus – ein ausgetauschter
+            // Knopf bekaeme den Klick nicht mehr.
+            var self = this;
+            function setze(html) { if (html !== self._trefferHtml) box.innerHTML = self._trefferHtml = html; }
+            if (!d) { setze(''); return; }
             if (!d.protokoll_lesbar) {
-                box.innerHTML = '<div class="kb-hint">' + esc(T('af.tr_nicht_lesbar', 'Das Protokoll ließ sich nicht lesen.')) + '</div>';
+                setze('<div class="kb-hint">' + esc(T('af.tr_nicht_lesbar', 'Das Protokoll ließ sich nicht lesen.')) + '</div>');
                 return;
             }
+            // Ausgeblendetes nennen: "keine Verbindung ohne Freigabe" waere sonst falsch,
+            // und eine eben uebernommene Freigabe wirkt erst nach dem Speichern
+            var weg = alle.length === offen.length ? '' : '<div class="kb-hint" data-af-ausgeblendet>'
+                + esc(T('af.tr_ausgeblendet', 'Einträge, die eine Freigabe aus der Tabelle oben abdeckt, sind ausgeblendet. Neue Freigaben gelten erst nach dem Speichern.')) + '</div>';
             if (!this._treffer.length) {
-                box.innerHTML = '<div class="kb-hint">' + esc(T('af.tr_leer', 'In den letzten {h} Stunden gab es keine Verbindung ohne Freigabe.').replace('{h}', d.stunden || 24)) + '</div>';
+                setze(weg || '<div class="kb-hint">' + esc(T('af.tr_leer', 'In den letzten {h} Stunden gab es keine Verbindung ohne Freigabe.').replace('{h}', d.stunden || 24)) + '</div>');
                 return;
             }
             var html = '<table class="audit-table af-tabelle"><thead><tr>'
@@ -277,7 +397,7 @@
                 + '<th>' + esc(T('af.sp_benutzer', 'Benutzer')) + '</th>'
                 + '<th>' + esc(T('af.sp_proto', 'Protokoll')) + '</th>'
                 + '<th>' + esc(T('af.sp_ziel', 'Ziel')) + '</th>'
-                + '<th>' + esc(T('af.sp_port', 'Port')) + '</th>'
+                + '<th>' + esc(T('af.sp_ports', 'Ports')) + '</th>'
                 + '<th>' + esc(T('af.sp_anzahl', 'Anzahl')) + '</th>'
                 + '<th>' + esc(T('af.sp_zuletzt', 'Zuletzt')) + '</th><th></th></tr></thead><tbody>';
             this._treffer.forEach(function (t, i) {
@@ -286,10 +406,10 @@
                 var geht = !!vorschlag(t);
                 html += '<tr><td>' + esc(t.art === 'drop' ? T('af.art_drop', 'verworfen') : T('af.art_frei', 'nur aufgezeichnet')) + '</td>'
                     + '<td>' + esc(wer) + '</td><td>' + esc(t.proto) + '</td><td>' + esc(t.ziel) + '</td>'
-                    + '<td>' + esc(t.port || '–') + '</td><td>' + esc(t.anzahl) + '</td><td>' + esc(zeit) + '</td>'
+                    + '<td>' + esc(String(t.port || '–').replace(/,/g, ', ')) + '</td><td>' + esc(t.anzahl) + '</td><td>' + esc(zeit) + '</td>'
                     + '<td>' + (geht ? '<button type="button" class="sec-btn small" data-af-frei="' + i + '">' + esc(T('af.freigeben', 'Freigeben')) + '</button>' : '') + '</td></tr>';
             });
-            box.innerHTML = html + '</tbody></table>';
+            setze(html + '</tbody></table>' + weg);
         },
 
         _ergebnis: function (art, text) {
@@ -376,7 +496,8 @@
     };
 
     // Rechenhelfer fuer den Waechter (tests/test_ausgangsfilter_ui.js)
-    Af._rechnen = { zerlegen: zerlegen, zusammensetzen: zusammensetzen, vorschlag: vorschlag };
+    Af._rechnen = { zerlegen: zerlegen, zusammensetzen: zusammensetzen, vorschlag: vorschlag,
+                    zusammenfassen: zusammenfassen, abgedeckt: abgedeckt, gruppieren: gruppieren };
     window.Ausgangsfilter = Af;
 
     var sprache = window._lang;

@@ -18,6 +18,10 @@
  *   5. Leeres Feld: kein Aufruf, Meldung mit Zeilennummer AM Knopf.
  *   6. Verbindungen ohne Freigabe: "Freigeben" uebernimmt die Zeile in die
  *      Tabelle (Kleinschrift, icmp ohne Port), Kernel-Protokolle ohne Knopf.
+ *   6b. Freigegebenes verschwindet aus der Liste – auch nach dem Neuladen, denn
+ *      das Protokoll liefert es noch bis zu 24 h –, kommt nach dem Loeschen der
+ *      Freigabe zurueck; nur abgedeckt ist, was der Regelsatz auch durchliesse.
+ *   6c. Gleiches Ziel = eine Zeile mit Portliste, in beiden Tabellen.
  *   7. Loeschen entfernt genau die Zeile und behaelt die Eingaben der anderen;
  *      ein Sprachwechsel behaelt sie ebenfalls.
  *   8. Laufender Vorgang mit drehendem Kreis; abgewiesener Code im Klartext.
@@ -106,6 +110,7 @@ function schalter(w) { return w.document.getElementById('af-an') || { checked: n
 function sichtbar(w, id) { const el = w.document.getElementById(id); return !!el && el.style.display !== 'none'; }
 function zeilen(w) { return Array.from(w.document.querySelectorAll('#af-freigaben tr[data-af-zeile]')); }
 function feld(tr, f) { return tr.querySelector('[data-f="' + f + '"]'); }
+function trZeilen(w) { return Array.from(w.document.querySelectorAll('#af-treffer tbody tr')); }
 function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
 
 (async function () {
@@ -299,9 +304,11 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
     const neu = zs2[zs2.length - 1];
     check('Freigeben: neue Tabellenzeile mit den Werten', zs2.length === 4 && feld(neu, 'benutzer').value === '_apt'
           && feld(neu, 'proto').value === 'tcp' && feld(neu, 'ports').value === '80' && feld(neu, 'ziele').value === '198.51.100.7');
-    const k0b = s.w.document.querySelector('#af-treffer [data-af-frei="0"]');
-    check('Freigeben-Knopf danach gesperrt', !!k0b && k0b.disabled === true);
-    const k2 = tr.length === 3 ? tr[2].querySelector('[data-af-frei]') : null;
+    const inListe = (ip) => trZeilen(s.w).filter(z => z.textContent.indexOf(ip) >= 0);
+    check('Freigeben: Eintrag verschwindet aus der Liste, die anderen bleiben',
+          trZeilen(s.w).length === 2 && inListe('198.51.100.7').length === 0 && inListe('192.0.2.9').length === 1);
+    check('… mit Hinweis, dass erst das Speichern wirkt', /erst nach dem Speichern/.test(text(s.w, 'af-treffer')), text(s.w, 'af-treffer'));
+    const k2 = inListe('192.0.2.9').length ? inListe('192.0.2.9')[0].querySelector('[data-af-frei]') : null;
     check('Freigeben-Knopf bei ICMP vorhanden', !!k2);
     if (k2) k2.click(); await warte(5);
     zs2 = zeilen(s.w);
@@ -313,6 +320,78 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
     s = await seite(stand({ protokoll_lesbar: false, treffer: [] }));
     check('Protokoll nicht lesbar: eigener Text', /ließ sich nicht lesen/.test(text(s.w, 'af-treffer')), text(s.w, 'af-treffer'));
     s.w.close();
+
+    console.log('\n── 6b. Freigegebenes bleibt weg');
+    const frei = 'erlaube _apt tcp 80 198.51.100.7\n';
+    s = await seite(stand());
+    check('Positivkontrolle: ohne Freigabe kein Hinweis auf Ausgeblendetes', !s.w.document.querySelector('[data-af-ausgeblendet]') && trZeilen(s.w).length === 3);
+    const kf = s.w.document.querySelector('#af-treffer [data-af-frei]');
+    if (kf) kf.click();
+    s.setze(stand({ text: KONF + frei }));
+    klick(s.w, 'af-speichern'); await warte(20);
+    check('nach Speichern und Neuladen: Protokoll liefert den Eintrag noch, die Liste nicht',
+          posts(s).length === 1 && /erlaube _apt tcp 80 198\.51\.100\.7\n/.test(posts(s)[0].body.text)
+          && trZeilen(s.w).length === 2 && !/198\.51\.100\.7/.test(text(s.w, 'af-treffer')), text(s.w, 'af-treffer'));
+    const wegs = s.w.document.querySelectorAll('#af-freigaben [data-af-weg]');
+    if (wegs.length) wegs[wegs.length - 1].click();
+    check('Freigabe geloescht: Eintrag ist wieder da', trZeilen(s.w).length === 3);
+    const f0 = zeilen(s.w)[0];
+    const knopfVor = s.w.document.querySelector('#af-treffer [data-af-frei]');
+    feld(f0, 'notiz').value = 'x'; feld(f0, 'notiz').dispatchEvent(new s.w.Event('change', { bubbles: true }));
+    check('Eingabe ohne Wirkung auf die Liste tauscht die Knoepfe nicht aus (Klick ginge verloren)',
+          !!knopfVor && s.w.document.querySelector('#af-treffer [data-af-frei]') === knopfVor);
+    feld(f0, 'proto').value = 'tcp'; feld(f0, 'ports').value = '-'; feld(f0, 'ziele').value = '198.51.100.0/24';
+    feld(f0, 'ziele').dispatchEvent(new s.w.Event('change', { bubbles: true }));
+    check('von Hand eingetragene Freigabe blendet ebenfalls aus', trZeilen(s.w).length === 2);
+    s.w.close();
+    s = await seite(stand({ treffer: stand().treffer.slice(0, 1), text: KONF + frei }));
+    check('alles abgedeckt: nicht "keine Verbindung", sondern der Hinweis',
+          !/gab es keine/.test(text(s.w, 'af-treffer')) && /ausgeblendet/.test(text(s.w, 'af-treffer')), text(s.w, 'af-treffer'));
+    s.w.close();
+    const T0 = { uid: '42', benutzer: '_apt', proto: 'TCP', ziel: '198.51.100.7', port: '80' };
+    const kernel = Object.assign({}, T0, { uid: '', benutzer: '' });
+    for (const [regel, soll, t] of [
+        ['_apt tcp 80 198.51.100.7', true], ['42 tcp 80 198.51.100.7', true], ['alle tcp 80 198.51.100.7', true],
+        ['_apt tcp 22,79-81 *', true], ['_apt tcp - 198.51.100.0/24', true], ['_apt tcp 80 192.0.2.1,198.51.100.7', true],
+        ['root tcp 80 198.51.100.7', false], ['_apt udp 80 198.51.100.7', false], ['_apt tcp 443 198.51.100.7', false],
+        ['_apt tcp 8080,81-90 *', false], ['_apt tcp 80 198.51.101.0/24', false], ['_apt tcp 80 198.51.100.8/29', false],
+        ['_apt tcp 80 198.51.100.70', false], ['_apt tcp - 198.51.100.7', false, kernel], ['alle tcp - 198.51.100.7', true, kernel],
+    ]) {
+        const ist = R.abgedeckt(t || T0, R.zerlegen('erlaube ' + regel).zeilen);
+        check('abgedeckt' + (t ? ' (Kernel)' : '') + ': "' + regel + '" -> ' + soll, ist === soll, ist);
+    }
+
+    console.log('\n── 6c. Gleiches Ziel = eine Zeile mit Portliste');
+    const tf = (teil) => Object.assign({ art: 'drop', uid: '0', benutzer: 'root', proto: 'TCP', ziel: '192.0.2.15', port: '3389', anzahl: 1, zuletzt: 1795600000 }, teil);
+    const MEHR = [tf({ ziel: '192.0.2.77', anzahl: 12 }), tf({ port: '8900', anzahl: 2 }), tf({ anzahl: 11 }), tf({ port: '443', anzahl: 7, zuletzt: 1795700000 }),
+        tf({ uid: '42', benutzer: '_apt' }), tf({ art: 'frei' }), tf({ proto: 'UDP' })];
+    s = await seite(stand({ text: 'MODUS=sperre\nerlaube alle udp 53 192.0.2.53\n', treffer: MEHR }));
+    let g = trZeilen(s.w).map(z => Array.from(z.cells).map(c => c.textContent));
+    check('drei Ports eines Ziels in einer Zeile, numerisch sortiert, Anzahl summiert und danach geordnet',
+          g.length === 5 && g[0][3] === '192.0.2.15' && g[0][4] === '443, 3389, 8900' && g[0][5] === '20', JSON.stringify(g));
+    check('juengster Zeitpunkt der Gruppe', g.length > 0 && g[0][6] === new Date(1795700000 * 1000).toLocaleString(), g.length && g[0][6]);
+    check('anderer Benutzer, andere Wirkung, anderes Protokoll, anderes Ziel bleiben getrennt', g.filter(z => z[4] === '3389').length === 4, JSON.stringify(g));
+    const kg = s.w.document.querySelector('#af-treffer [data-af-frei]');
+    if (kg) kg.click();
+    let zg = zeilen(s.w);
+    check('Freigeben uebernimmt die Portliste ohne Leerzeichen in EINE Freigabe', zg.length === 2 && feld(zg[1], 'ports').value === '443,3389,8900'
+          && feld(zg[1], 'ziele').value === '192.0.2.15' && feld(zg[1], 'benutzer').value === 'root', zg.length);
+    // Die Zeile "nur aufgezeichnet" desselben Benutzers und Ziels deckt dieselbe Freigabe
+    check('alles davon Abgedeckte ist weg', trZeilen(s.w).length === 3, trZeilen(s.w).length);
+    s.w.close();
+    const DOPPELT = 'MODUS=sperre\nerlaube root tcp 8900 192.0.2.15\nerlaube root tcp 3389 192.0.2.15\nerlaube root tcp 3389 192.0.2.15\n'
+        + '# Fernzugriff\nerlaube root tcp 22 192.0.2.15\nerlaube alle tcp 443 192.0.2.15\n';
+    s = await seite(stand({ text: DOPPELT, freigaben: [{}, {}, {}, {}, {}], treffer: [tf({ port: '443' })] }));
+    zg = zeilen(s.w);
+    check('gespeicherte Freigaben: Doppelte und gleiche Ziele in einer Zeile', zg.length === 3 && feld(zg[0], 'ports').value === '3389,8900', zg.length);
+    check('abweichende Notiz bleibt eigene Zeile', zg.length === 3 && feld(zg[1], 'ports').value === '22' && feld(zg[1], 'notiz').value === 'Fernzugriff');
+    check('Anzahl in der Statuszeile passt zur Tabelle', /3 Freigaben/.test(text(s.w, 'af-status')), text(s.w, 'af-status'));
+    s.w.close();
+    const V = (a, b) => (R.zusammenfassen([a, b].map(p => ({ benutzer: 'x', proto: 'tcp', ports: p, ziele: '*', notiz: '' }))).map(r => r.ports)).join(' | ');
+    check('Ports: alle schluckt einzelne', V('443', '-') === '-', V('443', '-'));
+    check('Ports: Ueberlappung wird ein Bereich (nft weist sie sonst ab)', V('8000-8100', '443,8050,8090-8200') === '443,8000-8200', V('8000-8100', '443,8050,8090-8200'));
+    check('Ports: Nachbarn bleiben einzeln', V('8899', '8900') === '8899,8900', V('8899', '8900'));
+    check('Ports: Unlesbares bleibt stehen (das Skript meldet es)', V('443', 'abc') === '443 | abc', V('443', 'abc'));
 
     console.log('\n── 7. Loeschen und Sprachwechsel');
     s = await seite(stand());

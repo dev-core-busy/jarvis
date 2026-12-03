@@ -30,7 +30,7 @@ VERFAELSCHUNGEN = {
     "unbekannte Zeile faellt weg": ("            if (r.roh != null) { aus.push(r.roh); return; }", "            if (r.roh != null) { return; }"),
     "Pruefen fragt nach dem Code": ("            if (aktion !== 'pruefen') {\n", "            if (true) {\n"),
     "keine Rueckfrage": ("                if (!window.confirm(frage)) { abbruch(); return; }\n", ""),
-    "Code wird nicht mitgeschickt": ("                body.nachweis = String(c).replace(/\\D/g, '');", "                body.nachweis = '';"),
+    "Code wird nicht mitgeschickt": ("                body.nachweis = c;", "                body.nachweis = '';"),
     "leeres Feld wird gesendet": ("                if (leer) {\n", "                if (false) {\n"),
     "Loeschen verwirft Eingaben": ("                self._ausTabelle();\n                self._stand.zeilen.splice(i, 1);", "                self._stand.zeilen.splice(i, 1);"),
     "Vorschlag in Grossschrift": ("        var proto = String(tr.proto || '').toLowerCase();\n        if (['tcp'", "        var proto = String(tr.proto || '');\n        if (['tcp'"),
@@ -63,6 +63,16 @@ VERFAELSCHUNGEN = {
     "gespeicherte Freigaben nicht zusammengefasst": ("            z.zeilen = zusammenfassen(z.zeilen);\n", ""),
     "Notiz geht beim Zusammenfassen unter": ("r.proto, r.ziele, r.notiz || '']", "r.proto, r.ziele]"),
     "Ueberlappende Ports bleiben stehen": ("if (l && p[0] <= l[1])", "if (l && p[0] === l[0])"),
+    # Warnung am Zahnrad (DEV 2026-12-03)
+    "Warnung wird nicht geladen": ("Promise.all([stand, this.warnungLaden()])", "Promise.all([stand])"),
+    "Warnung zaehlt fremde Befunde": ("                if (!b || (b.art !== 'aus_dienst' && b.art !== 'aus_drop')) return;\n", ""),
+    "nicht abrufbar gilt als keine Warnung": ("            if (!d || !d.ok) txt = T('af.warnung_unbekannt'", "            if (false) txt = T('af.warnung_unbekannt'"),
+    "Zuruecksetzen ohne Rueckfrage": ("            if (!window.confirm(T('af.warnung_frage'", "            if (false && !window.confirm(T('af.warnung_frage'"),
+    "Zuruecksetzen ohne Code": ("aktion: 'warnung_zuruecksetzen', nachweis: c }", "aktion: 'warnung_zuruecksetzen' }"),
+    "nach dem Zuruecksetzen nicht neu geladen": ("                      return self.warnungLaden();\n", ""),
+    "Badge nach dem Zuruecksetzen nicht nachgezogen": ("                      self._zahnrad();\n                      return", "                      return"),
+    "Badge nach dem Speichern nicht nachgezogen": ("                      if (aktion !== 'pruefen') self._zahnrad();\n", ""),
+    "Ruecksetzung beim Speichern immer behauptet": ("(d.entfernt > 0 ?", "(true ?"),
     "Statuszeile zaehlt die Datei": ("zusammenfassen(zerlegen(d.text).zeilen).filter", "zerlegen(d.text).zeilen.filter"),
 }
 

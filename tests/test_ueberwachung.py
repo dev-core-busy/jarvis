@@ -506,6 +506,41 @@ try:
         pruefe(any(any(isinstance(i.context_expr, ast.Call) and getattr(i.context_expr.func, "id", "") == "_gesperrt"
                        for i in w.items) and _ruft(w, "_lesen_roh") and _ruft(w, "schreiben") for w in mit),
                "lauf(): Lesen und Schreiben des Zustands unter _gesperrt")
+
+        # ── 6b2. Warnungen des Ausgangsfilters (DEV 2026-12-03: standen nach dem
+        #         Freigeben bis zu 24 h am Zahnrad) ──
+        print("[6b2] Ausgangsfilter-Warnungen zuruecksetzen")
+        AUSZ = "nft-aus-drop: IN= OUT=eth0 SRC=192.0.2.1 DST=%s PROTO=TCP SPT=1 DPT=443 UID=%s GID=0"
+        ad = tmp / "qa" / "zustand.json"
+        ad.parent.mkdir()
+        alt_datei, ue.ZUSTAND_DATEI = ue.ZUSTAND_DATEI, ad
+        try:
+            r0 = ue.ausgang_quittieren("admin")
+            pruefe(r0.get("ok") is True and r0.get("entfernt") == 0 and not ad.exists(),
+                   "ohne Ueberwachung: nichts zu tun, kein Zustand angelegt")
+            a1, _ = ue.auswerten(eingabe(ssh=ZWEI, kern=j(AUSZ % ("203.0.113.5", 0), AUSZ % ("203.0.113.6", 1001)),
+                                         ausgang_sperre=True), {}, KONF, JETZT)
+            ue.schreiben(a1, ad)
+            pruefe(ids(a1).get("aus_drop") == "warnung" and ids(a1).get("aus_dienst") == "alarm",
+                   "Positivkontrolle: beide Befunde des Ausgangsfilters stehen im Zustand %s" % ids(a1))
+            gemeldet.clear()
+            ra = ue.ausgang_quittieren("admin")
+            az = json.loads(ad.read_text(encoding="utf-8"))
+            pruefe(ra.get("ok") is True and ra.get("entfernt") == 2 and "aus_drop" not in ids(az)
+                   and "aus_dienst" not in ids(az) and ids(az).get("ssh") == "warnung",
+                   "beide weg, Anzahl genannt, SSH-Warnung bleibt (%s %s)" % (ra, ids(az)))
+            pruefe(sorted(m[1].split(":")[0] for m in gemeldet) == ["B13 QUITTIERT aus_dienst", "B13 QUITTIERT aus_drop"],
+                   "Journal: je Befund eine Zeile")
+            qz2 = float(((az.get("quittiert") or {}).get("aus_drop") or {}).get("zeit") or 0)
+            def spaeter(t):
+                return ue.auswerten(eingabe(kern=j(AUSZ % ("203.0.113.5", 0), t=t), ausgang_sperre=True),
+                                    az, KONF, qz2 + 200)[0]
+            pruefe(qz2 > 0 and "aus_drop" not in ids(spaeter(qz2 - 30)),
+                   "vor der Ruecksetzung verworfen, erst danach gelesen: kommt nicht wieder")
+            pruefe(ids(spaeter(qz2 + 30)).get("aus_drop") == "warnung",
+                   "nach der Ruecksetzung verworfen: erscheint sofort wieder")
+        finally:
+            ue.ZUSTAND_DATEI = alt_datei
         del ue.melden
 
     # ── 6c. Sperre: kein fremdes Konto kann den Lauf anhalten (Befund N4) ────

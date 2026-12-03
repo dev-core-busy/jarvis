@@ -16,6 +16,9 @@
  *     Freigabe-Code); er zeigt immer den Stand des Servers
  *   - Pruefen (ohne Code, schreibt nichts); Speichern und anwenden (mit Code)
  *     nur bei eingeschaltetem Filter – sonst schaltete Speichern ihn still ein
+ *   - Warnung am Zahnrad (Serverueberwachung, aus_dienst/aus_drop): anzeigen und
+ *     zuruecksetzen (mit Code). Speichern und Ausschalten setzen sie mit zurueck;
+ *     vorher blieb sie nach dem Freigeben bis zu 24 h stehen (DEV 2026-12-03)
  *
  * Kommentare der Datei bleiben erhalten: Kopfzeilen vor der ersten Regel
  * unveraendert, Kommentarzeilen direkt ueber einer Freigabe als deren Notiz.
@@ -217,6 +220,7 @@
             var cb = $('af-an');
             if (cb) cb.addEventListener('change', function () { self.senden(cb.checked ? 'speichern' : 'entfernen', true); });
             an('af-neu-laden', function () { self.laden(); });
+            an('af-warnung-weg', function () { self.warnungZuruecksetzen(); });
             var tab = $('af-freigaben');
             if (tab) tab.addEventListener('click', function (e) {
                 var b = e.target.closest('[data-af-weg]');
@@ -248,10 +252,94 @@
 
         laden: function () {
             var self = this;
-            return fetch('/api/broker/ausgang/status', { headers: authHeaders() })
+            var stand = fetch('/api/broker/ausgang/status', { headers: authHeaders() })
                 .then(function (r) { return r.json().catch(function () { return null; }); })
                 .then(function (d) { self.zeigen(d && d.ok ? d : null); })
                 .catch(function () { self.zeigen(null); });
+            return Promise.all([stand, this.warnungLaden()]);
+        },
+
+        // ── Warnung am Zahnrad ───────────────────────────────────────────────
+        warnungLaden: function () {
+            var self = this;
+            return fetch('/api/system/ueberwachung', { headers: authHeaders() })
+                .then(function (r) { return r.ok ? r.json().catch(function () { return null; }) : null; })
+                .then(function (d) { self.warnungZeigen(d); })
+                .catch(function () { self.warnungZeigen(null); });
+        },
+
+        warnungZeigen: function (d) {
+            this._ue = d;
+            var box = $('af-warnung'), knopf = $('af-warnung-weg'), quit = $('af-warnung-quittung');
+            if (!box) return;
+            function datum(sek) {
+                try {
+                    return new Date(sek * 1000).toLocaleString(({ en: 'en-GB', fr: 'fr-FR', nl: 'nl-NL' }[window._lang] || 'de-DE'),
+                        { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+                } catch (e) { return ''; }
+            }
+            var n = 0, zuletzt = 0, da = false, txt = '';
+            ((d && d.befunde) || []).forEach(function (b) {
+                if (!b || (b.art !== 'aus_dienst' && b.art !== 'aus_drop')) return;
+                da = true;
+                n += Number((b.werte || {}).anzahl) || 0;
+                zuletzt = Math.max(zuletzt, Number((b.werte || {}).zuletzt) || 0);
+            });
+            // Nicht abrufbar ist nicht "keine Warnung"
+            if (!d || !d.ok) txt = T('af.warnung_unbekannt', 'Ob am Zahnrad eine Warnung zum Ausgangsfilter steht, ließ sich nicht abfragen.');
+            else if (da) txt = T('af.warnung_n', 'Warnung am Zahnrad: {n} abgewiesene Pakete in 24 Stunden, zuletzt {t}.')
+                .replace('{n}', String(n)).replace('{t}', datum(zuletzt));
+            box.innerHTML = txt ? '<div class="sec-ssh-zeile sec-ssh-warn"><span class="sec-ssh-v">' + esc(txt) + '</span></div>' : '';
+            box.style.display = txt ? '' : 'none';
+            if (knopf) knopf.style.display = da ? '' : 'none';
+            var q = null;
+            ['aus_dienst', 'aus_drop'].forEach(function (k) {
+                var e = d && d.quittiert && d.quittiert[k];
+                if (e && e.zeit && (!q || e.zeit > q.zeit)) q = e;
+            });
+            if (quit) quit.textContent = q
+                ? T('af.warnung_quittiert', 'Zuletzt zurückgesetzt am {t} von {wer}.')
+                    .replace('{t}', datum(Number(q.zeit))).replace('{wer}', String(q.wer || '?'))
+                : '';
+        },
+
+        // Badge sofort nachziehen statt bis zum naechsten Takt
+        _zahnrad: function () {
+            try { if (window.JarvisSettingsBtn) window.JarvisSettingsBtn.aktualisiere(); } catch (e) { /* der Takt holt es nach */ }
+        },
+
+        _codeFragen: function () {
+            var c = fz() ? fz()._code() : window.prompt(T('security.broker_code_prompt', 'Freigabe-Code:'), '');
+            return c === null ? null : String(c).replace(/\D/g, '');
+        },
+
+        warnungZuruecksetzen: function () {
+            var self = this, knopf = $('af-warnung-weg');
+            if (!window.confirm(T('af.warnung_frage', 'Warnung zum Ausgangsfilter zurücksetzen? Die Meldung am Zahnrad verschwindet. Wird erneut eine Verbindung abgewiesen, erscheint sie wieder.'))) return;
+            var c = self._codeFragen();
+            if (c === null) return;
+            if (knopf) knopf.disabled = true;
+            self._ergebnis('laeuft', T('af.warnung_laeuft', 'Wird zurückgesetzt …'), 'af-warnung-result');
+            return fetch('/api/broker/ausgang', {
+                method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({ aktion: 'warnung_zuruecksetzen', nachweis: c })
+            }).then(function (r) { return r.json().catch(function () { return {}; }); })
+              .then(function (d) {
+                  if (d && d.ok) {
+                      self._ergebnis('ok', T('af.warnung_ok', 'Die Warnung ist zurückgesetzt.'), 'af-warnung-result');
+                      self._zahnrad();
+                      return self.warnungLaden();
+                  }
+                  self._ergebnis('fehler', self._fehlerText(d), 'af-warnung-result');
+              })
+              .catch(function (e) { self._ergebnis('fehler', T('af.fehler', 'Fehlgeschlagen') + ': ' + (e && e.message || e), 'af-warnung-result'); })
+              .then(function () { if (knopf) knopf.disabled = false; });
+        },
+
+        _fehlerText: function (d) {
+            var text = (d && d.grund && fz() && fz()._codeText(d.grund)) || (d && (d.meldung || d.error)) || '';
+            var vorsatz = d && d.zurueck ? T('af.zurueck', 'Nicht angewendet, die vorherigen Freigaben gelten weiter') : T('af.fehler', 'Fehlgeschlagen');
+            return vorsatz + (text ? ': ' + text : '');
         },
 
         // Statuszeile: "unbekannt" (nicht lesbar) wird nicht zu "aus" gemacht.
@@ -412,8 +500,8 @@
             setze(html + '</tbody></table>' + weg);
         },
 
-        _ergebnis: function (art, text) {
-            var el = $('af-result');
+        _ergebnis: function (art, text, id) {
+            var el = $(id || 'af-result');
             if (!el) return;
             el.className = 'sec-ssh-result ' + (art === 'fehler' ? 'fehler' : 'ok');
             if (art === 'laeuft') el.innerHTML = '<span class="jv-pkg-spin"></span> ' + esc(text);
@@ -457,9 +545,9 @@
                             ? T('af.frage_an', 'Ausgangsfilter mit den Freigaben aus der Tabelle einschalten?')
                             : T('af.frage_speichern', 'Freigaben speichern und anwenden?')));
                 if (!window.confirm(frage)) { abbruch(); return; }
-                var c = fz() ? fz()._code() : window.prompt(T('security.broker_code_prompt', 'Freigabe-Code:'), '');
+                var c = self._codeFragen();
                 if (c === null) { abbruch(); return; }
-                body.nachweis = String(c).replace(/\D/g, '');
+                body.nachweis = c;
             }
             self._belegt = true;
             ['af-pruefen', 'af-speichern', 'af-an'].forEach(function (id) { var b = $(id); if (b) b.disabled = true; });
@@ -472,11 +560,11 @@
                   if (d && d.ok) {
                       self._ergebnis('ok', aktion === 'pruefen'
                           ? T('af.ok_pruefen', 'Die Freigaben sind gültig ({n} Regeln). Gespeichert ist noch nichts.').replace('{n}', d.regeln == null ? '?' : d.regeln)
-                          : (aktion === 'entfernen' ? T('af.ok_entfernen', 'Der Ausgangsfilter ist ausgeschaltet.') : T('af.ok_speichern', 'Gespeichert und angewendet.')));
+                          : (aktion === 'entfernen' ? T('af.ok_entfernen', 'Der Ausgangsfilter ist ausgeschaltet.') : T('af.ok_speichern', 'Gespeichert und angewendet.'))
+                          + (d.entfernt > 0 ? ' ' + T('af.ok_warnung', 'Die Warnung am Zahnrad ist zurückgesetzt; was weiterhin abgewiesen wird, meldet sich dort neu.') : ''));
+                      if (aktion !== 'pruefen') self._zahnrad();
                   } else {
-                      var text = (d && d.grund && fz() && fz()._codeText(d.grund)) || (d && (d.meldung || d.error)) || '';
-                      var vorsatz = d && d.zurueck ? T('af.zurueck', 'Nicht angewendet, die vorherigen Freigaben gelten weiter') : T('af.fehler', 'Fehlgeschlagen');
-                      self._ergebnis('fehler', vorsatz + (text ? ': ' + text : ''));
+                      self._ergebnis('fehler', self._fehlerText(d));
                   }
                   return d;
               })
@@ -509,6 +597,7 @@
             Af._ausTabelle();
             var st = $('af-status');
             if (st) st.textContent = Af.statusText(Af._daten);
+            Af.warnungZeigen(Af._ue);
             Af._tabelle();
             Af._trefferZeigen(Af._daten);
         }

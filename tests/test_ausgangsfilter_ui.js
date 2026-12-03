@@ -24,6 +24,9 @@
  *   6c. Gleiches Ziel = eine Zeile mit Portliste, in beiden Tabellen.
  *   7. Loeschen entfernt genau die Zeile und behaelt die Eingaben der anderen;
  *      ein Sprachwechsel behaelt sie ebenfalls.
+ *   7b. Warnung am Zahnrad: steht mit Anzahl da, "Warnung zuruecksetzen" nur mit
+ *      Rueckfrage und Code; danach neu geladen und Badge nachgezogen. Speichern
+ *      zieht beides ebenfalls nach; nicht abrufbar ist nicht "keine Warnung".
  *   8. Laufender Vorgang mit drehendem Kreis; abgewiesener Code im Klartext.
  */
 'use strict';
@@ -218,11 +221,11 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
     klick(s.w, 'af-speichern'); await warte(10);
     check('Code-Abfrage abgebrochen: kein Aufruf', posts(s).length === 0);
     s.w.__prompt = '12 34 56';
-    const getVorher = s.aufrufe.filter(a => a.methode === 'GET').length;
+    const getVorher = s.aufrufe.filter(a => a.methode === 'GET' && /ausgang\/status/.test(a.pfad)).length;
     klick(s.w, 'af-speichern'); await warte(20);
     p = posts(s);
     check('POST speichern mit Code (nur Ziffern)', p.length === 1 && p[0].body.aktion === 'speichern' && p[0].body.nachweis === '123456', JSON.stringify(p));
-    check('danach neu geladen', s.aufrufe.filter(a => a.methode === 'GET').length === getVorher + 1);
+    check('danach neu geladen', s.aufrufe.filter(a => a.methode === 'GET' && /ausgang\/status/.test(a.pfad)).length === getVorher + 1);
     check('Erfolg am Knopf', /Gespeichert und angewendet/.test(text(s.w, 'af-result')), text(s.w, 'af-result'));
     s.w.close();
     s = await seite(stand());
@@ -258,14 +261,14 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
     s.w.close();
     s = await seite(stand({ geladen: false, unit: 'not-found' }));
     feld(zeilen(s.w)[1], 'ports').value = '22,443';
-    const getVor = s.aufrufe.filter(a => a.methode === 'GET').length;
+    const getVor = s.aufrufe.filter(a => a.methode === 'GET' && /ausgang\/status/.test(a.pfad)).length;
     s.setze(stand());
     schalte(s.w, true); await warte(20);
     p = posts(s);
     check('Einschalten: speichern mit den Freigaben der Tabelle und Code', p.length === 1 && p[0].body.aktion === 'speichern'
           && /erlaube root tcp 22,443 \*/.test(p[0].body.text) && p[0].body.nachweis === '123456', JSON.stringify(p));
     check('Einschalten: eigene Rueckfrage', /einschalten\?/.test(s.w.__fragen[s.w.__fragen.length - 1] || ''), s.w.__fragen.join(' | '));
-    check('danach Stand des Servers: neu geladen, Schalter an', s.aufrufe.filter(a => a.methode === 'GET').length === getVor + 1
+    check('danach Stand des Servers: neu geladen, Schalter an', s.aufrufe.filter(a => a.methode === 'GET' && /ausgang\/status/.test(a.pfad)).length === getVor + 1
           && schalter(s.w).checked === true && sichtbar(s.w, 'af-speichern'));
     s.w.close();
     s = await seite(stand({ geladen: false, unit: 'not-found' }), { '/api/broker/ausgang': { ok: false, zurueck: true, meldung: 'nft: Fehler' } });
@@ -404,6 +407,52 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
     s.w.dispatchEvent(new s.w.Event('jarvis-lang-changed')); await warte(5);
     zs3 = zeilen(s.w);
     check('Sprachwechsel behaelt die Bearbeitung', zs3.length === 2 && feld(zs3[1], 'notiz').value === 'geaendert');
+    s.w.close();
+
+    console.log('\n── 7b. Warnung am Zahnrad');
+    const UE = '/api/system/ueberwachung', AG = '/api/broker/ausgang';
+    const mitW = { ok: true, eingerichtet: true, quittiert: {}, befunde: [
+        { id: 'aus_drop', art: 'aus_drop', stufe: 'warnung', werte: { anzahl: 127, zuletzt: 1795600000 } },
+        { id: 'aus_dienst', art: 'aus_dienst', stufe: 'alarm', werte: { anzahl: 3, zuletzt: 1795600100 } },
+        { id: 'ssh', art: 'ssh_fehl', stufe: 'warnung', werte: { anzahl: 50 } }] };
+    const ohneW = { ok: true, eingerichtet: true, befunde: [], quittiert: { aus_drop: { zeit: 1795600200, wer: '<b id=boese>x', anzahl: 127 } } };
+    const dieW = (w) => ({ text: text(w, 'af-warnung'), zu: sichtbar(w, 'af-warnung'), knopf: sichtbar(w, 'af-warnung-weg') });
+    let antw = { [UE]: mitW, [AG]: { ok: true, entfernt: 130 } };
+    s = await seite(stand(), antw);
+    let badge = 0;
+    s.w.JarvisSettingsBtn = { aktualisiere: () => { badge++; } };
+    let dw = dieW(s.w);
+    check('Warnung steht mit der Summe beider Befunde da (ohne SSH), Knopf sichtbar', dw.zu && dw.knopf && /\b130 /.test(dw.text), JSON.stringify(dw));
+    s.w.__confirm = false; klick(s.w, 'af-warnung-weg'); await warte(5);
+    check('Rueckfrage verneint: kein Aufruf', posts(s).length === 0);
+    s.w.__confirm = true; s.w.__prompt = null; klick(s.w, 'af-warnung-weg'); await warte(5);
+    check('Code abgebrochen: kein Aufruf', posts(s).length === 0);
+    s.w.__prompt = '123 456'; antw[UE] = ohneW; klick(s.w, 'af-warnung-weg'); await warte(15);
+    let pw = posts(s);
+    check('mit Code: genau ein Aufruf, richtige Aktion', pw.length === 1 && pw[0].pfad === AG && pw[0].body.aktion === 'warnung_zuruecksetzen' && pw[0].body.nachweis === '123456', JSON.stringify(pw));
+    dw = dieW(s.w);
+    check('danach: Warnung und Knopf weg, Erfolg am Knopf, Badge nachgezogen', !dw.zu && !dw.knopf && /zurückgesetzt/.test(text(s.w, 'af-warnung-result')) && badge === 1, JSON.stringify(dw) + badge);
+    check('letzte Ruecksetzung genannt, Konto als TEXT', /<b id=boese>x/.test(text(s.w, 'af-warnung-quittung')) && !s.w.document.getElementById('boese'), text(s.w, 'af-warnung-quittung'));
+    s.w.close();
+
+    antw = { [UE]: mitW, [AG]: { ok: false, grund: 'nachweis_falsch' } };
+    s = await seite(stand(), antw);
+    klick(s.w, 'af-warnung-weg'); await warte(15);
+    check('abgewiesener Code: Fehler am Knopf, Warnung bleibt, Knopf wieder frei', /Fehlgeschlagen/.test(text(s.w, 'af-warnung-result')) && dieW(s.w).knopf
+        && s.w.document.getElementById('af-warnung-weg').disabled === false, text(s.w, 'af-warnung-result'));
+    // Speichern nimmt die Warnung serverseitig mit weg – Anzeige und Badge folgen
+    badge = 0; s.w.JarvisSettingsBtn = { aktualisiere: () => { badge++; } };
+    antw[AG] = { ok: true, entfernt: 130 }; antw[UE] = ohneW;
+    klick(s.w, 'af-speichern'); await warte(20);
+    check('Speichern: Warnung weg, Meldung nennt es, Badge nachgezogen', !dieW(s.w).knopf && /Zahnrad ist zurückgesetzt/.test(text(s.w, 'af-result')) && badge === 1, text(s.w, 'af-result') + badge);
+    antw[AG] = { ok: true, entfernt: 0 };
+    klick(s.w, 'af-speichern'); await warte(20);
+    check('Speichern ohne Warnung behauptet keine Ruecksetzung', /Gespeichert/.test(text(s.w, 'af-result')) && !/Zahnrad/.test(text(s.w, 'af-result')), text(s.w, 'af-result'));
+    s.w.close();
+
+    s = await seite(stand(), { [UE]: { ok: false } });
+    dw = dieW(s.w);
+    check('nicht abrufbar: gesagt, nicht als "keine Warnung" gezeigt, kein Knopf', dw.zu && /nicht abfragen/.test(dw.text) && !dw.knopf, JSON.stringify(dw));
     s.w.close();
 
     console.log('\n── 8. Laufender Vorgang');

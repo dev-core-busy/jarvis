@@ -30,8 +30,8 @@ Meta-Operationen (Admin-UI), Regeln in backend/broker/meta.py:
 - broker.rdp_status     – RDP (xrdp/3389): erlaubt, installiert, laeuft, im Filter frei
 - broker.rdp            – {aktion: an|aus[, nachweis]}; "an" nur mit Freigabe-Code
 - broker.ausgang_status – Ausgangsfilter (D1): Konfiguration, geladen, Protokoll {stunden}
-- broker.ausgang        – {aktion: pruefen|speichern|entfernen, text, nachweis};
-                          speichern/entfernen nur mit Freigabe-Code (ausgang.py)
+- broker.ausgang        – {aktion: pruefen|speichern|entfernen|warnung_zuruecksetzen,
+                          text, nachweis}; alles ausser pruefen nur mit Freigabe-Code (ausgang.py)
 - broker.grub_status    – GRUB-Kennwort (D6): geschuetzt, eingerichtet, Hinweise
 - broker.code_status    – Programmcode root-eigen (D3): an, wirksam, laufender Vorgang
 - broker.code_schutz    – {aktion: pruefen|an|aus, nachweis}; an/aus nur mit Freigabe-Code

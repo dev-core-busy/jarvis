@@ -112,7 +112,9 @@ SPERRE_S = 60                # so lange wartet ein Lauf/eine Ruecksetzung auf di
 # Befunde, die ein Administrator zuruecksetzen darf: Befund-ID -> Ereignisart.
 # NUR Ereignisse, keine Zustaende (ein Dienst, der nicht laeuft, kaeme im
 # naechsten Lauf wieder – ein Zuruecksetzen waere dort eine Taeuschung).
-QUITTIERBAR = {"ssh": "ssh"}
+QUITTIERBAR = {"ssh": "ssh", "aus_dienst": "aus_dienst", "aus_drop": "aus_drop"}
+# Verwuerfe des Ausgangsfilters – beide setzt der Abschnitt "Ausgangsfilter" in einem Zug zurueck
+AUSGANG_BEFUNDE = ("aus_dienst", "aus_drop")
 
 # Vorgaben – ueberschreibbar in KONF_DATEI (root-eigen, siehe konf_laden)
 VORGABE = {
@@ -493,6 +495,11 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
             art = "aus_frei"
         else:
             art = z["richtung"] + "_drop"
+        # Nach einer Ruecksetzung gelesen, aber davor verworfen: gehoert zum
+        # zurueckgesetzten Stand. Das Ereignis traegt die Zeit des LAUFS – ohne
+        # diese Pruefung kaeme die Warnung bis zu TAKT_S spaeter wieder.
+        if z["zeit"] and _vor_quittung({"art": art, "zeit": z["zeit"]}, quittiert):
+            continue
         e = zaehl.setdefault(art, {"zeit": jetzt, "art": art, "anzahl": 0, "ziele": [], "uids": []})
         e["anzahl"] += 1
         ziel = "%s:%s" % (z["dst"] if z["richtung"] in ("out", "aus_drop", "aus_frei") else z["src"], z["dpt"])
@@ -814,8 +821,8 @@ def lauf(pfad: Path = ZUSTAND_DATEI) -> int:
 
 
 def quittieren(bid: str, wer: str, pfad: Path | None = None, jetzt: float | None = None) -> dict:
-    """Einen Ereignis-Befund zuruecksetzen (Broker-Op ``broker.ssh_fehl_zuruecksetzen``,
-    Freigabe-Code prueft meta.py). Entfernt Befund und Ereignisse bis JETZT,
+    """Einen Ereignis-Befund zuruecksetzen (Broker-Ops ``broker.ssh_fehl_zuruecksetzen``
+    und ``broker.ausgang``, Freigabe-Code prueft meta.py). Entfernt Befund und Ereignisse bis JETZT,
     vermerkt die Quittung im Zustand und meldet sie ins Journal. Ohne Befund
     ist es kein Fehler (der Administrator sah einen Stand von vor dem Lauf),
     es wird dann auch nichts gemeldet."""
@@ -849,7 +856,24 @@ def quittieren(bid: str, wer: str, pfad: Path | None = None, jetzt: float | None
         melden([("quittiert", "B13 QUITTIERT %s: %s – zurueckgesetzt von %s"
                  % (bid, befund.get("text", ""), wer))])
     return {"ok": True, "entfernt": anzahl, "befund": befund is not None,
-            "meldung": "%d Fehlanmeldung(en) zurueckgesetzt" % anzahl}
+            "meldung": "%d %s zurueckgesetzt" % (anzahl, "Fehlanmeldung(en)" if bid == "ssh" else "Paket(e)")}
+
+
+def ausgang_quittieren(wer: str) -> dict:
+    """Beide Warnungen des Ausgangsfilters zuruecksetzen – auf Knopfdruck und nach
+    jedem Anwenden neuer Freigaben (meta.py): die Verwuerfe davor entstanden unter
+    Regeln, die nicht mehr gelten. Bis 2026-12-03 blieb das Zahnrad nach dem
+    Freigeben bis zu 24 h stehen. Was weiter abgewiesen wird, meldet der naechste
+    Lauf neu; das Journal behaelt alles. Ohne Ueberwachung gibt es nichts zu tun."""
+    if not ZUSTAND_DATEI.exists():
+        return {"ok": True, "entfernt": 0, "meldung": "Serverueberwachung nicht eingerichtet"}
+    entfernt = 0
+    for bid in AUSGANG_BEFUNDE:
+        erg = quittieren(bid, wer)
+        if not erg.get("ok"):
+            return dict(erg, entfernt=entfernt)
+        entfernt += erg["entfernt"]
+    return {"ok": True, "entfernt": entfernt, "meldung": "%d Paket(e) zurueckgesetzt" % entfernt}
 
 
 # ── Abgleich mit dem AIDE-Zustand (Dienst) ───────────────────────────────────

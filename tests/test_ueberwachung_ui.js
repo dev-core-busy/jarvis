@@ -65,6 +65,7 @@ def e(**kw):
     d.update(kw); return d
 O = "nft-out-drop: IN= OUT=ens192 SRC=192.0.2.1 DST=203.0.113.5 PROTO=TCP SPT=1 DPT=443 UID=%s GID=%s"
 I = "nft-in-drop: IN=ens192 OUT= SRC=192.0.2.9 DST=192.0.2.1 PROTO=TCP SPT=1 DPT=8443"
+AD = "nft-aus-drop: IN= OUT=ens192 SRC=192.0.2.1 DST=203.0.113.5 PROTO=TCP SPT=1 DPT=443 UID=%s GID=%s"
 F = "nft-fwd-drop: IN=ens192 OUT=ens193 SRC=192.0.2.9 DST=192.0.2.1 PROTO=TCP SPT=1 DPT=80"
 k = lambda *m: [{"zeit": J - 9, "msg": x} for x in m]
 faelle = [
@@ -74,6 +75,7 @@ faelle = [
     e(ssh=k("Invalid user x from 198.51.100.4 port 7")),
     e(kern=k(O % (1001, 1001), O % (4242, 4242), O % (996, 996), F, *[I]*int(u.VORGABE["IN_WARNUNG"]))),
     e(kern=k(I)),
+    e(kern=k(AD % (1001, 1001), AD % (0, 0)), ausgang_sperre=True),
 ]
 bf = []
 for f in faelle:
@@ -125,6 +127,8 @@ const BADGE = ERZ.badge;
 const ERWARTETE_ARTEN = ['dienst_aus', 'units_failed', 'platz', 'platz_fehler', 'zert_ablauf', 'zert_fehler',
                          'ssh_fehl', 'out_dienst', 'out_fremd', 'out_sandbox', 'fwd_drop', 'in_drop', 'konf_fehler',
                          'aide_offen'];
+// aus_dienst/aus_drop stehen bewusst NICHT hier: fehlen sie, ist das ein Befund
+// (Abschnitt 4 verlangt ihre Zeilen) – Exit 2 machte zwei Gegenproben stumm.
 const fehlende = ERWARTETE_ARTEN.filter(a => ERZ.arten.indexOf(a) < 0);
 if (fehlende.length) abbruch('der Erzeuger lieferte nicht jede Art (fehlt: ' + fehlende.join(', ') + ') – Messaufbau unvollstaendig');
 // 'veraltet' erzeugt lesen() aus einem 3 h alten Zustand – fehlt er, ist das ein
@@ -278,15 +282,25 @@ const ANTW = (stufe, befunde) => ({ ok: true, eingerichtet: true, stufe, zeit: 1
         pruefe(aide && aide.tagName === 'BUTTON' && aide.getAttribute('data-fokus') === 'pakete'
                && aide.getAttribute('data-reiter') === 'profiles',
                'AIDE-Zeile ist ein Knopf in "Paket-Updates und Integritaet"', aide && aide.outerHTML.slice(0, 140));
-        const still = el ? [...el.querySelectorAll('.jv-gear-tip-row[data-ue]')].filter(z => z.getAttribute('data-ue') !== 'aide_offen') : [];
+        // Ausgangsfilter (DEV 2026-12-03: "hat keinen link"): beide Befunde fuehren in dessen Abschnitt
+        const ausg = ['aus_drop', 'aus_dienst'].map(a => el && el.querySelector('.jv-gear-tip-row[data-ue="' + a + '"]'));
+        pruefe(ausg.every(z => z && z.tagName === 'BUTTON' && z.getAttribute('data-fokus') === 'ausgang' && z.getAttribute('data-reiter') === 'profiles'),
+               'Zeilen des Ausgangsfilters sind Knoepfe in dessen Abschnitt', ausg.map(z => z && z.outerHTML.slice(0, 120)).join(' | '));
+        const MIT_ZIEL = ['aide_offen', 'aus_drop', 'aus_dienst'];
+        const still = el ? [...el.querySelectorAll('.jv-gear-tip-row[data-ue]')].filter(z => MIT_ZIEL.indexOf(z.getAttribute('data-ue')) < 0) : [];
         pruefe(still.length && still.every(z => z.tagName !== 'BUTTON' && !z.hasAttribute('data-fokus')),
                'die uebrigen Befunde sind kein Knopf und versprechen keinen Sprung',
                still.filter(z => z.tagName === 'BUTTON' || z.hasAttribute('data-fokus')).map(z => z.getAttribute('data-ue')).join(','));
         const hinweis = el ? [...el.querySelectorAll('.jv-gear-tip-hint')].map(h => h.textContent).join(' | ') : '';
-        pruefe(/verschwinden von selbst/.test(hinweis) && /Integritätsprüfung anklicken/.test(hinweis),
-               'Hinweis nennt beide Wirkungen (still / Sprung zur Integritaetspruefung)', hinweis);
+        pruefe(/verschwinden von selbst/.test(hinweis) && /Integritätsprüfung anklicken/.test(hinweis)
+               && /Ausgangsfilter anklicken/.test(hinweis),
+               'Hinweis nennt jede Wirkung (still / Integritaetspruefung / Ausgangsfilter)', hinweis);
         if (still[0]) still[0].dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }));
         pruefe(!p.w.sessionStorage.getItem('jarvis_settings_tab'), 'ein Klick auf eine stille Zeile wechselt nirgendwohin');
+        if (ausg[0]) ausg[0].dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }));
+        pruefe(p.w.sessionStorage.getItem('jarvis_settings_tab') === 'profiles'
+               && p.w.sessionStorage.getItem('jarvis_settings_focus') === 'ausgang',
+               'Klick auf die Zeile des Ausgangsfilters: Reiter KI & System, Abschnitt Ausgangsfilter');
         if (aide) aide.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }));
         pruefe(p.w.sessionStorage.getItem('jarvis_settings_tab') === 'profiles'
                && p.w.sessionStorage.getItem('jarvis_settings_focus') === 'pakete',
@@ -322,6 +336,20 @@ const ANTW = (stufe, befunde) => ({ ok: true, eingerichtet: true, stufe, zeit: 1
         pruefe(/pakete:\s*\{\s*hdr:\s*'prof-sect-pakete-hdr',\s*body:\s*'prof-sect-pakete-body'\s*\}/.test(app)
                && /id="prof-sect-pakete-hdr"/.test(html) && /id="prof-sect-pakete-body"/.test(html),
                'app.js kennt den Abschnitt "pakete", und es gibt ihn in settings.html');
+        // Ausgangsfilter: Container Firewall wird aufgeklappt, gesprungen wird zur Stelle darin.
+        // Die ECHTE Funktion laeuft gegen den echten Container.
+        const a = app.indexOf('const _SETTINGS_SECTIONS = {'), b = app.indexOf('// Oeffnet NUR das Einstellungen-Modal');
+        const dom = new JSDOM(html, { runScripts: 'outside-only' });
+        const w = dom.window, hdr = w.document.getElementById('prof-sect-fw-hdr');
+        let klicks = 0, ziel = '';
+        if (hdr) hdr.addEventListener('click', () => { klicks++; });
+        w.HTMLElement.prototype.scrollIntoView = function () { ziel = this.id; };
+        w.requestAnimationFrame = (cb) => cb();
+        if (a > 0 && b > a) w.eval('(function(){' + app.slice(a, b) + '\n_oeffneAbschnitt("ausgang");})()');
+        const drin = w.document.getElementById('ausgangsfilter'), kb = w.document.getElementById('prof-sect-fw-body');
+        pruefe(klicks === 1 && ziel === 'ausgangsfilter' && !!drin && !!kb && kb.contains(drin),
+               'app.js klappt "Firewall" auf und springt zum Ausgangsfilter darin', klicks + '/' + ziel);
+        w.close();
     }
 
     _bilanz = true;

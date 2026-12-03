@@ -57,6 +57,8 @@
         pakete:    { hdr: 'prof-sect-pakete-hdr',   body: 'prof-sect-pakete-body' },
         // Fernzugang (SSH): dort setzt man die SSH-Fehlanmeldungen zurueck (2026-11-29)
         ssh:       { hdr: 'sec-sect-ssh-hdr',       body: 'sec-sect-ssh-body' },
+        // Ausgangsfilter: liegt IM Container Firewall – `ziel` ist die Stelle darin (2026-12-03)
+        ausgang:   { hdr: 'prof-sect-fw-hdr',       body: 'prof-sect-fw-body', ziel: 'ausgangsfilter' },
     };
     function _oeffneAbschnitt(name) {
         const s = _SETTINGS_SECTIONS[name];
@@ -74,9 +76,10 @@
         // ueber dem Abschnitt, eine Messung davor zeigt auf die alte Position.
         const spaeter = window.requestAnimationFrame
             || function (cb) { return setTimeout(cb, 0); };
+        const sprung = (s.ziel && document.getElementById(s.ziel)) || hdr;
         spaeter(function () {
             try {
-                if (hdr.scrollIntoView) hdr.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                if (sprung.scrollIntoView) sprung.scrollIntoView({ block: 'start', behavior: 'smooth' });
             } catch (e) { /* kein Sprung – der Reiter steht trotzdem richtig */ }
         });
     }

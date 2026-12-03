@@ -12133,15 +12133,18 @@ async def broker_ausgang_status(request: Request, user: str = Depends(require_lo
 @app.post("/api/broker/ausgang")
 async def broker_ausgang(request: Request, user: str = Depends(require_local_auth)):
     """Ausgangsfilter pruefen/speichern/entfernen (Admin). Body: {aktion:
-    pruefen|speichern|entfernen, text, nachweis}. speichern und entfernen brauchen
-    den Freigabe-Code (der BROKER prueft ihn); pruefen schreibt nichts."""
+    pruefen|speichern|entfernen|warnung_zuruecksetzen, text, nachweis}. Alles ausser
+    pruefen braucht den Freigabe-Code (der BROKER prueft ihn); pruefen schreibt
+    nichts. Speichern, Entfernen und warnung_zuruecksetzen nehmen die Warnung am
+    Zahnrad weg (``ueberwachung.ausgang_quittieren``), ``entfernt`` nennt die Pakete."""
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
         body = {}
     aktion = str(body.get("aktion") or "").strip()
-    if aktion not in ("pruefen", "speichern", "entfernen"):
-        return JSONResponse({"ok": False, "error": "aktion: pruefen|speichern|entfernen"}, status_code=400)
+    if aktion not in ("pruefen", "speichern", "entfernen", "warnung_zuruecksetzen"):
+        return JSONResponse({"ok": False, "error": "aktion: pruefen|speichern|entfernen|warnung_zuruecksetzen"},
+                            status_code=400)
     text = body.get("text")
     args = {"aktion": aktion, "by": user,
             "text": text[:20000] if isinstance(text, str) else "",
@@ -12151,9 +12154,13 @@ async def broker_ausgang(request: Request, user: str = Depends(require_local_aut
     if not res.get("ok") and res.get("grund"):
         return JSONResponse({"ok": False, "grund": res.get("grund"),
                              "error": res.get("error", "")}, status_code=403)
+    if res.get("ok") and aktion != "pruefen":
+        # Die Badge sofort neu messen statt bis zum Ablauf des gemerkten Stands
+        _admin_badge_stand["ts"] = 0.0
     return JSONResponse({"ok": bool(res.get("ok")), "rc": res.get("rc"),
                          "meldung": res.get("meldung") or res.get("error", ""),
-                         "regeln": res.get("regeln"), "zurueck": bool(res.get("zurueck"))},
+                         "regeln": res.get("regeln"), "zurueck": bool(res.get("zurueck")),
+                         "entfernt": res.get("entfernt") if isinstance(res.get("entfernt"), int) else 0},
                         status_code=200 if res.get("ok") else 409)
 
 

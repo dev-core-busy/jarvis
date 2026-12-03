@@ -17,6 +17,8 @@ Zusagen:
       ``zurueck``.
   [4] Freigabe-Code (meta.py): speichern und entfernen nur mit gueltigem
       Code, pruefen ohne; jede Entscheidung steht im Audit.
+  [4b] Warnung am Zahnrad (DEV 2026-12-03): zuruecksetzen nur mit Code;
+      ein gelungenes Speichern nimmt sie mit weg, ein gescheitertes nicht.
   [5] Status: Konfiguration, Gueltigkeit, geladen/Policy, Unit und Treffer;
       "Protokoll nicht lesbar" ist etwas anderes als "keine Zeilen".
   [6] AIDE: beide Dateien stehen im Register ``eigene_dateien.PFADE`` (sonst
@@ -227,6 +229,29 @@ r = ag.speichern(GUT)
 (SK / "nft_f_fehler").unlink()
 check("ohne alte Datei: nach Fehlschlag keine Datei", r.get("ok") is False and not KONF.exists(), r)
 
+# Serverueberwachung im Sandkasten: meta.py setzt deren Warnung mit zurueck
+import importlib  # noqa: E402
+ueberw = importlib.import_module("backend.ueberwachung")
+UE_Z = SK / "ueberw" / "zustand.json"
+UE_Z.parent.mkdir()
+ueberw.ZUSTAND_DATEI = UE_Z
+ueberw.melden = lambda m: None
+
+
+def warnung_stellen() -> str:
+    t = time.time()
+    UE_Z.write_text(json.dumps({"version": 1, "zeit": t, "stufe": "warnung", "befunde": [
+        {"id": "aus_drop", "art": "aus_drop", "stufe": "warnung", "text": "7 Pakete", "werte": {"anzahl": 7}}],
+        "ereignisse": [{"zeit": t - 60, "art": "aus_drop", "anzahl": 7}], "ssh_gezaehlt": {}, "cursor": {}}))
+    return UE_Z.read_text()
+
+
+def mit_code(aktion: str, **mehr) -> dict:
+    freigabe.ZUSTAND.unlink(missing_ok=True)
+    c = freigabe._code(schluessel, int(time.time() // freigabe.SCHRITT_S))
+    return meta.behandeln("broker.ausgang", dict({"aktion": aktion, "by": "admin", "nachweis": c}, **mehr))
+
+
 print("[4] Freigabe-Code")
 freigabe.einrichten()
 schluessel = freigabe._lade()
@@ -252,6 +277,32 @@ eintraege = [json.loads(z) for z in audit.splitlines() if z.strip()]
 ops = [(e.get("key"), e.get("decision")) for e in eintraege]
 check("Audit: abgewiesene und ausgefuehrte Speicherung",
       ("broker.ausgang:speichern", "abgewiesen") in ops and ("broker.ausgang:speichern", "executed") in ops, ops)
+
+print("[4b] Warnung am Zahnrad")
+ue_vor = warnung_stellen()
+r = meta.behandeln("broker.ausgang", {"aktion": "warnung_zuruecksetzen", "by": "admin"})
+check("zuruecksetzen ohne Code: abgewiesen, Warnung steht noch",
+      r.get("grund") == "nachweis_fehlt" and UE_Z.read_text() == ue_vor, r)
+r = mit_code("warnung_zuruecksetzen")
+check("zuruecksetzen mit Code: Warnung weg, Anzahl genannt, Konfiguration unberuehrt",
+      r.get("ok") is True and r.get("entfernt") == 7 and not json.loads(UE_Z.read_text())["befunde"]
+      and KONF.read_text() == GUT, r)
+ue_vor = warnung_stellen()
+r = mit_code("speichern", text=SCHLECHT)
+check("gescheitertes Speichern: Warnung bleibt", r.get("ok") is False and UE_Z.read_text() == ue_vor, r)
+r = mit_code("speichern", text=GUT)
+check("gelungenes Speichern nimmt die Warnung mit weg",
+      r.get("ok") is True and r.get("entfernt") == 7 and not json.loads(UE_Z.read_text())["befunde"], r)
+UE_Z.write_text("kaputt")
+r = mit_code("speichern", text=GUT)
+check("Ueberwachung unlesbar: Speichern gelingt trotzdem, ohne Behauptung",
+      r.get("ok") is True and "entfernt" not in r, r)
+UE_Z.unlink()
+audit = [json.loads(z) for z in (SK / "audit.jsonl").read_text().splitlines() if z.strip()]
+ops = [(e.get("key"), e.get("decision")) for e in audit]
+check("Audit: Zuruecksetzen abgewiesen und ausgefuehrt",
+      ("broker.ausgang:warnung_zuruecksetzen", "abgewiesen") in ops
+      and ("broker.ausgang:warnung_zuruecksetzen", "executed") in ops, ops[-6:])
 
 print("[5] Status")
 (SK / "journal").write_text("\n".join(zeilen[:3]) + "\n")

@@ -55,7 +55,9 @@
  * 2026-11-21 nur die SSH-Fehlanmeldungen umgezogen waren. Je Befund eine
  * Zeile (der Text kommt aus derselben Vorlage `ue.art_*` wie die Mails). Zeilen
  * der Integritaetspruefung fuehren in den Container "Paket-Updates und
- * Integritaet" (dort liegt die Liste zur Durchsicht); die uebrigen haben keinen
+ * Integritaet" (dort liegt die Liste zur Durchsicht), Verwuerfe des
+ * Ausgangsfilters in dessen Abschnitt (freigeben oder Warnung zuruecksetzen,
+ * seit 2026-12-03); die uebrigen haben keinen
  * Abschnitt, der sie erledigt – sie sind kein Knopf und versprechen keinen Sprung.
  * Ein Alarm faerbt die Badge wie eine Sperre.
  *
@@ -180,6 +182,8 @@
         aide_offen: ['profiles', 'pakete'],
         aide_fehler: ['profiles', 'pakete'],
         aide_veraltet: ['profiles', 'pakete'],
+        aus_dienst: ['profiles', 'ausgang'],
+        aus_drop: ['profiles', 'ausgang'],
     };
 
     function ueZiel(it) {
@@ -403,7 +407,9 @@
     function tipHinweis(posten) {
         var mitSprung = posten.some(function (it) { return springt(it) && it.art !== 'ue'; });
         var ssh = posten.some(function (it) { return it.art === 'ssh'; });
-        var ueSprung = posten.some(function (it) { return it.art === 'ue' && springt(it); });
+        function ueNach(fokus) {
+            return posten.some(function (it) { var z = ueZiel(it); return !!z && z[1] === fokus; });
+        }
         var ueStill = posten.some(function (it) { return it.art === 'ue' && !springt(it); });
         var teile = [];
         if (mitSprung || !posten.length) {
@@ -412,7 +418,10 @@
         if (ssh) {
             teile.push(T('security.gear_tip_hint_ssh', 'SSH-Eintrag anklicken, um die einzelnen Versuche zu sehen'));
         }
-        if (ueSprung) {
+        if (ueNach('ausgang')) {
+            teile.push(T('security.gear_ue_hint_ausgang', 'Eintrag zum Ausgangsfilter anklicken, um Verbindungen freizugeben oder die Warnung zurückzusetzen'));
+        }
+        if (ueNach('pakete')) {
             teile.push(T('security.gear_ue_hint_aide', 'Eintrag zur Integritätsprüfung anklicken, um die Liste zur Durchsicht zu öffnen'));
         }
         if (ueStill) {

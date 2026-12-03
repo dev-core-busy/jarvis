@@ -12,7 +12,9 @@ umbrechen statt abgeschnitten zu werden, und das Panel muss im Fenster liegen.
     /api/system/ueberwachung (Ressourcenliste des Browsers).
   - Panel: eine Zeile je Befund, keine Zeile laeuft ueber, Panel im Fenster,
     beide Themen; Bilder im HOME des Aufrufers.
-Nur lesend (nichts gespeichert, nichts uebernommen).
+  - Steht eine Warnung des Ausgangsfilters an (DEV 2026-12-03 "hat keinen link"):
+    der Klick landet in dessen Abschnitt, "Warnung zuruecksetzen" ist sichtbar.
+Nur lesend (nichts gespeichert, nichts uebernommen, nichts zurueckgesetzt).
 
 Die Badge sieht nur eine Sitzung MIT Admin-Rechten (seit 2026-11-20 erst nach
 dem Code am Zahnrad) – also ein Administrator mit eigenem 2FA-Code:
@@ -159,9 +161,9 @@ try:
               all(x["ueber"] <= 1 for x in z), [x for x in z if x["ueber"] > 1])
         check("[%s] Panel liegt ganz im Fenster" % thema,
               pan["l"] >= 0 and pan["o"] >= 0 and pan["r"] <= pan["w"] and pan["u"] <= pan["h"], pan)
-        aide = [x for x in z if x["art"].startswith("aide_")]
-        check("[%s] Zeilen zur Integritaetspruefung sind Knoepfe, die uebrigen nicht" % thema,
-              all(x["tag"] == "BUTTON" for x in aide) and all(x["tag"] != "BUTTON" for x in z if x not in aide), z)
+        sprung = [x for x in z if x["art"].startswith("aide_") or x["art"] in ("aus_drop", "aus_dienst")]
+        check("[%s] Zeilen zu Integritaetspruefung und Ausgangsfilter sind Knoepfe, die uebrigen nicht" % thema,
+              all(x["tag"] == "BUTTON" for x in sprung) and all(x["tag"] != "BUTTON" for x in z if x not in sprung), z)
         for x in z:
             print("      %-14s %s" % (x["art"], x["text"][:110]))
         rand = 8
@@ -170,6 +172,24 @@ try:
         r = cmd("Page.captureScreenshot", {"format": "png", "clip": clip})
         if r.get("data"):
             bild = ABLAGE / ("zahnrad_%s.png" % thema)
+            bild.write_bytes(base64.b64decode(r["data"]))
+            print("      Bild: %s" % bild)
+        # ── Klick auf die Zeile des Ausgangsfilters ──
+        if not [x for x in z if x["art"] in ("aus_drop", "aus_dienst")]:
+            print("      (keine Warnung des Ausgangsfilters – Sprung nicht gemessen)")
+            continue
+        js("document.querySelector('.jv-gear-tip-row[data-ue=aus_drop],.jv-gear-tip-row[data-ue=aus_dienst]').click()")
+        time.sleep(12)
+        ort = js("(function(){var a=document.getElementById('ausgangsfilter'),k=document.getElementById('af-warnung-weg');"
+                 "var w=document.getElementById('af-warnung');if(!a||!k||!w)return null;var r=k.getBoundingClientRect();"
+                 "return {pfad:location.pathname,hoch:a.getBoundingClientRect().height,knopf:r.height,oben:r.top,unten:r.bottom,"
+                 "h:innerHeight,text:w.textContent};})()")
+        check("[%s] Klick landet im Abschnitt, 'Warnung zuruecksetzen' steht im Fenster" % thema,
+              bool(ort) and ort["pfad"] == "/settings" and ort["knopf"] > 0 and 0 <= ort["oben"] and ort["unten"] <= ort["h"], ort)
+        print("      %s" % (ort or {}).get("text"))
+        r = cmd("Page.captureScreenshot", {"format": "png"})
+        if r.get("data"):
+            bild = ABLAGE / ("ausgangsfilter_%s.png" % thema)
             bild.write_bytes(base64.b64decode(r["data"]))
             print("      Bild: %s" % bild)
 finally:

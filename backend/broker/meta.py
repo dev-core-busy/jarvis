@@ -206,18 +206,33 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         return ausgang.status(args.get("stunden", ausgang.STUNDEN_VORGABE))
     # pruefen schreibt nichts (Wegwerf-Kopie) und braucht keinen Code;
     # speichern und entfernen entscheiden, was der Server nach aussen darf.
+    # warnung_zuruecksetzen nimmt die Meldung am Zahnrad weg – mit Code aus
+    # demselben Grund wie broker.ssh_fehl_zuruecksetzen (K2).
     if op == "broker.ausgang":
         from backend.broker import ausgang
         aktion = str(args.get("aktion", ""))
         audit_key = f"{op}:{aktion}"
         if aktion == "pruefen":
             return ausgang.pruefen(args.get("text"))
-        if aktion not in ("speichern", "entfernen"):
+        if aktion not in ("speichern", "entfernen", "warnung_zuruecksetzen"):
             return {"ok": False, "meldung": f"Unbekannte Aktion: {aktion[:40]}"}
         fehler = _nachweis(args, by, op, audit_key, peer)
         if fehler:
             return fehler
-        erg = ausgang.speichern(args.get("text")) if aktion == "speichern" else ausgang.entfernen()
+        from backend import ueberwachung
+        if aktion == "warnung_zuruecksetzen":
+            erg = ueberwachung.ausgang_quittieren(by)
+        else:
+            erg = ausgang.speichern(args.get("text")) if aktion == "speichern" else ausgang.entfernen()
+            if erg.get("ok"):
+                # Die Warnung stammt von den bisherigen Regeln. Ein Fehlschlag hier
+                # macht das gelungene Anwenden nicht ungeschehen – "entfernt" fehlt dann.
+                try:
+                    weg = ueberwachung.ausgang_quittieren(by)
+                    if weg.get("ok"):
+                        erg["entfernt"] = weg.get("entfernt", 0)
+                except Exception as e:  # noqa: BLE001
+                    print(f"[broker] Warnung des Ausgangsfilters nicht zurueckgesetzt: {e}", flush=True)
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
                      rc=erg.get("rc"), detail=str(erg.get("meldung", ""))[:200], peer=peer)
         return erg

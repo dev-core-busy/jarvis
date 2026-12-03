@@ -39,11 +39,40 @@ ZIELE = {
     "policy": ("backend.broker.policy", REPO / "backend" / "broker" / "policy.py"),
     "freigabe": ("backend.broker.freigabe", REPO / "backend" / "broker" / "freigabe.py"),
     "daemon": ("backend.broker.daemon", REPO / "backend" / "broker" / "daemon.py"),
+    "hand": ("backend.hand_aenderung", REPO / "backend" / "hand_aenderung.py"),
 }
 WAECHTER = REPO / "tests" / "test_aide_abgleich.py"
 
 # (Name, alt, neu, erwartete Trefferzahl von 'alt')
 PROBEN = [
+    # Journal, Rechte am Arbeitsstand, Eingriffe von Hand (DEV/ECHT 03.12.2026)
+    ("Journal: nie erklaert", 'if art in ("neu", "entfernt") and _JOURNAL_ABBRUCH.match(pfad):', "if False:", 1),
+    ("Journal: Inhalt egal", '            return f.read(8) == b"LPKSHHRH"\n', "            return True\n", 1),
+    ("Journal: ausfuehrbar egal", "not _root_konto(e[0]) or not _ohne_ausfuehrung(pfad):\n        return False\n    try:\n"
+     "        with open(_p(pfad), \"rb\") as f:\n            return f.read(8)",
+     "not _root_konto(e[0]):\n        return False\n    try:\n        with open(_p(pfad), \"rb\") as f:\n            return f.read(8)", 1),
+    ("Journal: jeder Name", 'r"@[0-9a-f]{16}-[0-9a-f]{16}\\.journal~$")', 'r".*|.*journal~$")', 1),
+    ("Arbeitsstand: Rechte egal", 'if merkmale & {"p", "A"} and art == "geaendert" and \\', "if False and \\", 1),
+    ("Arbeitsstand: Rechte immer Mail", 'merkmale & {"u", "g", "l", "X", "E"}):\n        return False',
+     'merkmale & {"p", "u", "g", "l", "X", "E"}):\n        return False', 1),
+    ("Arbeitsstand: Eigentuemer egal", 'merkmale & {"u", "g", "l", "X", "E"}):\n        return False',
+     'merkmale & {"l", "X", "E"}):\n        return False', 1),
+    ("Hand: Vermerk ohne Wirkung", "                hv = _hand_vermerk(e, k)\n", "                hv = None\n", 1),
+    ("Hand: auch in Produktion still", 'if k.get("entwicklung") and not hv[1]:', "if not hv[1]:", 1),
+    ("Hand: Zugang und Pruefung still", 'if k.get("entwicklung") and not hv[1]:', 'if k.get("entwicklung"):', 1),
+    ("Hand: s-Bit still", " or (\n            eig is not None and stat.S_ISREG(eig[2]) and bool(eig[2] & 0o6002))", "", 1),
+    ("Hand: Inhalt ohne Pruefsummen", 'if art == "geaendert" and "H" in merkmale and not (alt and neu):', "if False:", 1),
+    ("Hand: ohne Broker-Uebergaenge", "(ed.lesen().get(pfad, []) if pfad in ed.PFADE else [])", "[]", 1),
+    ("Hand: Kette egal", "            if weiter == neu:\n", "            if True:\n", 1, "hand"),
+    ("Hand: Anfang egal", "    gesehen, offen = {alt}, [alt]\n", "    gesehen, offen = set(kanten), list(kanten)\n", 1, "hand"),
+    ("Hand: Zustand danach egal", 'if letzter.get("nachher") != ist or (', "if (", 1, "hand"),
+    ("Hand: alter Vermerk gilt ewig", ' and float(u.get("zeit") or 0) > seit]', "]", 1, "hand"),
+    ("Hand: gescheiterter Befehl unvermerkt", "    # Auch nach einem gescheiterten Befehl: was er geaendert hat, gehoert vermerkt\n",
+     "    if rc:\n        return rc\n", 1, "hand"),
+    ("Hand: Pfad / erlaubt", ' or p == "/" for p in pfade', " for p in pfade", 1, "hand"),
+    ("Hand: Verzeichnis ohne Inhalt", 'if aus[pfad] and aus[pfad][0] == "d":', "if False:", 1, "hand"),
+    ("Hand: Liste heikler Dateien leer", 'r"^/etc/(?:passwd|shadow|group|gshadow|subuid|subgid)-?$"\n    r"|^/etc/(?:sudoers',
+     'r"^/etc/(?:passwd|shadow|group|gshadow|subuid|subgid)-?$"\n    r"|^/nie/(?:sudoers', 1, "hand"),
     # Arbeitsstand eines Entwicklungsservers (DEV 02.12.2026)
     ("Arbeitsstand: auch in Produktion", '    return quelle == "lokal"\n', "    return True\n", 1),
     ("Arbeitsstand: erste QUELLE-Zeile gilt", "                quelle = m.group(1)\n",
@@ -59,7 +88,6 @@ PROBEN = [
      '(z.get("offen") or [])', 1),
     ("Arbeitsstand: im Betreff gezaehlt", ' - int(z.get("arbeitsstand") or 0)\n', "\n", 1),
     ("Arbeitsstand: vor echten Befunden", 'len(rang) + 1 if o.get("arbeitsstand") else', '-1 if o.get("arbeitsstand") else', 1),
-    ("Arbeitsstand: Rechte egal", '(typ != "f" or merkmale & {"p", "u", "g", "l", "A", "X", "E"})', '(typ != "f")', 1),
     ("Arbeitsstand: s-Bit egal", "eig[2] & 0o7002 or", "eig[2] & 0o0002 or", 1),
     ("Arbeitsstand: data/ zaehlt mit", 'return oben != "data/" and any(', "return any(", 1),
     ("Arbeitsstand: jeder Ordner", 'any(r.startswith(oben) for r in k["baum"])', "True", 1),

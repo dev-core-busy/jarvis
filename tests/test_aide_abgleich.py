@@ -1793,7 +1793,7 @@ try:
            "die Durchsicht stellt den echten Befund vor den Arbeitsstand")
     # Was NIE Arbeitsstand ist
     for was, eintrag in (
-            ("geaenderte Rechte", ("geaendert", "f >bp.. mc..H.. .", "/opt/jarvis/backend/x.py")),
+            ("geaenderter Eigentuemer", ("geaendert", "f >b.u. mc..H.. .", "/opt/jarvis/backend/x.py")),
             ("neue Datei in venv/", ("neu", NEU_F, "/opt/jarvis/venv/neu.py")),
             ("die signierte Quelle selbst", ("neu", NEU_F, A.QUELLE + "/backend/fremd.py")),
             ("gebaute AI-Maus-Anwendung", ("neu", NEU_F, A.AIMOUSE_EXE))):
@@ -1810,6 +1810,15 @@ try:
     os.chmod(W / "opt/jarvis/backend/y.py", 0o4755)
     pruefe(mail11(lauf11([ARB[1]])), "neue Datei mit s-Bit: weiter mit Mail")
     os.chmod(W / "opt/jarvis/backend/y.py", 0o644)
+    # Rechte: scp setzt 664 auf 644 (DEV 03.12.2026: eine solche Datei neben 143
+    # stillen loeste die Mail aus). Uebliche Code-Rechte ja, alles andere nein.
+    RECHTE = [("geaendert", "f >.p.. mc..HA. .", "/opt/jarvis/backend/x.py")]
+    for modus, still in ((0o644, True), (0o755, True), (0o666, False), (0o4755, False), (0o600, False)):
+        os.chmod(W / "opt/jarvis/backend/x.py", modus)
+        z = lauf11(RECHTE)
+        pruefe(z.get("offen_anzahl") == 1 and mail11(z) is not still,
+               "Arbeitsstand mit Rechten %04o: %s" % (modus, "offen, keine Mail" if still else "weiter mit Mail"))
+    os.chmod(W / "opt/jarvis/backend/x.py", 0o644)
     # Broker-Kopie: nur solange sie genau die installierte ist
     schreibe(KO + "/backend/x.py", "print('Arbeitsstand')\n")
     schreibe(KO + "/STAND", json.dumps({"quelle": "lokal", "commit": "", "hash": A._kopie_hash(W / KO.lstrip("/"))}))
@@ -1819,6 +1828,140 @@ try:
     schreibe(KO + "/backend/x.py", "print('nachtraeglich geaendert')\n")
     z = lauf11(KOP)
     pruefe(z.get("arbeitsstand") == 0 and mail11(z), "Broker-Kopie nach der Installation geaendert: Mail")
+    A._gemeldet_schreiben(None)
+
+    # ── 12. Journal nach hartem Neustart (DEV 03.12.2026) ────────────────────
+    print("[12] Journal nach hartem Neustart")
+    JD = "/var/log/journal/" + "a0" * 16
+    J = JD + "/system@000661a2c858deb9-643716a578269d2c.journal~"
+    schreibe(J, b"LPKSHHRH" + b"\0" * 64, 0o640)
+    pruefe(g6("neu", NEU_F, J) == "Journal nach hartem Neustart", "beiseitegelegte Journaldatei: erklaert")
+    JU = JD + "/user-1001@000661a33b368702-bc35f3b263c78c83.journal~"
+    schreibe(JU, b"LPKSHHRH" + b"\0" * 64, 0o640)
+    pruefe(g6("neu", NEU_F, JU) is not None, "…auch die eines Benutzers")
+    pruefe(g6("entfernt", "f------------------", JD + "/system@000661a2c858deb9-643716a578269d2d.journal~") is not None,
+           "von journald aufgeraeumt: erklaert (wie Debians Regel fuer archivierte Journale)")
+    schreibe(J, b"#!/bin/sh\nboese\n", 0o640)
+    pruefe(g6("neu", NEU_F, J) is None, "Name passt, aber keine Journaldatei: nicht erklaert")
+    schreibe(J, b"LPKSHHRH" + b"\0" * 64, 0o750)
+    pruefe(g6("neu", NEU_F, J) is None, "ausfuehrbar: nicht erklaert")
+    schreibe(JD + "/fremd.journal~", b"LPKSHHRH", 0o640)
+    pruefe(g6("neu", NEU_F, JD + "/fremd.journal~") is None, "anderer Name: nicht erklaert")
+
+    # ── 13. Eingriffe von Hand mit Vermerk (DEV/ECHT 03.12.2026) ─────────────
+    print("[13] Eingriffe von Hand: vermerkt, offen, mit Grund")
+    HA_M = importlib.import_module("backend.hand_aenderung")
+    if str(HA_M._p("/x")) != str(W) + "/x":
+        abbruch("hand_aenderung benutzt die Sandkasten-Wurzel nicht")
+
+    def hand(*pfade, befehl, grund="Testeingriff im Waechter"):
+        """Das Werkzeug wirklich ausfuehren (eigener Prozess, wie auf dem Server)."""
+        return subprocess.run([sys.executable, HA_M.__file__, grund, *pfade, "--", "sh", "-c", befehl],
+                              capture_output=True, text=True, env=dict(os.environ, JARVIS_AIDE_WURZEL=str(W)))
+
+    def s(text):
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    def lauf13(eintraege, details=None, konf="QUELLE=lokal\n"):
+        schreibe(KONF, konf)
+        schreibe("/var/lib/aide/aide.db", b"ALTER STAND", 0o600)
+        schreibe("/var/log/aide/aide.log", mit_details(eintraege, {p: (b64(a), b64(b)) for p, (a, b) in (details or {}).items()}))
+        neuer_stand(b"NEUER STAND 13")
+        return A.abgleichen()
+
+    def basis_alt():
+        """Vergleichsstand von gestern – sonst laegen die Eingriffe davor."""
+        b_ = A.basis_lesen() or {}
+        if b_:
+            b_["zeit"] = JETZT - 86400
+            with gzip.open(W / A.BASIS.lstrip("/"), "wt", encoding="utf-8") as f_:
+                json.dump(b_, f_)
+        os.utime(W / "var/lib/aide/aide.db", (JETZT - 86400, JETZT - 86400))
+
+    basis_alt()
+    G = "/etc/default/grub13"
+    GE = [("geaendert", "f =.... mci.H.. .", G)]
+    schreibe(G, "TIMEOUT=0\n")
+    z = lauf13(GE, {G: (s("TIMEOUT=0\n"), s("TIMEOUT=5\n"))})
+    pruefe(z.get("arbeitsstand") == 0 and mail11(z), "Positivkontrolle: ohne Vermerk wird der Eingriff gemailt")
+    r = hand(G, befehl="echo TIMEOUT=5 > %s" % (W / G.lstrip("/")), grund="GRUB-Wartezeit 5 s (D6)")
+    pruefe(r.returncode == 0 and lies(G) == b"TIMEOUT=5\n", "Werkzeug fuehrt den Befehl aus (Exit %s, %s)" % (r.returncode, r.stderr.strip()[:80]))
+    z = lauf13(GE, {G: (s("TIMEOUT=0\n"), s("TIMEOUT=5\n"))})
+    o = (z.get("offen") or [{}])[0]
+    pruefe(z.get("zustand") == "offen" and z.get("offen_anzahl") == 1 and "GRUB-Wartezeit 5 s (D6)" in str(o.get("warum")),
+           "mit Vermerk: bleibt OFFEN und nennt den Grund (%s)" % o.get("warum"))
+    pruefe(not mail11(z), "Entwicklungsserver: keine Mail")
+    z = lauf13(GE, {G: (s("TIMEOUT=0\n"), s("TIMEOUT=5\n"))}, "QUELLE=github\n")
+    pruefe(mail11(z) and "GRUB-Wartezeit 5 s (D6)" in (A.mail_text(z, "de") or ("", ""))[1],
+           "Produktion: Mail geht hinaus, mit dem Grund darin")
+    # Fremder Eingriff davor oder danach reisst die Kette
+    z = lauf13(GE, {G: (s("fremd davor\n"), s("TIMEOUT=5\n"))})
+    pruefe(mail11(z), "fremder Stand VOR dem Eingriff: Mail")
+    z = lauf13(GE, {G: (s("TIMEOUT=0\n"), s("fremd danach\n"))})
+    pruefe(mail11(z), "fremder Stand NACH dem Eingriff: Mail")
+    z = lauf13(GE)
+    pruefe(mail11(z), "Inhalt geaendert, Pruefsummen fehlen im Bericht: Mail")
+    # Rechte: der Pfad muss noch genau so dastehen
+    GR = [("geaendert", "f =.p.. mci.H.. .", G)]
+    z = lauf13(GR, {G: (s("TIMEOUT=0\n"), s("TIMEOUT=5\n"))})
+    pruefe(not mail11(z), "Positivkontrolle: Rechte wie vermerkt")
+    os.chmod(W / G.lstrip("/"), 0o646)
+    z = lauf13(GR, {G: (s("TIMEOUT=0\n"), s("TIMEOUT=5\n"))})
+    pruefe(mail11(z), "Rechte nach dem Eingriff von anderen geaendert: Mail")
+    # Neu, entfernt, Verweis, Verzeichnis
+    S13 = "/root/sicherung13.tgz"
+    NE = [("neu", NEU_F, S13)]
+    hand(S13, befehl="echo x > %s" % (W / S13.lstrip("/")))
+    pruefe(not mail11(lauf13(NE)), "neue Datei, vermerkt: keine Mail")
+    schreibe(S13, "ausgetauscht\n")
+    pruefe(mail11(lauf13(NE)), "neue Datei danach ausgetauscht: Mail")
+    UNIT = "/etc/systemd/system/multi-user.target.wants/tunnel13.service"
+    (W / UNIT.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+    os.symlink("/etc/systemd/system/tunnel13.service", W / UNIT.lstrip("/"))
+    EN = [("entfernt", "l------------------", UNIT)]
+    pruefe(mail11(lauf13(EN)), "Positivkontrolle: entfernter Startverweis ohne Vermerk: Mail")
+    hand("/etc/systemd/system", befehl="rm %s" % (W / UNIT.lstrip("/")), grund="Tunnel abgeschaltet (B15)")
+    z = lauf13(EN)
+    pruefe(not mail11(z) and "Tunnel abgeschaltet (B15)" in str((z.get("offen") or [{}])[0].get("warum")),
+           "entfernter Startverweis, ueber das VERZEICHNIS vermerkt: keine Mail, Grund genannt")
+    # Zugang und Pruefung: nie still, auch nicht mit Vermerk
+    for p_ in ("/etc/sudoers.d/x13", "/root/.ssh/authorized_keys", "/etc/aide/aide.conf.d/x13", "/etc/jarvis/broker.conf.x13",
+               "/etc/systemd/system/multi-user.target.wants/auditd.service"):
+        (W / p_.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+        hand(p_, befehl="echo x > %s" % (W / p_.lstrip("/")), grund="heikler Eingriff 13")
+        z = lauf13([("neu", NEU_F, p_)])
+        pruefe(mail11(z) and "heikler Eingriff 13" in str((z.get("offen") or [{}])[0].get("warum")),
+               "%s: trotz Vermerk Mail, mit Grund" % p_)
+    SU = "/usr/local/bin/s13"
+    (W / SU.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+    hand(SU, befehl="echo x > {0}; chmod 4755 {0}".format(W / SU.lstrip("/")))
+    pruefe(mail11(lauf13([("neu", NEU_F, SU)])), "vermerkte Datei mit s-Bit: trotzdem Mail")
+    # Zusammen mit dem Broker: Hand -> Broker an derselben Datei
+    AC = "/etc/jarvis/ausgang.conf"
+    schreibe(AC, "eins\n", 0o600)
+    hand(AC, befehl="echo zwei > %s" % (W / AC.lstrip("/")))
+    with ED.schreibt(W / AC.lstrip("/")):
+        schreibe(AC, "drei\n", 0o600)
+    ACE = [("geaendert", "f >.... mc..H.. .", AC)]
+    pruefe(not mail11(lauf13(ACE, {AC: (s("eins\n"), s("drei\n"))})), "erst Hand, dann Broker: Kette traegt")
+    pruefe(mail11(lauf13(ACE, {AC: (s("null\n"), s("drei\n"))})), "…aber nicht von einem fremden Anfang")
+    # Aufruf
+    pruefe(hand(G, befehl="exit 7").returncode == 7, "Exit-Code des Befehls wird durchgereicht")
+    r = hand(G, befehl="echo halb > %s; exit 3" % (W / G.lstrip("/")))
+    pruefe(r.returncode == 3 and (HA_M.lesen().get(G) or [{}])[-1].get("nachher") == HA_M.zustand(G),
+           "gescheiterter Befehl: was er geaendert hat, ist trotzdem vermerkt")
+    pruefe(hand("relativ", befehl="true").returncode == 2 and hand(G, befehl="true", grund="kurz").returncode == 2,
+           "ohne absoluten Pfad oder ohne echten Grund: abgelehnt")
+    vor_ = lies(G)
+    hand("/", befehl="echo weg > %s" % (W / G.lstrip("/")))
+    pruefe(lies(G) == vor_, "Pfad '/' abgelehnt, der Befehl lief NICHT")
+    # Ein Vermerk von VOR dem Vergleichsstand traegt nichts mehr
+    reg = HA_M.lesen()
+    for liste_ in reg.values():
+        for u_ in liste_:
+            u_["zeit"] = JETZT - 10 * 86400
+    schreibe(HA_M.REGISTER, json.dumps(reg), 0o600)
+    pruefe(mail11(lauf13(EN)), "Vermerk aelter als der Vergleichsstand: Mail")
     A._gemeldet_schreiben(None)
 finally:
     shutil.rmtree(SANDKASTEN, ignore_errors=True)

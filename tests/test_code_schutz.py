@@ -651,6 +651,63 @@ check("… mit anderer Pruefsumme oder unbekannt: Befund", grund("/opt/jarvis/ve
 check("… nachtraeglich geaendert: Befund", grund("/opt/jarvis/venv/lib/x.py", INHALT) is None)
 os.chmod(OJ / "backend/a.py", 0o644)
 check("Gegenkontrolle: dieselbe Datei waere jetzt erklaert", bool(grund("/opt/jarvis/backend/a.py", NUR)))
+# Umgelegt UND aktualisiert in derselben Nacht (DEV 03.12.2026: 213 Dateien)
+UG_H = "f >b.ug mc..H.. ."
+
+
+def blob(inhalt):
+    return hashlib.sha1(b"blob %d\0" % len(inhalt) + inhalt).hexdigest()
+
+
+def k_neu(basis=1000.0, baum=None):
+    return {"code_schutz": A.code_schutz_laden(basis), "entwicklung": True,
+            "baum": {"backend/a.py": blob(b"backend/a.py")} if baum is None else baum}
+
+
+def ug(attrs=UG_H, **kw):
+    e, k = {"pfad": "/opt/jarvis/backend/a.py", "attrs": attrs, "art": "geaendert"}, k_neu(**kw)
+    return A._code_schutz_erklaert(e, k), A._arbeitsstand(e, k)
+
+
+ANDERS = {"backend/a.py": "0" * 40}
+check("Eigentuemer und signierter Inhalt zugleich: erklaert", "signiert" in str(ug()[0]), ug())
+check("… Inhalt weicht vom Stand ab: nicht erklaert, auf DEV Arbeitsstand", ug(baum=ANDERS) == (None, True), ug(baum=ANDERS))
+check("… niemand hat umgeschaltet: Befund", ug(basis=3000.0) == (None, False), ug(basis=3000.0))
+os.chown(OJ / "backend/a.py", DUID, DGID)
+check("… gehoert dem Dienst statt root: Befund", ug() == (None, False) and ug(baum=ANDERS) == (None, False))
+os.chown(OJ / "backend/a.py", 0, DGID)
+check("… fremde Gruppe: Befund", ug() == (None, False) and ug(baum=ANDERS) == (None, False))
+os.chown(OJ / "backend/a.py", 0, 0)
+for modus in (0o4755, 0o666, 0o600):
+    os.chmod(OJ / "backend/a.py", modus)
+    check(f"… Rechte {modus:04o}: Befund", ug() == (None, False) and ug(baum=ANDERS) == (None, False), ug())
+os.chmod(OJ / "backend/a.py", 0o644)
+check("… Linkziel oder erweiterte Merkmale: Befund", ug("f >b.ug mc..H.X .") == (None, False))
+# Das alte .git in der Ablage gehoert noch dem Dienst (DEV 03.12.2026: 4230 Eintraege)
+CA = AW / "var/lib/jarvis-code"
+(CA / "vorher/git").mkdir(parents=True)
+os.chmod(CA / "vorher", 0o700)
+for rel in ("vorher/git/config", "anderswo"):
+    (CA / rel).write_text("x")
+    os.chown(CA / rel, DUID, DGID)
+
+
+def abl(rel):
+    return grund("/var/lib/jarvis-code/" + rel, "f++++++++", "neu")
+
+
+check("Stand vor dem Einschalten gehoert dem Dienst: erklaert", bool(abl("vorher/git/config")))
+check("… ausserhalb von vorher/: Befund", abl("anderswo") is None)
+os.chown(CA / "vorher/git/config", DUID + 1, DGID)
+check("… fremder Eigentuemer: Befund", abl("vorher/git/config") is None)
+os.chown(CA / "vorher/git/config", DUID, DGID)
+os.chmod(CA / "vorher/git/config", 0o4755)
+check("… mit s-Bit: Befund", abl("vorher/git/config") is None)
+os.chmod(CA / "vorher/git/config", 0o644)
+os.chmod(CA / "vorher", 0o755)
+check("… vorher/ fuer andere offen: Befund", abl("vorher/git/config") is None)
+os.chmod(CA / "vorher", 0o700)
+check("Gegenkontrolle: wieder erklaert", bool(abl("vorher/git/config")))
 os.chmod(AW / "var/lib/jarvis-code", 0o755)
 check("Ablage nicht 0700: erklaert nichts", grund("/opt/jarvis/backend/a.py", NUR) is None and grund("/var/lib/jarvis-code/x", "f++", "neu") is None)
 

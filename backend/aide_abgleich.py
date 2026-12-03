@@ -70,6 +70,11 @@ Jarvis-Code, der vom signierten Stand abweicht, der Normalfall: noch nicht
 eingecheckter Arbeitsstand. Er bleibt "nicht erklaert" (Durchsicht, Zahnrad,
 keine Uebernahme), loest aber KEINE Mail aus (``_arbeitsstand``).
 
+Eingriffe von Hand, die ueber ``backend/hand_aenderung.py`` gelaufen sind, bleiben
+ebenfalls offen, tragen aber Zeit, Urheber und Grund (``_hand_vermerk``); gemailt
+werden sie in Produktion immer, auf einem Entwicklungsserver nur, wenn sie Zugang
+oder Pruefung betreffen.
+
 Sind ALLE erklaert, wird ``aide.db.new`` zum neuen Stand. Sonst bleibt der alte
 stehen, der Zustand heisst "offen", und ein Administrator sieht die Liste in der
 Oberflaeche und kann sie nach Durchsicht uebernehmen (``uebernehmen``, mit
@@ -1155,6 +1160,12 @@ _LOG_SERIE = re.compile(r"^/var/log/(?:[A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+?(?:\.lo
 # Regel nimmt nur den aktuellen Ordner aus)
 _AIDE_ALTORDNER = re.compile(r"^/var/lib/aide/dailyaidecheck\.old\.[A-Za-z0-9]+"
                              r"(?:/dailyaidecheck(?:/(?:errorlog|arunlog|aerrlog|mailfile))?)?$")
+# Journal nach hartem Ausschalten: journald legt die nicht sauber geschlossene
+# Datei als ``…@<16 hex>-<16 hex>.journal~`` beiseite. Debians Regel
+# (31_aide_systemd-journald) nimmt archivierte Journale ganz aus, kennt aber nur
+# die Form ohne ``~`` – DEV 03.12.2026: drei davon nach zwei harten Neustarts.
+_JOURNAL_ABBRUCH = re.compile(r"^/var/log/journal/[0-9a-f]{32}/(?:system|user-\d+)"
+                              r"@[0-9a-f]{16}-[0-9a-f]{16}\.journal~$")
 _WIREPLUMBER = re.compile(r"^/home/[^/]+/\.local/state/wireplumber/[^/]+$")
 # Planer-Protokoll von apt: Debian fuehrt es als VarFile (Inhalt egal, Rechte
 # geprueft). apt legt es bei JEDEM Lauf mit 0644 neu an, die umask schneidet
@@ -1198,6 +1209,18 @@ def _ohne_ausfuehrung(pfad: str) -> bool:
     import stat as _st
     e = _eigentuemer(pfad)
     return e is not None and _st.S_ISREG(e[2]) and (e[2] & 0o7113) == 0
+
+
+def _journal_abbruch(pfad: str) -> bool:
+    """Echte Journaldatei von root (Kennung am Anfang), ohne x-/s-Bit."""
+    e = _eigentuemer(pfad)
+    if e is None or not _root_konto(e[0]) or not _ohne_ausfuehrung(pfad):
+        return False
+    try:
+        with open(_p(pfad), "rb") as f:
+            return f.read(8) == b"LPKSHHRH"
+    except OSError:
+        return False
 
 
 def _root_konto(uid: int) -> bool:
@@ -1450,6 +1473,28 @@ def _eigene_erklaert(e: dict, k: dict) -> str | None:
     return "vom Broker geschrieben (vermerkt)" if ed.erklaert(pfad, alt, neu) else None
 
 
+def _rechte_ueblich(pfad: str, e: tuple[int, int, int], erlaubt: tuple) -> bool | None:
+    """Rechte aus ``erlaubt``, Schreibrecht der Gruppe nur, wenn sie niemanden
+    sonst enthaelt, keine erweiterte ACL."""
+    uid, gid, modus = e
+    if (modus & 0o7777) not in erlaubt:
+        return None
+    if modus & 0o020:
+        try:
+            import grp
+            import pwd
+            if pwd.getpwuid(uid).pw_gid != gid or grp.getgrgid(gid).gr_mem:
+                return None
+        except (KeyError, ImportError):
+            return None
+    try:
+        os.getxattr(_p(pfad), "system.posix_acl_access", follow_symlinks=False)
+        return None   # erweiterte ACL vorhanden
+    except OSError:
+        pass
+    return True
+
+
 def _code_rechte(pfad: str, rel: str, merkmale: set, k: dict) -> str | None:
     """Jarvis-Code unter /opt/jarvis, dessen Rechte sich geaendert haben.
 
@@ -1492,21 +1537,8 @@ def _code_rechte(pfad: str, rel: str, merkmale: set, k: dict) -> str | None:
             pass
         return "Jarvis-Stand (signierte Quelle; Rechte wie im Stand)"
     erlaubt = (0o755, 0o775) if rel in _AUSFUEHRBAR else (0o644, 0o664)
-    if (modus & 0o7777) not in erlaubt:
+    if not _rechte_ueblich(pfad, e, erlaubt):
         return None
-    if modus & 0o020:
-        try:
-            import grp
-            import pwd
-            if pwd.getpwuid(uid).pw_gid != gid or grp.getgrgid(gid).gr_mem:
-                return None
-        except (KeyError, ImportError):
-            return None
-    try:
-        os.getxattr(_p(pfad), "system.posix_acl_access", follow_symlinks=False)
-        return None   # erweiterte ACL vorhanden
-    except OSError:
-        pass
     return "Jarvis-Stand (signiert; Rechte nach umask %s)" % ("002" if modus & 0o020 else "022")
 
 
@@ -1539,6 +1571,18 @@ def code_schutz_laden(basis_zeit: float | None) -> dict:
     return erg
 
 
+def _eigentuemer_umgelegt(pfad: str, k: dict) -> bool:
+    """Gehoert die Datei genau dem, den der SEIT dem Vergleichsstand umgelegte
+    Code-Schutz vorsieht? Sagt nichts ueber den Inhalt."""
+    c, eig = k.get("code_schutz") or {}, _eigentuemer(pfad)
+    if not c.get("wert") or not c.get("neu") or eig is None or not pfad.startswith(JARVIS_WURZEL + "/"):
+        return False
+    from backend import code_schutz as cs
+    if c["wert"] == "an" and not cs.ist_ausnahme(pfad[len(JARVIS_WURZEL) + 1:]):
+        return _root_konto(eig[0]) and _root_gruppe(eig[1])
+    return _dienst_benutzer(eig[0])
+
+
 def _code_schutz_erklaert(e: dict, k: dict) -> str | None:
     """Siehe Kopf dieser Datei. Nie erklaert: s-Bits, Schreibrecht fuer andere, ein
     Eigentuemer, den der Schalter nicht vorsieht, und ein Inhalt ohne Beleg."""
@@ -1551,8 +1595,16 @@ def _code_schutz_erklaert(e: dict, k: dict) -> str | None:
     typ, merkmale, _ = _merkmale(e["attrs"])
     if pfad == CODE_ABLAGE or pfad.startswith(CODE_ABLAGE + "/"):
         eig = _eigentuemer(pfad)
-        return "Ablage des Code-Schutzes" if _root_ordner_0700(CODE_ABLAGE) and (
-            eig is None or _root_konto(eig[0])) else None
+        if not _root_ordner_0700(CODE_ABLAGE):
+            return None
+        if eig is None or _root_konto(eig[0]):
+            return "Ablage des Code-Schutzes"
+        # Das alte .git liegt fuer die Ruecknahme in vorher/ und behaelt dort den
+        # Dienst als Eigentuemer (DEV 03.12.2026: 4230 Eintraege). Erreichen kann
+        # der Dienst es nicht, beide Ordner darueber sind root:0700.
+        return "Ablage des Code-Schutzes (Stand vor dem Einschalten)" if \
+            pfad.startswith(CODE_ABLAGE + "/vorher/") and _root_ordner_0700(CODE_ABLAGE + "/vorher") and \
+            _dienst_benutzer(eig[0]) and (stat.S_ISLNK(eig[2]) or not eig[2] & 0o7002) else None
     if not pfad.startswith(JARVIS_WURZEL) or not c.get("wert"):
         return None
     rel = pfad[len(JARVIS_WURZEL) + 1:]
@@ -1581,6 +1633,13 @@ def _code_schutz_erklaert(e: dict, k: dict) -> str | None:
     if art == "geaendert" and c["neu"] and merkmale & {"u", "g", "p"} and \
             merkmale <= {"u", "g", "p", "c", "m", "n", "b", "i", "A"}:
         return "Eigentuemer gewechselt (Code-Schutz %s)" % c["wert"]
+    # In derselben Nacht umgelegt UND aktualisiert (DEV 03.12.2026: 213 Dateien):
+    # den Eigentuemer erklaert der Schalter, den Inhalt nur der signierte Stand.
+    if art == "geaendert" and typ == "f" and merkmale & {"u", "g"} and \
+            merkmale <= {"u", "g", "p", "c", "m", "n", "b", "i", "A", "H"} and _eigentuemer_umgelegt(pfad, k) and \
+            _rechte_ueblich(pfad, eig, (0o644, 0o755)):
+        soll = (k.get("baum") or {}).get(rel)
+        return "Jarvis-Stand (signiert; Eigentuemer nach Code-Schutz)" if soll and soll == _git_blob(_p(pfad)) else None
     return None
 
 
@@ -1724,6 +1783,10 @@ def einteilen(e: dict, k: dict) -> str | None:
                 return lr
         if art == "neu" and _LOG_SERIE.match(pfad) and _ohne_ausfuehrung(pfad):
             return "Protokollrotation (neue Fassung)"
+        if art in ("neu", "entfernt") and _JOURNAL_ABBRUCH.match(pfad):
+            if art == "entfernt":
+                return "Journal nach hartem Neustart (von journald aufgeraeumt)"
+            return "Journal nach hartem Neustart" if _journal_abbruch(pfad) else None
         if art == "entfernt" and _LOG_SERIE.match(pfad):
             return "Protokollrotation (aelteste Fassung entfernt)"
         for muster, name in ((_DPKG_SICHERUNG, "Sicherung der Paketdatenbank (dpkg-db-backup)"),
@@ -1934,21 +1997,30 @@ def _arbeitsstand(e: dict, k: dict) -> bool:
     eingecheckt wurden sie um 05:58 – dazwischen lag die naechtliche Pruefung.
     Auf einem Entwicklungsserver liegt fast jede Nacht solcher Stand.
 
-    Nur Inhalt: geaenderte Rechte oder Eigentuemer, s-Bits, Links und alles
-    ausserhalb des Codes bleiben ein Befund mit Mail, ebenso die signierte
-    Quelle selbst und eine Broker-Kopie, die nicht mehr die installierte ist."""
+    Inhalt und uebliche Code-Rechte (644/755, dazu 664/775 mit eigener Gruppe):
+    ein ``scp`` setzt 664 auf 644, und genau diese eine Datei hielt am 03.12.2026
+    die Mail fuer 143 andere offen. Andere Rechte, ein anderer Eigentuemer,
+    s-Bits, ACLs, Links und alles ausserhalb des Codes bleiben ein Befund mit
+    Mail, ebenso die signierte Quelle selbst und eine Broker-Kopie, die nicht
+    mehr die installierte ist."""
     if not k.get("entwicklung") or k.get("baum") is None:
         return False
     pfad, art = e["pfad"], e["art"]
     typ, merkmale, _ = _merkmale(e["attrs"])
     if typ not in ("f", "d"):
         return False
-    if art == "geaendert" and (typ != "f" or merkmale & {"p", "u", "g", "l", "A", "X", "E"}):
+    # Eigentuemer vom Code-Schutz umgelegt: bleibt Arbeitsstand, mit Rechtepruefung
+    if merkmale & {"u", "g"} and art == "geaendert" and _eigentuemer_umgelegt(pfad, k):
+        merkmale = (merkmale - {"u", "g"}) | {"p"}
+    if art == "geaendert" and (typ != "f" or merkmale & {"u", "g", "l", "X", "E"}):
         return False
     if art != "entfernt":
         eig = _eigentuemer(pfad)
         if eig is None or eig[2] & 0o7002 or \
                 not (stat.S_ISREG(eig[2]) if typ == "f" else stat.S_ISDIR(eig[2])):
+            return False
+        if merkmale & {"p", "A"} and art == "geaendert" and \
+                not _rechte_ueblich(pfad, eig, (0o644, 0o664, 0o755, 0o775)):
             return False
     if pfad.startswith(KOPIE + "/"):
         return _kopie_wie_installiert(k)
@@ -1961,6 +2033,44 @@ def _arbeitsstand(e: dict, k: dict) -> bool:
     # venv/, vendor/ und .git kennt der Stand nicht)
     oben = rel.split("/", 1)[0] + "/"
     return oben != "data/" and any(r.startswith(oben) for r in k["baum"])
+
+
+# ── Eingriffe von Hand mit Vermerk (backend/hand_aenderung.py) ───────────────
+
+def _ha():
+    try:
+        from backend import hand_aenderung  # type: ignore
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import hand_aenderung  # type: ignore
+    return hand_aenderung
+
+
+def _hand_vermerk(e: dict, k: dict) -> tuple[str, bool] | None:
+    """(Text fuer die Durchsicht, trotzdem mailen?) – oder None ohne Vermerk."""
+    try:
+        ha, ed = _ha(), _ed()
+        pfad, art = e["pfad"], e["art"]
+        _typ, merkmale, _g = _merkmale(e["attrs"])
+        teile = (k.get("sha256") or {}).get(pfad) or ["", ""]
+        alt, neu = ed.aus_aide(teile[0]), ed.aus_aide(teile[1])
+        # Inhalt geaendert, aber die Pruefsummen fehlen im Bericht: nicht belegbar
+        if art == "geaendert" and "H" in merkmale and not (alt and neu):
+            return None
+        andere = [(u[0], u[1]) for u in (ed.lesen().get(pfad, []) if pfad in ed.PFADE else [])
+                  if isinstance(u, list) and len(u) == 3]
+        v = ha.vermerk(pfad, art, alt, neu, bool(merkmale & {"p", "u", "g", "l", "A", "X", "E"}),
+                       float(k.get("basis_zeit") or 0), andere)
+        if not v:
+            return None
+        eig = _eigentuemer(pfad)
+        heikel = bool(ha.IMMER_MELDEN.search(pfad)) or (
+            eig is not None and stat.S_ISREG(eig[2]) and bool(eig[2] & 0o6002))
+        return "vermerkter Eingriff vom %s (%s): %s" % (
+            time.strftime("%d.%m.%Y %H:%M", time.localtime(float(v["zeit"]))), v.get("wer", "?"),
+            v.get("grund", "?")), heikel
+    except Exception:  # noqa: BLE001 - im Zweifel ohne Vermerk, dann wird gemailt
+        return None
 
 
 # ── Zustand, Sperre, Uebernahme ──────────────────────────────────────────────
@@ -2072,6 +2182,7 @@ def abgleichen() -> dict:
     except OSError:
         pass
     k = kontext_laden((basis_lesen() or {}).get("zeit") or basis_zeit)
+    k["basis_zeit"] = (basis_lesen() or {}).get("zeit") or basis_zeit
     k["sha256"] = b.get("sha256") or {}
     konten = konten_lesen()
     _konten_kandidat_schreiben(konten)
@@ -2090,6 +2201,13 @@ def abgleichen() -> dict:
             if _arbeitsstand(e, k):
                 o["arbeitsstand"] = True
                 o["warum"] = "Arbeitsstand, noch nicht eingecheckt (Entwicklungsserver) – " + o["warum"]
+            else:
+                hv = _hand_vermerk(e, k)
+                if hv:
+                    o["warum"] = hv[0] + " – " + o["warum"]
+                    # Nur Entwicklungsserver, nie Zugang oder Pruefung: sonst Mail mit Grund
+                    if k.get("entwicklung") and not hv[1]:
+                        o["arbeitsstand"] = True
             offen.append(o)
         else:
             schluessel = grund.split(" ", 1)[0] if grund.startswith(("Paket ", "Bytecode", "Konfiguration")) else grund

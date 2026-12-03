@@ -99,8 +99,12 @@ def _sichtbar(p: Path | None) -> Path | None:
             erlaubt, _grund = _sbx.authorize_fs("read", str(rp), username=benutzer)
             if not erlaubt:
                 return None
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        # FAIL-CLOSED (Pentest F-07, Abgleich 2026-12-03): bis dahin stand hier
+        # `pass` und die Datei galt als sichtbar – scheiterte die Pruefung selbst
+        # (Import, aufloesen, Freigabe), oeffneten office_read/office_to_pdf jeden
+        # Pfad. Eine Schranke, die bei eigenem Fehler oeffnet, ist keine.
+        return None
     return p
 
 

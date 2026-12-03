@@ -246,6 +246,24 @@ finally:
 pruefe(_off._sichtbar(eigen_anh) is not None,
        "ohne Benutzerbezug (privilegiert) bleibt alles wie bisher erreichbar")
 
+# FAIL-CLOSED (F-07, 2026-12-03): wirft die Freigabe selbst, ist die Datei NICHT
+# sichtbar. Positivkontrolle: dieselbe Datei ist ohne den Wurf sichtbar (oben).
+_echt_afs = sbx.authorize_fs
+
+
+def _afs_wirft(*a, **k):
+    raise RuntimeError("Freigabe kaputt")
+
+
+tok = sbx.set_tool_user(BEN)
+sbx.authorize_fs = _afs_wirft
+try:
+    pruefe(_off._sichtbar(eigen_anh) is None,
+           "scheitert die Freigabe selbst, bleibt die Datei verborgen (fail-closed)")
+finally:
+    sbx.authorize_fs = _echt_afs
+    sbx.reset_tool_user(tok)
+
 _q = (WURZEL / "skills" / "office" / "main.py").read_text(encoding="utf-8")
 _sf = _q[_q.index("def _sichtbar("):]
 _sf = _sf[:_sf.index("\ndef ", 1)]

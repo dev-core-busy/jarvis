@@ -383,19 +383,35 @@ def bericht() -> dict:
 # ── Verzeichnisse anlegen (root-Seite: Broker bzw. Alt-Betrieb) ──────────────
 
 def _dienst_ids() -> tuple[int, int]:
-    """(uid, gid) des Dienstbenutzers – abgeleitet vom Projektverzeichnis.
+    """(uid, gid) des Dienstbenutzers – abgeleitet vom Projektverzeichnis bzw.,
+    wenn das root gehoert, von dessen ``data``.
 
     Der Broker laeuft als root und darf die Wurzeln NICHT root:root anlegen,
     sonst kann das unprivilegierte Backend darin kein Lauf-Verzeichnis erzeugen
     (und legt eines an, sobald ein Werkzeug vor dem ersten Shell-Befehl nach
     /tmp schreibt). Der Eigentuemer von ``/opt/jarvis`` ist die verlaessliche
     Quelle – dieselbe Annahme, auf der `start_jarvis_root.sh` Schritt 6b beruht.
+
+    ⚠ AUSNAHME CODE-SCHUTZ (Haertung D3): dort gehoert ``/opt/jarvis`` root, und
+    diese Funktion lieferte 0:0. Auf DEV am 2026-12-03 gemessen: der Broker gab
+    ``/tmp/jarvis-arbeit`` root, der Dienst konnte kein Lauf-Verzeichnis mehr
+    anlegen – kein Domain-Benutzer bekam noch einen isolierten Shell-Lauf.
+    ``data`` gehoert in beiden Betriebsarten dem Dienst; vertauschen kann er es
+    in einem root-eigenen Ordner nicht.
     """
+    projekt = _eigner(PROJECT_ROOT)
+    if projekt and projekt[0] != 0:
+        return projekt
+    return _eigner(PROJECT_ROOT / "data") or projekt or (os.getuid(), os.getgid())
+
+
+def _eigner(ordner) -> tuple[int, int] | None:
+    """(uid, gid) eines echten Verzeichnisses; None bei Verweis oder Fehler."""
     try:
-        st = PROJECT_ROOT.stat()
-        return st.st_uid, st.st_gid
-    except Exception:  # noqa: BLE001
-        return os.getuid(), os.getgid()
+        st = os.lstat(ordner)
+    except OSError:
+        return None
+    return (st.st_uid, st.st_gid) if stat.S_ISDIR(st.st_mode) else None
 
 
 def _verzeichnis_fd(pfad, anlegen_modus: int | None = None) -> int:
@@ -454,6 +470,19 @@ def _wurzel_sicherstellen(pfad: Path, modus: int = 0o755) -> None:
             os.close(fd)
     except Exception as e:  # noqa: BLE001
         _log(f"Wurzel {pfad} nicht einstellbar: {e}")
+
+
+def wurzeln_beim_brokerstart() -> None:
+    """ROOT-Seite: beide Wurzeln beim Start des Brokers dem Dienst geben.
+
+    Eine Wurzel mit falschem Eigentuemer heilt sonst nie: der Dienst kann darin
+    kein Lauf-Verzeichnis anlegen, bricht deshalb VOR dem Broker-Aufruf ab, und
+    nur der Broker koennte den Eigentuemer richten (DEV 2026-12-03).
+    """
+    if os.geteuid() != 0:
+        return
+    for wurzel in (ARBEIT_ROOT, ANH_ROOT):
+        _wurzel_sicherstellen(wurzel, 0o755)
 
 
 def arbeit_bereitstellen(kennung: str, sandbox_user: str) -> Path | None:

@@ -311,6 +311,14 @@ async def main():
     from backend.broker import CODE_ROOT, PROJECT_ROOT
     print(f"[Broker] Code aus {CODE_ROOT}, Daten in {PROJECT_ROOT}", flush=True)
 
+    # Wurzeln der Lauf-Verzeichnisse VOR dem ersten Auftrag (Begruendung dort).
+    # Ein Fehler hier darf den Broker nicht aufhalten.
+    try:
+        from backend import lauf_tmp
+        lauf_tmp.wurzeln_beim_brokerstart()
+    except Exception as e:  # noqa: BLE001
+        print(f"[Broker] Lauf-Wurzeln nicht bereitgestellt: {e}", flush=True)
+
     # Alten Socket entfernen (Neustart)
     try:
         os.unlink(SOCKET_PATH)

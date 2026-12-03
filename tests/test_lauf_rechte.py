@@ -16,6 +16,7 @@ Dazu die Luecke, die beim Bauen auffiel: die Eigentuemer-Schranke in
 GEMESSEN, NICHT GELESEN: alle vier Abschnitte fuehren die echten Funktionen aus.
 Ein Quelltext-Grep haette Punkt 1 nie gefunden – die Regexe waren ja alle da.
 """
+import ast
 import os
 import re
 import shutil
@@ -363,6 +364,66 @@ _erlaubt, _ = sb.authorize_fs("write", "/etc/passwd", "alice")
 check("write auf /etc bleibt gesperrt", not _erlaubt)
 _erlaubt, _ = sb.authorize_fs("write", "/tmp/harmlos.txt", "alice")
 check("write ins gewoehnliche /tmp bleibt erlaubt", _erlaubt)
+
+# ══ Dienstbenutzer aus Sicht des Brokers (Code-Schutz, DEV 2026-12-03) ════════
+# Mit root-eigenem /opt/jarvis lieferte _dienst_ids 0:0: der Broker gab
+# /tmp/jarvis-arbeit root, und kein Domain-Benutzer bekam mehr einen Lauf.
+# Eigentuemer lassen sich ohne root nicht nachstellen – gestellt wird nur die
+# Auskunft je Pfad; _eigner selbst laeuft darunter gegen echte Verzeichnisse.
+_baum = SANDKASTEN / "projekt"
+(_baum / "data").mkdir(parents=True)
+(_baum / "verweis").symlink_to(_baum / "data")
+_alt_root, _alt_eigner = lt.PROJECT_ROOT, getattr(lt, "_eigner", None)
+
+
+def _ids_bei(projekt, daten):
+    lt.PROJECT_ROOT = _baum
+    lt._eigner = lambda p: {_baum: projekt, _baum / "data": daten}[Path(p)]
+    try:
+        return lt._dienst_ids()
+    finally:
+        lt.PROJECT_ROOT, lt._eigner = _alt_root, _alt_eigner
+
+
+sicher("Dienstbenutzer: ohne Code-Schutz der Eigentuemer des Projektbaums",
+       lambda: _ids_bei((1001, 1002), (33, 33)) == (1001, 1002))
+sicher("Dienstbenutzer: mit Code-Schutz (Baum root) der Eigentuemer von data",
+       lambda: _ids_bei((0, 0), (1001, 1002)) == (1001, 1002))
+sicher("Dienstbenutzer: data nicht bestimmbar -> Eigentuemer des Baums",
+       lambda: _ids_bei((0, 0), None) == (0, 0))
+sicher("_eigner: echtes Verzeichnis",
+       lambda: _alt_eigner(_baum / "data") == (os.getuid(), (_baum / "data").stat().st_gid))
+sicher("_eigner: Verweis und fehlender Pfad zaehlen nicht",
+       lambda: _alt_eigner(_baum / "verweis") is None and _alt_eigner(_baum / "weg") is None)
+
+# Eine root-eigene Wurzel heilt nur der Broker, und der Dienst fragt ihn dann gar
+# nicht erst – deshalb richtet der Broker beide beim Start.
+def _brokerstart(euid):
+    ruf, alt_w, alt_e = [], lt._wurzel_sicherstellen, os.geteuid
+    lt._wurzel_sicherstellen = lambda p, m=0o755: ruf.append((Path(p), m))
+    os.geteuid = lambda: euid
+    try:
+        lt.wurzeln_beim_brokerstart()
+    finally:
+        lt._wurzel_sicherstellen, os.geteuid = alt_w, alt_e
+    return ruf
+
+
+sicher("Broker-Start richtet beide Wurzeln",
+       lambda: _brokerstart(0) == [(lt.ARBEIT_ROOT, 0o755), (lt.ANH_ROOT, 0o755)])
+sicher("ohne root fasst der Broker-Start nichts an", lambda: _brokerstart(1001) == [])
+
+
+def _zeile(name):
+    haupt = next(k for k in ast.parse((ROOT / "backend" / "broker" / "daemon.py")
+                                      .read_text(encoding="utf-8")).body
+                 if isinstance(k, ast.AsyncFunctionDef) and k.name == "main")
+    return min(n.lineno for n in ast.walk(haupt) if isinstance(n, ast.Call)
+               and getattr(n.func, "attr", "") == name)
+
+
+sicher("der Broker ruft es auf, BEVOR er Auftraege annimmt",
+       lambda: _zeile("wurzeln_beim_brokerstart") < _zeile("start_unix_server"))
 
 # Positivkontrolle des Sandkastens: das echte /tmp/jarvis-arbeit wurde nie angefasst.
 check("Sandkasten: kein Schreibzugriff auf das echte /tmp/jarvis-arbeit",

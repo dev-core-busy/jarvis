@@ -33,6 +33,7 @@ WURZEL = Path(__file__).resolve().parent.parent
 PY = Path(WURZEL / "venv" / "bin" / "python")
 PY = str(PY) if PY.is_file() else sys.executable
 W_LINK = [PY, str(WURZEL / "tests" / "test_lauf_tmp_symlink.py")]
+W_RECHTE = [PY, str(WURZEL / "tests" / "test_lauf_rechte.py")]
 W_CERT = [PY, str(WURZEL / "tests" / "test_broker_certbot_benutzer.py")]
 SICHERUNG = Path.home() / ".gegen_broker_review"
 MARKE = SICHERUNG / "laeuft"
@@ -42,7 +43,7 @@ import gegen_ablage  # noqa: E402
 gegen_ablage.abraeumen_bei_ende(SICHERUNG, marke=MARKE)
 LT = "backend/lauf_tmp.py"
 OPS = "backend/broker/ops.py"
-ERFASST = [LT, OPS]
+ERFASST = [LT, OPS, "backend/broker/daemon.py"]
 
 MUSTER = "    if not re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}', service_user):\n"
 EXISTENZ = ("    except KeyError:\n"
@@ -93,6 +94,14 @@ PROBEN = [
     ("_verzeichnis_fd laesst '..' durch", LT,
      "            if teil in (\".\", \"..\") or \"/\" in teil:\n",
      "            if \"/\" in teil:\n", W_LINK),
+    ("Dienstbenutzer: Code-Schutz vergessen (Baum root -> 0:0)", LT,
+     "    if projekt and projekt[0] != 0:\n", "    if projekt:\n", W_RECHTE),
+    ("Dienstbenutzer: _eigner folgt einem Verweis", LT,
+     "        st = os.lstat(ordner)\n", "        st = os.stat(ordner)\n", W_RECHTE),
+    ("Broker-Start richtet nur eine Wurzel", LT,
+     "    for wurzel in (ARBEIT_ROOT, ANH_ROOT):\n", "    for wurzel in (ANH_ROOT,):\n", W_RECHTE),
+    ("Broker-Start ruft das Richten nicht auf", "backend/broker/daemon.py",
+     "        lauf_tmp.wurzeln_beim_brokerstart()\n", "        pass\n", W_RECHTE),
     # Die drei certbot-Schranken (Muster, Existenz, nicht root) decken sich
     # gegenseitig: jede EINZELN wegzunehmen laesst den Waechter zu Recht gruen.
     # Benannt statt als "blinder Waechter" gezaehlt; der ALTSTAND (Muster weg
@@ -150,7 +159,7 @@ if MARKE.exists():
     zurueck()
     MARKE.unlink()
 
-for cmd in (W_LINK, W_CERT):
+for cmd in (W_LINK, W_CERT, W_RECHTE):
     rc, aus = lauf(cmd)
     if rc != 0:
         print("ABBRUCH (Exit 2): Basislauf %s nicht gruen (Exit %d)." % (Path(cmd[-1]).name, rc))
@@ -192,7 +201,7 @@ finally:
 
 for rel in DATEIEN:
     pruefe(md5(WURZEL / rel) == soll[rel], "%s unveraendert" % rel)
-for cmd in (W_LINK, W_CERT):
+for cmd in (W_LINK, W_CERT, W_RECHTE):
     rc, _ = lauf(cmd)
     pruefe(rc == 0, "Abschlusslauf %s gruen" % Path(cmd[-1]).name, "Exit %d" % rc)
 shutil.rmtree(SICHERUNG, ignore_errors=True)

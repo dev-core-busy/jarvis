@@ -121,18 +121,20 @@ function antworten(variante) {
         '/api/security/sandbox': v.sandbox || { ok: true, active: true, h10: { auch_admins: true } },
         '/api/security/incidents': v.guard || { ok: true, enabled: true, heuristic: true, llm: false },
         '/api/broker/mailversand/status': v.mail || { ok: true, installiert: true, versand_an: true, quellen: ['aide', 'system'] },
+        '/api/anonymisierer/zustand': v.anonym || { aktiv: true, pflicht: false, vorgabe_chat: true, vorgabe_sensibel: false },
     };
 }
 const ERWARTET = {
     ssh_schluessel: 'an', ssh_netze: 'an', rdp: 'aus', egress: 'an', ausgang: 'teil', broker: 'an',
     unattended: 'teil', aide: 'teil', grub: 'aus', code: 'an', platte: 'geplant',
-    sandbox: 'an', sandbox_admins: 'an', guard: 'an', mail: 'teil',
+    sandbox: 'an', sandbox_admins: 'an', guard: 'an', mail: 'teil', anonym: 'teil',
 };
 
 const { ausschnitt } = require('./lib/seite_ausschnitt');
 const ZIELE = ['sec-sect-ssh-hdr', 'rdp-schalter', 'fw-egress', 'ausgangsfilter', 'sec-sect-broker-hdr',
                'prof-sect-pakete-hdr', 'sec-aide', 'prof-sub-grub-hdr', 'prof-sub-code-hdr',
-               'sec-sandbox-status', 'sec-sandbox-admins-zeile', 'sec-sect-incidents-hdr', 'prof-sect-mail-hdr'];
+               'sec-sandbox-status', 'sec-sandbox-admins-zeile', 'sec-sect-incidents-hdr', 'prof-sect-mail-hdr',
+               'anadm-pflicht'];
 const AUS = ausschnitt(HTML, ['sec-sect-bsi-hdr', 'sec-sect-bsi-body'].concat(ZIELE), {});
 if (AUS.fehlend && AUS.fehlend.length) {
     // Ein fehlendes Ziel ist ein Befund (Link ins Leere), kein Pruefstandfehler
@@ -219,6 +221,23 @@ const warte = () => new Promise((r) => setTimeout(r, 30));
     }
     f.w.close();
 
+    // Anonymisierer: Skill aus = "aus" (mit Grund), Vorgabe aus ohne Pflicht = "aus"
+    for (const [fall, d, z, muster] of [
+        ['Skill aus', { aktiv: false, pflicht: false, vorgabe_chat: false, vorgabe_sensibel: false }, 'aus', /ausgeschaltet/],
+        ['weder Pflicht noch Vorgabe', { aktiv: true, pflicht: false, vorgabe_chat: false, vorgabe_sensibel: false }, 'aus', null],
+        ['Vorgabe an, keine Pflicht', { aktiv: true, pflicht: false, vorgabe_chat: true, vorgabe_sensibel: true }, 'teil', /Vorgabe/],
+        ['Pflicht, aber nur externe Modelle', { aktiv: true, pflicht: true, vorgabe_chat: true, vorgabe_sensibel: true, nur_extern: true }, 'teil', /extern/],
+    ]) {
+        const a = baue({ anonym: d });
+        a.w.BsiCheckliste.laden();
+        await warte();
+        const zl = a.w.document.querySelector('[data-bsi-id="anonym"]');
+        const txt = zl ? zl.querySelector('.bsi-zustand').textContent : '';
+        pruefe(!!zl && zl.getAttribute('data-bsi-z') === z && (!muster || muster.test(txt)),
+            'anonym (' + fall + ') = ' + z, zl ? zl.getAttribute('data-bsi-z') + ' „' + txt + '"' : 'Zeile fehlt');
+        a.w.close();
+    }
+
     // Gegenrichtung: alles gehaertet -> Badge ok, Zaehler voll
     const voll = baue({
         rdp: { ok: true, erlaubt: false },
@@ -227,6 +246,7 @@ const warte = () => new Promise((r) => setTimeout(r, 30));
         upd: { ok: true, aide: { eingerichtet: true, zustand: { zustand: 'unveraendert' } } },
         grub: { ok: true, eingerichtet: true },
         mail: { ok: true, installiert: true, versand_an: true },
+        anonym: { aktiv: true, pflicht: true, vorgabe_chat: true, vorgabe_sensibel: true, nur_extern: false },
     });
     voll.w.BsiCheckliste.laden();
     await warte();

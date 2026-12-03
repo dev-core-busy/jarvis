@@ -196,6 +196,24 @@
                 }
                 return { z: 'an' };
             }
+        },
+        {   // anonymisierer.entscheiden: Skill aus = nichts wird ausgeblendet; pflicht = fuer alle an
+            // und gesperrt; sonst entscheidet der Chat-Schalter (Vorgabe vorgabe_chat).
+            // nur_extern (Geltung "extern"): interne Modelle sehen Klartext -> nur teilweise
+            id: 'anonym', gruppe: 'anwendung', bezug: 'Datenschutz',
+            titel: 'Anonymisierung vorgeschrieben', url: '/api/anonymisierer/zustand', ziel: 'anadm-pflicht',
+            werten: function (d) {
+                if (!d || typeof d.aktiv !== 'boolean') return { z: 'unbekannt' };
+                if (!d.aktiv) return { z: 'aus', text: T('bsi.t_anon_skill_aus', 'Anonymisierer ist ausgeschaltet') };
+                if (d.pflicht) {
+                    return d.nur_extern
+                        ? { z: 'teil', text: T('bsi.t_anon_nur_extern', 'vorgeschrieben, aber nur für externe KI-Modelle') }
+                        : { z: 'an' };
+                }
+                return d.vorgabe_chat
+                    ? { z: 'teil', text: T('bsi.t_anon_vorgabe', 'nur als Vorgabe, im Chat abschaltbar') }
+                    : { z: 'aus' };
+            }
         }
     ];
 

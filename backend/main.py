@@ -15584,12 +15584,16 @@ async def anonymisierer_zustand(user: str = Depends(require_auth)):
     """Fuer den Chat-Schalter: aktiv? vorgeschrieben? Vorgaben je Chatart.
 
     Jeder angemeldete Benutzer: der Schalter steht in seinem Chat. Es geht
-    nichts heraus ausser vier Wahrheitswerten."""
+    nichts heraus ausser fuenf Wahrheitswerten. ``nur_extern``: maskiert wird
+    nur vor KI-Modellen ausserhalb des eigenen Netzes (Einstellung "Gilt fuer",
+    gelesen von der BSI-Checkliste)."""
     from backend import anonymisierer as _anon
     normal = _anon.entscheiden(None, False)
     sens = _anon.entscheiden(None, True)
+    nur_extern = bool(normal["aktiv"]) and _anon.einstellungen()["geltung"] == "extern"
     return JSONResponse({"aktiv": normal["aktiv"], "pflicht": normal["gesperrt"],
-                         "vorgabe_chat": normal["an"], "vorgabe_sensibel": sens["an"]})
+                         "vorgabe_chat": normal["an"], "vorgabe_sensibel": sens["an"],
+                         "nur_extern": nur_extern})
 
 
 @app.get("/api/anonymisierer/status")

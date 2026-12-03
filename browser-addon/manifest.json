@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0wF3j3pwYGTjIbLJdVlWcp7JHE9gArb2FNMDECDtoWu6bnO4WiWjl9TKvP7PkEWvVJpZEK2TtjU+NC4EsaeSQYZjsqJPfN6OyIH7WjT9OkHQJ9+JKGawx9SEZ/dj0BNro9hK89fV8Foov3+87ttqPyX1zI5qmT4nfjWdHN3D9/ODE8rNHsv41mDt8z2CFttwm+cUud+f589aGHp60XBKqBB5d5YmXzHZN5fxR4HIyZzncNEUO8oWFj1rrNQoUkwjMdhhMCc+TnUGR26TbldJ2w3Y47PWXs0OiYu3QOjGEhOND+svlMIjiA+5NvMN1B4ZemlUMWok9M8fuTcYXkEJIQIDAQAB",
   "name": "Jarvis für Jira",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Fasst das offene Jira-Ticket zusammen und schlägt eine Antwort an den Kunden vor.",
   "icons": {
     "16": "icons/icon-16.png",

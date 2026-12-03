@@ -65,8 +65,9 @@ const api = new Proxy({}, {
  * Anfrage." – das ist der `default`-Zweig unten, und er sagte nicht, was zu
  * tun ist.
  * Bei jeder Aenderung an den Nachrichtenfaellen HOCHZAEHLEN. Ein Test
- * vergleicht beide Zahlen. */
-const STAND = 10;
+ * vergleicht beide Zahlen.
+ * 11 (2026-12-03): Fall `sitzung_pruefen`, Feld `idp_auto`, `idp_anmelden` mit `auto`. */
+const STAND = 11;
 
 const EINST = "einstellungen";   // storage.local: { basis }
 const SITZUNG = "sitzung";       // storage.local: { token, benutzer }
@@ -198,6 +199,13 @@ async function einstSchreiben(teil) {
   // Gehoert dazu: soll die Kennwortmaske deshalb offen stehen (gescheitert,
   // nicht bloss abgebrochen)?
   if (teil.idp_kennwort !== undefined) neu.idp_kennwort = !!teil.idp_kennwort;
+  /* Darf das Fenster die Anmeldung ueber das Firmenkonto beim Oeffnen VON SELBST
+   * starten? Vorgabe AN (Lese-Stelle `idp_auto !== false`). AUS nach Abmelden
+   * und nach einem gescheiterten/abgebrochenen automatischen Versuch – sonst
+   * holte das Fenster einen, der sich bewusst abgemeldet oder das
+   * Anmeldefenster weggeklickt hat, bei jedem Oeffnen wieder hinein. Jede
+   * gelungene Anmeldung schaltet es wieder AN. */
+  if (teil.idp_auto !== undefined) neu.idp_auto = !!teil.idp_auto;
   /* Der Ring wird hier GEKAPPT, nicht beim Lesen: was einmal in der Ablage
    * steht, waechst sonst mit jedem Ticket weiter – und niemand sieht es. */
   if (teil.auto_gelaufen !== undefined) {
@@ -665,7 +673,31 @@ async function anmelden({ basis, benutzer, kennwort, totp }) {
     throw new Error((d && d.error) || "Anmeldung fehlgeschlagen.");
   }
   await sitzungSchreiben({ token: d.token, benutzer: benutzer });
+  await einstSchreiben({ idp_auto: true });
   return freigabePruefen(benutzer);
+}
+
+/* GILT DIE GEMERKTE SITZUNG NOCH? Das Token laeuft serverseitig ab (12 h
+ * Laufzeit, 2 h Leerlauf – BSI H3). Ohne diese Frage zeigte das Fenster nach
+ * einer Mittagspause den Arbeitsbereich, und erst der erste Klick endete in
+ * „Die Anmeldung ist abgelaufen" (gemeldet 2026-12-03: „es wird nicht
+ * geprueft, ob der Benutzer angemeldet ist").
+ * Drei Antworten, nicht zwei: `true` (gilt), `false` (abgelaufen/kein Token –
+ * `ruf` hat ein abgelehntes Token bei 401 schon verworfen), `null` (Server
+ * nicht erreichbar: nicht feststellbar, die Sitzung BLEIBT – eine Netzstoerung
+ * ist keine Abmeldung). */
+async function sitzungPruefen() {
+  if (!(await tokenLesen())) return { gueltig: false };
+  try {
+    const me = await ruf("/api/me");
+    return { gueltig: true,
+             erlaubt: !!(me && me.permissions && me.permissions.jira_assist) };
+  } catch (e) {
+    if (!(await tokenLesen())) {
+      return { gueltig: false, text: "Die Anmeldung ist abgelaufen." };
+    }
+    return { gueltig: null, text: e.message };
+  }
 }
 
 /* Darf dieser Benutzer den Assistenten ueberhaupt? Wird sofort geklaert, statt
@@ -778,7 +810,7 @@ async function idpStatus(basis) {
   }
 }
 
-async function idpAnmelden({ basis }) {
+async function idpAnmelden({ basis, auto }) {
   const id = idpApi();
   basis = String(basis || "").trim().replace(/\/+$/, "");
   if (!id) {
@@ -791,7 +823,14 @@ async function idpAnmelden({ basis }) {
   await einstSchreiben({ basis, zugriff_erfragt: false, idp_meldung: "", idp_kennwort: false });
   const ende = async (text, abgebrochen) => {
     // Fuer den Fall, dass das Fenster inzwischen zu ist (siehe oben).
-    await einstSchreiben({ idp_meldung: text, idp_kennwort: !abgebrochen });
+    const teil = { idp_meldung: text, idp_kennwort: !abgebrochen };
+    /* Ein VON SELBST gestarteter Versuch, der nicht zum Ziel kam, startet nicht
+     * noch einmal von selbst: wer das Fenster weggeklickt hat, hat entschieden,
+     * und ein Fehler (Lizenz, Bindung, 2FA) waere beim naechsten Oeffnen
+     * derselbe. Der Knopf bleibt; die naechste gelungene Anmeldung schaltet die
+     * Automatik wieder an. */
+    if (auto === true) teil.idp_auto = false;
+    await einstSchreiben(teil);
     return { ok: true, angemeldet: false, abgebrochen: !!abgebrochen, text };
   };
 
@@ -850,7 +889,7 @@ async function idpAnmelden({ basis }) {
   }
   const benutzer = String(d.username || "");
   await sitzungSchreiben({ token: d.token, benutzer });
-  await einstSchreiben({ benutzer, idp_meldung: "", idp_kennwort: false });
+  await einstSchreiben({ benutzer, idp_meldung: "", idp_kennwort: false, idp_auto: true });
   return Object.assign(await freigabePruefen(benutzer), { angemeldet: true });
 }
 
@@ -876,6 +915,8 @@ api.runtime.onMessage.addListener((nachricht, absender, antworten) => {
                       // erlebt hat (einmalig, das Fenster leert es).
                       idp_meldung: e.idp_meldung || "",
                       idp_kennwort: e.idp_kennwort === true,
+                      // Vorgabe AN: ein Altbestand ohne das Feld startet von selbst.
+                      idp_auto: e.idp_auto !== false,
                       /* Welche Ansicht gilt, und kann dieser Browser
                        * ueberhaupt eine Leiste?
                        * ⚠ UEBER `ansichtLesen()`, NICHT ueber `e.ansicht`.
@@ -942,6 +983,9 @@ api.runtime.onMessage.addListener((nachricht, absender, antworten) => {
         case "idp_anmelden":
           antworten(await idpAnmelden(nachricht));
           break;
+        case "sitzung_pruefen":
+          antworten(Object.assign({ ok: true }, await sitzungPruefen()));
+          break;
         case "abmelden":
           await sitzungSchreiben({});
           // Beim Abmelden geht auch das Ergebnis – es enthaelt Ticketinhalte,
@@ -950,7 +994,9 @@ api.runtime.onMessage.addListener((nachricht, absender, antworten) => {
           /* Aus demselben Grund faellt der Ring: es sind die Ticketnummern des
            * vorigen Benutzers. Der EINSTELLUNG (auto_vorlage) passiert nichts –
            * die gehoert zu diesem Browser, nicht zu einer Anmeldung. */
-          await einstSchreiben({ auto_gelaufen: [] });
+          /* Wer sich abmeldet, will ABGEMELDET bleiben: ohne `idp_auto: false`
+           * meldete ihn das naechste Oeffnen ueber das Firmenkonto sofort wieder an. */
+          await einstSchreiben({ auto_gelaufen: [], idp_auto: false });
           antworten({ ok: true });
           break;
         case "auto_start":

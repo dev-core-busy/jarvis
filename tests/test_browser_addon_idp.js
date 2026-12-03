@@ -67,6 +67,7 @@ check(M_CHROME.version === M_FF.version, "beide Manifeste dieselbe Version",
   const sb = (BG.match(/const STAND = (\d+);/) || [0, ""])[1];
   check(sp !== "" && sp === sb, "STAND gleich in popup.js und background.js", sp + "/" + sb);
   check(parseInt(sb, 10) >= 10, "STAND hochgezaehlt (neue Faelle idp_status/idp_anmelden)", sb);
+  check(parseInt(sb, 10) >= 11, "STAND hochgezaehlt (neuer Fall sitzung_pruefen, Feld idp_auto)", sb);
 }
 {
   const dom = new JSDOM(POPUP_HTML);
@@ -93,7 +94,7 @@ check(M_CHROME.version === M_FF.version, "beide Manifeste dieselbe Version",
   // Jedes per `merken` geschickte Feld muss einstSchreiben kennen, sonst wird
   // es wortlos verworfen (Regel aus test_browser_addon.js, hier fuer die neuen).
   const es = (BG.match(/async function einstSchreiben\([\s\S]*?\n\}/) || [""])[0];
-  for (const f of ["idp_meldung", "idp_kennwort"]) {
+  for (const f of ["idp_meldung", "idp_kennwort", "idp_auto"]) {
     check(new RegExp("teil\\." + f + " !== undefined").test(es),
           "einstSchreiben kennt " + f);
   }
@@ -384,6 +385,69 @@ for (const wurzel of ["chrome", "browser", "gemischt"]) {
   check(z2.idp_meldung === "" && z2.idp_kennwort === false, "nach dem Zeigen geleert");
 }
 
+// ── B11) sitzung_pruefen: drei Antworten ─────────────────────────────────
+{
+  const u = umgebung({ server: { "/api/me": meOk } });
+  const r = await u.senden({ art: "sitzung_pruefen" });
+  check(r && r.ok && r.gueltig === false && !u.spur.fetch.length,
+        "ohne Token: gueltig false, KEIN Serveraufruf", JSON.stringify(r));
+}
+{
+  const u = umgebung({ server: { "/api/me": meOk } });
+  u.ablage.einstellungen = { basis: BASIS };
+  u.ablage.sitzung = { token: "TOK-A", benutzer: "alice" };
+  const r = await u.senden({ art: "sitzung_pruefen" });
+  const me = u.spur.fetch.find((f) => f.pfad === "/api/me");
+  check(r && r.gueltig === true && r.erlaubt === true, "Token gilt: gueltig true", JSON.stringify(r));
+  check(!!me && (me.opt.headers || {}).Authorization === "Bearer TOK-A", "geprueft mit dem gemerkten Token");
+}
+{
+  const u = umgebung({ server: { "/api/me": async () => ({ status: 401, body: { detail: "abgelaufen" } }) } });
+  u.ablage.einstellungen = { basis: BASIS };
+  u.ablage.sitzung = { token: "TOK-A", benutzer: "alice" };
+  const r = await u.senden({ art: "sitzung_pruefen" });
+  check(r && r.gueltig === false, "401: gueltig false", JSON.stringify(r));
+  check(!(u.ablage.sitzung || {}).token, "401: das Token ist verworfen");
+  const z = await u.senden({ art: "zustand" });
+  check(z.angemeldet === false, "401: danach meldet zustand 'nicht angemeldet'");
+}
+{
+  const u = umgebung({ server: { "/api/me": async () => new Error("Netz weg") } });
+  u.ablage.einstellungen = { basis: BASIS };
+  u.ablage.sitzung = { token: "TOK-A", benutzer: "alice" };
+  const r = await u.senden({ art: "sitzung_pruefen" });
+  check(r && r.gueltig === null, "Netzfehler: gueltig null (nicht feststellbar)", JSON.stringify(r));
+  check((u.ablage.sitzung || {}).token === "TOK-A", "Netzfehler: die Sitzung BLEIBT");
+}
+
+// ── B12) idp_auto: an nach Erfolg, aus nach Abmelden / gescheitertem Automatikversuch ──
+{
+  const gelingt = (url, rueck) => rueck + "?code=C-1&zustand=" + encodeURIComponent(new URL(url).searchParams.get("zustand"));
+  const srv = { "/api/login/oidc/app-einloesen": async () => ({ body: { success: true, token: "T", username: "alice" } }),
+                "/api/me": meOk, "/api/login": async () => ({ body: { success: true, token: "T2" } }) };
+  const u = umgebung({ flow: gelingt, server: srv });
+  check((await u.senden({ art: "zustand" })).idp_auto === true, "frisches Profil: Automatik AN (Vorgabe)");
+  await u.senden({ art: "abmelden" });
+  check((await u.senden({ art: "zustand" })).idp_auto === false, "nach Abmelden: Automatik AUS");
+  await u.senden({ art: "idp_anmelden", basis: BASIS });
+  check((await u.senden({ art: "zustand" })).idp_auto === true, "nach gelungener Firmenkonto-Anmeldung: wieder AN");
+  await u.senden({ art: "abmelden" });
+  await u.senden({ art: "anmelden", basis: BASIS, benutzer: "alice", kennwort: "x", totp: "" });
+  check((await u.senden({ art: "zustand" })).idp_auto === true, "nach gelungener Kennwort-Anmeldung: wieder AN");
+}
+for (const [name, flow] of [
+  ["abgebrochen", async () => { throw new Error("The user did not approve access."); }],
+  ["Fehlerkennung", (url, rueck) => rueck + "?fehler=lizenz&zustand=" + new URL(url).searchParams.get("zustand")],
+]) {
+  const u = umgebung({ flow });
+  await u.senden({ art: "idp_anmelden", basis: BASIS, auto: true });
+  check((await u.senden({ art: "zustand" })).idp_auto === false, "automatischer Versuch " + name + ": Automatik AUS");
+  const v = umgebung({ flow });
+  await v.senden({ art: "idp_anmelden", basis: BASIS });
+  check((await v.senden({ art: "zustand" })).idp_auto === true,
+        "Knopf-Versuch " + name + ": Automatik bleibt (die Entscheidung galt dem Knopf)");
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 section("C) Fenster: echte popup.js-Teile gegen die echte popup.html");
 // ═══════════════════════════════════════════════════════════════════════════
@@ -428,18 +492,25 @@ const STUBS = ["frage", "brandingHolen", "angemeldetEinrichten", "leisteBeobacht
                "leisteFeststellen", "ansichtZeigen", "autoZeigen", "wechselZeigen",
                "einstAbschnittZeigen", "hatZugriff", "ticketLageAnwenden", "_vorgabeBasis",
                "knoepfeAktualisieren", "meldungPlatzieren"];
+// idpStarten steht ausdruecklich in der Liste: erreicht ihn nur `start()`, fiele
+// er bei einer Sabotage dort aus dem Schnitt und der Lauf braeche ab, statt zu messen.
 const { aus: T, drin: D } = teile(["idpZeigen", "idpPruefen", "nachAnmeldung", "melde", "sperre",
-                                   "zeige", "start"], STUBS);
-for (const n of ["idpZeigen", "idpPruefen", "nachAnmeldung", "start"]) {
+                                   "zeige", "start", "idpStarten"], STUBS);
+for (const n of ["idpZeigen", "idpPruefen", "nachAnmeldung", "start", "idpStarten"]) {
   if (!D.has(n)) abbruch("popup.js hat " + n + "() nicht");
 }
 
+// Der Stand kommt aus popup.js, nicht als feste Zahl (sonst meldet jeder
+// Hochzaehl-Schritt „halb aktualisiert" in jeder Probe mit Meldungstext).
+const STAND_POPUP = (POPUP_JS.match(/const STAND = (\d+);/) || [0, ""])[1];
+if (!STAND_POPUP) abbruch("STAND in popup.js nicht gefunden");
 /** Ein Fenster mit gestelltem Hintergrund. `antwort(n)` beantwortet frage(). */
 function fenster(antwort) {
   const dom = new JSDOM(POPUP_HTML, { url: "https://x.test/", runScripts: "outside-only" });
   const w = dom.window;
   const code = `
-    const spur = [];
+    const spur = [], gesendet = [];
+    let _zugriffStub = true;
     const $ = (id) => document.getElementById(id);
     const el = {
       login: $("bereich-login"), arbeit: $("bereich-arbeit"),
@@ -447,24 +518,24 @@ function fenster(antwort) {
       totp: $("f-totp"), meldung: $("meldung"), abmelden: $("btn-abmelden"),
       reset: $("btn-reset"), ergebnis: $("ergebnis"),
     };
-    const STAND = 10; let _standAlt = false, _standGesehen;
+    const STAND = ${STAND_POPUP}; let _standAlt = false, _standGesehen;
     let _key = "ABC-1", _laeuft = false, _marke = "Marke";
     ${MODUL_LETS.join("\n")}
-    async function frage(n) { spur.push(n.art + (n.art === "merken" ? ":" + JSON.stringify(n) : ""));
+    async function frage(n) { gesendet.push(JSON.parse(JSON.stringify(n))); spur.push(n.art + (n.art === "merken" ? ":" + JSON.stringify(n) : ""));
                               const r = await antwort(n); if (!r || !r.ok) throw new Error((r && r.fehler) || "x"); return r; }
     function brandingHolen() {} function angemeldetEinrichten(w) { spur.push("einrichten:" + w); }
     function leisteBeobachten() {} async function zugriffSichern() { spur.push("zugriff"); return true; }
     async function zugriffAnzeigen() {} function markeAnwenden() {} async function tabErmitteln() {}
     function leisteFeststellen() {} function ansichtZeigen() {} function autoZeigen() {}
-    function wechselZeigen() {} function einstAbschnittZeigen() {} async function hatZugriff() { return true; }
+    function wechselZeigen() {} function einstAbschnittZeigen() {} async function hatZugriff() { return _zugriffStub; }
     async function ticketLageAnwenden() {} function _vorgabeBasis() { return ""; }
     function knoepfeAktualisieren() {} function meldungPlatzieren() {}
     ${T.join("\n")}
     return {
-      spur, el, $,
+      spur, gesendet, el, $, zugriff: (w) => { _zugriffStub = w; },
       klickIdp: async () => { ${R_IDP} },
       klickLink: () => { ${R_LINK} },
-      idpZeigen, idpPruefen, start,
+      idpZeigen, idpPruefen, start, idpStarten,
       offen: () => _kennwortOffen,
     };`;
   const f = new w.Function("antwort", code);
@@ -551,7 +622,7 @@ async function klickMit(ergebnis) {
 
 // ── C4) start(): verpasstes Ergebnis wird einmal gezeigt ─────────────────
 {
-  const z = { ok: true, angemeldet: false, basis: "https://s.test", stand: 10,
+  const z = { ok: true, angemeldet: false, basis: "https://s.test", stand: Number(STAND_POPUP),
               idp_meldung: "Keine Anmeldeberechtigung.", idp_kennwort: true };
   const F = fenster(async (n) => {
     if (n.art === "zustand") return z;
@@ -565,13 +636,120 @@ async function klickMit(ergebnis) {
         "nach gescheitertem Versuch: Kennwortmaske offen, Knopf da");
   check(F.spur.some((s) => /merken:.*"idp_meldung":""/.test(s)), "und raeumt die Meldung ab (einmalig)");
 
-  const z2 = Object.assign({}, z, { idp_meldung: "", idp_kennwort: false });
+  check(!F.spur.includes("idp_anmelden"), "mit verpasster Meldung startet die Automatik NICHT (das war der Versuch)");
+  const z2 = Object.assign({}, z, { idp_meldung: "", idp_kennwort: false, idp_auto: false });
   const G = fenster(async (n) => n.art === "zustand" ? z2
     : n.art === "idp_status" ? { ok: true, aktiv: true, ad_modus: "fallback" } : { ok: true });
   await G.start();
   check(sichtbar(G.$("idp-block")) && !sichtbar(G.$("kennwort-block")),
         "regulaerer Start mit IdP (fallback): Knopf, Kennwortmaske eingeklappt");
+  check(!G.spur.includes("idp_anmelden"), "Automatik abgeschaltet (idp_auto false): kein Anmeldeversuch");
   F.w.close(); G.w.close();
+}
+
+// ── C5) start(): Sitzung pruefen und von selbst anmelden ─────────────────
+async function startMit({ zustand, sitzung, idpAktiv = true, zugriff = true, idp } = {}) {
+  const F = fenster(async (n) => {
+    if (n.art === "zustand") return Object.assign({ ok: true, basis: "https://s.test", stand: Number(STAND_POPUP) }, zustand);
+    if (n.art === "sitzung_pruefen") return sitzung instanceof Error ? { ok: false, fehler: "Unbekannte Anfrage" }
+                                                                     : Object.assign({ ok: true }, sitzung);
+    if (n.art === "idp_status") return { ok: true, aktiv: idpAktiv, ad_modus: "fallback" };
+    if (n.art === "idp_anmelden") return Object.assign({ ok: true }, idp || { angemeldet: true, erlaubt: true, benutzer: "alice" });
+    return { ok: true };
+  });
+  F.zugriff(zugriff);
+  await F.start();
+  return F;
+}
+const autoGesendet = (F) => F.gesendet.filter((n) => n.art === "idp_anmelden");
+{
+  // Positivkontrolle der MESSUNG (nicht der Zusage): start() lief bis zur IdP-Abfrage.
+  // Ob danach ein Versuch kommt, ist die gepruefte Eigenschaft – die gehoert in check().
+  const F = await startMit({ zustand: { angemeldet: false, idp_auto: true } });
+  if (!F.gesendet.some((n) => n.art === "idp_status")) {
+    abbruch("Positivkontrolle: start() hat den IdP-Status nicht abgefragt (" + JSON.stringify(F.spur) + ")");
+  }
+  const a = autoGesendet(F);
+  check(a.length === 1, "ohne Sitzung, mit IdP, Automatik an: GENAU EIN automatischer Versuch", a.length);
+  check(!!a[0] && a[0].auto === true && a[0].basis === "https://s.test", "automatischer Versuch traegt auto:true und die Adresse",
+        JSON.stringify(a[0]));
+  check(!F.spur.includes("zugriff"), "automatisch: KEINE Berechtigungsabfrage (braucht eine Benutzergeste)");
+  check(sichtbar(F.el.arbeit) && !sichtbar(F.el.login), "automatisch angemeldet: Arbeitsbereich offen");
+  F.w.close();
+}
+{
+  const F = await startMit({ zustand: { angemeldet: false } });
+  check(autoGesendet(F).length === 1, "Altbestand ohne idp_auto-Feld: Automatik gilt als AN");
+  F.w.close();
+}
+{
+  const F = await startMit({ zustand: { angemeldet: false, idp_auto: true }, idpAktiv: false });
+  check(autoGesendet(F).length === 0, "ohne IdP: kein automatischer Versuch");
+  F.w.close();
+}
+{
+  const F = await startMit({ zustand: { angemeldet: false, idp_auto: true }, zugriff: false });
+  check(autoGesendet(F).length === 0, "Zugriffsrecht nachweislich weg: kein automatischer Versuch");
+  F.w.close();
+}
+{
+  const F = await startMit({ zustand: { angemeldet: false, idp_auto: true }, zugriff: null });
+  check(autoGesendet(F).length === 1, "Zugriffsrecht nicht feststellbar: Versuch laeuft");
+  F.w.close();
+}
+{
+  const F = await startMit({ zustand: { angemeldet: false, idp_auto: true },
+                             idp: { angemeldet: false, abgebrochen: true, text: "Anmeldung über das Firmenkonto abgebrochen." } });
+  check(!sichtbar(F.el.arbeit) && F.el.meldung.textContent.includes("abgebrochen"),
+        "automatischer Versuch abgebrochen: Maske bleibt, ein Satz", F.el.meldung.textContent);
+  F.w.close();
+}
+{
+  // Gemerktes Token, Server sagt: abgelaufen
+  const F = await startMit({ zustand: { angemeldet: true, benutzer: "alice", idp_auto: true },
+                             sitzung: { gueltig: false },
+                             idp: { angemeldet: false, abgebrochen: true, text: "" } });
+  check(F.gesendet.some((n) => n.art === "sitzung_pruefen"), "gemerkte Sitzung wird beim Oeffnen geprueft");
+  check(!sichtbar(F.el.arbeit) && sichtbar(F.el.login), "abgelaufen: Anmeldemaske statt Arbeitsbereich");
+  check(autoGesendet(F).length === 1, "abgelaufen: automatischer Versuch ueber das Firmenkonto");
+  check(F.el.benutzer.value === "alice", "abgelaufen: Benutzername steht wieder da", F.el.benutzer.value);
+  check(!F.spur.includes("einrichten:alice"), "abgelaufen: kein Arbeitsbereich eingerichtet");
+  F.w.close();
+}
+{
+  const F = await startMit({ zustand: { angemeldet: true, benutzer: "alice", idp_auto: true },
+                             sitzung: { gueltig: false }, idpAktiv: false });
+  check(F.el.meldung.textContent.includes("abgelaufen"), "abgelaufen ohne IdP: die Meldung sagt es",
+        F.el.meldung.textContent);
+  F.w.close();
+}
+{
+  const F = await startMit({ zustand: { angemeldet: true, benutzer: "alice" }, sitzung: { gueltig: true } });
+  check(sichtbar(F.el.arbeit) && autoGesendet(F).length === 0, "Sitzung gilt: Arbeitsbereich, kein Anmeldeversuch");
+  F.w.close();
+}
+{
+  const F = await startMit({ zustand: { angemeldet: true, benutzer: "alice" }, sitzung: { gueltig: null } });
+  check(sichtbar(F.el.arbeit) && autoGesendet(F).length === 0,
+        "Server nicht erreichbar (null): die Sitzung bleibt, keine Abmeldung auf Verdacht");
+  F.w.close();
+}
+{
+  const F = await startMit({ zustand: { angemeldet: true, benutzer: "alice" }, sitzung: new Error("alt") });
+  check(sichtbar(F.el.arbeit), "aelterer Hintergrund ohne sitzung_pruefen: Sitzung bleibt");
+  F.w.close();
+}
+{
+  // Der Knopf fragt weiterhin das Zugriffsrecht und sendet auto:false
+  const F = fenster(async (n) => n.art === "idp_anmelden"
+    ? { ok: true, angemeldet: true, erlaubt: true, benutzer: "bob" } : { ok: true });
+  F.idpZeigen({ aktiv: true, ad_modus: "fallback" });
+  F.el.basis.value = "https://s.test";
+  await F.klickIdp();
+  const a = autoGesendet(F);
+  check(a.length === 1 && a[0].auto === false && F.spur.includes("zugriff"),
+        "Knopf: Zugriffsrecht gefragt, auto:false", JSON.stringify(a));
+  F.w.close();
 }
 
 bilanz = true;

@@ -103,7 +103,7 @@ function brauche(name, methode) {
  * Begruendung dort; kurz: Chrome laedt diese Seite bei jedem Oeffnen frisch,
  * behaelt den Service-Worker aber im Speicher. Ohne diesen Abgleich sieht ein
  * halb aktualisierter Zustand wie ein Programmierfehler aus. */
-const STAND = 10;
+const STAND = 11;
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -751,6 +751,22 @@ async function start() {
   // Der Umschalter gilt unabhaengig von der Anmeldung – wer in der Leiste
   // steht und zurueck will, muss das auch ohne Konto koennen.
   ansichtZeigen(z.ansicht, z.leiste_moeglich);
+  /* ⚠ EIN GEMERKTES TOKEN IST KEINE ANMELDUNG. Es laeuft serverseitig ab
+   * (Leerlauf 2 h); ohne diese Frage ging der Arbeitsbereich auf, und erst der
+   * erste Klick meldete „abgelaufen" (gemeldet 2026-12-03). VOR `zeige()`,
+   * damit kein Arbeitsbereich aufblitzt. Ein aelterer Hintergrund kennt den
+   * Fall nicht (Fehler) und eine Netzstoerung liefert `null` – beides heisst
+   * „nicht feststellbar", die Sitzung bleibt. */
+  let _abgelaufen = false;
+  if (z.angemeldet) {
+    let s = null;
+    try { s = await frage({ art: "sitzung_pruefen" }); } catch (e) { s = null; }
+    if (s && s.gueltig === false) {
+      z.angemeldet = false;
+      _abgelaufen = true;
+      if (z.benutzer && !el.benutzer.value) el.benutzer.value = z.benutzer;
+    }
+  }
   zeige(z.angemeldet);
   /* VOR `ticketLageAnwenden` – dort faellt die Entscheidung, ob die Automatik
    * greift, und sie liest `_autoVorlage`. Ein aelterer Hintergrund schickt das
@@ -776,6 +792,24 @@ async function start() {
     }
     await idpPruefen();
     if (_idpMeldung) { melde(_idpMeldung); _idpMeldung = ""; }
+    else if (_abgelaufen) melde("Die Anmeldung ist abgelaufen. Bitte neu anmelden.");
+    /* VON SELBST ANMELDEN (gemeldet 2026-12-03: „es wird keine automatische
+     * Anmeldung versucht, das NERVT"). Nur ueber das Firmenkonto – ein Kennwort
+     * wird nie gemerkt – und nur, wenn nichts dagegen spricht:
+     *  - der Server bietet es an (`_idpStatus.aktiv`),
+     *  - die Automatik ist nicht abgeschaltet (Abmelden, gescheiterter oder
+     *    abgebrochener automatischer Versuch – sonst Endlosschleife),
+     *  - kein verpasstes Ergebnis steht gerade zur Anzeige (das IST der
+     *    gescheiterte Versuch von eben),
+     *  - das Zugriffsrecht ist nicht nachweislich weg: die Abfrage verlangt
+     *    eine Benutzergeste, die es hier nicht gibt.
+     * Die Bestaetigung „<Client> meldet sich als <Konto> an" im Anmeldefenster
+     * bleibt (Betreiberentscheid N5) – automatisch ist das OEFFNEN, nicht der
+     * Klick dort. */
+    if (_idpStatus.aktiv && z.idp_auto !== false && !z.idp_meldung
+        && (await hatZugriff(el.basis.value)) !== false) {
+      await idpStarten(true);
+    }
     /* Nach dem Wiederöffnen SAGEN, was passiert ist. Ohne diesen Satz sieht
      * die Maske aus wie beim ersten Mal, und der Benutzer weiß nicht, ob die
      * Erlaubnis angekommen ist – genau das war die Verwirrung hinter „man muss
@@ -1681,20 +1715,33 @@ $("btn-kennwort-zeigen").addEventListener("click", () => {
 });
 
 $("btn-idp").addEventListener("click", async () => {
+  await idpStarten(false);
+});
+
+/** Anmeldung ueber das Firmenkonto – per Knopf (`auto` false) oder beim
+ * Oeffnen von selbst (`auto` true, aus `start()`).
+ * EINE Fassung fuer beide Wege: zwei liefen beim naechsten Feld auseinander. */
+async function idpStarten(auto) {
   const basis = (el.basis.value || "").trim();
-  if (!basis) { melde("Bitte die {marke}-Adresse eintragen."); return; }
+  if (!basis) { if (!auto) melde("Bitte die {marke}-Adresse eintragen."); return; }
   if (!/^https:\/\//i.test(basis)) {
-    melde("Die Adresse muss mit https:// beginnen.");
+    if (!auto) melde("Die Adresse muss mit https:// beginnen.");
     return;
   }
   sperre(true);
   try {
-    // Wie beim Kennwort: ZUERST das Zugriffsrecht – das Einloesen des Codes
-    // geht aus dem Hintergrund an den Server und braucht es.
-    melde("Prüfe das Zugriffsrecht …", true);
-    await zugriffSichern(basis);
-    melde("Anmeldung über das Firmenkonto läuft … (eigenes Fenster)", true);
-    const a = await frage({ art: "idp_anmelden", basis });
+    /* Wie beim Kennwort: ZUERST das Zugriffsrecht – das Einloesen des Codes
+     * geht aus dem Hintergrund an den Server und braucht es. Von selbst wird
+     * NICHT gefragt: `permissions.request` verlangt eine Benutzergeste, und
+     * `start()` laesst den automatischen Weg nur zu, wenn das Recht nicht
+     * nachweislich fehlt. */
+    if (!auto) {
+      melde("Prüfe das Zugriffsrecht …", true);
+      await zugriffSichern(basis);
+    }
+    melde(auto ? "Melde automatisch über das Firmenkonto an … (eigenes Fenster)"
+               : "Anmeldung über das Firmenkonto läuft … (eigenes Fenster)", true);
+    const a = await frage({ art: "idp_anmelden", basis, auto: auto === true });
     // Das Fenster hat das Ende erlebt: die gemerkte Meldung gilt als gezeigt.
     try { await frage({ art: "merken", idp_meldung: "", idp_kennwort: false }); } catch (e) {}
     if (a.angemeldet) {
@@ -1715,7 +1762,7 @@ $("btn-idp").addEventListener("click", async () => {
   } finally {
     sperre(false);
   }
-});
+}
 
 $("btn-anmelden").addEventListener("click", async () => {
   const basis = (el.basis.value || "").trim();

@@ -348,6 +348,23 @@ Kennwortanmeldung, die Freigabe „Jira-Assistent“ wird gleich danach geprüft
 - Wächter `tests/test_browser_addon_idp.js` (der echte `background.js` in einer VM,
   PKCE nachgerechnet), Gegenprobe `tests/gegen_browser_addon_idp.py`.
 
+### Sitzung prüfen und von selbst anmelden (seit 0.13.0)
+
+- **Beim Öffnen wird die gemerkte Sitzung am Server geprüft** (`sitzung_pruefen` →
+  `GET /api/me`). Das Token läuft serverseitig ab (12 h Laufzeit, 2 h Leerlauf); vorher ging
+  der Arbeitsbereich trotzdem auf, und erst der erste Klick meldete „abgelaufen". Drei
+  Antworten: gilt / abgelaufen (401 verwirft das Token) / **nicht feststellbar** (Server nicht
+  erreichbar – die Sitzung bleibt, eine Netzstörung ist keine Abmeldung).
+- **Ohne gültige Sitzung startet die Firmenkonto-Anmeldung von selbst**, wenn der Server sie
+  anbietet. Das Anmeldefenster geht auf; die Bestätigung „<Client> meldet sich als <Konto> an“
+  darin bleibt ein Klick (Betreiberentscheid N5). Kennwörter werden nie gemerkt, ohne IdP
+  bleibt es bei der Maske.
+- **Merker `idp_auto`** (Vorgabe an): **aus** nach *Abmelden* und nach einem automatischen
+  Versuch, der abgebrochen wurde oder scheiterte – sonst holte jedes Öffnen den Benutzer
+  wieder ins Anmeldefenster. Jede gelungene Anmeldung (Firmenkonto oder Kennwort) schaltet
+  ihn wieder an. Von selbst wird **nicht** nach dem Zugriffsrecht gefragt (braucht eine
+  Benutzergeste); fehlt es nachweislich, bleibt es beim Knopf.
+
 ## Voraussetzungen
 
 1. Der **Jira-Skill** ist in Jarvis aktiv und konfiguriert (Adresse + Token).

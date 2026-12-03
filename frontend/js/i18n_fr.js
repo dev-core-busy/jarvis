@@ -6036,6 +6036,7 @@ _I18N.fr = {
     "anadm.kat_kontakt": "Contact : e-mail, téléphone, adresse postale, date de naissance",
     "anadm.kat_finanz": "Données financières et numéros d’identification : IBAN, BIC, carte de crédit, numéro fiscal, numéros d’assuré et de pièce d’identité",
     "anadm.ausnahmen": "Ne jamais masquer (un terme par ligne)",
+    "anadm.speichern_hint": "Tous les interrupteurs agissent immédiatement. « Enregistrer » ne concerne que « S’applique à » et la liste « Ne jamais masquer ».",
     "anadm.erkennung_h": "Détection",
     "anadm.erkennung_hint": "Toujours actifs : règles avec chiffres de contrôle et reconnaissance des noms. Les deux renforts trouvent plus de noms mais coûtent de la mémoire ou du temps.",
     "anadm.gliner": "Reconnaissance renforcée des noms (environ 1 Go de mémoire, chargée à la première utilisation)",

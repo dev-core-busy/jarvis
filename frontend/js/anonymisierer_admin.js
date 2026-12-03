@@ -2,8 +2,15 @@
    Einstellungen → Anonymisierer (Skill "anonymisierer", backend/anonymisierer.py).
 
    - Einstellungen: GET/POST /api/skills/anonymisierer/config (nur Admins).
-     Gespeichert wird ALLES mit einem Knopf; die Schalter zeigen den Stand des
-     Servers (nach dem Speichern neu geladen, nicht aus dem Formular geraten).
+     JEDER SCHALTER SPEICHERT BEIM UMLEGEN SOFORT – nur sein eigenes Feld (der
+     Endpunkt fuehrt Teilaenderungen zusammen). Vorher speicherte ein einziger
+     Knopf alles gesammelt; auf ECHT wurde am 2026-12-03 die verstaerkte
+     Namenserkennung umgelegt und nie gespeichert, weil jeder andere
+     Kippschalter des Projekts ("RDP erlauben") sofort wirkt. Misslingt das
+     Speichern, springt der Schalter zurueck und der Fehler bleibt an der Zeile
+     stehen. Das gilt auch fuer die Datenarten (ebenfalls Kippschalter, sie
+     speichern das ganze Feld `kategorien`). Der Knopf "Speichern" gilt nur noch
+     fuer Auswahlliste und Textfeld (Geltung, Ausnahmeliste).
    - Erkennungsstufen: GET /api/anonymisierer/status.
    - Probe: POST /api/anonymisierer/probe – so saehe das Modell den Text.
    - Forensik: GET /api/anonymisierer/forensik (nur Metadaten), Aufdecken per
@@ -86,8 +93,72 @@
             var sp = $('anadm-speichern'); if (sp) sp.addEventListener('click', function () { self.speichern(); });
             var pr = $('anadm-probe-go'); if (pr) pr.addEventListener('click', function () { self.probe(); });
             var fl = $('anadm-forensik-laden'); if (fl) fl.addEventListener('click', function () { self.forensik(); });
-            // Pflicht an = Vorgaben sind wirkungslos – sichtbar machen statt still.
-            var pf = $('anadm-pflicht'); if (pf) pf.addEventListener('change', function () { self._vorgabenSperren(); });
+            Object.keys(SCHALTER).forEach(function (id) {
+                var el = $(id);
+                // Nur auf `change` hoeren – das <label> schaltet selbst um.
+                if (el) el.addEventListener('change', function () { self.schalterSpeichern(el); });
+            });
+            document.querySelectorAll('.anadm-kat').forEach(function (cb) {
+                cb.addEventListener('change', function () { self.schalterSpeichern(cb); });
+            });
+        },
+
+        _kategorien: function () {
+            var kats = [];
+            document.querySelectorAll('.anadm-kat').forEach(function (cb) { if (cb.checked) kats.push(cb.value); });
+            return kats.join(',');
+        },
+
+        _zeilenStatus: function (el) {
+            var zeile = el.closest('.jv-schalter-zeile') || el.parentNode;
+            var st = zeile.querySelector('.anadm-schalter-status');
+            if (!st) {
+                st = document.createElement('span');
+                st.className = 'anadm-schalter-status';
+                st.setAttribute('role', 'status');
+                st.style.fontSize = '0.8rem';
+                zeile.appendChild(st);
+            }
+            return st;
+        },
+
+        /** Ein Schalter, ein Feld, sofort gespeichert (Ergebnis an der Zeile). */
+        schalterSpeichern: function (el) {
+            var self = this;
+            var istKat = el.classList.contains('anadm-kat');
+            var feld = istKat ? 'kategorien' : SCHALTER[el.id];
+            var wert = !!el.checked;
+            var st = this._zeilenStatus(el);
+            if (st._tm) clearTimeout(st._tm);
+            st.innerHTML = '<span class="jv-pkg-spin" aria-hidden="true"></span> ';
+            st.appendChild(document.createTextNode(t('anadm.speichert', 'Wird gespeichert …')));
+            st.style.color = 'var(--text-secondary)';
+            el.disabled = true;
+            var body = {};
+            body[feld] = istKat ? this._kategorien() : wert;
+            return fetch('/api/skills/anonymisierer/config', {
+                method: 'POST', headers: kopf({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify(body)
+            }).then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (d) {
+                    if (!r.ok || (d && d.success === false)) {
+                        throw new Error((d && (d.error || d.detail)) || ('HTTP ' + r.status));
+                    }
+                });
+            }).then(function () {
+                el.disabled = false;
+                st.textContent = t('anadm.gespeichert', 'Gespeichert.');
+                st.style.color = 'var(--success)';
+                st._tm = setTimeout(function () { st.textContent = ''; }, 3500);
+                self._vorgabenSperren();
+            }).catch(function (e) {
+                // Zurueck auf den Stand des Servers; der Fehler bleibt stehen.
+                el.checked = !wert;
+                el.disabled = false;
+                st.textContent = t('anadm.speichern_fehler', 'Speichern fehlgeschlagen: {e}', { e: e.message });
+                st.style.color = 'var(--danger)';
+                self._vorgabenSperren();
+            });
         },
 
         _vorgabenSperren: function () {
@@ -129,15 +200,10 @@
             });
         },
 
+        /** Nur die Felder des Knopfs "Speichern" – die Schalter speichern selbst. */
         sammeln: function () {
             var body = {};
-            Object.keys(SCHALTER).forEach(function (id) {
-                var el = $(id); if (el) body[SCHALTER[id]] = !!el.checked;
-            });
             var ge = $('anadm-geltung'); body.geltung = ge && ge.value === 'extern' ? 'extern' : 'alle';
-            var kats = [];
-            document.querySelectorAll('.anadm-kat').forEach(function (cb) { if (cb.checked) kats.push(cb.value); });
-            body.kategorien = kats.join(',');
             var au = $('anadm-ausnahmen'); body.ausnahmen = au ? au.value : '';
             return body;
         },

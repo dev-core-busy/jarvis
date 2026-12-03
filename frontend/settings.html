@@ -5546,6 +5546,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <textarea id="anadm-ausnahmen" rows="3" class="config-input" spellcheck="false"
                                               data-tabfill-nein="Begriffe, die nie ersetzt werden – frei vom Administrator gepflegt"></textarea>
                                 </div>
+                                <p class="kb-hint" data-i18n="anadm.speichern_hint">Alle Schalter wirken sofort. „Speichern“ gilt nur für „Gilt für“ und die Liste „Nie ausblenden“.</p>
+                                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:4px 0 6px;">
+                                    <button class="btn-primary" id="anadm-speichern" type="button" data-i18n="common.save" style="flex:0 0 auto;width:auto;">Speichern</button>
+                                    <span id="anadm-status" style="font-size:0.9em;"></span>
+                                </div>
                             </div>
                         </div>
 
@@ -5584,11 +5589,6 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <span class="jv-schalter-text" data-i18n="anadm.confluence">Rückfrage vor dem Schreiben nach Confluence</span>
                                 </div>
                             </div>
-                        </div>
-
-                        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:4px 0 14px;">
-                            <button class="btn-primary" id="anadm-speichern" type="button" data-i18n="common.save" style="flex:0 0 auto;width:auto;">Speichern</button>
-                            <span id="anadm-status" style="font-size:0.9em;"></span>
                         </div>
 
                         <div class="kb-section" id="an-sect-probe">
@@ -7357,9 +7357,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=585"></script>
-    <script src="/static/js/i18n_fr.js?v=59"></script>
-    <script src="/static/js/i18n_nl.js?v=43"></script>
+    <script src="/static/js/i18n.js?v=587"></script>
+    <script src="/static/js/i18n_fr.js?v=61"></script>
+    <script src="/static/js/i18n_nl.js?v=45"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7397,7 +7397,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/sql_admin.js?v=10"></script>
     <script src="/static/js/muster_admin.js?v=4"></script>
     <script src="/static/js/anonym_rueckfrage.js?v=1"></script>
-    <script src="/static/js/anonymisierer_admin.js?v=1"></script>
+    <script src="/static/js/anonymisierer_admin.js?v=2"></script>
     <script src="/static/js/kundenverwaltung.js?v=10"></script>
     <script src="/static/js/support_admin.js?v=13"></script>
     <script src="/static/js/telemetry.js?v=17"></script>

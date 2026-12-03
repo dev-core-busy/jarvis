@@ -11,7 +11,8 @@
  *      `ausblenden: true` sendet; ohne Hinweis kein Knopf; Pflichtfeld sperrt
  *      auch ihn.
  *  [4] Rueckfrage-Dialog: drei Antworten, Escape = Abbruch.
- *  [5] Admin-Reiter: Laden zeigt den Stand des Servers, Speichern schickt
+ *  [5] Admin-Reiter: Laden zeigt den Stand des Servers; jeder Schalter speichert
+ *      SOFORT nur sein Feld (Fehlschlag: zurueck + Fehler an der Zeile); Speichern schickt
  *      genau die Felder; Aufdecken schickt den Code.
  *  [6] i18n: jeder benutzte anon./anadm.-Schluessel steht in DE und EN.
  *
@@ -217,12 +218,47 @@ async function main() {
     check('Kategorien vom Server', JSON.stringify(kats) === '["person","finanz"]', JSON.stringify(kats));
     check('Geltung vom Server', $('anadm-geltung').value === 'extern');
     check('Erkennung: Ausfall wird genannt', /NICHT verfügbar/.test($('anadm-faehig').textContent), $('anadm-faehig').textContent);
-    $('anadm-pflicht').checked = false;
+    // Schalter speichern SOFORT, je nur ihr Feld (ECHT 2026-12-03: umgelegt, nie gespeichert).
+    function posts() {
+        return w5.__abrufe.filter(function (x) { return x.url === '/api/skills/anonymisierer/config' && x.opt.method === 'POST'; })
+            .map(function (x) { return JSON.parse(x.opt.body); });
+    }
+    function umlegen(el) { el.checked = !el.checked; el.dispatchEvent(new w5.Event('change')); }
+    umlegen($('anadm-gliner'));
+    await warte(20);
+    check('Schalter speichert beim Umlegen, nur sein Feld', JSON.stringify(posts()) === '[{"gliner":true}]', JSON.stringify(posts()));
+    const zeileG = $('anadm-gliner').closest('.jv-schalter-zeile');
+    check('Ergebnis an der Zeile des Schalters', zeileG && /Gespeichert/.test(zeileG.textContent), zeileG && zeileG.textContent);
+    umlegen($('anadm-pflicht'));
+    await warte(20);
+    check('Pflicht aus: gespeichert und Vorgaben wieder bedienbar',
+          JSON.stringify(posts()[1]) === '{"pflicht":false}' && $('anadm-vorgabe-chat').disabled === false, JSON.stringify(posts()));
+    const katPerson = w5.document.querySelector('.anadm-kat[value="person"]');
+    umlegen(katPerson);
+    await warte(20);
+    check('Datenart umgelegt: das ganze Feld kategorien gespeichert', JSON.stringify(posts()[2]) === '{"kategorien":"finanz"}', JSON.stringify(posts()));
+    // Fehlschlag: Schalter springt zurueck, Fehler bleibt stehen.
+    const echt = w5.fetch;
+    w5.fetch = global.fetch = function (url, opt) {
+        if (String(url) === '/api/skills/anonymisierer/config' && opt && opt.method === 'POST') {
+            w5.__abrufe.push({ url: url, opt: opt });
+            return Promise.resolve({ ok: false, status: 500, json: function () { return Promise.resolve({ success: false, error: 'kaputt' }); } });
+        }
+        return echt(url, opt);
+    };
+    const vorher = $('anadm-forensik').checked;
+    umlegen($('anadm-forensik'));
+    await warte(20);
+    const zeileF = $('anadm-forensik').closest('.jv-schalter-zeile');
+    check('Fehlschlag: Schalter springt auf den Stand des Servers zurueck', $('anadm-forensik').checked === vorher && $('anadm-forensik').disabled === false);
+    check('Fehlschlag: Fehler bleibt an der Zeile stehen', zeileF && /fehlgeschlagen: kaputt/.test(zeileF.textContent), zeileF && zeileF.textContent);
+    w5.fetch = global.fetch = echt;
+    const n0 = posts().length;
     await w5.AnonymAdmin.speichern();
-    const post = w5.__abrufe.find(function (x) { return x.url === '/api/skills/anonymisierer/config' && x.opt.method === 'POST'; });
-    const body = post ? JSON.parse(post.opt.body) : {};
-    check('Speichern schickt die Felder', post && body.pflicht === false && body.kategorien === 'person,finanz'
-          && body.geltung === 'extern' && body.ausnahmen === 'Contoso' && body.forensik === true, JSON.stringify(body));
+    const knopfBody = posts()[n0] || {};
+    check('Speichern schickt nur Geltung und Ausnahmeliste',
+          JSON.stringify(Object.keys(knopfBody).sort()) === '["ausnahmen","geltung"]' && knopfBody.geltung === 'extern'
+          && knopfBody.ausnahmen === 'Contoso', JSON.stringify(knopfBody));
     await w5.AnonymAdmin.forensik();
     const knopf = w5.document.querySelector('#anadm-forensik-liste button');
     check('Forensik-Liste mit Aufdecken-Knopf', knopf && /max/.test($('anadm-forensik-liste').textContent));

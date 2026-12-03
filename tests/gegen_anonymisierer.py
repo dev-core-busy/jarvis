@@ -106,6 +106,12 @@ PROBEN = [
     ("Admin: Forensik-Schalter nicht gespeichert", "frontend/js/anonymisierer_admin.js",
      "        'anadm-confluence': 'confluence_rueckfrage', 'anadm-forensik': 'forensik'\n",
      "        'anadm-confluence': 'confluence_rueckfrage'\n", "js"),
+    ("Admin: Schalter speichert nicht sofort", "frontend/js/anonymisierer_admin.js",
+     "                if (el) el.addEventListener('change', function () { self.schalterSpeichern(el); });\n", "", "js"),
+    ("Admin: Datenarten speichern nicht sofort", "frontend/js/anonymisierer_admin.js",
+     "                cb.addEventListener('change', function () { self.schalterSpeichern(cb); });\n", "", "js"),
+    ("Admin: Fehlschlag springt nicht zurueck", "frontend/js/anonymisierer_admin.js",
+     "                el.checked = !wert;\n", "", "js"),
     ("Admin: Code nicht bereinigt", "frontend/js/anonymisierer_admin.js",
      "            code = String(code).replace(/\\D/g, '');\n", "", "js"),
 ]

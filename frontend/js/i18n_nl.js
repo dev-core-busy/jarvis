@@ -6037,6 +6037,7 @@ _I18N.nl = {
     "anadm.kat_kontakt": "Contact: e-mail, telefoon, adres, geboortedatum",
     "anadm.kat_finanz": "Financiële gegevens en identificatienummers: IBAN, BIC, creditcard, fiscaal nummer, verzekerings- en identiteitsbewijsnummers",
     "anadm.ausnahmen": "Nooit verbergen (één term per regel)",
+    "anadm.speichern_hint": "Alle schakelaars werken direct. ‘Opslaan’ geldt alleen voor ‘Geldt voor’ en de lijst ‘Nooit verbergen’.",
     "anadm.erkennung_h": "Herkenning",
     "anadm.erkennung_hint": "Altijd actief: regels met controlecijfers en naamherkenning. De twee versterkingen vinden meer namen, maar kosten geheugen of tijd.",
     "anadm.gliner": "Versterkte naamherkenning (ongeveer 1 GB geheugen, laadt bij het eerste gebruik)",

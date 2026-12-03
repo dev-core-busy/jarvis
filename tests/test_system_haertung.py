@@ -27,6 +27,9 @@ Textvorkommen:
     gemeldet, nicht geaendert), remount ueber eine mount-ATTRAPPE.
 12. D3 (Punkt 96): /etc/jarvis nur fuer root und die Gruppe des Dienstes; der
     Modus wird erst gesetzt, wenn die Gruppe stimmt.
+13. B8/F2: Hinweis an der Konsole, und Dienste ohne Geraet maskiert - ueber eine
+    systemctl-ATTRAPPE und ein Ersatzverzeichnis fuer /sys, je Dienst mit der
+    Gegenrichtung (Geraet da = Dienst bleibt an).
 
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 Das zu pruefende Skript kann ueber JARVIS_SYSTEM_HAERTUNG_SKRIPT umgelenkt
@@ -138,6 +141,23 @@ echo "rw,${2#remount,},inode64" > "$o"
 """
 
 
+# Attrappe fuer systemctl (F2): protokolliert jeden Aufruf neben der Wurzel und
+# legt bei "mask" den Verweis auf /dev/null an - wie das echte Werkzeug.
+SYSTEMCTL_ATTRAPPE = r"""#!/bin/bash
+echo "$*" >> "${JARVIS_SYS_WURZEL}.systemctl.log"
+[ "$1 $2" = "mask --now" ] || exit 1
+[ -e "${JARVIS_SYS_WURZEL}.systemctl.kaputt" ] && exit 1
+d="$JARVIS_SYS_WURZEL/etc/systemd/system"; mkdir -p "$d"; ln -s /dev/null "$d/$3"
+"""
+
+
+def systemctl_aufrufe(wurzel):
+    try:
+        return Path(str(wurzel) + ".systemctl.log").read_text().splitlines()
+    except OSError:
+        return []
+
+
 def mount_aufrufe(opts):
     try:
         return [z for z in Path(str(opts) + ".log").read_text().splitlines() if z.strip()]
@@ -167,14 +187,17 @@ def pam_aufrufe(wurzel):
 
 
 def lauf(modus, wurzel, skript=None, test=True, attrappe=True, ipv6_conf=None, nm=None,
-         swaps=None, meminfo=None, shm=None, aide_prog=False, gruppe=None, pfad_vorn=None):
+         swaps=None, meminfo=None, shm=None, aide_prog=False, gruppe=None, pfad_vorn=None, geraete=None):
     env = {k: v for k, v in os.environ.items()
            if k not in ("JARVIS_HAERTUNG_TEST", "JARVIS_SYS_WURZEL")}
     for k in ("JARVIS_VISUDO", "JARVIS_PAM_AUTH_UPDATE", "JARVIS_IP", "JARVIS_IPV6_CONF",
               "JARVIS_NMCLI", "JARVIS_NMCLI_STAND", "JARVIS_PROC_SWAPS", "JARVIS_MEMINFO",
               "JARVIS_SWAPOFF", "JARVIS_MOUNT", "JARVIS_SHM_OPTIONEN", "JARVIS_AIDE_PROG_PRUEFEN",
-              "JARVIS_DIENST_GRUPPE"):
+              "JARVIS_DIENST_GRUPPE", "JARVIS_SYS_GERAETE", "JARVIS_SYSTEMCTL"):
         env.pop(k, None)
+    if test and geraete is not None:
+        env["JARVIS_SYS_GERAETE"] = str(geraete)
+        env["JARVIS_SYSTEMCTL"] = str(SYSTEMCTL_ATTRAPPE_PFAD)
     if test and gruppe:
         env["JARVIS_DIENST_GRUPPE"] = gruppe
     if pfad_vorn:
@@ -340,6 +363,10 @@ pruefe(bool(re.search(r'(?m)^PROC_SWAPS="/proc/swaps"\nMEMINFO="/proc/meminfo"\n
                       r'if \[ -n "\$TEST" \]; then\n\s*PROC_SWAPS="\$\{JARVIS_PROC_SWAPS:-\}"\n'
                       r'\s*MEMINFO="\$\{JARVIS_MEMINFO:-\}"\n\s*SWAPOFF="\$\{JARVIS_SWAPOFF:-\}"\nfi$', _sk)),
        "JARVIS_PROC_SWAPS/JARVIS_MEMINFO/JARVIS_SWAPOFF nur im Testmodus, dort ohne Vorgabe leer")
+pruefe(bool(re.search(r'(?m)^SYS_GERAETE="/sys"\nSYSTEMCTL="systemctl"\n'
+                      r'if \[ -n "\$TEST" \]; then\n\s*SYS_GERAETE="\$\{JARVIS_SYS_GERAETE:-\}"\n'
+                      r'\s*SYSTEMCTL="\$\{JARVIS_SYSTEMCTL:-\}"\nfi$', _sk)),
+       "F2: /sys und systemctl nur im Testmodus ersetzbar, dort ohne Vorgabe leer")
 pruefe(bool(re.search(r'(?m)^MOUNT="mount"\nSHM_OPTIONEN=""\n'
                       r'if \[ -n "\$TEST" \]; then\n\s*MOUNT="\$\{JARVIS_MOUNT:-\}"\n'
                       r'\s*SHM_OPTIONEN="\$\{JARVIS_SHM_OPTIONEN:-\}"\nfi$', _sk)),
@@ -361,6 +388,9 @@ SWAPOFF_ATTRAPPE_PFAD.chmod(0o755)
 MOUNT_ATTRAPPE_PFAD = sandkasten / "mount-attrappe"
 MOUNT_ATTRAPPE_PFAD.write_text(MOUNT_ATTRAPPE, encoding="utf-8")
 MOUNT_ATTRAPPE_PFAD.chmod(0o755)
+SYSTEMCTL_ATTRAPPE_PFAD = sandkasten / "systemctl-attrappe"
+SYSTEMCTL_ATTRAPPE_PFAD.write_text(SYSTEMCTL_ATTRAPPE, encoding="utf-8")
+SYSTEMCTL_ATTRAPPE_PFAD.chmod(0o755)
 try:
     W = sandkasten / "a"
     W.mkdir()
@@ -1019,6 +1049,102 @@ try:
     (W12b / "etc/jarvis").symlink_to(ziel)
     lauf("--anwenden", W12b, gruppe=eigene)
     pruefe(stat.S_IMODE(ziel.stat().st_mode) == 0o755, "ein Verweis wird nicht verfolgt")
+
+    # ── 13. B8/F2: Hinweis an der Konsole, Dienste ohne Geraet ───────────────
+    print("[13] B8 Hinweis, F2 Dienste ohne Geraet")
+    W13 = sandkasten / "dienste"
+    W13.mkdir()
+    ALLE = ["wpa_supplicant", "bluetooth", "blueman-mechanism", "ModemManager", "udisks2"]
+    units = W13 / "usr/lib/systemd/system"
+    units.mkdir(parents=True)
+
+    def geraete_ordner(name, *pfade, wechsel=False):
+        g = sandkasten / name
+        for d in ("class/net", "class/tty", "block/sda"):
+            (g / d).mkdir(parents=True, exist_ok=True)
+        (g / "block/sda/removable").write_text("0\n")
+        for p in pfade:
+            (g / p).mkdir(parents=True)
+        if wechsel:
+            (g / "block/sr0").mkdir()
+            (g / "block/sr0/removable").write_text("1\n")
+        return g
+
+    def masken(wurzel):
+        d = wurzel / "etc/systemd/system"
+        return sorted(p.name[:-8] for p in d.glob("*.service") if p.is_symlink())
+
+    leer = geraete_ordner("sys_leer")
+    lauf("--anwenden", W13)     # alles andere herstellen; ohne Ersatz-/sys keine Dienste
+    for n in ("issue", "issue.net"):
+        # Fehlt die Datei, ist das ein Befund und kein Absturz des Waechters
+        datei = W13 / "etc" / n
+        t = datei.read_text(encoding="utf-8") if datei.is_file() else ""
+        pruefe("berechtigte Administratoren" in t and "Debian" not in t and "#" not in t and t.isascii(),
+               "/etc/%s: Hinweis ohne Debian-Fassung, ohne Kommentarzeile, nur ASCII" % n)
+    rc, out = lauf("--pruefen", W13, geraete=leer)
+    pruefe(rc == 0 and "UNNOETIG" not in out, "nicht installierte Dienste bleiben unerwaehnt (Exit %d)" % rc)
+    for u in ALLE:
+        (units / (u + ".service")).write_text("[Service]\n")
+    rc, out = lauf("--pruefen", W13)
+    pruefe("UNNOETIG" not in out, "Testmodus ohne JARVIS_SYS_GERAETE: keine Aussage ueber den Pruefrechner")
+    rc, out = lauf("--pruefen", W13, geraete=sandkasten / "gibt_es_nicht")
+    pruefe(rc == 0 and "UNNOETIG" not in out, "ohne lesbares /sys gilt kein Dienst als unnoetig (Exit %d)" % rc)
+    rc, out = lauf("--pruefen", W13, geraete=leer)
+    gemeldet = re.findall(r"UNNOETIG\s+(\S+)\.service", out)
+    pruefe(rc == 1 and gemeldet == ALLE and not systemctl_aufrufe(W13),
+           "--pruefen meldet alle fuenf und ruft systemctl nicht auf (%s)" % gemeldet)
+
+    # Gegenrichtung VOR dem Anwenden: je Geraet bleibt genau der zugehoerige Dienst
+    faelle = [
+        ("WLAN", geraete_ordner("sys_wlan", "class/ieee80211/phy0"), None, {"wpa_supplicant"}),
+        ("Bluetooth", geraete_ordner("sys_bt", "class/bluetooth/hci0"), None, {"bluetooth", "blueman-mechanism"}),
+        ("Mobilfunk", geraete_ordner("sys_wwan", "class/wwan/wwan0"), None, {"ModemManager"}),
+        ("Mobilfunk-Schnittstelle", geraete_ordner("sys_wwnet", "class/net/wwan0"), None, {"ModemManager"}),
+        ("serielles USB-Modem", geraete_ordner("sys_usb", "class/tty/ttyUSB0"), None, {"ModemManager"}),
+        ("serielles ACM-Modem", geraete_ordner("sys_acm", "class/tty/ttyACM0"), None, {"ModemManager"}),
+        ("Wechsellaufwerk", geraete_ordner("sys_cd", wechsel=True), None, {"udisks2"}),
+        ("802.1X (NetworkManager)", leer, ("etc/NetworkManager/system-connections/kabel.nmconnection",
+                                           "[connection]\nid=kabel\n[802-1x]\neap=tls;\n"), {"wpa_supplicant"}),
+        ("802.1X (NetworkManager, /run)", leer, ("run/NetworkManager/system-connections/kabel.nmconnection",
+                                                 "[802-1x]\neap=tls;\n"), {"wpa_supplicant"}),
+        ("802.1X (interfaces)", leer, ("etc/network/interfaces", "iface ens1 inet dhcp\n  wpa-driver wired\n"),
+         {"wpa_supplicant"}),
+        ("802.1X (interfaces.d)", leer, ("etc/network/interfaces.d/kabel", "iface ens1 inet dhcp\n  wpa-conf /x\n"),
+         {"wpa_supplicant"}),
+    ]
+    for name, g, datei, bleibt in faelle:
+        Wf = sandkasten / ("fall_" + g.name + ("_" + re.sub(r"\W", "_", datei[0]) if datei else ""))
+        shutil.copytree(W13, Wf, symlinks=True)
+        if datei:
+            (Wf / datei[0]).parent.mkdir(parents=True, exist_ok=True)
+            (Wf / datei[0]).write_text(datei[1])
+        rc, out = lauf("--anwenden", Wf, geraete=g)
+        pruefe(rc == 0 and set(masken(Wf)) == set(ALLE) - bleibt,
+               "%s: genau %s bleibt an (maskiert: %s)" % (name, "/".join(sorted(bleibt)), ",".join(masken(Wf))))
+        rc, out = lauf("--pruefen", Wf, geraete=g)
+        pruefe(rc == 0 and all("bleibt an   %s (" % b in out for b in bleibt),
+               "%s: --pruefen nennt den Grund und meldet nichts (Exit %d)" % (name, rc))
+
+    # systemctl scheitert: laut, und --pruefen meldet es weiter
+    Wk = sandkasten / "dienste_kaputt"
+    shutil.copytree(W13, Wk, symlinks=True)
+    Path(str(Wk) + ".systemctl.kaputt").write_text("")
+    rc, out = lauf("--anwenden", Wk, geraete=leer)
+    pruefe("WARNUNG: udisks2.service liess sich nicht maskieren" in out and "maskiert     " not in out,
+           "gescheitertes mask wird als Warnung gemeldet, nicht als Erfolg")
+
+    rc, out = lauf("--anwenden", W13, geraete=leer)
+    pruefe(systemctl_aufrufe(W13) == ["mask --now %s.service" % u for u in ALLE] and masken(W13) == sorted(ALLE),
+           "--anwenden maskiert alle fuenf, je einmal (%s)" % ",".join(masken(W13)))
+    rc, out = lauf("--anwenden", W13, geraete=leer)
+    pruefe(len(systemctl_aufrufe(W13)) == 5 and "DIENST_" not in out, "zweiter --anwenden ruft systemctl nicht mehr auf")
+    rc, out = lauf("--pruefen", W13, geraete=leer)
+    pruefe(rc == 0, "danach --pruefen 'alles umgesetzt' (Exit %d)" % rc)
+    # Geraet kommt spaeter dazu: sagen, wie es zurueckgeht - nicht still aendern
+    rc, out = lauf("--anwenden", W13, geraete=sandkasten / "sys_cd")
+    pruefe("systemctl unmask udisks2" in out and "udisks2" in masken(W13) and len(systemctl_aufrufe(W13)) == 5,
+           "nachtraegliches Wechsellaufwerk: Hinweis mit Rueckweg, keine Aenderung")
 finally:
     shutil.rmtree(sandkasten, ignore_errors=True)
 

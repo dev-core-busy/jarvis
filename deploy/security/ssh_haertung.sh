@@ -22,9 +22,10 @@
 # und ein Hinweis-Banner. Port 22 bleibt – begrenzt wird er ueber SSH_NETZE.
 #   Weiterleitung aus: ein Tunnel, der VON diesem Server ausgeht (ssh -L als
 #   Client), ist davon nicht betroffen – nur Tunnel durch diesen sshd hindurch.
-#   Banner in einer EIGENEN Datei, nicht in /etc/issue.net: das ist eine
-#   Konfigurationsdatei von base-files, und eine geaenderte laesst
-#   unattended-upgrades jedes base-files-Update wegen der Rueckfrage liegen.
+#   Banner in einer EIGENEN Datei, nicht in /etc/issue.net: so haengt er nicht
+#   an einer Konfigurationsdatei von base-files. (Dass eine geaenderte
+#   /etc/issue.net JEDES base-files-Update aufhielte, stand hier und stimmt
+#   nicht - gemessen 03.12.2026, siehe system_haertung.sh, B8.)
 #
 # WIRKUNGSPRUEFUNG: nach dem Schreiben misst `sshd -T`, ob JEDE Zeile des
 # Drop-ins tatsaechlich gilt. Eine frueher gelesene Datei (z. B. eine von Hand

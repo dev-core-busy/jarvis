@@ -1,6 +1,6 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────────────────
-# Systemhaertung B1-B8, B13, B14, D3 (Punkt 96), D5, D8 und E2 (Teil) der Checkliste "hardening" (Confluence, Seite 342048622)
+# Systemhaertung B1-B8, B13, B14, D3 (Punkt 96), D5, D8, E2 (Teil) und F2 (Punkt 65) der Checkliste "hardening" (Confluence, Seite 342048622)
 # – als root.
 #
 #   bash system_haertung.sh --pruefen     nur melden, nichts aendern
@@ -26,7 +26,20 @@
 #       Caches; dazu der Abgleich als Nachlauf der taeglichen Pruefung
 #       (Drop-in 80-jarvis-abgleich.conf, backend/aide_abgleich.py): der neue
 #       Stand wird nur uebernommen, wenn jede Aenderung erklaert ist
-#   B8  lynis installiert (der Lauf und seine Bewertung sind Handarbeit)
+#   B8  lynis installiert (der Lauf und seine Bewertung sind Handarbeit); dazu
+#       ein Hinweis vor der Anmeldung an der Konsole (/etc/issue, issue.net).
+#       Beide sind Konfigurationsdateien von base-files. Gemessen 03.12.2026 mit
+#       conffile_prompt aus unattended-upgrades: eine geaenderte Datei haelt ein
+#       Update nur auf, wenn das PAKET ihren Inhalt aendert - und der nennt nur
+#       die Hauptversion ("Debian GNU/Linux 13"). Die Rueckfrage kommt also erst
+#       beim Wechsel auf Debian 14, und den macht ein Mensch.
+#   F2  (Punkt 65) Dienste ohne zugehoeriges Geraet maskiert: wpa_supplicant,
+#       bluetooth, blueman-mechanism, ModemManager und udisks2 laufen als root,
+#       obwohl ein Server weder WLAN noch Bluetooth, Modem oder Wechselmedien
+#       hat. JE DIENST mit Schranke (geraet_da): ist das Geraet da, bleibt er an.
+#       wpa_supplicant bleibt ausserdem an, wenn das Kabelnetz 802.1X nutzt -
+#       ohne ihn kaeme der Server dann nicht mehr ins Netz.
+#       Zurueck: systemctl unmask <dienst>
 #   B13 Ueberwachung: jarvis-ueberwachung.timer ruft alle 5 Minuten
 #       backend/ueberwachung.py aus der ROOT-EIGENEN Broker-Kopie auf (nicht
 #       aus /opt/jarvis - Befund K1). Die Datei kommt mit dem Broker-Neustart
@@ -175,6 +188,16 @@ if [ -n "$TEST" ]; then
     MOUNT="${JARVIS_MOUNT:-}"
     SHM_OPTIONEN="${JARVIS_SHM_OPTIONEN:-}"
 fi
+# F2 (Punkt 65): Geraete lesen und Dienste maskieren. Im Testmodus NUR ueber das
+# Ersatzverzeichnis fuer /sys und die systemctl-Attrappe des Waechters, ohne
+# Vorgabe leer - nie die Dienste des Pruefrechners.
+SYS_GERAETE="/sys"
+SYSTEMCTL="systemctl"
+if [ -n "$TEST" ]; then
+    SYS_GERAETE="${JARVIS_SYS_GERAETE:-}"
+    SYSTEMCTL="${JARVIS_SYSTEMCTL:-}"
+fi
+DIENSTE_OHNE_GERAET="wpa_supplicant bluetooth blueman-mechanism ModemManager udisks2"
 SHM_KOMMENTAR="# Haertung E2 (Checkliste 27) - deploy/security/system_haertung.sh: /dev/shm ohne Ausfuehrung"
 SHM_ZEILE="tmpfs /dev/shm tmpfs defaults,nosuid,nodev,noexec 0 0"
 BROKER_CONF="$W/etc/jarvis/broker.conf"
@@ -210,6 +233,14 @@ LOGROTATE='# Haertung B1 (Checkliste 75) - deploy/security/system_haertung.sh
 # reichte das Protokoll nur noch sechs Minuten zurueck, fruehere Ereignisse auf
 # sudoers und den Hauptschluessel waren herausrotiert. 20 x 50 MB = 1 GB.
 AUDITD_WERTE="max_log_file=50 num_logs=20"
+
+# Hinweis vor der Anmeldung an der Konsole. Ohne Umlaute (die Konsole hat vor
+# der Anmeldung nicht immer den passenden Zeichensatz) und ohne Kommentarzeile:
+# agetty zeigt jede Zeile an. Die Angabe der Debian-Fassung entfaellt damit.
+ISSUE='Zugang nur fuer berechtigte Administratoren.
+Anmeldungen und Aktionen werden protokolliert.
+Authorized access only. All activity on this system is logged and monitored.
+Disconnect now if you are not an authorized administrator.'
 
 NEEDRESTART='# Haertung B2 (Checkliste 69) - deploy/security/system_haertung.sh
 # Nur AUFLISTEN, was neu gestartet werden muss - nie selbst neu starten.
@@ -568,6 +599,8 @@ usr/share/pam-configs/jarvis-faillock-vorab|0644|FAILLOCK_VORAB
 etc/sysctl.d/90-haertung-ipv6.conf|0644|SYSCTL_IPV6
 etc/systemd/system/jarvis.service.d/75-swap.conf|0644|SWAP_DROPIN
 etc/systemd/system/jarvis-broker.service.d/75-swap.conf|0644|SWAP_DROPIN
+etc/issue|0644|ISSUE
+etc/issue.net|0644|ISSUE
 "
 
 abweichungen=0
@@ -984,8 +1017,71 @@ konf_rechte() {
     fi
 }
 
+# geraet_da <dienst>: Grund, warum der Dienst gebraucht wird (leer = keiner).
+# Ein unbekannter Dienst gilt als gebraucht - sonst maskierte ein Tippfehler in
+# DIENSTE_OHNE_GERAET einen Dienst ohne jede Pruefung.
+geraet_da() {
+    local s="$SYS_GERAETE" g
+    case "$1" in
+        wpa_supplicant)
+            for g in "$s"/class/ieee80211/*; do [ -e "$g" ] && { echo "WLAN ${g##*/}"; return; }; done
+            # 802.1X am Kabel (NetworkManager bzw. ifupdown)
+            if grep -rqsE '^[[:space:]]*\[802-1x\]' "$W/etc/NetworkManager/system-connections" \
+                    "$W/run/NetworkManager/system-connections" \
+               || grep -rqsE '^[[:space:]]*wpa-' "$W/etc/network/interfaces" "$W/etc/network/interfaces.d"; then
+                echo "802.1X im Kabelnetz"
+            fi ;;
+        bluetooth|blueman-mechanism)
+            for g in "$s"/class/bluetooth/*; do [ -e "$g" ] && { echo "Bluetooth ${g##*/}"; return; }; done ;;
+        ModemManager)
+            for g in "$s"/class/wwan/* "$s"/class/net/wwan* "$s"/class/tty/ttyUSB* "$s"/class/tty/ttyACM*; do
+                [ -e "$g" ] && { echo "Modem ${g##*/}"; return; }
+            done ;;
+        udisks2)
+            for g in "$s"/block/*/removable; do
+                [ "$(cat "$g" 2>/dev/null)" = "1" ] && { g="${g%/removable}"; echo "Wechsellaufwerk ${g##*/}"; return; }
+            done ;;
+        *) echo "unbekannter Dienst" ;;
+    esac
+}
+
+# dienste_ohne_geraet pruefen|anwenden (F2, Punkt 65). Maskiert statt nur
+# abgeschaltet: alle fuenf startet auch ein D-Bus-Aufruf, und dagegen hilft
+# "disable" nicht. Was nicht installiert ist, bleibt unerwaehnt.
+dienste_ohne_geraet() {
+    local aktion="$1" u grund maske
+    # Ohne lesbares /sys ist "kein Geraet" keine Messung - dann nichts tun
+    [ -n "$SYS_GERAETE" ] && [ -d "$SYS_GERAETE/class" ] && [ -d "$SYS_GERAETE/block" ] || return 0
+    for u in $DIENSTE_OHNE_GERAET; do
+        [ -e "$W/usr/lib/systemd/system/$u.service" ] || continue
+        maske="$(readlink "$W/etc/systemd/system/$u.service" 2>/dev/null)"
+        grund="$(geraet_da "$u")"
+        if [ -n "$grund" ]; then
+            if [ "$maske" = "/dev/null" ]; then
+                echo "  HINWEIS: $u ist maskiert, obwohl vorhanden: $grund (zurueck: systemctl unmask $u)"
+            else
+                echo "  bleibt an   $u ($grund)"
+            fi
+            continue
+        fi
+        [ "$maske" = "/dev/null" ] && continue
+        if [ "$aktion" = "pruefen" ]; then
+            echo "  UNNOETIG    $u.service (kein Geraet dafuer vorhanden)"
+            abweichungen=$((abweichungen + 1))
+        elif [ -n "$SYSTEMCTL" ]; then
+            if "$SYSTEMCTL" mask --now "$u.service" >/dev/null 2>&1; then
+                echo "  maskiert     $u.service (kein Geraet dafuer vorhanden)"
+                geaendert="$geaendert DIENST_$u"
+            else
+                echo "WARNUNG: $u.service liess sich nicht maskieren" >&2
+            fi
+        fi
+    done
+}
+
 system_pruefen() {
     pam_pruefen
+    dienste_ohne_geraet pruefen
     konf_rechte pruefen
     ipv6_system pruefen
     swap_fstab pruefen
@@ -1047,6 +1143,7 @@ system_pruefen() {
 
 anwenden_system() {
     pam_aktivieren
+    dienste_ohne_geraet anwenden
     konf_rechte anwenden
     swap_fstab anwenden
     shm_fstab anwenden

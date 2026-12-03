@@ -2373,3 +2373,25 @@ body .wi-section { margin-bottom: var(--jv-abstand); }
     color: var(--text-primary);
 }
 .kb-unterabschnitt > .kb-collapse-body { padding-top: 10px; }
+
+/* BSI Konformitaet (Sicherheit -> "BSI Konformität", bsi_checkliste.js): je Massnahme
+   eine Zeile Zustand | Name + Bezug | "Öffnen". Zustand steht immer auch als Text. */
+.bsi-liste { display: flex; flex-direction: column; gap: 2px; }
+.bsi-gruppe { margin: 12px 0 4px; font-size: .78rem; font-weight: 600; letter-spacing: .02em;
+              text-transform: uppercase; color: var(--text-secondary); }
+.bsi-gruppe:first-child { margin-top: 2px; }
+.bsi-zeile { display: grid; grid-template-columns: minmax(150px, 13em) 1fr auto; gap: 10px;
+             align-items: center; padding: 6px 10px; border-radius: 8px;
+             border: 1px solid var(--border); background: var(--bg-glass); }
+.bsi-status { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: .82rem;
+              color: var(--text-primary); }
+.bsi-zustand { overflow-wrap: anywhere; }
+.bsi-text { min-width: 0; }
+.bsi-titel { font-size: .88rem; color: var(--text-primary); }
+.bsi-bezug { font-size: .74rem; color: var(--text-muted); }
+.bsi-link { white-space: nowrap; }
+.bsi-link-leer { color: var(--text-muted); padding: 0 12px; }
+@media (max-width: 640px) {
+    .bsi-zeile { grid-template-columns: 1fr auto; }
+    .bsi-status { grid-column: 1 / -1; }
+}

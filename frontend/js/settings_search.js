@@ -934,9 +934,25 @@
         });
     }
 
+    // Sprung zu einem beliebigen Element der Einstellungen (BSI-Checkliste,
+    // bsi_checkliste.js): Reiter aus dem umgebenden #settings-tab-<name>, eine
+    // Klapp-Kopfzeile gilt als Abschnitt (wird selbst aufgeklappt).
+    function zumElementVon(el) {
+        if (!el) return false;
+        var reiter = '', p = el;
+        while (p && p !== document.body) {
+            var id = p.id || '';
+            if (id.indexOf('settings-tab-') === 0) { reiter = id.slice(13); break; }
+            p = p.parentNode;
+        }
+        var istKopf = !!(el.classList && el.classList.contains('kb-collapse-header'));
+        return zumElement({ el: el, reiter: reiter, art: istKopf ? 'abschnitt' : 'einstellung' });
+    }
+
     window.SettingsSearch = {
         init: init,
         close: beenden,
+        zumElement: zumElementVon,
         // Fuer Messungen: der gebaute Index bzw. die aktuellen Treffer.
         _index: function () { return _index; },
         // Erzwingt einen Neuaufbau (Messungen, die die Lage veraendern).

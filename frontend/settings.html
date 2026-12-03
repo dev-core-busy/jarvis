@@ -20,7 +20,7 @@
          Wer Inter zwingend will, muss die Dateien selbst ausliefern
          (WOFF2 unter /static/fonts + @font-face) – NICHT wieder extern. -->
     <link rel="icon" href="/static/favicon.png?v=6" type="image/png">
-    <link rel="stylesheet" href="/static/css/theme.css?v=90">
+    <link rel="stylesheet" href="/static/css/theme.css?v=91">
     <link rel="stylesheet" href="/static/css/update_widget.css?v=10">
     <link rel="stylesheet" href="/static/vendor/clippy/clippy.css?v=1">
     <link rel="stylesheet" href="/static/css/avatar.css?v=11">
@@ -6474,51 +6474,6 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                 <div id="settings-tab-security" class="settings-tab-content" style="display:none;">
                     <div class="kb-container">
 
-                        <!-- ── Kennwort ändern ── -->
-                        <div class="kb-section">
-                            <div class="kb-section-header kb-collapse-header is-collapsed" id="sec-sect-pw-hdr">
-                                <h3 data-i18n="security.section_pw">Kennwort ändern</h3>
-                                <span class="sk-sektion-toggle" id="sec-sect-pw-tog">▶</span>
-                            </div>
-                            <div id="sec-sect-pw-body" class="kb-collapse-body" style="display:none;">
-                                <p class="kb-hint" data-i18n-html="security.pw_change_hint">Ändert das Linux-Benutzerkonto <code>jarvis</code> – gilt für die Web-Oberfläche und SSH-Login. <strong>Nicht</strong> das WebDAV-Passwort.</p>
-                                <div class="form-group">
-                                    <label data-i18n="security.current_pw">Aktuelles Kennwort</label>
-                                    <div style="position:relative;width:25%;">
-                                        <input type="password" id="sec-cpw-old" data-i18n-placeholder="security.pw_ph_current" placeholder="Aktuelles Kennwort" autocomplete="current-password" style="width:100%;box-sizing:border-box;padding-right:38px;">
-                                        <button type="button" id="btn-eye-sec-old" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">
-                                            <svg id="ico-eye-sec-old" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                                        </button>
-                                    </div>
-                                </div>
-                                <div class="form-group">
-                                    <label data-i18n="security.new_pw">Neues Kennwort</label>
-                                    <div style="display:flex;align-items:center;gap:8px;">
-                                        <div style="position:relative;width:25%;flex-shrink:0;">
-                                            <input type="password" id="sec-cpw-new" data-i18n-placeholder="security.pw_ph_new" placeholder="Neues Kennwort" autocomplete="new-password" style="width:100%;box-sizing:border-box;padding-right:38px;">
-                                            <button type="button" id="btn-eye-sec-new" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">
-                                                <svg id="ico-eye-sec-new" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                                            </button>
-                                        </div>
-                                        <button type="button" id="sec-cpw-suggest" class="kb-btn-action" data-i18n="security.generate" style="font-size:0.78rem;padding:3px 10px;flex-shrink:0;">🔑 Generieren</button>
-                                    </div>
-                                </div>
-                                <div class="form-group">
-                                    <label data-i18n="security.confirm_pw">Kennwort bestätigen</label>
-                                    <div style="position:relative;width:25%;">
-                                        <input type="password" id="sec-cpw-confirm" data-i18n-placeholder="security.pw_ph_repeat" placeholder="Kennwort wiederholen" autocomplete="new-password" style="width:100%;box-sizing:border-box;padding-right:38px;">
-                                        <button type="button" id="btn-eye-sec-confirm" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">
-                                            <svg id="ico-eye-sec-confirm" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                                        </button>
-                                    </div>
-                                </div>
-                                <div id="sec-cpw-strength" style="font-size:0.8rem;min-height:18px;margin-bottom:8px;width:25%;"></div>
-                                <div id="sec-cpw-error" style="display:none;color:var(--danger);font-size:0.85rem;margin-bottom:10px;"></div>
-                                <div id="sec-cpw-success" style="display:none;color:var(--success);font-size:0.85rem;margin-bottom:10px;"></div>
-                                <button class="kb-btn-action" id="sec-cpw-submit" data-i18n="security.save_pw">Kennwort speichern</button>
-                            </div>
-                        </div>
-
                         <!-- ── Active Directory / LDAP ── -->
                         <div class="kb-section">
                             <div class="kb-section-header kb-collapse-header is-collapsed" id="sec-sect-ad-hdr">
@@ -6722,189 +6677,25 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                             </div>
                         </div>
 
-                        <!-- ── Zwei-Faktor-Authentifizierung ── -->
+                        <!-- ── BSI Konformitaet: Checkliste der zuschaltbaren Haertung (seit 2026-12-03) ──
+                             Zeigt je Option den Zustand des Servers und fuehrt per "Öffnen" zum
+                             Schalter (Logik: bsi_checkliste.js). Die Liste schaltet selbst NICHTS –
+                             geschaltet wird weiter am jeweiligen Container, mit Rueckfrage und
+                             Freigabe-Code. Ueberschrift und Einleitung stehen im Markup, damit die
+                             Einstellungssuche sie findet. -->
                         <div class="kb-section">
-                            <div class="kb-section-header kb-collapse-header is-collapsed" id="sec-sect-2fa-hdr">
-                                <h3 data-i18n="security.section_2fa">Zwei-Faktor-Authentifizierung (2FA)</h3>
-                                <span class="sk-sektion-toggle" id="sec-sect-2fa-tog">▶</span>
+                            <div class="kb-section-header kb-collapse-header" id="sec-sect-bsi-hdr">
+                                <h3><span data-i18n="bsi.titel">BSI Konformität</span> <span id="bsi-badge" class="sec-ssh-badge" style="display:none;"></span></h3>
+                                <span class="sk-sektion-toggle" id="sec-sect-bsi-tog">▼</span>
                             </div>
-                            <div id="sec-sect-2fa-body" class="kb-collapse-body" style="display:none;">
-                                <div id="totp-settings-status" style="margin-bottom:12px;">
-                                    <p style="color:var(--text-secondary);font-size:0.85rem;line-height:1.5;" data-i18n="common.loading">Lade Status…</p>
+                            <div id="sec-sect-bsi-body" class="kb-collapse-body">
+                                <p class="kb-hint" data-i18n="bsi.hinweis">Alle zuschaltbaren Schutzmaßnahmen aus der BSI-Liste und der Härtungs-Checkliste auf einen Blick, mit dem Stand dieses Servers. „Öffnen“ führt zu der Stelle, an der die Maßnahme ein- und ausgeschaltet wird.</p>
+                                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px;">
+                                    <button type="button" id="bsi-neu" class="sec-btn" data-i18n="bsi.neu">Aktualisieren</button>
+                                    <span id="bsi-summe" class="kb-hint" style="margin:0;"></span>
                                 </div>
-                                <button type="button" id="btn-totp-settings-start" class="settings-action-btn" style="display:none;" data-i18n="security.totp_setup_btn">Einrichten</button>
-                                <div id="totp-settings-setup" style="display:none;">
-                                    <div id="totp-settings-qr" style="text-align:center;margin:12px 0;"></div>
-                                    <p style="color:var(--text-muted);font-size:0.78rem;text-align:center;margin-bottom:4px;" data-i18n="security.totp_manual_key">Manueller Schlüssel:</p>
-                                    <code id="totp-settings-secret" style="display:block;text-align:center;font-size:0.85rem;color:var(--accent-hover);background:var(--bg-glass);padding:8px;border-radius:8px;letter-spacing:2px;margin-bottom:12px;user-select:all;cursor:pointer;"></code>
-                                    <div style="display:flex;gap:8px;">
-                                        <input data-tabfill-nein="Einmalcode – nur das Format, kein Wert" type="text" id="totp-settings-code" data-i18n-placeholder="chat.totp_ph" placeholder="6-stelliger Code"
-                                            inputmode="numeric" maxlength="6" autocomplete="one-time-code"
-                                            style="flex:1;background:rgba(var(--fg-rgb),0.05);border:1px solid var(--border);border-radius:var(--radius-md);padding:10px;color:var(--text-primary);font-size:1.1rem;text-align:center;letter-spacing:6px;font-weight:600;font-family:var(--font-mono);outline:none;">
-                                        <button id="btn-totp-settings-verify" class="settings-action-btn" style="white-space:nowrap;" data-i18n="security.totp_activate">Aktivieren</button>
-                                    </div>
-                                </div>
-                                <div id="totp-settings-disable" style="display:none;">
-                                    <div style="display:flex;gap:8px;">
-                                        <input type="password" id="totp-settings-disable-pw" data-i18n-placeholder="security.pw_ph_current" placeholder="Kennwort zur Bestätigung"
-                                            style="flex:1;background:rgba(var(--fg-rgb),0.05);border:1px solid var(--border);border-radius:var(--radius-md);padding:10px;color:var(--text-primary);font-size:0.9rem;outline:none;">
-                                        <button id="btn-totp-settings-disable" class="settings-action-btn" style="background:var(--danger);white-space:nowrap;" data-i18n="security.totp_deactivate">Deaktivieren</button>
-                                    </div>
-                                </div>
-                                <p id="totp-settings-error" style="color:var(--danger);font-size:0.85rem;margin-top:8px;min-height:20px;"></p>
-
-                                <!-- Admin-Teil der 2FA (BSI M3): Administrator-Rechte nur am Zahnrad
-                                     (settings_btn.js), Zuruecksetzen fremder Konten (totp_admin.js) -->
-                                <h4 style="margin:18px 0 6px;" data-i18n="security.admin_zahnrad_h">Administrator-Rechte</h4>
-                                <p class="kb-hint" data-i18n="security.admin_zahnrad_hint">Administratoren werden bei der Anmeldung nicht nach dem Zwei-Faktor-Code gefragt. Ihre Rechte erhalten sie erst mit einem Klick auf das Zahnrad und dem Code – beim ersten Mal wird die Zwei-Faktor-Anmeldung dort eingerichtet. Die Rechte gelten bis zur Abmeldung oder bis „Administration beenden“. In der App, in den Add-ins, in der Browser-Erweiterung und in der AI-Maus gibt es keine Administrator-Rechte – auch nicht bei der Anmeldung mit dem Firmenkonto oder der kennwortlosen Outlook-Anmeldung.</p>
-
-                                <!-- 2FA eines ANDEREN Kontos abschalten (Faktor verloren). Logik: totp_admin.js -->
-                                <h4 style="margin:18px 0 6px;" data-i18n="security.totp_reset_h">Zwei-Faktor-Anmeldung zurücksetzen</h4>
-                                <p class="kb-hint" data-i18n="security.totp_reset_hint">Für Konten, die ihren zweiten Faktor verloren haben (Telefon weg, App neu installiert). Das Konto meldet sich danach nur mit Kennwort an und kann die Zwei-Faktor-Anmeldung neu einrichten.</p>
-                                <div id="sec-totp-list"></div>
-                                <!-- BSI H4 (CSP ohne Inline-Skript, 2026-10-04): ausgelagert nach js/settings_totp.js,
-                                     synchron an derselben Stelle – Zeitpunkt unveraendert. -->
-                                <script src="/static/js/settings_totp.js?v=3"></script>
-                            </div>
-                        </div>
-
-                        <!-- ── Sicherheitsvorfälle (Jailbreak-Schutz) ── -->
-                        <div class="kb-section">
-                            <div class="kb-section-header kb-collapse-header is-collapsed" id="sec-sect-incidents-hdr">
-                                <h3 data-i18n="security.section_incidents">Angriffsprävention und Sicherheitsvorfälle</h3>
-                                <span class="sk-sektion-toggle" id="sec-sect-incidents-tog">▶</span>
-                            </div>
-                            <div id="sec-sect-incidents-body" class="kb-collapse-body" style="display:none;">
-                                <button type="button" id="sec-secdoc-btn" class="sec-btn"
-                                        title="Technische Funktionsbeschreibung der Sicherheitsschicht"
-                                        data-i18n-title="security.doc_btn_title"
-                                        style="margin:0 0 10px;">❓ <span data-i18n="security.doc_btn_label">Funktionsweise &amp; Sicherheitsfeatures</span></button>
-                                <p class="kb-hint" data-i18n="security.incidents_desc">Erkennt Jailbreak- und Prompt-Injection-Versuche in Chat, Support und WhatsApp. Betroffene Konten werden sofort gesperrt – sie können sich noch anmelden und sehen dort nur den Sperr-Hinweis samt Protokoll. Nur ein lokaler Benutzer kann wieder freischalten.</p>
-
-                                <div class="jv-schalter-zeile" style="margin-top:10px;"><label class="toggle-switch"><input type="checkbox" id="sec-guard-enabled" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.guard_enabled">Sicherheitsschicht aktiv</span></div>
-                                <p class="kb-hint" style="margin:2px 0 10px 50px;" data-i18n="security.guard_enabled_desc">Master-Schalter. Ist die Schicht aus, werden keine Eingaben geprüft und keine Konten gesperrt.</p>
-
-                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sec-guard-heuristic" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.guard_heuristic">Muster-Erkennung (Heuristik)</span></div>
-                                <p class="kb-hint" style="margin:2px 0 10px 50px;" data-i18n="security.guard_heuristic_desc">Schnelle, lokale Prüfung gegen bekannte Jailbreak-/Injection-Signaturen (z. B. „ignore all previous instructions"). Kostenlos und sofort; im Protokoll ist nachvollziehbar, welches Muster ausgelöst hat.</p>
-
-                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sec-guard-llm" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.guard_llm">LLM-Klassifikator</span></div>
-                                <p class="kb-hint" style="margin:2px 0 6px 50px;" data-i18n="security.guard_llm_desc">Zusätzliche Bewertung per LLM. Sind beide Optionen aktiv (Hybrid), bestätigt das LLM jeden Heuristik-Verdacht, bevor gesperrt wird (weniger Fehlalarme). Nur LLM aktiv: jede Eingabe wird klassifiziert (robuster, aber Kosten/Latenz je Nachricht).</p>
-
-                                <span id="sec-guard-status" style="font-size:0.82rem;color:var(--text-muted);"></span>
-
-                                <h4 style="margin:18px 0 6px;" data-i18n="security.section_sandbox">Systemschutz / Sandbox (Netzwerk-Benutzer)</h4>
-                                <div id="sec-sandbox-status" class="kb-hint" style="margin:0 0 4px;"></div>
-                                <p class="kb-hint" data-i18n="security.sandbox_desc">Shell-Befehle von Netzwerk-/Domain-Benutzern laufen immer in einer geschützten Umgebung: als eigener, unprivilegierter Betriebssystem-Benutzer, mit eigenem Arbeitsbereich, ohne Zugriff auf lokale Dienste dieses Servers und mit Obergrenzen für Speicher, Prozesse und Rechenzeit. Benutzer ohne Internet-Freigabe haben darin gar kein Netz. Steht diese Umgebung nicht zur Verfügung, werden ihre Shell-Befehle nicht ausgeführt.</p>
-                                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-                                    <button type="button" id="sec-sandbox-setup" data-i18n="security.sandbox_setup" class="sec-btn primary">Aktivieren / Reparieren</button>
-                                    <button type="button" id="sec-sandbox-verify" data-i18n="security.sandbox_verify" class="sec-btn">Isolation testen</button>
-                                </div>
-                                <div id="sec-sandbox-result" style="display:none;font-size:0.78rem;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid;"></div>
-
-                                <div class="jv-schalter-zeile" style="margin-top:14px;"><label class="toggle-switch"><input type="checkbox" id="sec-sandbox-admins" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.sandbox_admins">Sandbox auch für Administratoren</span></div>
-                                <p class="kb-hint" style="margin:2px 0 10px 50px;" data-i18n="security.sandbox_admins_desc">Auch Shell-Befehle lokaler Administratoren laufen dann in der geschützten Umgebung. Der Agent kann für sie per Shell keine Dateien des Dienstes mehr lesen; Befehle mit Systemrechten gehen weiter über die Root-Freigaben. Ausgeschaltet laufen sie wie bisher mit den Rechten des Dienstes und brauchen eine Bestätigung im Chat.</p>
-
-                                <div class="sec-sbx-grenzen" style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin:4px 0 0 0;">
-                                    <label style="display:flex;flex-direction:column;gap:4px;font-size:0.82rem;">
-                                        <span data-i18n="security.sandbox_mem">Speicher je Befehl (MB)</span>
-                                        <input type="number" id="sec-sandbox-mem" min="128" max="65536" step="128" style="width:120px;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.85rem;">
-                                    </label>
-                                    <label style="display:flex;flex-direction:column;gap:4px;font-size:0.82rem;">
-                                        <span data-i18n="security.sandbox_tasks">Prozesse je Befehl</span>
-                                        <input type="number" id="sec-sandbox-tasks" min="16" max="4096" step="16" style="width:120px;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.85rem;">
-                                    </label>
-                                    <label style="display:flex;flex-direction:column;gap:4px;font-size:0.82rem;">
-                                        <span data-i18n="security.sandbox_cpu">Rechenleistung (% eines Kerns)</span>
-                                        <input type="number" id="sec-sandbox-cpu" min="10" max="6400" step="10" style="width:120px;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.85rem;">
-                                    </label>
-                                    <button type="button" id="sec-sandbox-save" data-i18n="security.sandbox_save" class="sec-btn">Grenzen speichern</button>
-                                </div>
-                                <span id="sec-sandbox-cfg-status" style="display:block;font-size:0.82rem;color:var(--text-muted);margin-top:6px;"></span>
-
-                                <!-- ── Unter-Container: Letzte Zugriffs-Verstöße ──
-                                     Eigener Klappbereich, weil die Liste lang wird (bis 150
-                                     Einträge) und den Rest des Abschnitts sonst nach unten
-                                     drückt. Startet zu; die Zahl in der Kopfzeile sagt, ob
-                                     sich das Aufklappen lohnt. -->
-                                <details class="sec-sub" data-sub="violations" id="sec-sub-viol" style="margin-top:18px;">
-                                    <summary>
-                                        <span data-i18n="security.section_violations">Letzte Zugriffs-Verstöße</span>
-                                        <span class="sec-sub-hint" id="sec-viol-count"></span>
-                                    </summary>
-                                    <div class="sec-sub-body">
-                                        <p class="kb-hint" data-i18n="security.violations_desc">Im Tool-Dispatch verweigerte Zugriffe von Netzwerk-Benutzern – zwei Sorten mit entgegengesetzter Bedeutung. VERSTOSS: Angriffsindiz (Secrets, Root, Base64); mehrere davon innerhalb kurzer Zeit sperren das Konto automatisch, lokale Administratoren ausgenommen. GRENZE: eine Sandbox-Schranke, die der Benutzer normal nicht kennen kann (geratener Pfad, Werkzeugwahl des Modells) – wird protokolliert, sperrt nichts und zählt auch später nicht mit.</p>
-                                        <!-- Filter: Benutzer-Pulldown und "nur Angriffsindizien". Der
-                                             Zaehler in der Kopfzeile nennt weiter BEIDE Gesamtzahlen –
-                                             gefiltert wird die Liste, nicht die Aussage darueber, was
-                                             passiert ist.
-                                             ⚠ DIE FILTER STEHEN IM KOERPER, NICHT IM <summary>: dort
-                                             loest jede Aktivierung das Auf-/Zuklappen des <details> aus,
-                                             ein Klick ins Pulldown wuerde den Abschnitt zuklappen. Und
-                                             zwei Filter fuer dieselbe Liste gehoeren nebeneinander. -->
-                                        <div class="sec-viol-filter" id="sec-viol-filterrow">
-                                            <label for="sec-viol-user" data-i18n="security.viol_user_label">Benutzer:</label>
-                                            <select id="sec-viol-user" class="sec-viol-user">
-                                                <option value="" data-i18n="security.viol_all_users">Alle Benutzer</option>
-                                            </select>
-                                            <label class="checkbox-group" id="sec-viol-onlyhard-box"
-                                                   style="display:inline-flex;gap:6px;margin:0;cursor:pointer;">
-                                                <input type="checkbox" id="sec-viol-onlyhard"
-                                                       style="width:16px;height:16px;accent-color:var(--accent);">
-                                                <span data-i18n="security.viol_only_hard">Nur Verstöße</span>
-                                            </label>
-                                        </div>
-                                        <div id="sec-viol-list"></div>
-                                    </div>
-                                </details>
-
-                                <h4 style="margin:18px 0 6px;" data-i18n="security.blocked_accounts">Gesperrte Konten</h4>
-                                <div id="sec-blocked-list"></div>
-
-
-                                <!-- Anmeldeschutz (BSI M3): Konto-Sperren nach Fehlversuchen.
-                                     Die 2FA-Pflicht steht im Abschnitt Zwei-Faktor-Authentifizierung.
-                                     Logik: totp_admin.js -->
-                                <h4 style="margin:18px 0 6px;" data-i18n="security.anmeldeschutz_h">Anmeldeschutz</h4>
-                                <p class="kb-hint" id="sec-anm-hint"></p>
-                                <h5 style="margin:12px 0 6px;color:var(--text-primary);" data-i18n="security.sperren_h">Gerade gesperrte Konten</h5>
-                                <div id="sec-anm-sperren"></div>
-                            </div>
-                        </div>
-
-                        <!-- ── Root-Freigaben (Root-Broker) – eigene, immer sichtbare Sektion ── -->
-                        <div class="kb-section">
-                            <div class="kb-section-header kb-collapse-header" id="sec-sect-broker-hdr">
-                                <h3><span data-i18n="security.section_broker">Root-Freigaben (Root-Broker)</span> <span id="sec-broker-pending-badge" style="display:none;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:0.72rem;font-weight:700;background:rgba(var(--warning-rgb),0.18);border:1px solid rgba(var(--warning-rgb),0.5);color:var(--text-primary);"></span></h3>
-                                <span class="sk-sektion-toggle" id="sec-sect-broker-tog">▼</span>
-                            </div>
-                            <div id="sec-sect-broker-body" class="kb-collapse-body">
-                                <!-- Getrennter Betrieb als Schalter wie "RDP erlauben" (2026-11-29) -->
-                                <div class="jv-schalter-zeile">
-                                    <label class="toggle-switch">
-                                        <input type="checkbox" id="sec-broker-an" disabled />
-                                        <span class="toggle-slider"></span>
-                                    </label>
-                                    <span class="jv-schalter-text" data-i18n="security.broker_schalter">Getrennten Betrieb einschalten</span>
-                                </div>
-                                <button type="button" id="sec-brkdoc-btn" class="sec-btn"
-                                        title="Technische Funktionsbeschreibung der Rechte-Trennung (Root-Broker)"
-                                        data-i18n-title="security.brkdoc_btn_title"
-                                        style="margin:0 0 10px;">❓ <span data-i18n="security.brkdoc_btn_label">Funktionsweise &amp; Sicherheitsfeatures</span></button>
-                                <div id="sec-broker-status" class="kb-hint" style="margin:0 0 4px;"></div>
-                                <p class="kb-hint" data-i18n="security.broker_desc">Im getrennten Betrieb läuft die Benutzeroberfläche unprivilegiert; alles, was root braucht, läuft über den Root-Broker. Jede Root-Operation erscheint hier als auditierbarer Eintrag: Systemoperationen werden automatisch erlaubt (widerrufbar), unbekannte Root-Shell-Befehle des Agenten warten auf deine Freigabe. Entscheidungen wirken sofort.</p>
-                                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-                                    <button type="button" id="sec-broker-refresh" class="sec-btn" data-i18n="security.broker_refresh">Aktualisieren</button>
-                                    <button type="button" id="sec-broker-audit-btn" class="sec-btn" data-i18n="security.broker_audit">Audit-Log anzeigen</button>
-                                </div>
-                                <div id="sec-broker-mode-result" style="display:none;font-size:0.78rem;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid;"></div>
-                                <!-- Audit-Log steht DIREKT unter seinem Knopf, NICHT hinter der
-                                     Freigabeliste: die Liste wird auf einem gewachsenen System
-                                     mehrere Bildschirmseiten lang, und das Ergebnis eines Klicks
-                                     erschien dann weit unterhalb des Sichtfensters (gemeldet
-                                     2026-08-11). Der Kasten scrollt intern (max-height), schiebt
-                                     die Liste also nicht weg. -->
-                                <div id="sec-broker-audit" style="display:none;margin-top:8px;"></div>
-                                <div id="sec-broker-list" style="margin-top:8px;"></div>
+                                <div id="bsi-liste" class="bsi-liste"></div>
+                                <script src="/static/js/bsi_checkliste.js?v=2"></script>
                             </div>
                         </div>
 
@@ -7011,6 +6802,237 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <span id="sec-ssh-n-frist" class="kb-hint" style="margin:0;"></span>
                                 </div>
                                 <div id="sec-ssh-n-result" class="sec-ssh-result" style="display:none;"></div>
+                            </div>
+                        </div>
+
+                        <!-- ── Root-Freigaben (Root-Broker) – eigene, immer sichtbare Sektion ── -->
+                        <div class="kb-section">
+                            <div class="kb-section-header kb-collapse-header" id="sec-sect-broker-hdr">
+                                <h3><span data-i18n="security.section_broker">Root-Freigaben (Root-Broker)</span> <span id="sec-broker-pending-badge" style="display:none;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:0.72rem;font-weight:700;background:rgba(var(--warning-rgb),0.18);border:1px solid rgba(var(--warning-rgb),0.5);color:var(--text-primary);"></span></h3>
+                                <span class="sk-sektion-toggle" id="sec-sect-broker-tog">▼</span>
+                            </div>
+                            <div id="sec-sect-broker-body" class="kb-collapse-body">
+                                <!-- Getrennter Betrieb als Schalter wie "RDP erlauben" (2026-11-29) -->
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch">
+                                        <input type="checkbox" id="sec-broker-an" disabled />
+                                        <span class="toggle-slider"></span>
+                                    </label>
+                                    <span class="jv-schalter-text" data-i18n="security.broker_schalter">Getrennten Betrieb einschalten</span>
+                                </div>
+                                <button type="button" id="sec-brkdoc-btn" class="sec-btn"
+                                        title="Technische Funktionsbeschreibung der Rechte-Trennung (Root-Broker)"
+                                        data-i18n-title="security.brkdoc_btn_title"
+                                        style="margin:0 0 10px;">❓ <span data-i18n="security.brkdoc_btn_label">Funktionsweise &amp; Sicherheitsfeatures</span></button>
+                                <div id="sec-broker-status" class="kb-hint" style="margin:0 0 4px;"></div>
+                                <p class="kb-hint" data-i18n="security.broker_desc">Im getrennten Betrieb läuft die Benutzeroberfläche unprivilegiert; alles, was root braucht, läuft über den Root-Broker. Jede Root-Operation erscheint hier als auditierbarer Eintrag: Systemoperationen werden automatisch erlaubt (widerrufbar), unbekannte Root-Shell-Befehle des Agenten warten auf deine Freigabe. Entscheidungen wirken sofort.</p>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                                    <button type="button" id="sec-broker-refresh" class="sec-btn" data-i18n="security.broker_refresh">Aktualisieren</button>
+                                    <button type="button" id="sec-broker-audit-btn" class="sec-btn" data-i18n="security.broker_audit">Audit-Log anzeigen</button>
+                                </div>
+                                <div id="sec-broker-mode-result" style="display:none;font-size:0.78rem;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid;"></div>
+                                <!-- Audit-Log steht DIREKT unter seinem Knopf, NICHT hinter der
+                                     Freigabeliste: die Liste wird auf einem gewachsenen System
+                                     mehrere Bildschirmseiten lang, und das Ergebnis eines Klicks
+                                     erschien dann weit unterhalb des Sichtfensters (gemeldet
+                                     2026-08-11). Der Kasten scrollt intern (max-height), schiebt
+                                     die Liste also nicht weg. -->
+                                <div id="sec-broker-audit" style="display:none;margin-top:8px;"></div>
+                                <div id="sec-broker-list" style="margin-top:8px;"></div>
+                            </div>
+                        </div>
+
+                        <!-- ── Sicherheitsvorfälle (Jailbreak-Schutz) ── -->
+                        <div class="kb-section">
+                            <div class="kb-section-header kb-collapse-header is-collapsed" id="sec-sect-incidents-hdr">
+                                <h3 data-i18n="security.section_incidents">Angriffsprävention und Sicherheitsvorfälle</h3>
+                                <span class="sk-sektion-toggle" id="sec-sect-incidents-tog">▶</span>
+                            </div>
+                            <div id="sec-sect-incidents-body" class="kb-collapse-body" style="display:none;">
+                                <button type="button" id="sec-secdoc-btn" class="sec-btn"
+                                        title="Technische Funktionsbeschreibung der Sicherheitsschicht"
+                                        data-i18n-title="security.doc_btn_title"
+                                        style="margin:0 0 10px;">❓ <span data-i18n="security.doc_btn_label">Funktionsweise &amp; Sicherheitsfeatures</span></button>
+                                <p class="kb-hint" data-i18n="security.incidents_desc">Erkennt Jailbreak- und Prompt-Injection-Versuche in Chat, Support und WhatsApp. Betroffene Konten werden sofort gesperrt – sie können sich noch anmelden und sehen dort nur den Sperr-Hinweis samt Protokoll. Nur ein lokaler Benutzer kann wieder freischalten.</p>
+
+                                <div class="jv-schalter-zeile" style="margin-top:10px;"><label class="toggle-switch"><input type="checkbox" id="sec-guard-enabled" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.guard_enabled">Sicherheitsschicht aktiv</span></div>
+                                <p class="kb-hint" style="margin:2px 0 10px 50px;" data-i18n="security.guard_enabled_desc">Master-Schalter. Ist die Schicht aus, werden keine Eingaben geprüft und keine Konten gesperrt.</p>
+
+                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sec-guard-heuristic" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.guard_heuristic">Muster-Erkennung (Heuristik)</span></div>
+                                <p class="kb-hint" style="margin:2px 0 10px 50px;" data-i18n="security.guard_heuristic_desc">Schnelle, lokale Prüfung gegen bekannte Jailbreak-/Injection-Signaturen (z. B. „ignore all previous instructions"). Kostenlos und sofort; im Protokoll ist nachvollziehbar, welches Muster ausgelöst hat.</p>
+
+                                <div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sec-guard-llm" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.guard_llm">LLM-Klassifikator</span></div>
+                                <p class="kb-hint" style="margin:2px 0 6px 50px;" data-i18n="security.guard_llm_desc">Zusätzliche Bewertung per LLM. Sind beide Optionen aktiv (Hybrid), bestätigt das LLM jeden Heuristik-Verdacht, bevor gesperrt wird (weniger Fehlalarme). Nur LLM aktiv: jede Eingabe wird klassifiziert (robuster, aber Kosten/Latenz je Nachricht).</p>
+
+                                <span id="sec-guard-status" style="font-size:0.82rem;color:var(--text-muted);"></span>
+
+                                <h4 style="margin:18px 0 6px;" data-i18n="security.section_sandbox">Systemschutz / Sandbox (Netzwerk-Benutzer)</h4>
+                                <div id="sec-sandbox-status" class="kb-hint" style="margin:0 0 4px;"></div>
+                                <p class="kb-hint" data-i18n="security.sandbox_desc">Shell-Befehle von Netzwerk-/Domain-Benutzern laufen immer in einer geschützten Umgebung: als eigener, unprivilegierter Betriebssystem-Benutzer, mit eigenem Arbeitsbereich, ohne Zugriff auf lokale Dienste dieses Servers und mit Obergrenzen für Speicher, Prozesse und Rechenzeit. Benutzer ohne Internet-Freigabe haben darin gar kein Netz. Steht diese Umgebung nicht zur Verfügung, werden ihre Shell-Befehle nicht ausgeführt.</p>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                                    <button type="button" id="sec-sandbox-setup" data-i18n="security.sandbox_setup" class="sec-btn primary">Aktivieren / Reparieren</button>
+                                    <button type="button" id="sec-sandbox-verify" data-i18n="security.sandbox_verify" class="sec-btn">Isolation testen</button>
+                                </div>
+                                <div id="sec-sandbox-result" style="display:none;font-size:0.78rem;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid;"></div>
+
+                                <div class="jv-schalter-zeile" id="sec-sandbox-admins-zeile" style="margin-top:14px;"><label class="toggle-switch"><input type="checkbox" id="sec-sandbox-admins" /><span class="toggle-slider"></span></label><span class="jv-schalter-text" data-i18n="security.sandbox_admins">Sandbox auch für Administratoren</span></div>
+                                <p class="kb-hint" style="margin:2px 0 10px 50px;" data-i18n="security.sandbox_admins_desc">Auch Shell-Befehle lokaler Administratoren laufen dann in der geschützten Umgebung. Der Agent kann für sie per Shell keine Dateien des Dienstes mehr lesen; Befehle mit Systemrechten gehen weiter über die Root-Freigaben. Ausgeschaltet laufen sie wie bisher mit den Rechten des Dienstes und brauchen eine Bestätigung im Chat.</p>
+
+                                <div class="sec-sbx-grenzen" style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin:4px 0 0 0;">
+                                    <label style="display:flex;flex-direction:column;gap:4px;font-size:0.82rem;">
+                                        <span data-i18n="security.sandbox_mem">Speicher je Befehl (MB)</span>
+                                        <input type="number" id="sec-sandbox-mem" min="128" max="65536" step="128" style="width:120px;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.85rem;">
+                                    </label>
+                                    <label style="display:flex;flex-direction:column;gap:4px;font-size:0.82rem;">
+                                        <span data-i18n="security.sandbox_tasks">Prozesse je Befehl</span>
+                                        <input type="number" id="sec-sandbox-tasks" min="16" max="4096" step="16" style="width:120px;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.85rem;">
+                                    </label>
+                                    <label style="display:flex;flex-direction:column;gap:4px;font-size:0.82rem;">
+                                        <span data-i18n="security.sandbox_cpu">Rechenleistung (% eines Kerns)</span>
+                                        <input type="number" id="sec-sandbox-cpu" min="10" max="6400" step="10" style="width:120px;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-glass);color:var(--text-primary);font-size:0.85rem;">
+                                    </label>
+                                    <button type="button" id="sec-sandbox-save" data-i18n="security.sandbox_save" class="sec-btn">Grenzen speichern</button>
+                                </div>
+                                <span id="sec-sandbox-cfg-status" style="display:block;font-size:0.82rem;color:var(--text-muted);margin-top:6px;"></span>
+
+                                <!-- ── Unter-Container: Letzte Zugriffs-Verstöße ──
+                                     Eigener Klappbereich, weil die Liste lang wird (bis 150
+                                     Einträge) und den Rest des Abschnitts sonst nach unten
+                                     drückt. Startet zu; die Zahl in der Kopfzeile sagt, ob
+                                     sich das Aufklappen lohnt. -->
+                                <details class="sec-sub" data-sub="violations" id="sec-sub-viol" style="margin-top:18px;">
+                                    <summary>
+                                        <span data-i18n="security.section_violations">Letzte Zugriffs-Verstöße</span>
+                                        <span class="sec-sub-hint" id="sec-viol-count"></span>
+                                    </summary>
+                                    <div class="sec-sub-body">
+                                        <p class="kb-hint" data-i18n="security.violations_desc">Im Tool-Dispatch verweigerte Zugriffe von Netzwerk-Benutzern – zwei Sorten mit entgegengesetzter Bedeutung. VERSTOSS: Angriffsindiz (Secrets, Root, Base64); mehrere davon innerhalb kurzer Zeit sperren das Konto automatisch, lokale Administratoren ausgenommen. GRENZE: eine Sandbox-Schranke, die der Benutzer normal nicht kennen kann (geratener Pfad, Werkzeugwahl des Modells) – wird protokolliert, sperrt nichts und zählt auch später nicht mit.</p>
+                                        <!-- Filter: Benutzer-Pulldown und "nur Angriffsindizien". Der
+                                             Zaehler in der Kopfzeile nennt weiter BEIDE Gesamtzahlen –
+                                             gefiltert wird die Liste, nicht die Aussage darueber, was
+                                             passiert ist.
+                                             ⚠ DIE FILTER STEHEN IM KOERPER, NICHT IM <summary>: dort
+                                             loest jede Aktivierung das Auf-/Zuklappen des <details> aus,
+                                             ein Klick ins Pulldown wuerde den Abschnitt zuklappen. Und
+                                             zwei Filter fuer dieselbe Liste gehoeren nebeneinander. -->
+                                        <div class="sec-viol-filter" id="sec-viol-filterrow">
+                                            <label for="sec-viol-user" data-i18n="security.viol_user_label">Benutzer:</label>
+                                            <select id="sec-viol-user" class="sec-viol-user">
+                                                <option value="" data-i18n="security.viol_all_users">Alle Benutzer</option>
+                                            </select>
+                                            <label class="checkbox-group" id="sec-viol-onlyhard-box"
+                                                   style="display:inline-flex;gap:6px;margin:0;cursor:pointer;">
+                                                <input type="checkbox" id="sec-viol-onlyhard"
+                                                       style="width:16px;height:16px;accent-color:var(--accent);">
+                                                <span data-i18n="security.viol_only_hard">Nur Verstöße</span>
+                                            </label>
+                                        </div>
+                                        <div id="sec-viol-list"></div>
+                                    </div>
+                                </details>
+
+                                <h4 style="margin:18px 0 6px;" data-i18n="security.blocked_accounts">Gesperrte Konten</h4>
+                                <div id="sec-blocked-list"></div>
+
+
+                                <!-- Anmeldeschutz (BSI M3): Konto-Sperren nach Fehlversuchen.
+                                     Die 2FA-Pflicht steht im Abschnitt Zwei-Faktor-Authentifizierung.
+                                     Logik: totp_admin.js -->
+                                <h4 style="margin:18px 0 6px;" data-i18n="security.anmeldeschutz_h">Anmeldeschutz</h4>
+                                <p class="kb-hint" id="sec-anm-hint"></p>
+                                <h5 style="margin:12px 0 6px;color:var(--text-primary);" data-i18n="security.sperren_h">Gerade gesperrte Konten</h5>
+                                <div id="sec-anm-sperren"></div>
+                            </div>
+                        </div>
+
+                        <!-- ── Zwei-Faktor-Authentifizierung ── -->
+                        <div class="kb-section">
+                            <div class="kb-section-header kb-collapse-header is-collapsed" id="sec-sect-2fa-hdr">
+                                <h3 data-i18n="security.section_2fa">Zwei-Faktor-Authentifizierung (2FA)</h3>
+                                <span class="sk-sektion-toggle" id="sec-sect-2fa-tog">▶</span>
+                            </div>
+                            <div id="sec-sect-2fa-body" class="kb-collapse-body" style="display:none;">
+                                <div id="totp-settings-status" style="margin-bottom:12px;">
+                                    <p style="color:var(--text-secondary);font-size:0.85rem;line-height:1.5;" data-i18n="common.loading">Lade Status…</p>
+                                </div>
+                                <button type="button" id="btn-totp-settings-start" class="settings-action-btn" style="display:none;" data-i18n="security.totp_setup_btn">Einrichten</button>
+                                <div id="totp-settings-setup" style="display:none;">
+                                    <div id="totp-settings-qr" style="text-align:center;margin:12px 0;"></div>
+                                    <p style="color:var(--text-muted);font-size:0.78rem;text-align:center;margin-bottom:4px;" data-i18n="security.totp_manual_key">Manueller Schlüssel:</p>
+                                    <code id="totp-settings-secret" style="display:block;text-align:center;font-size:0.85rem;color:var(--accent-hover);background:var(--bg-glass);padding:8px;border-radius:8px;letter-spacing:2px;margin-bottom:12px;user-select:all;cursor:pointer;"></code>
+                                    <div style="display:flex;gap:8px;">
+                                        <input data-tabfill-nein="Einmalcode – nur das Format, kein Wert" type="text" id="totp-settings-code" data-i18n-placeholder="chat.totp_ph" placeholder="6-stelliger Code"
+                                            inputmode="numeric" maxlength="6" autocomplete="one-time-code"
+                                            style="flex:1;background:rgba(var(--fg-rgb),0.05);border:1px solid var(--border);border-radius:var(--radius-md);padding:10px;color:var(--text-primary);font-size:1.1rem;text-align:center;letter-spacing:6px;font-weight:600;font-family:var(--font-mono);outline:none;">
+                                        <button id="btn-totp-settings-verify" class="settings-action-btn" style="white-space:nowrap;" data-i18n="security.totp_activate">Aktivieren</button>
+                                    </div>
+                                </div>
+                                <div id="totp-settings-disable" style="display:none;">
+                                    <div style="display:flex;gap:8px;">
+                                        <input type="password" id="totp-settings-disable-pw" data-i18n-placeholder="security.pw_ph_current" placeholder="Kennwort zur Bestätigung"
+                                            style="flex:1;background:rgba(var(--fg-rgb),0.05);border:1px solid var(--border);border-radius:var(--radius-md);padding:10px;color:var(--text-primary);font-size:0.9rem;outline:none;">
+                                        <button id="btn-totp-settings-disable" class="settings-action-btn" style="background:var(--danger);white-space:nowrap;" data-i18n="security.totp_deactivate">Deaktivieren</button>
+                                    </div>
+                                </div>
+                                <p id="totp-settings-error" style="color:var(--danger);font-size:0.85rem;margin-top:8px;min-height:20px;"></p>
+
+                                <!-- Admin-Teil der 2FA (BSI M3): Administrator-Rechte nur am Zahnrad
+                                     (settings_btn.js), Zuruecksetzen fremder Konten (totp_admin.js) -->
+                                <h4 style="margin:18px 0 6px;" data-i18n="security.admin_zahnrad_h">Administrator-Rechte</h4>
+                                <p class="kb-hint" data-i18n="security.admin_zahnrad_hint">Administratoren werden bei der Anmeldung nicht nach dem Zwei-Faktor-Code gefragt. Ihre Rechte erhalten sie erst mit einem Klick auf das Zahnrad und dem Code – beim ersten Mal wird die Zwei-Faktor-Anmeldung dort eingerichtet. Die Rechte gelten bis zur Abmeldung oder bis „Administration beenden“. In der App, in den Add-ins, in der Browser-Erweiterung und in der AI-Maus gibt es keine Administrator-Rechte – auch nicht bei der Anmeldung mit dem Firmenkonto oder der kennwortlosen Outlook-Anmeldung.</p>
+
+                                <!-- 2FA eines ANDEREN Kontos abschalten (Faktor verloren). Logik: totp_admin.js -->
+                                <h4 style="margin:18px 0 6px;" data-i18n="security.totp_reset_h">Zwei-Faktor-Anmeldung zurücksetzen</h4>
+                                <p class="kb-hint" data-i18n="security.totp_reset_hint">Für Konten, die ihren zweiten Faktor verloren haben (Telefon weg, App neu installiert). Das Konto meldet sich danach nur mit Kennwort an und kann die Zwei-Faktor-Anmeldung neu einrichten.</p>
+                                <div id="sec-totp-list"></div>
+                                <!-- BSI H4 (CSP ohne Inline-Skript, 2026-10-04): ausgelagert nach js/settings_totp.js,
+                                     synchron an derselben Stelle – Zeitpunkt unveraendert. -->
+                                <script src="/static/js/settings_totp.js?v=3"></script>
+                            </div>
+                        </div>
+
+                        <!-- ── Kennwort ändern ── -->
+                        <div class="kb-section">
+                            <div class="kb-section-header kb-collapse-header is-collapsed" id="sec-sect-pw-hdr">
+                                <h3 data-i18n="security.section_pw">Kennwort ändern</h3>
+                                <span class="sk-sektion-toggle" id="sec-sect-pw-tog">▶</span>
+                            </div>
+                            <div id="sec-sect-pw-body" class="kb-collapse-body" style="display:none;">
+                                <p class="kb-hint" data-i18n-html="security.pw_change_hint">Ändert das Linux-Benutzerkonto <code>jarvis</code> – gilt für die Web-Oberfläche und SSH-Login. <strong>Nicht</strong> das WebDAV-Passwort.</p>
+                                <div class="form-group">
+                                    <label data-i18n="security.current_pw">Aktuelles Kennwort</label>
+                                    <div style="position:relative;width:25%;">
+                                        <input type="password" id="sec-cpw-old" data-i18n-placeholder="security.pw_ph_current" placeholder="Aktuelles Kennwort" autocomplete="current-password" style="width:100%;box-sizing:border-box;padding-right:38px;">
+                                        <button type="button" id="btn-eye-sec-old" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">
+                                            <svg id="ico-eye-sec-old" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label data-i18n="security.new_pw">Neues Kennwort</label>
+                                    <div style="display:flex;align-items:center;gap:8px;">
+                                        <div style="position:relative;width:25%;flex-shrink:0;">
+                                            <input type="password" id="sec-cpw-new" data-i18n-placeholder="security.pw_ph_new" placeholder="Neues Kennwort" autocomplete="new-password" style="width:100%;box-sizing:border-box;padding-right:38px;">
+                                            <button type="button" id="btn-eye-sec-new" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">
+                                                <svg id="ico-eye-sec-new" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                            </button>
+                                        </div>
+                                        <button type="button" id="sec-cpw-suggest" class="kb-btn-action" data-i18n="security.generate" style="font-size:0.78rem;padding:3px 10px;flex-shrink:0;">🔑 Generieren</button>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label data-i18n="security.confirm_pw">Kennwort bestätigen</label>
+                                    <div style="position:relative;width:25%;">
+                                        <input type="password" id="sec-cpw-confirm" data-i18n-placeholder="security.pw_ph_repeat" placeholder="Kennwort wiederholen" autocomplete="new-password" style="width:100%;box-sizing:border-box;padding-right:38px;">
+                                        <button type="button" id="btn-eye-sec-confirm" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">
+                                            <svg id="ico-eye-sec-confirm" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div id="sec-cpw-strength" style="font-size:0.8rem;min-height:18px;margin-bottom:8px;width:25%;"></div>
+                                <div id="sec-cpw-error" style="display:none;color:var(--danger);font-size:0.85rem;margin-bottom:10px;"></div>
+                                <div id="sec-cpw-success" style="display:none;color:var(--success);font-size:0.85rem;margin-bottom:10px;"></div>
+                                <button class="kb-btn-action" id="sec-cpw-submit" data-i18n="security.save_pw">Kennwort speichern</button>
                             </div>
                         </div>
 
@@ -7200,9 +7222,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=582"></script>
-    <script src="/static/js/i18n_fr.js?v=56"></script>
-    <script src="/static/js/i18n_nl.js?v=40"></script>
+    <script src="/static/js/i18n.js?v=583"></script>
+    <script src="/static/js/i18n_fr.js?v=57"></script>
+    <script src="/static/js/i18n_nl.js?v=41"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7271,10 +7293,10 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/model_caps.js?v=9"></script>
     <script src="/static/js/alpha_sort.js?v=3"></script>
     <!-- Suchfeld im Modal-Kopf. VOR app.js: dessen openModal ruft SettingsSearch.init(). -->
-    <script src="/static/js/settings_search.js?v=7"></script>
+    <script src="/static/js/settings_search.js?v=8"></script>
     <script src="/static/js/loeschkonzept.js?v=3"></script>
     <script src="/static/js/wissensgraph_steuerung.js?v=2"></script>
-    <script src="/static/js/app.js?v=290"></script>
+    <script src="/static/js/app.js?v=291"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist) -->
 <script src="/static/vendor/clippy/jquery-3.7.1.min.js"></script>
 <script src="/static/vendor/clippy/clippy.min.js"></script>

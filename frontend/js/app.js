@@ -696,6 +696,8 @@
             _collapseInit([
                 { hdr: 'sec-sect-pw-hdr',  body: 'sec-sect-pw-body',  tog: 'sec-sect-pw-tog'  },
                 { hdr: 'sec-sect-ad-hdr',  body: 'sec-sect-ad-body',  tog: 'sec-sect-ad-tog'  },
+                // BSI Konformitaet: Checkliste der zuschaltbaren Haertung (bsi_checkliste.js)
+                { hdr: 'sec-sect-bsi-hdr', body: 'sec-sect-bsi-body', tog: 'sec-sect-bsi-tog' },
                 { hdr: 'sec-sect-2fa-hdr', body: 'sec-sect-2fa-body', tog: 'sec-sect-2fa-tog' },
                 { hdr: 'sec-sect-incidents-hdr', body: 'sec-sect-incidents-body', tog: 'sec-sect-incidents-tog' },
                 { hdr: 'sec-sect-broker-hdr', body: 'sec-sect-broker-body', tog: 'sec-sect-broker-tog' },

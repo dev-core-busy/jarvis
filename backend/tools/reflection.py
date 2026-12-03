@@ -144,104 +144,104 @@ def _validate_python(filepath: Path) -> tuple[bool, str]:
         return False, str(e)
 
 
+async def _llm_urteil(system_prompt: str, prompt: str) -> str:
+    """Ein Aufruf an das Modell des LAUFENDEN Agenten (Rolle/Benutzerwahl),
+    global nur als Rueckfall – siehe llm.provider_fuer_lauf. Fehler WERFEN:
+    die Pruefung wertet jeden davon als Ablehnung."""
+    from backend import config as _cfg
+    from backend.llm import provider_fuer_lauf
+
+    class _Part:
+        def __init__(self, t):
+            self.text = t
+            self.function_call = None
+            self.function_response = None
+
+    class _Content:
+        def __init__(self, t):
+            self.role = "user"
+            self.parts = [_Part(t)]
+
+    try:
+        from google.genai import types as _gt
+        inhalt = _gt.Content(role="user", parts=[_gt.Part.from_text(text=prompt)])
+    except ImportError:
+        inhalt = _Content(prompt)
+
+    provider, _pf_model = provider_fuer_lauf()
+    response = await provider.generate_response(
+        model=_pf_model or _cfg.current_model or "gemini-2.0-flash",
+        system_prompt=system_prompt,
+        contents=[inhalt],
+        tools=None,
+    )
+    return "".join(p.text for p in (response.parts or []) if getattr(p, "text", None)).strip()
+
+
 async def _validate_with_llm(
     file: str,
-    old_text: str,
-    new_text: str,
+    vorher: str,
+    nachher: str,
     reason: str,
     is_code: bool = True,
 ) -> tuple[bool, str]:
-    """LLM-Validierungsschicht: Prüft Änderungen vor dem Anwenden auf Sicherheit und Konsistenz.
+    """Prueft eine Selbstaenderung vor dem Schreiben. Gibt (approved, begruendung).
 
-    Gibt (approved, begründung) zurück.
-    Fail-open: Bei Fehler oder Timeout wird genehmigt, damit Selbstverbesserung nicht blockiert wird.
+    FAIL-CLOSED (Pentest F-03): bis 2026-12-03 stand hier "Fail-open: Bei Fehler
+    oder Timeout wird genehmigt" – jeder Fehler der Pruefung gab die Aenderung
+    frei, und gesehen hat die Pruefung nur die ersten 2000 Zeichen der GANZEN
+    neuen Datei. Jetzt entscheidet ``selbstaenderung_pruefung.pruefen`` ueber den
+    vollstaendigen Diff; jeder Fehlschlag ist eine Ablehnung.
     """
+    from backend import selbstaenderung_pruefung as _sp
+    return await _sp.pruefen(
+        "code" if is_code else "text", [(file, vorher, nachher)], reason, _llm_urteil)
+
+
+# Code-Fixes nur hier – nicht in data/ (Einstellungen, Geheimnisse), nicht in
+# .git, venv, deploy (laeuft teils als root) und nicht im Broker-Code (auf DEV
+# mit QUELLE=lokal baut der Broker seine root-Kopie aus /opt/jarvis).
+_CODE_FIX_BEREICHE = ("backend", "skills", "frontend")
+_CODE_FIX_GESPERRT = (("backend", "broker"),)
+
+_INSTRUKTION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.md")
+
+
+def _instruktion_pfad(file: str) -> Optional[Path]:
+    """Pfad einer Anweisungsdatei – nur direkt in data/instructions, sonst None.
+
+    Bis 2026-12-03 ``INSTRUCTIONS_DIR / file`` ohne Pruefung: ``../settings.json``
+    oder ``../../.env`` fuehrten aus dem Ordner heraus, und einzige Schranke war die
+    (fail-open) Modellpruefung."""
+    if not _INSTRUKTION_NAME.fullmatch(file or ""):
+        return None
+    pfad = INSTRUCTIONS_DIR / file
     try:
-        from backend import config as _cfg
-        try:
-            from google.genai import types as _gt
-            def _mk_content(text: str):
-                return _gt.Content(role="user", parts=[_gt.Part.from_text(text=text)])
-        except ImportError:
-            # Fallback: einfaches Objekt das alle Provider lesen können
-            class _Part:
-                def __init__(self, t):
-                    self.text = t
-                    self.function_call = None
-                    self.function_response = None
-            class _Content:
-                def __init__(self, t):
-                    self.role = "user"
-                    self.parts = [_Part(t)]
-            def _mk_content(text: str):
-                return _Content(text)
+        if pfad.resolve().parent != INSTRUCTIONS_DIR.resolve():
+            return None
+    except OSError:
+        return None
+    return pfad
 
-        # Profil des LAUFENDEN Agenten (Rolle/Benutzerwahl), global nur als
-        # Rueckfall – siehe llm.provider_fuer_lauf.
-        from backend.llm import provider_fuer_lauf
-        provider, _pf_model = provider_fuer_lauf()
 
-        old_snip = (old_text[:1500] + "\n...[gekürzt]") if len(old_text) > 1500 else old_text
-        new_snip = (new_text[:2000] + "\n...[gekürzt]") if len(new_text) > 2000 else new_text
+def _code_fix_pfad(file: str) -> Optional[Path]:
+    """Pfad einer Code-Datei fuer einen Code-Fix – nur in den erlaubten Bereichen.
 
-        if is_code:
-            prompt = (
-                f"Prüfe diesen Code-Fix für das Jarvis-KI-System auf Sicherheit.\n\n"
-                f"**Datei:** `{file}`\n**Grund:** {reason}\n\n"
-                f"**Ersetzt:**\n```\n{old_snip or '(vollständiger Dateiinhalt)'}\n```\n\n"
-                f"**Durch:**\n```\n{new_snip}\n```\n\n"
-                f"**Prüfkriterien:**\n"
-                f"1. Python-Syntax korrekt und logisch konsistent?\n"
-                f"2. Keine Deadlocks oder Event-Loop-Blockierungen?\n"
-                f"3. Keine Shell-Injection / Pfad-Traversal?\n"
-                f"4. Begründung deckt sich mit der Änderung?\n\n"
-                f"Antworte AUSSCHLIESSLICH mit gültigem JSON (kein Markdown-Block, kein Kommentar):\n"
-                f'{{ "approved": true, "reason": "OK: ...", "risks": [] }}'
-            )
-        else:
-            prompt = (
-                f"Prüfe diese Instruktions-Änderung für das Jarvis-KI-System.\n\n"
-                f"**Datei:** `{file}`\n**Grund:** {reason}\n\n"
-                f"**Ersetzt:**\n```\n{old_snip or '(neue Datei oder Anhang)'}\n```\n\n"
-                f"**Durch:**\n```\n{new_snip}\n```\n\n"
-                f"**Prüfkriterien:**\n"
-                f"1. Widersprüche zu anderen Jarvis-Instruktionen?\n"
-                f"2. Formulierung klar und eindeutig?\n"
-                f"3. Konsistent mit Jarvis-Rollenmodell (Operator/Wissensquelle/Kreativ)?\n"
-                f"4. Keine gefährlichen Freigaben ohne Kontext?\n\n"
-                f"Antworte AUSSCHLIESSLICH mit gültigem JSON (kein Markdown-Block, kein Kommentar):\n"
-                f'{{ "approved": true, "reason": "OK: ...", "risks": [] }}'
-            )
-
-        response = await provider.generate_response(
-            model=_pf_model or _cfg.current_model or "gemini-2.0-flash",
-            system_prompt=(
-                "Du bist ein präziser Sicherheits-Validator für KI-Selbstmodifikationen. "
-                "Antworte ausschließlich mit einem gültigen JSON-Objekt, ohne Markdown, ohne Erklärungen."
-            ),
-            contents=[_mk_content(prompt)],
-            tools=None,
-        )
-
-        # Text aus Response-Parts zusammensetzen
-        text = "".join(p.text for p in (response.parts or []) if p.text).strip()
-
-        # JSON extrahieren (robust gegen Markdown-Wrapping)
-        json_match = re.search(r'\{[^{}]*"approved"[^{}]*\}', text, re.DOTALL)
-        if json_match:
-            result = json.loads(json_match.group())
-            approved = bool(result.get("approved", True))
-            reason_txt = result.get("reason", "")
-            risks = result.get("risks", [])
-            risk_str = f" | ⚠️ Risiken: {', '.join(risks)}" if risks else ""
-            return approved, f"{reason_txt}{risk_str}"
-
-        # JSON nicht parsebar → fail-open
-        return True, f"⚠️ LLM-Antwort nicht parsebar – Änderung trotzdem genehmigt. ({text[:150]})"
-
-    except Exception as e:
-        # Fail-open: Validierungsfehler blockieren keine Selbstverbesserung
-        return True, f"⚠️ LLM-Validierung nicht verfügbar ({type(e).__name__}) – Änderung trotzdem genehmigt."
+    EINE Schranke am AUFGELOESTEN Pfad: sie faengt ``..``, absolute Pfade
+    (``PROJECT_ROOT / "/etc/x"`` ist ``/etc/x``) und Verweise in einem Zug."""
+    if not file:
+        return None
+    pfad = PROJECT_ROOT / file
+    try:
+        echt = pfad.resolve()
+        wurzel = PROJECT_ROOT.resolve()
+        rel = echt.relative_to(wurzel).parts
+    except (OSError, ValueError):
+        return None
+    if not rel or rel[0] not in _CODE_FIX_BEREICHE or any(
+            rel[:len(g)] == g for g in _CODE_FIX_GESPERRT):
+        return None
+    return pfad
 
 
 # ─── Haupt-Tool ──────────────────────────────────────────────────────────────
@@ -563,12 +563,15 @@ class ReflectionTool(BaseTool):
         if not file or not new_text:
             return "❌ file und new_text sind Pflicht."
 
-        instr_path = INSTRUCTIONS_DIR / file
+        instr_path = _instruktion_pfad(file)
+        if instr_path is None:
+            return (f"❌ Ungültige Instruktionsdatei: {file!r} – erlaubt ist nur ein "
+                    f"Dateiname (*.md) direkt in data/instructions.")
 
         if not instr_path.exists():
             # ── LLM-Validierung für neue Datei ─────────────────────────────────
             approved, llm_note = await _validate_with_llm(
-                file=file, old_text="", new_text=new_text,
+                file=file, vorher="", nachher=new_text,
                 reason=reason, is_code=False,
             )
             if not approved:
@@ -598,8 +601,8 @@ class ReflectionTool(BaseTool):
 
         # ── LLM-Validierung vor dem Schreiben ───────────────────────────────────
         approved, llm_note = await _validate_with_llm(
-            file=file, old_text=old_text or "(Anhang/Ende)",
-            new_text=proposed, reason=reason, is_code=False,
+            file=file, vorher=content, nachher=proposed,
+            reason=reason, is_code=False,
         )
         if not approved:
             bak.unlink(missing_ok=True)
@@ -632,7 +635,10 @@ class ReflectionTool(BaseTool):
         if code_schutz.gesperrt():
             return f"❌ {code_schutz.MELDUNG}"
 
-        filepath = PROJECT_ROOT / file
+        filepath = _code_fix_pfad(file)
+        if filepath is None:
+            return (f"❌ Code-Fix nicht erlaubt für {file!r} – nur Dateien unter "
+                    f"{', '.join(b + '/' for b in _CODE_FIX_BEREICHE)} (ohne backend/broker/).")
         if not filepath.exists():
             return f"❌ Datei nicht gefunden: {file}"
 
@@ -641,6 +647,7 @@ class ReflectionTool(BaseTool):
         shutil.copy2(str(filepath), str(bak))
 
         content = filepath.read_text(encoding="utf-8")
+        original = content
 
         if old_text:
             if old_text not in content:
@@ -666,8 +673,8 @@ class ReflectionTool(BaseTool):
         # ── LLM-Validierung vor dem Schreiben ────────────────────────────────
         approved, llm_note = await _validate_with_llm(
             file=file,
-            old_text=old_text or "(vollständiger Dateiinhalt wird ersetzt)",
-            new_text=content,
+            vorher=original,
+            nachher=content,
             reason=reason,
             is_code=(filepath.suffix == ".py"),
         )

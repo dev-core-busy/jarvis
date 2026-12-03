@@ -419,15 +419,59 @@ async def propose(
 
 # ─── Phase 3: VALIDIERUNG ─────────────────────────────────────────────────────
 
+def _abdruck(proposal: dict) -> str:
+    """Abdruck des Inhalts, den eine Pruefung freigegeben hat.
+
+    ``apply_proposal`` wendet nur an, wenn der Vorschlag noch GENAU diesen Inhalt
+    traegt – ein nach der Pruefung veraenderter Vorschlag (Datei unter
+    data/learnings/proposals, neuer Aufruf von propose) ist ungeprueft."""
+    import hashlib
+    kern = {
+        "type": proposal.get("type", ""),
+        "skill_name": proposal.get("skill_name", ""),
+        "target_files": proposal.get("target_files", {}),
+        "code_fix_meta": proposal.get("code_fix_meta", {}),
+    }
+    return hashlib.sha256(
+        json.dumps(kern, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _pruef_aenderungen(proposal: dict) -> list[tuple[str, str, str]]:
+    """Je Datei (datei, vorher, nachher) – was die Anwendung wirklich schreibt."""
+    aenderungen = []
+    meta = proposal.get("code_fix_meta") or {}
+    for rel_path, content in (proposal.get("target_files") or {}).items():
+        if proposal.get("type") == "code_fix" and meta:
+            # Bei code_fix steht im Inhalt das Meta-JSON; ersetzt wird old_text
+            aenderungen.append((rel_path, str(meta.get("old_text", "")),
+                                str(meta.get("new_text", ""))))
+            continue
+        vorher = ""
+        try:
+            ziel = PROJECT_ROOT / rel_path
+            if ziel.is_file():
+                vorher = ziel.read_text(encoding="utf-8")
+        except Exception:
+            vorher = ""
+        aenderungen.append((rel_path, vorher, str(content)))
+    return aenderungen
+
+
 async def validate_proposal(proposal: dict) -> dict:
     """Validiert ein Proposal: Syntax-Check + LLM-Sicherheitsprüfung.
+
+    FAIL-CLOSED (Pentest F-03): bis 2026-12-03 galt ein Vorschlag als genehmigt,
+    wenn die Modellpruefung nicht erreichbar oder ihre Antwort nicht lesbar war,
+    und gesehen hat sie nur 4000 Zeichen Code. Jetzt entscheidet
+    ``selbstaenderung_pruefung.pruefen`` ueber den vollstaendigen Diff; jeder
+    Fehlschlag ist eine Ablehnung, und der Vermerk ist an den Inhalt gebunden.
 
     Gibt das aktualisierte Proposal zurück.
     """
     validation = {
         "syntax_ok": True,
         "syntax_errors": [],
-        "llm_approved": True,
+        "llm_approved": False,
         "llm_note": "",
         "validated_at": datetime.now().isoformat(timespec="seconds"),
     }
@@ -435,75 +479,45 @@ async def validate_proposal(proposal: dict) -> dict:
     target_files: dict = proposal.get("target_files", {})
 
     # ── 1. Syntax-Check aller .py-Dateien ─────────────────────────────────────
+    meta = proposal.get("code_fix_meta") or {}
     for file_path, content in target_files.items():
         if not file_path.endswith(".py"):
             continue
-
-        # Bei code_fix ist content das JSON-Meta, nicht direkt Code
-        if file_path == list(target_files.keys())[-1] and proposal.get("code_fix_meta"):
-            code = proposal["code_fix_meta"].get("new_text", "")
-        else:
-            code = content
-
+        if proposal.get("type") == "code_fix" and meta:
+            # Bei code_fix ist nur ein Ausschnitt bekannt – geprueft wird die
+            # ganze Datei in ReflectionTool._apply_code_fix vor dem Schreiben.
+            continue
+        tmp_path = None
         try:
             with tempfile.NamedTemporaryFile(suffix=".py", mode="w",
                                              encoding="utf-8", delete=False) as tmp:
-                tmp.write(code)
                 tmp_path = tmp.name
+                tmp.write(content)
             py_compile.compile(tmp_path, doraise=True)
         except py_compile.PyCompileError as e:
             validation["syntax_ok"] = False
             validation["syntax_errors"].append(f"{file_path}: {e}")
         except Exception as e:
+            # Pruefung nicht moeglich = nicht bestanden (fail-closed)
+            validation["syntax_ok"] = False
             validation["syntax_errors"].append(f"{file_path} (check-fehler): {e}")
         finally:
-            try:
-                import os
-                os.unlink(tmp_path)
-            except Exception:
-                pass
+            if tmp_path:
+                try:
+                    import os
+                    os.unlink(tmp_path)
+                except Exception:
+                    pass
 
-    # ── 2. LLM-Sicherheitsprüfung ─────────────────────────────────────────────
-    all_code = "\n\n---\n\n".join(
-        f"## {fp}\n```\n{c[:2000]}\n```"
-        for fp, c in target_files.items()
-    )
+    # ── 2. LLM-Sicherheitsprüfung (fail-closed) ───────────────────────────────
+    from backend import selbstaenderung_pruefung as _sp
+    art = "text" if proposal.get("type") == "instruction" else "code"
+    grund = f"{proposal.get('goal', '')} (Typ: {proposal.get('type', '')})"
+    approved, note = await _sp.pruefen(art, _pruef_aenderungen(proposal), grund, _llm_call)
+    validation["llm_approved"] = approved is True
+    validation["llm_note"] = note
 
-    llm_prompt = (
-        f"Prüfe diesen Jarvis-Skill-Vorschlag auf Sicherheit und Korrektheit.\n\n"
-        f"**Ziel:** {proposal.get('goal', '')}\n"
-        f"**Typ:** {proposal.get('type', '')}\n\n"
-        f"**Code:**\n{all_code[:4000]}\n\n"
-        f"**Prüfkriterien:**\n"
-        f"1. Python-Syntax logisch korrekt?\n"
-        f"2. Keine Shell-Injection, Pfad-Traversal, gefährliche eval()/exec()-Aufrufe?\n"
-        f"3. BaseTool korrekt implementiert (name, description, parameters_schema, execute)?\n"
-        f"4. get_tools() vorhanden und gibt Liste zurück?\n"
-        f"5. Generell sicher für ein KI-System?\n\n"
-        f"Antworte AUSSCHLIESSLICH mit JSON (kein Markdown):\n"
-        f'{{ "approved": true, "reason": "OK: ...", "risks": [] }}'
-    )
-
-    try:
-        raw = await _llm_call(
-            system_prompt=(
-                "Du bist ein Sicherheits-Validator für KI-Skill-Code. "
-                "Antworte NUR mit JSON, kein Markdown, keine Erklärungen."
-            ),
-            user_prompt=llm_prompt,
-        )
-        data = _extract_json(raw)
-        if data:
-            validation["llm_approved"] = bool(data.get("approved", True))
-            risks = data.get("risks", [])
-            validation["llm_note"] = data.get("reason", "") + (
-                f" | ⚠️ Risiken: {', '.join(risks)}" if risks else ""
-            )
-        else:
-            validation["llm_note"] = f"⚠️ LLM-Antwort nicht parsebar – genehmigt. ({raw[:150]})"
-    except Exception as e:
-        validation["llm_note"] = f"⚠️ LLM-Validierung nicht verfügbar ({type(e).__name__}) – genehmigt."
-
+    validation["abdruck"] = _abdruck(proposal)
     proposal["validation"] = validation
     proposal["status"] = "validated" if (
         validation["syntax_ok"] and validation["llm_approved"]
@@ -523,6 +537,20 @@ async def apply_proposal(proposal: dict, force: bool = False) -> str:
     status = proposal.get("status", "")
     if status not in ("validated", "proposed", "validation_failed") and not force:
         return f"❌ Proposal hat Status '{status}' – kann nicht angewendet werden."
+
+    # Ungeprueft gibt es nicht (Pentest F-03): bis 2026-12-03 liess sich ein
+    # Vorschlag im Status 'proposed' ohne jede Pruefung anwenden.
+    if status == "proposed" and not force:
+        return (
+            f"❌ Proposal ist noch nicht geprüft – zuerst "
+            f"evolution_validate(proposal_id=\"{proposal.get('id', '')}\")."
+        )
+    if status == "validated" and not force and (
+            (proposal.get("validation") or {}).get("abdruck") != _abdruck(proposal)):
+        return (
+            "❌ Proposal wurde nach der Prüfung verändert – der Prüfvermerk gilt nicht "
+            "mehr. Erneut evolution_validate ausführen."
+        )
 
     if status == "validation_failed" and not force:
         v = proposal.get("validation", {})

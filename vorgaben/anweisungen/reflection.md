@@ -56,7 +56,8 @@ Nur durchführen, wenn:
 **Sicherheitsschicht:**
 Alle Änderungen werden **automatisch durch ein zweites LLM validiert** bevor sie angewendet werden.
 Bei Ablehnung (🛑) wird die Änderung nicht durchgeführt und der Grund wird ausgegeben.
-Bei technischem Fehler der Validierung wird die Änderung trotzdem erlaubt (fail-open).
+Kann die Validierung nicht urteilen (Modell nicht erreichbar, Antwort unklar, Änderung zu groß), wird die Änderung **abgelehnt**. Dann kleiner und gezielter ändern oder später erneut versuchen.
+Anweisungen nur als Dateiname direkt in `data/instructions/` (z. B. `tools.md`), Code-Fixes nur unter `backend/`, `skills/` und `frontend/` (nicht `backend/broker/`).
 
 **Für Code-Fixes (`apply_code_fix`):**
 - Backup wird automatisch angelegt (`.reflection_bak`)

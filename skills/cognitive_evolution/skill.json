@@ -37,12 +37,12 @@
       {
         "name": "evolution_validate",
         "label": "Validieren",
-        "desc": "Phase 3: Syntax-Check + unabhängige LLM-Sicherheitsprüfung des Proposals. Fail-open – blockiert nie dauerhaft."
+        "desc": "Phase 3: Syntax-Check + unabhängige LLM-Sicherheitsprüfung des vollständigen Änderungs-Diffs. Ist die Prüfung nicht möglich oder unklar, gilt der Vorschlag als abgelehnt."
       },
       {
         "name": "evolution_apply",
         "label": "Anwenden",
-        "desc": "Phase 4: Schreibt Dateien, lädt neue Skills oder patcht sich selbst via importlib.reload(). Setzt Status auf 'applied'."
+        "desc": "Phase 4: Schreibt Dateien, lädt neue Skills oder patcht sich selbst via importlib.reload(). Nur geprüfte, seitdem unveränderte Vorschläge. Setzt Status auf 'applied'."
       },
       {
         "name": "evolution_cycle",

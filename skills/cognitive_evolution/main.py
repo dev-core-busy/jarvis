@@ -242,7 +242,8 @@ class EvolutionApplyTool(BaseTool):
 
     async def execute(self, **kwargs) -> str:
         proposal_id = kwargs.get("proposal_id", "")
-        force       = bool(kwargs.get("force", False))
+        # Nur ein echtes true – bool("false") waere True gewesen
+        force       = kwargs.get("force") is True
 
         try:
             proposal = _engine.load_proposal(proposal_id)

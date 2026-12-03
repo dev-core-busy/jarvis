@@ -76,9 +76,15 @@
         .ad-pill:empty { display: none; }
 
         /* ── Reiter ── */
+        /* Seit dem sechsten Reiter (Suche, 2026-12-03) passt die Leiste bei
+           320 px nicht mehr in gleich breite Spalten: jeder Reiter bekommt
+           seine Textbreite, und die Leiste rollt waagrecht, statt Text ueber
+           den Nachbarn laufen zu lassen. */
         .ad-tabs { display: flex; border-bottom: 1px solid var(--border);
-            position: sticky; top: 41px; z-index: 19; background: var(--bg-primary); }
-        .ad-tab { flex: 1 1 0; background: none; border: none; cursor: pointer;
+            position: sticky; top: 41px; z-index: 19; background: var(--bg-primary);
+            overflow-x: auto; scrollbar-width: none; }
+        .ad-tabs::-webkit-scrollbar { display: none; }
+        .ad-tab { flex: 1 0 auto; background: none; border: none; cursor: pointer;
             padding: 8px 2px; font-size: 11.5px; font-weight: 600;
             color: var(--text-muted); font-family: inherit;
             border-bottom: 2px solid transparent; white-space: nowrap; }
@@ -88,9 +94,27 @@
            schmalen Aufgabenfenstern eng. `white-space: nowrap` laesst den Text
            sonst UEBER den Knopf hinauslaufen, statt ihn umzubrechen – bei
            320 px und 286 px gemessen passt es, darunter nicht mehr. */
-        @media (max-width: 300px) {
-            .ad-tab { font-size: 10.5px; padding: 8px 1px; letter-spacing: -0.2px; }
+        @media (max-width: 360px) {
+            .ad-tab { font-size: 10.5px; padding: 8px 3px; letter-spacing: -0.2px; }
         }
+
+        /* ── Postfach-Assistent (postfach.js) ── */
+        .ad-pf-liste { margin-top: 8px; border: 1px solid var(--border); border-radius: 6px;
+            background: var(--bg-secondary); max-height: 340px; overflow-y: auto; }
+        .ad-pf-zeile { display: flex; gap: 7px; align-items: flex-start; padding: 6px 8px;
+            border-bottom: 1px solid var(--border); }
+        .ad-pf-zeile:last-child { border-bottom: none; }
+        .ad-pf-zeile input[type=checkbox] { width: auto; flex: 0 0 auto; margin-top: 3px; }
+        .ad-pf-info { min-width: 0; flex: 1 1 auto; }
+        .ad-linkbtn { background: none; border: none; padding: 0; margin: 0; cursor: pointer;
+            color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; text-align: left;
+            overflow-wrap: anywhere; }
+        .ad-linkbtn:hover { text-decoration: underline; }
+        .ad-linkbtn:disabled { color: var(--text-muted); cursor: default; text-decoration: none; }
+        .ad-pf-quellen { margin-top: 6px; font-size: 11.5px; }
+        .ad-pf-quellen summary { cursor: pointer; color: var(--text-muted); }
+        .ad-pf-quellen ol { margin: 4px 0 0; padding-left: 20px; }
+        .ad-pf-quellen li { margin-bottom: 3px; }
 
         .ad-body { padding: 12px 10px 40px; }
         .ad-sec { margin-bottom: 14px; }
@@ -384,6 +408,7 @@
     </div>
     <div class="ad-tabs">
         <button class="ad-tab is-active" data-tab="mail" data-i18n="addin.tab_mail">Nachricht</button>
+        <button class="ad-tab" data-tab="suche" data-i18n="addin.tab_suche">Suche</button>
         <button class="ad-tab" data-tab="rules" data-i18n="addin.tab_rules">Regeln</button>
         <button class="ad-tab" data-tab="stile" data-i18n="addin.tab_stile">Antwort-Stil</button>
         <button class="ad-tab" data-tab="acct" data-i18n="addin.tab_acct">Postfach</button>
@@ -395,6 +420,13 @@
         <!-- ── Reiter: markierte Nachricht ── -->
         <div class="ad-pane" data-pane="mail">
             <div id="ad-msg-box"></div>
+        </div>
+
+        <!-- ── Reiter: Suche (postfach.js, 2026-12-03) ──
+             Suchen, Nachverfolgen, Auswerten im eigenen Postfach. Gezeichnet
+             von postfach.js, je nach Weg (Outlook liest selbst / Server). -->
+        <div class="ad-pane hidden" data-pane="suche">
+            <div id="ad-suche-box"></div>
         </div>
 
         <!-- ── Reiter: Regeln ── -->
@@ -582,9 +614,9 @@
 <script src="/static/js/icons.js?v=11"></script>
 <script src="/static/js/pwreveal.js?v=5"></script>
 <script src="/static/js/auswahlliste.js?v=1"></script>
-<script src="/static/js/i18n.js?v=590"></script>
-<script src="/static/js/i18n_fr.js?v=64"></script>
-<script src="/static/js/i18n_nl.js?v=48"></script>
+<script src="/static/js/i18n.js?v=591"></script>
+<script src="/static/js/i18n_fr.js?v=65"></script>
+<script src="/static/js/i18n_nl.js?v=49"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
 <script src="/static/js/theme.js?v=3"></script>
 <!-- Branding: setzt Markenfarben, Marken-Namen (.brand-app-name) und das
@@ -593,6 +625,9 @@
      schon auf dem Anmeldebildschirm richtig da. -->
 <script src="/static/js/branding.js?v=31"></script>
 <script src="/static/js/office_idp.js?v=2"></script>
-<script src="/static/addin/addin.js?v=29"></script>
+<script src="/static/addin/ews.js?v=1"></script>
+<script src="/static/addin/postfach.js?v=2"></script>
+<script src="/static/addin/verfassen.js?v=2"></script>
+<script src="/static/addin/addin.js?v=30"></script>
 </body>
 </html>

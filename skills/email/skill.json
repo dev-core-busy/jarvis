@@ -120,6 +120,12 @@
             "description": "Der Ordner, in den DER ADMINISTRATOR die Manifest-Datei legt. Ist hier etwas eingetragen, sieht der Benutzer im Bereich 'E-Mail' diesen Pfad STATT des Download-Knopfes. Leer lassen, wenn sich jeder die Datei selbst holen soll. DAS FELD VERTEILT NICHTS - es sagt den Benutzern nur, wohin die Datei gelegt wurde. Wird ueber den Reiter gepflegt.",
             "default": ""
         },
+        "addin_client_ews": {
+            "type": "boolean",
+            "label": "Outlook-Add-in darf das Postfach selbst lesen",
+            "description": "Suche, Gespraechsverlauf und Nachverfolgung im Outlook-Add-in liest dann Outlook selbst (makeEwsRequestAsync) - der Server braucht dafuer keine Zugangsdaten. Das Manifest traegt dafuer das Recht ReadWriteMailbox; das Add-in nutzt nur lesende Abfragen. Nach dem Umschalten die Manifest-Datei neu verteilen. Wird ueber den Reiter gepflegt.",
+            "default": false
+        },
         "takt_sekunden": {
             "type": "number",
             "label": "Pruefabstand des Zeitplans (Sekunden)",

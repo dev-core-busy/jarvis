@@ -1246,6 +1246,27 @@ def server_zugriff(user: str) -> bool:
     return bool(un) and ":" not in un and un in server_zugriff_liste()
 
 
+ADDIN_CLIENT_EWS = "addin_client_ews"
+
+
+def addin_client_ews(cfg: dict | None = None) -> bool:
+    """Darf das Outlook-Add-in das Postfach SELBST lesen (Weg B, 2026-12-03)?
+
+    Schalter des Administrators unter Einstellungen → E-Mail. Ist er an, traegt
+    das erzeugte Manifest das Recht ``ReadWriteMailbox`` (``addin.berechtigung``)
+    und das Add-in liest Suche, Gespraechsverlauf und Nachverfolgung per
+    ``makeEwsRequestAsync`` – ohne gespeicherte Zugangsdaten auf dem Server.
+    Vorgabe AUS; ein unlesbarer Wert gilt als AUS (fail-closed: das hoehere
+    Recht entsteht nur auf ausdrueckliche Entscheidung)."""
+    try:
+        wert = (cfg if cfg is not None else skill_config() or {}).get(ADDIN_CLIENT_EWS)
+    except Exception:  # noqa: BLE001
+        return False
+    if isinstance(wert, str):
+        return wert.strip().lower() in ("1", "true", "ja", "an", "on")
+    return wert is True
+
+
 def konto_fuer(user: str, trotz_aussetzer: bool = False) -> MailKonto:
     """Baut das vollstaendige ``MailKonto``: Serverteil (Skill) + Benutzerteil.
 

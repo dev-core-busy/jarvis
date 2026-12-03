@@ -144,6 +144,8 @@ class MailNachricht:
     kategorien: list[str] = field(default_factory=list)
     anhaenge: list[str] = field(default_factory=list)
     hat_anhaenge: bool = False
+    # Gespraechskennung (EWS ConversationId) – nur Suche/Verlauf setzen sie.
+    gespraech: str = ""
     # Was beim Einlesen wegfiel (unsichtbarer Text, ``mail_sichtbar.hinweis``) –
     # ein eigenes Feld, damit es nie als Zitat in einer Antwort landet.
     hinweis: str = ""
@@ -646,8 +648,16 @@ class _Ews:
         raise MailFehler("Nachricht %s nicht gefunden." % msg_id, "nicht_da", "ews")
 
     def lesen(self, msg_id: str, ordner: str = "") -> MailNachricht:
-        m = self._suche_item(msg_id)
-        n = self._kopf(m, ordner or "")
+        return self._voll(self._suche_item(msg_id), ordner or "")
+
+    def _voll(self, m, ordner: str) -> MailNachricht:
+        """Kopf UND sichtbarer Text eines vollstaendig geladenen Elements.
+
+        Eigene Funktion seit dem Gespraechsverlauf (2026-12-03): ``verlauf``
+        laedt mehrere Elemente auf einmal und muss den Text auf DEMSELBEN Weg
+        gewinnen wie ``lesen`` – zwei Fassungen der Sichtbarkeitspruefung waeren
+        die Luecke, durch die unsichtbarer Text doch ins Modell kommt."""
+        n = self._kopf(m, ordner)
         try:
             roh = getattr(m, "body", None) or ""
             # exchangelib: ``HTMLBody`` traegt body_type "HTML", ``Body`` "Text".
@@ -661,6 +671,168 @@ class _Ews:
         except Exception as e:  # noqa: BLE001
             raise _einordnen(e, "ews") from e
         return n
+
+    # ── Suche und Gespraechsverlauf (Outlook-Add-in, 2026-12-03) ────────────
+    #
+    # GEMESSEN AM EXCHANGE 2019 IM HAUS (CU15), bevor gebaut wurde:
+    # * AQS (``QueryString``) taugt hier NICHT: Feldschluessel wie
+    #   ``hasattachments:true`` lieferten 0 Treffer, waehrend der Feldfilter auf
+    #   ``has_attachments`` 5 fand; ueber mehrere Ordner bricht AQS mit
+    #   ``ErrorInvalidOperation`` ab, im Ordner ``AllItems`` liefert es 0.
+    # * Feldfilter (Restriction) funktionieren, auch im versteckten Suchordner
+    #   ``AllItems`` unter der Wurzel: Volltext ueber alle Ordner 1,4 s, wenn
+    #   zusaetzlich auf die Nachrichtenklasse ``IPM.Note`` eingeschraenkt wird
+    #   (ohne diese Einschraenkung 5,4 s).
+    # * Gespraech ueber ``AllItems`` 1,3 s, ueber alle 450 Ordner einzeln
+    #   2,5–4 s mit demselben Ergebnis – ``AllItems`` zuerst, die Ordnerliste
+    #   ist der Rueckfall.
+
+    def _alle_items(self, acc):
+        """Der Suchordner ``AllItems`` (Exchange 2013+), sonst ``None``."""
+        try:
+            return acc.root / "AllItems"
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _ausgenommen(self, acc) -> set:
+        """Ordnerkennungen, deren Inhalt nie in Suche oder Verlauf gehoert.
+
+        Papierkorb und Junk: ein Gespraech, das jemand weggeworfen hat, ist kein
+        offener Vorgang; Entwuerfe: ein nicht gesendeter Text ist keine
+        Nachricht des Gespraechs. Jeder Ordner wird EINZELN geschuetzt geholt –
+        ein unbekannter Standardordner wirft beim Zugriff (siehe ``_suche_item``)."""
+        raus = set()
+        for name in ("trash", "junk", "drafts"):
+            try:
+                f = getattr(acc, name, None)
+                if f is not None and getattr(f, "id", None):
+                    raus.add(f.id)
+            except Exception:  # noqa: BLE001
+                continue
+        return raus
+
+    def _nachrichten_ordner(self, acc) -> list:
+        try:
+            return [f for f in acc.msg_folder_root.walk()
+                    if getattr(f, "CONTAINER_CLASS", None) in (None, "IPF.Note")]
+        except Exception as e:  # noqa: BLE001
+            raise _einordnen(e, "ews") from e
+
+    def _restriktion(self, kriterien: dict):
+        """Feldfilter aus den GEPRUEFTEN Kriterien (``mail_postfach.filter_norm``).
+
+        Hier wird nichts mehr geprueft, nur uebersetzt – die Schranke steht an
+        EINER Stelle. Der Text geht als Wert in ``Contains``, nie als Abfrage-
+        Sprache: ein Doppelpunkt oder ``OR`` im Suchwort ist hier ein Zeichen,
+        kein Operator."""
+        xl = self._lib()
+        q = xl.Q(item_class__startswith="IPM.Note")
+        k = kriterien or {}
+        if k.get("text"):
+            q &= (xl.Q(subject__contains=k["text"]) | xl.Q(body__contains=k["text"]))
+        if k.get("von"):
+            q &= xl.Q(sender__contains=k["von"])
+        if k.get("seit"):
+            q &= xl.Q(datetime_received__gte=self._dt(k["seit"]))
+        if k.get("bis"):
+            q &= xl.Q(datetime_received__lt=self._dt(k["bis"]))
+        if k.get("ungelesen"):
+            q &= xl.Q(is_read=False)
+        if k.get("anhang"):
+            q &= xl.Q(has_attachments=True)
+        return q
+
+    _KOPF_FELDER = ("id", "subject", "sender", "to_recipients", "cc_recipients",
+                    "datetime_received", "is_read", "categories", "has_attachments",
+                    "message_id", "conversation_id", "parent_folder_id")
+
+    def _kopf_mit_gespraech(self, m, ordner: str) -> MailNachricht:
+        n = self._kopf(m, ordner)
+        cid = getattr(m, "conversation_id", None)
+        n.gespraech = str(getattr(cid, "id", "") or "") if cid else ""
+        return n
+
+    def suchen(self, kriterien: dict, limit: int = 25) -> list[MailNachricht]:
+        """Kopfdaten passender Nachrichten, neueste zuerst.
+
+        ``kriterien["ordner"]``: ``""`` = alle Ordner (``AllItems``),
+        ``inbox``/``sent`` oder ein Ordnername wie bei ``liste``."""
+        acc = self._konto()
+        k = kriterien or {}
+        ordner = str(k.get("ordner") or "")
+        ausgenommen = self._ausgenommen(acc)
+        try:
+            if ordner:
+                quellen = [(self._ordner(ordner), ordner)]
+            else:
+                ai = self._alle_items(acc)
+                quellen = [(ai, "")] if ai is not None else []
+            if not quellen:
+                from exchangelib.folders import FolderCollection  # noqa: PLC0415
+                fc = FolderCollection(account=acc, folders=self._nachrichten_ordner(acc))
+                quellen = [(fc, "")]
+            f, pfad = quellen[0]
+            q = f.filter(self._restriktion(k)).order_by("-datetime_received")
+            q = q.only(*self._KOPF_FELDER)
+            raus = []
+            # Reserve fuer das Aussortieren von Papierkorb/Junk/Entwuerfen
+            for m in q[:max(1, int(limit)) * 2]:
+                pid = getattr(getattr(m, "parent_folder_id", None), "id", None)
+                if pid and pid in ausgenommen:
+                    continue
+                raus.append(self._kopf_mit_gespraech(m, pfad))
+                if len(raus) >= int(limit):
+                    break
+            return raus
+        except MailFehler:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise _einordnen(e, "ews") from e
+
+    def verlauf(self, gespraech: str, limit: int = 50) -> list[MailNachricht]:
+        """Alle Nachrichten EINES Gespraechs, aelteste zuerst, MIT Text.
+
+        ``gespraech`` ist die ConversationId, wie Outlook sie als
+        ``item.conversationId`` liefert (EWS-Form). Nur das eigene Postfach."""
+        acc, xl = self._konto(), self._lib()
+        try:
+            from exchangelib.properties import ConversationId  # noqa: PLC0415
+            cid = ConversationId(id=str(gespraech))
+        except Exception as e:  # noqa: BLE001
+            raise _einordnen(e, "ews") from e
+        ausgenommen = self._ausgenommen(acc)
+        try:
+            ai = self._alle_items(acc)
+            try:
+                if ai is None:
+                    raise LookupError("AllItems fehlt")
+                koepfe = list(ai.filter(conversation_id=cid)
+                              .only("id", "changekey", "parent_folder_id",
+                                    "datetime_received")[:max(1, int(limit)) * 2])
+            except Exception:  # noqa: BLE001
+                from exchangelib.folders import FolderCollection  # noqa: PLC0415
+                fc = FolderCollection(account=acc, folders=self._nachrichten_ordner(acc))
+                koepfe = list(fc.filter(conversation_id=cid)
+                              .only("id", "changekey", "parent_folder_id",
+                                    "datetime_received")[:max(1, int(limit)) * 2])
+            koepfe = [m for m in koepfe
+                      if getattr(getattr(m, "parent_folder_id", None), "id", None)
+                      not in ausgenommen]
+            koepfe.sort(key=lambda m: _stempel(getattr(m, "datetime_received", None)))
+            koepfe = koepfe[-max(1, int(limit)):]       # die neuesten, falls zu viele
+            raus = []
+            for m in acc.fetch(ids=[(m.id, getattr(m, "changekey", None)) for m in koepfe]):
+                if isinstance(m, Exception):
+                    continue
+                n = self._voll(m, "")
+                n.gespraech = str(gespraech)
+                raus.append(n)
+            raus.sort(key=lambda n: n.zeitstempel)
+            return raus
+        except MailFehler:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise _einordnen(e, "ews") from e
 
     # ── Schreiben ───────────────────────────────────────────────────────────
     def senden(self, an, betreff: str, text: str, cc=None, entwurf: bool = False,
@@ -1149,6 +1321,52 @@ class _Imap:
         except Exception:  # noqa: BLE001
             return wert or ""
 
+    def suchen(self, kriterien: dict, limit: int = 25) -> list[MailNachricht]:
+        """Suche ueber IMAP – nur in EINEM Ordner (IMAP kennt keine Suche ueber
+        alle Ordner; ohne Angabe gilt der Posteingang, und das sagt die
+        Oberflaeche dazu)."""
+        k = kriterien or {}
+        ordner = str(k.get("ordner") or "")
+        if ordner.lower() == "sent":
+            ordner = self.konto.ordner_gesendet or "Sent"
+        c, name = self._waehlen(ordner if ordner.lower() not in ("inbox",) else "",
+                                schreibbar=False)
+        kriterien = []
+        if k.get("seit"):
+            tag = datetime.fromtimestamp(k["seit"], timezone.utc)
+            kriterien += ["SINCE", tag.strftime("%d-%b-%Y")]
+        if k.get("bis"):
+            tag = datetime.fromtimestamp(k["bis"], timezone.utc)
+            kriterien += ["BEFORE", tag.strftime("%d-%b-%Y")]
+        if k.get("ungelesen"):
+            kriterien.append("UNSEEN")
+        for feld, schluessel in (("text", "TEXT"), ("von", "FROM")):
+            if k.get(feld):
+                kriterien += [schluessel, '"%s"' % str(k[feld]).replace('"', "").replace("\\", "")]
+        if not kriterien:
+            kriterien = ["ALL"]
+        try:
+            # Wie ``liste``: ohne Zeichensatz-Angabe. Nicht-ASCII-Suchwoerter
+            # kann nicht jeder IMAP-Server; der Kanal ist hier ohnehin der Rueckfall.
+            typ, daten = c.uid("SEARCH", None, *kriterien)
+            if typ != "OK":
+                return []
+            uids = (daten[0] or b"").split()[-max(1, int(limit)):]
+            raus = []
+            for uid in reversed(uids):
+                n = self._kopf(c, uid, name)
+                if n is not None:
+                    raus.append(n)
+            return raus
+        except Exception as e:  # noqa: BLE001
+            raise _einordnen(e, "imap") from e
+
+    def verlauf(self, gespraech: str, limit: int = 50) -> list[MailNachricht]:
+        raise MailFehler(
+            "Den Gesprächsverlauf kann der Server nur über EWS (Exchange) "
+            "zusammenstellen – über IMAP gibt es keine Gesprächskennung.",
+            "eingabe", "imap")
+
     def lesen(self, msg_id: str, ordner: str = "") -> MailNachricht:
         c, name = self._waehlen(ordner, schreibbar=False)
         try:
@@ -1494,7 +1712,7 @@ class _Imap:
 
 _OPERATIONEN = ("test", "ordner_liste", "liste", "lesen", "senden", "antworten",
                 "weiterleiten", "verschieben", "loeschen", "kategorie", "gelesen",
-                "signatur_lesen", "adressen_suchen")
+                "signatur_lesen", "adressen_suchen", "suchen", "verlauf")
 
 
 class MailClient:
@@ -1590,6 +1808,13 @@ class MailClient:
 
     def lesen(self, msg_id: str, ordner: str = "") -> MailNachricht:
         return self._ruf("lesen", msg_id, ordner=ordner)
+
+    def suchen(self, kriterien: dict, limit: int = 25) -> list[MailNachricht]:
+        """Kriterien VORHER mit ``mail_postfach.filter_norm`` pruefen."""
+        return self._ruf("suchen", kriterien, limit=limit)
+
+    def verlauf(self, gespraech: str, limit: int = 50) -> list[MailNachricht]:
+        return self._ruf("verlauf", gespraech, limit=limit)
 
     def senden(self, an, betreff: str, text: str, cc=None, entwurf: bool = False,
                anhaenge=None) -> str:

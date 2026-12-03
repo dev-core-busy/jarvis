@@ -105,6 +105,7 @@
                 setzeWert('em-schutz-domaenen', zeilen(c.versand_domaenen));
                 setzeWert('em-schutz-sperr', zeilen(c.sperrbegriffe));
                 setzeHaken('em-addin-diag', c.addin_diagnose === true);
+                setzeHaken('em-addin-ews', c.addin_client_ews === true);
                 _cfgMail = c;
                 zertMount();
             })
@@ -609,6 +610,30 @@
         });
     }
 
+    /* Lesen des Postfachs durch das Add-in (Weg B). Eigener Haken, eigene
+       Teilmenge: sendet NUR addin_client_ews. Der Erfolgstext sagt, dass die
+       Manifest-Datei neu verteilt werden muss – das Recht steckt im Manifest,
+       und ein installiertes Add-in aktualisiert sich nicht von selbst. */
+    function speichereAddinEws() {
+        var h = $('em-addin-ews');
+        if (!h) return Promise.resolve();
+        var an = !!h.checked;
+        melde('em-addin-ews-status', T('common.saving', 'Speichere…'));
+        return fetch('/api/skills/email/config', {
+            method: 'POST',
+            headers: kopf({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ addin_client_ews: an })
+        }).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            melde('em-addin-ews-status', an
+                ? T('mailadm.addin_ews_on', '✓ Eingeschaltet – bitte die neue Manifest-Datei verteilen.')
+                : T('mailadm.addin_ews_off', '✓ Ausgeschaltet – das Add-in liest das Postfach nicht mehr selbst.'), 'ok');
+        }).catch(function (e) {
+            h.checked = !an;
+            melde('em-addin-ews-status', T('common.error', 'Fehler') + ': ' + e.message, 'fehler');
+        });
+    }
+
     /* Eigener Knopf, eigene TEILMENGE.
      * `POST /api/skills/email/config` merged serverseitig - ein Knopf darf
      * deshalb nur seine eigenen Felder senden. Schickte er den ganzen
@@ -735,6 +760,8 @@
         if (addinSave) addinSave.addEventListener('click', function () { speichereAddinPfad(false); });
         var addinDiag = $('em-addin-diag');
         if (addinDiag) addinDiag.addEventListener('change', speichereAddinDiag);
+        var addinEws = $('em-addin-ews');
+        if (addinEws) addinEws.addEventListener('change', speichereAddinEws);
         var addinUp = $('em-addin-upload');
         if (addinUp) addinUp.addEventListener('click', schreibeInOrdner);
         // MASSGEBLICH IST DER FELDINHALT, nicht der gespeicherte Wert: wer den
@@ -775,6 +802,7 @@
                  dateinameAus: dateinameAus, ordnerKnopf: ordnerKnopf,
                  feldPfad: feldPfad, ladeAddinPfad: ladeAddinPfad,
                  speichereAddinPfad: speichereAddinPfad, speichereAddinDiag: speichereAddinDiag,
+                 speichereAddinEws: speichereAddinEws,
                  schreibeInOrdner: schreibeInOrdner, pruefeAdresse: pruefeAdresse,
                  ladeServerzugriff: ladeServerzugriff, speichereServerzugriff: speichereServerzugriff }
     };

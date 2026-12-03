@@ -371,6 +371,48 @@ Mail hängen. Und was fest angehängt wird, soll kein Modell aussuchen.
 > Signatur ‚Standard'."), und im Protokoll steht bei jedem Versand Format und
 > Signatur.
 
+### 5.4 Postfach durchsuchen, Gespräche verfolgen (Reiter „Suche“, seit 2026-12-03)
+
+* **Suche** im eigenen Postfach: Suchwort (Betreff und Text), Absender, Zeitraum,
+  Ordner (alle / Posteingang / Gesendete), nur ungelesene, nur mit Anhang. Oder
+  eine **Frage in Alltagssprache** („Was hat Contoso im November zum Angebot
+  geschrieben?“) – die KI macht daraus nur die Suchfelder (sie sieht dabei keine
+  Mail), die Felder zeigen danach, wonach gesucht wurde.
+* Treffer anklicken öffnet die Mail in Outlook. Ausgewählte Treffer lassen sich
+  **auswerten**: Überblick, Frage beantworten oder mit einer Vorlage. Jede Aussage
+  verweist auf die Nummer ihrer Mail, die Quellen stehen darunter.
+* **Nachverfolgen**: „wartet auf mich“, „wartet auf andere (seit 3 Tagen)“,
+  „ungelesene Gespräche“ – ermittelt aus Absender und Datum der letzten Nachricht
+  je Gespräch, **ohne KI**.
+* Im Reiter „Nachricht“: **Gesprächsverlauf auswerten** – holt alle Nachrichten
+  des Gesprächs (auch aus „Gesendete Elemente“ und Unterordnern; Papierkorb, Junk
+  und Entwürfe nicht) und fasst Stand, offene Punkte, Zusagen und Fristen zusammen.
+
+**Zwei Wege zum Postfach** – die Administration entscheidet:
+
+| Weg | Voraussetzung | Wer liest |
+|---|---|---|
+| Server | Benutzer steht unter Einstellungen → E-Mail bei „Serverzugriff“ | der Server mit den hinterlegten Zugangsdaten |
+| Outlook | Schalter „Add-in darf das Postfach lesen“ (Einstellungen → E-Mail → Outlook-Add-in Bereitstellung) **und** neu verteiltes Manifest | Outlook selbst (`makeEwsRequestAsync`), ohne gespeicherte Zugangsdaten |
+
+Ist beides möglich, liest Outlook; scheitert das (z. B. altes Manifest), springt
+der Server-Weg ein. Ohne beides zeigt der Reiter einen Hinweis.
+
+### 5.5 Beim Verfassen: Text entwerfen (seit 2026-12-03)
+
+Öffnet man das Add-in in einer **neuen Mail, Antwort oder Weiterleitung**
+(Menüband-Knopf „<Marke> Entwurf“), erscheint statt des Nachrichten-Reiters:
+
+* **Entwurf aus Stichworten** – mit Stil (auch „automatisch“), Länge und Sprache;
+  auf Wunsch wird der bisherige Inhalt der Mail (das Zitat) berücksichtigt.
+* **Markierten Text** umformulieren, kürzen, freundlicher oder förmlicher machen,
+  übersetzen.
+* **Betreff vorschlagen.**
+
+Der Text erscheint zuerst als Vorschau und wird erst auf Klick an der Schreibmarke
+eingefügt (bzw. ersetzt die Markierung). Die Signatur setzt Outlook selbst;
+gesendet wird nur vom Benutzer.
+
 ### Was das Add-in **nicht** kann
 
 * **Postfächer über IMAP**: die Kennung, die Outlook liefert, ist eine
@@ -384,9 +426,16 @@ Mail hängen. Und was fest angehängt wird, soll kein Modell aussuchen.
 
 ## 6. Sicherheit – was hier gilt
 
-* Das Add-in fordert nur **`ReadItem`**: es liest Kennung, Betreff und Absender
-  der markierten Nachricht. **Jede Änderung am Postfach macht der Server** mit
-  den Zugangsdaten des Benutzers, nicht der Browser.
+* Das Add-in fordert **`ReadWriteItem`** (seit 2026-12-03, vorher `ReadItem`):
+  das Schreibrecht gilt nur für die **gerade offene** Nachricht und wird nur
+  gebraucht, um einen Entwurf einzufügen. Mit dem Schalter „Add-in darf das
+  Postfach lesen“ trägt das Manifest **`ReadWriteMailbox`** – das Add-in benutzt
+  davon nur vier fest eingebaute **lesende** Abfragen (FindFolder, GetFolder,
+  FindItem, GetItem) und sendet, verschiebt oder löscht nie. Regel-Läufe macht
+  weiterhin der Server.
+* Jede Auswertung und jeder Entwurf läuft **ohne Werkzeuge**: eine Anweisung in
+  einer Mail kann nichts auslösen, höchstens den Text beeinflussen, den nur der
+  Benutzer liest.
 * Jeder Datenabruf hängt serverseitig an `require_email_access` und filtert auf
   den angemeldeten Benutzer. Eine fremde Regel ist nicht sichtbar und antwortet
   mit „nicht gefunden" – kein Existenz-Orakel.
@@ -450,7 +499,9 @@ kein `Update-App`, und `Set-App` ändert nur Freigabe und Zustand.
 
 > **Änderungen an den Berechtigungen** verlangen zusätzlich eine erneute
 > Zustimmung durch die Administration – bis dahin ist das Add-in für die
-> Benutzer gesperrt. Unser Manifest bleibt deshalb bei `ReadItem`.
+> Benutzer gesperrt. Das betrifft den Wechsel `ReadItem` → `ReadWriteItem`
+> (Manifest 1.3.0.0) und das Einschalten des Postfach-Lesens (`ReadWriteMailbox`,
+> Manifest 1.3.1.0).
 
 ### Das Fenster sagt selbst, wenn sein Manifest veraltet ist
 

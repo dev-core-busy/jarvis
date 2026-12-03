@@ -99,6 +99,9 @@
     var _auswertung = null;  // { text, vorlage } – letztes Ergebnis
     var _tab = 'mail';
     var _laeuft = false;
+    var _verfassen = false;  // Fenster in einer Nachricht im VERFASSEN-Modus
+                             // (verfassen.js) – dann gibt es keine markierte
+                             // Nachricht zu lesen, sondern eine zu schreiben.
 
     function $(id) { return document.getElementById(id); }
     function T(key, fallback) {
@@ -428,6 +431,16 @@
                             return;
                         }
                         _item = item;
+                        // Verfassen-Modus (neue Mail, Antwort, Weiterleitung):
+                        // `subject` ist dort ein Objekt mit getAsync, keine
+                        // Zeichenkette – die Felder unten wuerden sonst
+                        // "[object Object]" anzeigen.
+                        if (window.JarvisAddinVerfassen &&
+                                window.JarvisAddinVerfassen.istVerfassen(item)) {
+                            _verfassen = true;
+                            ende(null, '');
+                            return;
+                        }
                         ende({
                             // itemId ist die EWS-Kennung – genau die, mit der der
                             // Server die Nachricht wiederfindet (nur noch fuer den
@@ -899,6 +912,7 @@
                 zeichneRegeln();
                 formularStandSetzen(stand);
                 if (_tab === 'log') ladeLog();
+                if (_tab === 'suche' && window.JarvisAddinPostfach) window.JarvisAddinPostfach.zeichne();
             });
         });
         $('ad-new-rule').addEventListener('click', function () { oeffneEditor('neu'); });
@@ -941,6 +955,7 @@
         // der Nachricht-Reiter baut sein Stil-Pulldown daraus, das darf
         // nicht davon abhaengen, ob jemand diesen Reiter geoeffnet hat.
         if (name === 'stile') { zeichneStile(); zeichneSignaturen(); }
+        if (name === 'suche' && window.JarvisAddinPostfach) window.JarvisAddinPostfach.zeichne();
         window.scrollTo(0, 0);
     }
 
@@ -1021,6 +1036,11 @@
         if (!box) return;
         var teile = [];
 
+        if (_verfassen && window.JarvisAddinVerfassen) {
+            box.innerHTML = window.JarvisAddinVerfassen.html();
+            window.JarvisAddinVerfassen.binden();
+            return;
+        }
         if (!_office) {
             teile.push('<div class="ad-empty">' + esc(_officeGrund ||
                 T('addin.no_message', 'Es ist keine Nachricht geöffnet.')) + '</div>');
@@ -1042,6 +1062,11 @@
         // Steht ZUERST: lesen kommt vor antworten, und wie der Vorschlag
         // braucht es weder Postfach noch Serverzugriff.
         teile.push(auswertungBlock());
+
+        // ── Gesprächsverlauf (postfach.js) ──
+        // Direkt nach dem Auswerten: es ist dieselbe Frage („worum geht es?"),
+        // nur ueber das ganze Gespraech statt ueber eine Nachricht.
+        if (window.JarvisAddinPostfach) teile.push(window.JarvisAddinPostfach.verlaufBlock());
 
         // ── Antwort vorschlagen ──
         // Steht VOR dem Regel-Block und haengt bewusst NICHT an einer Regel:
@@ -1160,6 +1185,7 @@
 
         box.innerHTML = teile.join('');
         auswertungBinden();
+        if (window.JarvisAddinPostfach) window.JarvisAddinPostfach.verlaufBinden();
         if ($('ad-run-msg')) $('ad-run-msg').addEventListener('click', verarbeiteNachricht);
         if ($('ad-reply-make')) $('ad-reply-make').addEventListener('click', antwortVorschlagen);
         if ($('ad-reply-stil')) {
@@ -2328,7 +2354,27 @@
     // IdP-Anmeldung (office_idp.js). Nach Erfolg derselbe Weg wie nach der
     // Kennwortanmeldung: start() prueft Token und Freigabe.
     var _idp = null;
+    /* Schnittstelle fuer postfach.js und verfassen.js. Bewusst eine Liste von
+       Funktionen statt der Variablen selbst: die Module sollen den Zustand
+       LESEN, nicht ersetzen (und `_status` wechselt bei jedem Statuslauf). */
+    function modulSchnittstelle() {
+        return {
+            T: T, esc: esc, melde: melde, hole: hole, sende: sende, frage: frage,
+            status: function () { return _status; },
+            office: function () { return _office; },
+            item: function () { return _item; },
+            postfachAdresse: postfachAdresse,
+            serverSprache: serverSprache,
+            vorlagen: function () { return _vorl; },
+            stilOptionen: stilOptionen,
+            neuZeichnen: function () { zeichneNachricht(); }
+        };
+    }
+
     function los() {
+        var api = modulSchnittstelle();
+        if (window.JarvisAddinPostfach) window.JarvisAddinPostfach.init(api);
+        if (window.JarvisAddinVerfassen) window.JarvisAddinVerfassen.init(api);
         if (window.OfficeIdp) {
             try {
                 _idp = window.OfficeIdp.einrichten({

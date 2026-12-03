@@ -2304,6 +2304,9 @@ _ACTION_DETAILS = [
     ("POST",   r"/api/email/rules",                     "E-Mail · Regel angelegt"),
     ("POST",   r"/api/email/(signatures(/import)?|styles)", "E-Mail · Vorlage angelegt"),
     ("POST",   r"/api/email/auswerten",                 "E-Mail · Nachricht ausgewertet"),
+    ("POST",   r"/api/email/postfach/suche",            "E-Mail · Postfach durchsucht"),
+    ("POST",   r"/api/email/postfach/(verlauf|auswerten)", "E-Mail · Nachrichten ausgewertet"),
+    ("POST",   r"/api/email/entwurf",                   "E-Mail · Text entworfen"),
     ("POST",   r"/api/email/vorlagen",                  "E-Mail · Auswertungs-Vorlage gespeichert"),
     ("DELETE", rf"/api/email/vorlagen/{_ID}",           "E-Mail · Auswertungs-Vorlage gelöscht"),
     # Feedback, Meldungen
@@ -18595,7 +18598,7 @@ async def addin_version():
     """
     from backend import addin
     return JSONResponse(
-        {"ok": True, "version": addin.ADDIN_VERSION},
+        {"ok": True, "version": addin.manifest_version()},
         # Ohne no-store beantwortet der Cache des Fensters die Frage "gibt es
         # etwas Neues" mit der Antwort von gestern.
         headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
@@ -19397,6 +19400,19 @@ def _addin_ordner_pfad_safe() -> str:
         return ""
 
 
+def _postfach_wege(user: str, cfg: dict) -> dict:
+    """Welche Wege zum Postfach fuer diesen Benutzer offen sind (eigener try:
+    ein Nebenfeld darf die Statusauskunft nicht kippen)."""
+    try:
+        from backend import addin, mail_accounts
+        return {"server": mail_accounts.server_zugriff(user),
+                "client": mail_accounts.addin_client_ews(cfg),
+                "manifest": addin.manifest_version()}
+    except Exception as e:  # noqa: BLE001
+        print(f"[E-Mail] Postfach-Wege nicht ermittelbar: {e}")
+        return {"server": False, "client": False, "manifest": ""}
+
+
 @app.get("/api/email/status")
 async def email_status(lang: str = "de", user: str = Depends(require_email_access)):
     """Zustand des Bereichs fuer die Oberflaeche: Konto, Server, Bereiche, Regelzahl.
@@ -19433,6 +19449,13 @@ async def email_status(lang: str = "de", user: str = Depends(require_email_acces
         # UNC-Pfad nennt Servernamen und Freigabe des Hauses und ist nichts,
         # was jeder erfahren muss, der den Server erreicht.
         "addin_ordner": _addin_ordner_pfad_safe(),
+        # Wege zum Postfach fuer Suche, Gespraechsverlauf und Nachverfolgung im
+        # Outlook-Add-in (2026-12-03): ``server`` = der Server liest mit den
+        # hinterlegten Zugangsdaten (Serverzugriff), ``client`` = das Add-in
+        # liest selbst (Schalter des Administrators, Manifest mit
+        # ReadWriteMailbox). Beides aus, dann bleiben Auswerten, Antworten und
+        # Entwerfen der GEOEFFNETEN Nachricht.
+        "postfach_wege": _postfach_wege(user, cfg),
         "grenzen": {
             "max_regeln": mail_rules.MAX_REGELN_JE_BENUTZER,
             "min_intervall": mail_rules.MIN_INTERVALL_MIN,
@@ -20219,6 +20242,191 @@ async def email_auswerten(request: Request, user: str = Depends(require_email_ac
         return JSONResponse({"ok": False, "error": "Auswertung fehlgeschlagen: %s"
                                                    % scrub_secrets(str(e))},
                             status_code=500)
+    return JSONResponse({"ok": True, **daten})
+
+
+# ── Postfach-Assistent des Outlook-Add-ins (2026-12-03) ────────────────────
+#
+# Suche, Gespraechsverlauf, Nachverfolgung und Entwurf. Die Logik steht in
+# ``backend/mail_postfach.py``; hier nur Rumpf lesen, Weg waehlen, Fehler
+# uebersetzen. Weg A (Server liest) haengt an ``konto_fuer`` und damit am
+# Serverzugriff; Weg B (das Add-in schickt, was es selbst gelesen hat) am
+# Schalter ``addin_client_ews`` – ausser beim Entwurf, der nur die offene
+# Nachricht betrifft und keinen der beiden Wege braucht.
+
+def _postfach_client_erlaubt() -> bool:
+    from backend import mail_accounts
+    return mail_accounts.addin_client_ews()
+
+
+async def _postfach_rumpf(request: Request):
+    """``(rumpf, fehlerantwort)`` – Skill-Hinweis und JSON-Pruefung an EINER Stelle."""
+    hinweis = _email_skill_hinweis()
+    if hinweis:
+        return None, JSONResponse(hinweis, status_code=400)
+    try:
+        b = await _json_objekt(request)
+    except Exception:  # noqa: BLE001
+        return None, JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+    return (b or {}), None
+
+
+def _postfach_fehler(e: Exception, was: str) -> JSONResponse:
+    from backend import mail_client
+    if isinstance(e, mail_client.MailFehler):
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    from backend.llm import scrub_secrets  # noqa: PLC0415
+    print(f"[E-Mail] {was} fehlgeschlagen: {type(e).__name__}: {scrub_secrets(str(e))[:300]}")
+    return JSONResponse({"ok": False, "error": "%s fehlgeschlagen: %s"
+                         % (was, scrub_secrets(str(e))[:300])}, status_code=500)
+
+
+_POSTFACH_B_AUS = ("Das Lesen des Postfachs durch das Add-in ist nicht eingeschaltet "
+                   "(Einstellungen → E-Mail).")
+
+
+@app.post("/api/email/postfach/filter")
+async def email_postfach_filter(request: Request, user: str = Depends(require_email_access)):
+    """Frage in Alltagssprache → gepruefte Suchkriterien (beide Wege).
+
+    Das Modell sieht NUR die Frage, keine Mail, und liefert nur Felder, die
+    ``mail_postfach.filter_norm`` prueft. Ausgefuehrt wird die Suche danach
+    vom Server (``/postfach/suche``) oder vom Add-in selbst."""
+    from backend import mail_postfach
+    b, fehler = await _postfach_rumpf(request)
+    if fehler:
+        return fehler
+    try:
+        k = await mail_postfach.frage_zu_filter(str(b.get("frage") or ""))
+    except Exception as e:  # noqa: BLE001
+        return _postfach_fehler(e, "Übersetzen der Frage")
+    return JSONResponse({"ok": True, "kriterien": k,
+                         "beschreibung": mail_postfach.filter_beschreibung(k)})
+
+
+@app.post("/api/email/postfach/suche")
+async def email_postfach_suche(request: Request, user: str = Depends(require_email_access)):
+    """Suche im eigenen Postfach ueber den SERVER (Weg A, braucht Serverzugriff).
+
+    ``kriterien`` wie ``mail_postfach.filter_norm``; alternativ ``frage``, dann
+    wird zuerst uebersetzt. Liefert nur Kopfdaten."""
+    from backend import mail_postfach
+    b, fehler = await _postfach_rumpf(request)
+    if fehler:
+        return fehler
+    try:
+        if str(b.get("frage") or "").strip() and not b.get("kriterien"):
+            k = await mail_postfach.frage_zu_filter(str(b.get("frage") or ""))
+        else:
+            k = mail_postfach.filter_norm(b.get("kriterien") or {})
+        treffer = await mail_postfach.server_suche(user, k, int(b.get("limit") or 25))
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return _postfach_fehler(e, "Suche")
+    return JSONResponse({"ok": True, "treffer": treffer, "kriterien": k,
+                         "beschreibung": mail_postfach.filter_beschreibung(k)})
+
+
+@app.post("/api/email/postfach/verlauf")
+async def email_postfach_verlauf(request: Request, user: str = Depends(require_email_access)):
+    """Ein Gespraech auswerten: ``gespraech`` (Weg A, der Server holt alle
+    Nachrichten) oder ``nachrichten`` (Weg B, vom Add-in gelesen). Ohne
+    Werkzeuge, ohne Versand (``mail_postfach.auswerten``)."""
+    from backend import mail_postfach
+    b, fehler = await _postfach_rumpf(request)
+    if fehler:
+        return fehler
+    lang = str(b.get("lang") or "de")[:5]
+    try:
+        if b.get("nachrichten") is not None:
+            if not _postfach_client_erlaubt():
+                return JSONResponse({"ok": False, "error": _POSTFACH_B_AUS}, status_code=403)
+            liste = mail_postfach.nachrichten_aus_client(b.get("nachrichten"))
+            liste.sort(key=lambda n: n.zeitstempel)
+            postfach = str(b.get("postfach") or "")[:254]
+        else:
+            postfach, liste = await mail_postfach.server_verlauf(user, str(b.get("gespraech") or ""))
+        daten = await mail_postfach.auswerten(user, liste, "verlauf", postfach=postfach, lang=lang)
+    except Exception as e:  # noqa: BLE001
+        return _postfach_fehler(e, "Auswertung des Verlaufs")
+    return JSONResponse({"ok": True, **daten})
+
+
+@app.post("/api/email/postfach/auswerten")
+async def email_postfach_auswerten(request: Request, user: str = Depends(require_email_access)):
+    """Mehrere Nachrichten auswerten: ``art`` = ``ueberblick`` | ``frage`` |
+    ``vorlage`` | ``verlauf``; Quelle ``ids`` (Weg A) oder ``nachrichten``
+    (Weg B). Die Vorlage kommt ueber ihre KENNUNG, nie als Text."""
+    from backend import mail_postfach
+    b, fehler = await _postfach_rumpf(request)
+    if fehler:
+        return fehler
+    art = str(b.get("art") or "ueberblick").strip()
+    try:
+        if b.get("nachrichten") is not None:
+            if not _postfach_client_erlaubt():
+                return JSONResponse({"ok": False, "error": _POSTFACH_B_AUS}, status_code=403)
+            liste = mail_postfach.nachrichten_aus_client(b.get("nachrichten"))
+            postfach = str(b.get("postfach") or "")[:254]
+        else:
+            postfach, liste = await mail_postfach.server_nachrichten(user, b.get("ids"))
+        daten = await mail_postfach.auswerten(
+            user, liste, art, auftrag_text=str(b.get("frage") or ""),
+            vorlage_id=str(b.get("vorlage") or "")[:32], ist_admin=_is_admin_user(user),
+            postfach=postfach, lang=str(b.get("lang") or "de")[:5])
+    except Exception as e:  # noqa: BLE001
+        return _postfach_fehler(e, "Auswertung")
+    return JSONResponse({"ok": True, **daten})
+
+
+@app.post("/api/email/postfach/nachverfolgung")
+async def email_postfach_nachverfolgung(request: Request,
+                                        user: str = Depends(require_email_access)):
+    """Offene Gespraeche: ``art`` = ``offen`` | ``wartet_auf_mich`` |
+    ``wartet_auf_andere``. Entschieden aus Kopfdaten, NIE von einem Modell.
+    Quelle: der Server (Weg A, ``tage``) oder ``koepfe`` + ``ich`` vom Add-in."""
+    from backend import mail_postfach
+    b, fehler = await _postfach_rumpf(request)
+    if fehler:
+        return fehler
+    art = str(b.get("art") or "").strip()
+    try:
+        frist = max(0, min(int(b.get("frist_tage") or 3), 60))
+        if b.get("koepfe") is not None:
+            if not _postfach_client_erlaubt():
+                return JSONResponse({"ok": False, "error": _POSTFACH_B_AUS}, status_code=403)
+            if not isinstance(b.get("koepfe"), list):
+                return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+            koepfe = [k for k in (mail_postfach.kopf_aus_client(x)
+                                  for x in b["koepfe"][:mail_postfach.KOEPFE_MAX]) if k]
+            ich = [str(x)[:254] for x in (b.get("ich") or [])][:5] \
+                if isinstance(b.get("ich"), list) else [str(b.get("ich") or "")[:254]]
+            gruppen = mail_postfach.nachverfolgung(koepfe, ich, art, frist)
+        else:
+            _, gruppen = await mail_postfach.server_nachverfolgung(
+                user, art, int(b.get("tage") or 14), frist)
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return _postfach_fehler(e, "Nachverfolgung")
+    return JSONResponse({"ok": True, "gespraeche": gruppen[:100], "anzahl": len(gruppen)})
+
+
+@app.post("/api/email/entwurf")
+async def email_entwurf(request: Request, user: str = Depends(require_email_access)):
+    """Text fuer das Verfassen-Fenster: aus Stichworten entwerfen, markierten
+    Text umformulieren/kuerzen/freundlicher/foermlicher/uebersetzen, Betreff
+    vorschlagen. Ohne Werkzeuge, ohne Versand, ohne Signatur (die setzt
+    Outlook) – eingefuegt wird erst auf Klick im Fenster."""
+    from backend import mail_postfach
+    b, fehler = await _postfach_rumpf(request)
+    if fehler:
+        return fehler
+    try:
+        daten = await mail_postfach.entwurf(user, b, postfach=str(b.get("postfach") or "")[:254])
+    except Exception as e:  # noqa: BLE001
+        return _postfach_fehler(e, "Entwurf")
     return JSONResponse({"ok": True, **daten})
 
 

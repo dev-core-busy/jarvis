@@ -93,8 +93,39 @@ ERWARTET = ["Id", "Version", "ProviderName", "DefaultLocale", "DisplayName",
 ist = [k.tag.split("}")[-1] for k in root]
 pruefe(ist == ERWARTET, "Element-Reihenfolge entspricht dem Schema: %s" % ist)
 
-pruefe(root.find("{*}Permissions").text == "ReadItem",
-       "Permissions ist ReadItem – mehr braucht das Fenster nicht")
+# Seit 2026-12-03: ReadWriteItem (das Verfassen-Fenster fuegt einen Entwurf in
+# die OFFENE Nachricht ein); ReadWriteMailbox NUR mit dem Schalter des
+# Administrators (Add-in liest das Postfach selbst). Vorgabe ist der Schalter aus.
+pruefe(root.find("{*}Permissions").text == "ReadWriteItem",
+       "Permissions ist ReadWriteItem, solange der Administrator das Lesen des Postfachs nicht freigibt")
+_formen = [f.get("{http://www.w3.org/2001/XMLSchema-instance}type") for f in root.find("{*}FormSettings")]
+pruefe(_formen == ["ItemRead", "ItemEdit"], "FormSettings: Lesen UND Verfassen (%r)" % _formen)
+_regeln = sorted(r.get("FormType") or "" for r in root.find("{*}Rule"))
+pruefe(_regeln == ["Edit", "Read"], "Rule aktiviert das Add-in beim Lesen und Verfassen (%r)" % _regeln)
+pruefe('xsi:type="MessageComposeCommandSurface"' in xml_text,
+       "Menueband-Knopf auch im Verfassen-Fenster")
+pruefe(root.find("{*}Version").text == addin.ADDIN_VERSION,
+       "ohne Schalter traegt das Manifest ADDIN_VERSION")
+# Mit Schalter: anderes Recht UND hoehere Version (sonst zeigt das Fenster kein Band)
+_cfg_vorher = _stub.config.get_skill_states
+_stub.config.get_skill_states = lambda: {
+    "branding": {"enabled": True, "config": {"assistant_name": _stub.config.marke}},
+    "email": {"enabled": True, "config": {"addin_client_ews": True}}}
+try:
+    _root_b = ET.fromstring(addin.manifest("https://jarvis.example.org").encode("utf-8"))
+    pruefe(_root_b.find("{*}Permissions").text == "ReadWriteMailbox",
+           "mit Schalter: Permissions ReadWriteMailbox")
+    pruefe(_root_b.find("{*}Version").text == addin.ADDIN_VERSION_POSTFACH
+           and addin.manifest_version() == addin.ADDIN_VERSION_POSTFACH,
+           "mit Schalter: eigene Manifest-Version")
+    _num = lambda v: [int(x) for x in v.split(".")]
+    pruefe(_num(addin.ADDIN_VERSION_POSTFACH) > _num(addin.ADDIN_VERSION),
+           "die Fassung mit Leserecht hat die HOEHERE Nummer")
+    pruefe("mv=%s" % addin.ADDIN_VERSION_POSTFACH in addin.manifest("https://jarvis.example.org"),
+           "mit Schalter: die Taskpane-URL traegt die neue Version")
+finally:
+    _stub.config.get_skill_states = _cfg_vorher
+pruefe(addin.berechtigung() == "ReadWriteItem", "nach dem Zuruecksetzen wieder ReadWriteItem")
 pruefe(root.find("{*}Requirements/{*}Sets/{*}Set").get("MinVersion") == addin.MAILBOX_MIN,
        "Mailbox-MinVersion aus der Konstante")
 pruefe(addin.MAILBOX_MIN in ("1.1", "1.2", "1.3"),
@@ -638,8 +669,8 @@ pruefe("window.applyTheme" in ADDINJS and "window.toggleTheme" not in ADDINJS,
 abschnitt("Reiterleiste")
 _tabs = re.findall(r'class="ad-tab[^"]*"\s+data-tab="([a-z_]+)"', TASKPANE)
 _panes = re.findall(r'class="ad-pane[^"]*"\s+data-pane="([a-z_]+)"', TASKPANE)
-pruefe(_tabs == ["mail", "rules", "stile", "acct", "log"],
-       "Reihenfolge ist Nachricht, Regeln, Stile, Postfach, Protokoll (%r)" % _tabs)
+pruefe(_tabs == ["mail", "suche", "rules", "stile", "acct", "log"],
+       "Reihenfolge ist Nachricht, Suche, Regeln, Stile, Postfach, Protokoll (%r)" % _tabs)
 pruefe(sorted(_tabs) == sorted(_panes),
        "zu jedem Reiter gibt es genau ein Pane (%r vs %r)" % (sorted(_tabs), sorted(_panes)))
 pruefe(len(_tabs) == len(set(_tabs)), "keine doppelte Reiter-Kennung")

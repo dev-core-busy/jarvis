@@ -382,9 +382,18 @@ abschnitt('9. i18n: alle Schluessel in DE und EN');
 abschnitt('10. Verdrahtung Server-Seite');
 {
     const py = nurCodePy(ADDINPY);
-    pruefe(/ADDIN_VERSION\s*=\s*"1\.2\.0\.0"/.test(py),
+    // Formel statt fester Zahl: "erhoeht" heisst groesser als die letzte
+    // ausgerollte Fassung 1.2.0.0, segmentweise numerisch.
+    const mv = /ADDIN_VERSION\s*=\s*"(\d+(?:\.\d+){3})"/.exec(py);
+    const num = function (v) { return v.split('.').map(Number); };
+    const groesser = function (a, b) {
+        for (let i = 0; i < 4; i++) { if (a[i] !== b[i]) return a[i] > b[i]; }
+        return false;
+    };
+    pruefe(!!mv && groesser(num(mv[1]), [1, 2, 0, 0]),
         'ADDIN_VERSION wurde erhoeht (das Manifest hat sich geaendert)');
-    pruefe(/taskpane\.html\?mv=%s.*ADDIN_VERSION/s.test(py.replace(/\n/g, ' ')),
+    const flach = py.replace(/\n/g, ' ');
+    pruefe(/version = manifest_version\(\)\s+tp = "%s\/addin\/taskpane\.html\?mv=%s" % \(basis, version\)/.test(flach),
         'die Taskpane-URL traegt die Manifest-Version');
     const mn = nurCodePy(MAIN);
     pruefe(mn.indexOf('@app.get("/api/addin/version")') !== -1,
@@ -395,8 +404,8 @@ abschnitt('10. Verdrahtung Server-Seite');
         'ohne Auth-Dependency – der Hinweis gilt vor der Anmeldung');
     pruefe(/no-store/.test(rumpf),
         'no-store: sonst beantwortet der Cache die Frage von gestern');
-    pruefe(/addin\.ADDIN_VERSION/.test(rumpf),
-        'liefert genau die Manifest-Version');
+    pruefe(/addin\.manifest_version\(\)/.test(rumpf),
+        'liefert genau die Manifest-Version (je nach Schalter)');
 }
 
 abschnitt('11. Doku behauptet nicht mehr das Alte');

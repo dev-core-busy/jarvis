@@ -2964,6 +2964,12 @@
    "en": "The text contains personal data or secrets.",
    "fr": "Le texte contient des données personnelles ou des secrets.",
    "nl": "De tekst bevat persoonsgegevens of geheimen."
+  },
+  {
+   "de": "Das Lesen des Postfachs durch das Add-in ist nicht eingeschaltet (Einstellungen → E-Mail).",
+   "en": "Reading the mailbox by the add-in is not switched on (Settings → E-mail).",
+   "fr": "La lecture de la boîte aux lettres par le complément n'est pas activée (Paramètres → E-mail).",
+   "nl": "Het lezen van het postvak door de invoegtoepassing is niet ingeschakeld (Instellingen → E-mail)."
   }
  ]
 }

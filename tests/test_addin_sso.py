@@ -226,7 +226,7 @@ muss_scheitern(token_bauen(), "https://fremd.local/addin/taskpane.html",
 # dieser Test.
 _ADDIN_PY = (ROOT / "backend" / "addin.py").read_text(encoding="utf-8")
 _mv = re.search(r'^ADDIN_VERSION = "([^"]+)"', _ADDIN_PY, re.M)
-_tp = re.search(r'"%s(/addin/taskpane\.html\?mv=)%s" % \(basis, ADDIN_VERSION\)', _ADDIN_PY)
+_tp = re.search(r'"%s(/addin/taskpane\.html\?mv=)%s" % \(basis, (?:ADDIN_VERSION|version)\)', _ADDIN_PY)
 if not _mv or not _tp:
     print("ABBRUCH: Manifest-Adresse in backend/addin.py nicht gefunden", file=sys.stderr)
     sys.exit(2)

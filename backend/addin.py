@@ -82,7 +82,46 @@ def x(wert) -> str:
 # Manifest einmalig beim Installieren, ein ``Update-App`` existiert nicht).
 # Genau deshalb steht die Zahl unten auch in der Taskpane-URL: nur so kann das
 # Fenster merken, dass es aus einem veralteten Manifest geladen wurde.
-ADDIN_VERSION = "1.2.0.0"
+ADDIN_VERSION = "1.3.0.0"
+
+# Fassung MIT Lesezugriff des Add-ins auf das ganze Postfach (Schalter
+# ``addin_client_ews``). Eigene, hoehere Nummer: wer den Schalter einschaltet,
+# bekommt ein anderes Manifest, und das Fenster weist das installierte als
+# veraltet aus (``versionPruefen`` in addin.js vergleicht mit
+# ``GET /api/addin/version``). Wird er wieder AUSgeschaltet, ist die
+# installierte Nummer groesser als die ausgelieferte – dann zeigt das Fenster
+# kein Band, nutzt das Recht aber nicht mehr (der Server sagt ``client: false``).
+ADDIN_VERSION_POSTFACH = "1.3.1.0"
+
+
+def postfach_lesen() -> bool:
+    """Ist Weg B (das Add-in liest das Postfach selbst) eingeschaltet?"""
+    try:
+        from backend import mail_accounts  # noqa: PLC0415
+        return mail_accounts.addin_client_ews()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def manifest_version() -> str:
+    """Die Version des Manifests, das dieser Server JETZT ausliefert."""
+    return ADDIN_VERSION_POSTFACH if postfach_lesen() else ADDIN_VERSION
+
+
+def berechtigung() -> str:
+    """Das Recht im Manifest.
+
+    * ``ReadWriteItem`` (Vorgabe, seit 2026-12-03 statt ``ReadItem``): noetig,
+      damit das Verfassen-Fenster einen Entwurf in die Nachricht EINFUEGEN kann
+      (``body.setSelectedDataAsync``, ``subject.setAsync``). Es betrifft nur die
+      gerade offene Nachricht.
+    * ``ReadWriteMailbox``, wenn der Administrator Weg B eingeschaltet hat: nur
+      damit ist ``makeEwsRequestAsync`` erlaubt. Das Recht ist gross – EWS
+      koennte damit auch senden. Das Fenster ruft deshalb ausschliesslich feste
+      LESENDE Vorlagen (``FindFolder``, ``FindItem``, ``GetItem``, siehe
+      ``frontend/addin/ews.js``); ein Waechter prueft die Liste.
+    """
+    return "ReadWriteMailbox" if postfach_lesen() else "ReadWriteItem"
 
 # Anforderungssatz. 1.3 ist die hoechste Stufe, die auf einem Exchange im Haus
 # durchweg verfuegbar ist; alles darueber (z.B. 1.14 fuer ein Aufgabenfenster
@@ -386,9 +425,9 @@ def manifest(basis: str) -> str:
     marke = anzeigename()
     titel = "%s E-Mail" % marke
     beschreibung = (
-        "Regeln fuer eingehende E-Mails anlegen und pflegen, das eigene "
-        "Postfach hinterlegen, das Protokoll einsehen und die gerade "
-        "geoeffnete Nachricht mit einer Regel verarbeiten."
+        "Regeln fuer eingehende E-Mails anlegen und pflegen, die gerade "
+        "geoeffnete Nachricht auswerten oder beantworten, das Postfach "
+        "durchsuchen, Gespraeche verfolgen und beim Verfassen Texte entwerfen."
     )
     # DIE MANIFEST-VERSION GEHT ALS ABFRAGEPARAMETER MIT. Office.js hat keine
     # Schnittstelle, mit der ein Fenster die Version seines EIGENEN Manifests
@@ -404,7 +443,8 @@ def manifest(basis: str) -> str:
     # selbst welche an (``_host_Info`` und weitere). **Kaeme je ein ZWEITER
     # Parameter dazu, muss das ``&`` als ``&amp;`` in das XML**, sonst ist die
     # Datei unlesbar und Exchange meldet nur "Das Manifest ist ungueltig".
-    tp = "%s/addin/taskpane.html?mv=%s" % (basis, ADDIN_VERSION)
+    version = manifest_version()
+    tp = "%s/addin/taskpane.html?mv=%s" % (basis, version)
     # XML VERBIETET "--" INNERHALB EINES KOMMENTARS – und ``x()`` kann das nicht
     # maskieren, weil es dafuer keine Entity gibt. Eine Umlaut-Domaene ist im
     # Punycode genau so geschrieben (``xn--mller-kva``), ebenso jeder Host mit
@@ -452,16 +492,22 @@ def manifest(basis: str) -> str:
         <RequestedHeight>420</RequestedHeight>
       </DesktopSettings>
     </Form>
+    <Form xsi:type="ItemEdit">
+      <DesktopSettings>
+        <SourceLocation DefaultValue="%(tp)s"/>
+      </DesktopSettings>
+    </Form>
   </FormSettings>
   <!--
-    ReadItem genuegt und ist Absicht: das Add-in liest die Kennung und den
-    Betreff der markierten Nachricht. JEDE Aenderung am Postfach macht der
-    Server mit den Zugangsdaten des Benutzers (Regel-Lauf) – nicht der Browser.
-    Ein hoeheres Recht hier waere ein Recht, das niemand braucht.
+    %(perm)s: ReadWriteItem, damit das Verfassen-Fenster einen Entwurf in die
+    offene Nachricht einfuegen kann; ReadWriteMailbox nur, wenn der
+    Administrator das Lesen des Postfachs durch das Add-in eingeschaltet hat
+    (Einstellungen, E-Mail). Gesendet wird nie vom Add-in.
   -->
-  <Permissions>ReadItem</Permissions>
+  <Permissions>%(perm)s</Permissions>
   <Rule xsi:type="RuleCollection" Mode="Or">
     <Rule xsi:type="ItemIs" ItemType="Message" FormType="Read"/>
+    <Rule xsi:type="ItemIs" ItemType="Message" FormType="Edit"/>
   </Rule>
   <DisableEntityHighlighting>false</DisableEntityHighlighting>
 
@@ -497,6 +543,28 @@ def manifest(basis: str) -> str:
               </Group>
             </OfficeTab>
           </ExtensionPoint>
+          <ExtensionPoint xsi:type="MessageComposeCommandSurface">
+            <OfficeTab id="TabDefault">
+              <Group id="jarvisComposeGroup">
+                <Label resid="grpLabel"/>
+                <Control xsi:type="Button" id="jarvisComposeTaskpane">
+                  <Label resid="btnCompose"/>
+                  <Supertip>
+                    <Title resid="btnCompose"/>
+                    <Description resid="btnComposeTip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="ico16"/>
+                    <bt:Image size="32" resid="ico32"/>
+                    <bt:Image size="80" resid="ico80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <SourceLocation resid="tpUrl"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
         </DesktopFormFactor>
       </Host>
     </Hosts>
@@ -512,17 +580,23 @@ def manifest(basis: str) -> str:
       <bt:ShortStrings>
         <bt:String id="grpLabel" DefaultValue="%(marke)s"/>
         <bt:String id="btnLabel" DefaultValue="%(titel)s"/>
+        <bt:String id="btnCompose" DefaultValue="%(titel_entwurf)s"/>
       </bt:ShortStrings>
       <bt:LongStrings>
         <bt:String id="btnTip" DefaultValue="%(desc)s"/>
+        <bt:String id="btnComposeTip" DefaultValue="%(desc_entwurf)s"/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>
 </OfficeApp>
 """ % {
         "id": addin_id(basis),
-        "version": ADDIN_VERSION,
+        "version": version,
         "mailbox": MAILBOX_MIN,
+        "perm": berechtigung(),
+        "titel_entwurf": x("%s Entwurf" % marke),
+        "desc_entwurf": x("Den Text der Nachricht aus Stichworten entwerfen oder markierten "
+                          "Text umformulieren, kuerzen, uebersetzen."),
         "basis": x(basis),
         "basis_komm": basis_komm,
         "marke": x(marke),

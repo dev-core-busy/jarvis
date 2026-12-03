@@ -1,0 +1,428 @@
+/* Waechter: Postfach-Assistent und Verfassen-Hilfe im Outlook-Add-in (2026-12-03).
+ *
+ * A. ews.js als REGEL am Syntaxbaum: genau EIN Aufruf von makeEwsRequestAsync
+ *    (in `_rufen`), die Vorgangsliste ist genau die vier LESENDEN Vorgaenge,
+ *    und keine Vorlage nennt einen schreibenden EWS-Vorgang.
+ * B. ews.js in Wirkung gegen eine Postfach-Attrappe: jede Anfrage traegt einen
+ *    erlaubten Vorgang, Werte sind XML-maskiert, Papierkorb/Junk/Entwuerfe
+ *    fallen heraus, Inhalte kommen in Bloecken, altes Manifest → Klartext.
+ * C. Fenster Ende zu Ende (Lesemodus): Weg B schickt INHALTE, Weg A KENNUNGEN,
+ *    Rueckfall auf A, kein Weg → Hinweis; Verlauf und Nachverfolgung.
+ * D. Fenster Ende zu Ende (Verfassen-Modus): Entwurf, Einfuegen als HTML
+ *    (maskiert), Markierung noetig, Betreff uebernehmen.
+ *
+ * Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
+ */
+'use strict';
+require('./lib/bilanz')();
+const fs = require('fs');
+const path = require('path');
+const { JSDOM } = require('./lib/jsdom_laden')();
+const acorn = require('./lib/acorn_laden')();
+const sitzungLaden = require('./lib/sitzung_laden');
+
+const ROOT = path.resolve(__dirname, '..');
+const lies = (rel, env) => fs.readFileSync(process.env[env] || path.join(ROOT, rel), 'utf8');
+const EWSJS = lies('frontend/addin/ews.js', 'EWS_JS');
+const POSTFACHJS = lies('frontend/addin/postfach.js', 'POSTFACH_JS');
+const VERFASSENJS = lies('frontend/addin/verfassen.js', 'VERFASSEN_JS');
+const ADDINJS = lies('frontend/addin/addin.js', 'ADDIN_JS');
+const TASKPANE = lies('frontend/addin/taskpane.html', 'TASKPANE_HTML');
+const I18N = lies('frontend/js/i18n.js');
+const SITZUNG = lies('frontend/js/sitzung.js');
+const ICONS = lies('frontend/js/icons.js');
+
+let ok = 0, fail = 0;
+function check(b, t, d) {
+    if (b) { ok++; console.log('  OK   ' + t); }
+    else { fail++; console.log('  FAIL ' + t + (d ? ' – ' + d : '')); }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function warte(bed, ms) {
+    const ende = Date.now() + (ms || 3000);
+    while (Date.now() < ende) { if (bed()) return true; await sleep(20); }
+    return bed();
+}
+
+function knoten(ast, fn) {
+    const raus = [];
+    (function lauf(n, eltern) {
+        if (!n || typeof n.type !== 'string') return;
+        if (fn(n, eltern)) raus.push({ n, eltern: eltern.slice() });
+        for (const k of Object.keys(n)) {
+            const v = n[k];
+            if (Array.isArray(v)) v.forEach((x) => lauf(x, eltern.concat([n])));
+            else if (v && typeof v.type === 'string') lauf(v, eltern.concat([n]));
+        }
+    })(ast, []);
+    return raus;
+}
+
+/* ═══ A. Regeln am Syntaxbaum ═══════════════════════════════════════════ */
+console.log('\nA. ews.js – Regeln am Syntaxbaum');
+{
+    const ast = acorn.parse(EWSJS, { ecmaVersion: 2020 });
+    const aufrufe = knoten(ast, (n) => n.type === 'MemberExpression' && !n.computed &&
+        n.property && n.property.name === 'makeEwsRequestAsync');
+    const echteAufrufe = aufrufe.filter((a) => {
+        const e = a.eltern[a.eltern.length - 1];
+        return e && e.type === 'CallExpression' && e.callee === a.n;
+    });
+    check(echteAufrufe.length === 1, 'genau EIN Aufruf von makeEwsRequestAsync', String(echteAufrufe.length));
+    const inRufen = echteAufrufe.every((a) => a.eltern.some((e) =>
+        e.type === 'FunctionDeclaration' && e.id && e.id.name === '_rufen'));
+    check(echteAufrufe.length > 0 && inRufen, 'der Aufruf steht in _rufen');
+    // Kein anderer Zugriff ueber eckige Klammern oder Zeichenkette
+    check(!/\[\s*['"]makeEwsRequestAsync['"]\s*\]/.test(EWSJS), 'kein Zugriff per Klammer-Schreibweise');
+    const decl = knoten(ast, (n) => n.type === 'VariableDeclarator' && n.id.name === 'VORGAENGE')[0];
+    const liste = decl && decl.n.init && decl.n.init.type === 'ArrayExpression'
+        ? decl.n.init.elements.map((e) => e.value) : null;
+    check(JSON.stringify(liste) === JSON.stringify(['FindFolder', 'GetFolder', 'FindItem', 'GetItem']),
+        'VORGAENGE ist genau die Liste der lesenden Vorgaenge', JSON.stringify(liste));
+    const schreibend = /<m:(CreateItem|SendItem|DeleteItem|MoveItem|CopyItem|UpdateItem|MarkAsJunk|EmptyFolder|CreateFolder|DeleteFolder|UpdateFolder|MoveFolder|CopyFolder|CreateAttachment|DeleteAttachment|SetUserOofSettings|UpdateInboxRules|ExportItems|UploadItems)\b/;
+    const literale = knoten(ast, (n) => n.type === 'Literal' && typeof n.value === 'string')
+        .map((x) => x.n.value);
+    check(!literale.some((s) => schreibend.test(s)), 'keine Vorlage nennt einen schreibenden EWS-Vorgang');
+    // Positivkontrolle der Sonde: sie erkennt einen eingeschmuggelten Vorgang
+    check(schreibend.test('<m:SendItem SaveItemToFolder="true">'), 'Positivkontrolle: die Sonde erkennt SendItem');
+    // Auch postfach.js / verfassen.js / addin.js rufen EWS nicht selbst
+    for (const [name, quelle] of [['postfach.js', POSTFACHJS], ['verfassen.js', VERFASSENJS], ['addin.js', ADDINJS]]) {
+        check(quelle.indexOf('makeEwsRequestAsync') < 0, name + ' ruft makeEwsRequestAsync nicht selbst');
+    }
+}
+
+/* ═══ B. ews.js in Wirkung ══════════════════════════════════════════════ */
+const NS = 'xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types" xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"';
+function antwort(innen) {
+    return '<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body ' + NS + '>' + innen + '</s:Body></s:Envelope>';
+}
+function nachricht(id, o) {
+    o = o || {};
+    return '<t:Message><t:ItemId Id="' + id + '"/><t:ParentFolderId Id="' + (o.eltern || 'P-INBOX') + '"/>' +
+        '<t:Subject>' + (o.betreff || 'Betreff ' + id) + '</t:Subject>' +
+        '<t:DateTimeReceived>' + (o.datum || '2026-12-01T10:00:00Z') + '</t:DateTimeReceived>' +
+        '<t:ConversationId Id="' + (o.cid || 'CONV1') + '"/>' +
+        '<t:From><t:Mailbox><t:Name>' + (o.name || 'Kunde') + '</t:Name><t:EmailAddress>' + (o.von || 'kunde@beispiel.de') +
+        '</t:EmailAddress></t:Mailbox></t:From><t:IsRead>' + (o.gelesen ? 'true' : 'false') + '</t:IsRead>' +
+        '<t:HasAttachments>false</t:HasAttachments>' +
+        (o.body !== undefined ? '<t:Body BodyType="HTML">' + o.body + '</t:Body>' : '') + '</t:Message>';
+}
+function ewsAttrappe(opt) {
+    opt = opt || {};
+    const anfragen = [];
+    const fn = function (xml, cb) {
+        anfragen.push(xml);
+        if (opt.fehler) { cb({ status: 'failed', error: { code: 9030, message: 'The operation is not allowed (permission)' } }); return; }
+        const op = (/<soap:Body><m:(\w+)/.exec(xml) || [])[1];
+        let innen = '<m:ResponseMessages><m:X><m:ResponseCode>NoError</m:ResponseCode>';
+        if (op === 'FindFolder') innen += '<t:Folders><t:SearchFolder><t:FolderId Id="F-ALL"/></t:SearchFolder></t:Folders>';
+        if (op === 'GetFolder') innen += '<t:Folders><t:Folder><t:FolderId Id="P-TRASH"/></t:Folder><t:Folder><t:FolderId Id="P-JUNK"/></t:Folder><t:Folder><t:FolderId Id="P-DRAFT"/></t:Folder></t:Folders>';
+        if (op === 'FindItem') innen += '<m:RootFolder><t:Items>' + (opt.treffer || [
+            nachricht('M1', { betreff: 'Angebot Contoso' }),
+            nachricht('M2', { eltern: 'P-TRASH', betreff: 'Weggeworfen' }),
+            nachricht('M3', { von: 'a@beispiel.de', gelesen: true, betreff: 'Meine Antwort' })]).join('') + '</t:Items></m:RootFolder>';
+        if (op === 'GetItem') {
+            const ids = []; const re = /<t:ItemId Id="([^"]+)"/g; let m;
+            while ((m = re.exec(xml))) ids.push(m[1]);
+            innen += '<m:Items>' + ids.map((id) => nachricht(id, { body: '&lt;p&gt;Inhalt ' + id + '&lt;/p&gt;' })).join('') + '</m:Items>';
+        }
+        innen += '</m:X></m:ResponseMessages>';
+        setTimeout(() => cb({ status: 'succeeded', value: antwort(innen) }), 1);
+    };
+    return { fn, anfragen };
+}
+function ewsFenster(attrappe) {
+    const dom = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'outside-only' });
+    const w = dom.window;
+    w.Office = { context: { mailbox: { makeEwsRequestAsync: attrappe ? attrappe.fn : undefined } } };
+    w.eval(EWSJS);
+    return w;
+}
+/* Ein Abschnitt, der an einem fehlenden Element abbricht, ist ein BEFUND (FAIL),
+   kein "konnte nicht laufen" – sonst zaehlt eine Sabotage, die ein Bedienelement
+   entfernt, als Absturz statt als Biss (Register). */
+async function sicher(fn) {
+    try { await fn(); } catch (e) { check(false, 'Abschnitt brach ab', String(e && e.message || e).slice(0, 120)); }
+}
+function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || ''; }
+
+(async () => {
+    console.log('\nB. ews.js – Wirkung gegen eine Postfach-Attrappe');
+    await sicher(async () => {
+        const at = ewsAttrappe();
+        const w = ewsFenster(at);
+        check(!!w.JarvisEws && w.JarvisEws.verfuegbar(), 'Positivkontrolle: JarvisEws geladen und verfuegbar');
+        const r = await w.JarvisEws.suchen({ text: 'a"<b>&]]>', von: "o'k", ungelesen: true, ordner: '' }, 10);
+        check(at.anfragen.length >= 3, 'Positivkontrolle: Anfragen erreichen die Attrappe', String(at.anfragen.length));
+        check(at.anfragen.every((x) => ['FindFolder', 'GetFolder', 'FindItem', 'GetItem'].indexOf(vorgangVon(x)) >= 0),
+            'jede Anfrage traegt einen erlaubten Vorgang', at.anfragen.map(vorgangVon).join(','));
+        const find = at.anfragen.filter((x) => vorgangVon(x) === 'FindItem')[0] || '';
+        check(find.indexOf('a&quot;&lt;b&gt;&amp;]]&gt;') >= 0 && find.indexOf('<b>') < 0,
+            'Suchwort XML-maskiert (Anfuehrungszeichen, spitze Klammern, &, ]]>)');
+        check(find.indexOf("o&apos;k") >= 0, 'Absender maskiert');
+        check(find.indexOf('<t:FolderId Id="F-ALL"/>') >= 0, 'alle Ordner = Suchordner AllItems');
+        check(/item:ItemClass"\/><t:Constant Value="IPM.Note"/.test(find), 'eingeschraenkt auf Nachrichten (IPM.Note)');
+        check(/message:IsRead"\/><t:FieldURIOrConstant><t:Constant Value="false"/.test(find), 'nur ungelesene als Restriktion');
+        const ids = r.treffer.map((k) => k.id);
+        check(JSON.stringify(ids) === JSON.stringify(['M1', 'M3']), 'Papierkorb faellt heraus, Reihenfolge bleibt', JSON.stringify(ids));
+        const m1 = r.treffer[0] || {};
+        check(m1.von === 'kunde@beispiel.de' && m1.betreff === 'Angebot Contoso' && m1.ungelesen === true && m1.gespraech === 'CONV1',
+            'Kopf vollstaendig gelesen');
+
+        at.anfragen.length = 0;
+        const n = await w.JarvisEws.lesen(['A', 'B', 'C', 'D', 'E']);
+        const gets = at.anfragen.filter((x) => vorgangVon(x) === 'GetItem');
+        check(gets.length === 2, 'Inhalte in Bloecken zu hoechstens drei', String(gets.length));
+        check(n.length === 5 && n[0].html === '<p>Inhalt A</p>' && n[0].text === '', 'HTML-Inhalt kommt als html (Sichtbarkeitspruefung im Server)');
+        check(gets[0].indexOf('<t:BodyType>HTML</t:BodyType>') >= 0, 'GetItem verlangt HTML');
+
+        at.anfragen.length = 0;
+        const v = await w.JarvisEws.verlauf('CONV-"X"', 40);
+        const vf = at.anfragen.filter((x) => vorgangVon(x) === 'FindItem')[0] || '';
+        check(vf.indexOf('item:ConversationId"/><t:FieldURIOrConstant><t:Constant Value="CONV-&quot;X&quot;"') >= 0,
+            'Verlauf filtert auf die (maskierte) Gespraechskennung');
+        check(v.length === 2 && v[0].id === 'M3', 'Verlauf: aelteste zuerst (umgekehrte Trefferfolge)', v.map((x) => x.id).join(','));
+    });
+    await sicher(async () => {
+        const w = ewsFenster(ewsAttrappe({ fehler: true }));
+        let fehler = null;
+        try { await w.JarvisEws.suchen({ text: 'x' }, 5); } catch (e) { fehler = e; }
+        check(!!fehler, 'Positivkontrolle: verweigerter Zugriff wirft');
+        const txt = fehler ? w.JarvisEws.fehlerText(fehler, (k, f) => f) : '';
+        check(/Manifest-Datei/.test(txt), 'altes Manifest (kein Leserecht) → Klartext mit Handlung', txt);
+        const at3 = ewsAttrappe();
+        const w3 = ewsFenster(at3);
+        let f1 = null, f2 = null;
+        try { await w3.JarvisEws._rufen('SendItem', '<m:SendItem SaveItemToFolder="true"></m:SendItem>'); } catch (e) { f1 = e; }
+        try { await w3.JarvisEws._rufen('FindItem', '<m:SendItem SaveItemToFolder="true"></m:SendItem>'); } catch (e) { f2 = e; }
+        check(!!f1 && !!f2 && at3.anfragen.length === 0,
+            'die Schranke weist einen schreibenden Vorgang ab – auch unter erlaubtem Namen', String(at3.anfragen.length));
+        const w2 = ewsFenster(null);
+        check(!w2.JarvisEws.verfuegbar(), 'ohne makeEwsRequestAsync: nicht verfuegbar');
+    });
+
+    /* ═══ C. Fenster, Lesemodus ═══════════════════════════════════════════ */
+    async function baueFenster(o) {
+        o = o || {};
+        const dom = new JSDOM(TASKPANE, { url: 'https://x/addin/taskpane.html', runScripts: 'outside-only' });
+        const w = dom.window;
+        sitzungLaden(w);
+        w.localStorage.setItem('jarvis_token', 'T');
+        const KONTO = { vorhanden: true, adresse: 'a@beispiel.de', aktiv: true, kanal: 'ews', passwort_gesetzt: true,
+            stile: [{ id: 's1', name: 'Förmlich', text: 'x', standard: true }], signaturen: [], server_zugriff: !!(o.wege && o.wege.server) };
+        const posts = [];
+        w.fetch = (u, opt) => {
+            const pfad = String(u).split('?')[0];
+            const gib = (d, st) => Promise.resolve({ ok: !st, status: st || 200, json: () => Promise.resolve(d) });
+            const b = opt && opt.body ? JSON.parse(opt.body) : null;
+            if (opt && opt.method === 'POST') posts.push({ pfad, b });
+            if (pfad === '/api/me') return gib({ username: 'a', permissions: { email: true } });
+            if (pfad === '/api/email/status') return gib({ ok: true, regeln: 0, bereiche: [], server: { ews: true }, grenzen: {},
+                konto: KONTO, postfach_wege: o.wege || {} });
+            if (pfad === '/api/email/vorlagen') return gib({ ok: true, eigene: [], global: [{ id: 'g1', name: 'Zusammenfassen' }], standard: 'g1' });
+            if (pfad === '/api/email/postfach/suche') return gib({ ok: true, beschreibung: 'Text „x“', treffer: [
+                { id: 'S1', von: 'k@beispiel.de', betreff: 'Vom Server', datum: '2026-12-01T10:00:00Z' }] });
+            if (pfad === '/api/email/postfach/auswerten' || pfad === '/api/email/postfach/verlauf') {
+                return gib({ ok: true, text: 'ERGEBNIS [1]', anzahl: 1, weggelassen: 0,
+                    quellen: [{ nr: 1, id: 'M1', betreff: 'Angebot Contoso', von: 'k@beispiel.de', datum: '' }] });
+            }
+            if (pfad === '/api/email/postfach/nachverfolgung') return gib({ ok: true, anzahl: 1, gespraeche: [
+                { gespraech: 'CONV1', betreff: 'Offen', anzahl: 2, ungelesen: 1, letzte: { id: 'M1', von: 'k@beispiel.de', datum: '' } }] });
+            if (pfad === '/api/email/postfach/filter') return gib({ ok: true, beschreibung: 'Text „Angebot“',
+                kriterien: { text: 'Angebot', ordner: '' } });
+            if (pfad === '/api/email/entwurf') {
+                return gib(o.entwurf || { ok: true, modus: b.modus, text: b.modus === 'betreff' ? 'Neuer Betreff' : 'Hallo <script>x</script>\n\nZweiter Absatz',
+                    stil: 'Förmlich', stil_quelle: 'feld', stil_hinweis: '' });
+            }
+            return gib({ ok: true, eintraege: [], signaturen: [], regeln: [], bereiche: [] });
+        };
+        w.scrollTo = () => {};
+        const geoeffnet = [];
+        w.__geoeffnet = geoeffnet;
+        w.Office = { onReady: (cb) => cb({}), CoercionType: { Text: 'text', Html: 'html' }, context: { mailbox: {
+            userProfile: { emailAddress: 'a@beispiel.de' },
+            makeEwsRequestAsync: o.ews ? o.ews.fn : undefined,
+            displayMessageForm: (id) => geoeffnet.push(id),
+            item: o.item || { itemId: 'AAA', conversationId: 'CONV1', subject: 'Lieferung', from: { emailAddress: 'x@beispiel.de' },
+                body: { getAsync: (a, cb) => cb({ status: 'succeeded', value: 'INHALT' }) },
+                displayReplyForm: () => {}, displayReplyAllForm: () => {} } } } };
+        w.eval(SITZUNG); w.eval(ICONS); w.eval(I18N); w.eval(EWSJS); w.eval(POSTFACHJS); w.eval(VERFASSENJS); w.eval(ADDINJS);
+        await warte(() => !!w.document.getElementById('ad-msg-box') && w.document.getElementById('ad-msg-box').innerHTML.length > 50);
+        await sleep(100);
+        return { w, posts, geoeffnet };
+    }
+    const $ = (w, id) => w.document.getElementById(id);
+    const reiter = (w, n) => w.document.querySelector('.ad-tab[data-tab="' + n + '"]').click();
+
+    console.log('\nC1. Weg B (Outlook liest selbst)');
+    await sicher(async () => {
+        const at = ewsAttrappe();
+        const { w, posts, geoeffnet } = await baueFenster({ wege: { client: true, server: false }, ews: at });
+        check(!!$(w, 'ad-reply-make'), 'Positivkontrolle: Nachrichten-Reiter gezeichnet');
+        reiter(w, 'suche');
+        check(!!$(w, 'ad-pf-run'), 'Reiter Suche zeigt die Suche');
+        $(w, 'ad-pf-text').value = 'Angebot';
+        $(w, 'ad-pf-run').click();
+        await warte(() => w.document.querySelectorAll('[data-pf-wahl]').length > 0);
+        check(w.document.querySelectorAll('[data-pf-wahl]').length === 2, 'Treffer aus Outlook gelistet (Papierkorb draussen)');
+        check(!posts.some((p) => p.pfad === '/api/email/postfach/suche'), 'Weg B: der Server wird NICHT nach dem Postfach gefragt');
+        const box = w.document.querySelector('[data-pf-wahl="M3"]');
+        box.checked = true; box.dispatchEvent(new w.Event('change'));
+        $(w, 'ad-pf-eval').click();
+        await warte(() => !!$(w, 'ad-pf-erg-text'));
+        const p = posts.filter((x) => x.pfad === '/api/email/postfach/auswerten')[0];
+        check(!!p && Array.isArray(p.b.nachrichten) && !p.b.ids, 'Weg B schickt INHALTE (nachrichten), keine Kennungen');
+        check(!!p && p.b.nachrichten.length === 1 && p.b.nachrichten[0].id === 'M3', 'nur die Auswahl wird gelesen');
+        check(!!p && p.b.art === 'ueberblick', 'Art Überblick als Vorgabe');
+        check(($(w, 'ad-pf-erg-text') || {}).value === 'ERGEBNIS [1]', 'Ergebnis steht im Feld');
+        const q = w.document.querySelector('[data-pf-open="M1"]');
+        if (q) q.click();
+        check(geoeffnet.indexOf('M1') >= 0, 'Quelle öffnet die Nachricht in Outlook (displayMessageForm)');
+
+        // Nachverfolgung
+        $(w, 'ad-nv-run').click();
+        await warte(() => posts.some((x) => x.pfad === '/api/email/postfach/nachverfolgung'));
+        const nv = posts.filter((x) => x.pfad === '/api/email/postfach/nachverfolgung')[0];
+        check(!!nv && Array.isArray(nv.b.koepfe) && nv.b.ich[0] === 'a@beispiel.de', 'Nachverfolgung Weg B: Kopfdaten + eigene Adresse');
+        await warte(() => !!w.document.querySelector('[data-nv-vl]'));
+        check(!!w.document.querySelector('[data-nv-vl]'), 'Gespräch mit Knopf „Verlauf auswerten“ gelistet');
+
+        // Verlauf im Nachrichten-Reiter
+        reiter(w, 'mail');
+        check(!!$(w, 'ad-vl-run'), 'Block Gesprächsverlauf im Reiter Nachricht');
+        $(w, 'ad-vl-run').click();
+        await warte(() => posts.some((x) => x.pfad === '/api/email/postfach/verlauf'));
+        const vl = posts.filter((x) => x.pfad === '/api/email/postfach/verlauf')[0];
+        check(!!vl && Array.isArray(vl.b.nachrichten) && !vl.b.gespraech, 'Verlauf Weg B: Inhalte statt Kennung');
+        await warte(() => !!$(w, 'ad-vl-erg-text'));
+        check(($(w, 'ad-vl-erg-text') || {}).value === 'ERGEBNIS [1]', 'Verlauf-Ergebnis im Reiter Nachricht');
+        await sleep(250); w.close();
+    });
+
+    console.log('\nC2. Weg A (Server liest)');
+    await sicher(async () => {
+        const { w, posts } = await baueFenster({ wege: { client: false, server: true } });
+        reiter(w, 'suche');
+        $(w, 'ad-pf-frage').value = 'Was schrieb Contoso?';
+        $(w, 'ad-pf-run').click();
+        await warte(() => posts.some((x) => x.pfad === '/api/email/postfach/suche'));
+        const f = posts.filter((x) => x.pfad === '/api/email/postfach/filter')[0];
+        const s = posts.filter((x) => x.pfad === '/api/email/postfach/suche')[0];
+        check(!!f && f.b.frage === 'Was schrieb Contoso?', 'Frage geht zuerst an die Übersetzung');
+        check(!!s && s.b.kriterien.text === 'Angebot', 'Suche mit den übersetzten Kriterien');
+        await warte(() => w.document.querySelectorAll('[data-pf-wahl]').length > 0);
+        check(($(w, 'ad-pf-text') || {}).value === 'Angebot', 'Feld zeigt, wonach gesucht wurde');
+        check(($(w, 'ad-pf-art') || {}).value === 'frage', 'mit Frage ist „Frage beantworten“ vorgewählt');
+        $(w, 'ad-pf-eval').click();
+        await warte(() => posts.some((x) => x.pfad === '/api/email/postfach/auswerten'));
+        const a = posts.filter((x) => x.pfad === '/api/email/postfach/auswerten')[0];
+        check(!!a && Array.isArray(a.b.ids) && a.b.ids[0] === 'S1' && !a.b.nachrichten, 'Weg A schickt KENNUNGEN');
+        check(!!a && a.b.frage === 'Was schrieb Contoso?' && a.b.art === 'frage', 'Frage geht mit');
+        await sleep(250); w.close();
+    });
+
+    console.log('\nC3. Rückfall und kein Weg');
+    await sicher(async () => {
+        const { w, posts } = await baueFenster({ wege: { client: true, server: true }, ews: ewsAttrappe({ fehler: true }) });
+        reiter(w, 'suche');
+        $(w, 'ad-pf-text').value = 'x';
+        $(w, 'ad-pf-run').click();
+        await warte(() => posts.some((x) => x.pfad === '/api/email/postfach/suche'));
+        check(posts.some((x) => x.pfad === '/api/email/postfach/suche'), 'scheitert Weg B, übernimmt Weg A');
+        await sleep(250); w.close();
+    });
+    await sicher(async () => {
+        const { w } = await baueFenster({ wege: { client: false, server: false } });
+        reiter(w, 'suche');
+        check(!$(w, 'ad-pf-run') && /Serverzugriff/.test($(w, 'ad-suche-box').textContent), 'ohne Weg: Hinweis statt Suche');
+        reiter(w, 'mail');
+        check(!$(w, 'ad-vl-run') && !!$(w, 'ad-reply-make'), 'ohne Weg: kein Verlauf-Knopf, Antworten bleibt');
+        await sleep(250); w.close();
+    });
+    await sicher(async () => {
+        // Schalter an, aber Outlook bietet kein EWS an → Server-Weg, falls erlaubt
+        const { w, posts } = await baueFenster({ wege: { client: true, server: true } });
+        reiter(w, 'suche');
+        $(w, 'ad-pf-text').value = 'x';
+        $(w, 'ad-pf-run').click();
+        await warte(() => posts.some((x) => x.pfad === '/api/email/postfach/suche'));
+        check(posts.some((x) => x.pfad === '/api/email/postfach/suche'), 'ohne makeEwsRequestAsync: Server-Weg');
+        await sleep(250); w.close();
+    });
+
+    /* ═══ D. Verfassen-Modus ══════════════════════════════════════════════ */
+    console.log('\nD. Verfassen-Modus');
+    function composeItem(o) {
+        o = o || {};
+        const log = { eingefuegt: [], betreff: [] };
+        const item = {
+            subject: { getAsync: (cb) => cb({ status: 'succeeded', value: 'Termin' }),
+                       setAsync: (v, cb) => { log.betreff.push(v); cb({ status: 'succeeded' }); } },
+            to: { getAsync: (cb) => cb({ status: 'succeeded', value: [{ displayName: 'Erika Musterfrau', emailAddress: 'e@beispiel.de' }] }) },
+            body: {
+                getAsync: (a, cb) => cb({ status: 'succeeded', value: 'ZITAT DER ALTEN MAIL' }),
+                getTypeAsync: (cb) => cb({ status: 'succeeded', value: o.typ || 'html' }),
+                setSelectedDataAsync: (d, opt, cb) => { log.eingefuegt.push({ d, opt }); cb({ status: 'succeeded' }); }
+            },
+            getSelectedDataAsync: (art, cb) => cb({ status: 'succeeded', value: { data: o.auswahl || '' } })
+        };
+        return { item, log };
+    }
+    await sicher(async () => {
+        const { item, log } = composeItem();
+        const { w, posts } = await baueFenster({ wege: {}, item });
+        const box = $(w, 'ad-msg-box');
+        check(!!$(w, 'ad-vf-run'), 'Verfassen-Modus erkannt: Entwurfsfeld steht da');
+        check(!$(w, 'ad-reply-make') && box.textContent.indexOf('[object Object]') < 0,
+            'kein Antwortvorschlag und kein „[object Object]“');
+        check(w.document.querySelector('#ad-vf-stil option[value="auto"]') !== null, 'Stil-Pulldown hat „automatisch“');
+        $(w, 'ad-vf-stichworte').value = 'Termin Donnerstag bestätigen';
+        $(w, 'ad-vf-stichworte').dispatchEvent(new w.Event('input'));
+        $(w, 'ad-vf-run').click();
+        await warte(() => !!$(w, 'ad-vf-insert'));
+        const p = posts.filter((x) => x.pfad === '/api/email/entwurf')[0];
+        check(!!p && p.b.modus === 'entwurf' && p.b.stichworte === 'Termin Donnerstag bestätigen', 'Stichworte gehen an /api/email/entwurf');
+        check(!!p && p.b.betreff === 'Termin' && p.b.empfaenger[0] === 'Erika Musterfrau', 'Betreff und Empfänger aus Outlook');
+        check(!!p && p.b.zitat === 'ZITAT DER ALTEN MAIL', 'bisheriger Inhalt als Kontext (Haken gesetzt)');
+        check(($(w, 'ad-vf-text') || {}).value.indexOf('Hallo') === 0, 'Vorschau zeigt den Text');
+        check(log.eingefuegt.length === 0, 'vor dem Klick wird NICHTS eingefügt');
+        $(w, 'ad-vf-insert').click();
+        await warte(() => log.eingefuegt.length > 0);
+        const e = log.eingefuegt[0] || {};
+        check(e.opt && e.opt.coercionType === 'html', 'HTML-Nachricht: Einfügen als HTML');
+        check(e.d && e.d.indexOf('&lt;script&gt;') >= 0 && e.d.indexOf('<script>') < 0, 'Text wird beim Umsetzen maskiert');
+        check(e.d && (e.d.match(/<p>/g) || []).length === 2, 'Absätze werden zu <p>');
+
+        // Markierung nötig
+        const vorher = posts.length;
+        w.document.querySelector('[data-vf-modus="kuerzen"]').click();
+        await warte(() => /Markiere/.test(($(w, 'ad-vf-status') || {}).textContent || ''));
+        check(/Markiere/.test(($(w, 'ad-vf-status') || {}).textContent || '') &&
+              !posts.slice(vorher).some((x) => x.pfad === '/api/email/entwurf'), 'ohne Markierung: Hinweis, kein Aufruf');
+
+        // Betreff
+        w.document.querySelector('[data-vf-modus="betreff"]').click();
+        await warte(() => !!$(w, 'ad-vf-insert'));
+        $(w, 'ad-vf-insert').click();
+        await warte(() => log.betreff.length > 0);
+        check(log.betreff[0] === 'Neuer Betreff', 'Betreff wird per subject.setAsync übernommen');
+        await sleep(250); w.close();
+    });
+    await sicher(async () => {
+        const { item, log } = composeItem({ typ: 'text', auswahl: 'mein alter Satz' });
+        const { w, posts } = await baueFenster({ wege: {}, item });
+        w.document.querySelector('[data-vf-modus="foermlicher"]').click();
+        await warte(() => !!$(w, 'ad-vf-insert'));
+        const p = posts.filter((x) => x.pfad === '/api/email/entwurf')[0];
+        check(!!p && p.b.modus === 'foermlicher' && p.b.auswahl === 'mein alter Satz', 'Markierung geht als auswahl mit');
+        check(/Markierung ersetzen/.test(($(w, 'ad-vf-insert') || {}).textContent || ''), 'Knopf sagt „Markierung ersetzen“');
+        $(w, 'ad-vf-insert').click();
+        await warte(() => log.eingefuegt.length > 0);
+        const e = log.eingefuegt[0] || {};
+        check(e.opt && e.opt.coercionType === 'text' && e.d.indexOf('<p>') < 0, 'Nur-Text-Nachricht: Einfügen als Text, ohne HTML');
+        await sleep(250); w.close();
+    });
+
+    console.log('\n' + (fail ? '✗' : '✓') + ' ' + ok + ' bestanden, ' + fail + ' fehlgeschlagen');
+    process.exit(fail ? 1 : 0);
+})();

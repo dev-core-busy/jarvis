@@ -12134,6 +12134,16 @@ async def broker_ausgang_status(request: Request, user: str = Depends(require_lo
     return JSONResponse(res)
 
 
+@app.post("/api/broker/ausgang/namen")
+async def broker_ausgang_namen(request: Request, user: str = Depends(require_local_auth)):
+    """Namen zu den Zieladressen der Liste "Verbindungen ohne Freigabe" (Admin).
+    Body: {ips: [...]}; Antwort {namen: {ip: Name | "" (kein Eintrag) | null (nicht
+    abfragbar)}}. Eigener Abruf, damit die Liste nicht auf den DNS-Server wartet."""
+    body = await _json_objekt(request)
+    from backend import dns_namen
+    return JSONResponse({"ok": True, "namen": await dns_namen.namen(body.get("ips"))})
+
+
 @app.post("/api/broker/ausgang")
 async def broker_ausgang(request: Request, user: str = Depends(require_local_auth)):
     """Ausgangsfilter pruefen/speichern/entfernen (Admin). Body: {aktion:

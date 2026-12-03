@@ -2632,6 +2632,8 @@ _I18N.fr = {
     "af.modus_sperre": "Bloquer (les connexions sans règle sont rejetées)",
     "af.neu": "+ Règle",
     "af.neu_laden": "Recharger",
+    "af.name_fehler": "Impossible de rechercher le nom de cette adresse.",
+    "af.name_keiner": "Aucun nom n’est enregistré dans le DNS pour cette adresse.",
     "af.ohne": "Connexions sans règle (dernières 24 heures)",
     "af.ohne_benutzer": "sans utilisateur (noyau)",
     "af.ok_entfernen": "Le filtre sortant est désactivé.",

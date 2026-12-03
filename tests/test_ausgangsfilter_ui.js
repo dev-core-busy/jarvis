@@ -22,6 +22,9 @@
  *      das Protokoll liefert es noch bis zu 24 h –, kommt nach dem Loeschen der
  *      Freigabe zurueck; nur abgedeckt ist, was der Regelsatz auch durchliesse.
  *   6c. Gleiches Ziel = eine Zeile mit Portliste, in beiden Tabellen.
+ *   6d. Name zur Zieladresse als Tooltip: wird nach der Liste geholt (die nicht darauf
+ *      wartet), ersetzt keine Knoepfe, ueberlebt Neuzeichnen; "kein Name" und
+ *      "nicht abfragbar" sind zwei Texte; kein Markup aus dem DNS.
  *   7. Loeschen entfernt genau die Zeile und behaelt die Eingaben der anderen;
  *      ein Sprachwechsel behaelt sie ebenfalls.
  *   7b. Warnung am Zahnrad: steht mit Anzahl da, "Warnung zuruecksetzen" mit
@@ -114,7 +117,9 @@ function sichtbar(w, id) { const el = w.document.getElementById(id); return !!el
 function zeilen(w) { return Array.from(w.document.querySelectorAll('#af-freigaben tr[data-af-zeile]')); }
 function feld(tr, f) { return tr.querySelector('[data-f="' + f + '"]'); }
 function trZeilen(w) { return Array.from(w.document.querySelectorAll('#af-treffer tbody tr')); }
-function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
+// Die Namensabfrage aendert nichts und zaehlt nicht als Aktion
+const NAMEN = '/api/broker/ausgang/namen';
+function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad !== NAMEN); }
 
 (async function () {
     console.log('── 0. Einbindung');
@@ -395,6 +400,50 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST'); }
     check('Ports: Ueberlappung wird ein Bereich (nft weist sie sonst ab)', V('8000-8100', '443,8050,8090-8200') === '443,8000-8200', V('8000-8100', '443,8050,8090-8200'));
     check('Ports: Nachbarn bleiben einzeln', V('8899', '8900') === '8899,8900', V('8899', '8900'));
     check('Ports: Unlesbares bleibt stehen (das Skript meldet es)', V('443', 'abc') === '443 | abc', V('443', 'abc'));
+
+    console.log('\n── 6d. Name zur Adresse als Tooltip');
+    const BOESE = '"><img src=x>.beispiel.de';
+    const ANT = { [NAMEN]: { ok: true, namen: { '198.51.100.7': 'spiegel.beispiel.de', '224.0.0.22': '', '192.0.2.9': null } } };
+    const ziel = (w, ip) => w.document.querySelector('#af-treffer [data-af-ip="' + ip + '"]') || { title: '(fehlt)', className: '', textContent: '' };
+    s = await seite(stand({ treffer: stand().treffer.concat([Object.assign({}, stand().treffer[0], { port: '443' })]) }), ANT);
+    const anf = s.aufrufe.filter(a => a.pfad === NAMEN);
+    check('eine Anfrage, jede Adresse einmal', anf.length === 1 && anf[0].methode === 'POST'
+          && JSON.stringify(anf[0].body) === JSON.stringify({ ips: ['198.51.100.7', '224.0.0.22', '192.0.2.9'] }), JSON.stringify(anf));
+    check('Name steht als Tooltip an der Adresse, die Adresse bleibt stehen', ziel(s.w, '198.51.100.7').title === 'spiegel.beispiel.de'
+          && ziel(s.w, '198.51.100.7').textContent === '198.51.100.7', ziel(s.w, '198.51.100.7').title);
+    check('nur mit Name gekennzeichnet', /af-mit-name/.test(ziel(s.w, '198.51.100.7').className) && !/af-mit-name/.test(ziel(s.w, '224.0.0.22').className));
+    check('kein Eintrag: eigener Text', /kein Name eingetragen/.test(ziel(s.w, '224.0.0.22').title), ziel(s.w, '224.0.0.22').title);
+    check('nicht abfragbar: eigener Text', /ließ sich nicht abfragen/.test(ziel(s.w, '192.0.2.9').title), ziel(s.w, '192.0.2.9').title);
+    const kn = trZeilen(s.w)[0] && trZeilen(s.w)[0].querySelector('[data-af-frei]');
+    if (kn) kn.click();
+    s.w.document.querySelector('#af-freigaben tr:last-child [data-af-weg]').click();
+    check('nach dem Neuzeichnen ist der Tooltip noch da', trZeilen(s.w).length === 3 && ziel(s.w, '198.51.100.7').title === 'spiegel.beispiel.de', ziel(s.w, '198.51.100.7').title);
+    await s.w.Ausgangsfilter.laden(); await warte(5);
+    const anf2 = s.aufrufe.filter(a => a.pfad === NAMEN);
+    check('Neu laden fragt Bekanntes nicht erneut, den Fehlschlag schon', anf2.length === 2
+          && JSON.stringify(anf2[1].body.ips) === JSON.stringify(['224.0.0.22', '192.0.2.9']), JSON.stringify(anf2));
+    s.w.close();
+    s = await seite(stand({ treffer: [] }));
+    check('ohne Eintraege keine Anfrage', s.aufrufe.filter(a => a.pfad === NAMEN).length === 0);
+    s.w.close();
+    // Antwort kommt spaeter: Liste steht schon, die Knoepfe bleiben dieselben
+    s = await seite(stand({ treffer: [] }), ANT);
+    s.setze(stand());
+    let los; const echt = s.w.fetch;
+    s.w.fetch = global.fetch = (url, opt) => url === NAMEN ? new Promise(r => { los = () => r({ ok: true, json: () => Promise.resolve({ ok: true, namen: { '198.51.100.7': BOESE } }) }); }) : echt(url, opt);
+    const fertigVor = await Promise.race([s.w.Ausgangsfilter.laden().then(() => true), warte(200).then(() => false)]);
+    check('laden() wartet nicht auf die Namen', fertigVor === true && trZeilen(s.w).length === 3 && !ziel(s.w, '198.51.100.7').title);
+    const vorKnopf = s.w.document.querySelector('#af-treffer [data-af-frei]');
+    if (los) los(); await warte(5);
+    check('spaete Namen tauschen keine Knoepfe aus', !!vorKnopf && s.w.document.querySelector('#af-treffer [data-af-frei]') === vorKnopf);
+    check('Name aus dem DNS wird nie Markup', ziel(s.w, '198.51.100.7').title === BOESE && !s.w.document.querySelector('#af-treffer img'));
+    s.w.close();
+    s = await seite(stand({ treffer: [] }));
+    s.setze(stand());
+    s.w.fetch = global.fetch = (url, opt) => url === NAMEN ? Promise.reject(new Error('weg')) : echt(url, opt);
+    await s.w.Ausgangsfilter.laden(); await warte(5);
+    check('Abruf gescheitert: Liste steht, Tooltip sagt nicht abfragbar', trZeilen(s.w).length === 3 && /ließ sich nicht abfragen/.test(ziel(s.w, '198.51.100.7').title), ziel(s.w, '198.51.100.7').title);
+    s.w.close();
 
     console.log('\n── 7. Loeschen und Sprachwechsel');
     s = await seite(stand());

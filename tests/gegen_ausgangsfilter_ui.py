@@ -63,6 +63,15 @@ VERFAELSCHUNGEN = {
     "gespeicherte Freigaben nicht zusammengefasst": ("            z.zeilen = zusammenfassen(z.zeilen);\n", ""),
     "Notiz geht beim Zusammenfassen unter": ("r.proto, r.ziele, r.notiz || '']", "r.proto, r.ziele]"),
     "Ueberlappende Ports bleiben stehen": ("if (l && p[0] <= l[1])", "if (l && p[0] === l[0])"),
+    # Name zur Zieladresse als Tooltip
+    "Namen werden nicht geholt": (" self.namenLaden(); })", " })"),
+    "laden wartet auf die Namen": (" self.namenLaden(); })", " return self.namenLaden(); })"),
+    "Tooltip geht beim Neuzeichnen verloren": ("            setze(html + '</tbody></table>' + weg);\n            this._namenZeigen();\n", "            setze(html + '</tbody></table>' + weg);\n"),
+    "Adressen mehrfach gefragt": ("ips.indexOf(t.ziel) < 0 && ", ""),
+    "Bekanntes wird erneut gefragt": (" && !self._namen[t.ziel]", ""),
+    "kein Eintrag gilt als nicht abfragbar": ("(n === '' ?", "(false ?"),
+    "nicht abfragbar gilt als kein Eintrag": ("typeof n[ip] === 'string' ? n[ip] : null", "n[ip] || ''"),
+    "Adresse ohne Namen gekennzeichnet": ("toggle('af-mit-name', !!n)", "toggle('af-mit-name', true)"),
     # Warnung am Zahnrad (DEV 2026-12-03)
     "Warnung wird nicht geladen": ("Promise.all([stand, this.warnungLaden()])", "Promise.all([stand])"),
     "Warnung zaehlt fremde Befunde": ("                if (!b || (b.art !== 'aus_dienst' && b.art !== 'aus_drop')) return;\n", ""),

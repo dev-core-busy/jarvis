@@ -2633,6 +2633,8 @@ _I18N.nl = {
     "af.modus_sperre": "Blokkeren (verbindingen zonder regel worden geweigerd)",
     "af.neu": "+ Regel",
     "af.neu_laden": "Opnieuw laden",
+    "af.name_fehler": "De naam van dit adres kon niet worden opgevraagd.",
+    "af.name_keiner": "Voor dit adres is geen naam in DNS geregistreerd.",
     "af.ohne": "Verbindingen zonder regel (laatste 24 uur)",
     "af.ohne_benutzer": "zonder gebruiker (kernel)",
     "af.ok_entfernen": "Het uitgaande filter is uitgeschakeld.",

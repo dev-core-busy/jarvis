@@ -9,7 +9,8 @@
  *     Ports und ein Knopf "Freigeben", der sie in die Tabelle uebernimmt. Was
  *     eine Freigabe der Tabelle abdeckt, steht dort nicht mehr: das Protokoll
  *     kennt den Eintrag noch bis zu 24 h, und er wurde deshalb mehrfach
- *     freigegeben (DEV 2026-12-03, doppelte Zeilen)
+ *     freigegeben (DEV 2026-12-03, doppelte Zeilen). Der Name zur Adresse (DNS)
+ *     steht als Tooltip am Ziel und wird NACH der Liste geholt
  *   - Freigaben, die sich nur in den Ports unterscheiden, stehen in EINER Zeile
  *   - Schalter "Ausgangsfilter einschalten" wie "RDP erlauben" (2026-11-29):
  *     an = mit den Freigaben der Tabelle laden, aus = entfernen (beides mit
@@ -205,6 +206,7 @@
         _stand: null,
         _gezeigt: false,
         _gebunden: false,
+        _namen: {},     // Zieladresse -> Name | '' (kein Eintrag) | null (nicht abfragbar)
 
         onShow: function () { this._bind(); this._gezeigt = true; this.laden(); },
 
@@ -254,9 +256,42 @@
             var self = this;
             var stand = fetch('/api/broker/ausgang/status', { headers: authHeaders() })
                 .then(function (r) { return r.json().catch(function () { return null; }); })
-                .then(function (d) { self.zeigen(d && d.ok ? d : null); })
+                .then(function (d) { self.zeigen(d && d.ok ? d : null); self.namenLaden(); })
                 .catch(function () { self.zeigen(null); });
             return Promise.all([stand, this.warnungLaden()]);
+        },
+
+        // ── Namen zu den Zieladressen ────────────────────────────────────────
+        // laden() wartet nicht darauf: ein stummer DNS-Server hielte sonst die Seite auf
+        namenLaden: function () {
+            var self = this, ips = [];
+            ((this._daten && this._daten.treffer) || []).forEach(function (t) {
+                if (t.ziel && ips.indexOf(t.ziel) < 0 && !self._namen[t.ziel]) ips.push(t.ziel);
+            });
+            if (!ips.length) return Promise.resolve();
+            return fetch('/api/broker/ausgang/namen', {
+                method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({ ips: ips })
+            }).then(function (r) { return r.ok ? r.json() : null; })
+              .catch(function () { return null; })
+              .then(function (d) {
+                  var n = (d && d.ok && d.namen) || {};
+                  ips.forEach(function (ip) { self._namen[ip] = typeof n[ip] === 'string' ? n[ip] : null; });
+                  self._namenZeigen();
+              });
+        },
+
+        // Nur das title-Attribut setzen, nie die Zeilen neu zeichnen (siehe setze())
+        _namenZeigen: function () {
+            var self = this, box = $('af-treffer');
+            if (!box) return;
+            box.querySelectorAll('[data-af-ip]').forEach(function (el) {
+                var n = self._namen[el.getAttribute('data-af-ip')];
+                if (n === undefined) return;
+                el.title = n || (n === '' ? T('af.name_keiner', 'Zu dieser Adresse ist im DNS kein Name eingetragen.')
+                    : T('af.name_fehler', 'Der Name zu dieser Adresse ließ sich nicht abfragen.'));
+                el.classList.toggle('af-mit-name', !!n);
+            });
         },
 
         // ── Warnung am Zahnrad ───────────────────────────────────────────────
@@ -486,11 +521,12 @@
                 var zeit = t.zuletzt ? new Date(t.zuletzt * 1000).toLocaleString() : '';
                 var geht = !!vorschlag(t);
                 html += '<tr><td>' + esc(t.art === 'drop' ? T('af.art_drop', 'verworfen') : T('af.art_frei', 'nur aufgezeichnet')) + '</td>'
-                    + '<td>' + esc(wer) + '</td><td>' + esc(t.proto) + '</td><td>' + esc(t.ziel) + '</td>'
+                    + '<td>' + esc(wer) + '</td><td>' + esc(t.proto) + '</td><td><span data-af-ip="' + esc(t.ziel) + '">' + esc(t.ziel) + '</span></td>'
                     + '<td>' + esc(String(t.port || '–').replace(/,/g, ', ')) + '</td><td>' + esc(t.anzahl) + '</td><td>' + esc(zeit) + '</td>'
                     + '<td>' + (geht ? '<button type="button" class="sec-btn small" data-af-frei="' + i + '">' + esc(T('af.freigeben', 'Freigeben')) + '</button>' : '') + '</td></tr>';
             });
             setze(html + '</tbody></table>' + weg);
+            this._namenZeigen();
         },
 
         _ergebnis: function (art, text, id) {

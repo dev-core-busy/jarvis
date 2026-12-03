@@ -5663,6 +5663,7 @@ body.light .kb-cl-spanne { color: #5b6678; }
 .af-tabelle input, .af-tabelle select { width: 100%; min-width: 70px; box-sizing: border-box;
     padding: 3px 6px; font-size: 0.78rem; }
 .af-tabelle td { vertical-align: middle; }
+.af-mit-name { text-decoration: underline dotted var(--accent); text-underline-offset: 3px; cursor: help; }
 
 /* Zustände */
 .kb-loading {

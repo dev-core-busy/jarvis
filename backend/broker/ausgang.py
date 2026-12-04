@@ -6,7 +6,10 @@ Dieses Modul ruft es aus der ROOT-EIGENEN Kopie (``CODE_ROOT``, Befund K1):
 
 * ``status()``    liest Konfiguration, geladenen Satz, Boot-Unit und die
                   Protokollzeilen der letzten Stunden (``nft-aus-frei`` /
-                  ``nft-aus-drop``), je Benutzer, Ziel und Port gezaehlt.
+                  ``nft-aus-drop``), je Benutzer, Ziel und Port gezaehlt. Zu jedem
+                  Ziel die DNS-Namen, die Programme dazu gefragt haben, und zu jedem
+                  freigegebenen Namen die Adressen, die er gerade oeffnet
+                  (``backend/ausgang_namen.py``).
 * ``speichern()`` prueft einen neuen Konfigurationstext mit ``--zeigen`` an
                   einer Wegwerf-Kopie, schreibt ihn erst DANACH nach
                   ``/etc/jarvis/ausgang.conf`` und wendet ihn an. Scheitert das
@@ -29,6 +32,7 @@ Nur Standardbibliothek (System-Python des Brokers).
 
 from __future__ import annotations
 
+import json
 import os
 import pwd
 import re
@@ -36,12 +40,14 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from backend import ausgang_namen
 from backend.broker import CODE_ROOT
 
 SKRIPT = CODE_ROOT / "deploy" / "security" / "ausgang.sh"
 KONF = Path(os.environ.get("JARVIS_AUSGANG_CONF", "/etc/jarvis/ausgang.conf"))
 ABLAGE = Path(os.environ.get("JARVIS_AUSGANG_ABLAGE", "/etc/jarvis/ausgang.nft"))
 UNIT = "jarvis-ausgang.service"
+NAMEN_UNIT = "jarvis-ausgang-namen.service"
 TABELLE = "jarvis_ausgang"
 # Groesse einer Konfiguration: eine Zeile je Freigabe, real ~20 Zeilen
 MAX_ZEICHEN = 20000
@@ -50,6 +56,7 @@ MAX_ZEILEN = 400
 STUNDEN_VORGABE = 24
 MAX_STUNDEN = 24 * 14
 MAX_TREFFER = 200
+MAX_ADRESSEN_JE_NAME = 50
 
 _FELD = re.compile(r"\b(PROTO|DST|DPT|UID|OUT)=(\S*)")
 
@@ -146,6 +153,32 @@ def _geladen() -> dict:
     return {"geladen": True, "policy": m.group(1) if m else None}
 
 
+def _aufgeloest(freigaben: list[dict]) -> dict:
+    """{Name/Muster: {anzahl, adressen}} – was die Mengen des GELADENEN Satzes gerade
+    oeffnen. Ein noch nicht angewandter Name fehlt."""
+    mengen = {}
+    for f in freigaben:
+        for z in f["ziele"].split(","):
+            if re.search(r"[A-Za-z]", z):
+                name = z.lower().rstrip(".")
+                mengen[ausgang_namen.menge_zu(name)] = name
+    if not mengen:
+        return {}
+    try:
+        r = _lauf(["nft", "-j", "list", "table", "inet", TABELLE], timeout=20)
+        liste = json.loads(r.stdout)["nftables"] if r.returncode == 0 else []
+    except Exception:  # noqa: BLE001
+        return {}
+    aus = {}
+    for o in liste:
+        menge = o.get("set") or {}
+        if menge.get("name") not in mengen:
+            continue
+        ips = sorted(e["elem"]["val"] if isinstance(e, dict) else e for e in menge.get("elem", []))
+        aus[mengen[menge["name"]]] = {"anzahl": len(ips), "adressen": ips[:MAX_ADRESSEN_JE_NAME]}
+    return aus
+
+
 def status(stunden=STUNDEN_VORGABE) -> dict:
     try:
         stunden = max(1, min(MAX_STUNDEN, int(stunden)))
@@ -171,10 +204,19 @@ def status(stunden=STUNDEN_VORGABE) -> dict:
     except Exception:  # noqa: BLE001
         unit = "unbekannt"
     treffer, lesbar = _protokoll(stunden)
+    gefragt = ausgang_namen.Gedaechtnis.laden()
+    for t in treffer:
+        t["namen"] = gefragt.namen(t["ziel"])
+    try:
+        namen_dienst = _lauf(["systemctl", "is-active", NAMEN_UNIT], timeout=15).stdout.strip() == "active"
+    except Exception:  # noqa: BLE001
+        namen_dienst = None
     erg = {"ok": True, "konfiguration": vorhanden, "text": text, "gueltig": gueltig,
            "fehler": fehler, "unit": unit, "stunden": stunden, "treffer": treffer,
            "protokoll_lesbar": lesbar, "skript": SKRIPT.is_file()}
+    erg["namen_dienst"] = namen_dienst
     erg.update(freigaben_lesen(text))
+    erg["aufgeloest"] = _aufgeloest(erg["freigaben"])
     erg.update(_geladen())
     return erg
 

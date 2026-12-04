@@ -3,15 +3,19 @@
  *
  * Zeigt und bearbeitet /etc/jarvis/ausgang.conf ueber den Root-Broker
  * (backend/broker/ausgang.py, Regeln in deploy/security/ausgang.sh):
- *   - Freigaben als Tabelle (Benutzer, Protokoll, Ports, Ziele, Notiz)
+ *   - Freigaben als Tabelle (Benutzer, Protokoll, Ports, Ziele, Notiz), nach jeder
+ *     Spalte sortierbar – nur die Ansicht, die Datei behaelt ihre Reihenfolge
+ *   - Ziele duerfen DNS-Namen sein, auch mit "*" (backend/ausgang_namen.py), Benutzer
+ *     ebenso ("jarvis*"). Unter dem Feld steht, was der Name gerade oeffnet
  *   - Modus: protokollieren oder sperren
  *   - Verbindungen OHNE Freigabe der letzten 24 h, je Ziel eine Zeile mit allen
  *     Ports und ein Knopf "Freigeben", der sie in die Tabelle uebernimmt. Was
  *     eine Freigabe der Tabelle abdeckt, steht dort nicht mehr: das Protokoll
  *     kennt den Eintrag noch bis zu 24 h, und er wurde deshalb mehrfach
  *     freigegeben (DEV 2026-12-03, doppelte Zeilen). Die Spalten sind sortierbar
- *   - Der Name zur Adresse (DNS) steht in beiden Tabellen als Tooltip am Ziel und
- *     wird NACH den Tabellen geholt
+ *   - ZWEI Arten von Namen: der GEFRAGTE (was ein Programm wirklich nachgeschlagen hat,
+ *     kommt mit dem Status) ist freigebbar; der Name aus der Rueckwaertsaufloesung ist
+ *     nur ein Hinweis, steht als solcher da und wird NACH den Tabellen geholt
  *   - Freigaben, die sich nur in den Ports unterscheiden, stehen in EINER Zeile
  *   - Schalter "Ausgangsfilter einschalten" wie "RDP erlauben" (2026-11-29):
  *     an = mit den Freigaben der Tabelle laden, aus = entfernen (beides mit
@@ -145,14 +149,34 @@
         return aus;
     }
 
+    // "*" = beliebig viele Zeichen, wie passt() in ausgang_namen.py
+    function musterTrifft(muster, name) {
+        return new RegExp('^' + String(muster).split('*').map(function (t) {
+            return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }).join('.*') + '$').test(name);
+    }
+    function istName(ziel) { return /[a-z]/i.test(ziel); }
+    function nameNormal(ziel) { return ziel.toLowerCase().replace(/\.$/, ''); }
+    // Namen und Muster einer Zielangabe
+    function zielNamen(ziele) {
+        return String(ziele || '').split(',').map(function (z) { return z.trim(); }).filter(istName).map(nameNormal);
+    }
+    // "api.beispiel.de" -> "*.beispiel.de"; null, wenn davon keine zwei Teile bleiben
+    function oberhalb(name) {
+        var t = name.split('.');
+        return t.length >= 3 ? '*.' + t.slice(1).join('.') : null;
+    }
+
     function ipZahl(s) {
         var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
         return m ? ((+m[1] * 256 + +m[2]) * 256 + +m[3]) * 256 + +m[4] : null;
     }
-    function imZiel(ip, ziele) {
+    // namen: was zu dieser Adresse GEFRAGT wurde – nur danach oeffnet der Filter
+    function imZiel(ip, ziele, namen) {
         return String(ziele).split(',').some(function (z) {
             z = z.trim();
             if (z === '*' || z === ip) return true;
+            if (istName(z)) return (namen || []).some(function (n) { return musterTrifft(nameNormal(z), n); });
             var m = /^([\d.]+)\/(\d{1,2})$/.exec(z);
             var netz = m ? ipZahl(m[1]) : null, zahl = ipZahl(ip);
             if (netz === null || zahl === null || +m[2] > 32) return false;
@@ -178,8 +202,9 @@
         var proto = String(tr.proto || '').toLowerCase();
         return (zeilen || []).some(function (r) {
             if (r.roh != null || !r.benutzer || !r.ports || !r.ziele || r.proto !== proto) return false;
-            if (r.benutzer !== 'alle' && r.benutzer !== tr.benutzer && r.benutzer !== tr.uid) return false;
-            if (!imZiel(tr.ziel, r.ziele)) return false;
+            if (r.benutzer !== 'alle' && !/^\*+$/.test(r.benutzer) && r.benutzer !== tr.uid
+                && !(tr.benutzer && musterTrifft(r.benutzer, tr.benutzer))) return false;
+            if (!imZiel(tr.ziel, r.ziele, tr.namen)) return false;
             if (r.ports === '-') return true;
             return !!tr.port && (portBereiche(r.ports) || []).some(function (p) { return +tr.port >= p[0] && +tr.port <= p[1]; });
         });
@@ -200,26 +225,35 @@
         return aus.sort(function (a, b) { return b.anzahl - a.anzahl || b.zuletzt - a.zuletzt; });
     }
 
-    // ── Sortierung der Liste "ohne Freigabe" ─────────────────────────────────
+    // ── Sortierung beider Tabellen ───────────────────────────────────────────
     function wirkung(t) { return t.art === 'drop' ? T('af.art_drop', 'verworfen') : T('af.art_frei', 'nur aufgezeichnet'); }
     function werText(t) { return t.benutzer || (t.uid ? 'uid ' + t.uid : T('af.ohne_benutzer', 'ohne Benutzer (Kernel)')); }
+    var MAX_UNTER = 3;      // so viele Zeilen stehen unter dem Feld "Ziele"
     function portZahl(t) { var b = portBereiche(t.port); return b ? b[0][0] : -1; }
     var SPALTEN = {
         wirkung: wirkung,
         benutzer: werText,
         proto: function (t) { return String(t.proto || ''); },
-        ziel: function (t) { return String(t.ziel || ''); },
+        // Nach dem, was in der Spalte oben steht: Name, sonst Adresse
+        ziel: function (t) { return String((t.namen || [])[0] || t.ziel || ''); },
         ports: portZahl,
         anzahl: function (t) { return t.anzahl; },
         zuletzt: function (t) { return t.zuletzt; }
+    };
+    var SPALTEN_FREI = {
+        benutzer: function (r) { return String(r.benutzer || ''); },
+        proto: function (r) { return String(r.proto || ''); },
+        ports: function (r) { var b = portBereiche(r.ports); return b ? b[0][0] : -1; },
+        ziele: function (r) { return String(r.ziele || ''); },
+        notiz: function (r) { return String(r.notiz || ''); }
     };
     // Diese Spalten beginnen mit dem groessten Wert
     var ABSTEIGEND = { anzahl: true, zuletzt: true };
 
     // Gleichstand behaelt die Reihenfolge von gruppieren() (haeufigste zuerst).
     // numeric: als reiner Text stuende 192.0.2.100 vor 192.0.2.9
-    function sortieren(liste, nach, ab) {
-        var wert = SPALTEN[nach];
+    function sortieren(liste, nach, ab, spalten) {
+        var wert = (spalten || SPALTEN)[nach];
         if (!wert) return liste;
         return liste.slice().sort(function (a, b) {
             var x = wert(a), y = wert(b), d;
@@ -229,15 +263,32 @@
         });
     }
 
+    // Spaltenkopf mit Sortierknopf; merkmal unterscheidet die beiden Tabellen
+    function kopfzelle(merkmal, stand, nach, titel) {
+        var an = stand.nach === nach, ab = stand.ab;
+        return '<th aria-sort="' + (an ? (ab ? 'descending' : 'ascending') : 'none') + '">'
+            + '<button type="button" class="rmx-sort af-sort' + (an ? ' rmx-sort-an' : '') + '" ' + merkmal + '="' + nach + '" title="'
+            + esc(T('load.sort', 'Nach dieser Spalte sortieren – erneut klicken kehrt die Reihenfolge um')) + '">'
+            + esc(titel) + '<span class="rmx-pfeil' + (an ? '' : ' af-ruht') + '" aria-hidden="true">' + (an ? (ab ? '▼' : '▲') : '↕') + '</span></button></th>';
+    }
+
+    // Was "Freigeben" fuer diese Zeile anbietet: gefragte Namen (zuletzt gefragter
+    // zuerst), je ein Muster darueber, die Adresse. Ohne gefragten Namen nur die Adresse.
+    function zielWahl(tr) {
+        var namen = tr.namen || [], aus = namen.slice();
+        namen.forEach(function (n) { var o = oberhalb(n); if (o && aus.indexOf(o) < 0) aus.push(o); });
+        return aus.concat(tr.ziel ? [tr.ziel] : []);
+    }
+
     // Eine Zeile "ohne Freigabe" als Vorschlag fuer die Tabelle
-    function vorschlag(tr) {
+    function vorschlag(tr, ziel) {
         var proto = String(tr.proto || '').toLowerCase();
         if (['tcp', 'udp', 'icmp'].indexOf(proto) < 0) return null;
         return {
             benutzer: tr.benutzer || tr.uid || 'alle',
             proto: proto,
             ports: proto === 'icmp' ? '-' : (tr.port || '-'),
-            ziele: tr.ziel || '*',
+            ziele: ziel || tr.ziel || '*',
             notiz: ''
         };
     }
@@ -248,6 +299,7 @@
         _gebunden: false,
         _namen: {},     // Zieladresse -> Name | '' (kein Eintrag) | null (nicht abfragbar)
         _sort: { nach: 'anzahl', ab: true },
+        _sortFrei: { nach: '', ab: false },     // '' = Reihenfolge der Datei
 
         onShow: function () { this._bind(); this._gezeigt = true; this.laden(); },
 
@@ -266,6 +318,8 @@
             an('af-warnung-weg', function () { self.warnungZuruecksetzen(); });
             var tab = $('af-freigaben');
             if (tab) tab.addEventListener('click', function (e) {
+                var s = e.target.closest('[data-af-fsort]');
+                if (s) { self._umsortierenFrei(s.getAttribute('data-af-fsort')); return; }
                 var b = e.target.closest('[data-af-weg]');
                 if (!b) return;
                 var i = parseInt(b.getAttribute('data-af-weg'), 10);
@@ -288,7 +342,8 @@
                 var b = e.target.closest('[data-af-frei]');
                 if (!b) return;
                 var t = (self._treffer || [])[parseInt(b.getAttribute('data-af-frei'), 10)];
-                var v = t && vorschlag(t);
+                var wahl = b.parentNode.querySelector('[data-af-wahl]');
+                var v = t && vorschlag(t, wahl ? wahl.value : '');
                 if (!v) return;
                 self._zeileHinzu(v);
                 self._stand.zeilen = zusammenfassen(self._stand.zeilen);
@@ -351,13 +406,71 @@
                 el.title = self._nameText(ip);
                 el.classList.toggle('af-mit-name', !!self._namen[ip]);
             });
+            if (box) box.querySelectorAll('[data-af-ptr]').forEach(function (el) {
+                var n = self._namen[el.getAttribute('data-af-ptr')];
+                el.textContent = n ? T('af.name_ptr', 'vermutlich {n}').replace('{n}', n) : '';
+                el.title = n ? T('af.name_ptr_titel', 'Laut Rückwärtsauflösung der Adresse. Welchen Namen das Programm gefragt hat, ist nicht bekannt – freigeben lässt sich deshalb nur die Adresse.') : '';
+            });
             // Freigaben: ein Feld kann mehrere Adressen nennen, dann eine Zeile je Adresse
             if (frei) frei.querySelectorAll('[data-f="ziele"]').forEach(function (el) {
                 var ips = adressen(el.value).filter(function (ip) { return self._nameText(ip); });
                 var eine = el.value.trim() === ips[0];
                 el.title = ips.map(function (ip) { return (eine ? '' : ip + ': ') + self._nameText(ip); }).join('\n');
                 el.classList.toggle('af-mit-name', ips.some(function (ip) { return !!self._namen[ip]; }));
+                self._unterZiel(el);
             });
+        },
+
+        // Zeilen unter dem Feld "Ziele": Name zur Adresse, Adressen zum Namen
+        _unterZiel: function (el) {
+            var self = this, box = el.parentNode.querySelector('[data-af-unter]');
+            if (!box) return;
+            var offen = (this._daten && this._daten.aufgeloest) || {}, zeilen = [];
+            zielNamen(el.value).forEach(function (n) {
+                var a = Object.prototype.hasOwnProperty.call(offen, n) ? offen[n] : null;
+                // Noch nicht angewandt: darueber ist nichts bekannt
+                if (!a) return;
+                zeilen.push({ t: n + ': ' + (a.anzahl ? T('af.adressen_n', 'zurzeit {n} Adressen offen').replace('{n}', a.anzahl)
+                    : T('af.adressen_keine', 'noch nicht nachgeschlagen')), h: (a.adressen || []).join('\n') });
+            });
+            adressen(el.value).forEach(function (ip) {
+                if (self._namen[ip]) zeilen.push({ t: ip + ' = ' + self._namen[ip], h: '' });
+            });
+            var mehr = zeilen.slice(MAX_UNTER);
+            box.textContent = '';
+            zeilen.slice(0, MAX_UNTER).forEach(function (z) {
+                var d = document.createElement('div');
+                d.textContent = z.t; if (z.h) d.title = z.h;
+                box.appendChild(d);
+            });
+            if (mehr.length) {
+                var d = document.createElement('div');
+                d.textContent = T('af.weitere', '… und {n} weitere').replace('{n}', mehr.length);
+                d.title = mehr.map(function (z) { return z.t; }).join('\n');
+                box.appendChild(d);
+            }
+        },
+
+        // Zeilen in der Reihenfolge der Ansicht, als Stellen im Stand. Unlesbares und
+        // frisch Angelegtes bleiben unten – dort sucht man es.
+        _reihenfolge: function () {
+            var alle = ((this._stand && this._stand.zeilen) || []).map(function (r, i) { return { r: r, i: i }; });
+            if (!SPALTEN_FREI[this._sortFrei.nach]) return alle.map(function (x) { return x.i; });
+            var unten = function (x) { return x.r.roh != null || x.r.neu; };
+            var werte = {};
+            Object.keys(SPALTEN_FREI).forEach(function (k) { werte[k] = function (x) { return SPALTEN_FREI[k](x.r); }; });
+            return sortieren(alle.filter(function (x) { return !unten(x); }), this._sortFrei.nach, this._sortFrei.ab, werte)
+                .concat(alle.filter(unten)).map(function (x) { return x.i; });
+        },
+
+        _umsortierenFrei: function (nach) {
+            if (!SPALTEN_FREI[nach] || !this._stand) return;
+            this._ausTabelle();
+            this._stand.zeilen.forEach(function (r) { delete r.neu; });
+            this._sortFrei = { nach: nach, ab: this._sortFrei.nach === nach && !this._sortFrei.ab };
+            this._tabelle();
+            var k = document.querySelector('#af-freigaben [data-af-fsort="' + nach + '"]');
+            if (k) k.focus();
         },
 
         _umsortieren: function (nach) {
@@ -468,6 +581,8 @@
             teile.push(d.unit === 'enabled'
                 ? T('af.st_start_an', 'Wird beim Systemstart geladen.')
                 : T('af.st_start_aus', 'Wird beim Systemstart NICHT geladen.'));
+            // Ohne den Dienst werden Namen weder erkannt noch geoeffnet
+            if (d.geladen && d.namen_dienst === false) teile.push(T('af.st_namen_aus', 'DNS-Namen werden nicht erfasst, Freigaben mit Namen greifen nicht – einmal „Speichern und anwenden“ richtet das ein.'));
             if (d.gueltig === false) teile.push(T('af.st_ungueltig', 'Die gespeicherte Datei ist fehlerhaft:') + ' ' + (d.fehler || ''));
             return teile.join(' ');
         },
@@ -512,13 +627,16 @@
             }
             var weg = esc(T('af.weg', 'Freigabe löschen'));
             var muell = window.JarvisIcons ? window.JarvisIcons.trash() : '';
+            var sf = this._sortFrei;
+            function th(nach, titel) { return kopfzelle('data-af-fsort', sf, nach, titel); }
             var html = '<table class="audit-table af-tabelle"><thead><tr>'
-                + '<th>' + esc(T('af.sp_benutzer', 'Benutzer')) + '</th>'
-                + '<th>' + esc(T('af.sp_proto', 'Protokoll')) + '</th>'
-                + '<th>' + esc(T('af.sp_ports', 'Ports')) + '</th>'
-                + '<th>' + esc(T('af.sp_ziele', 'Ziele')) + '</th>'
-                + '<th>' + esc(T('af.sp_notiz', 'Notiz')) + '</th><th></th></tr></thead><tbody>';
-            zeilen.forEach(function (r, i) {
+                + th('benutzer', T('af.sp_benutzer', 'Benutzer'))
+                + th('proto', T('af.sp_proto', 'Protokoll'))
+                + th('ports', T('af.sp_ports', 'Ports'))
+                + th('ziele', T('af.sp_ziele', 'Ziele'))
+                + th('notiz', T('af.sp_notiz', 'Notiz')) + '<th></th></tr></thead><tbody>';
+            this._reihenfolge().forEach(function (i) {
+                var r = zeilen[i];
                 if (r.roh != null) {
                     html += '<tr data-af-roh="' + i + '"><td colspan="5"><code>' + esc(r.roh) + '</code></td>'
                         + '<td><button type="button" class="sec-btn small danger" data-af-weg="' + i + '" title="' + weg + '" aria-label="' + weg + '">' + muell + '</button></td></tr>';
@@ -530,7 +648,7 @@
                         return '<option value="' + p + '"' + (r.proto === p ? ' selected' : '') + '>' + p + '</option>';
                     }).join('') + '</select></td>'
                     + '<td><input data-tabfill-nein="Freigabe im Ausgangsfilter – ein Beispielwert darf nicht per Tab zur Regel werden" type="text" data-f="ports" value="' + esc(r.ports) + '" placeholder="443"></td>'
-                    + '<td><input data-tabfill-nein="Freigabe im Ausgangsfilter – ein Beispielwert darf nicht per Tab zur Regel werden" type="text" data-f="ziele" value="' + esc(r.ziele) + '" placeholder="*"></td>'
+                    + '<td><input data-tabfill-nein="Freigabe im Ausgangsfilter – ein Beispielwert darf nicht per Tab zur Regel werden" type="text" data-f="ziele" value="' + esc(r.ziele) + '" placeholder="*.beispiel.de"><div class="af-unter" data-af-unter></div></td>'
                     + '<td><input type="text" data-f="notiz" value="' + esc(r.notiz) + '"></td>'
                     + '<td><button type="button" class="sec-btn small danger" data-af-weg="' + i + '" title="' + weg + '" aria-label="' + weg + '">' + muell + '</button></td></tr>';
             });
@@ -555,6 +673,7 @@
         _zeileHinzu: function (r) {
             if (!this._stand) this._stand = zerlegen('');
             this._ausTabelle();
+            r.neu = true;
             this._stand.zeilen.push(r);
             this._tabelle();
         },
@@ -584,13 +703,7 @@
                 setze(weg || '<div class="kb-hint">' + esc(T('af.tr_leer', 'In den letzten {h} Stunden gab es keine Verbindung ohne Freigabe.').replace('{h}', d.stunden || 24)) + '</div>');
                 return;
             }
-            var hinweis = esc(T('load.sort', 'Nach dieser Spalte sortieren – erneut klicken kehrt die Reihenfolge um'));
-            function th(nach, titel) {
-                var an = self._sort.nach === nach, ab = self._sort.ab;
-                return '<th aria-sort="' + (an ? (ab ? 'descending' : 'ascending') : 'none') + '">'
-                    + '<button type="button" class="rmx-sort af-sort' + (an ? ' rmx-sort-an' : '') + '" data-af-sort="' + nach + '" title="' + hinweis + '">'
-                    + esc(titel) + '<span class="rmx-pfeil" aria-hidden="true">' + (an ? (ab ? '▼' : '▲') : '') + '</span></button></th>';
-            }
+            function th(nach, titel) { return kopfzelle('data-af-sort', self._sort, nach, titel); }
             var html = '<table class="audit-table af-tabelle"><thead><tr>'
                 + th('wirkung', T('af.sp_wirkung', 'Wirkung'))
                 + th('benutzer', T('af.sp_benutzer', 'Benutzer'))
@@ -601,11 +714,17 @@
                 + th('zuletzt', T('af.sp_zuletzt', 'Zuletzt')) + '<th></th></tr></thead><tbody>';
             this._treffer.forEach(function (t, i) {
                 var zeit = t.zuletzt ? new Date(t.zuletzt * 1000).toLocaleString() : '';
-                var geht = !!vorschlag(t);
+                var geht = !!vorschlag(t), namen = t.namen || [], wahl = zielWahl(t);
+                var ziel = namen.length
+                    ? '<div class="af-name" title="' + esc(namen.join('\n')) + '">' + esc(namen[0])
+                        + (namen.length > 1 ? ' <span class="af-unter">' + esc(T('af.weitere', '… und {n} weitere').replace('{n}', namen.length - 1)) + '</span>' : '') + '</div>'
+                    : '<div class="af-unter" data-af-ptr="' + esc(t.ziel) + '"></div>';
                 html += '<tr><td>' + esc(wirkung(t)) + '</td>'
-                    + '<td>' + esc(werText(t)) + '</td><td>' + esc(t.proto) + '</td><td><span data-af-ip="' + esc(t.ziel) + '">' + esc(t.ziel) + '</span></td>'
+                    + '<td>' + esc(werText(t)) + '</td><td>' + esc(t.proto) + '</td><td>' + ziel + '<span data-af-ip="' + esc(t.ziel) + '">' + esc(t.ziel) + '</span></td>'
                     + '<td>' + esc(String(t.port || '–').replace(/,/g, ', ')) + '</td><td>' + esc(t.anzahl) + '</td><td>' + esc(zeit) + '</td>'
-                    + '<td>' + (geht ? '<button type="button" class="sec-btn small" data-af-frei="' + i + '">' + esc(T('af.freigeben', 'Freigeben')) + '</button>' : '') + '</td></tr>';
+                    + '<td class="af-tun">' + (geht && wahl.length > 1 ? '<select data-af-wahl aria-label="' + esc(T('af.wahl', 'Was freigegeben wird')) + '">' + wahl.map(function (w) {
+                        return '<option value="' + esc(w) + '">' + esc(w) + '</option>';
+                    }).join('') + '</select>' : '') + (geht ? '<button type="button" class="sec-btn small" data-af-frei="' + i + '">' + esc(T('af.freigeben', 'Freigeben')) + '</button>' : '') + '</td></tr>';
             });
             setze(html + '</tbody></table>' + weg);
             this._namenZeigen();
@@ -626,7 +745,8 @@
             for (var i = 0; i < zeilen.length; i++) {
                 var r = zeilen[i];
                 if (r.roh != null) continue;
-                if (!r.benutzer || !r.proto || !r.ports || !r.ziele) return i + 1;
+                // Gezaehlt wird, wie es der Benutzer sieht
+                if (!r.benutzer || !r.proto || !r.ports || !r.ziele) return this._reihenfolge().indexOf(i) + 1;
             }
             return 0;
         },
@@ -697,7 +817,7 @@
     // Rechenhelfer fuer den Waechter (tests/test_ausgangsfilter_ui.js)
     Af._rechnen = { zerlegen: zerlegen, zusammensetzen: zusammensetzen, vorschlag: vorschlag,
                     zusammenfassen: zusammenfassen, abgedeckt: abgedeckt, gruppieren: gruppieren,
-                    sortieren: sortieren, adressen: adressen };
+                    sortieren: sortieren, adressen: adressen, musterTrifft: musterTrifft, zielWahl: zielWahl };
     window.Ausgangsfilter = Af;
 
     var sprache = window._lang;

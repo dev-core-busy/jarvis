@@ -28,6 +28,11 @@ erlaube jarvis_sandbox tcp 80,443 *
 # Paketquellen (apt laeuft als _apt)
 erlaube _apt         tcp  80,443  *
 
+# Ein Cloud-Dienst nach Namen: seine Adressen wechseln staendig. "*" steht fuer
+# beliebig viele Zeichen, die letzten beiden Namensteile muessen fest sein. Auch im
+# Benutzer erlaubt: "jarvis*" = jarvis und jarvis_sandbox
+erlaube jarvis*      tcp  443     api.beispiel.de,*.cdn.beispiel.de
+
 # Mail ueber das interne Relay
 erlaube postfix      tcp  25      192.0.2.25
 

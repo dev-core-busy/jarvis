@@ -5667,11 +5667,17 @@ body.light .kb-cl-spanne { color: #5b6678; }
 .af-tabelle input, .af-tabelle select { width: 100%; min-width: 70px; box-sizing: border-box;
     padding: 3px 6px; font-size: 0.78rem; }
 .af-tabelle td { vertical-align: middle; }
+.af-tabelle .af-name { font-weight: 600; overflow-wrap: anywhere; }
+.af-tabelle .af-unter { font-size: 0.72rem; font-weight: 400; color: var(--text-secondary); overflow-wrap: anywhere; }
+.af-tabelle td.af-tun { white-space: nowrap; }
+.af-tabelle td.af-tun select { width: auto; max-width: 260px; margin-right: 6px; }
 .af-mit-name { text-decoration: underline dotted var(--accent); text-underline-offset: 3px; cursor: help; }
 /* Im Eingabefeld zeichnet der Browser keine Unterstreichung – dort der untere Rand */
 .af-tabelle input.af-mit-name { cursor: text; border: 1px solid var(--border); border-bottom: 2px dotted var(--accent); }
 /* Sortierknopf im Tabellenkopf: Schriftbild von .audit-table th (ein Knopf erbt es nicht) */
 .af-sort { text-transform: inherit; letter-spacing: inherit; }
+/* Ruhender Kopf: dass man ihn anklicken kann, sieht man ihm sonst nicht an */
+.af-ruht { opacity: 0.55; }
 
 /* Zustände */
 .kb-loading {

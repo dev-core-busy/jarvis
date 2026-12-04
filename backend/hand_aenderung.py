@@ -66,7 +66,7 @@ IMMER_MELDEN = re.compile(
     r"|^/etc/default/aide$|^/etc/(?:aliases|postfix(?:/|$))"
     # Einheiten der Pruefungen und Schutzdienste, auch ihr Startverweis
     r"|^/etc/systemd/.*/(?:dailyaidecheck|auditd|apparmor|nftables|sshd?"
-    r"|jarvis-(?:broker|ueberwachung|ausgang|egress|firewall))[.@]"
+    r"|jarvis-(?:broker|ueberwachung|ausgang|ausgang-namen|egress|firewall))[.@]"
     r"|^/usr/local/lib/jarvis-broker(?:/|$)|^/var/lib/(?:aide|jarvis-)")
 
 

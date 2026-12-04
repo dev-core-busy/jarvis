@@ -121,7 +121,7 @@ AUSGANG_BEFUNDE = ("aus_dienst", "aus_drop")
 # Vorgaben – ueberschreibbar in KONF_DATEI (root-eigen, siehe konf_laden)
 VORGABE = {
     "DIENSTE": ("jarvis.service jarvis-broker.service jarvis-firewall.service "
-                "jarvis-egress.service jarvis-ausgang.service whatsapp-bridge.service auditd.service "
+                "jarvis-egress.service jarvis-ausgang.service jarvis-ausgang-namen.service whatsapp-bridge.service auditd.service "
                 "ssh.service chrony.service sentinelone.service"),
     "PFADE": "/ /var/log",
     "PLATZ_WARNUNG": "15",

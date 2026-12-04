@@ -219,7 +219,24 @@ FAELLE = {
     "Port kein Wert": "erlaube root tcp abc *\n",
     "Bereich verkehrt": "erlaube root tcp 9000-8000 *\n",
     "Ziel kaputt": "erlaube root tcp 443 192.0.2.300\n",
-    "Ziel IPv6/Name": "erlaube root tcp 443 beispiel.de\n",
+    "Ziel IPv6": "erlaube root tcp 443 2001:db8::1\n",
+    "Name ohne Punkt": "erlaube root tcp 443 server\n",
+    "Name mit fremdem Zeichen": "erlaube root tcp 443 a$b.beispiel.de\n",
+    "Name mit Anfuehrungszeichen": 'erlaube root tcp 443 a".beispiel.de\n',
+    "Name mit Umlaut": "erlaube root tcp 443 müller.beispiel.de\n",
+    "Name mit leerem Teil": "erlaube root tcp 443 a..beispiel.de\n",
+    "Name zu lang": "erlaube root tcp 443 " + "a." * 60 + "beispiel.de\n",
+    "Namensteil zu lang": "erlaube root tcp 443 " + "a" * 64 + ".beispiel.de\n",
+    "Muster ueber eine ganze Endung": "erlaube root tcp 443 *.de\n",
+    "Muster, das fremde Namen trifft": "erlaube root tcp 443 *beispiel.de\n",
+    "Muster am Ende": "erlaube root tcp 443 api.*\n",
+    "Adresse mit *": "erlaube root tcp 443 192.0.2.*\n",
+    "Adresse unvollstaendig": "erlaube root tcp 443 192.0.2\n",
+    "Komma am Ende": "erlaube root tcp 443 192.0.2.1,\n",
+    "leeres Ziel zwischen Kommas": "erlaube root tcp 443 192.0.2.1,,a.beispiel.de\n",
+    "Benutzermuster ohne Treffer": "erlaube gibtsnicht_d1* tcp 443 *\n",
+    "Benutzermuster mit fremdem Zeichen": "erlaube [a-z]* tcp 443 *\n",
+    "* mit *": "erlaube * tcp 443 *\n",
     "Maske zu gross": "erlaube root tcp 443 192.0.2.0/33\n",
     "alle mit *": "erlaube alle tcp 443 *\n",
     "falscher MODUS": "MODUS=offen\nerlaube root tcp 443 *\n",
@@ -232,8 +249,61 @@ FAELLE = {
 for name, text in FAELLE.items():
     rc, satz, err = zeigen("erlaube alle udp 53 192.0.2.53\n" + text)
     check(f"{name}: Fehler, kein Satz", rc != 0 and "table" not in satz, f"rc={rc} satz={satz[:80]!r}")
+for text, sagt in (("server", "unvollstaendig"), ("*.de", "letzten beiden"), ("192.0.2.300", "Ziel ungueltig"), ("192.0.2", "Ziel ungueltig")):
+    _, _, err = zeigen(f"erlaube root tcp 443 {text}\n")
+    check(f"'{text}': der Grund sagt, was fehlt ({sagt})", sagt in err, err)
 rc, satz, err = zeigen(None)
 check("fehlende Datei: Fehler, kein Satz", rc != 0 and "table" not in satz, f"rc={rc}")
+
+print("[3b] DNS-Namen und Benutzermuster")
+rc, satz, err = zeigen("MODUS=sperre\n"
+                       "erlaube root tcp 443 Api.Beispiel.de.,192.0.2.7,*.beispiel.de\n"
+                       "erlaube nobody tcp 443 *.beispiel.de\n"
+                       "erlaube * tcp 80 *.beispiel.de\n"
+                       "erlaube root icmp - srv.firma.local\n")
+rc2, liste = laden_json(satz) if rc == 0 else (rc, err)
+check("Satz mit Namen laedt", rc2 == 0, str(liste))
+if rc2 == 0:
+    mengen = {o["set"]["name"]: o["set"] for o in liste if "set" in o}
+    je_name = dict(__import__("re").findall(r'set (n_\w+) \{.*comment "([^"]+)"', satz))
+    check("je Name EINE Menge, klein geschrieben, ohne Punkt am Ende, mehrfach genannt = einmal",
+          sorted(je_name.values()) == ["*.beispiel.de", "api.beispiel.de", "srv.firma.local"] and set(je_name) == set(mengen) and satz.count("    set n_") == 3, je_name)
+    check("Mengen sind leer und vergessen nach Frist",
+          all(not m.get("elem") and "timeout" in m.get("flags", []) and m["type"] == "ipv4_addr" for m in mengen.values()), mengen)
+    nach = {v: k for k, v in je_name.items()}
+    regeln = kette_und_regeln(liste)[1][3:-1]
+
+    def menge_von(regel):
+        for x in regel.get("expr", []):
+            m = x.get("match", {})
+            if m.get("left") == {"payload": {"protocol": "ip", "field": "daddr"}} and isinstance(m.get("right"), str):
+                return m["right"].lstrip("@")
+        return None
+    ist = [(skuids(r), je_name.get(menge_von(r), menge_von(r))) for r in regeln]
+    soll = [([("==", 0)], "192.0.2.7"), ([("==", 0)], "api.beispiel.de"), ([("==", 0)], "*.beispiel.de"),
+            ([("==", NOBODY)], "*.beispiel.de"), ([], "*.beispiel.de"), ([("==", 0)], "srv.firma.local")]
+    check("je Name eine Regel mit derselben Benutzerbindung; '*' als Benutzer = alle", ist == soll, ist)
+    check("jede dieser Regeln nennt ein Ziel und endet mit accept", all(hat_ziel(r) and hat(r, "accept") for r in regeln))
+dns = [o["rule"] for o in liste if "rule" in o and o["rule"].get("chain") == "dns"] if rc2 == 0 else []
+kdns = next((o["chain"] for o in liste if "chain" in o and o["chain"].get("name") == "dns"), {}) if rc2 == 0 else {}
+check("DNS-Antworten: eigene Kette am Hook input, verwirft nichts", kdns.get("hook") == "input" and kdns.get("policy") == "accept", kdns)
+q = [a["queue"] for r in dns for a in r.get("expr", []) if "queue" in a]
+check("… an die Warteschlange des Dienstes, mit bypass (ohne Dienst geht DNS weiter)",
+      len(q) == 1 and q[0].get("num") == 4711 and "bypass" in str(q[0].get("flags")), q)
+check("… nur Antworten auf eigene Anfragen", "ct direction reply" in satz)
+
+konten = {p.pw_name: p.pw_uid for p in pwd.getpwall()}
+rc, satz, err = zeigen("erlaube sys* tcp 443 192.0.2.1\nerlaube roo* tcp 443 192.0.2.1\n")
+rc2, liste = laden_json(satz) if rc == 0 else (rc, err)
+erwartet = sorted({u for n, u in konten.items() if n.startswith("sys")})
+if len(erwartet) < 2:
+    abbruch("hier gibt es keine zwei Konten sys* – das Muster waere nicht messbar")
+if rc2 == 0:
+    regeln = kette_und_regeln(liste)[1][3:-1]
+    uids = [sorted(w["set"]) if isinstance(w, dict) else [w] for r in regeln for _, w in skuids(r)]
+    check("Benutzermuster: genau die passenden Konten", uids == [erwartet, [0]], (uids, erwartet))
+else:
+    check("Benutzermuster laedt", False, str(liste))
 
 print("[4] Vorlage im Repo erzeugt einen Satz (Konten werden durch lokale ersetzt)")
 vorlage = (REPO / "deploy" / "security" / "ausgang.conf.beispiel").read_text()

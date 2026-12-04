@@ -28,6 +28,12 @@
  *      Auch im Feld "Ziele" der Freigaben (je Adresse eine Zeile, Netze und "*" nicht).
  *   6e. Liste "ohne Freigabe" nach jeder Spalte sortierbar, Adressen und Ports nach
  *      Zahlenwert; der Knopf "Freigeben" trifft danach weiter seine Zeile.
+ *   6f. DNS-Namen: der GEFRAGTE Name steht sichtbar am Ziel, "Freigeben" bietet Name,
+ *      Muster darueber und Adresse; abgedeckt ist nur, was der Filter auch oeffnet
+ *      (gefragter Name, nie der aus der Rueckwaertsaufloesung). Unter dem Feld steht, was
+ *      ein Name gerade oeffnet. Benutzermuster ebenso.
+ *   6g. Freigaben nach jeder Spalte sortierbar, ohne die Datei umzuordnen; Eingeben und
+ *      Loeschen treffen in der sortierten Ansicht die richtige Zeile.
  *   7. Loeschen entfernt genau die Zeile und behaelt die Eingaben der anderen;
  *      ein Sprachwechsel behaelt sie ebenfalls.
  *   7b. Warnung am Zahnrad: steht mit Anzahl da, "Warnung zuruecksetzen" mit
@@ -514,6 +520,106 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
     const fs0 = zeilen(s.w)[0];
     check('Freigeben uebernimmt die sortierte Zeile, nicht die der Grundordnung', !!fs0 && feld(fs0, 'ziele').value === '192.0.2.9' && feld(fs0, 'benutzer').value === '_apt'
           && ziele() === '20,100,1', fs0 && feld(fs0, 'ziele').value);
+    s.w.close();
+
+    console.log('\n── 6f. DNS-Namen');
+    for (const [muster, name, soll] of [
+        ['api.beispiel.de', 'api.beispiel.de', true], ['api.beispiel.de', 'apixbeispiel.de', false], ['*.beispiel.de', 'a.b.beispiel.de', true],
+        ['*.beispiel.de', 'beispiel.de', false], ['*.beispiel.de', 'a.beispiel.de.boese.test', false], ['jarvis*', 'jarvis_sandbox', true], ['jarvis*', 'xjarvis', false],
+    ]) check('Muster ' + muster + ' / ' + name + ' -> ' + soll, R.musterTrifft(muster, name) === soll);
+    const TN = Object.assign({}, T0, { namen: ['api.beispiel.de', 'cdn.anderswo.test'] });
+    for (const [regel, soll, t] of [
+        ['_apt tcp 80 api.beispiel.de', true], ['_apt tcp 80 *.Beispiel.de.', true], ['_apt tcp 80 192.0.2.1,*.anderswo.test', true],
+        ['_apt tcp 80 *.firma.local', false], ['_apt tcp 443 *.beispiel.de', false], ['_apt tcp 80 *.beispiel.de', false, T0],
+        ['_a* tcp 80 *', true], ['* tcp 80 198.51.100.7', true], ['x* tcp 80 *', false], ['_a* tcp - *', false, kernel], ['* tcp - 198.51.100.7', true, kernel],
+    ]) check('abgedeckt: "' + regel + '"' + (t ? (t === T0 ? ' (Name nicht gefragt)' : ' (Kernel)') : '') + ' -> ' + soll, R.abgedeckt(t || TN, R.zerlegen('erlaube ' + regel).zeilen) === soll);
+    check('Auswahl: Namen, Muster darueber, Adresse', JSON.stringify(R.zielWahl(TN)) === JSON.stringify(['api.beispiel.de', 'cdn.anderswo.test', '*.beispiel.de', '*.anderswo.test', '198.51.100.7']), JSON.stringify(R.zielWahl(TN)));
+    check('kein Muster ueber eine ganze Endung ("*.de")', JSON.stringify(R.zielWahl({ ziel: '192.0.2.1', namen: ['beispiel.de'] })) === '["beispiel.de","192.0.2.1"]');
+
+    const BN = '"><img src=x>';
+    const MITNAMEN = [Object.assign({}, stand().treffer[0], { anzahl: 9, namen: ['api.beispiel.de', 'alt.beispiel.de', BN] }),
+        Object.assign({}, stand().treffer[0], { ziel: '198.51.100.8', anzahl: 5, namen: ['web.beispiel.de'] }),
+        Object.assign({}, stand().treffer[0], { ziel: '198.51.100.9', anzahl: 2, namen: [] })];
+    const antN = { [NAMEN]: { ok: true, namen: { '198.51.100.7': 'server-7.wolke.test', '198.51.100.8': '', '198.51.100.9': 'server-9.wolke.test', '192.0.2.53': 'dns.beispiel.de' } } };
+    s = await seite(stand({ treffer: MITNAMEN }), antN);
+    const zelle = (i) => ((trZeilen(s.w)[i] || { cells: [] }).cells[3] || { textContent: '(fehlt)' });
+    check('gefragter Name steht sichtbar ueber der Adresse, weitere sind beziffert', /^api\.beispiel\.de … und 2 weitere198\.51\.100\.7$/.test(zelle(0).textContent), zelle(0).textContent);
+    check('Name ist nie Markup', !s.w.document.querySelector('#af-treffer img'));
+    check('mit gefragtem Namen steht die Rueckwaertsaufloesung nicht daneben', !/wolke/.test(zelle(0).textContent));
+    check('ohne gefragten Namen: Rueckwaertsaufloesung, als Vermutung gekennzeichnet', zelle(2).textContent === 'vermutlich server-9.wolke.test198.51.100.9', zelle(2).textContent);
+    check('… und nur die Adresse ist freigebbar (keine Auswahl)', !!trZeilen(s.w)[2] && !trZeilen(s.w)[2].querySelector('[data-af-wahl]') && !!trZeilen(s.w)[2].querySelector('[data-af-frei]'));
+    const waehle = (i, wert) => {
+        const z = trZeilen(s.w)[i], sel = z && z.querySelector('[data-af-wahl]');
+        if (sel && wert) sel.value = wert;
+        const ist = sel ? sel.value : '(keine Auswahl)';
+        const b = z && z.querySelector('[data-af-frei]'); if (b) b.click();
+        return ist;
+    };
+    check('Vorgabe der Auswahl ist der zuletzt gefragte Name', waehle(0) === 'api.beispiel.de');
+    let nz = zeilen(s.w); nz = nz[nz.length - 1];
+    check('Freigeben uebernimmt den Namen', feld(nz, 'ziele').value === 'api.beispiel.de' && feld(nz, 'ports').value === '80' && feld(nz, 'benutzer').value === '_apt', feld(nz, 'ziele').value);
+    check('die freigegebene Zeile verschwindet, die anderen Namen bleiben', trZeilen(s.w).length === 2);
+    check('Auswahl Muster', waehle(0, '*.beispiel.de') === '*.beispiel.de');
+    nz = zeilen(s.w); nz = nz[nz.length - 1];
+    check('Freigeben uebernimmt das Muster', feld(nz, 'ziele').value === '*.beispiel.de', feld(nz, 'ziele').value);
+    klick(s.w, 'af-pruefen'); await warte(10);
+    check('… und es geht so an den Server', /\nerlaube _apt tcp 80 \*\.beispiel\.de\n/.test((posts(s)[0] || { body: { text: '' } }).body.text), JSON.stringify(posts(s)));
+    s.w.close();
+    s = await seite(stand({ treffer: MITNAMEN }), antN);
+    waehle(1, '198.51.100.8');
+    nz = zeilen(s.w); nz = nz[nz.length - 1];
+    check('Auswahl Adresse gibt nur die Adresse frei', feld(nz, 'ziele').value === '198.51.100.8');
+    s.w.close();
+    const NT = 'MODUS=sperre\nerlaube root tcp 443 *.Beispiel.de,192.0.2.53,srv.firma.local,neu.beispiel.de\nerlaube root tcp 80 a1.x.de,a2.x.de,a3.x.de,a4.x.de,a5.x.de\n';
+    const fuenf = {}; for (let i = 1; i <= 5; i++) fuenf['a' + i + '.x.de'] = { anzahl: i, adressen: ['192.0.2.' + i] };
+    s = await seite(stand({ treffer: [], text: NT, aufgeloest: Object.assign({ '*.beispiel.de': { anzahl: 2, adressen: ['203.0.113.5', '203.0.113.7'] }, 'srv.firma.local': { anzahl: 0, adressen: [] } }, fuenf) }), antN);
+    const unter = (i) => Array.from(zeilen(s.w)[i].querySelectorAll('[data-af-unter] > div'));
+    check('unter dem Feld: was der Name oeffnet, was noch fehlt, Name zur Adresse; Nicht-Angewandtes ohne Behauptung',
+          JSON.stringify(unter(0).map(e => e.textContent)) === JSON.stringify(['*.beispiel.de: zurzeit 2 Adressen offen', 'srv.firma.local: noch nicht nachgeschlagen', '192.0.2.53 = dns.beispiel.de']),
+          JSON.stringify(unter(0).map(e => e.textContent)));
+    check('Adressen im Tooltip', unter(0)[0] && unter(0)[0].title === '203.0.113.5\n203.0.113.7');
+    check('viele Namen: gekuerzt und beziffert, der Rest im Tooltip', unter(1).length === 4 && /und 2 weitere/.test(unter(1)[3].textContent) && /a5\.x\.de/.test(unter(1)[3].title), unter(1).map(e => e.textContent).join(' | '));
+    check('Dienst fuer Namen unbekannt: kein Hinweis', !/DNS-Namen werden nicht erfasst/.test(text(s.w, 'af-status')));
+    s.w.close();
+    for (const [teil, soll] of [[{ namen_dienst: false }, true], [{ namen_dienst: true }, false], [{ namen_dienst: false, geladen: false, unit: 'fehlt' }, false]]) {
+        s = await seite(stand(teil));
+        check('Status ' + JSON.stringify(teil) + ': Hinweis auf fehlende Namen = ' + soll, /DNS-Namen werden nicht erfasst/.test(text(s.w, 'af-status')) === soll, text(s.w, 'af-status'));
+        s.w.close();
+    }
+
+    console.log('\n── 6g. Freigaben sortieren');
+    const SF = 'MODUS=protokoll\n# zwei\nerlaube root tcp 8080 192.0.2.100\n# drei\nerlaube alle udp 53 192.0.2.9\nverbiete x\n# eins\nerlaube jarvis tcp 443 *.beispiel.de\n';
+    s = await seite(stand({ treffer: [], text: SF }));
+    const wer = () => zeilen(s.w).map(z => feld(z, 'benutzer').value).join(',');
+    const fk = (n) => s.w.document.querySelector('#af-freigaben [data-af-fsort="' + n + '"]');
+    const fd = (n) => { const k = fk(n); if (k) k.click(); };
+    check('Vorgabe: Reihenfolge der Datei, kein Kopf markiert', wer() === 'root,alle,jarvis' && s.w.document.querySelectorAll('#af-freigaben th[aria-sort="none"]').length === 5, wer());
+    check('jeder ruhende Kopf zeigt, dass er sortierbar ist', s.w.document.querySelectorAll('#af-freigaben th .af-ruht').length === 5);
+    for (const [n, auf, ab] of [['benutzer', 'alle,jarvis,root', 'root,jarvis,alle'], ['proto', 'root,jarvis,alle', 'alle,root,jarvis'], ['ports', 'alle,jarvis,root', 'root,jarvis,alle'],
+        ['ziele', 'jarvis,alle,root', 'root,alle,jarvis'], ['notiz', 'alle,jarvis,root', 'root,jarvis,alle']]) {
+        fd(n); const a1 = wer(); const r1 = fk(n) && fk(n).closest('th').getAttribute('aria-sort');
+        fd(n); check('nach ' + n + ', erneut umgekehrt', a1 === auf && r1 === 'ascending' && wer() === ab && fk(n).closest('th').getAttribute('aria-sort') === 'descending', a1 + ' / ' + wer());
+    }
+    check('Fokus bleibt auf dem Spaltenkopf', s.w.document.activeElement === fk('notiz'));
+    check('unlesbare Zeile steht unten', /verbiete x/.test(s.w.document.querySelector('#af-freigaben tbody tr:last-child').textContent));
+    fd('benutzer');
+    feld(zeilen(s.w)[0], 'ports').value = '5353';
+    fd('ziele');
+    check('Eingabe ueberlebt das Sortieren, an der richtigen Zeile', feld(zeilen(s.w)[1], 'benutzer').value === 'alle' && feld(zeilen(s.w)[1], 'ports').value === '5353');
+    feld(zeilen(s.w)[0], 'ports').value = '';
+    klick(s.w, 'af-speichern'); await warte(10);
+    check('leeres Feld: Nummer wie angezeigt, nicht wie in der Datei', /Freigabe 1:/.test(text(s.w, 'af-result')) && posts(s).length === 0, text(s.w, 'af-result'));
+    feld(zeilen(s.w)[0], 'ports').value = '443';
+    klick(s.w, 'af-neu');
+    check('neue Freigabe steht unten, nicht irgendwo einsortiert', wer() === 'jarvis,alle,root,');
+    zeilen(s.w)[3].querySelector('[data-af-weg]').click();
+    zeilen(s.w)[0].querySelector('[data-af-weg]').click();
+    check('Loeschen trifft die angezeigte Zeile', wer() === 'alle,root', wer());
+    klick(s.w, 'af-pruefen'); await warte(10);
+    check('die Datei behaelt ihre Reihenfolge samt Notizen', /MODUS=protokoll\n# zwei\nerlaube root tcp 8080 192\.0\.2\.100\n# drei\nerlaube alle udp 5353 192\.0\.2\.9\nverbiete x\n$/.test((posts(s)[0] || { body: { text: '' } }).body.text),
+          (posts(s)[0] || { body: {} }).body.text);
+    await s.w.Ausgangsfilter.laden(); await warte(5);
+    check('Neu laden behaelt die Sortierung', wer() === 'jarvis,alle,root', wer());
     s.w.close();
 
     console.log('\n── 7. Loeschen und Sprachwechsel');

@@ -21,12 +21,23 @@
 #   MODUS=protokoll|sperre
 #   erlaube <benutzer|alle> <tcp|udp|icmp> <ports|-> <ziele|*>
 #     benutzer  Name oder uid; wird beim Erzeugen in die uid aufgeloest
-#               (unbekannt = Abbruch). "alle" bindet an KEINEN Benutzer –
-#               noetig fuer Kernel-Sockets (CIFS), die keinen Eigentuemer haben.
+#               (unbekannt = Abbruch). Mit "*" jedes Konto, das passt
+#               ("jarvis*") – Stand beim Anwenden, ein spaeter angelegtes Konto
+#               braucht ein neues Anwenden. "alle" (oder nur "*") bindet an KEINEN
+#               Benutzer – noetig fuer Kernel-Sockets (CIFS), die keinen
+#               Eigentuemer haben.
 #     ports     "443" oder "22,443" oder "8000-8100"; "-" = alle Ports
 #               (bei icmp Pflicht).
-#     ziele     IPv4-Adressen/Netze, kommagetrennt; "*" = jedes Ziel.
+#     ziele     IPv4-Adressen/Netze und DNS-Namen, kommagetrennt; "*" = jedes Ziel.
 #               "alle ... *" wird abgewiesen: das waere kein Filter mehr.
+#               Namen duerfen "*" enthalten ("*.beispiel.de" = alles darunter, nicht
+#               beispiel.de selbst); die letzten beiden Teile muessen fest sein,
+#               sonst gaebe ein Muster Namen frei, die jeder registrieren kann.
+#
+# NAMEN: nftables kennt nur Adressen. Je Name entsteht eine Menge (n_<kennung>), die
+# jarvis-ausgang-namen.service (backend/ausgang_namen.py) aus den DNS-Antworten
+# fuellt, bevor sie beim Programm ankommen. Dafuer gibt die Kette "dns" Antworten an
+# die Warteschlange 4711 – mit "bypass": ohne den Dienst gehen sie ungelesen durch.
 #
 # Aufruf:
 #   ausgang.sh --zeigen     Regelsatz ausgeben (kein root noetig, fuer Waechter)
@@ -37,11 +48,19 @@
 # Die Tabelle stoert die anderen nicht: bei nft hat jede Tabelle eigene Ketten,
 # ein Paket muss alle Hooks passieren. `jarvis_egress` bleibt unberuehrt.
 set -euo pipefail
+# Feste Zeichenklassen: in de_DE gehoerten Umlaute zu [a-z]
+export LC_ALL=C
 
 KONF="${JARVIS_AUSGANG_CONF:-/etc/jarvis/ausgang.conf}"
 ABLAGE="${JARVIS_AUSGANG_ABLAGE:-/etc/jarvis/ausgang.nft}"
 UNIT_DIR="${JARVIS_UNIT_DIR:-/etc/systemd/system}"
 UNIT="jarvis-ausgang.service"
+NAMEN_UNIT="jarvis-ausgang-namen.service"
+# Fest die root-eigene Kopie, auch beim Aufruf aus einem anderen Baum: was die Unit
+# startet, darf der Dienstbenutzer nicht aendern koennen
+NAMEN_PROG="/usr/local/lib/jarvis-broker/backend/ausgang_namen.py"
+NAMEN_MODUL="${JARVIS_AUSGANG_NAMEN_MODUL:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../backend/ausgang_namen.py}"
+WARTESCHLANGE=4711
 TABELLE="jarvis_ausgang"
 LOG_RATE="30/minute"
 PRAEFIX_FREI="nft-aus-frei: "
@@ -51,6 +70,9 @@ fehler() { echo "FEHLER: $*" >&2; exit 1; }
 
 MODUS="protokoll"
 REGELN=()
+MENGEN=()           # Namen und Muster in der Reihenfolge ihres ersten Auftretens
+ZIEL_IP=""
+ZIEL_NAMEN=()
 
 # _uid <name|zahl> – gibt die uid aus oder bricht ab. Zahlen werden nicht
 # nachgeschlagen: eine uid ohne Namen (Kernel-Thread, geloeschter Benutzer) ist
@@ -58,6 +80,25 @@ REGELN=()
 _uid() {
     if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$1"; return; fi
     id -u -- "$1" 2>/dev/null || fehler "Benutzer unbekannt: $1"
+}
+
+# _uid_bedingung <benutzer> – "meta skuid ..."; mit "*" jedes passende Konto.
+# Das Muster ist vorher auf Buchstaben, Ziffern und "._-*" beschraenkt: in [[ == ]]
+# waeren auch ? und [ Platzhalter.
+_uid_bedingung() {
+    local muster="$1" name uid uids
+    if [[ "$muster" != *"*"* ]]; then
+        uid="$(_uid "$muster")" || exit 1      # set -e gilt in $(...) nicht
+        echo "meta skuid $uid "
+        return
+    fi
+    [[ "$muster" =~ ^[A-Za-z0-9._*-]+$ ]] || fehler "Benutzer ungueltig: $muster"
+    uids="$(getent passwd | while IFS=: read -r name _ uid _; do
+        # shellcheck disable=SC2053
+        if [[ "$name" == $muster ]]; then echo "$uid"; fi
+    done | sort -nu | paste -sd, -)"
+    [[ -n "$uids" ]] || fehler "Kein Benutzer passt auf: $muster"
+    echo "meta skuid { ${uids//,/, } } "
 }
 
 _ports_pruefen() {
@@ -76,15 +117,41 @@ _ports_pruefen() {
     done
 }
 
-_ziele_pruefen() {
-    local z="$1" teil o
+# _name_pruefen <name> – klein geschrieben, ohne Punkt am Ende
+_name_pruefen() {
+    local n="$1" teil
+    [[ "$n" =~ ^[a-z0-9_.*-]+$ ]] || fehler "Ziel ungueltig (Adresse, Netz oder Name): $n"
+    # Mehr fasst der Vermerk an der Menge nicht (128 Byte), ein Namensteil hoechstens 63
+    (( ${#n} <= 120 )) || fehler "Name zu lang: $n"
+    [[ "$n" == *.* && "$n" != .* && "$n" != *..* ]] || fehler "Name unvollstaendig (gebraucht wird z. B. server.beispiel.de): $n"
+    IFS=. read -ra teile <<<"$n"
+    for teil in "${teile[@]}"; do (( ${#teil} <= 63 )) || fehler "Name ungueltig: $n"; done
+    [[ "$n" =~ (^|\.)[^.*]+\.[^.*]*[a-z][^.*]*$ ]] \
+        || fehler "Bei * muessen die letzten beiden Namensteile fest sein (z. B. *.beispiel.de): $n"
+}
+
+# Menge zu einem Namen – dieselbe Rechnung wie menge_zu() in ausgang_namen.py
+_menge() { echo "n_$(printf '%s' "$1" | sha256sum | cut -c1-12)"; }
+
+# Zerlegt die Ziele in ZIEL_IP (fertig fuer nft) und ZIEL_NAMEN
+_ziele_lesen() {
+    local z="$1" teil o ziele
+    ZIEL_IP=""; ZIEL_NAMEN=()
     [[ "$z" == "*" ]] && return 0
-    IFS=, read -ra teile <<<"$z"
-    for teil in "${teile[@]}"; do
+    [[ "$z" != *, ]] || fehler "Ziel fehlt nach dem Komma: $z"       # read liesse es still weg
+    IFS=, read -ra ziele <<<"$z"
+    for teil in "${ziele[@]}"; do
+        if [[ "$teil" == *[!0-9./]* ]]; then
+            teil="${teil,,}"; teil="${teil%.}"
+            _name_pruefen "$teil"
+            [[ " ${ZIEL_NAMEN[*]-} " == *" $teil "* ]] || ZIEL_NAMEN+=("$teil")
+            continue
+        fi
         [[ "$teil" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(/([0-9]{1,2}))?$ ]] \
-            || fehler "Ziel ungueltig (nur IPv4/Netz): $teil"
+            || fehler "Ziel ungueltig (Adresse, Netz oder Name): $teil"
         for o in 1 2 3 4; do (( BASH_REMATCH[o] <= 255 )) || fehler "Ziel ungueltig: $teil"; done
         [[ -z "${BASH_REMATCH[6]}" ]] || (( BASH_REMATCH[6] <= 32 )) || fehler "Netzmaske ungueltig: $teil"
+        ZIEL_IP+="${ZIEL_IP:+, }$teil"
     done
 }
 
@@ -93,7 +160,7 @@ _ziele_pruefen() {
 # keiner.
 _laden() {
     [[ -f "$KONF" ]] || fehler "Konfiguration fehlt: $KONF (Vorlage: deploy/security/ausgang.conf.beispiel)"
-    local zeile nr=0 wort benutzer proto ports ziele rest regel uid
+    local zeile nr=0 wort benutzer proto ports ziele rest wer was name
     while IFS= read -r zeile || [[ -n "$zeile" ]]; do
         nr=$((nr + 1))
         zeile="${zeile%%#*}"
@@ -111,23 +178,24 @@ _laden() {
             || fehler "Zeile $nr: erwartet 'erlaube <benutzer|alle> <proto> <ports|-> <ziele|*>'"
         case "$proto" in tcp|udp|icmp) ;; *) fehler "Zeile $nr: Protokoll muss tcp, udp oder icmp sein" ;; esac
         [[ "$proto" != "icmp" || "$ports" == "-" ]] || fehler "Zeile $nr: icmp hat keine Ports (\"-\")"
+        [[ "$benutzer" =~ ^\*+$ ]] && benutzer="alle"
         [[ "$benutzer" != "alle" || "$ziele" != "*" ]] || fehler "Zeile $nr: 'alle' mit Ziel '*' waere kein Filter"
         _ports_pruefen "$ports"
-        _ziele_pruefen "$ziele"
-        regel=""
-        if [[ "$benutzer" != "alle" ]]; then
-            uid="$(_uid "$benutzer")"
-            regel+="meta skuid $uid "
+        _ziele_lesen "$ziele"
+        wer=""
+        [[ "$benutzer" == "alle" ]] || wer="$(_uid_bedingung "$benutzer")" || exit 1
+        if [[ "$proto" == "icmp" ]]; then was="ip protocol icmp"
+        elif [[ "$ports" == "-" ]]; then was="meta l4proto $proto"
+        else was="$proto dport { ${ports//,/, } }"; fi
+        if [[ "$ziele" == "*" ]]; then
+            REGELN+=("$wer$was accept comment \"$benutzer\"")
+        elif [[ -n "$ZIEL_IP" ]]; then
+            REGELN+=("${wer}ip daddr { $ZIEL_IP } $was accept comment \"$benutzer\"")
         fi
-        [[ "$ziele" == "*" ]] || regel+="ip daddr { ${ziele//,/, } } "
-        if [[ "$proto" == "icmp" ]]; then
-            regel+="ip protocol icmp "
-        elif [[ "$ports" == "-" ]]; then
-            regel+="meta l4proto $proto "
-        else
-            regel+="$proto dport { ${ports//,/, } } "
-        fi
-        REGELN+=("${regel}accept comment \"$benutzer\"")
+        for name in ${ZIEL_NAMEN[@]+"${ZIEL_NAMEN[@]}"}; do
+            [[ " ${MENGEN[*]-} " == *" $name "* ]] || MENGEN+=("$name")
+            REGELN+=("${wer}ip daddr @$(_menge "$name") $was accept comment \"$benutzer\"")
+        done
     done < "$KONF"
 }
 
@@ -143,13 +211,16 @@ _laden() {
 # der Kernel schliesst eine verwaiste Verbindung (ohne Benutzer) und wiederholt
 # das FIN – im Sperrmodus haette die Ueberwachung dafuer taeglich gewarnt.
 _regeln_text() {
-    local policy praefix r
+    local policy praefix r n
     # policy und das Urteil ueber `ct state invalid` sind je Modus dasselbe Wort
     if [[ "$MODUS" == "sperre" ]]; then policy="drop"; praefix="$PRAEFIX_DROP"
     else policy="accept"; praefix="$PRAEFIX_FREI"; fi
     echo "table inet $TABELLE {}"
     echo "delete table inet $TABELLE"
     echo "table inet $TABELLE {"
+    for n in ${MENGEN[@]+"${MENGEN[@]}"}; do
+        echo "    set $(_menge "$n") { type ipv4_addr; flags timeout; size 16384; comment \"$n\"; }"
+    done
     echo "    chain out {"
     echo "        type filter hook output priority filter; policy $policy;"
     echo "        oifname \"lo\" accept"
@@ -157,6 +228,13 @@ _regeln_text() {
     echo "        ct state invalid counter $policy"
     for r in "${REGELN[@]}"; do echo "        $r"; done
     echo "        limit rate $LOG_RATE log prefix \"$praefix\" flags skuid"
+    echo "    }"
+    # Nur Antworten auf eigene Anfragen. Auch ohne Namensfreigabe: die Oberflaeche
+    # zeigt zu jeder Verbindung den Namen, den das Programm gefragt hat.
+    # Nach der Firewall (filter): was sie verwirft, wird nicht ausgewertet.
+    echo "    chain dns {"
+    echo "        type filter hook input priority filter + 10; policy accept;"
+    echo "        meta l4proto { tcp, udp } th sport 53 ct direction reply queue flags bypass to $WARTESCHLANGE"
     echo "    }"
     echo "}"
 }
@@ -182,13 +260,80 @@ pruefen() {
         echo "   nicht geladen"
     fi
     echo "── Boot-Unit $UNIT: $(systemctl is-enabled "$UNIT" 2>/dev/null || echo fehlt), $(systemctl is-active "$UNIT" 2>/dev/null || true)"
+    echo "── Namen: $NAMEN_UNIT $(systemctl is-active "$NAMEN_UNIT" 2>/dev/null || true)"
     echo "── Gespeicherter Satz: $([[ -f "$ABLAGE" ]] && echo "$ABLAGE" || echo fehlt)"
+}
+
+# Einheit schreiben; Exit 0, wenn sich ihr Text geaendert hat
+_einheit() {
+    local ziel="$UNIT_DIR/$1" neu
+    neu="$(cat)"
+    [[ -f "$ziel" && "$(cat "$ziel")" == "$neu" ]] && return 1
+    printf '%s\n' "$neu" > "$ziel"
+}
+
+# Der Dienst fuer die Namen. Nur was er braucht: das Recht auf den Paketfilter,
+# die root-eigenen Dateien lesen, sein Verzeichnis unter /run.
+# RuntimeDirectoryPreserve: ein Neustart vergisst keine bekannten Adressen.
+_namen_dienst() {
+    local geaendert=0
+    # "<<NAMENTEXT" muss am Zeilenende stehen: so findet der AIDE-Abgleich die Vorlage
+    if _einheit "$NAMEN_UNIT" <<NAMENTEXT
+[Unit]
+Description=Jarvis Ausgangsfilter: Freigaben nach DNS-Namen (Haertung D1)
+After=$UNIT
+Before=network.target
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 -I $NAMEN_PROG --dienst
+Restart=always
+RestartSec=2
+WatchdogSec=20
+RuntimeDirectory=jarvis-ausgang
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_NETLINK AF_UNIX AF_INET
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
+NAMENTEXT
+    then geaendert=1; fi
+    systemctl daemon-reload
+    systemctl enable "$NAMEN_UNIT" >/dev/null 2>&1
+    if (( geaendert == 0 )) && systemctl is-active --quiet "$NAMEN_UNIT" 2>/dev/null; then
+        # Laeuft: nur den neuen Satz lesen. Ein Neustart liesse Antworten in der
+        # Zwischenzeit ungelesen durch.
+        systemctl kill --kill-whom=main --signal=HUP "$NAMEN_UNIT"
+    else
+        systemctl reset-failed "$NAMEN_UNIT" >/dev/null 2>&1 || true
+        systemctl restart "$NAMEN_UNIT"
+    fi
 }
 
 anwenden() {
     _ist_root
     _laden
-    local neu="$ABLAGE.neu"
+    local neu="$ABLAGE.neu" voll="$ABLAGE.voll"
     mkdir -p "$(dirname "$ABLAGE")"
     _regeln_text > "$neu"
     # Erst pruefen, dann laden, dann ersetzen: eine kaputte Datei darf weder
@@ -197,7 +342,17 @@ anwenden() {
         echo "FEHLER: Regelsatz ungueltig – nichts geaendert ($neu zur Ansicht)." >&2
         exit 1
     fi
-    nft -f "$neu"
+    # Die Tabelle entsteht neu, ihre Mengen waeren leer: bekannte Adressen kommen in
+    # DERSELBEN Transaktion mit, sonst wiese der Filter freigegebene Namen ab, bis das
+    # Programm sie erneut nachschlaegt. Gespeichert wird der Satz ohne sie. Fehlt
+    # diese Zugabe oder passt sie nicht, gilt der Satz allein.
+    cp "$neu" "$voll"
+    if (( ${#MENGEN[@]} > 0 )); then
+        timeout 20 /usr/bin/python3 -I "$NAMEN_MODUL" --elemente "$neu" >> "$voll" \
+            && nft -c -f "$voll" \
+            || { echo "WARNUNG: bekannte Adressen nicht uebernommen – Namen gelten ab der naechsten Abfrage." >&2; cp "$neu" "$voll"; }
+    fi
+    if ! nft -f "$voll"; then rm -f "$voll"; fehler "Regelsatz liess sich nicht laden"; fi
     mv -f "$neu" "$ABLAGE"
     chmod 0600 "$ABLAGE"
     # Unit wie jarvis-firewall.service: frueh im Start, ohne `|| true` – ein
@@ -227,6 +382,11 @@ UNITTEXT
     # sonst schriebe der Broker die alte Konfiguration zum neuen Satz zurueck.
     systemctl start "$UNIT" >/dev/null 2>&1 \
         || echo "WARNUNG: $UNIT liess sich nicht starten – der Satz ist geladen, die Ueberwachung meldet die Unit (systemctl status $UNIT)." >&2
+    # Der Start hat den gespeicherten Satz geladen, also mit leeren Mengen
+    (( ${#MENGEN[@]} == 0 )) || nft -f "$voll" || true
+    rm -f "$voll"
+    _namen_dienst >/dev/null 2>&1 \
+        || echo "WARNUNG: $NAMEN_UNIT liess sich nicht starten – Freigaben mit Namen greifen nicht (systemctl status $NAMEN_UNIT)." >&2
     echo "Ausgangsfilter geladen (MODUS=$MODUS, ${#REGELN[@]} Freigaben), gespeichert in $ABLAGE, $UNIT aktiv."
 }
 
@@ -234,7 +394,8 @@ entfernen() {
     _ist_root
     nft delete table inet "$TABELLE" 2>/dev/null || true
     systemctl disable "$UNIT" >/dev/null 2>&1 || true
-    rm -f "$UNIT_DIR/$UNIT" "$ABLAGE"
+    systemctl disable --now "$NAMEN_UNIT" >/dev/null 2>&1 || true
+    rm -f "$UNIT_DIR/$UNIT" "$UNIT_DIR/$NAMEN_UNIT" "$ABLAGE"
     systemctl daemon-reload
     if nft list table inet "$TABELLE" >/dev/null 2>&1; then
         fehler "Tabelle inet $TABELLE ist noch da"

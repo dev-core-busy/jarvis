@@ -260,7 +260,7 @@ s, _ = ue.auswerten(eingabe(fehlgeschlagen=["x.timer", "y.service"]), {}, KONF, 
 pruefe(ids(s) == {"failed": "warnung"}, "Units im Zustand failed: Warnung")
 dienste_vorgabe = set(ue.VORGABE["DIENSTE"].split())
 pruefe({"jarvis.service", "jarvis-broker.service", "jarvis-firewall.service", "jarvis-egress.service",
-        "jarvis-ausgang.service",
+        "jarvis-ausgang.service", "jarvis-ausgang-namen.service",
         "auditd.service", "ssh.service"} <= dienste_vorgabe,
        "Vorgabe umfasst Dienst, Broker, Firewall, Ausgangsfilter, auditd, ssh")
 

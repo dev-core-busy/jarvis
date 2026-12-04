@@ -22,6 +22,10 @@ Zusagen:
       ein gelungenes Speichern nimmt sie mit weg, ein gescheitertes nicht.
   [5] Status: Konfiguration, Gueltigkeit, geladen/Policy, Unit und Treffer;
       "Protokoll nicht lesbar" ist etwas anderes als "keine Zeilen".
+  [5b] Namen: zu jedem Ziel die gefragten DNS-Namen, zu jedem freigegebenen Namen die
+      Adressen des geladenen Satzes; der Dienst dafuer wird eingerichtet, beim
+      Speichern nur benachrichtigt (nicht neu gestartet) und beim Ausschalten entfernt.
+      Beim Laden kommen bekannte Adressen mit, gespeichert wird der Satz ohne sie.
   [6] AIDE: beide Dateien stehen im Register ``eigene_dateien.PFADE`` (sonst
       ist jede Bearbeitung in der Oberflaeche ein Befund).
 
@@ -82,8 +86,10 @@ printf 'nft %s\\n' "$*" >> "{LOG}"
 if [ "$1" = "-c" ]; then [ -f "{SK}/nft_c_fehler" ] && exit 1; exit 0; fi
 if [ "$1" = "-f" ]; then
     [ -f "{SK}/nft_f_fehler" ] && {{ echo "nft: Fehler beim Laden" >&2; exit 1; }}
+    cp "$2" "{SK}/geladen_satz"
     grep -o 'policy [a-z]*' "$2" | head -1 > "{SK}/geladen"; exit 0
 fi
+if [ "$1" = "-j" ]; then cat "{SK}/nft_json" 2>/dev/null; exit 0; fi
 if [ "$1" = "list" ]; then
     [ -f "{SK}/geladen" ] || exit 1
     printf 'table inet jarvis_ausgang {{\\n\\tchain out {{\\n\\t\\ttype filter hook output priority filter; %s;\\n\\t}}\\n}}\\n' "$(cat "{SK}/geladen")"
@@ -97,6 +103,10 @@ printf 'systemctl %s\\n' "$*" >> "{LOG}"
 case "$1" in
   is-enabled) [ -f "{SK}/units/jarvis-ausgang.service" ] && {{ echo enabled; exit 0; }}; echo not-found; exit 1;;
   daemon-reload) if [ -f "{SK}/units/jarvis-ausgang.service" ]; then touch "{SK}/unit_bekannt"; else rm -f "{SK}/unit_bekannt"; fi;;
+  is-active) [ "$2" = jarvis-ausgang-namen.service ] || [ "$3" = jarvis-ausgang-namen.service ] || exit 0
+             [ -f "{SK}/namen_aktiv" ] && {{ [ "$2" = --quiet ] || echo active; exit 0; }}; [ "$2" = --quiet ] || echo inactive; exit 3;;
+  restart) [ "$2" = jarvis-ausgang-namen.service ] && [ -f "{SK}/units/$2" ] && touch "{SK}/namen_aktiv";;
+  disable) [ "$3" = jarvis-ausgang-namen.service ] && rm -f "{SK}/namen_aktiv";;
   start) [ -f "{SK}/start_kaputt" ] && exit 1
          [ "$2" = jarvis-ausgang.service ] && [ -f "{SK}/unit_bekannt" ] && [ -f "{SK}/etc/ausgang.nft" ] || exit 5
          touch "{SK}/unit_aktiv";;
@@ -125,6 +135,8 @@ os.environ.update({
     "JARVIS_AUSGANG_CONF": str(KONF),
     "JARVIS_AUSGANG_ABLAGE": str(ABLAGE),
     "JARVIS_UNIT_DIR": str(SK / "units"),
+    "JARVIS_AUSGANG_NAMEN": str(SK / "namen.json"),
+    "JARVIS_AUSGANG_NAMEN_MODUL": str(ROOT / "backend" / "ausgang_namen.py"),
     "JARVIS_BROKER_FREIGABE_KEY": str(SK / "etc" / "freigabe.key"),
     "JARVIS_BROKER_FREIGABE_STATE": str(SK / "etc" / "freigabe.state"),
     "JARVIS_BROKER_POLICY": str(SK / "etc" / "policy.json"),
@@ -355,9 +367,62 @@ st = ag.status(stunden="kaputt")
 check("ohne Datei: nicht eingerichtet, Vorgabe-Zeitraum", st.get("konfiguration") is False and st.get("gueltig") is None
       and st.get("stunden") == ag.STUNDEN_VORGABE, st)
 
+print("[5b] Namen")
+from backend import ausgang_namen as an  # noqa: E402
+NU = SK / "units" / "jarvis-ausgang-namen.service"
+jz = time.time()
+g = an.Gedaechtnis()
+g.merken("203.0.113.5", "alt.beispiel.de", 60, jz - 50)
+g.merken("203.0.113.5", "api.beispiel.de", 60, jz)
+g.merken("203.0.113.6", "fremd.test", 60, jz)
+g.speichern(jz, an.MERKDATEI)
+(SK / "journal").write_text("\n".join(zeilen[:3]) + "\n")
+MIT = GUT + "erlaube root tcp 443 *.Beispiel.de,192.0.2.9\n"
+LOG.write_text("")
+r = ag.speichern(MIT)
+check("Speichern mit Namen: ok, Dienst eingerichtet und gestartet", r.get("ok") is True and NU.is_file() and (SK / "namen_aktiv").is_file()
+      and "enable jarvis-ausgang-namen.service" in log(), (r, log()))
+satz = (SK / "geladen_satz").read_text()
+check("bekannte Adressen des Namens kommen beim Laden mit, fremde nicht",
+      f"add element inet jarvis_ausgang {an.menge_zu('*.beispiel.de')} {{ 203.0.113.5 timeout" in satz and "203.0.113.6" not in satz, satz[-400:])
+check("gespeichert (Systemstart) wird der Satz ohne sie", "set n_" in ABLAGE.read_text() and "add element" not in ABLAGE.read_text())
+check("keine Reste neben der Konfiguration", sorted(p.name for p in KONF.parent.iterdir() if p.name.startswith("ausgang")) == ["ausgang.conf", "ausgang.nft"],
+      [p.name for p in KONF.parent.iterdir()])
+LOG.write_text("")
+r = ag.speichern(MIT)
+check("erneutes Speichern: laufender Dienst wird benachrichtigt, nicht neu gestartet",
+      r.get("ok") is True and "kill --kill-whom=main --signal=HUP jarvis-ausgang-namen.service" in log() and "restart" not in log(), log())
+(SK / "nft_json").write_text(json.dumps({"nftables": [{"metainfo": {}}, {"set": {"name": an.menge_zu("*.beispiel.de"), "elem": [
+    {"elem": {"val": "203.0.113.7", "timeout": 60}}, {"elem": {"val": "203.0.113.5", "timeout": 60}}]}}, {"set": {"name": "n_fremd"}}]}))
+st = ag.status()
+tn = {t["ziel"]: t.get("namen") for t in st["treffer"]}
+check("Ziele mit den gefragten Namen, zuletzt gefragter zuerst; ohne = leer",
+      tn.get("203.0.113.5") == ["api.beispiel.de", "alt.beispiel.de"] and tn.get("203.0.113.9") == [], tn)
+check("freigegebener Name: was er gerade oeffnet", st.get("aufgeloest") == {"*.beispiel.de": {"anzahl": 2, "adressen": ["203.0.113.5", "203.0.113.7"]}}, st.get("aufgeloest"))
+check("Dienst fuer die Namen laeuft", st.get("namen_dienst") is True)
+(SK / "nft_json").write_text("kaputt")
+check("Mengen nicht lesbar: Status steht trotzdem", ag.status().get("aufgeloest") == {})
+(SK / "namen_aktiv").unlink()
+check("Dienst steht: gemeldet", ag.status().get("namen_dienst") is False)
+LOG.write_text("")
+ag.entfernen()
+check("Ausschalten nimmt den Dienst mit", "disable --now jarvis-ausgang-namen.service" in log() and not NU.exists(), log())
+KONF.unlink()
+
 print("[6] AIDE-Register")
 check("ausgang.conf und ausgang.nft stehen in eigene_dateien.PFADE",
       {"/etc/jarvis/ausgang.conf", "/etc/jarvis/ausgang.nft"} <= set(eigene_dateien.PFADE), eigene_dateien.PFADE)
+aide = importlib.import_module("backend.aide_abgleich")
+REL = "deploy/security/ausgang.sh"
+ziel = aide._p(aide.KOPIE + "/" + REL)
+if not str(ziel).startswith(str(SK)):
+    abbruch(f"AIDE-Wurzel zeigt aus dem Sandkasten: {ziel}")
+ziel.parent.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(ag.SKRIPT, ziel)
+aide._baum_fuer = lambda p, k: ({REL: aide._git_blob(ziel)}, "")
+ag.speichern(GUT)
+check("die Einheit fuer die Namen ist genau die Vorlage im Skript (sonst meldet AIDE jedes Einschalten)",
+      NU.is_file() and NU.read_text() in aide._einheiten_vorlagen({"baum": {}}), NU.read_text() if NU.is_file() else "fehlt")
 
 shutil.rmtree(SK, ignore_errors=True)
 print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL")

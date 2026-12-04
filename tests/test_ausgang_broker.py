@@ -40,6 +40,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -95,6 +96,10 @@ exit 0
 printf 'systemctl %s\\n' "$*" >> "{LOG}"
 case "$1" in
   is-enabled) [ -f "{SK}/units/jarvis-ausgang.service" ] && {{ echo enabled; exit 0; }}; echo not-found; exit 1;;
+  daemon-reload) if [ -f "{SK}/units/jarvis-ausgang.service" ]; then touch "{SK}/unit_bekannt"; else rm -f "{SK}/unit_bekannt"; fi;;
+  start) [ -f "{SK}/start_kaputt" ] && exit 1
+         [ "$2" = jarvis-ausgang.service ] && [ -f "{SK}/unit_bekannt" ] && [ -f "{SK}/etc/ausgang.nft" ] || exit 5
+         touch "{SK}/unit_aktiv";;
 esac
 exit 0
 """)
@@ -141,6 +146,8 @@ from backend import eigene_dateien  # noqa: E402
 for name, p in (("KONF", ag.KONF), ("ABLAGE", ag.ABLAGE), ("FREIGABE", freigabe.SCHLUESSEL)):
     if not str(p).startswith(str(SK)):
         abbruch(f"{name} zeigt aus dem Sandkasten: {p}")
+if os.environ.get("JARVIS_AUSGANG_PRUEFLING"):     # Gegenprobe: Kopie von ausgang.sh
+    ag.SKRIPT = Path(os.environ["JARVIS_AUSGANG_PRUEFLING"])
 if not ag.SKRIPT.is_file():
     abbruch(f"ausgang.sh fehlt: {ag.SKRIPT}")
 
@@ -210,6 +217,22 @@ check("Datei = Text (Zeilenenden normiert)", KONF.is_file() and KONF.read_text()
 check("Datei 0600", KONF.is_file() and stat.S_IMODE(KONF.stat().st_mode) == 0o600)
 check("angewendet: nft -f und Boot-Unit", "nft -f" in log() and (SK / "units" / "jarvis-ausgang.service").is_file(), log())
 check("gespeicherter Satz liegt in der Ablage", ABLAGE.is_file())
+# Aktiviert, aber nie gestartet = Alarm "Dienst laeuft nicht" der Ueberwachung.
+# Die Attrappe startet nur eine bekannte Unit (daemon-reload) mit abgelegtem Satz.
+check("Unit laeuft nach dem Speichern (nicht nur fuer den naechsten Start aktiviert)",
+      (SK / "unit_aktiv").is_file(), log())
+check("ausgang.sh meldet keine Warnung", "WARNUNG" not in str(r.get("meldung", "")), r)
+(SK / "start_kaputt").write_text("")
+alt_satz = ABLAGE.read_text()
+r = ag.speichern(GUT.replace("192.0.2.53", "192.0.2.54"))
+check("Start der Unit scheitert: Speichern gilt, Konfiguration und Satz sind beide neu",
+      r.get("ok") is True and "192.0.2.54" in KONF.read_text() and "192.0.2.54" in ABLAGE.read_text()
+      and ABLAGE.read_text() != alt_satz, r)
+p = subprocess.run(["bash", str(ag.SKRIPT), "--anwenden"], capture_output=True, text=True, timeout=60)
+check("Start der Unit scheitert: laut, aber Exit 0",
+      p.returncode == 0 and "WARNUNG" in p.stderr and "jarvis-ausgang.service" in p.stderr, (p.returncode, p.stderr))
+(SK / "start_kaputt").unlink()
+r = ag.speichern(GUT)
 # Vorabpruefung: ein ungueltiger Text erreicht die gespeicherte Datei NIE –
 # auch nicht fuer einen Moment (das Zurueckschreiben danach waere eine
 # zweite Schranke fuer dieselbe Frage; gemessen wird deshalb die Datei selbst)

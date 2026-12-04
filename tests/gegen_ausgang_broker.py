@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Gegenprobe zu test_ausgang_broker.py: beisst der Waechter?
 
-Jede Verfaelschung trifft eine KOPIE von backend/broker/ausgang.py bzw.
-backend/broker/meta.py; der Waechter laeuft gegen die Kopie
-(JARVIS_AUSGANG_BROKER_PRUEFLING / JARVIS_AUSGANG_META_PRUEFLING) und muss mit
+Jede Verfaelschung trifft eine KOPIE von backend/broker/ausgang.py,
+backend/broker/meta.py oder deploy/security/ausgang.sh; der Waechter laeuft gegen
+die Kopie (JARVIS_AUSGANG_BROKER_PRUEFLING / JARVIS_AUSGANG_META_PRUEFLING /
+JARVIS_AUSGANG_PRUEFLING) und muss mit
 Exit 1 rot werden. Die Repo-Dateien werden nie angefasst.
 Vorher muss der Basislauf gruen sein – sonst ist keine Gegenprobe deutbar.
 Exit 0 = jede Verfaelschung erkannt, 1 = mindestens eine nicht, 2 = konnte nicht laufen.
@@ -24,7 +25,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 AUSGANG = REPO / "backend" / "broker" / "ausgang.py"
 META = REPO / "backend" / "broker" / "meta.py"
+SKRIPT = REPO / "deploy" / "security" / "ausgang.sh"
 WAECHTER = REPO / "tests" / "test_ausgang_broker.py"
+VARIABLE = {AUSGANG: "JARVIS_AUSGANG_BROKER_PRUEFLING", META: "JARVIS_AUSGANG_META_PRUEFLING",
+            SKRIPT: "JARVIS_AUSGANG_PRUEFLING"}
 
 # (Datei, Name, alt, neu)
 VERFAELSCHUNGEN = [
@@ -60,6 +64,11 @@ VERFAELSCHUNGEN = [
      '            if erg.get("ok"):\n                # Die Warnung', '            if True:\n                # Die Warnung'),
     (META, "Anzahl behauptet, obwohl nichts zurueckgesetzt wurde",
      '                    if weg.get("ok"):\n', '                    if True:\n'),
+    (SKRIPT, "Unit nur aktiviert, nicht gestartet", '    systemctl start "$UNIT" >/dev/null 2>&1 \\\n', '    true \\\n'),
+    (SKRIPT, "Start vor daemon-reload", '    systemctl daemon-reload\n    systemctl enable "$UNIT" >/dev/null 2>&1\n',
+     '    systemctl enable "$UNIT" >/dev/null 2>&1\n'),
+    (SKRIPT, "gescheiterter Start bricht das Speichern ab", '        || echo "WARNUNG: $UNIT liess', '        || fehler "$UNIT liess'),
+    (SKRIPT, "gescheiterter Start bleibt stumm", '        || echo "WARNUNG: $UNIT liess', '        || true "WARNUNG: $UNIT liess'),
     (META, "kein Audit",
      '        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",\n                     rc=erg.get("rc"), detail=str(erg.get("meldung", ""))[:200], peer=peer)\n        return erg\n    # ── GRUB-Kennwort',
      '        return erg\n    # ── GRUB-Kennwort'),
@@ -73,7 +82,7 @@ def lauf(env_extra):
 
 
 def main():
-    for f in (AUSGANG, META, WAECHTER):
+    for f in (AUSGANG, META, SKRIPT, WAECHTER):
         if not f.is_file():
             print(f"ABBRUCH: {f} fehlt")
             return 2
@@ -91,8 +100,7 @@ def main():
                 return 2
             kopie = Path(d) / datei.name
             kopie.write_text(text.replace(alt, neu))
-            var = "JARVIS_AUSGANG_BROKER_PRUEFLING" if datei == AUSGANG else "JARVIS_AUSGANG_META_PRUEFLING"
-            rc, aus = lauf({var: str(kopie)})
+            rc, aus = lauf({VARIABLE[datei]: str(kopie)})
             if rc == 1:
                 print(f"  ✓ {name}: erkannt ({aus.count('  FAIL ')} FAIL)")
             else:

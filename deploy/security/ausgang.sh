@@ -181,7 +181,7 @@ pruefen() {
     else
         echo "   nicht geladen"
     fi
-    echo "── Boot-Unit $UNIT: $(systemctl is-enabled "$UNIT" 2>/dev/null || echo fehlt)"
+    echo "── Boot-Unit $UNIT: $(systemctl is-enabled "$UNIT" 2>/dev/null || echo fehlt), $(systemctl is-active "$UNIT" 2>/dev/null || true)"
     echo "── Gespeicherter Satz: $([[ -f "$ABLAGE" ]] && echo "$ABLAGE" || echo fehlt)"
 }
 
@@ -219,6 +219,14 @@ WantedBy=sysinit.target
 UNITTEXT
     systemctl daemon-reload
     systemctl enable "$UNIT" >/dev/null 2>&1
+    # Auch STARTEN: "aktiviert, aber nicht gelaufen" meldet die Ueberwachung als
+    # Alarm "Dienst laeuft nicht" – bis zum naechsten Systemstart, obwohl der Satz
+    # geladen ist (Produktivserver 2026-12-03, 20:18). Der Start laedt denselben
+    # Satz noch einmal in einer Transaktion; laeuft die Unit schon, tut er nichts.
+    # Scheitert nur das, ist der Filter trotzdem wirksam: Warnung statt Fehler,
+    # sonst schriebe der Broker die alte Konfiguration zum neuen Satz zurueck.
+    systemctl start "$UNIT" >/dev/null 2>&1 \
+        || echo "WARNUNG: $UNIT liess sich nicht starten – der Satz ist geladen, die Ueberwachung meldet die Unit (systemctl status $UNIT)." >&2
     echo "Ausgangsfilter geladen (MODUS=$MODUS, ${#REGELN[@]} Freigaben), gespeichert in $ABLAGE, $UNIT aktiv."
 }
 

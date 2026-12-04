@@ -80,6 +80,7 @@ const AUSNAHMEN = {
     'secdoc.b49':                       'Dienstname jarvis-broker.service',
     'fwdoc.b09':                        'OS-Benutzer jarvis_sandbox_noinet, nftables-Tabelle jarvis_egress',
     'fwdoc.b15':                        'Dienstname jarvis-egress.service',
+    'af.hinweis':                       'Beispielmuster jarvis* fuer die Linux-Konten jarvis und jarvis_sandbox',
     'plv.st_neustart':                  'Befehlsname jarvis-datendisk (root-Konsole, broker/datendisk.py BEFEHL)',
 };
 

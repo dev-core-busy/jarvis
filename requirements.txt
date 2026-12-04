@@ -162,7 +162,9 @@ qrcode[pil]>=7.4.2
 # Behebung uebernimmt (sie bevorzugt die bestehende Fassung):
 #   filelock  ueber torch/transformers/huggingface-hub/tldextract – 3.29.1 traegt
 #             CVE-2026-112909/-112910/-112915/-112935/-112936/-112939, behoben in 4.2.1.
-#   dnspython ueber exchangelib (E-Mail-Skill) – 2.8.0 traegt CVE-2026-114605,
+#   dnspython seit 2026-12-03 auch DIREKT genutzt (backend/dns_namen.py, Namen zu
+#             Zieladressen) – die Zeile also nie mit dem E-Mail-Skill entfernen.
+#             Sonst ueber exchangelib (E-Mail-Skill) – 2.8.0 traegt CVE-2026-114605,
 #             behoben in 2.9.0; 2.9.0 traegt CVE-2026-128089 (GHSA-vvf4-9x63-8xvv,
 #             veroeffentlicht 2026-11-13), behoben in 2.9.2. Ueber das Skill-Manifest ginge es nicht: die
 #             Skill-Automatik installiert nur FEHLENDE Pakete und nagelt vorhandene

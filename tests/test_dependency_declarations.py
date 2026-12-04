@@ -64,6 +64,7 @@ ALIAS = {
     "dotenv": "python-dotenv",
     "jwt": "pyjwt",
     "bs4": "beautifulsoup4",
+    "dns": "dnspython",
     "docx": "python-docx",
     "pptx": "python-pptx",
     "pam": "python-pam",

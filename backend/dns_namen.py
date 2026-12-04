@@ -1,6 +1,6 @@
 """Namen zu IP-Adressen (PTR, wie ``nslookup <ip>``) – nur fuer die ANZEIGE.
 
-Genutzt von der Liste "Verbindungen ohne Freigabe" (Ausgangsfilter). Der Name ist
+Genutzt von beiden Tabellen des Ausgangsfilters (Freigaben, ohne Freigabe). Der Name ist
 eine ANGABE dessen, dem die Adresse gehoert: nie eine Freigabe oder Pruefung darauf
 stuetzen.
 

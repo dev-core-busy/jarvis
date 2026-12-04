@@ -490,14 +490,24 @@ def fetch_lokal(branch: str = "") -> tuple[int, str, str]:
 
 
 def _ueber_broker(op: str, timeout: int) -> dict:
-    """Programmcode gehoert root (Code-Schutz, D3): holen und anwenden kann nur der Broker."""
+    """Programmcode gehoert root (Code-Schutz, D3): holen und anwenden kann nur der Broker.
+
+    Wer und von welcher Adresse reist mit: der Broker sieht sonst nur den Dienst,
+    und im Filterprotokoll steht dann eine Verbindung von root ohne Verursacher
+    (ECHT 2026-12-04 04:41)."""
     from backend import broker_client
     try:
         from backend import sprache as _sp
         sp = _sp.aktuell() or ""
     except Exception:  # noqa: BLE001
         sp = ""
-    return broker_client.call_sync(op, {"sprache": sp}, user="system", timeout=timeout)
+    try:
+        from backend import log_kontext
+        k = log_kontext.aktuell()
+    except Exception:  # noqa: BLE001 – die Herkunft darf kein Update kosten
+        k = {}
+    wer = k.get("wer") or "system"
+    return broker_client.call_sync(op, {"sprache": sp, "by": wer, "ip": k.get("ip", "")}, user=wer, timeout=timeout)
 
 
 def check_update() -> dict:

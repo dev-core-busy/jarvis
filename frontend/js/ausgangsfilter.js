@@ -9,8 +9,9 @@
  *     Ports und ein Knopf "Freigeben", der sie in die Tabelle uebernimmt. Was
  *     eine Freigabe der Tabelle abdeckt, steht dort nicht mehr: das Protokoll
  *     kennt den Eintrag noch bis zu 24 h, und er wurde deshalb mehrfach
- *     freigegeben (DEV 2026-12-03, doppelte Zeilen). Der Name zur Adresse (DNS)
- *     steht als Tooltip am Ziel und wird NACH der Liste geholt
+ *     freigegeben (DEV 2026-12-03, doppelte Zeilen). Die Spalten sind sortierbar
+ *   - Der Name zur Adresse (DNS) steht in beiden Tabellen als Tooltip am Ziel und
+ *     wird NACH den Tabellen geholt
  *   - Freigaben, die sich nur in den Ports unterscheiden, stehen in EINER Zeile
  *   - Schalter "Ausgangsfilter einschalten" wie "RDP erlauben" (2026-11-29):
  *     an = mit den Freigaben der Tabelle laden, aus = entfernen (beides mit
@@ -160,6 +161,16 @@
         });
     }
 
+    // Einzelne Adressen einer Zielangabe; Netze und "*" haben keinen Namen
+    function adressen(ziele) {
+        var aus = [];
+        String(ziele || '').split(',').forEach(function (z) {
+            z = z.trim();
+            if (ipZahl(z) !== null && z.split('.').every(function (o) { return +o < 256; }) && aus.indexOf(z) < 0) aus.push(z);
+        });
+        return aus;
+    }
+
     // Deckt eine Freigabe der Tabelle diesen Protokolleintrag ab? Nur fuer die
     // ANZEIGE – was wirklich durchgeht, entscheidet allein der geladene Filter.
     // Ohne Benutzer (Kernel) hilft nur "alle", wie im Regelsatz.
@@ -189,6 +200,35 @@
         return aus.sort(function (a, b) { return b.anzahl - a.anzahl || b.zuletzt - a.zuletzt; });
     }
 
+    // ── Sortierung der Liste "ohne Freigabe" ─────────────────────────────────
+    function wirkung(t) { return t.art === 'drop' ? T('af.art_drop', 'verworfen') : T('af.art_frei', 'nur aufgezeichnet'); }
+    function werText(t) { return t.benutzer || (t.uid ? 'uid ' + t.uid : T('af.ohne_benutzer', 'ohne Benutzer (Kernel)')); }
+    function portZahl(t) { var b = portBereiche(t.port); return b ? b[0][0] : -1; }
+    var SPALTEN = {
+        wirkung: wirkung,
+        benutzer: werText,
+        proto: function (t) { return String(t.proto || ''); },
+        ziel: function (t) { return String(t.ziel || ''); },
+        ports: portZahl,
+        anzahl: function (t) { return t.anzahl; },
+        zuletzt: function (t) { return t.zuletzt; }
+    };
+    // Diese Spalten beginnen mit dem groessten Wert
+    var ABSTEIGEND = { anzahl: true, zuletzt: true };
+
+    // Gleichstand behaelt die Reihenfolge von gruppieren() (haeufigste zuerst).
+    // numeric: als reiner Text stuende 192.0.2.100 vor 192.0.2.9
+    function sortieren(liste, nach, ab) {
+        var wert = SPALTEN[nach];
+        if (!wert) return liste;
+        return liste.slice().sort(function (a, b) {
+            var x = wert(a), y = wert(b), d;
+            if (typeof x === 'number') d = x - y;
+            else d = x.localeCompare(y, undefined, { numeric: true });
+            return ab ? -d : d;
+        });
+    }
+
     // Eine Zeile "ohne Freigabe" als Vorschlag fuer die Tabelle
     function vorschlag(tr) {
         var proto = String(tr.proto || '').toLowerCase();
@@ -207,6 +247,7 @@
         _gezeigt: false,
         _gebunden: false,
         _namen: {},     // Zieladresse -> Name | '' (kein Eintrag) | null (nicht abfragbar)
+        _sort: { nach: 'anzahl', ab: true },
 
         onShow: function () { this._bind(); this._gezeigt = true; this.laden(); },
 
@@ -237,9 +278,13 @@
             if (tab) tab.addEventListener('change', function () {
                 self._ausTabelle();
                 self._trefferZeigen(self._daten);
+                self._namenZeigen();
+                self.namenLaden(true);
             });
             var tr = $('af-treffer');
             if (tr) tr.addEventListener('click', function (e) {
+                var s = e.target.closest('[data-af-sort]');
+                if (s) { self._umsortieren(s.getAttribute('data-af-sort')); return; }
                 var b = e.target.closest('[data-af-frei]');
                 if (!b) return;
                 var t = (self._treffer || [])[parseInt(b.getAttribute('data-af-frei'), 10)];
@@ -263,12 +308,22 @@
 
         // ── Namen zu den Zieladressen ────────────────────────────────────────
         // laden() wartet nicht darauf: ein stummer DNS-Server hielte sonst die Seite auf
-        namenLaden: function () {
+        // nurNeue: bereits Gefragtes nicht wiederholen (nach jeder Eingabe in der Tabelle)
+        namenLaden: function (nurNeue) {
             var self = this, ips = [];
-            ((this._daten && this._daten.treffer) || []).forEach(function (t) {
-                if (t.ziel && ips.indexOf(t.ziel) < 0 && !self._namen[t.ziel]) ips.push(t.ziel);
-            });
-            if (!ips.length) return Promise.resolve();
+            function dazu(ip) {
+                if (ip && ips.indexOf(ip) < 0 && !self._namen[ip] && !(nurNeue && ip in self._namen)) ips.push(ip);
+            }
+            ((this._daten && this._daten.treffer) || []).forEach(function (t) { dazu(t.ziel); });
+            ((this._stand && this._stand.zeilen) || []).forEach(function (r) { adressen(r.ziele).forEach(dazu); });
+            // Der Server beantwortet hoechstens 200 Adressen je Anfrage
+            var teile = [];
+            for (var i = 0; i < ips.length; i += 200) teile.push(this._namenHolen(ips.slice(i, i + 200)));
+            return Promise.all(teile);
+        },
+
+        _namenHolen: function (ips) {
+            var self = this;
             return fetch('/api/broker/ausgang/namen', {
                 method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
                 body: JSON.stringify({ ips: ips })
@@ -281,17 +336,37 @@
               });
         },
 
+        _nameText: function (ip) {
+            var n = this._namen[ip];
+            if (n === undefined) return '';
+            return n || (n === '' ? T('af.name_keiner', 'Zu dieser Adresse ist im DNS kein Name eingetragen.')
+                : T('af.name_fehler', 'Der Name zu dieser Adresse ließ sich nicht abfragen.'));
+        },
+
         // Nur das title-Attribut setzen, nie die Zeilen neu zeichnen (siehe setze())
         _namenZeigen: function () {
-            var self = this, box = $('af-treffer');
-            if (!box) return;
-            box.querySelectorAll('[data-af-ip]').forEach(function (el) {
-                var n = self._namen[el.getAttribute('data-af-ip')];
-                if (n === undefined) return;
-                el.title = n || (n === '' ? T('af.name_keiner', 'Zu dieser Adresse ist im DNS kein Name eingetragen.')
-                    : T('af.name_fehler', 'Der Name zu dieser Adresse ließ sich nicht abfragen.'));
-                el.classList.toggle('af-mit-name', !!n);
+            var self = this, box = $('af-treffer'), frei = $('af-freigaben');
+            if (box) box.querySelectorAll('[data-af-ip]').forEach(function (el) {
+                var ip = el.getAttribute('data-af-ip');
+                el.title = self._nameText(ip);
+                el.classList.toggle('af-mit-name', !!self._namen[ip]);
             });
+            // Freigaben: ein Feld kann mehrere Adressen nennen, dann eine Zeile je Adresse
+            if (frei) frei.querySelectorAll('[data-f="ziele"]').forEach(function (el) {
+                var ips = adressen(el.value).filter(function (ip) { return self._nameText(ip); });
+                var eine = el.value.trim() === ips[0];
+                el.title = ips.map(function (ip) { return (eine ? '' : ip + ': ') + self._nameText(ip); }).join('\n');
+                el.classList.toggle('af-mit-name', ips.some(function (ip) { return !!self._namen[ip]; }));
+            });
+        },
+
+        _umsortieren: function (nach) {
+            if (!SPALTEN[nach]) return;
+            this._sort = { nach: nach, ab: this._sort.nach === nach ? !this._sort.ab : !!ABSTEIGEND[nach] };
+            this._trefferZeigen(this._daten);
+            // Das Neuzeichnen ersetzt den Knopf – die Tastatur behaelt ihren Platz
+            var k = document.querySelector('#af-treffer [data-af-sort="' + nach + '"]');
+            if (k) k.focus();
         },
 
         // ── Warnung am Zahnrad ───────────────────────────────────────────────
@@ -460,6 +535,7 @@
                     + '<td><button type="button" class="sec-btn small danger" data-af-weg="' + i + '" title="' + weg + '" aria-label="' + weg + '">' + muell + '</button></td></tr>';
             });
             box.innerHTML = html + '</tbody></table>';
+            this._namenZeigen();
         },
 
         // Eingaben aus der Tabelle in den Stand zurueckholen
@@ -489,7 +565,7 @@
             var alle = (d && d.treffer) || [];
             var zeilen = (this._stand && this._stand.zeilen) || [];
             var offen = alle.filter(function (t) { return !abgedeckt(t, zeilen); });
-            this._treffer = gruppieren(offen);
+            this._treffer = sortieren(gruppieren(offen), this._sort.nach, this._sort.ab);
             // Nur bei geaendertem Inhalt neu zeichnen: ein Klick auf "Freigeben" direkt aus
             // einem bearbeiteten Feld loest erst dessen 'change' aus – ein ausgetauschter
             // Knopf bekaeme den Klick nicht mehr.
@@ -508,20 +584,26 @@
                 setze(weg || '<div class="kb-hint">' + esc(T('af.tr_leer', 'In den letzten {h} Stunden gab es keine Verbindung ohne Freigabe.').replace('{h}', d.stunden || 24)) + '</div>');
                 return;
             }
+            var hinweis = esc(T('load.sort', 'Nach dieser Spalte sortieren – erneut klicken kehrt die Reihenfolge um'));
+            function th(nach, titel) {
+                var an = self._sort.nach === nach, ab = self._sort.ab;
+                return '<th aria-sort="' + (an ? (ab ? 'descending' : 'ascending') : 'none') + '">'
+                    + '<button type="button" class="rmx-sort af-sort' + (an ? ' rmx-sort-an' : '') + '" data-af-sort="' + nach + '" title="' + hinweis + '">'
+                    + esc(titel) + '<span class="rmx-pfeil" aria-hidden="true">' + (an ? (ab ? '▼' : '▲') : '') + '</span></button></th>';
+            }
             var html = '<table class="audit-table af-tabelle"><thead><tr>'
-                + '<th>' + esc(T('af.sp_wirkung', 'Wirkung')) + '</th>'
-                + '<th>' + esc(T('af.sp_benutzer', 'Benutzer')) + '</th>'
-                + '<th>' + esc(T('af.sp_proto', 'Protokoll')) + '</th>'
-                + '<th>' + esc(T('af.sp_ziel', 'Ziel')) + '</th>'
-                + '<th>' + esc(T('af.sp_ports', 'Ports')) + '</th>'
-                + '<th>' + esc(T('af.sp_anzahl', 'Anzahl')) + '</th>'
-                + '<th>' + esc(T('af.sp_zuletzt', 'Zuletzt')) + '</th><th></th></tr></thead><tbody>';
+                + th('wirkung', T('af.sp_wirkung', 'Wirkung'))
+                + th('benutzer', T('af.sp_benutzer', 'Benutzer'))
+                + th('proto', T('af.sp_proto', 'Protokoll'))
+                + th('ziel', T('af.sp_ziel', 'Ziel'))
+                + th('ports', T('af.sp_ports', 'Ports'))
+                + th('anzahl', T('af.sp_anzahl', 'Anzahl'))
+                + th('zuletzt', T('af.sp_zuletzt', 'Zuletzt')) + '<th></th></tr></thead><tbody>';
             this._treffer.forEach(function (t, i) {
-                var wer = t.benutzer || (t.uid ? 'uid ' + t.uid : T('af.ohne_benutzer', 'ohne Benutzer (Kernel)'));
                 var zeit = t.zuletzt ? new Date(t.zuletzt * 1000).toLocaleString() : '';
                 var geht = !!vorschlag(t);
-                html += '<tr><td>' + esc(t.art === 'drop' ? T('af.art_drop', 'verworfen') : T('af.art_frei', 'nur aufgezeichnet')) + '</td>'
-                    + '<td>' + esc(wer) + '</td><td>' + esc(t.proto) + '</td><td><span data-af-ip="' + esc(t.ziel) + '">' + esc(t.ziel) + '</span></td>'
+                html += '<tr><td>' + esc(wirkung(t)) + '</td>'
+                    + '<td>' + esc(werText(t)) + '</td><td>' + esc(t.proto) + '</td><td><span data-af-ip="' + esc(t.ziel) + '">' + esc(t.ziel) + '</span></td>'
                     + '<td>' + esc(String(t.port || '–').replace(/,/g, ', ')) + '</td><td>' + esc(t.anzahl) + '</td><td>' + esc(zeit) + '</td>'
                     + '<td>' + (geht ? '<button type="button" class="sec-btn small" data-af-frei="' + i + '">' + esc(T('af.freigeben', 'Freigeben')) + '</button>' : '') + '</td></tr>';
             });
@@ -614,7 +696,8 @@
 
     // Rechenhelfer fuer den Waechter (tests/test_ausgangsfilter_ui.js)
     Af._rechnen = { zerlegen: zerlegen, zusammensetzen: zusammensetzen, vorschlag: vorschlag,
-                    zusammenfassen: zusammenfassen, abgedeckt: abgedeckt, gruppieren: gruppieren };
+                    zusammenfassen: zusammenfassen, abgedeckt: abgedeckt, gruppieren: gruppieren,
+                    sortieren: sortieren, adressen: adressen };
     window.Ausgangsfilter = Af;
 
     var sprache = window._lang;

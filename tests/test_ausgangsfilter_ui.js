@@ -25,6 +25,9 @@
  *   6d. Name zur Zieladresse als Tooltip: wird nach der Liste geholt (die nicht darauf
  *      wartet), ersetzt keine Knoepfe, ueberlebt Neuzeichnen; "kein Name" und
  *      "nicht abfragbar" sind zwei Texte; kein Markup aus dem DNS.
+ *      Auch im Feld "Ziele" der Freigaben (je Adresse eine Zeile, Netze und "*" nicht).
+ *   6e. Liste "ohne Freigabe" nach jeder Spalte sortierbar, Adressen und Ports nach
+ *      Zahlenwert; der Knopf "Freigeben" trifft danach weiter seine Zeile.
  *   7. Loeschen entfernt genau die Zeile und behaelt die Eingaben der anderen;
  *      ein Sprachwechsel behaelt sie ebenfalls.
  *   7b. Warnung am Zahnrad: steht mit Anzahl da, "Warnung zuruecksetzen" mit
@@ -351,6 +354,7 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
     feld(f0, 'proto').value = 'tcp'; feld(f0, 'ports').value = '-'; feld(f0, 'ziele').value = '198.51.100.0/24';
     feld(f0, 'ziele').dispatchEvent(new s.w.Event('change', { bubbles: true }));
     check('von Hand eingetragene Freigabe blendet ebenfalls aus', trZeilen(s.w).length === 2);
+    await warte(5);   // eine Namensabfrage nach der Eingabe darf nicht ins geschlossene Fenster antworten
     s.w.close();
     s = await seite(stand({ treffer: stand().treffer.slice(0, 1), text: KONF + frei }));
     check('alles abgedeckt: nicht "keine Verbindung", sondern der Hinweis',
@@ -408,7 +412,7 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
     s = await seite(stand({ treffer: stand().treffer.concat([Object.assign({}, stand().treffer[0], { port: '443' })]) }), ANT);
     const anf = s.aufrufe.filter(a => a.pfad === NAMEN);
     check('eine Anfrage, jede Adresse einmal', anf.length === 1 && anf[0].methode === 'POST'
-          && JSON.stringify(anf[0].body) === JSON.stringify({ ips: ['198.51.100.7', '224.0.0.22', '192.0.2.9'] }), JSON.stringify(anf));
+          && JSON.stringify(anf[0].body) === JSON.stringify({ ips: ['198.51.100.7', '224.0.0.22', '192.0.2.9', '192.0.2.53'] }), JSON.stringify(anf));
     check('Name steht als Tooltip an der Adresse, die Adresse bleibt stehen', ziel(s.w, '198.51.100.7').title === 'spiegel.beispiel.de'
           && ziel(s.w, '198.51.100.7').textContent === '198.51.100.7', ziel(s.w, '198.51.100.7').title);
     check('nur mit Name gekennzeichnet', /af-mit-name/.test(ziel(s.w, '198.51.100.7').className) && !/af-mit-name/.test(ziel(s.w, '224.0.0.22').className));
@@ -421,10 +425,10 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
     await s.w.Ausgangsfilter.laden(); await warte(5);
     const anf2 = s.aufrufe.filter(a => a.pfad === NAMEN);
     check('Neu laden fragt Bekanntes nicht erneut, den Fehlschlag schon', anf2.length === 2
-          && JSON.stringify(anf2[1].body.ips) === JSON.stringify(['224.0.0.22', '192.0.2.9']), JSON.stringify(anf2));
+          && JSON.stringify(anf2[1].body.ips) === JSON.stringify(['224.0.0.22', '192.0.2.9', '192.0.2.53']), JSON.stringify(anf2));
     s.w.close();
-    s = await seite(stand({ treffer: [] }));
-    check('ohne Eintraege keine Anfrage', s.aufrufe.filter(a => a.pfad === NAMEN).length === 0);
+    s = await seite(stand({ treffer: [], text: 'MODUS=protokoll\nerlaube root tcp 22 *\nerlaube jarvis tcp - 192.0.2.0/24\n' }));
+    check('ohne einzelne Adressen keine Anfrage (Netz und "*" haben keinen Namen)', s.aufrufe.filter(a => a.pfad === NAMEN).length === 0);
     s.w.close();
     // Antwort kommt spaeter: Liste steht schon, die Knoepfe bleiben dieselben
     s = await seite(stand({ treffer: [] }), ANT);
@@ -443,6 +447,73 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
     s.w.fetch = global.fetch = (url, opt) => url === NAMEN ? Promise.reject(new Error('weg')) : echt(url, opt);
     await s.w.Ausgangsfilter.laden(); await warte(5);
     check('Abruf gescheitert: Liste steht, Tooltip sagt nicht abfragbar', trZeilen(s.w).length === 3 && /ließ sich nicht abfragen/.test(ziel(s.w, '198.51.100.7').title), ziel(s.w, '198.51.100.7').title);
+    s.w.close();
+
+    const ZIELE = 'MODUS=protokoll\nerlaube root tcp 22 192.0.2.53\nerlaube root tcp 23 192.0.2.53,192.0.2.0/24,198.51.100.9,192.0.2.60\n'
+        + 'erlaube root tcp 24 *\nerlaube root tcp 25 192.0.2.60\n';
+    s = await seite(stand({ treffer: [], text: ZIELE }), { [NAMEN]: { ok: true, namen: { '192.0.2.53': 'dns.beispiel.de', '198.51.100.9': 'neun.beispiel.de', '192.0.2.60': '' } } });
+    const zt = (i) => (zeilen(s.w)[i] && feld(zeilen(s.w)[i], 'ziele')) || { title: '(fehlt)', className: '' };
+    check('Freigabe mit einer Adresse: nur der Name', zt(0).title === 'dns.beispiel.de' && /af-mit-name/.test(zt(0).className), zt(0).title);
+    check('Freigabe mit mehreren: je Adresse eine Zeile, das Netz nicht', zt(1).title.split('\n').length === 3
+          && zt(1).title.indexOf('192.0.2.53: dns.beispiel.de\n198.51.100.9: neun.beispiel.de\n192.0.2.60: ') === 0, zt(1).title);
+    check('Freigabe "*": kein Tooltip, keine Kennzeichnung', zt(2).title === '' && !/af-mit-name/.test(zt(2).className), zt(2).title);
+    check('Freigabe ohne DNS-Eintrag: eigener Text, keine Kennzeichnung', /kein Name eingetragen/.test(zt(3).title) && !/af-mit-name/.test(zt(3).className), zt(3).title);
+    const anzahlNamen = () => s.aufrufe.filter(a => a.pfad === NAMEN).length;
+    klick(s.w, 'af-neu');
+    check('neu gezeichnete Freigaben behalten den Tooltip', zt(0).title === 'dns.beispiel.de', zt(0).title);
+    const feldAendern = async (i, f, wert) => { const e = feld(zeilen(s.w)[i], f); e.value = wert; e.dispatchEvent(new s.w.Event('change', { bubbles: true })); await warte(5); };
+    await feldAendern(0, 'notiz', 'x');
+    check('Eingabe ohne neue Adresse fragt nicht', anzahlNamen() === 1, anzahlNamen());
+    await feldAendern(0, 'ziele', '*');
+    check('Ziel geaendert: der alte Name verschwindet', zt(0).title === '' && !/af-mit-name/.test(zt(0).className), zt(0).title);
+    await feldAendern(0, 'ziele', '203.0.113.5, 300.1.1.1');
+    const letzte = s.aufrufe.filter(a => a.pfad === NAMEN).pop();
+    check('neue Adresse von Hand: nur sie wird gefragt, Ungueltiges nicht', anzahlNamen() === 2 && !!letzte && JSON.stringify(letzte.body.ips) === '["203.0.113.5"]', JSON.stringify(letzte));
+    s.w.close();
+    const VIELE = Array.from({ length: 250 }, (_, i) => Object.assign({}, stand().treffer[0], { ziel: '198.51.' + (i >> 7) + '.' + (i % 128 + 1) }));
+    s = await seite(stand({ treffer: VIELE, text: 'MODUS=protokoll\n' }));
+    const grossen = s.aufrufe.filter(a => a.pfad === NAMEN).map(a => a.body.ips.length);
+    check('mehr als 200 Adressen: auf mehrere Anfragen verteilt', JSON.stringify(grossen) === '[200,50]', JSON.stringify(grossen));
+    s.w.close();
+
+    console.log('\n── 6e. Spalten sortieren');
+    const S = (ziel, teil) => Object.assign({ art: 'frei', uid: '0', benutzer: 'root', proto: 'TCP', ziel, port: '443', anzahl: 1, zuletzt: 1795600000 }, teil);
+    const SORT = [
+        S('192.0.2.100', { anzahl: 9, zuletzt: 1795600300, port: '8080' }),
+        S('192.0.2.9', { anzahl: 5, zuletzt: 1795600900, benutzer: '_apt', uid: '42', port: '443' }),
+        S('198.51.100.1', { anzahl: 30, zuletzt: 1795600100, art: 'drop', proto: 'UDP', port: '53' }),
+        S('192.0.2.20', { anzahl: 2, zuletzt: 1795600500, proto: 'ICMP', port: '', benutzer: 'colord', uid: '110' }),
+    ];
+    s = await seite(stand({ treffer: SORT, text: 'MODUS=protokoll\n' }));
+    const ziele = () => trZeilen(s.w).map(z => z.cells[3].textContent.replace(/^.*\./, '')).join(',');
+    const kopf = (nach) => s.w.document.querySelector('#af-treffer [data-af-sort="' + nach + '"]');
+    const richtung = (nach) => { const k = kopf(nach); return k ? k.closest('th').getAttribute('aria-sort') : '(fehlt)'; };
+    const druecke = (nach) => { const k = kopf(nach); if (k) k.click(); };
+    check('Vorgabe: haeufigste zuerst, am Kopf erkennbar', ziele() === '1,100,9,20' && richtung('anzahl') === 'descending' && richtung('ziel') === 'none', ziele());
+    check('jede Datenspalte hat einen Sortierknopf', s.w.document.querySelectorAll('#af-treffer th button[data-af-sort]').length === 7);
+    for (const [nach, erst, dann, name, start] of [
+        ['ziel', '9,20,100,1', '1,100,20,9', 'Ziel nach Zahlenwert', 'ascending'],
+        ['ports', '20,1,9,100', '100,9,1,20', 'Ports nach Zahlenwert', 'ascending'],
+        ['zuletzt', '9,20,100,1', '1,100,20,9', 'Zuletzt, neueste zuerst', 'descending'],
+        ['benutzer', '9,20,1,100', '1,100,20,9', 'Benutzer, Gleichstand nach Anzahl', 'ascending'],
+        ['proto', '20,100,9,1', '1,100,9,20', 'Protokoll', 'ascending'],
+        ['wirkung', '100,9,20,1', '1,100,9,20', 'Wirkung', 'ascending'],
+        ['anzahl', '1,100,9,20', '20,9,100,1', 'Anzahl, groesste zuerst', 'descending'],
+    ]) {
+        druecke(nach);
+        check(name, ziele() === erst && richtung(nach) === start, ziele() + ' ' + richtung(nach));
+        druecke(nach);
+        check(name + ' – umgekehrt', ziele() === dann && richtung(nach) !== start, ziele() + ' ' + richtung(nach));
+    }
+    check('Fokus bleibt auf dem Spaltenkopf', !!kopf('anzahl') && s.w.document.activeElement === kopf('anzahl'));
+    druecke('ziel');
+    await s.w.Ausgangsfilter.laden(); await warte(5);
+    check('Neu laden behaelt die Sortierung', ziele() === '9,20,100,1' && richtung('ziel') === 'ascending', ziele());
+    const ks = trZeilen(s.w)[0].querySelector('[data-af-frei]');
+    if (ks) ks.click();
+    const fs0 = zeilen(s.w)[0];
+    check('Freigeben uebernimmt die sortierte Zeile, nicht die der Grundordnung', !!fs0 && feld(fs0, 'ziele').value === '192.0.2.9' && feld(fs0, 'benutzer').value === '_apt'
+          && ziele() === '20,100,1', fs0 && feld(fs0, 'ziele').value);
     s.w.close();
 
     console.log('\n── 7. Loeschen und Sprachwechsel');

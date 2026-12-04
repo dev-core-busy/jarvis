@@ -81,6 +81,13 @@ def _stand() -> dict:
         return {"quelle": "arbeitsbaum", "pfad": str(CODE_ROOT)}
 
 
+def _angabe(wert) -> str:
+    """Angabe des Aufrufers fuer eine Journalzeile: ohne Leerraum, Umbruch und '='
+    (sie koennte sonst eine zweite Zeile oder eine andere uid vortaeuschen)."""
+    from backend import herkunft
+    return herkunft._wert(wert)
+
+
 def _nachweis(args: dict, by: str, op: str, key: str, peer: str) -> dict | None:
     """None = Nachweis gueltig; sonst die Fehlerantwort (bereits auditiert)."""
     ok, grund = freigabe.pruefen(args.get("nachweis"))
@@ -311,12 +318,19 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
     # wird, steht im signierten Stand (Spitze von master, Lock-Dateien).
     if op == "broker.code_holen":
         from backend.broker import code_schutz
-        return code_schutz.update_holen(str(args.get("sprache", ""))[:5])
+        erg = code_schutz.update_holen(str(args.get("sprache", ""))[:5])
+        # Journal statt Audit: jeder offene Admin-Reiter fragt alle 30 Minuten.
+        # user und ip sind Angaben des Dienstes, peer stammt vom Kernel.
+        print("[Broker] op=%s (Update-Abruf, git fetch) user=%s ip=%s ergebnis=%s %s" % (
+            op, _angabe(by) or "system", _angabe(args.get("ip")) or "-", "ok" if erg.get("ok") else "fehler", peer), flush=True)
+        return erg
     if op == "broker.code_update":
         from backend.broker import code_schutz
         erg = code_schutz.update_anwenden(str(args.get("sprache", ""))[:5])
+        ip = _angabe(args.get("ip"))
         policy.audit(by or "system", op, op, "executed" if erg.get("ok") else "fehler",
-                     detail=str(erg.get("error") or erg.get("output") or "")[:200], peer=peer)
+                     detail=str(erg.get("error") or erg.get("output") or "")[:200],
+                     info=f"ip={ip}" if ip else "", peer=peer)
         return erg
     if op == "broker.code_auftrag":
         from backend.broker import code_schutz

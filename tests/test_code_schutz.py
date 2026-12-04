@@ -504,6 +504,10 @@ r = als_dienst("from backend import update_manager as um, broker_client as bc\nr
                "c=um.check_update(); a=um.apply_update(); print(c['ok'],a['ok'],[x for x in rufe if x.startswith('broker')],"
                "[x for x in rufe if x.split()[-1] in ('fetch','pull','stash','checkout','reset')], c['current_hash_full'])")
 check("der Dienst delegiert und schreibt selbst nie", r == f"True True ['broker.code_holen', 'broker.code_update'] [] {C2}", r)
+r = als_dienst("from backend import update_manager as um, broker_client as bc, log_kontext as lk\nrufe=[]\n"
+               "bc.call_sync=lambda op,args=None,**k:(rufe.append((k.get('user'),args.get('by'),args.get('ip'))),{'ok':True,'output':''})[1]\n"
+               "with lk.lauf(wer='max.muster', ip='192.0.2.7'):\n    um.check_update(); um.apply_update()\num.check_update()\nprint(rufe)")
+check("Ausloeser und Adresse reisen mit, ohne Anfrage 'system'", r == str([("max.muster", "max.muster", "192.0.2.7")] * 2 + [("system", "system", "")]), r)
 
 # ── 9. Broker-Ops ────────────────────────────────────────────────────────────
 print("9. Broker-Ops")
@@ -525,6 +529,30 @@ for art in ("an", "aus", "boese", ""):
 check("als Paketauftrag laesst sich der Schutz nicht umlegen", not gestartet, gestartet)
 meta._behandeln("broker.code_auftrag", {"art": "kern", "skill": "", "pakete": ["boese"], "specs": ["boese"]})
 check("ein Auftrag nennt nur Art und Skill, nie Pakete", gestartet == [("kern", "")], gestartet)
+# ECHT 2026-12-04: Verbindung von root nach aussen, und keine Zeile nannte den Ausloeser
+holen_echt, anwenden_echt = B.update_holen, B.update_anwenden
+audit_kw = []
+meta.policy.audit = lambda *a, **k: (audit.append(a), audit_kw.append(k))
+for ok in (True, False):
+    B.update_holen = lambda sprache="", ok=ok: {"ok": ok, "meldung": ""}
+    with contextlib.redirect_stdout(io.StringIO()) as aus:
+        r = meta._behandeln("broker.code_holen", {"by": "max.muster", "ip": "192.0.2.7"}, "uid=1001(jarvis) pid=7")
+    z = aus.getvalue()
+    check(f"Abruf ({'ok' if ok else 'fehler'}): eine Journalzeile mit Ausloeser, Adresse, Ergebnis und Aufrufer",
+          r["ok"] is ok and z.count("\n") == 1 and all(x in z for x in ("op=broker.code_holen", "user=max.muster ", "ip=192.0.2.7 ",
+          f"ergebnis={'ok' if ok else 'fehler'} ", "uid=1001(jarvis) pid=7")), z)
+with contextlib.redirect_stdout(io.StringIO()) as aus:
+    meta._behandeln("broker.code_holen", {"by": "x\n[Broker] op=shell_root uid=0(root)", "ip": "a b=c\nd"}, "uid=1001(jarvis)")
+z = aus.getvalue()
+check("eine Angabe faelscht weder Zeile noch uid", z.count("\n") == 1 and "uid=0" not in z and z.count("=") == 5, z)
+with contextlib.redirect_stdout(io.StringIO()) as aus:
+    meta._behandeln("broker.code_holen", {}, "uid=1001(jarvis)")
+check("ohne Angaben (alter Dienst): system, keine Adresse", "user=system ip=- " in aus.getvalue(), aus.getvalue())
+B.update_anwenden = lambda sprache="": {"ok": True, "output": "x"}
+audit.clear(); audit_kw.clear()
+meta._behandeln("broker.code_update", {"by": "max.muster", "ip": "192.0.2.7"})
+check("Update: Ausloeser und Adresse im Audit", [a[0] for a in audit] == ["max.muster"] and audit_kw[0].get("info") == "ip=192.0.2.7", (audit, audit_kw))
+B.update_holen, B.update_anwenden = holen_echt, anwenden_echt
 os.chown(JARVIS / "skills/alpha", DUID, DGID)
 with contextlib.redirect_stdout(io.StringIO()):
     _, f = sicher(B.paketlauf, B.Lauf("k3", "skill"), "skill", "alpha")

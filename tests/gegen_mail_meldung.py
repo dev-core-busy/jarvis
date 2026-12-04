@@ -93,7 +93,7 @@ PROBEN = [
     ("AIDE erklaert jede gemerkte Datei", MM,
      '        return _sha(_p(pfad).read_bytes()) == soll', "        return True", 1),
     ("Ueberwachung meldet nicht", "backend/ueberwachung.py", "    mail_melden(meldungen, zustand, vorher)\n", "", 1),
-    ("AIDE-Abgleich meldet nicht", "backend/aide_abgleich.py", "    mail_melden(z)\n", "", 1),
+    ("AIDE-Abgleich meldet nicht", "backend/aide_abgleich.py", "    mail_melden(z)\n    # Ein interner Fehler", "    # Ein interner Fehler", 1),
     ("Dienst reicht beliebige Felder weiter", "backend/sicherheit_mail.py",
      "    for f in FELDER:\n        w = felder.get(f)", "    for f in felder:\n        w = felder.get(f)", 1),
     ("Sperre nicht gemeldet", "backend/security_guard.py",

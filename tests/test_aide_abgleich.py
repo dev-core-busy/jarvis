@@ -31,6 +31,12 @@ Die Zusagen:
      gesperrten Systemkonten nach einem dpkg-Lauf; Protokollrotation,
      AIDE-Arbeitsordner, wireplumber, leeres dynamicmaps.cf; entfernte
      Paketdateien ohne Basis ueber apt/history.log.
+  7. Vermerkte Eingriffe sind erledigt (ECHT 04.12.2026): niemand sieht sie
+     durch, sie halten die Uebernahme nicht auf; an Zugang oder Pruefung geht
+     eine Zeile je Eingriff zur Kenntnis hinaus.
+  8. KI-Pruefung: die Mail wartet auf sie, hoechstens die Frist lang. Sie
+     erledigt NUR, was ``aide_ki.darf_freigeben`` zulaesst – auch dann, wenn der
+     Dienst fuer alles "harmlos" meldet.
 
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 """
@@ -1767,7 +1773,10 @@ try:
         return A.abgleichen()
 
     def mail11(z):
+        """Ginge (ohne Urteil der KI-Pruefung) eine Mail hinaus?"""
         A._gemeldet_schreiben(None)
+        if (z.get("ki") or {}).get("stand") == "wartet":
+            A._ki_beenden(z, {"stand": "fehler", "grund": "Test"})
         return A.meldung_noetig(z)[0]
 
     ARB = [("geaendert", GEAEND, "/opt/jarvis/backend/x.py"), ("neu", NEU_F, "/opt/jarvis/backend/y.py")]
@@ -1849,7 +1858,7 @@ try:
     pruefe(g6("neu", NEU_F, JD + "/fremd.journal~") is None, "anderer Name: nicht erklaert")
 
     # ── 13. Eingriffe von Hand mit Vermerk (DEV/ECHT 03.12.2026) ─────────────
-    print("[13] Eingriffe von Hand: vermerkt, offen, mit Grund")
+    print("[13] Eingriffe von Hand: vermerkt = erledigt, Zugang und Pruefung zur Kenntnis")
     HA_M = importlib.import_module("backend.hand_aenderung")
     if str(HA_M._p("/x")) != str(W) + "/x":
         abbruch("hand_aenderung benutzt die Sandkasten-Wurzel nicht")
@@ -1865,6 +1874,7 @@ try:
     def lauf13(eintraege, details=None, konf="QUELLE=lokal\n"):
         schreibe(KONF, konf)
         schreibe("/var/lib/aide/aide.db", b"ALTER STAND", 0o600)
+        basis_alt()     # jede Uebernahme setzt den Vergleichsstand neu
         schreibe("/var/log/aide/aide.log", mit_details(eintraege, {p: (b64(a), b64(b)) for p, (a, b) in (details or {}).items()}))
         neuer_stand(b"NEUER STAND 13")
         return A.abgleichen()
@@ -1887,13 +1897,19 @@ try:
     r = hand(G, befehl="echo TIMEOUT=5 > %s" % (W / G.lstrip("/")), grund="GRUB-Wartezeit 5 s (D6)")
     pruefe(r.returncode == 0 and lies(G) == b"TIMEOUT=5\n", "Werkzeug fuehrt den Befehl aus (Exit %s, %s)" % (r.returncode, r.stderr.strip()[:80]))
     z = lauf13(GE, {G: (s("TIMEOUT=0\n"), s("TIMEOUT=5\n"))})
-    o = (z.get("offen") or [{}])[0]
-    pruefe(z.get("zustand") == "offen" and z.get("offen_anzahl") == 1 and "GRUB-Wartezeit 5 s (D6)" in str(o.get("warum")),
-           "mit Vermerk: bleibt OFFEN und nennt den Grund (%s)" % o.get("warum"))
+    v = (z.get("vermerkt") or [{}])[0]
+    pruefe(z.get("zustand") == "uebernommen" and z.get("offen_anzahl") == 0 and lies("/var/lib/aide/aide.db") == b"NEUER STAND 13",
+           "mit Vermerk: nichts offen, Stand uebernommen (%s)" % z.get("zustand"))
+    pruefe(v.get("grund") == "GRUB-Wartezeit 5 s (D6)" and v.get("pfade") == [G] and v.get("n") == 1 and not v.get("heikel"),
+           "…Grund und Pfad bleiben nachlesbar (%s)" % v)
     pruefe(not mail11(z), "Entwicklungsserver: keine Mail")
     z = lauf13(GE, {G: (s("TIMEOUT=0\n"), s("TIMEOUT=5\n"))}, "QUELLE=github\n")
-    pruefe(mail11(z) and "GRUB-Wartezeit 5 s (D6)" in (A.mail_text(z, "de") or ("", ""))[1],
-           "Produktion: Mail geht hinaus, mit dem Grund darin")
+    pruefe(z.get("zustand") == "uebernommen" and not mail11(z) and A.mail_text(z, "de") is None,
+           "Produktion genauso: uebernommen, keine Mail")
+    z = lauf13(GE + [("neu", NEU_F, "/usr/bin/fremd11")], {G: (s("TIMEOUT=0\n"), s("TIMEOUT=5\n"))}, "QUELLE=github\n")
+    pruefe([o_["pfad"] for o_ in z.get("offen") or []] == ["/usr/bin/fremd11"] and mail11(z)
+           and "grub13" not in (A.mail_text(z, "de") or ("", "grub13"))[1],
+           "mit einem fremden Eintrag daneben: nur der steht in Liste und Mail")
     # Fremder Eingriff davor oder danach reisst die Kette
     z = lauf13(GE, {G: (s("fremd davor\n"), s("TIMEOUT=5\n"))})
     pruefe(mail11(z), "fremder Stand VOR dem Eingriff: Mail")
@@ -1922,16 +1938,18 @@ try:
     pruefe(mail11(lauf13(EN)), "Positivkontrolle: entfernter Startverweis ohne Vermerk: Mail")
     hand("/etc/systemd/system", befehl="rm %s" % (W / UNIT.lstrip("/")), grund="Tunnel abgeschaltet (B15)")
     z = lauf13(EN)
-    pruefe(not mail11(z) and "Tunnel abgeschaltet (B15)" in str((z.get("offen") or [{}])[0].get("warum")),
+    pruefe(not mail11(z) and (z.get("vermerkt") or [{}])[0].get("grund") == "Tunnel abgeschaltet (B15)",
            "entfernter Startverweis, ueber das VERZEICHNIS vermerkt: keine Mail, Grund genannt")
     # Zugang und Pruefung: nie still, auch nicht mit Vermerk
     for p_ in ("/etc/sudoers.d/x13", "/root/.ssh/authorized_keys", "/etc/aide/aide.conf.d/x13", "/etc/jarvis/broker.conf.x13",
                "/etc/systemd/system/multi-user.target.wants/auditd.service"):
         (W / p_.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
         hand(p_, befehl="echo x > %s" % (W / p_.lstrip("/")), grund="heikler Eingriff 13")
-        z = lauf13([("neu", NEU_F, p_)])
-        pruefe(mail11(z) and "heikler Eingriff 13" in str((z.get("offen") or [{}])[0].get("warum")),
-               "%s: trotz Vermerk Mail, mit Grund" % p_)
+        z = lauf13([("neu", NEU_F, p_)], konf="QUELLE=github\n")
+        betreff, text = A.mail_text(z, "de") or ("", "")
+        pruefe(z.get("zustand") == "uebernommen" and mail11(z) and "nichts zu tun" in betreff
+               and "heikler Eingriff 13" in text and p_ in text,
+               "%s: uebernommen, aber zur Kenntnis gemeldet, mit Grund" % p_)
     SU = "/usr/local/bin/s13"
     (W / SU.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
     hand(SU, befehl="echo x > {0}; chmod 4755 {0}".format(W / SU.lstrip("/")))
@@ -1955,6 +1973,21 @@ try:
     vor_ = lies(G)
     hand("/", befehl="echo weg > %s" % (W / G.lstrip("/")))
     pruefe(lies(G) == vor_, "Pfad '/' abgelehnt, der Befehl lief NICHT")
+    # Ein Auftrag ueber viele Dateien ist EINE Zeile, und er kommt nur einmal
+    VIELE = ["/etc/systemd/system/d4-%d.conf" % i for i in range(30)]
+    for p_ in VIELE[:15]:
+        hand(p_, befehl="echo x > %s" % (W / p_.lstrip("/")), grund="Umzug mit vielen Dateien")
+    hand("/etc/systemd/system", "/etc/sudoers.d", befehl="for i in $(seq 15 29); do echo x > %s/etc/systemd/system/d4-$i.conf; done;"
+         " echo x > %s/etc/sudoers.d/d4" % (W, W), grund="Umzug mit vielen Dateien")
+    z = lauf13([("neu", NEU_F, p_) for p_ in VIELE + ["/etc/sudoers.d/d4"]], konf="QUELLE=github\n")
+    text = (A.mail_text(z, "de") or ("", ""))[1]
+    pruefe(len(z.get("vermerkt") or []) == 1 and z["vermerkt"][0]["n"] == 31 and text.count("Umzug mit vielen Dateien") == 1
+           and "/etc/sudoers.d/d4" in text and "d4-3.conf" not in text,
+           "31 Dateien eines Auftrags: eine Zeile, nur der heikle Pfad genannt")
+    noetig, stand = A.meldung_noetig(dict(z, zustand="offen", abdruecke=["x"]))
+    A._gemeldet_schreiben(stand)
+    pruefe(noetig and not A.meldung_noetig(z)[0], "stand der Eingriff schon in einer Mail, kommt er nicht noch einmal")
+    A._gemeldet_schreiben(None)
     # Ein Vermerk von VOR dem Vergleichsstand traegt nichts mehr
     reg = HA_M.lesen()
     for liste_ in reg.values():
@@ -1963,6 +1996,311 @@ try:
     schreibe(HA_M.REGISTER, json.dumps(reg), 0o600)
     pruefe(mail11(lauf13(EN)), "Vermerk aelter als der Vergleichsstand: Mail")
     A._gemeldet_schreiben(None)
+
+    # ── 14. Laufzeit des Servers ohne Debian-Regel (ECHT 04.12.2026) ─────────
+    print("[14] Laufzeit des Servers ohne Debian-Regel")
+    k14 = kontext()
+    k14["basis_zeit"] = JETZT - 86400
+
+    def g14(art, attrs, pfad):
+        return A.einteilen({"art": art, "attrs": attrs, "pfad": pfad}, k14)
+
+    ZERT = "/etc/ssl/zert14/server.key"
+    schreibe(ZERT, "x", 0o600)
+    pruefe(g14("geaendert", "f =.... .ci.... .", ZERT) is not None, "umgezogen (neue Inode), Pruefsumme verglichen und gleich: erklaert")
+    pruefe(g14("geaendert", "f =.... .ci.  . .", ZERT) is None and g14("geaendert", "f  .... .ci     .", ZERT) is None,
+           "Pruefsumme NICHT verglichen: nicht erklaert")
+    pruefe(g14("geaendert", "f =.... .ci.H.. .", ZERT) is None, "Inhalt anders: nicht erklaert")
+    pruefe(g14("geaendert", "f =.p.. .ci.... .", ZERT) is None, "Rechte anders: nicht erklaert")
+    NEU_D = "d++++++++++++++++++"
+    Q = "/var/spool/postfix/deferred/0"
+    (W / Q.lstrip("/")).mkdir(parents=True, exist_ok=True)
+    os.chmod(W / Q.lstrip("/"), 0o700)
+    schreibe(Q + "/08279144423", "mail", 0o700)
+    pruefe(g14("neu", NEU_D, Q) is not None and g14("neu", NEU_F, Q + "/08279144423") is not None
+           and g14("entfernt", "f------------------", "/var/spool/postfix/defer/1/18C6F144447") is not None,
+           "Warteschlange von Postfix: Ordner, Mail und Abgang erklaert")
+    schreibe(Q + "/08279144424", "mail", 0o755)
+    schreibe(Q + "/boese.sh", "x", 0o700)
+    schreibe("/var/spool/postfix/bin/08279144423", "x", 0o700)
+    pruefe(g14("neu", NEU_F, Q + "/08279144424") is None and g14("neu", NEU_F, Q + "/boese.sh") is None
+           and g14("neu", NEU_F, "/var/spool/postfix/bin/08279144423") is None,
+           "fuer alle lesbar, anderer Name, anderer Ordner: nicht erklaert")
+    schreibe("/etc/postfix/master.cf", "defer unix - - y - 0 bounce\n")
+    schreibe("/var/spool/postfix/pid/unix.defer", "", 0o600)
+    schreibe("/var/spool/postfix/pid/unix.fremd", "", 0o600)
+    pruefe(g14("neu", NEU_F, "/var/spool/postfix/pid/unix.defer") is not None
+           and g14("neu", NEU_F, "/var/spool/postfix/pid/unix.fremd") is None, "PID-Datei: nur ein Dienst aus master.cf")
+    GE14 = "f >.... mc..H.. ."
+    schreibe("/home/wer/.bash_history", "ls\n", 0o600)
+    schreibe("/home/wer/.bashrc", "ls\n", 0o644)
+    pruefe(g14("geaendert", GE14, "/home/wer/.bash_history") == "Verlauf der Shell"
+           and g14("geaendert", GE14, "/home/wer/.bashrc") is None, "Verlauf der Shell ja, .bashrc nein")
+    os.chmod(W / "home/wer/.bash_history", 0o700)
+    pruefe(g14("geaendert", GE14, "/home/wer/.bash_history") is None, "Verlauf ausfuehrbar: nicht erklaert")
+    # Audit-Regeln: gegen das ECHTE augenrules nachgebaut (Reihenfolge, -D/-b/-f/-e)
+    schreibe("/etc/audit/rules.d/50-haertung.rules", "## Kopf\n\n-w /etc/ssh/ -p wa -k sshd\n-e 1\n", 0o640)
+    schreibe("/etc/audit/rules.d/7-frueh.rules", "-w /etc/sudoers -p wa\n", 0o640)
+    schreibe("/etc/audit/rules.d/audit.rules", "-D\n-b 8192\n\n--backlog_wait_time 60000\n-f 1\n", 0o640)
+    SOLL14 = ("## This file is automatically generated from /etc/audit/rules.d\n-D\n-b 8192\n-f 1\n"
+              "-w /etc/sudoers -p wa\n-w /etc/ssh/ -p wa -k sshd\n--backlog_wait_time 60000\n-e 1\n")
+    schreibe(A.AUDIT_REGELN, SOLL14, 0o640)
+    pruefe(g14("geaendert", GE14, A.AUDIT_REGELN) is not None, "audit.rules ist genau die Zusammenfassung von rules.d: erklaert")
+    schreibe(A.AUDIT_REGELN, SOLL14.replace("-w /etc/sudoers -p wa\n", ""), 0o640)
+    pruefe(g14("geaendert", GE14, A.AUDIT_REGELN) is None, "eine Regel fehlt: nicht erklaert")
+    schreibe(A.AUDIT_REGELN + ".prev", "alt\n", 0o640)
+    pruefe(g14("geaendert", GE14, A.AUDIT_REGELN + ".prev") is not None, "vorige Fassung (wird nicht geladen): erklaert")
+    pruefe(g14("entfernt", "f------------------", A.AUDIT_REGELN) is None, "audit.rules entfernt: nicht erklaert")
+    schreibe("/var/log/audit/audit.log", "x", 0o640)
+    pruefe(g14("geaendert", "f <.... mc..H.. .", "/var/log/audit/audit.log") is None, "Audit-Protokoll gekuerzt ohne Drehung: nicht erklaert")
+    schreibe("/var/log/audit/audit.log.1", "x", 0o640)
+    pruefe(g14("geaendert", "f <.... mc..H.. .", "/var/log/audit/audit.log") is not None, "…nach einer Drehung durch auditd: erklaert")
+    os.utime(W / "var/log/audit/audit.log.1", (JETZT - 5 * 86400,) * 2)
+    pruefe(g14("geaendert", "f <.... mc..H.. .", "/var/log/audit/audit.log") is None, "…Drehung vor dem Vergleichsstand: nicht erklaert")
+    # Einheiten aus signierten Skripten
+    EINHEIT = "[Unit]\nDescription=Probe\n\n[Service]\nExecStart=/usr/sbin/nft -f %s\n\n[Install]\nWantedBy=sysinit.target\n"
+    SKRIPT14 = ('#!/bin/bash\nABLAGE="${JARVIS_X:-/etc/jarvis/probe.nft}"\ncat > "$UNIT" <<UNITTEXT\n' + EINHEIT % "$ABLAGE"
+                + 'UNITTEXT\nsystemctl daemon-reload\n')
+    (quelle / "deploy" / "security").mkdir(parents=True, exist_ok=True)
+    (quelle / "deploy" / "security" / "probe.sh").write_text(SKRIPT14)
+    git("add", "-A")
+    r = git("-c", "user.name=Pruef", "-c", "user.email=pruef@beispiel.de", "-c", "gpg.format=ssh",
+            "-c", "user.signingkey=%s" % schluessel, "commit", "-q", "-S", "-m", "Skript mit Einheit")
+    if r.returncode != 0:
+        abbruch("Commit mit Einheit nicht moeglich: %s" % (r.stderr or r.stdout)[-300:])
+    KS = KO + "/deploy/security/probe.sh"
+    schreibe(KS, SKRIPT14)
+    schreibe(KO + "/STAND", json.dumps({"quelle": "github", "commit": git("rev-parse", "HEAD").stdout.strip(), "branch": "master"}))
+    EU = "/etc/systemd/system/jarvis-probe.service"
+    EL = "/etc/systemd/system/sysinit.target.wants/jarvis-probe.service"
+    (W / EL.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(EU, W / EL.lstrip("/"))
+
+    def e14(text):
+        schreibe(EU, text)
+        k14.clear()
+        k14.update(kontext())
+        return g14("neu", NEU_F, EU), g14("neu", "l++++++++++++++++++", EL)
+
+    pruefe(all(e14(EINHEIT % "/etc/jarvis/probe.nft")), "Einheit und Startverweis aus signiertem Skript: erklaert")
+    pruefe(not any(e14(EINHEIT % "/tmp/boese.nft")), "anderer Pfad im ExecStart: nicht erklaert")
+    pruefe(not any(e14(EINHEIT % "/etc/jarvis/probe.nft" + "ExecStartPost=/tmp/x\n")), "angehaengte Zeile: nicht erklaert")
+    schreibe(KS, SKRIPT14 + "# geaendert\n")
+    pruefe(not any(e14(EINHEIT % "/etc/jarvis/probe.nft")), "Skript selbst nicht der signierte Stand: nicht erklaert")
+    schreibe(KS, SKRIPT14)
+    (W / EL.lstrip("/")).unlink()
+    os.symlink("/tmp/jarvis-probe.service", W / EL.lstrip("/"))
+    pruefe(e14(EINHEIT % "/etc/jarvis/probe.nft")[1] is None, "Startverweis auf eine andere Datei: nicht erklaert")
+    # Leere Ablage, die der Code-Schutz anlegt
+    from backend import code_schutz as CS14
+    AB = next((a_ for a_ in CS14.AUSNAHMEN if a_.endswith(".json")), "")
+    if not AB:
+        abbruch("keine .json-Ausnahme im Code-Schutz")
+    k14["code_schutz"] = {"wert": "an", "neu": True, "venv": None, "venv_neu": False}
+    schreibe("/opt/jarvis/" + AB, "{}\n")
+    pruefe(g14("neu", NEU_F, "/opt/jarvis/" + AB) is not None, "leere Ablage nach dem Einschalten des Code-Schutzes: erklaert")
+    schreibe("/opt/jarvis/" + AB, '{"a": 1}\n')
+    pruefe(g14("neu", NEU_F, "/opt/jarvis/" + AB) is None, "…mit Inhalt: nicht erklaert")
+
+    # ── 15. KI-Pruefung ──────────────────────────────────────────────────────
+    print("[15] KI-Pruefung: wartet, erledigt nur Unkritisches, faellt auf die Mail zurueck")
+    KI = importlib.import_module("backend.aide_ki")
+    if str(KI._p("/x")) != str(W) + "/x":
+        abbruch("aide_ki benutzt die Sandkasten-Wurzel nicht")
+    mails = []
+    _mm_echt, _w_echt = A._mm, A.W
+
+    class _MM:
+        @staticmethod
+        def konf():
+            return {"sprache": "de", "marke": "Jarvis"}
+
+        @staticmethod
+        def text(key, d, sp="de", **w):
+            for a_, b_ in w.items():
+                d = d.replace("{%s}" % a_, str(b_))
+            return d
+
+        @staticmethod
+        def senden(q_, betreff, text):
+            mails.append((betreff, text))
+            return {"ok": True, "gesendet": True}
+
+    A._mm = lambda: _MM
+    _melden_echt = A.mail_melden
+
+    def melden(z_):
+        """mail_melden ohne die Testbremse (W) – nur der Versand ist Attrappe."""
+        A.W = ""
+        p_echt = A._p
+        A._p = lambda pfad: W / pfad.lstrip("/")
+        prot = A._protokoll
+        A._protokoll = lambda t_: None
+        try:
+            return _melden_echt(z_)
+        finally:
+            A.W, A._p, A._protokoll = _w_echt, p_echt, prot
+
+    A.mail_melden = melden
+    UNKR = "/home/wer/.config/altes/config.json"         # entfernt
+    UNKR2 = "/var/lib/irgendwas/zustand.dat"
+    KRIT = "/etc/cron.d/fremd15"
+    schreibe(UNKR2, "x", 0o644)
+    schreibe(KRIT, "* * * * * root /tmp/x\n", 0o644)
+    DREI = [("entfernt", "f------------------", UNKR), ("neu", NEU_F, UNKR2), ("neu", NEU_F, KRIT)]
+
+    def lauf15(eintraege, konf="QUELLE=github\n"):
+        mails.clear()
+        A._gemeldet_schreiben(None)
+        schreibe(KONF, konf)
+        schreibe("/var/lib/aide/aide.db", b"ALTER STAND", 0o600)
+        basis_alt()
+        setze_bericht(eintraege)
+        neuer_stand(b"NEUER STAND 15")
+        A.nach_pruefung()
+        return A.zustand_lesen()
+
+    def urteile(z_, harmlos=True, grund="Rest der Einrichtung"):
+        return [{"id": o_["id"], "harmlos": harmlos, "grund": grund} for o_ in z_["offen"]]
+
+    def leeren():
+        A._ki_urteile_schreiben({})
+
+    z = lauf15(DREI)
+    pruefe(z.get("zustand") == "offen" and (z.get("ki") or {}).get("stand") == "wartet" and not mails,
+           "offene Eintraege: erst die KI-Pruefung, noch keine Mail (%s)" % z.get("ki"))
+    pruefe(all(o_.get("merkmale") for o_ in z["offen"]) and "vorgaenge" in (z.get("belege") or {}), "Eintraege tragen Merkmale und Belege")
+    pruefe(not A.ki_urteil("0" * 16, urteile(z)).get("ok") and A.zustand_lesen()["ki"]["stand"] == "wartet",
+           "Urteil mit anderer Kennung: abgewiesen")
+    r15 = A.ki_urteil(z["kennung"], urteile(z), "modell-x")
+    z2 = A.zustand_lesen()
+    pruefe(r15.get("ok") and [o_["pfad"] for o_ in z2["offen"]] == [KRIT] and z2["offen_anzahl"] == 1
+           and sorted(o_["pfad"] for o_ in z2["ki_frei"]) == sorted([UNKR, UNKR2]),
+           "Dienst meldet ALLES harmlos: erledigt ist nur das Unkritische, der Cron-Auftrag bleibt offen")
+    pruefe(lies("/var/lib/aide/aide.db") == b"ALTER STAND", "…und nichts ist uebernommen")
+    pruefe(len(mails) == 1 and KRIT in mails[0][1] and UNKR not in mails[0][1] and "Rest der Einrichtung" in mails[0][1]
+           and "1 nicht" in mails[0][0], "eine Mail: nur der kritische Eintrag, mit der Einschaetzung")
+    pruefe("belege" not in z2 and not any("merkmale" in o_ for o_ in z2["offen"] + z2["ki_frei"]), "Belege sind nach dem Urteil weg")
+    pruefe(not A.ki_urteil(z["kennung"], urteile(z)).get("ok"), "zweites Urteil zum selben Abgleich: abgewiesen")
+    # naechste Nacht, derselbe Bestand
+    stand = A._gemeldet_lesen()
+    mails.clear()
+    neuer_stand(b"NEUER STAND 15")
+    A.nach_pruefung()
+    z3 = A.zustand_lesen()
+    pruefe(not mails and "ki" not in z3 and [o_["pfad"] for o_ in z3["offen"]] == [KRIT] and stand,
+           "naechste Nacht: Urteile gelten weiter, keine neue Frage, keine zweite Mail")
+    # Schranke wird bei JEDEM Abgleich neu gemessen
+    os.chmod(W / UNKR2.lstrip("/"), 0o755)
+    neuer_stand(b"NEUER STAND 15")
+    A.nach_pruefung()
+    pruefe(UNKR2 in [o_["pfad"] for o_ in A.zustand_lesen()["offen"]], "freigegebene Datei inzwischen ausfuehrbar: wieder offen")
+    os.chmod(W / UNKR2.lstrip("/"), 0o644)
+    # nur Unkritisches: uebernommen, keine Mail
+    leeren()
+    z = lauf15(DREI[:2])
+    A.ki_urteil(z["kennung"], urteile(z), "modell-x")
+    z2 = A.zustand_lesen()
+    pruefe(z2["zustand"] == "uebernommen" and z2["uebernommen_von"] == A.KI_NAME and not mails
+           and lies("/var/lib/aide/aide.db") == b"NEUER STAND 15" and not A._ki_urteile_lesen(),
+           "nur Unkritisches, harmlos: uebernommen, KEINE Mail (%s)" % z2["zustand"])
+    for was, u_ in (("als zu pruefen", lambda z_: urteile(z_, False)), ("ohne Begruendung", lambda z_: urteile(z_, True, "")),
+                    ("mit Text statt Wahrheitswert", lambda z_: urteile(z_, "ja")),
+                    ("mit fremder Kennung des Eintrags", lambda z_: [{"id": "x" * 16, "harmlos": True, "grund": "g"}])):
+        leeren()
+        z = lauf15(DREI[:2])
+        A.ki_urteil(z["kennung"], u_(z), "modell-x")
+        pruefe(A.zustand_lesen()["offen_anzahl"] == 2 and len(mails) == 1, "Urteil %s: beide bleiben offen, Mail" % was)
+    # keine Antwort, Fehler, abgeschaltet, zu viele, kein Zeitgeber
+    leeren()
+    z = lauf15(DREI)
+    A.nachfassen()
+    pruefe(not mails and A.zustand_lesen()["ki"]["stand"] == "wartet", "vor Ablauf der Frist: nachfassen tut nichts")
+    z["ki"]["bis"] = JETZT - 60
+    A._zustand_schreiben(z)
+    A.nachfassen()
+    pruefe(len(mails) == 1 and all(p_ in mails[0][1] for p_ in (UNKR, UNKR2, KRIT)) and "Ohne Einsch" in mails[0][1],
+           "Frist um: Mail mit allen Eintraegen, ohne Einschaetzung")
+    pruefe(not A.ki_urteil(z["kennung"], urteile(z)).get("ok"), "Urteil nach der Frist: abgewiesen")
+    A.nachfassen()
+    pruefe(len(mails) == 1, "zweites Nachfassen: keine zweite Mail")
+    z = lauf15(DREI)
+    A.ki_urteil(z["kennung"], None, "", "ExternGesperrt: kein internes Modell")
+    pruefe(len(mails) == 1 and "kein internes Modell" in mails[0][1] and A.zustand_lesen()["offen_anzahl"] == 3,
+           "Modell nicht erreichbar: Mail sofort, mit dem Grund")
+    z = lauf15(DREI, "QUELLE=github\nAIDE_KI=aus\n")
+    pruefe(len(mails) == 1 and "ki" not in z, "AIDE_KI=aus: Mail sofort, keine Frage an das Modell")
+    frist = A._frist_stellen
+    A._frist_stellen = lambda kennung: False
+    z = lauf15(DREI)
+    A._frist_stellen = frist
+    pruefe(len(mails) == 1 and z["ki"]["stand"] == "fehler", "Zeitgeber laesst sich nicht stellen: Mail sofort statt nie")
+    viele = [("neu", NEU_F, "/var/lib/masse/%d" % i_) for i_ in range(KI.MAX_EINTRAEGE + 1)]
+    for e_ in viele:
+        schreibe(e_[2], "x")
+    z = lauf15(viele)
+    pruefe(len(mails) == 1 and z["ki"]["stand"] == "zu_viele" and mails[0][1].count("/var/lib/masse/") == A.MAIL_PFADE
+           and "+%d" % (len(viele) - A.MAIL_PFADE) in mails[0][1],
+           "Massenaenderung: nie an die KI, Mail sofort – Gleichartiges in EINER Zeile")
+    # Schranke einzeln
+    leeren()
+    for p_, modus, soll in (("/var/lib/irgendwas/a.dat", 0o644, True), ("/home/wer/.config/app/x.json", 0o600, True),
+                            ("/etc/issue", 0o644, True), ("/etc/passwd", 0o644, False), ("/etc/systemd/system/x.service", 0o644, False),
+                            ("/etc/profile.d/x.sh", 0o644, False), ("/usr/local/bin/x", 0o644, False), ("/boot/x", 0o644, False),
+                            ("/root/.ssh/authorized_keys", 0o600, False), ("/home/wer/.bashrc", 0o644, False),
+                            ("/home/wer/.config/autostart/x.desktop", 0o644, False), ("/home/wer/.config/systemd/user/x.service", 0o644, False),
+                            ("/var/spool/cron/crontabs/root", 0o600, False), ("/opt/jarvis/backend/x.py", 0o644, False),
+                            ("/var/lib/irgendwas/b", 0o755, False), ("/var/lib/irgendwas/c", 0o4644, False),
+                            ("/var/lib/irgendwas/d", 0o646, False), ("/var/lib/jarvis-broker/x", 0o644, False)):
+        schreibe(p_, "x", modus)
+        pruefe(KI.darf_freigeben({"art": "neu", "attrs": NEU_F, "pfad": p_}) is soll,
+               "Schranke: %s (%04o) %s" % (p_, modus, "darf" if soll else "darf NIE"))
+    os.symlink("/etc/shadow", W / "var/lib/irgendwas/link")
+    pruefe(not KI.darf_freigeben({"art": "neu", "attrs": NEU_F, "pfad": "/var/lib/irgendwas/link"}), "Schranke: Verweis nie")
+    pruefe(not KI.darf_freigeben({"art": "geaendert", "attrs": "f =.p.. mc..... .", "pfad": UNKR2}), "Schranke: Rechtewechsel nie")
+    pruefe(not KI.darf_freigeben({"art": "entfernt", "attrs": "f---", "pfad": "/var/log/auth.log.9"})
+           and not KI.darf_freigeben({"art": "entfernt", "attrs": "f---", "pfad": "/var/log/egal.log"}),
+           "Schranke: verschwundenes Protokoll nie")
+    pruefe(not KI.darf_freigeben({"art": "entfernt", "attrs": "f---", "pfad": UNKR2}), "Schranke: 'entfernt', aber noch da: nie")
+    pruefe(not KI.darf_freigeben({"art": "neu", "attrs": NEU_F, "pfad": "/var/lib/../../etc/shadow"}), "Schranke: '..' im Pfad nie")
+    # Geheimnisse verlassen die Belege nicht
+    g_ = KI._ohne_geheimnis("mysql --password=Geheim1 TOKEN: abc123 -u x", 200)
+    pruefe("Geheim1" not in g_ and "abc123" not in g_ and "-u x" in g_, "Belege ohne Kennwoerter (%s)" % g_)
+    schreibe(KI.AUDIT, json.dumps({"ts": JETZT, "op": "apt_install", "user": "admin", "info": "x"}) + "\nkaputt\n"
+             + json.dumps({"ts": JETZT - 3 * 3600, "op": "weit_weg", "user": "admin"}) + "\n")
+    os.utime(W / UNKR2.lstrip("/"), (JETZT, JETZT))
+    b_ = KI.belege([{"pfad": UNKR2}], JETZT - 86400, [(JETZT - 60, JETZT - 30, {"foo"})], [])
+    pruefe(any("apt_install" in v_ for v_ in b_["vorgaenge"]) and not any("weit_weg" in v_ for v_ in b_["vorgaenge"])
+           and "foo" in "".join(b_["paketlaeufe"]), "Belege: nur Vorgaenge rund um die Aenderungszeit")
+    # Dienstseite: zwei Antworten, das strengere Urteil gilt
+    import asyncio
+    antworten = []
+
+    async def fragen(daten, anzahl):
+        antworten.append(daten)
+        return KI.antwort_lesen(ROH[len(antworten) - 1], anzahl), "m"
+
+    fragen_echt, KI._fragen = KI._fragen, fragen
+    ROH = ['Vorrede {"urteile":[{"nr":1,"urteil":"harmlos","grund":"a"},{"nr":2,"urteil":"harmlos","grund":"b"},{"nr":9,"urteil":"harmlos","grund":"x"}]}',
+           '{"urteile":[{"nr":1,"urteil":"harmlos","grund":"a"},{"nr":2,"urteil":"pruefen","grund":"unklar"}]}']
+    ein = {"belege": {}, "offen": [{"id": "i%d" % i_, "pfad": "/x%d" % i_, "attrs": "f", "art": "neu", "warum": "w"} for i_ in (1, 2, 3)]
+           + [{"id": "arb", "pfad": "/a", "arbeitsstand": True}, {"id": "alt", "pfad": "/b", "ki": "schon beurteilt"}]}
+    aus_, _m = asyncio.run(KI.pruefen(ein))
+    KI._fragen = fragen_echt
+    pruefe([(u_["id"], u_["harmlos"]) for u_ in aus_] == [("i1", True), ("i2", False), ("i3", False)] and aus_[1]["grund"] == "unklar",
+           "harmlos nur bei zwei gleichen Antworten; nicht genannt = pruefen; Arbeitsstand und Beurteiltes nicht gefragt")
+    for roh_ in ("", "kein json", '{"urteile": []}', '{"urteile": "x"}', "[]"):
+        try:
+            KI.antwort_lesen(roh_, 3)
+            pruefe(False, "unbrauchbare Antwort %r wirft" % roh_)
+        except ValueError:
+            pruefe(True, "unbrauchbare Antwort %r wirft (dann Mail ohne Einschaetzung)" % roh_)
+    k_ = KI.antwort_lesen('{"urteile":[{"nr":1,"urteil":"harmlos","grund":"a"},{"nr":2,"urteil":"harmlos" "grund":"b"},'
+                          '{"nr":3,"urteil":"pruefen","grund":"c"}]}', 3)
+    pruefe(sorted(k_) == [1, 3] and k_[1][0], "ein kaputtes Urteil: nur dieses fehlt (= pruefen), die anderen gelten")
+    pruefe(KI.antwort_lesen('{"urteile":[{"nr":1,"urteil":"pruefen","grund":"a"},{"nr":1,"urteil":"harmlos","grund":"b"}]}', 1)[1][0] is False,
+           "doppelt beurteilt: das strengere gilt")
+    A._mm, A.mail_melden = _mm_echt, _melden_echt
 finally:
     shutil.rmtree(SANDKASTEN, ignore_errors=True)
 

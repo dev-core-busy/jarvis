@@ -288,6 +288,19 @@ s, _ = ue.auswerten(eingabe(aide_eingerichtet=EIN, aide={"zeit": JETZT - 3600, "
                     {}, KONF, JETZT)
 pruefe(ids(s).get("aide") == "warnung" and "7 Aenderung" in next(b["text"] for b in s["befunde"] if b["id"] == "aide"),
        "offener Abgleich: Warnung mit Zahl")
+# KI-Pruefung (ECHT 04.12.2026): solange sie laeuft, ist nichts durchzusehen –
+# der Zustand nennt dem Dienst den wartenden Abgleich. Nach der Frist: Befund.
+WARTET = {"zeit": JETZT - 600, "zustand": "offen", "offen_anzahl": 7, "kennung": "a1b2c3d4e5f60718",
+          "ki": {"stand": "wartet", "bis": JETZT + 1800}}
+s, _ = ue.auswerten(eingabe(aide_eingerichtet=EIN, aide=WARTET), {}, KONF, JETZT)
+pruefe("aide" not in ids(s) and s.get("aide_ki") == "a1b2c3d4e5f60718", "KI-Pruefung laeuft: kein Befund, Kennung fuer den Dienst")
+pruefe(ue.aide_weicht_ab([], {"eingerichtet": True, "zustand": WARTET}, JETZT) is False, "…und die Badge weicht davon nicht ab")
+for was_, ki_ in (("Frist laengst um", {"stand": "wartet", "bis": JETZT - 3600}), ("ohne Ergebnis", {"stand": "fehler"}),
+                  ("fertig, Rest offen", {"stand": "fertig"}), ("kaputte Frist", {"stand": "wartet", "bis": "x"})):
+    s, _ = ue.auswerten(eingabe(aide_eingerichtet=EIN, aide=dict(WARTET, ki=ki_)), {}, KONF, JETZT)
+    pruefe(ids(s).get("aide") == "warnung" and not s.get("aide_ki"), "KI-Pruefung %s: Befund steht da" % was_)
+s, _ = ue.auswerten(eingabe(aide_eingerichtet=EIN, aide={"zeit": JETZT - 600, "zustand": "offen", "offen_anzahl": 0}), {}, KONF, JETZT)
+pruefe("aide" not in ids(s), "offen mit 0 Eintraegen (nur Paketverwaltung dazwischen): kein Befund")
 s, _ = ue.auswerten(eingabe(aide_eingerichtet=EIN, aide={"zeit": JETZT - 3600, "zustand": "fehler", "grund": "x"}),
                     {}, KONF, JETZT)
 pruefe(ids(s).get("aide") == "warnung", "gescheiterter Abgleich: Warnung")

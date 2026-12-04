@@ -1470,6 +1470,10 @@
                         ? ' (' + esc(T('security.aide_von', 'von')) + ' ' + esc(z.uebernommen_von) + ')' : '');
             } else if (z.zustand === 'unveraendert') {
                 h += _P('ok') + esc(T('security.aide_unveraendert', 'Keine Änderungen seit dem letzten Stand'));
+            } else if (z.zustand === 'offen' && (z.ki || {}).stand === 'wartet') {
+                // Erst sieht die KI-Pruefung durch (backend/aide_ki.py) – bis dahin gibt es nichts zu tun.
+                h += _kreisel() + esc(T('security.aide_ki_laeuft', 'Die KI-Prüfung sieht {n} Änderungen durch – bis dahin ist nichts zu tun.')
+                    .replace('{n}', z.ki.n || z.offen_anzahl || 0));
             } else if (z.zustand === 'offen') {
                 h += _P('warn') + '<b>' + esc(T('security.aide_offen', '{n} Änderungen nicht erklärt – bitte durchsehen')
                     .replace('{n}', z.offen_anzahl || 0)) + '</b>';
@@ -1487,14 +1491,20 @@
             zeilen.forEach(function (t) {
                 h += '<div style="color:var(--text-muted);font-size:0.75rem;margin-top:2px;">' + esc(t) + '</div>';
             });
+            if ((z.ki || {}).stand === 'fehler') {
+                h += '<div style="color:var(--text-muted);font-size:0.75rem;margin-top:2px;">' + esc(T('security.aide_ki_fehler',
+                    'Ohne Einschätzung der KI-Prüfung')) + (z.ki.grund ? ': ' + esc(z.ki.grund) : '') + '</div>';
+            }
             box.innerHTML = h;
-            if (liste && z.zustand === 'offen' && (z.offen || []).length) {
+            if (liste && z.zustand === 'offen' && (z.offen || []).length && (z.ki || {}).stand !== 'wartet') {
                 var art = { neu: T('security.aide_art_neu', 'neu'), entfernt: T('security.aide_art_entfernt', 'entfernt'),
                     geaendert: T('security.aide_art_geaendert', 'geändert') };
                 var l = '<div class="sec-scrollbox" style="max-height:260px;font-size:0.74rem;line-height:1.6;margin-top:6px;">';
                 z.offen.forEach(function (e) {
                     l += '<div><code>' + esc(e.pfad) + '</code> <span style="color:var(--text-muted);">'
-                        + esc(art[e.art] || e.art) + ' · ' + esc(e.warum || '') + '</span></div>';
+                        + esc(art[e.art] || e.art) + ' · ' + esc(e.warum || '') + '</span>'
+                        + (e.ki ? '<div style="padding-left:12px;">' + esc(T('security.aide_ki_sagt', 'KI: {text}').replace('{text}', e.ki)) + '</div>' : '')
+                        + '</div>';
                 });
                 if ((z.offen_anzahl || 0) > z.offen.length) {
                     l += '<div style="color:var(--text-muted);">' + esc(T('security.aide_weitere', '… und {n} weitere')
@@ -1502,6 +1512,29 @@
                 }
                 liste.innerHTML = l + '</div>';
             }
+            if (liste) liste.innerHTML += Mgr._aideErledigt(z);
+        },
+
+        // Was ohne Zutun erledigt ist: vermerkte Eingriffe und Freigaben der
+        // KI-Pruefung. Eingeklappt – zum Nachschlagen, nicht zum Durchsehen.
+        _aideErledigt: function (z) {
+            var block = function (titel, zeilen) {
+                return zeilen.length ? '<details style="margin-top:6px;font-size:0.75rem;"><summary style="cursor:pointer;color:var(--text-muted);">'
+                    + esc(titel) + '</summary><div class="sec-scrollbox" style="max-height:220px;line-height:1.6;margin-top:4px;">'
+                    + zeilen.join('') + '</div></details>' : '';
+            };
+            var vermerkt = (z.vermerkt || []).map(function (g) {
+                var pfade = (g.heikle_pfade || []).concat(g.pfade || []);
+                return '<div><b>' + esc(g.grund || '') + '</b> <span style="color:var(--text-muted);">' + esc(fmtTs(g.zeit)) + ' · '
+                    + esc(g.wer || '') + '</span><div style="padding-left:12px;"><code>' + pfade.slice(0, 20).map(esc).join('</code>, <code>') + '</code>'
+                    + (g.n > Math.min(pfade.length, 20) ? ' ' + esc(T('security.aide_weitere', '… und {n} weitere').replace('{n}', g.n - Math.min(pfade.length, 20))) : '')
+                    + '</div></div>';
+            });
+            var frei = (z.ki_frei || []).map(function (e) {
+                return '<div><code>' + esc(e.pfad) + '</code> <span style="color:var(--text-muted);">' + esc(e.ki || '') + '</span></div>';
+            });
+            return block(T('security.aide_vermerkt', 'Vermerkte Eingriffe ({n}) – erledigt').replace('{n}', vermerkt.length), vermerkt)
+                + block(T('security.aide_ki_frei', 'Von der KI-Prüfung erledigt ({n})').replace('{n}', frei.length), frei);
         },
 
         // Ergebnis eines Aufrufs mit JSON-Rumpf direkt unter seinem Knopf

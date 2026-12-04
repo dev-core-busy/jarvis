@@ -63,17 +63,26 @@ DIESES MODUL teilt jeden Eintrag des Berichts ein:
     Pruefsumme der Broker nach seinem eigenen Einspielen festgehalten hat;
   * Protokollrotation, Arbeitsordner der AIDE-Pruefung, Desktop-Zustand
     (wireplumber), das leere dynamicmaps.cf aus Postfix' Paketskript;
+  * Laufzeit des Servers ohne Debian-Regel: Warteschlange von Postfix, Verlauf
+    der Shell, gedrehtes Audit-Protokoll; die aus rules.d zusammengesetzten
+    Audit-Regeln (nachgerechnet) und Einheiten, deren Text woertlich in einem
+    signierten Skript steht;
+  * ein VERMERKTER Eingriff (``backend/hand_aenderung.py``): Urheber, Zeit und
+    Grund stehen fest, der Zustand ist genau der hinterlassene. Niemand muss ihn
+    durchsehen. Betrifft er Zugang oder Pruefung, geht EINE Zeile je Eingriff
+    zur Kenntnis hinaus (nie still), ohne dass etwas zu tun waere;
   * nicht erklaert – alles andere.
+
+Was uebrig bleibt, sieht sich vor jeder Mail die KI-Pruefung an
+(``backend/aide_ki.py``). Freigeben darf sie nur Unkritisches
+(``aide_ki.darf_freigeben``, gemessen von root); alles andere geht mit ihrer
+Einschaetzung an den Administrator. Antwortet sie nicht, geht die Mail ohne sie
+hinaus (``nachfassen``).
 
 Auf einem ENTWICKLUNGSSERVER (``QUELLE=lokal`` in /etc/jarvis/broker.conf) ist
 Jarvis-Code, der vom signierten Stand abweicht, der Normalfall: noch nicht
 eingecheckter Arbeitsstand. Er bleibt "nicht erklaert" (Durchsicht, Zahnrad,
 keine Uebernahme), loest aber KEINE Mail aus (``_arbeitsstand``).
-
-Eingriffe von Hand, die ueber ``backend/hand_aenderung.py`` gelaufen sind, bleiben
-ebenfalls offen, tragen aber Zeit, Urheber und Grund (``_hand_vermerk``); gemailt
-werden sie in Produktion immer, auf einem Entwicklungsserver nur, wenn sie Zugang
-oder Pruefung betreffen.
 
 Sind ALLE erklaert, wird ``aide.db.new`` zum neuen Stand. Sonst bleibt der alte
 stehen, der Zustand heisst "offen", und ein Administrator sieht die Liste in der
@@ -99,7 +108,9 @@ Standardbibliothek (Befund K1):
   * ``--nach-pruefung``: als ``ExecStartPost=+`` von ``dailyaidecheck.service``
     (deploy/security/system_haertung.sh)
   * ``--zeigen``: Zustand als JSON
-  * die Broker-Ops ``aide_status``, ``aide_pruefen``, ``aide_uebernehmen``
+  * ``--nachfassen``: Frist der KI-Pruefung abgelaufen (Zeitgeber aus ``_frist_stellen``)
+  * die Broker-Ops ``aide_status``, ``aide_pruefen``, ``aide_uebernehmen``,
+    ``aide_ki_urteil``
 """
 
 from __future__ import annotations
@@ -137,6 +148,9 @@ SPERRE = ZUSTAND_DIR + "/.sperre"
 BROKER_KONF = "/etc/jarvis/broker.conf"
 # Was zuletzt per Mail gemeldet wurde (Abdruecke bzw. Fehlergrund)
 GEMELDET = ZUSTAND_DIR + "/gemeldet.json"
+KI_NAME = "KI-Prüfung"   # steht als "uebernommen von" in der Oberflaeche
+# Urteile der KI-Pruefung je Abdruck, bis zur naechsten Uebernahme
+KI_URTEILE = ZUSTAND_DIR + "/ki.json"
 # Kontenstand zum geprueften Bericht; wird bei der Uebernahme Teil der Basis
 KONTEN_KANDIDAT = ZUSTAND_DIR + "/konten.kandidat.json"
 KONTEN_DATEIEN = ("/etc/passwd", "/etc/group", "/etc/shadow", "/etc/gshadow")
@@ -305,6 +319,12 @@ def _merkmale(attrs: str) -> tuple[str, set, bool]:
     typ = attrs[:1]
     rest = attrs[1:]
     return typ, {c for c in rest if c.isalpha()}, (">" in rest or "<" in rest)
+
+
+def _inhalt_verglichen(attrs: str) -> bool:
+    """Hat AIDE die Pruefsumme verglichen und gleich gefunden? Stelle 13 der
+    Merkmale (``YlZbpugamcinHAXSE``): "." gleich, "H" anders, " " nicht geprueft."""
+    return attrs[12:13] == "." and attrs[2:3] == "="
 
 
 # ── Wissen ueber das System ──────────────────────────────────────────────────
@@ -1623,6 +1643,10 @@ def _code_schutz_erklaert(e: dict, k: dict) -> str | None:
         # Vom Broker angelegt, damit der Dienst dort schreiben kann
         if typ == "d" and c["neu"] and rel + "/" in cs.AUSNAHMEN:
             return "Ordner des Dienstes (Code-Schutz)"
+        # Leer angelegte Ablage (code_schutz.ausnahmen_anlegen schreibt "{}")
+        if typ == "f" and c["neu"] and rel in cs.AUSNAHMEN and rel.endswith(".json") and \
+                _ohne_ausfuehrung(pfad) and _klein_lesen(_p(pfad), 64) == "{}\n":
+            return "Ablage des Dienstes (Code-Schutz)"
         return None
     if in_venv and soll_root and c.get("venv") is not None:
         if typ == "d":
@@ -1699,6 +1723,143 @@ def _mail_erklaert(pfad: str) -> bool:
     return mail_meldung.erklaert(pfad)
 
 
+# ── Laufzeit des Servers ohne Debian-Regel (ECHT 04.12.2026) ─────────────────
+
+# Warteschlange: Debians Regel nennt die Unterordner und Mails, erfasst ihr
+# Auftauchen aber als "neu" – jede nicht sofort zugestellte Mail war ein Eintrag.
+_POSTFIX_SCHLANGE = re.compile(r"^/var/spool/postfix/(?:defer|deferred|hold)/[0-9A-F](?:/[0-9A-F]{9,14})?$")
+_POSTFIX_PID = re.compile(r"^/var/spool/postfix/pid/(?:unix|inet)\.(?P<name>[A-Za-z0-9:._-]+)$")
+# Verlauf interaktiver Programme: waechst mit jeder Anmeldung, wird nie ausgefuehrt
+_VERLAUF = re.compile(r"^/(?:root|home/[^/]+)/\.(?:bash_history|python_history|lesshst|viminfo|wget-hsts"
+                      r"|sudo_as_admin_successful)$")
+AUDIT_REGELN = "/etc/audit/audit.rules"
+AUDIT_ORDNER = "/etc/audit/rules.d"
+_AUDIT_LOG = re.compile(r"^/var/log/audit/audit\.log(?:\.\d+)?$")
+
+
+def _postfix_benutzer(uid: int) -> bool:
+    if W:
+        return uid == os.getuid()
+    try:
+        import pwd
+        return pwd.getpwuid(uid).pw_name == "postfix"
+    except (KeyError, ImportError):
+        return False
+
+
+def _audit_regeln_soll() -> str | None:
+    """Was ``augenrules`` aus rules.d zusammensetzt (Kommentare und Leerzeilen weg,
+    -D, -b, -f zuerst, -e zuletzt). Die Teile selbst stehen einzeln im Bericht."""
+    ordner = _p(AUDIT_ORDNER)
+    if not _root_privat(ordner, 0o022):
+        return None
+    kopf, regeln = {"D": "", "b": "", "f": "", "e": ""}, []
+    try:
+        # "ls -v": Versionsreihenfolge (2 vor 10)
+        namen = sorted((n for n in os.listdir(ordner) if n.endswith(".rules")),
+                       key=lambda n: [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.split(r"(\d+)", n) if t])
+        zeilen = [z for n in namen for z in (ordner / n).read_text(errors="replace").splitlines()]
+    except OSError:
+        return None
+    for z in zeilen:
+        z = z.rstrip("\r")
+        if not z or re.match(r"\s*#", z):
+            continue
+        m = re.match(r"\s*-(?:([ebf])|(D)\s*$)", z)
+        if m:
+            kopf[m.group(1) or "D"] = z
+        else:
+            regeln.append(z)
+    return "\n".join(["## This file is automatically generated from " + AUDIT_ORDNER,
+                      kopf["D"], kopf["b"], kopf["f"], *regeln, kopf["e"]]) + "\n"
+
+
+def _audit_erklaert(art: str, pfad: str, k: dict) -> str | None:
+    if not _root_ablage(pfad):
+        return None
+    if pfad == AUDIT_REGELN and art == "geaendert":
+        soll = _audit_regeln_soll()
+        return "Audit-Regeln (aus rules.d zusammengesetzt)" if soll and soll == _klein_lesen(_p(pfad)) else None
+    if pfad == AUDIT_REGELN + ".prev":
+        return "Audit-Regeln (vorige Fassung, wird nicht geladen)"
+    if _AUDIT_LOG.match(pfad):
+        # Nur, wenn auditd seit dem Stand wirklich gedreht hat: eine ohne Drehung
+        # gekuerzte Datei ist eine verwischte Spur
+        try:
+            gedreht = os.stat(_p("/var/log/audit/audit.log.1")).st_mtime
+        except OSError:
+            return None
+        return "Audit-Protokoll gedreht (auditd)" if gedreht >= float(k.get("basis_zeit") or 0) > 0 else None
+    return None
+
+
+# Einheiten, die eines unserer Skripte schreibt (ausgang.sh, firewall.sh). Vorher
+# war jedes Ein- und Ausschalten des Ausgangsfilters ein Eintrag.
+_EINHEIT = re.compile(r"^/etc/systemd/system/(?:(?P<ziel>[A-Za-z0-9@._-]+)\.wants/)?(?P<name>jarvis-[a-z0-9-]+\.(?:service|timer))$")
+SKRIPT_ORDNER = "deploy/security/"
+
+
+def _einheiten_vorlagen(k: dict) -> set:
+    """Texte aller Einheiten in den SIGNIERTEN Skripten der Broker-Kopie, einmal
+    je Abgleich. Eingesetzt werden nur Variablen mit fester Vorgabe im selben
+    Skript – ein anderer Pfad im ExecStart ist damit ein anderer Text."""
+    if "einheiten" in k:
+        return k["einheiten"]
+    texte: set = set()
+    baum = _baum_fuer(KOPIE + "/x", k)[0] if k.get("baum") is not None else None
+    for rel, blob in (baum or {}).items():
+        if not rel.startswith(SKRIPT_ORDNER) or not rel.endswith(".sh") or _git_blob(_p(KOPIE + "/" + rel)) != blob:
+            continue
+        text = _klein_lesen(_p(KOPIE + "/" + rel)) or ""
+        werte = {m.group(1): m.group(2) if m.group(2) is not None else m.group(3) for m in re.finditer(
+            r'(?m)^([A-Z][A-Z0-9_]*)="(?:\$\{[A-Z0-9_]+:-([^"$}]*)\}|([^"$]*))"\s*$', text)}
+        for m in re.finditer(r"(?ms)<<'?([A-Z][A-Z0-9]*)'?$\n(\[Unit\]$.*?^)\1$", text):
+            texte.add(re.sub(r"\$\{?([A-Z][A-Z0-9_]*)\}?", lambda v: werte.get(v.group(1), v.group(0)), m.group(2)))
+    k["einheiten"] = texte
+    return texte
+
+
+def _einheit_erklaert(art: str, typ: str, pfad: str, k: dict) -> str | None:
+    m = _EINHEIT.match(pfad)
+    if not m or art == "entfernt":
+        return None
+    datei = "/etc/systemd/system/" + m.group("name")
+    if not _root_ablage(datei):
+        return None
+    text = _klein_lesen(_p(datei), 1 << 16)
+    if not text or text not in _einheiten_vorlagen(k):
+        return None
+    if not m.group("ziel"):
+        return "Einheit aus signiertem Skript" if typ == "f" else None
+    try:
+        ziel = os.path.normpath(os.path.join(os.path.dirname(pfad), os.readlink(_p(pfad))))
+    except OSError:
+        return None
+    return "Startverweis einer Einheit aus signiertem Skript" if typ == "l" and ziel == datei and \
+        re.search(r"(?m)^WantedBy=%s$" % re.escape(m.group("ziel")), text) else None
+
+
+def _serverlauf(art: str, typ: str, pfad: str, k: dict) -> str | None:
+    """Laufzeit des Servers, fuer die Debian keine passende Regel fuehrt. Rechte-
+    und Eigentuemerwechsel hat einteilen vorher ausgeschlossen."""
+    if _POSTFIX_SCHLANGE.match(pfad):
+        if art == "entfernt":
+            return "Warteschlange von Postfix"
+        eig = _eigentuemer(pfad)
+        # Postfix kennzeichnet eine fertige Mail mit dem x-Bit des Besitzers
+        return "Warteschlange von Postfix" if eig is not None and _postfix_benutzer(eig[0]) and \
+            not eig[2] & 0o7077 and typ == ("d" if stat.S_ISDIR(eig[2]) else "f") and \
+            (stat.S_ISDIR(eig[2]) or stat.S_ISREG(eig[2])) else None
+    m = _POSTFIX_PID.match(pfad)
+    if m and typ == "f" and art == "neu" and m.group("name") in _postfix_dienste() and _ohne_ausfuehrung(pfad):
+        return "Laufzeit von Postfix (Dienst aus master.cf)"
+    if typ == "f" and art != "entfernt" and _VERLAUF.match(pfad) and _ohne_ausfuehrung(pfad):
+        return "Verlauf der Shell"
+    if typ == "f" and art != "entfernt" and pfad.startswith((AUDIT_REGELN, "/var/log/audit/")):
+        return _audit_erklaert(art, pfad, k)
+    return _einheit_erklaert(art, typ, pfad, k)
+
+
 def _aimouse_quelle_signiert(eintraege: list, k: dict) -> bool:
     """Steht im Bericht eine AI-Maus-Quelldatei, die der signierte Stand erklaert?"""
     for e in eintraege:
@@ -1745,7 +1906,10 @@ def einteilen(e: dict, k: dict) -> str | None:
         # Nur Zeiten/Inode einer Datei: m erfasst Debian ausschliesslich mit den
         # Pruefsummen (StaticFile = m+c+Checksums), ohne "H" ist der Inhalt also
         # gleich (SentinelOne-Koederdateien, neu installierte Kopien, ECHT 25.11.)
-        if typ == "f" and merkmale <= {"m", "c", "i", "n"} and "m" in merkmale and not groesse:
+        # Umgezogen (ECHT 04.12.2026, Datendisk: 24 Zertifikate mit "ci", Zeit
+        # gleich): ohne "m" zaehlt nur, dass AIDE die Pruefsumme verglichen hat.
+        if typ == "f" and merkmale <= {"m", "c", "i", "n"} and not groesse and \
+                ("m" in merkmale or _inhalt_verglichen(e["attrs"])):
             return "Inhalt und Rechte unveraendert (nur Zeit/Inode)"
         # Ein Verzeichnis aendert Zeit, Linkzahl, Groesse und Blockzahl mit
         # seinem INHALT, und wer es atomar tauscht (Broker-Installation),
@@ -1806,6 +1970,9 @@ def einteilen(e: dict, k: dict) -> str | None:
             except OSError:
                 return None
             return None if zeilen or not _ohne_ausfuehrung(pfad) else "Postfix: leeres dynamicmaps.cf (Paketskript)"
+    lz = _serverlauf(art, typ, pfad, k)
+    if lz:
+        return lz
     if typ == "f" and art == "neu" and _ueberw_sperre(pfad):
         return "Sperrdatei der Serverueberwachung"
     if typ == "f":
@@ -2046,8 +2213,13 @@ def _ha():
     return hand_aenderung
 
 
-def _hand_vermerk(e: dict, k: dict) -> tuple[str, bool] | None:
-    """(Text fuer die Durchsicht, trotzdem mailen?) – oder None ohne Vermerk."""
+def _hand_vermerk(e: dict, k: dict) -> dict | None:
+    """``{zeit, wer, grund, heikel}`` des Eingriffs, der den Eintrag traegt.
+
+    WARUM ERKLAERT (ECHT 04.12.2026, Betreiber: er sei nicht dazu da, fremde
+    Arbeiten nachzusehen): 63 von 105 offenen Eintraegen waren vermerkte
+    Eingriffe mit Auftrag, Urheber und Zeit. Sie hielten die Uebernahme auf und
+    standen in einer Liste zum Durchsehen, obwohl die Antwort danebenstand."""
     try:
         ha, ed = _ha(), _ed()
         pfad, art = e["pfad"], e["art"]
@@ -2066,11 +2238,27 @@ def _hand_vermerk(e: dict, k: dict) -> tuple[str, bool] | None:
         eig = _eigentuemer(pfad)
         heikel = bool(ha.IMMER_MELDEN.search(pfad)) or (
             eig is not None and stat.S_ISREG(eig[2]) and bool(eig[2] & 0o6002))
-        return "vermerkter Eingriff vom %s (%s): %s" % (
-            time.strftime("%d.%m.%Y %H:%M", time.localtime(float(v["zeit"]))), v.get("wer", "?"),
-            v.get("grund", "?")), heikel
+        return {"zeit": float(v["zeit"]), "wer": str(v.get("wer", "?")), "grund": str(v.get("grund", "?")),
+                "heikel": heikel}
     except Exception:  # noqa: BLE001 - im Zweifel ohne Vermerk, dann wird gemailt
         return None
+
+
+VERMERKT_PFADE = 20
+
+
+def _vermerkt_sammeln(liste: list, v: dict, pfad: str) -> None:
+    """Ein Eintrag je Eingriff (Grund und Urheber), nicht je Datei. Ein Auftrag
+    ueber mehrere SSH-Sitzungen bleibt EINER – die Einheit zaehlt nicht mit."""
+    wer = re.sub(r"\b(?:einheit|sitzung)=\S+\s*", "", v["wer"]).strip()
+    g = next((g for g in liste if (g["grund"], g["wer"]) == (v["grund"], wer)), None)
+    if g is None:
+        g = {"grund": v["grund"], "wer": wer, "zeit": v["zeit"], "heikel": False, "n": 0, "pfade": [], "heikle_pfade": []}
+        liste.append(g)
+    g["zeit"], g["heikel"], g["n"] = max(g["zeit"], v["zeit"]), g["heikel"] or v["heikel"], g["n"] + 1
+    ziel = g["heikle_pfade" if v["heikel"] else "pfade"]
+    if len(ziel) < VERMERKT_PFADE:
+        ziel.append(pfad)
 
 
 # ── Zustand, Sperre, Uebernahme ──────────────────────────────────────────────
@@ -2193,21 +2381,22 @@ def abgleichen() -> dict:
     if kb:
         z["kopie"] = kb.get("info") or ("nicht verwendet: " + str(kb.get("grund", "")))
     k["aimouse_quelle_signiert"] = _aimouse_quelle_signiert(b["eintraege"], k)
-    offen = []
+    offen, z["vermerkt"], z["ki_frei"], urteile = [], [], [], _ki_urteile_lesen()
     for e in b["eintraege"]:
         grund = einteilen(e, k)
         if grund is None:
-            o = dict(e, warum=warum_offen(e, k))
+            hv = _hand_vermerk(e, k)
+            if hv:
+                _vermerkt_sammeln(z["vermerkt"], hv, e["pfad"])
+                z["erklaert"]["vermerkter Eingriff"] = z["erklaert"].get("vermerkter Eingriff", 0) + 1
+                continue
+            o = dict(e, warum=warum_offen(e, k), id=_abdruck(e, k["sha256"]))
             if _arbeitsstand(e, k):
                 o["arbeitsstand"] = True
                 o["warum"] = "Arbeitsstand, noch nicht eingecheckt (Entwicklungsserver) – " + o["warum"]
-            else:
-                hv = _hand_vermerk(e, k)
-                if hv:
-                    o["warum"] = hv[0] + " – " + o["warum"]
-                    # Nur Entwicklungsserver, nie Zugang oder Pruefung: sonst Mail mit Grund
-                    if k.get("entwicklung") and not hv[1]:
-                        o["arbeitsstand"] = True
+            elif _ki_anwenden(o, urteile.get(o["id"])):
+                z["ki_frei"].append(o)
+                continue
             offen.append(o)
         else:
             schluessel = grund.split(" ", 1)[0] if grund.startswith(("Paket ", "Bytecode", "Konfiguration")) else grund
@@ -2218,7 +2407,7 @@ def abgleichen() -> dict:
     # Abdruck JEDES zu meldenden Eintrags (auch jenseits von OFFEN_MAX): daran
     # erkennt mail_melden, ob seit der letzten Mail etwas NEUES dazukam.
     # Die neue Pruefsumme gehoert dazu – eine erneut geaenderte Datei ist neu.
-    z["abdruecke"] = sorted({_abdruck(o, k["sha256"]) for o in offen if not o.get("arbeitsstand")})
+    z["abdruecke"] = sorted({o["id"] for o in offen if not o.get("arbeitsstand")})
     # Die schwersten zuerst: wird die Liste gekuerzt, fallen nie sie heraus.
     rang = ("Rechte", "Linkziel", "Inhalt weicht", "Konfiguration")
     offen.sort(key=lambda o: len(rang) + 1 if o.get("arbeitsstand") else
@@ -2238,6 +2427,7 @@ def abgleichen() -> dict:
         return z
     if offen or waehrend:
         z["zustand"] = "offen"
+        _ki_vorbereiten(z, k)
         return z
     fehler = _db_uebernehmen(z["db_neu_sha"])
     if fehler:
@@ -2245,13 +2435,177 @@ def abgleichen() -> dict:
         return z
     basis_schreiben(basis_zur_pruefung(k["dpkg"], b["start"], k.get("basis")), b["start"], konten)
     z["zustand"], z["uebernommen_von"], z["uebernommen_zeit"] = "uebernommen", "automatisch", _jetzt()
+    _ki_urteile_schreiben({})
     return z
+
+
+# ── KI-Pruefung der offenen Eintraege (backend/aide_ki.py) ───────────────────
+
+def _ki():
+    try:
+        from backend import aide_ki  # type: ignore
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import aide_ki  # type: ignore
+    return aide_ki
+
+
+def _ki_urteile_lesen() -> dict:
+    try:
+        d = json.loads(_p(KI_URTEILE).read_text(encoding="utf-8"))
+        return {a: u for a, u in d.items() if isinstance(u, dict)} if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _ki_urteile_schreiben(d: dict) -> None:
+    ziel = _p(KI_URTEILE)
+    if not d:
+        ziel.unlink(missing_ok=True)
+        return
+    tmp = ziel.with_name(ziel.name + ".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, ziel)
+
+
+def _ki_anwenden(o: dict, urteil: dict | None) -> bool:
+    """Urteil an den Eintrag schreiben. ``True``: erledigt – nur, was die Schranke
+    ``darf_freigeben`` JETZT zulaesst (bei jedem Abgleich neu gemessen)."""
+    if not urteil:
+        return False
+    o["ki"], o["ki_harmlos"] = str(urteil.get("grund") or ""), urteil.get("harmlos") is True
+    try:
+        return o["ki_harmlos"] and bool(o["ki"]) and _ki().darf_freigeben(o)
+    except Exception:  # noqa: BLE001 - im Zweifel bleibt der Eintrag offen
+        return False
+
+
+def _ki_vorbereiten(z: dict, k: dict) -> None:
+    """Offene Eintraege ohne Urteil samt Belegen fuer den Dienst bereitstellen."""
+    fragen = [o for o in z["offen"] if not o.get("arbeitsstand") and "ki" not in o]
+    if not fragen:
+        return
+    try:
+        ki = _ki()
+        if not ki.eingeschaltet():
+            return
+        # Der Arbeitsstand steht hinten in der (gekuerzten) Liste und wird nie gefragt
+        gezeigt = sum(1 for o in z["offen"] if not o.get("arbeitsstand"))
+        if len(fragen) > ki.MAX_EINTRAEGE or gezeigt < z["offen_anzahl"] - z["arbeitsstand"]:
+            z["ki"] = {"stand": "zu_viele"}
+            return
+        for o in fragen:
+            o["merkmale"] = ki.merkmale(o)
+        z["belege"] = ki.belege(fragen, float(k.get("basis_zeit") or 0), _apt_bloecke(), z["vermerkt"])
+        z["ki"] = {"stand": "wartet", "bis": _jetzt() + ki.FRIST_S, "n": len(fragen)}
+    except Exception as ex:  # noqa: BLE001 - dann geht die Mail ohne Einschaetzung hinaus
+        z.pop("belege", None)
+        z["ki"] = {"stand": "fehler", "grund": str(ex)[:200]}
+
+
+def _frist_stellen(kennung: str) -> bool:
+    """Zeitgeber, der die Mail ohne Urteil verschickt, wenn keines kommt."""
+    if W:
+        return True
+    try:
+        r = subprocess.run(["systemd-run", "--quiet", "--collect", "--unit=jarvis-aide-frist-" + kennung,
+                            "--on-active=%d" % _ki().FRIST_S, "--", "/usr/bin/python3", "-I",
+                            str(Path(__file__).resolve()), "--nachfassen"],
+                           capture_output=True, text=True, timeout=30)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _ki_beenden(z: dict, stand: dict) -> None:
+    z["ki"] = stand
+    z.pop("belege", None)
+    for o in z.get("offen") or []:
+        o.pop("merkmale", None)
+
+
+def ki_urteil(kennung: str, urteile, modell: str = "", fehler: str = "") -> dict:
+    """Urteile des Dienstes zum WARTENDEN Abgleich mit dieser Kennung.
+
+    Der Dienst ist nicht vertrauenswuerdig: er kann hoechstens erledigen, was
+    ``aide_ki.darf_freigeben`` zulaesst, und nur Eintraege, die offen sind."""
+    with _sperre():
+        z = zustand_lesen()
+        if z.get("zustand") != "offen" or z.get("kennung") != kennung or (z.get("ki") or {}).get("stand") != "wartet":
+            return {"ok": False, "fehler": "Kein wartender Abgleich mit dieser Kennung"}
+        if fehler or not isinstance(urteile, list) or not urteile:
+            grund = re.sub(r"\s+", " ", str(fehler or "keine Urteile"))[:200]
+            _ki_beenden(z, {"stand": "fehler", "grund": grund})
+            _protokoll("AIDE-Abgleich: KI-Pruefung ohne Ergebnis (%s)" % grund)
+        else:
+            wer = re.sub(r"[^\w.:/@ -]", "", str(modell or ""))[:80]
+            neu = {}
+            for u in urteile[:1000]:
+                if isinstance(u, dict) and isinstance(u.get("id"), str) and isinstance(u.get("grund"), str):
+                    neu[u["id"]] = {"harmlos": u.get("harmlos") is True, "zeit": _jetzt(), "modell": wer,
+                                    "grund": "".join(c if c.isprintable() else " " for c in u["grund"]).strip()[:300]}
+            bekannt, rest = _ki_urteile_lesen(), []
+            for o in z.get("offen") or []:
+                u = None if o.get("arbeitsstand") or "ki" in o else neu.get(o.get("id"))
+                if u:
+                    bekannt[o["id"]] = u
+                if _ki_anwenden(o, u):
+                    z.setdefault("ki_frei", []).append(o)
+                    _protokoll("AIDE-Abgleich: KI-Pruefung (%s) erledigt [%s] %s – %s"
+                               % (wer or "?", o.get("art"), o.get("pfad"), o["ki"]))
+                else:
+                    rest.append(o)
+            z["offen_anzahl"] = int(z.get("offen_anzahl") or 0) - (len(z.get("offen") or []) - len(rest))
+            z["offen"] = rest
+            z["abdruecke"] = sorted({o["id"] for o in rest if not o.get("arbeitsstand")})
+            _ki_beenden(z, {"stand": "fertig", "modell": wer, "zeit": _jetzt(), "frei": len(z.get("ki_frei") or [])})
+            for o in z.get("ki_frei") or []:
+                o.pop("merkmale", None)
+            _ki_urteile_schreiben(bekannt)
+            if not z["offen_anzahl"] and not z.get("grund"):
+                f = _stand_uebernehmen(z, KI_NAME)
+                if f:
+                    z["zustand"], z["grund"] = "fehler", f
+        _zustand_schreiben(z)
+    _protokoll("AIDE-Abgleich: nach der KI-Pruefung %s, %d nicht erklaert" % (z["zustand"], z.get("offen_anzahl", 0)))
+    mail_melden(z)
+    return {"ok": True, "zustand": z["zustand"], "offen": z.get("offen_anzahl", 0)}
+
+
+def nachfassen() -> int:
+    """Frist um: kam kein Urteil, geht die Mail ohne Einschaetzung hinaus."""
+    with _sperre():
+        z = zustand_lesen()
+        ki = z.get("ki") or {}
+        if z.get("zustand") != "offen" or ki.get("stand") != "wartet" or float(ki.get("bis") or 0) > _jetzt() + 5:
+            return 0
+        _ki_beenden(z, {"stand": "fehler", "grund": "keine Antwort innerhalb der Frist"})
+        _zustand_schreiben(z)
+    _protokoll("AIDE-Abgleich: KI-Pruefung hat nicht geantwortet – Mail ohne Einschaetzung")
+    mail_melden(z)
+    return 0
+
+
+def _stand_uebernehmen(z: dict, wer: str) -> str:
+    """Den offenen Stand ``z`` uebernehmen (unter der Sperre). Leer = ok."""
+    fehler = _db_uebernehmen(z.get("db_neu_sha", ""))
+    if fehler:
+        return fehler
+    start = (z.get("bericht") or {}).get("start") or _jetzt()
+    basis_schreiben(basis_zur_pruefung(dpkg_laden(), start, basis_lesen()), start, _konten_kandidat_lesen())
+    z["zustand"], z["uebernommen_von"], z["uebernommen_zeit"] = "uebernommen", wer, _jetzt()
+    _ki_urteile_schreiben({})
+    return ""
 
 
 def nach_pruefung() -> int:
     """Einstieg fuer ``ExecStartPost=+`` von dailyaidecheck.service."""
     with _sperre():
         z = abgleichen()
+        # Ohne Zeitgeber wird nicht gewartet: sonst ginge die Mail nie hinaus
+        if (z.get("ki") or {}).get("stand") == "wartet" and not _frist_stellen(z["kennung"]):
+            _ki_beenden(z, {"stand": "fehler", "grund": "Frist nicht gestellt"})
         _zustand_schreiben(z)
     summe = z.get("bericht", {}).get("summe", {})
     _protokoll("AIDE-Abgleich: %s – %d neu, %d entfernt, %d geaendert, davon %d nicht erklaert%s"
@@ -2262,7 +2616,38 @@ def nach_pruefung() -> int:
     return 1 if z["zustand"] == "fehler" else 0
 
 
-MAIL_EINTRAEGE = 40
+MAIL_EINTRAEGE = 15     # Zeilen; Gleichartiges steht in einer
+MAIL_PFADE = 3          # Pfade je zusammengefasster Zeile
+
+
+def _mail_zeilen(offen: list, t) -> tuple[list[str], int]:
+    """(Zeilen, nicht gezeigte Eintraege). Eintraege mit derselben Art und
+    derselben Erklaerung stehen in EINER Zeile – 40 Pfade untereinander liest
+    niemand (ECHT 04.12.2026)."""
+    gruppen: dict = {}
+    for o in offen:
+        gruppen.setdefault((o.get("art", ""), o.get("warum", ""), o.get("ki") or ""), []).append(o.get("pfad", "?"))
+    zeilen, gezeigt = [], 0
+    for (art, warum, ki), pfade in list(gruppen.items())[:MAIL_EINTRAEGE]:
+        etikett = t("mvm.aide_art_" + str(art), str(art or "?"))
+        mehr = " " + t("mvm.aide_mehr", "(+{n} weitere)", n=len(pfade) - MAIL_PFADE) if len(pfade) > MAIL_PFADE else ""
+        zeilen.append("  [%s] %s%s – %s" % (etikett, ", ".join(pfade[:MAIL_PFADE]), mehr, warum))
+        if ki:
+            zeilen.append("      " + t("mvm.aide_ki_zeile", "KI: {text}", text=ki))
+        gezeigt += len(pfade)
+    return zeilen, len(offen) - gezeigt
+
+
+def _heikle(z: dict) -> list:
+    return [g for g in z.get("vermerkt") or [] if g.get("heikel")]
+
+
+def _vermerkt_zeilen(z: dict, t) -> list[str]:
+    """Eine Zeile je vermerktem Eingriff an Zugang oder Pruefung."""
+    return ["  %s – %s (%s): %s" % (
+        time.strftime("%d.%m.%Y %H:%M", time.localtime(float(g.get("zeit") or 0))), g.get("grund", "?"),
+        g.get("wer", "?"), ", ".join((g.get("heikle_pfade") or [])[:MAIL_PFADE])
+        + (" …" if len(g.get("heikle_pfade") or []) > MAIL_PFADE else "")) for g in _heikle(z)[:MAIL_EINTRAEGE]]
 
 
 def _mm():
@@ -2288,6 +2673,12 @@ def mail_text(z: dict, sprache: str | None = None) -> tuple[str, str] | None:
                 "\n".join([t("mvm.aide_fehler_text", "Der Abgleich der täglichen Integritätsprüfung ist "
                               "gescheitert: {grund}", grund=z.get("grund") or "?"), "",
                             t("mvm.aide_fehler_stand", "Der bisherige Vergleichsstand bleibt bestehen.")]))
+    heikel = _vermerkt_zeilen(z, t)
+    if heikel and (z.get("zustand") == "uebernommen" or not z.get("abdruecke", [1])):
+        # Nur zur Kenntnis: Zugang oder Pruefung aendern sich nie still
+        return (t("mvm.aide_vermerkt_betreff", "AIDE: vermerkter Eingriff an Zugang oder Prüfung – nichts zu tun"),
+                "\n".join([t("mvm.aide_vermerkt_text", "Diese Eingriffe sind mit Urheber und Grund vermerkt und "
+                             "bereits abgeglichen. Melden Sie sich nur, wenn Sie einen davon nicht kennen."), ""] + heikel))
     if z.get("zustand") != "offen":
         return None
     # Arbeitsstand eines Entwicklungsservers steht in der Durchsicht, nicht in der Mail
@@ -2300,13 +2691,22 @@ def mail_text(z: dict, sprache: str | None = None) -> tuple[str, str] | None:
                 geaendert=summe.get("geaendert", 0), n=n)]
     if z.get("grund"):
         zeilen.append(t("mvm.aide_hinweis", "Hinweis: {grund}", grund=z["grund"]))
+    ki = z.get("ki") or {}
+    if ki.get("stand") == "fertig":
+        zeilen.append(t("mvm.aide_ki_fertig", "Die KI-Prüfung hat {frei} weitere Änderung(en) erledigt. Die folgenden darf "
+                        "oder kann sie nicht selbst freigeben.", frei=len(z.get("ki_frei") or [])))
+    elif ki.get("stand") == "zu_viele":
+        zeilen.append(t("mvm.aide_ki_zu_viele", "So viele unerklärte Änderungen auf einmal gibt die KI-Prüfung nicht frei."))
+    elif ki.get("stand") == "fehler":
+        zeilen.append(t("mvm.aide_ki_fehler", "Ohne Einschätzung der KI-Prüfung: {grund}", grund=ki.get("grund") or "?"))
     zeilen.append("")
-    for o in [o for o in (z.get("offen") or []) if not o.get("arbeitsstand")][:MAIL_EINTRAEGE]:
-        art = t("mvm.aide_art_" + str(o.get("art", "")), str(o.get("art", "?")))
-        zeilen.append("  [%s] %s – %s" % (art, o.get("pfad", "?"), o.get("warum", "")))
-    if n > MAIL_EINTRAEGE:
-        zeilen.append("  " + t("mvm.aide_weitere", "… und {n} weitere (vollständige Liste in der Oberfläche)",
-                               n=n - MAIL_EINTRAEGE))
+    eintraege, rest = _mail_zeilen([o for o in (z.get("offen") or []) if not o.get("arbeitsstand")], t)
+    zeilen += eintraege
+    rest += n - sum(1 for o in (z.get("offen") or []) if not o.get("arbeitsstand"))
+    if rest > 0:
+        zeilen.append("  " + t("mvm.aide_weitere", "… und {n} weitere (vollständige Liste in der Oberfläche)", n=rest))
+    if heikel:
+        zeilen += ["", t("mvm.aide_vermerkt_kopf", "Nur zur Kenntnis, vermerkte Eingriffe an Zugang oder Prüfung:")] + heikel
     zeilen += ["", t("mvm.aide_weg", "Durchsicht und Übernahme: Einstellungen → KI & System → "
                      "Paket-Updates und Integrität → Integritätsprüfung (AIDE).")]
     return (t("mvm.aide_betreff", "AIDE: {n} nicht erklärte Änderung(en)", n=n), "\n".join(zeilen))
@@ -2351,11 +2751,21 @@ def meldung_noetig(z: dict) -> tuple[bool, dict | None]:
     Fehler ebenso nur einmal. Die Durchsicht in der Oberflaeche zeigt
     weiterhin ALLE offenen Eintraege."""
     zustand = z.get("zustand")
+    # Ein vermerkter Eingriff an Zugang oder Pruefung: eine Meldung je Eingriff,
+    # auch wenn der Stand schon uebernommen ist
+    heikel = {"hand:" + hashlib.sha256(("%s\0%s\0%s" % (g.get("grund"), g.get("wer"), g.get("zeit"))).encode(
+        "utf-8", "replace")).hexdigest()[:16] for g in _heikle(z)}
+    if zustand == "uebernommen" and z.get("uebernommen_von") in ("automatisch", KI_NAME):
+        return bool(heikel - set(_gemeldet_lesen().get("offen") or [])), None
     if zustand == "offen":
-        jetzt = set(z.get("abdruecke") or [])
-        if not jetzt and z.get("arbeitsstand") and not z.get("grund"):
-            return False, None   # nur Arbeitsstand eines Entwicklungsservers
-        if not jetzt:   # Altzustand ohne Abdruecke oder nur dpkg waehrend der Pruefung
+        if (z.get("ki") or {}).get("stand") == "wartet":
+            return False, None   # erst die KI-Pruefung, dann (vielleicht) die Mail
+        jetzt = set(z.get("abdruecke") or []) | heikel
+        if not jetzt and "abdruecke" in z:
+            # Nichts Unerklaertes: nur Arbeitsstand eines Entwicklungsservers, oder die
+            # Paketverwaltung lief waehrend der Pruefung (loest die naechste Nacht)
+            return False, None
+        if not jetzt:   # Altzustand ohne Abdruecke
             jetzt = {"grund:" + str(z.get("grund") or "")}
         vorher = set(_gemeldet_lesen().get("offen") or [])
         return bool(jetzt - vorher), {"offen": sorted(jetzt)}
@@ -2372,9 +2782,12 @@ def mail_melden(z: dict) -> dict | None:
         if z.get("zustand") in ("uebernommen", "unveraendert"):
             _gemeldet_schreiben(None)   # neuer Vergleichsstand: alles Spaetere ist neu
         if not noetig:
-            if z.get("zustand") in ("offen", "fehler"):
+            if (z.get("ki") or {}).get("stand") == "wartet":
+                _protokoll("AIDE-Abgleich: %d Eintrag/Eintraege warten auf die KI-Pruefung – noch keine Mail"
+                           % (z["ki"].get("n") or 0))
+            elif z.get("zustand") in ("offen", "fehler"):
                 _protokoll("AIDE-Abgleich: nur Arbeitsstand des Entwicklungsservers (%d) – keine Mail" % z["arbeitsstand"]
-                           if z.get("arbeitsstand") and not z.get("abdruecke") and not z.get("grund")
+                           if z.get("arbeitsstand") and not z.get("abdruecke")
                            else "AIDE-Abgleich: nichts Neues seit der letzten Mail – keine Mail")
             return None
         if W:
@@ -2385,7 +2798,7 @@ def mail_melden(z: dict) -> dict | None:
         r = _mm().senden("aide", inhalt[0], inhalt[1])
         # Nur ein zugestellter (oder bewusst nicht gewollter) Versand zaehlt als
         # gemeldet – nach einem Fehlschlag versucht es die naechste Nacht erneut.
-        if isinstance(r, dict) and (r.get("gesendet") or (r.get("ok") and not r.get("gedrosselt"))):
+        if stand is not None and isinstance(r, dict) and (r.get("gesendet") or (r.get("ok") and not r.get("gedrosselt"))):
             _gemeldet_schreiben(stand)
         return r
     except Exception as e:  # noqa: BLE001
@@ -2410,12 +2823,11 @@ def uebernehmen(kennung: str, wer: str) -> dict:
         if z.get("kennung") != kennung:
             return {"ok": False, "fehler": "Inzwischen liegt ein neuerer Bericht vor – bitte neu laden",
                     "zustand": z}
-        fehler = _db_uebernehmen(z.get("db_neu_sha", ""))
+        fehler = _stand_uebernehmen(z, wer)
         if fehler:
             return {"ok": False, "fehler": fehler, "zustand": z}
-        start = (z.get("bericht") or {}).get("start") or _jetzt()
-        basis_schreiben(basis_zur_pruefung(dpkg_laden(), start, basis_lesen()), start, _konten_kandidat_lesen())
-        z["zustand"], z["uebernommen_von"], z["uebernommen_zeit"] = "uebernommen", wer, _jetzt()
+        if (z.get("ki") or {}).get("stand") == "wartet":
+            _ki_beenden(z, {})
         _zustand_schreiben(z)
         _gemeldet_schreiben(None)
     _protokoll("AIDE-Abgleich: %d nicht erklaerte Aenderung(en) von %s uebernommen (Kennung %s)"
@@ -2494,10 +2906,12 @@ def status() -> dict:
 def main(argv: list[str]) -> int:
     if argv[1:2] == ["--nach-pruefung"]:
         return nach_pruefung()
+    if argv[1:2] == ["--nachfassen"]:
+        return nachfassen()
     if argv[1:2] == ["--zeigen"]:
         print(json.dumps(status(), ensure_ascii=False, indent=1))
         return 0
-    print("Aufruf: aide_abgleich.py --nach-pruefung | --zeigen", file=sys.stderr)
+    print("Aufruf: aide_abgleich.py --nach-pruefung | --nachfassen | --zeigen", file=sys.stderr)
     return 2
 
 

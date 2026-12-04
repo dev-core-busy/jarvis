@@ -636,6 +636,15 @@ def _op_aide_uebernehmen(args, stream):
             "stdout": "", "stderr": ""}
 
 
+def _op_aide_ki_urteil(args, stream):
+    """Urteile der KI-Pruefung zu einem wartenden Abgleich. Was sie erledigen
+    duerfen, entscheidet ``aide_ki.darf_freigeben`` hier als root."""
+    from backend import aide_abgleich
+    return {"ok": True, "rc": 0, "result": aide_abgleich.ki_urteil(
+        str(args.get("kennung") or ""), args.get("urteile"), str(args.get("modell") or ""),
+        str(args.get("fehler") or "")), "stdout": "", "stderr": ""}
+
+
 def _op_ueberwachung_auffrischen(args, stream):
     """Einen Lauf der Serverueberwachung SOFORT ausfuehren (statt bis zu
     TAKT_S auf den Timer zu warten). Ueber systemd, nicht im Prozess: systemd
@@ -1730,6 +1739,12 @@ _REGISTRY = {
         _op_aide_uebernehmen, lambda a: "aide_uebernehmen",
         lambda a: "Nicht erklaerte AIDE-Aenderungen nach Durchsicht als neuen Stand uebernehmen "
                   "(Kennung %s)" % str(a.get("kennung") or "")[:16],
+        True, (),
+    ),
+    "aide_ki_urteil": (
+        _op_aide_ki_urteil, lambda a: "aide_ki_urteil",
+        lambda a: "KI-Pruefung der offenen AIDE-Eintraege eintragen (Kennung %s; erledigt nur Unkritisches)"
+                  % str(a.get("kennung") or "")[:16],
         True, (),
     ),
     "ueberwachung_auffrischen": (

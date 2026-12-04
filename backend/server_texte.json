@@ -2732,6 +2732,12 @@
    "nl": "Onverklaarde AIDE-wijzigingen na controle als nieuwe stand overnemen (kenmerk {w1})"
   },
   {
+   "de": "KI-Pruefung der offenen AIDE-Eintraege eintragen (Kennung {w1}; erledigt nur Unkritisches)",
+   "en": "Record the AI review of open AIDE entries (ID {w1}; settles only uncritical ones)",
+   "fr": "Enregistrer la vérification par IA des entrées AIDE ouvertes (identifiant {w1} ; ne règle que le non-critique)",
+   "nl": "AI-controle van open AIDE-vermeldingen vastleggen (kenmerk {w1}; handelt alleen niet-kritieke af)"
+  },
+  {
    "de": "Serverueberwachung jetzt einmal laufen lassen (Zahnrad-Badge nachziehen)",
    "en": "Run server monitoring once now (update the gear badge)",
    "fr": "Exécuter la surveillance du serveur une fois maintenant (mettre à jour le badge de l'engrenage)",

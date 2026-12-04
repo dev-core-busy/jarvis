@@ -198,6 +198,34 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms || 80));
     pruefe(d.getElementById('sec-aide-uebernehmen').style.display === 'none', 'uebernommen: kein Knopf');
     pruefe(/neuer Vergleichsstand übernommen/.test(d.getElementById('sec-aide-status').textContent), 'uebernommen: Zustand genannt');
 
+    abschnitt('3c. AIDE: KI-Pruefung und vermerkte Eingriffe (ECHT 2026-12-04)');
+    const KI_WARTET = JSON.parse(JSON.stringify(AIDE_OFFEN));
+    KI_WARTET.zustand.ki = { stand: 'wartet', n: 2 };
+    w.SecurityIncidents.renderAide(KI_WARTET);
+    const kst = d.getElementById('sec-aide-status'), kli = d.getElementById('sec-aide-liste');
+    pruefe(/KI-Prüfung sieht 2 Änderungen durch/.test(kst.textContent) && !!kst.querySelector('.jv-pkg-spin'),
+           'KI-Pruefung laeuft: Text mit drehendem Kreis', kst.innerHTML.slice(0, 160));
+    pruefe(!/bitte durchsehen/.test(kst.textContent) && kli.textContent === ''
+           && d.getElementById('sec-aide-uebernehmen').style.display === 'none', '…keine Liste, kein Knopf: es gibt nichts zu tun');
+    const KI_FERTIG = JSON.parse(JSON.stringify(AIDE_OFFEN));
+    Object.assign(KI_FERTIG.zustand, { ki: { stand: 'fertig' },
+        ki_frei: [{ pfad: '/var/lib/x/<b>1</b>', ki: 'Zustandsdatei <i>des Dienstes</i>', art: 'neu' }],
+        vermerkt: [{ grund: 'Umzug <u>D4</u>', wer: 'admin ip=192.0.2.1', zeit: 1795484000, n: 25, heikel: true,
+                     heikle_pfade: ['/etc/fstab'], pfade: ['/srv/a', '/srv/b'] }] });
+    KI_FERTIG.zustand.offen[1].ki = 'Programm <s>ohne</s> Beleg';
+    w.SecurityIncidents.renderAide(KI_FERTIG);
+    pruefe(/KI: Programm <s>ohne<\/s> Beleg/.test(kli.textContent), 'Einschaetzung steht am offenen Eintrag');
+    const det = Array.from(kli.querySelectorAll('details'));
+    pruefe(det.length === 2 && det.every((x) => !x.open), 'Erledigtes steht eingeklappt darunter', String(det.length));
+    pruefe(/Vermerkte Eingriffe \(1\)/.test(kli.textContent) && /Umzug <u>D4<\/u>/.test(kli.textContent) && /\/etc\/fstab/.test(kli.textContent)
+           && /22 weitere/.test(kli.textContent), 'vermerkter Eingriff: Grund, Pfade, Rest gezaehlt');
+    pruefe(/Von der KI-Prüfung erledigt \(1\)/.test(kli.textContent), 'Freigaben der KI-Pruefung sind nachlesbar');
+    pruefe(!kli.querySelector('b b, i, u, s'), 'Texte aus Bericht, Vermerk und Modell erzeugen kein Element');
+    KI_FERTIG.zustand = Object.assign({}, KI_FERTIG.zustand, { zustand: 'uebernommen', uebernommen_von: 'KI-Prüfung', offen: [], offen_anzahl: 0 });
+    w.SecurityIncidents.renderAide(KI_FERTIG);
+    pruefe(/übernommen \(von KI-Prüfung\)/.test(kst.textContent) && kli.querySelectorAll('details').length === 2,
+           'uebernommen durch die KI-Pruefung: benannt, Erledigtes bleibt nachlesbar', kst.textContent.slice(0, 120));
+
     abschnitt('4b. Nichts offen');
     ({ w, d, rufe } = baue(Object.assign(antwort(AIDE_GUT), { pakete: [], zurueckgehalten: [] })));
     w.SecurityIncidents.onShowUnattended();

@@ -597,10 +597,16 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
     # Administrators – bis dahin bleibt der alte Stand, und jede Nacht meldet
     # AIDE dieselben Aenderungen weiter. Ein Abgleich, der nicht mehr laeuft,
     # ist selbst ein Befund (dieselbe Ueberlegung wie VERALTET_S).
+    aide_ki = ""
     if eing.get("aide_eingerichtet"):
         a = eing.get("aide") or {}
         zeit = a.get("zeit") or 0
-        if a.get("zustand") == "offen":
+        # Solange die KI-Pruefung laeuft, ist noch nichts durchzusehen. Nach der
+        # Frist (mit Luft fuer den Zeitgeber) steht der Befund wieder da.
+        if aide_wartet(a, jetzt):
+            aide_ki = str(a.get("kennung") or "")
+        elif a.get("zustand") == "offen" and a.get("offen_anzahl") != 0:
+            # 0 offen: nur die Paketverwaltung kam dazwischen, das loest die naechste Nacht
             befunde.append(_befund("aide", "aide_offen", "warnung",
                                    "AIDE: %d Aenderung(en) seit dem letzten Stand nicht erklaert (Pruefung %s) – "
                                    "Durchsicht unter Einstellungen > KI & System > Paket-Updates und Integritaet"
@@ -642,8 +648,19 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
         "befunde": befunde, "ereignisse": ereignisse, "ssh_gezaehlt": gezaehlt,
         "cursor": eing.get("cursor") or vorher.get("cursor") or {},
         "quittiert": quittiert,
+        # Auftrag an den Dienst: dieser Abgleich wartet auf die KI-Pruefung
+        "aide_ki": aide_ki,
     }
     return zustand, meldungen
+
+
+def aide_wartet(z: dict, jetzt: float) -> bool:
+    """Wartet der Abgleich noch auf die KI-Pruefung (backend/aide_ki.py)?"""
+    ki = z.get("ki") if isinstance(z.get("ki"), dict) else {}
+    try:
+        return z.get("zustand") == "offen" and ki.get("stand") == "wartet" and jetzt <= float(ki.get("bis") or 0) + 900
+    except (TypeError, ValueError):
+        return False
 
 
 def _vor_quittung(ereignis: dict, quittiert: dict) -> bool:
@@ -921,7 +938,7 @@ def aide_weicht_ab(befunde: list, aide: dict | None, jetzt: float | None = None)
     jetzt = time.time() if jetzt is None else jetzt
     z = aide.get("zustand") if isinstance(aide.get("zustand"), dict) else {}
     soll = set()
-    if z.get("zustand") == "offen":
+    if z.get("zustand") == "offen" and z.get("offen_anzahl") != 0 and not aide_wartet(z, jetzt):
         soll.add(("aide_offen", str(z.get("kennung") or "")))
     elif z.get("zustand") == "fehler":
         soll.add(("aide_fehler", ""))
@@ -982,7 +999,8 @@ def lesen(pfad: Path = ZUSTAND_DATEI, jetzt: float | None = None) -> dict:
                 continue
     return {"ok": True, "eingerichtet": True, "stufe": stufe, "zeit": z.get("zeit"),
             "alter_s": int(alter), "veraltet": alter > VERALTET_S, "takt_s": z.get("takt_s", TAKT_S),
-            "befunde": befunde, "quittiert": quittiert}
+            "befunde": befunde, "quittiert": quittiert,
+            "aide_ki": str(z.get("aide_ki") or "")[:16]}
 
 
 def main(argv: list[str]) -> int:

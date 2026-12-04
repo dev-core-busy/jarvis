@@ -9531,6 +9531,32 @@ async def startup_attachment_cleanup():
 
 
 @app.on_event("startup")
+async def startup_aide_ki():
+    """KI-Pruefung offener AIDE-Eintraege (backend/aide_ki.py).
+
+    Die Serverueberwachung nennt in ihrer Zustandsdatei den Abgleich, der auf ein
+    Urteil wartet; nur dann wird der Broker gefragt. Je Abgleich ein Versuch –
+    antwortet der Dienst nicht, verschickt root die Mail nach der Frist selbst.
+    """
+    async def _loop():
+        erledigt = ""
+        await asyncio.sleep(60)
+        while True:
+            try:
+                from backend import aide_ki, ueberwachung as _ueberw
+                kennung = str((await asyncio.to_thread(_ueberw.lesen)).get("aide_ki") or "")
+                if kennung and kennung != erledigt:
+                    erledigt = kennung
+                    r = await aide_ki.lauf(kennung)
+                    print(f"[AIDE-KI] Abgleich {kennung}: {r.get('zustand') or r.get('fehler')}, "
+                          f"offen {r.get('offen', '?')}", flush=True)
+            except Exception as e:  # noqa: BLE001
+                print(f"[AIDE-KI] Lauf gescheitert: {type(e).__name__}: {e}", flush=True)
+            await asyncio.sleep(120)
+    asyncio.create_task(_loop())
+
+
+@app.on_event("startup")
 async def startup_knowledge_sync():
     """Zeitplan der Pull-Synchronisation (Einstellungen → Wissen).
 

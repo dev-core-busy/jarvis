@@ -3882,6 +3882,7 @@ _I18N.nl = {
     "tv.d.support": "Supportsamenvatting",
     "tv.d.anonymisierer": "Anonimiseerder (controle)",
     "tv.d.ai_mouse": "AI-muis",
+    "tv.d.aide_ki": "Integriteitscontrole (AI)",
     "tv.d.anonymisieren": "Anonimiseren",
     "tv.d.avatar": "Avatar",
     "tv.d.fehleranalyse": "Foutanalyse",

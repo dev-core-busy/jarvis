@@ -3881,6 +3881,7 @@ _I18N.fr = {
     "tv.d.support": "Résumé du support",
     "tv.d.anonymisierer": "Anonymiseur (vérification)",
     "tv.d.ai_mouse": "AI mouse",
+    "tv.d.aide_ki": "Contrôle d'intégrité (IA)",
     "tv.d.anonymisieren": "Anonymisation",
     "tv.d.avatar": "Avatar",
     "tv.d.fehleranalyse": "Analyse d'erreurs",

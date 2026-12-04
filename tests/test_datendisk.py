@@ -463,7 +463,9 @@ try:
         d.neustart_erzwingen()
     except d.Fehler:
         pass
-    pruefe("erzwungener Neustart: erst die Systemplatte sichern, nie die Datenplatte", lies(T / "proc/sysrq-trigger") == "b" and wo(w, "sync -f /") >= 0 and not [a for a in w.log if a[0] == "sync" and (len(a) < 3 or "srv" in a[2])])
+    # Pfadanfang, kein Teilstring: der Name des Wegwerf-Ordners ist zufaellig und enthaelt auch einmal
+    # "srv" (2026-12-04 in der CI rot, so nachgestellt)
+    pruefe("erzwungener Neustart: erst die Systemplatte sichern, nie die Datenplatte", lies(T / "proc/sysrq-trigger") == "b" and wo(w, "sync -f /") >= 0 and not [a for a in w.log if a[0] == "sync" and (len(a) < 3 or a[2].startswith("/srv"))])
     (T / "proc/sysrq-trigger").unlink(missing_ok=True)
     w.dm = "jarvis-root\nandere-hotzone-forward\n"
     try:

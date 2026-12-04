@@ -23,6 +23,7 @@ tests/gegen_ai_mouse_bauablage.py; der Arbeitsbaum wird nie angefasst.
 
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 """
+import hashlib
 import os
 import shutil
 import subprocess
@@ -57,11 +58,26 @@ ATTRAPPE = r'''#!/usr/bin/env python3
 import os, sys
 from pathlib import Path
 a = sys.argv[1:]
-Path(os.environ["ATTRAPPE_PROTOKOLL"]).write_text("\n".join(a))
-if a[:1] != ["publish"]:
-    sys.exit(0)
 def wert(name):
     return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else None
+# restore legt nur die Paketliste ab (seit 2026-12-04 ein eigener Schritt): ein
+# Paket, dessen Pruefsumme der Sandkasten unten eintraegt.
+if a[:1] == ["restore"]:
+    import json
+    speicher = Path(os.environ["HOME"]) / "pakete"
+    ort = speicher / "beispiel" / "1.0.0"
+    ort.mkdir(parents=True, exist_ok=True)
+    (ort / "beispiel.1.0.0.nupkg").write_bytes(b"paket")
+    art = wert("--artifacts-path")
+    o = (Path(art) / "obj" / "AiMouse") if art else Path(a[1]).parent / "obj"
+    o.mkdir(parents=True, exist_ok=True)
+    (o / "project.assets.json").write_text(json.dumps({
+        "libraries": {"Beispiel/1.0.0": {"type": "package"}}, "packageFolders": {str(speicher): {}},
+        "project": {"frameworks": {}}}))
+    sys.exit(0)
+if a[:1] != ["publish"]:
+    sys.exit(0)
+Path(os.environ["ATTRAPPE_PROTOKOLL"]).write_text("\n".join(a))
 projekt = Path(a[1]).parent
 art, aus = wert("--artifacts-path"), wert("--output")
 if art:
@@ -84,6 +100,8 @@ try:
     W = SANDKASTEN / "wurzel"
     (W / "deploy").mkdir(parents=True)
     shutil.copyfile(SKRIPT, W / "deploy" / "ai_mouse_build.sh")
+    (W / "deploy" / "ai_mouse_pruefsummen.txt").write_text(
+        "paket %s beispiel.1.0.0.nupkg\n" % hashlib.sha256(b"paket").hexdigest())
     PROJ = W / "ai-mouse" / "src" / "AiMouse"
     (PROJ / "Configuration").mkdir(parents=True)
     (PROJ / "AiMouse.csproj").write_text("<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n")

@@ -92,7 +92,7 @@ fi
 # ── SDK finden oder holen ───────────────────────────────────────────────────
 # ⚠ AUF DEBIAN 13 GIBT ES KEIN apt-PAKET `dotnet-sdk-8.0` (gemessen auf DEV am
 # 2026-09-09: "kann nicht gefunden werden" in trixie main). Microsoft liefert
-# das SDK ueber ein eigenes Repo oder ueber `dotnet-install.sh` – und der
+# das SDK ueber ein eigenes Repo oder als Archiv zum Auspacken – und der
 # zweite Weg braucht KEINE Root-Rechte: er legt das SDK einfach in ein
 # Verzeichnis. Genau das tun wir, unter vendor/, das ohnehin dem Dienstbenutzer
 # gehoert. Kein apt, kein fremdes Repo, kein Broker.
@@ -107,24 +107,52 @@ if [ -x "$DOTNET_EIGEN/dotnet" ]; then
     export DOTNET_ROOT="$DOTNET_EIGEN"
 fi
 
-if ! command -v dotnet >/dev/null 2>&1 && [ "${JARVIS_AIMOUSE_SDK_AUTO:-1}" != "0" ]; then
-    meldung "kein .NET-SDK gefunden – hole es nach $DOTNET_EIGEN (~200 MB, einmalig)…"
-    HOLER="$(mktemp)"
-    # Offizieller Weg von Microsoft. Ueber HTTPS; scheitert der Download, endet
-    # das Skript unten mit dem ueblichen Klartext-Fehler.
-    if curl -fsSL --max-time 120 https://dot.net/v1/dotnet-install.sh -o "$HOLER" 2>/dev/null; then
-        mkdir -p "$DOTNET_EIGEN"
-        if bash "$HOLER" --channel 8.0 --install-dir "$DOTNET_EIGEN" --no-path >/dev/null 2>&1; then
-            export PATH="$DOTNET_EIGEN:$PATH"
-            export DOTNET_ROOT="$DOTNET_EIGEN"
-            meldung "SDK bereit: $("$DOTNET_EIGEN/dotnet" --version 2>/dev/null || echo '?')"
-        else
-            meldung "WARNUNG: dotnet-install.sh ist fehlgeschlagen."
-        fi
-    else
-        meldung "WARNUNG: dotnet-install.sh nicht erreichbar (kein Netzweg zu dot.net?)."
+# ⚠ NUR MIT FESTER PRUEFSUMME (Haertungsliste Punkt 112, 2026-12-04). Bis dahin
+# holte dieser Schritt Microsofts dotnet-install.sh und fuehrte es ungeprueft
+# aus; das Archiv dahinter pruefte niemand. Jetzt: ein festes Archiv, SHA-512 aus
+# deploy/ai_mouse_pruefsummen.txt, ausgepackt erst NACH der Pruefung und an seinen
+# Platz geschoben erst, wenn es vollstaendig ist.
+SUMMEN="$WURZEL/deploy/ai_mouse_pruefsummen.txt"
+SDK_QUELLE="${JARVIS_AIMOUSE_SDK_QUELLE:-https://builds.dotnet.microsoft.com/dotnet/Sdk}"
+
+sdk_holen() {
+    local version summe ablage archiv
+    read -r version summe < <(awk '$1=="sdk"{print $2, $3; exit}' "$SUMMEN" 2>/dev/null) || true
+    if [ -z "${version:-}" ] || [ "${#summe}" -ne 128 ]; then
+        meldung "WARNUNG: in $SUMMEN steht keine Pruefsumme fuer das SDK - es wird nichts geladen."
+        return 1
     fi
-    rm -f "$HOLER"
+    meldung "kein .NET-SDK gefunden – hole $version nach $DOTNET_EIGEN (~220 MB, einmalig)…"
+    # Neben dem Ziel, nicht in /tmp: dort liegt auf den Servern ein tmpfs.
+    mkdir -p "$(dirname "$DOTNET_EIGEN")" || return 1
+    ablage="$(mktemp -d "$(dirname "$DOTNET_EIGEN")/.dotnet-neu.XXXXXX")" || return 1
+    archiv="$ablage/sdk.tar.gz"
+    if ! curl -fsSL --max-time 1200 "$SDK_QUELLE/$version/dotnet-sdk-$version-linux-x64.tar.gz" -o "$archiv" 2>/dev/null; then
+        meldung "WARNUNG: das SDK ist nicht abrufbar (kein Netzweg zu $SDK_QUELLE?)."
+    elif [ "$(sha512sum "$archiv" | cut -d' ' -f1)" != "$summe" ]; then
+        meldung "WARNUNG: die Pruefsumme des geladenen SDK stimmt NICHT – verworfen."
+    elif ! mkdir "$ablage/sdk" || ! tar -xzf "$archiv" -C "$ablage/sdk" --no-same-owner; then
+        meldung "WARNUNG: das SDK liess sich nicht auspacken (Platz?)."
+    elif [ -e "$DOTNET_EIGEN" ] && ! rm -rf "$DOTNET_EIGEN"; then
+        meldung "WARNUNG: der Rest eines alten SDK unter $DOTNET_EIGEN laesst sich nicht entfernen."
+    elif mv "$ablage/sdk" "$DOTNET_EIGEN"; then
+        rm -rf "$ablage"
+        # Auf einer Datendisk mit noexec laeuft dort nichts (D4).
+        if ! "$DOTNET_EIGEN/dotnet" --version >/dev/null 2>&1; then
+            meldung "WARNUNG: das SDK unter $DOTNET_EIGEN laesst sich dort nicht ausfuehren (noexec?)."
+            return 1
+        fi
+        export PATH="$DOTNET_EIGEN:$PATH"
+        export DOTNET_ROOT="$DOTNET_EIGEN"
+        meldung "SDK bereit: $version (Pruefsumme stimmt)"
+        return 0
+    fi
+    rm -rf "$ablage"
+    return 1
+}
+
+if ! command -v dotnet >/dev/null 2>&1 && [ "${JARVIS_AIMOUSE_SDK_AUTO:-1}" != "0" ]; then
+    sdk_holen || true
 fi
 
 if ! command -v dotnet >/dev/null 2>&1; then
@@ -134,13 +162,13 @@ if ! command -v dotnet >/dev/null 2>&1; then
     cat >&2 <<'ENDE'
 [AI-Mouse] FEHLER: Es ist kein .NET SDK installiert.
 
-Der automatische Weg (dotnet-install.sh nach vendor/dotnet) hat nicht
-funktioniert - meist fehlt der Netzweg zu dot.net.
+Der automatische Weg hat nicht funktioniert, der Grund steht darueber -
+meist fehlt der Netzweg zu builds.dotnet.microsoft.com.
 
 Abhilfe, eine von beiden:
-  a) SDK von Hand bereitstellen, z. B.
-       curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 8.0
-     ODER Microsofts apt-Repo einbinden (Debian 13 hat kein eigenes Paket).
+  a) Das Archiv dotnet-sdk-<Version>-linux-x64.tar.gz auf einem anderen Rechner
+     laden, die SHA-512 mit deploy/ai_mouse_pruefsummen.txt vergleichen und nach
+     vendor/dotnet auspacken (dort liegt dann vendor/dotnet/dotnet).
   b) Die Datei auf einem anderen Rechner bauen (ai-mouse/build.ps1 unter
      Windows oder dieses Skript auf einem Rechner mit SDK) und die
      entstandene AiMouse.exe nach vendor/ai-mouse/ kopieren.
@@ -210,15 +238,72 @@ rm -rf "$PROJEKT_ORDNER/obj" "$PROJEKT_ORDNER/bin"
 
 # `EnableWindowsTargeting` ist auf Nicht-Windows Pflicht – ohne das bricht der
 # Bau mit einem Hinweis auf das fehlende Windows-Desktop-Paket ab.
-if ! dotnet publish "$PROJEKT" \
+BAU_ARGS=(--runtime "$RUNTIME" -p:PublishSingleFile=true -p:EnableWindowsTargeting=true
+          --artifacts-path "$TMP/zwischen" --nologo)
+
+# ── Pakete holen, PRUEFEN, dann erst bauen ──────────────────────────────────
+# ⚠ WARUM NICHT DIE SIGNATURPRUEFUNG VON NUGET (gemessen 2026-12-04, SDK 8.0.428):
+# unter Linux ist sie aus, und auch mit DOTNET_NUGET_SIGNATURE_VERIFICATION=true
+# gab ein veraendertes Paket nur eine WARNUNG (NU3005) – der Bau lief durch, die
+# Anwendung enthielt es. Deshalb getrennt: restore laedt, wir vergleichen jedes
+# Paket mit deploy/ai_mouse_pruefsummen.txt, erst danach wird gebaut (--no-restore).
+# Was dort nicht steht, wird nicht eingebaut (fail-closed): ein Paket, das niemand
+# geprueft hat, landet sonst auf jedem Arbeitsplatz. Die vorhandene EXE bleibt.
+if ! dotnet restore "$PROJEKT" "${BAU_ARGS[@]}" -p:SelfContained=true >"$TMP/bau.log" 2>&1; then
+    echo "[AI-Mouse] FEHLER: die Pakete fuer den Bau liessen sich nicht holen:" >&2
+    tail -20 "$TMP/bau.log" >&2
+    exit 1
+fi
+if [ -z "$PY" ] || ! "$PY" -I - "$SUMMEN" "$TMP/zwischen" >"$TMP/pakete.log" 2>&1 <<'ENDE'
+import hashlib, json, shutil, sys
+from pathlib import Path
+
+soll = {}
+for z in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    t = z.split()
+    if len(t) == 3 and t[0] == "paket":
+        soll[t[2]] = t[1]
+listen = list(Path(sys.argv[2]).rglob("project.assets.json"))
+if len(listen) != 1:
+    sys.exit("Paketliste des Baus nicht gefunden (%d Treffer)" % len(listen))
+d = json.loads(listen[0].read_text(encoding="utf-8"))
+brauch = {tuple(n.lower().split("/", 1)) for n, x in d["libraries"].items() if x.get("type") == "package"}
+for rahmen in d["project"]["frameworks"].values():
+    for x in rahmen.get("downloadDependencies", []):
+        brauch.add((x["name"].lower(), x["version"].strip("[]").split(",")[0].strip().lower()))
+if not brauch:
+    sys.exit("die Paketliste des Baus ist leer")
+fehler = []
+for name, version in sorted(brauch):
+    datei = "%s.%s.nupkg" % (name, version)
+    orte = [p for p in (Path(o) / name / version / datei for o in d["packageFolders"]) if p.is_file()]
+    if datei not in soll:
+        fehler.append("%s: keine Pruefsumme hinterlegt" % datei)
+    elif not orte:
+        fehler.append("%s: nicht gefunden" % datei)
+    else:
+        for p in orte:
+            if hashlib.sha256(p.read_bytes()).hexdigest() != soll[datei]:
+                fehler.append("%s: PRUEFSUMME STIMMT NICHT (%s)" % (datei, p))
+                # Sonst nimmt NuGet es beim naechsten Versuch wieder aus dem Zwischenspeicher.
+                shutil.rmtree(p.parent, ignore_errors=True)
+if fehler:
+    sys.exit("\n".join(fehler))
+print("%d Pakete geprueft" % len(brauch))
+ENDE
+then
+    echo "[AI-Mouse] FEHLER: Pakete nicht freigegeben, es wird nicht gebaut" >&2
+    echo "(deploy/ai_mouse_pruefsummen.txt; bei einem anderen SDK als dort genannt fehlen dessen Pakete):" >&2
+    cat "$TMP/pakete.log" >&2
+    exit 1
+fi
+meldung "$(cat "$TMP/pakete.log")"
+
+if ! dotnet publish "$PROJEKT" "${BAU_ARGS[@]}" \
+        --no-restore \
         --configuration Release \
-        --runtime "$RUNTIME" \
         --self-contained true \
-        -p:PublishSingleFile=true \
-        -p:EnableWindowsTargeting=true \
-        --artifacts-path "$TMP/zwischen" \
-        --output "$TMP" \
-        --nologo >"$TMP/bau.log" 2>&1; then
+        --output "$TMP" >"$TMP/bau.log" 2>&1; then
     echo "[AI-Mouse] FEHLER: der Bau ist fehlgeschlagen:" >&2
     tail -20 "$TMP/bau.log" >&2
     exit 1

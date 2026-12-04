@@ -323,7 +323,10 @@ _rc = {"rc": 0}
 
 
 def _run(cmd, input=None, **k):
-    AUFRUFE.append((list(cmd), input))
+    # Gezaehlt werden Ladevorgaenge; die Entwurfspruefung davor (nft -c) misst
+    # tests/test_nft_entwurf.py.
+    if "-c" not in cmd:
+        AUFRUFE.append((list(cmd), input))
     return _R(_rc["rc"], "Error: kaputt" if _rc["rc"] else "")
 
 

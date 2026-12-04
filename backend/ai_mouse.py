@@ -1673,7 +1673,7 @@ def _bauen(ausloeser: str) -> None:
             fehler = "Das Bauskript fehlt: %s" % skript
         else:
             # ⚠ IMMER DAS SKRIPT, AUCH OHNE SDK. Es holt sich das .NET-SDK bei
-            # Bedarf selbst nach `vendor/dotnet` (Microsofts dotnet-install.sh)
+            # Bedarf selbst nach `vendor/dotnet` (festes Archiv mit Pruefsumme)
             # – das braucht KEINE Root-Rechte, kein apt und kein fremdes Repo.
             #
             # Der Umweg ueber den Root-Broker ist damit entfallen: eine erste

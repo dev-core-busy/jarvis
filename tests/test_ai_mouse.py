@@ -740,7 +740,7 @@ am._bau["letzter_start"] = 0.0
 # Nebensache. Eine erste Fassung ging ueber eine Broker-Op mit
 # `apt-get install dotnet-sdk-8.0`; GEMESSEN am 2026-09-09 gibt es dieses Paket
 # in Debian 13 gar nicht. Das Bauskript holt sich das SDK stattdessen selbst
-# nach vendor/dotnet (Microsofts dotnet-install.sh) – ohne apt, ohne fremdes
+# nach vendor/dotnet (festes Archiv mit Pruefsumme) – ohne apt, ohne fremdes
 # Repo, ohne Broker. Weniger Rechte, weniger Teile, mehr Systeme.
 quelle = (ROOT / "backend" / "ai_mouse.py").read_text(encoding="utf-8")
 qbaum = ast.parse(quelle)
@@ -760,7 +760,9 @@ check("keine verwaiste Broker-Op (Rechtefrage ohne Aufrufer)",
 # Das Skript muss das SDK selbst beschaffen koennen.
 skript = (ROOT / "deploy" / "ai_mouse_build.sh").read_text(encoding="utf-8")
 check("das Bauskript holt das SDK bei Bedarf selbst",
-      "dotnet-install.sh" in skript)
+      "sdk_holen" in skript and "dotnet-sdk-$version-linux-x64.tar.gz" in skript)
+check("und fuehrt dafuer kein geladenes Skript aus (Verhalten: test_ai_mouse_pruefsummen.py)",
+      "dot.net/v1" not in skript and "| bash" not in skript)
 check("es legt es unter vendor/ ab (dem Dienstbenutzer gehoerend)",
       "vendor/dotnet" in skript)
 check("kein apt-Paket, das es auf Debian 13 nicht gibt",

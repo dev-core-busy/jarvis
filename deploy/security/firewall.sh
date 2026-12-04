@@ -314,6 +314,8 @@ NFT
 }
 
 regeln_setzen_nft() {
+    # Erst als Entwurf pruefen, dann laden (Haertungsliste Punkt 53).
+    _nft_regeln_text | nft -c -f - || return 1
     _nft_regeln_text | nft -f -
 }
 
@@ -627,7 +629,12 @@ case "${1:---status}" in
             exit 6
         fi
         echo "Rueckfall-Timer aktiv: in ${SEK}s zurueck (Abbruch: systemctl stop fw-rollback.timer)"
-        if _hat_iptables; then regeln_setzen; else regeln_setzen_nft; fi
+        # Lehnt nft die Regeln ab, gilt weiter der alte Stand: kein Test, kein Rueckfall.
+        if _hat_iptables; then regeln_setzen; elif ! regeln_setzen_nft; then
+            systemctl stop fw-rollback.timer >/dev/null 2>&1
+            echo "FEHLER: nft lehnt die Regeln ab – nichts geaendert." >&2
+            exit 1
+        fi
         echo
         status
         echo
@@ -638,7 +645,12 @@ case "${1:---status}" in
         _ssh_sitzung_pruefen
         sichern >/dev/null
         systemctl stop fw-rollback.timer 2>/dev/null || true
-        if _hat_iptables; then regeln_setzen; else regeln_setzen_nft; fi
+        # Frueher lief ein Fehlschlag weiter: gespeichert wurden dann die ALTEN
+        # Regeln, und gemeldet wurde Erfolg (2026-12-04).
+        if _hat_iptables; then regeln_setzen; elif ! regeln_setzen_nft; then
+            echo "FEHLER: nft lehnt die Regeln ab – der bisherige Filter bleibt." >&2
+            exit 1
+        fi
         # Ohne `set -e` liefe ein Fehlschlag sonst in "status" weiter und das
         # Skript endete mit Exit 0 – genau der stille Ausfall, der hier weg soll.
         persistieren || { echo "FEHLER: Regeln NICHT dauerhaft gespeichert." >&2; exit 1; }

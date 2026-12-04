@@ -316,7 +316,8 @@ VNC_SVC_USER="$(systemctl show -p User --value jarvis.service 2>/dev/null)"
 [ -z "$VNC_SVC_USER" ] && VNC_SVC_USER="jarvis"
 VNC_UIDS="$(_vnc_erlaubte_uids "$VNC_SVC_USER")"
 if command -v nft >/dev/null 2>&1; then
-    if _vnc_sperre_regeln "$VNC_UIDS" | nft -f -; then
+    # Erst als Entwurf pruefen, dann laden (Haertungsliste Punkt 53).
+    if _vnc_sperre_regeln "$VNC_UIDS" | nft -c -f - && _vnc_sperre_regeln "$VNC_UIDS" | nft -f -; then
         echo "[VNC] Desktop-Ports 5900/6080 lokal nur fuer uid $VNC_UIDS erreichbar."
     else
         echo "[VNC] WARNUNG: Sperre fuer 5900/6080 nicht gesetzt – jeder lokale Prozess erreicht den Desktop." >&2

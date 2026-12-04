@@ -10,6 +10,7 @@ Laeuft als root (jarvis.service). Alle Kommandos sind fest verdrahtet; der
 einzige dynamische Input sind uid (aus pwd) und Resolver-IPs (aus resolv.conf,
 per ipaddress validiert) -> keine Shell-Injection.
 """
+import os
 import re
 import ipaddress
 import pwd
@@ -249,12 +250,31 @@ def setup():
                 "steps": steps, "status": status()}
 
     # 2) nftables-Regel schreiben (uid + Resolver dynamisch)
+    #
+    # ⚠ ERST ALS ENTWURF PRUEFEN (`nft -c`), DANN ERSETZEN (Haertungsliste
+    # Punkt 53, 2026-12-04). Vorher stand die neue Fassung sofort am Platz der
+    # alten: eine Datei, die nft ablehnt, haette die gute ersetzt – die laufende
+    # Sperre bliebe zwar stehen, beim naechsten Boot gaebe es aber keine, und der
+    # netzgesperrte Benutzer waere frei im Netz. Scheitert die Pruefung, bleibt
+    # alles, wie es war.
     resolvers = _resolvers()
+    ziel = Path(NFT_CONF)
+    entwurf = ziel.with_name(ziel.name + ".neu")
     try:
-        Path(NFT_CONF).write_text(_render_nft(uid, resolvers))
-        step("Firewall-Regel geschrieben", True, NFT_CONF)
+        entwurf.write_text(_render_nft(uid, resolvers))
+        entwurf.chmod(0o644)
+        r = _run([NFT, "-c", "-f", str(entwurf)])
+        if r.returncode != 0:
+            raise ValueError(("nft lehnt die neuen Regeln ab, die bisherigen bleiben: " + (r.stderr or "")).strip())
+        os.replace(entwurf, ziel)
+        step("Firewall-Regel geprüft und geschrieben", True, NFT_CONF)
     except Exception as e:  # noqa: BLE001
-        step("Firewall-Regel geschrieben", False, str(e))
+        step("Firewall-Regel geprüft und geschrieben", False, str(e))
+        try:
+            entwurf.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return {"ok": False, "error": str(e)[:300], "steps": steps, "status": status()}
 
     # 3) systemd-Unit (Persistenz ueber Reboot)
     try:

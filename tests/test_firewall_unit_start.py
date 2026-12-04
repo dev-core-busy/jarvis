@@ -74,7 +74,7 @@ def sandkasten(art, unit_aktiv=False, start_scheitert=False):
         attrappe("ip6tables-save", "echo '# V6-STAND'")
         attrappe("iptables-restore", "exit 0")
         attrappe("ip6tables-restore", "exit 0")
-    attrappe("nft", "[ \"$1\" = \"-f\" ] && cat > /dev/null; exit 0")
+    attrappe("nft", "case \"$*\" in '-f -'|'-c -f -') cat > /dev/null;; esac; exit 0")
     attrappe("ss", "exit 0")
     # is-active: nur die Firewall-Unit kann "aktiv" sein (fw-rollback.timer nie)
     attrappe("systemctl",

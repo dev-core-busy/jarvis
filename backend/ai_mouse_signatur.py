@@ -145,7 +145,9 @@ VERFAHREN_KV = "keyvault"
 JSIGN_JAR = Path(__file__).resolve().parent.parent / "vendor" / "jsign.jar"
 # ⚠ GEPRUEFT WIRD DER INHALT: die SHA-1 veroeffentlicht Maven Central (nur die,
 # .sha256 gibt es dort nicht – nachgesehen), die SHA-256 ist die Fassung, gegen
-# die gemessen wurde. Gleiches Verfahren wie deploy/tika_setup.sh.
+# die gemessen wurde. Gleiches Verfahren wie deploy/tika_setup.sh. Zweite Quelle
+# (Haertungsliste Punkt 112, 2026-12-04): das GitHub-Release von ebourg/jsign nennt
+# fuer jsign-7.6.jar dieselbe SHA-256. Bei einem Versionswechsel ebenso pruefen.
 JSIGN_VERSION = "7.6"
 JSIGN_SHA1 = "843c90ab50bc0da16fc1aac9e2c6bba986dc4a36"
 JSIGN_SHA256 = "6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5"

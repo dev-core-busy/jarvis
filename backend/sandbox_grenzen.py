@@ -295,6 +295,16 @@ def _nft() -> str:
     return shutil.which("nft") or "/usr/sbin/nft"
 
 
+def _nft_laden(text: str):
+    """Regelsatz als Entwurf pruefen (``nft -c``), dann laden (Haertungsliste
+    Punkt 53). Abgelehnt -> das Ergebnis der Pruefung, geladen wird nichts."""
+    for art in (["-c", "-f", "-"], ["-f", "-"]):
+        r = subprocess.run([_nft(), *art], input=text, capture_output=True, text=True, timeout=15)
+        if r.returncode != 0:
+            break
+    return r
+
+
 def lo_sperre_sicherstellen(erzwingen: bool = False) -> tuple:
     """(ok, Grund). Setzt die Sperre (root) – hoechstens einmal je Frist.
 
@@ -314,8 +324,7 @@ def lo_sperre_sicherstellen(erzwingen: bool = False) -> tuple:
                 and (jetzt - _lo_stand["zeit"]) < _LO_FRIST_S):
             return True, ""
         try:
-            r = subprocess.run([_nft(), "-f", "-"], input=lo_regeln(uids),
-                               capture_output=True, text=True, timeout=15)
+            r = _nft_laden(lo_regeln(uids))
         except Exception as e:  # noqa: BLE001
             return False, f"nft nicht ausfuehrbar: {e}"
         if r.returncode != 0:
@@ -726,8 +735,7 @@ def netz_sperre_sicherstellen(erzwingen: bool = False) -> tuple:
         zus = konf + [n for n in angeschlossene_netze() if n not in konf]
         schluessel = (uids, res, prx, zus)
         try:
-            r = subprocess.run([_nft(), "-f", "-"], input=netz_regeln(uids, res, prx, zus),
-                               capture_output=True, text=True, timeout=15)
+            r = _nft_laden(netz_regeln(uids, res, prx, zus))
         except Exception as e:  # noqa: BLE001
             _netz_stand.update(zeit=0.0, schluessel=None)
             return False, f"nft nicht ausfuehrbar: {e}"

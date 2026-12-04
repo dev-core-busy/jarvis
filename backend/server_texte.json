@@ -2516,6 +2516,12 @@
    "nl": "git pull mislukt (code {w1}, geen uitvoer)"
   },
   {
+   "de": "Update abgelehnt: der neue Stand ist unvollständig und würde nicht oder nur teilweise laufen (Selbsttest). Es wurde nichts geändert, der bisherige Stand läuft weiter. Gefunden wurde:\n\n{w1}",
+   "en": "Update rejected: the new version is incomplete and would not run, or only partly (self-test). Nothing was changed, the current version keeps running. Found:\n\n{w1}",
+   "fr": "Mise à jour refusée : la nouvelle version est incomplète et ne fonctionnerait pas, ou seulement en partie (autotest). Rien n'a été modifié, la version actuelle continue de fonctionner. Problèmes trouvés :\n\n{w1}",
+   "nl": "Update geweigerd: de nieuwe versie is onvolledig en zou niet of slechts gedeeltelijk werken (zelftest). Er is niets gewijzigd, de huidige versie blijft draaien. Gevonden:\n\n{w1}"
+  },
+  {
    "de": "Update abgelehnt: der Stand auf GitHub ist nicht mit einem zugelassenen Schlüssel signiert. Übernommen wird nur, was der Betreiber signiert hat – bitte den Stand signiert neu veröffentlichen (signierter Commit auf master).\n\n{w1}",
    "en": "Update rejected: the version on GitHub is not signed with an approved key. Only what the operator has signed is applied – please republish the version signed (signed commit on master).\n\n{w1}",
    "fr": "Mise à jour refusée : la version sur GitHub n'est pas signée avec une clé autorisée. Seul ce que l'exploitant a signé est repris – veuillez republier la version signée (commit signé sur master).\n\n{w1}",

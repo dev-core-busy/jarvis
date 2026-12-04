@@ -76,7 +76,7 @@ def sandkasten(art: str, timer_aktiv=False, run_scheitert=False):
         attrappe("ip6tables-save", "echo '# V6-STAND'")
         attrappe("iptables-restore", "echo \"iptables-restore-datei $(cat \"$1\")\" >> \"%s\"" % log)
         attrappe("ip6tables-restore", "echo \"ip6tables-restore-datei $(cat \"$1\")\" >> \"%s\"" % log)
-    attrappe("nft", "[ \"$1\" = \"-f\" ] && cat > /dev/null; exit 0")
+    attrappe("nft", "case \"$*\" in '-f -'|'-c -f -') cat > /dev/null;; esac; exit 0")
     attrappe("ss", "exit 0")
     attrappe("systemctl",
              'case "$1" in is-active) %s;; esac; exit 0' % ("exit 0" if timer_aktiv else "exit 3"))

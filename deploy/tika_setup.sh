@@ -24,6 +24,11 @@
 # SHA-256 belegt „und es ist die Fassung, gegen die gemessen wurde".
 # Maven veröffentlicht für dieses Artefakt nur .sha1 (nachgesehen: .sha256
 # und .sha512 gibt es dort nicht) – deshalb beide.
+# Zweite Quelle (Härtungsliste Punkt 112, 2026-12-04): Apache selbst nennt unter
+# archive.apache.org/dist/tika/3.3.1/ für dieselbe Datei die SHA-512
+# 33fc9b566368273607ec997518760e0ae34953169a6b82aca5a45347546002df92dda0cc2205e6f0ba1b093e47b6fc1373d587be18a224657d961a22fc26acc2;
+# die Datei mit der SHA-256 unten trägt genau diesen Wert. Bei einem
+# Versionswechsel ebenso gegenprüfen.
 #
 # IDEMPOTENT: lädt nur, was fehlt. Mehrfach ausführbar.
 #

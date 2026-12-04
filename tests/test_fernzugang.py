@@ -78,7 +78,7 @@ for d in (BIN, TIMER, SK / "etc", SK / "units", SK / "dropin", SK / "sicherung")
 # Attrappen – jede schreibt ihren Aufruf ins Protokoll
 (BIN / "nft").write_text(f"""#!/bin/sh
 eingabe=""
-[ "$1" = "-f" ] && eingabe="$(cat)"
+case "$*" in "-f -"|"-c -f -") eingabe="$(cat)" ;; esac
 printf 'nft %s\\n%s\\n--ende--\\n' "$*" "$eingabe" >> "{LOG}"
 if [ "$1" = "list" ] && [ "$2" = "ruleset" ]; then
     cat "{SK}/ruleset" 2>/dev/null

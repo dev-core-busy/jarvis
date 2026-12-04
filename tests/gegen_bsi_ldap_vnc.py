@@ -119,7 +119,7 @@ PROBEN = [
      '    if [ -n "$uid" ] && [ "$uid" != "0" ]; then echo "0, $uid"; else echo "0"; fi\n',
      '    echo "0"\n'),
     ("H11: Sperre wird nie angewendet", SKRIPT,
-     '    if _vnc_sperre_regeln "$VNC_UIDS" | nft -f -; then\n',
+     '    if _vnc_sperre_regeln "$VNC_UIDS" | nft -c -f - && _vnc_sperre_regeln "$VNC_UIDS" | nft -f -; then\n',
      '    if true; then\n'),
 ]
 

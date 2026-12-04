@@ -32,8 +32,8 @@ WAECHTER = REPO / "tests" / "test_ai_mouse_bauablage.py"
 
 # (Name, alt, neu, erwartete Trefferzahl von 'alt')
 PROBEN = [
-    ("Zwischenstaende wieder neben dem Projekt", '        --artifacts-path "$TMP/zwischen" \\\n', "", 1),
-    ("Zwischenstaende unter der Wurzel", '--artifacts-path "$TMP/zwischen"', '--artifacts-path "$WURZEL/ai-mouse/zwischen"', 1),
+    ("Zwischenstaende wieder neben dem Projekt", '"$TMP/zwischen"', '"$PROJEKT_ORDNER"', 2),
+    ("Zwischenstaende unter der Wurzel", '"$TMP/zwischen"', '"$WURZEL/ai-mouse/zwischen"', 2),
     ("Reste frueherer Baue bleiben liegen", 'rm -rf "$PROJEKT_ORDNER/obj" "$PROJEKT_ORDNER/bin"', ":", 1),
     ("nur obj/ wird geraeumt", 'rm -rf "$PROJEKT_ORDNER/obj" "$PROJEKT_ORDNER/bin"', 'rm -rf "$PROJEKT_ORDNER/obj"', 1),
     ("Arbeitsordner bleibt liegen", "trap 'rm -rf \"$TMP\"' EXIT", ":", 1),

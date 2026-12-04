@@ -666,9 +666,10 @@ check("Bedingung haengt an skuid (kein nacktes Verwerfen)",
 # Reihenfolge im Skript: Sperre steht, BEVOR x11vnc startet
 _z = SKRIPT.splitlines()
 _i_sperre = next((i for i, z in enumerate(_z)
-                  if z.startswith("    if _vnc_sperre_regeln \"$VNC_UIDS\" | nft -f -")), None)
+                  if z.startswith("    if _vnc_sperre_regeln \"$VNC_UIDS\" | nft -c -f - && "
+                                  "_vnc_sperre_regeln \"$VNC_UIDS\" | nft -f -;")), None)
 _i_start = next((i for i, z in enumerate(_z) if z.startswith("# 5. x11vnc starten")), None)
-check("Sperre wird vor dem x11vnc-Start gesetzt",
+check("Sperre wird als Entwurf geprueft, geladen – und das vor dem x11vnc-Start",
       _i_sperre is not None and _i_start is not None and _i_sperre < _i_start)
 check("Dienstbenutzer kommt aus jarvis.service",
       'VNC_UIDS="$(_vnc_erlaubte_uids "$VNC_SVC_USER")"' in SKRIPT

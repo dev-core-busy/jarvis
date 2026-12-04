@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from backend import code_schutz
+from backend import code_schutz, update_selbsttest
 
 # Im Root-Broker laeuft dieses Modul aus dessen Kopie und arbeitet am Projektbaum
 # (JARVIS_PROJECT_ROOT, gesetzt von start_jarvis_root.sh) – siehe code_schutz.
@@ -217,6 +217,13 @@ KONFLIKT_HINWEIS = (
     "die genannten Dateien auf den Stand der Software setzen "
     "(git checkout HEAD -- <datei>) und den gesicherten lokalen Stand prüfen "
     "(git stash list / git stash show -p) – danach läuft das Update wieder."
+)
+
+
+SELBSTTEST_HINWEIS = (
+    "Update abgelehnt: der neue Stand ist unvollständig und würde nicht oder nur "
+    "teilweise laufen (Selbsttest). Es wurde nichts geändert, der bisherige Stand "
+    "läuft weiter. Gefunden wurde:"
 )
 
 
@@ -551,6 +558,42 @@ def check_update() -> dict:
     }
 
 
+def _selbsttest(branch: str) -> list[str]:
+    """Den Stand auf GitHub holen und pruefen, ohne den Arbeitsbaum anzufassen.
+
+    Leer = einspielen. Das gilt auch, wenn der Test nicht LAUFEN konnte (kein Netz,
+    fremde Signatur, abweichende Historie): dafuer hat der Pull danach die
+    passende Meldung, eine zweite von hier wuerde sie verdecken. Ein Stand ohne
+    gueltige Signatur wird gar nicht erst gelesen.
+
+    Der Pull holt danach selbst noch einmal – die Signaturpruefung muss in ihm
+    sitzen (BSI H1). Kommt in diesen Sekunden ein weiterer Commit dazu, ist er
+    ungeprueft; das ist der Stand von vorher, nicht schlechter."""
+    rc, _, _ = _git("fetch", "origin", branch, timeout=60)
+    if rc != 0 or signatur_status("FETCH_HEAD") == "fehlt":
+        return []
+    rc, rev, _ = _git("rev-parse", "-q", "--verify", "FETCH_HEAD^{commit}")
+    if rc != 0 or _git("merge-base", "--is-ancestor", "HEAD", rev)[0] != 0:
+        return []
+
+    def dateien(stand: str) -> dict:
+        orte = [o for o in update_selbsttest.ORTE if _git("cat-file", "-e", f"{stand}:{o}")[0] == 0]
+        if not orte:
+            return {}
+        vor = code_schutz.git_optionen(PROJECT_ROOT) if code_schutz.gesperrt(PROJECT_ROOT) else []
+        r = subprocess.run(["git", *vor, "archive", "--format=tar", stand, "--", *orte],
+                           cwd=PROJECT_ROOT, capture_output=True, timeout=60, env=_git_umgebung())
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.decode("utf-8", "replace")[-200:])
+        return update_selbsttest.aus_archiv(r.stdout)
+
+    try:
+        return update_selbsttest.neue_maengel(dateien(rev), lambda: dateien("HEAD"))
+    except Exception as e:  # noqa: BLE001 – ein kaputter Test darf kein Update sperren
+        print(f"[Update] Selbsttest konnte nicht laufen: {e}", flush=True)
+        return []
+
+
 def _stash_count() -> int:
     """Anzahl der vorhandenen Stash-Einträge (locale-unabhängig)."""
     rc, out, _ = _git("stash", "list")
@@ -603,6 +646,15 @@ def _apply_update_gesperrt() -> dict:
     if vorab:
         return {"ok": False, "konflikt": vorab,
                 "error": KONFLIKT_HINWEIS + "\n\n" + "\n".join(vorab[:20])}
+
+    # Neuen Stand pruefen, solange noch nichts angefasst ist (Haertung, Punkt 118).
+    maengel = _selbsttest(branch)
+    if maengel:
+        rest = len(maengel) - update_selbsttest.MAX_MELDUNGEN
+        liste = maengel[:update_selbsttest.MAX_MELDUNGEN] + ([f"… und {rest} weitere"] if rest > 0 else [])
+        print("[Update] Selbsttest nicht bestanden: " + " | ".join(liste), flush=True)
+        return {"ok": False, "selbsttest": maengel, "output": "",
+                "error": SELBSTTEST_HINWEIS + "\n\n" + "\n".join(liste)}
 
     # 0. ERZEUGTE Dateien zuruecksetzen, BEVOR gestasht wird.
     #

@@ -12252,6 +12252,45 @@ async def broker_code(request: Request, user: str = Depends(require_local_auth))
     return JSONResponse(res, status_code=200 if res.get("ok") else 409)
 
 
+@app.get("/api/broker/platte/status")
+async def broker_platte_status(request: Request, user: str = Depends(require_local_auth)):
+    """Datenplatte (Haertung D4): vorhanden, verschluesselt, TPM, laufender Vorgang. Liest nur (Admin)."""
+    from backend import broker_client
+    res = await broker_client.call("broker.platte_status", {}, user=user, timeout=60)
+    if not res.get("ok"):
+        return JSONResponse({"ok": False, "error": res.get("error", "Broker nicht erreichbar")},
+                            status_code=502)
+    res.pop("type", None)
+    return JSONResponse(res)
+
+
+@app.post("/api/broker/platte")
+async def broker_platte(request: Request, user: str = Depends(require_local_auth)):
+    """Datenplatte verschluesseln (Admin). Body: {aktion: pruefen|vorbereiten|an|aus|fortsetzen,
+    modus: tpm|passphrase, passphrase, nachweis}. ``an`` und ``aus`` nur mit Freigabe-Code, den der
+    BROKER prueft. Die Passphrase erzeugt der Broker; sie steht einmal in der Antwort von
+    ``vorbereiten`` – deshalb no-store. Der Fortgang kommt ueber /api/broker/platte/status."""
+    try:
+        body = await _json_objekt(request)
+    except Exception:  # noqa: BLE001
+        body = {}
+    aktion = str(body.get("aktion") or "").strip()
+    if aktion not in ("pruefen", "vorbereiten", "an", "aus", "fortsetzen"):
+        return JSONResponse({"ok": False, "error": "aktion: pruefen|vorbereiten|an|aus|fortsetzen"}, status_code=400)
+    args = {"aktion": aktion, "by": user, "modus": str(body.get("modus") or "")[:16],
+            "passphrase": str(body.get("passphrase") or "")[:80],
+            "nachweis": str(body.get("nachweis") or "").strip()[:12]}
+    from backend import broker_client
+    res = await broker_client.call("broker.platte", args, user=user, timeout=90)
+    kopf = {"Cache-Control": "no-store"}
+    if not res.get("ok") and res.get("grund"):
+        return JSONResponse({"ok": False, "grund": res.get("grund"),
+                             "error": res.get("error", "")}, status_code=403, headers=kopf)
+    res.pop("type", None)
+    res.setdefault("meldung", res.get("error", ""))
+    return JSONResponse(res, status_code=200 if res.get("ok") else 409, headers=kopf)
+
+
 @app.get("/api/broker/mailversand/status")
 async def broker_mailversand_status(request: Request, user: str = Depends(require_local_auth)):
     """E-Mail-Versand (backend/mail_meldung.py): Postfix installiert/aktiv, lauscht

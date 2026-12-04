@@ -37,6 +37,10 @@ Meta-Operationen (Admin-UI), Regeln in backend/broker/meta.py:
 - broker.code_schutz    – {aktion: pruefen|an|aus, nachweis}; an/aus nur mit Freigabe-Code
 - broker.code_holen / broker.code_update – git fetch / Update im gesperrten Zustand
 - broker.code_auftrag   – {art: kern|skill|node, skill}: Pakete aus den Lock-Dateien
+- broker.platte_status  – Datenplatte (D4): vorhanden, verschluesselt, Weg zum Entsperren, Vorgang
+- broker.platte         – {aktion: pruefen|vorbereiten|an|aus|fortsetzen, modus, passphrase, nachweis};
+                          an/aus nur mit Freigabe-Code, die Passphrase steht einmal in der Antwort
+                          von vorbereiten (datendisk.py)
 - broker.grub           – {aktion: setzen|entfernen, nachweis}; nur mit Freigabe-Code,
                           das erzeugte Kennwort steht einmal in der Antwort (grub.py)
 - broker.mailversand_status – E-Mail-Versand: Postfix, Empfaenger, Relay, Quellen

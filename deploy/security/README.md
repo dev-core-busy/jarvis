@@ -195,6 +195,45 @@ Ausschalten auf der Konsole, falls die Oberfläche nicht erreichbar ist (als roo
 cd /usr/local/lib/jarvis-broker && JARVIS_PROJECT_ROOT=/opt/jarvis python3 -m backend.broker.code_schutz --auftrag aus konsole - root
 ```
 
+## Festplattenverschlüsselung der Datenplatte (Härtung D4)
+
+**In der Oberfläche:** *Einstellungen → KI & System → System-Einstellungen →
+Festplattenverschlüsselung* (Freigabe-Code nötig, Vorgabe aus). Verschlüsselt wird die eigene
+Datenplatte unter `/srv/jarvis` mit LUKS2, an Ort und Stelle. Die Systemplatte nicht. Regeln und
+Grenzen stehen am Anfang von `backend/broker/datendisk.py`.
+
+Entsperrt wird auf einem von zwei Wegen:
+
+| | Beim Start | Passphrase |
+|---|---|---|
+| TPM 2.0 vorhanden | der Server entsperrt selbst (gebunden an PCR 7) | nur im Notfall |
+| kein TPM | **Jarvis bleibt aus**, SSH geht | nach **jedem** Neustart von Hand |
+
+Voraussetzungen: eine Partition mit ext4, in `/etc/fstab` über `UUID=` oder `LABEL=` eingetragen,
+und Drop-ins, die `jarvis.service` und `jarvis-broker.service` an die Einhängung binden
+(`RequiresMountsFor=`). Fehlt etwas, sagt die Oberfläche, was.
+
+Nach einem Neustart ohne TPM, per SSH:
+
+```bash
+sudo jarvis-datendisk entsperren
+```
+
+Der Befehl setzt auch eine unterbrochene Umstellung fort. Weitere: `status` (Zustand) und
+`tpm-binden` (TPM neu verbinden, etwa nach einem Wechsel der Firmware). Ist die Platte gesperrt,
+meldet das die Serverüberwachung per Mail, falls der Versand eingerichtet ist.
+
+⚠ **Während des Ausschaltens** liegt der einzige Schlüsselkopf in
+`/var/lib/jarvis-datendisk/kopf-aus.img` auf der Systemplatte. Ohne diese Datei wären die Daten
+verloren; nach dem Ende löscht der Vorgang sie selbst. Fortschritt: `journalctl -u jarvis-datendisk`.
+
+Wird `cryptsetup` mitten in der Umstellung abgeschossen, steht ein Teil der Platte still. Die
+Oberfläche sagt es. Dann hilft nur ein erzwungener Neustart (`sudo jarvis-datendisk neustart`, ein
+normaler bleibt hängen) und danach das Entsperren. Daten gehen dabei nicht verloren.
+
+Probe an einer Wegwerfplatte (als root auf einem Testserver, ändert nichts an der echten):
+`python3 tests/live_datendisk.py`.
+
 ## Abhängigkeiten, CI, Node (BSI M6)
 
 - **Sicherheits-CI** `.github/workflows/sicherheit.yml` (Push, PR, wöchentlich):

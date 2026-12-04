@@ -108,6 +108,8 @@ VERLAUF_MAX = 10             # so viele Laeufe mit SSH-Fehlversuchen nennt der B
 ERINNERN_S = 24 * 3600       # anhaltender Alarm: Erinnerung im Journal
 # Geladener Satz des Ausgangsfilters (deploy/security/ausgang.sh, ABLAGE)
 AUSGANG_ABLAGE = Path("/etc/jarvis/ausgang.nft")
+CRYPTTAB = Path("/etc/crypttab")
+PLATTE_NAME = "jarvis-datendisk"   # wie NAME in broker/datendisk.py (Waechter: test_datendisk.py)
 SPERRE_S = 60                # so lange wartet ein Lauf/eine Ruecksetzung auf die Sperre
 # Befunde, die ein Administrator zuruecksetzen darf: Befund-ID -> Ereignisart.
 # NUR Ereignisse, keine Zustaende (ein Dienst, der nicht laeuft, kaeme im
@@ -293,6 +295,16 @@ def _ausgang_sperre() -> bool | None:
     return None if m is None else m.group(1) == "drop"
 
 
+def _platte_gesperrt(crypttab: Path = CRYPTTAB, karten: Path = Path("/dev/mapper")) -> bool:
+    """Ist die Datenplatte verschluesselt und noch nicht entsperrt? Dann steht Jarvis, und ohne
+    Oberflaeche sagt es dem Administrator nur diese Meldung (Haertung D4, broker/datendisk.py)."""
+    try:
+        eingerichtet = any(z.split()[:1] == [PLATTE_NAME] for z in crypttab.read_text(encoding="utf-8").splitlines())
+    except (OSError, UnicodeDecodeError):
+        return False
+    return eingerichtet and not (karten / PLATTE_NAME).exists()
+
+
 def sammeln(konf: dict, vorher: dict) -> dict:
     """Alle Eingaben eines Laufs. Getrennt von ``auswerten``, damit die
     Auswertung ohne System pruefbar ist (tests/test_ueberwachung.py)."""
@@ -325,6 +337,7 @@ def sammeln(konf: dict, vorher: dict) -> dict:
     except OSError:
         eing["aide_eingerichtet"] = None
     eing["aide"] = _lesen_roh(AIDE_ZUSTAND) or None
+    eing["platte_gesperrt"] = _platte_gesperrt()
     return eing
 
 
@@ -410,6 +423,14 @@ def _uhr(t: float) -> str:
 def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict, list[tuple[str, str]]]:
     """Neuer Zustand + Journal-Meldungen [(stufe, text)] aus den Eingaben."""
     befunde: list[dict] = []
+
+    # Zuerst: der Betreff der Mail ist der erste Befund, und hier steht, was zu tun ist. Die
+    # stehenden Dienste darunter sind nur die Folge.
+    if eing.get("platte_gesperrt"):
+        befunde.append(_befund("platte", "platte_gesperrt", "alarm",
+                               "Die Datenplatte ist nach dem Neustart noch gesperrt, Jarvis steht. "
+                               "Per SSH anmelden und ausfuehren: sudo jarvis-datendisk entsperren",
+                               befehl="sudo jarvis-datendisk entsperren"))
 
     # Dienste. Uebergaenge zaehlen nicht als Ausfall – auch "deactivating"
     # nicht: auf ECHT traf der erste Lauf am 2026-11-21 genau die 5 Sekunden

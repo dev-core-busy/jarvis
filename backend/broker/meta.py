@@ -278,6 +278,34 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
                      detail=str(erg.get("meldung", ""))[:200], peer=peer)
         return erg
+    # ── Datenplatte verschluesseln (Haertung D4, Regeln in datendisk.py) ──
+    if op == "broker.platte_status":
+        from backend.broker import datendisk
+        return datendisk.status()
+    # ``pruefen`` und ``vorbereiten`` aendern nichts (die Passphrase wird erst mit "an" gueltig).
+    # An und aus mit Freigabe-Code: an sperrt den Server im Zweifel nach jedem Neustart, aus hebt
+    # den Schutz auf. ``fortsetzen`` beendet nur, was mit Code begonnen wurde, und braucht die
+    # Passphrase. Das Audit nennt sie nie.
+    if op == "broker.platte":
+        from backend.broker import datendisk
+        aktion = str(args.get("aktion", ""))
+        if aktion == "pruefen":
+            return {"ok": True, **datendisk.vorpruefung()}
+        if aktion not in ("vorbereiten", "an", "aus", "fortsetzen"):
+            return {"ok": False, "meldung": f"Unbekannte Aktion: {aktion[:40]}"}
+        audit_key = f"{op}:{aktion}"
+        if aktion == "vorbereiten":
+            erg = datendisk.vorbereiten()
+        else:
+            if aktion != "fortsetzen":
+                fehler = _nachweis(args, by, op, audit_key, peer)
+                if fehler:
+                    return fehler
+            erg = datendisk.starten(aktion, str(args.get("passphrase", ""))[:80], str(args.get("modus", ""))[:16], wer=by)
+        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
+                     detail=str(erg.get("meldung", ""))[:200], info=f"modus={str(args.get('modus', ''))[:16]}" if aktion == "an" else "",
+                     peer=peer)
+        return erg
     # Update und Pakete im gesperrten Zustand. OHNE Code, wie bisher die
     # Update-Pille: der Dienst bestimmt nur, DASS etwas geschieht. WAS eingespielt
     # wird, steht im signierten Stand (Spitze von master, Lock-Dateien).

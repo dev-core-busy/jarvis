@@ -153,9 +153,17 @@
                 return d.wirksam ? { z: 'an' } : { z: 'teil', text: T('bsi.t_nicht_wirksam', 'eingeschaltet, aber nicht wirksam') };
             }
         },
-        {   // Funktion folgt (Betreiberentscheid 2026-12-03: vorbereiten, spaeter umsetzen)
+        {   // platten_schutz.js: verschluesselt = an, ohne angefangene Umstellung
             id: 'platte', gruppe: 'system', bezug: 'Härtung D4',
-            titel: 'Festplattenverschlüsselung', geplant: true
+            titel: 'Festplattenverschlüsselung', url: '/api/broker/platte/status', ziel: 'prof-sub-platte-hdr',
+            werten: function (d) {
+                if (!d || d.ok === false) return { z: 'unbekannt' };
+                if (!d.platte) return { z: 'aus', text: T('bsi.t_keine_platte', 'keine eigene Datenplatte') };
+                if (d.umstellung) return { z: 'teil', text: T('bsi.t_platte_laeuft', 'Umstellung noch nicht abgeschlossen') };
+                if (!d.an) return { z: 'aus' };
+                return d.modus === 'tpm' ? { z: 'an' }
+                    : { z: 'an', text: T('bsi.t_platte_hand', 'aktiv, nach jedem Neustart von Hand zu entsperren') };
+            }
         },
 
         // ── Anwendung und Meldungen ─────────────────────────────────────

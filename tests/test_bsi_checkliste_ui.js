@@ -13,7 +13,7 @@
  *      Antwortform des Backends): je Punkt der richtige Zustand; Zustand
  *      "nicht abrufbar" statt "aus", wenn ein Endpunkt scheitert; jede
  *      Adresse wird je Lauf nur einmal gefragt; Zusammenfassung und Badge;
- *      die Festplattenverschluesselung steht als "in Vorbereitung" ohne Link
+ *      die Festplattenverschluesselung nennt fehlende Platte und Entsperren von Hand
  *      und zaehlt nicht mit; "Öffnen" uebergibt das Zielelement an die
  *      Sprungfunktion der Einstellungssuche.
  *   4. Texte: jeder Punkt hat einen i18n-Schluessel (DE und EN; FR/NL
@@ -118,6 +118,7 @@ function antworten(variante) {
         '/api/security/updates': v.upd || { ok: true, pakete: [], aide: { eingerichtet: true, zustand: { zustand: 'offen', offen_anzahl: 7 } } },
         '/api/broker/grub/status': v.grub || { ok: true, eingerichtet: false },
         '/api/broker/code/status': v.code || { ok: true, an: true, wirksam: true },
+        '/api/broker/platte/status': v.platte || { ok: true, platte: true, an: true, umstellung: '', modus: 'passphrase' },
         '/api/security/sandbox': v.sandbox || { ok: true, active: true, h10: { auch_admins: true } },
         '/api/security/incidents': v.guard || { ok: true, enabled: true, heuristic: true, llm: false },
         '/api/broker/mailversand/status': v.mail || { ok: true, installiert: true, versand_an: true, quellen: ['aide', 'system'] },
@@ -126,13 +127,13 @@ function antworten(variante) {
 }
 const ERWARTET = {
     ssh_schluessel: 'an', ssh_netze: 'an', rdp: 'aus', egress: 'an', ausgang: 'teil', broker: 'an',
-    unattended: 'teil', aide: 'teil', grub: 'aus', code: 'an', platte: 'geplant',
+    unattended: 'teil', aide: 'teil', grub: 'aus', code: 'an', platte: 'an',
     sandbox: 'an', sandbox_admins: 'an', guard: 'an', mail: 'teil', anonym: 'teil',
 };
 
 const { ausschnitt } = require('./lib/seite_ausschnitt');
 const ZIELE = ['sec-sect-ssh-hdr', 'rdp-schalter', 'fw-egress', 'ausgangsfilter', 'sec-sect-broker-hdr',
-               'prof-sect-pakete-hdr', 'sec-aide', 'prof-sub-grub-hdr', 'prof-sub-code-hdr',
+               'prof-sect-pakete-hdr', 'sec-aide', 'prof-sub-grub-hdr', 'prof-sub-code-hdr', 'prof-sub-platte-hdr',
                'sec-sandbox-status', 'sec-sandbox-admins-zeile', 'sec-sect-incidents-hdr', 'prof-sect-mail-hdr',
                'anadm-pflicht'];
 const AUS = ausschnitt(HTML, ['sec-sect-bsi-hdr', 'sec-sect-bsi-body'].concat(ZIELE), {});
@@ -182,7 +183,7 @@ const warte = () => new Promise((r) => setTimeout(r, 30));
     const aideTxt = w.document.querySelector('[data-bsi-id="aide"] .bsi-zustand');
     pruefe(!!aideTxt && /7/.test(aideTxt.textContent), 'AIDE nennt die Zahl nicht erklaerter Aenderungen', aideTxt && aideTxt.textContent);
 
-    const n = PUNKTE.length - 1;  // ohne den geplanten Punkt
+    const n = B.PUNKTE.filter((p) => !p.geplant).length;
     const aktiv = Object.values(ERWARTET).filter((z) => z === 'an').length;
     const summe = w.document.getElementById('bsi-summe').textContent;
     pruefe(summe.indexOf(aktiv + ' von ' + n) >= 0, 'Zusammenfassung „' + aktiv + ' von ' + n + ' aktiv"', summe);
@@ -193,9 +194,12 @@ const warte = () => new Promise((r) => setTimeout(r, 30));
     const urls = [...new Set(B.PUNKTE.filter((p) => !p.geplant).map((p) => p.url))];
     pruefe(abrufe.length === urls.length, 'jede Adresse je Lauf nur einmal gefragt', abrufe.length + ' Abrufe fuer ' + urls.length + ' Adressen');
 
-    const platte = w.document.querySelector('[data-bsi-id="platte"]');
-    pruefe(!!platte && !platte.querySelector('[data-bsi-ziel]'), 'Festplattenverschluesselung ohne Link');
-    pruefe(!!platte && /Vorbereitung/.test(platte.textContent), 'Festplattenverschluesselung „in Vorbereitung"');
+    const platte = B.PUNKTE.find((p) => p.id === 'platte');
+    const wertung = (d) => { const e = platte.werten(d); return e.z + (e.text ? ':' + e.text : ''); };
+    pruefe(/^an:aktiv, .*von Hand/.test(wertung({ ok: true, platte: true, an: true, modus: 'passphrase' })), 'Festplattenverschluesselung ohne TPM: aktiv, aber von Hand zu entsperren');
+    pruefe(wertung({ ok: true, platte: true, an: true, modus: 'tpm' }) === 'an', '… mit TPM: aktiv');
+    pruefe(/^teil/.test(wertung({ ok: true, platte: true, an: true, umstellung: 'an' })), '… mitten in der Umstellung: teilweise');
+    pruefe(/^aus:keine eigene/.test(wertung({ ok: true, platte: false })), '… ohne Datenplatte: aus, mit Grund');
 
     // Jeder andere Punkt hat einen Link, und sein Ziel steht auf der Seite
     for (const p of B.PUNKTE.filter((x) => !x.geplant)) {

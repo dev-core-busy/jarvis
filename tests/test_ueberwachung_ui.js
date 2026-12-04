@@ -69,6 +69,7 @@ AD = "nft-aus-drop: IN= OUT=ens192 SRC=192.0.2.1 DST=203.0.113.5 PROTO=TCP SPT=1
 F = "nft-fwd-drop: IN=ens192 OUT=ens193 SRC=192.0.2.9 DST=192.0.2.1 PROTO=TCP SPT=1 DPT=80"
 k = lambda *m: [{"zeit": J - 9, "msg": x} for x in m]
 faelle = [
+    e(platte_gesperrt=True),
     e(dienste={"jarvis.service": {"enabled": "enabled", "active": "failed"}}, fehlgeschlagen=["x.service"]),
     e(platz={"/": {"frei": 3*10**9, "gesamt": 100*10**9, "geraet": 1}, "/var/log": {"fehler": "weg"}}),
     e(zert_ablauf=J + 5*86400), e(zert_ablauf=J - 2*86400), e(zert_ablauf=None, zert_fehler="Datei fehlt"),
@@ -124,7 +125,7 @@ if (ERZ.fehler) abbruch(ERZ.fehler);
 const ALLE = ERZ.befunde;
 const BADGE = ERZ.badge;
 // Arten aus auswerten(): fehlt eine, ist der MESSAUFBAU unvollstaendig (Exit 2).
-const ERWARTETE_ARTEN = ['dienst_aus', 'units_failed', 'platz', 'platz_fehler', 'zert_ablauf', 'zert_fehler',
+const ERWARTETE_ARTEN = ['platte_gesperrt', 'dienst_aus', 'units_failed', 'platz', 'platz_fehler', 'zert_ablauf', 'zert_fehler',
                          'ssh_fehl', 'out_dienst', 'out_fremd', 'out_sandbox', 'fwd_drop', 'in_drop', 'konf_fehler',
                          'aide_offen'];
 // aus_dienst/aus_drop stehen bewusst NICHT hier: fehlen sie, ist das ein Befund
@@ -258,7 +259,7 @@ const ANTW = (stufe, befunde) => ({ ok: true, eingerichtet: true, stufe, zeit: 1
         // Fehlt die Zeile, ist das ein Produktbefund (FAIL), kein Messaufbau-Fehler.
         pruefe(!!z_marke && /Fabrikam (selbst|itself)/.test(z_marke), lang + ': out_dienst nennt den gebrandeten Namen', z_marke || 'Zeile fehlt');
         // Dienstname mit Marke, nie "jarvis.service" (Meldung 2026-11-28)
-        const z_dienst = zeilen.find(z => /(läuft aber nicht|not running)/.test(z));
+        const z_dienst = zeilen.find(z => /(eingeschaltet, läuft aber nicht|enabled but not running)/.test(z));
         pruefe(!!z_dienst && /Fabrikam/.test(z_dienst) && !/jarvis/i.test(z_dienst),
                lang + ': dienst_aus nennt den Dienst mit Marke, nicht "jarvis"', z_dienst || 'Zeile fehlt');
         const z_platz = zeilen.find(z => /3[.,]0 %/.test(z) && /(frei|free)/.test(z));

@@ -5,12 +5,12 @@ Gemessen wird die AUSGELIEFERTE Seite /settings von DEV (Ziel aus .env ueber
 deploy/ziele.py, JARVIS_DEV_URL), lokal in Chrome headless. Angemeldet wird
 nicht: Token und `fetch` stehen VOR dem ersten Skript der Seite
 (`Page.addScriptToEvaluateOnNewDocument`); die Status-Endpunkte antworten mit
-gemischten Zustaenden, damit aktiv/teilweise/aus/nicht abrufbar/in Vorbereitung
+gemischten Zustaenden, damit aktiv/teilweise/aus/nicht abrufbar
 alle im Bild stehen. Am Server wird nichts geschaltet.
 
 Geprueft:
   - die Liste laedt beim Oeffnen des Reiters von selbst (Container offen),
-    15 Zeilen, keine laeuft noch nach der Wartezeit
+    eine Zeile je Punkt der Liste, keine laeuft noch nach der Wartezeit
   - keine Zeile ragt ueber den Container hinaus, Name und Link ueberlappen nicht
   - kein JS-Fehler auf der Seite
   - "Öffnen" bei GRUB wechselt in den Reiter KI & System und klappt den
@@ -103,6 +103,7 @@ try {
     if (url === '/api/me') return antwort({ username: 'jarvis', is_admin: true, permissions: {} }, 200);
     if (url === '/api/skills') return antwort({ skills: [] }, 200);
     if (url === '/api/broker/code/status') return antwort({ ok: false, error: 'Broker nicht erreichbar' }, 502);
+    if (url === '/api/broker/platte/status') return antwort({ ok: true, platte: true, an: true, umstellung: '', modus: 'passphrase' }, 200);
     if (A[url]) return antwort(A[url], 200);
     return antwort({ ok: true }, 200);
   };
@@ -217,9 +218,9 @@ with connect(ws, open_timeout=20, max_size=80_000_000) as sock:
           var b=document.querySelector('[data-settings-tab="security"]'); if(b)b.click(); return 1;})()""")
         time.sleep(1.5)
         z = js(sock, """(function(){var r=[].slice.call(document.querySelectorAll('.bsi-zeile'));
-          return {n:r.length, laeuft:r.filter(function(x){return x.getAttribute('data-bsi-z')==='laeuft';}).length,
+          return {n:r.length, punkte:window.BsiCheckliste.PUNKTE.length, laeuft:r.filter(function(x){return x.getAttribute('data-bsi-z')==='laeuft';}).length,
                   zust:r.map(function(x){return x.getAttribute('data-bsi-id')+'='+x.getAttribute('data-bsi-z');})};})()""")
-        check("15 Zeilen", z and z["n"] == 15, z)
+        check("eine Zeile je Punkt der Liste", z and z["n"] == z["punkte"] >= 10, z)
         check("keine Zeile laeuft noch (Liste hat beim Oeffnen selbst geladen)", z and z["laeuft"] == 0, z)
         check("Code-Schutz bei 502 = nicht abrufbar", z and "code=unbekannt" in z["zust"], z)
         lage = js(sock, """(function(){var body=document.getElementById('sec-sect-bsi-body').getBoundingClientRect();

@@ -77,6 +77,12 @@ PROBEN = [
      '            # Pruefung nicht moeglich = nicht bestanden (fail-closed)\n'
      '            validation["syntax_ok"] = False\n',
      '            # Pruefung nicht moeglich = nicht bestanden (fail-closed)\n'),
+    ("reflection: Modellname am Modul statt am Objekt", RF,
+     "    from backend.config import config\n    from backend.llm import provider_fuer_lauf\n",
+     "    from backend import config\n    from backend.llm import provider_fuer_lauf\n"),
+    ("Evolution: Modellname am Modul statt am Objekt", EV,
+     "    from backend.config import config\n    from backend.llm import provider_fuer_lauf\n",
+     "    from backend import config\n    from backend.llm import provider_fuer_lauf\n"),
     ("force aus Text", EM,
      'force       = kwargs.get("force") is True', 'force       = bool(kwargs.get("force", False))'),
 ]

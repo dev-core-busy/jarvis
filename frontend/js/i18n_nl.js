@@ -3250,7 +3250,7 @@ _I18N.nl = {
     "knowledge.learned.export_running_llm": "⏳ LLM-verrijking bezig – kan 1–2 minuten duren, afhankelijk van de omvang van de kennis…",
     "knowledge.learned.no_entries": "Nog geen geleerde items.",
     "knowledge.learned.save_btn": "💾 Opslaan",
-    "knowledge.learned.saved": "Opgeslagen en opnieuw geïndexeerd ✓",
+    "knowledge.learned.saved": "Opgeslagen ✓",
     "knowledge.learned.delete_confirm": "Dit geleerde item verwijderen?",
     "knowledge.learned.deleted": "Item verwijderd",
     "knowledge.learned.herkunft": "uit een gesprek van {wer}",

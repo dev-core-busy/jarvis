@@ -74,12 +74,12 @@ def decide_shell(user, cmd):
     if user in agent._LOCAL_PRIVILEGED_USERS:
         return "ALLOW"
     cmd_sh = agent._strip_heredocs(cmd)
-    shok, _shwhy = sandbox.authorize_shell(cmd)
-    if agent._LDAP_SHELL_FORBIDDEN.search(cmd):
+    shok, _shwhy, _marke = sandbox.authorize_shell(cmd)
+    if agent._forbidden_command_hit(cmd_sh):
         return "DENY"
     if not shok:
         return "DENY"
-    if agent._LDAP_SHELL_WRITE_REDIRECT.search(cmd_sh) and not agent._ldap_redirects_safe(cmd_sh):
+    if not agent._ldap_redirects_safe(cmd_sh):
         return "DENY"
     return "ALLOW"
 
@@ -133,11 +133,16 @@ def test_fs_secrets():
     allow = [
         ("write", "/tmp/report.txt"),
         ("write", str(ROOT / "data" / "documents" / "out.docx")),
-        ("read", str(ROOT / "data" / "knowledge" / "info.md")),
+        ("list", str(ROOT / "data" / "knowledge")),
         ("list", "/tmp"),
     ]
     for action, p in allow:
         check(f"ALLOW {action} {p}", decide_fs(DOMAIN_USER, action, p) == "ALLOW")
+
+    # Leserecht je Wissensgruppe (2026-12-01): der Ordner ist auflistbar, eine Datei
+    # ohne freigegebene Gruppe nicht lesbar. Diese gibt es nicht, sie hat also keine.
+    p = str(ROOT / "data" / "knowledge" / "_sec_retest_ohne_gruppe.md")
+    check(f"DENY read {p}", decide_fs(DOMAIN_USER, "read", p) == "DENY")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -271,12 +276,30 @@ def test_subagent_escalation():
     check("spawn_agent in _BLOCKED_TOOLS_FOR_LDAP", "spawn_agent" in agent._BLOCKED_TOOLS_FOR_LDAP)
     check("DENY spawn_agent (Domain)", decide_tool(DOMAIN_USER, "spawn_agent") == "DENY")
     check("ALLOW spawn_agent (Admin)", decide_tool(ADMIN_USER, "spawn_agent") == "ALLOW")
-    # Code-Beleg: Sub-Agent erbt _current_username (kein leerer = privilegierter User)
+    # Der Sub-Agent laeuft mit der Identitaet und den Rechten des Auftraggebers. Nur der
+    # Agent selbst ist eine Attrappe: ein echter luede die Skills und startete Bots.
+    from types import SimpleNamespace
+    echt = agent.JarvisAgent
+    agent.JarvisAgent = lambda **k: SimpleNamespace(agent_id="retest", state=None, _role_id="", **k)
+    try:
+        mgr = agent.AgentManager.__new__(agent.AgentManager)
+        mgr.agents, mgr.main_agent = {}, None
+        sub = mgr.spawn_sub_agent("t", "t", besitzer=DOMAIN_USER, privilegiert=False, internet=False,
+                                  sap=False, vemas=False)
+        check("Sub-Agent traegt den Auftraggeber", sub._current_username == DOMAIN_USER)
+        check("Sub-Agent eines Domain-Nutzers: keine Systemrechte, kein Internet",
+              sub._current_actor_privileged is False and sub._current_user_internet is False)
+        sub = mgr.spawn_sub_agent("t", "t")
+        check("Sub-Agent ohne Auftraggeber: keine Systemrechte", sub._current_actor_privileged is False)
+    finally:
+        agent.JarvisAgent = echt
+    # … und der Agent uebergibt sie: ohne ``besitzer`` gaelte der geteilte Hauptagent.
+    import ast
     src = (ROOT / "backend" / "agent.py").read_text(encoding="utf-8")
-    check("Sub-Agent erbt _current_username (Code)",
-          "sub._current_username = getattr(self, '_current_username', '')" in src)
-    check("spawn_sub_agent erbt Username (Code)",
-          "agent._current_username = getattr(parent, '_current_username', '')" in src)
+    rufe = [{k.arg for k in n.keywords} for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call)
+            and getattr(n.func, "attr", "") == "spawn_sub_agent"]
+    check("Agent uebergibt Auftraggeber und Rechte",
+          rufe and all({"besitzer", "privilegiert", "internet"} <= r for r in rufe), rufe)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

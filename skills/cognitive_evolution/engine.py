@@ -89,10 +89,10 @@ def _mk_provider():
     das Profil einer Rolle als auch die benutzerbezogene Wahl wirkungslos
     (siehe llm.provider_fuer_lauf).
     """
-    from backend import config as _cfg
+    from backend.config import config
     from backend.llm import provider_fuer_lauf
     provider, modell = provider_fuer_lauf()
-    return provider, (modell or _cfg.current_model or "gemini-2.0-flash")
+    return provider, (modell or config.current_model or "gemini-2.0-flash")
 
 
 def _mk_content(text: str):

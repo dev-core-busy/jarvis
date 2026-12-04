@@ -79,6 +79,10 @@ PROBEN = [
     ("Lernnotiz: Pfad nicht auf LEARNED_DIR begrenzt", MA,
      "        ziel.relative_to(LEARNED_DIR.resolve())\n    except ValueError:\n        return JSONResponse({\"error\": \"Keine Lernnotiz\"}, status_code=403)\n",
      "        pass\n    except ValueError:\n        return JSONResponse({\"error\": \"Keine Lernnotiz\"}, status_code=403)\n"),
+    ("Lernnotiz: Bearbeiten indiziert wieder", MA,
+     '        _aktivitaet(user, "wissen", "lernnotiz_bearbeitet", path)\n',
+     '        from backend.learning import _index_immediately\n        _index_immediately(resolved, content)\n'
+     '        _aktivitaet(user, "wissen", "lernnotiz_bearbeitet", path)\n'),
     ("Gedaechtnis: Sicherung behaelt den Eintrag", MA,
      "            _sh_m9.copy2(pfad, bak)\n", "            pass\n"),
     ("Gedaechtnis-Endpunkt fuer Admins", MA,

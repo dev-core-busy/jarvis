@@ -148,7 +148,7 @@ async def _llm_urteil(system_prompt: str, prompt: str) -> str:
     """Ein Aufruf an das Modell des LAUFENDEN Agenten (Rolle/Benutzerwahl),
     global nur als Rueckfall – siehe llm.provider_fuer_lauf. Fehler WERFEN:
     die Pruefung wertet jeden davon als Ablehnung."""
-    from backend import config as _cfg
+    from backend.config import config
     from backend.llm import provider_fuer_lauf
 
     class _Part:
@@ -170,7 +170,7 @@ async def _llm_urteil(system_prompt: str, prompt: str) -> str:
 
     provider, _pf_model = provider_fuer_lauf()
     response = await provider.generate_response(
-        model=_pf_model or _cfg.current_model or "gemini-2.0-flash",
+        model=_pf_model or config.current_model or "gemini-2.0-flash",
         system_prompt=system_prompt,
         contents=[inhalt],
         tools=None,

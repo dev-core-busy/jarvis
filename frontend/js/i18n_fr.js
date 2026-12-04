@@ -3249,7 +3249,7 @@ _I18N.fr = {
     "knowledge.learned.export_running_llm": "⏳ Enrichissement par LLM en cours – peut prendre 1 à 2 minutes selon la taille des connaissances…",
     "knowledge.learned.no_entries": "Aucune entrée apprise pour l'instant.",
     "knowledge.learned.save_btn": "💾 Enregistrer",
-    "knowledge.learned.saved": "Enregistré et réindexé ✓",
+    "knowledge.learned.saved": "Enregistré ✓",
     "knowledge.learned.delete_confirm": "Supprimer cette entrée apprise ?",
     "knowledge.learned.deleted": "Entrée supprimée",
     "knowledge.learned.herkunft": "issue d'une conversation de {wer}",

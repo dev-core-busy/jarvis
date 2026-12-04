@@ -27184,7 +27184,10 @@ async def read_knowledge_netzquelle(netz: str, user: str = Depends(require_auth_
 
 @app.put("/api/knowledge/file_write")
 async def write_knowledge_file(request: Request, user: str = Depends(require_knowledge_editor)):
-    """Aktualisiert den Inhalt einer gelernten Datei und re-indexiert sie in FAISS."""
+    """Aktualisiert den Inhalt einer Lernnotiz.
+
+    Indiziert NICHT: Lernnotizen gehoeren seit 2026-09-13 nicht mehr in die
+    Wissensdatenbank (siehe Kopf von ``learning.py``)."""
     from backend.learning import LEARNED_DIR, PROJECT_ROOT as LRN_ROOT
     data = await _json_objekt(request)
     path = data.get("path", "").strip()
@@ -27199,12 +27202,6 @@ async def write_knowledge_file(request: Request, user: str = Depends(require_kno
         return JSONResponse({"error": "Datei nicht gefunden"}, status_code=404)
     try:
         resolved.write_text(content, encoding="utf-8")
-        # FAISS re-indexieren
-        try:
-            from backend.learning import _index_immediately
-            _index_immediately(resolved, content)
-        except Exception:
-            pass
         _aktivitaet(user, "wissen", "lernnotiz_bearbeitet", path)
         return JSONResponse({"ok": True})
     except Exception as e:

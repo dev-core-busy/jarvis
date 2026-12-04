@@ -9,6 +9,10 @@ from backend.tools.base import BaseTool
 from backend.config import config
 
 
+# Laengste Wartezeit (Sekunden) auf das Senden einer Nachricht.
+SENDE_FRIST = 60
+
+
 # ─── Telegram-Manager ────────────────────────────────────────────────────────
 
 class TelegramBotManager:
@@ -127,21 +131,21 @@ class TelegramBotManager:
         images = []
         if self._agent_manager:
             try:
-                main_loop = None
-                # Versuche den Haupt-Event-Loop zu finden
-                try:
-                    from backend.main import _get_main_loop
-                    main_loop = _get_main_loop()
-                except Exception:
-                    pass
-
-                if main_loop and main_loop.is_running():
-                    future = asyncio.run_coroutine_threadsafe(
-                        self._run_agent(text, chat_id), main_loop
-                    )
-                    result, images = future.result(timeout=120)
+                # Der Lauf gehoert auf die Hauptschleife, nie auf die des Bots:
+                # der HTTP-Client der Modelle ist geteilt (llm._get_shared_client)
+                # und haengt an der Schleife, die seine Verbindungen geoeffnet hat.
+                # Gemessen 2026-12-04: "bound to a different event loop" hier, und
+                # nach einem Ende des Bots "Event loop is closed" auch im Chat.
+                from backend.file_watcher import hauptschleife
+                schleife = hauptschleife()
+                if schleife is None:
+                    result = "Jarvis startet noch. Bitte gleich noch einmal senden."
                 else:
-                    result, images = await self._run_agent(text, chat_id)
+                    # Warten ohne zu blockieren: future.result() hielte die
+                    # Schleife des Bots samt Abruf neuer Nachrichten an.
+                    result, images = await asyncio.wrap_future(
+                        asyncio.run_coroutine_threadsafe(
+                            self._run_agent(text, chat_id), schleife))
             except Exception as e:
                 result = f"Fehler: {e}"
 
@@ -190,13 +194,18 @@ class TelegramBotManager:
 
     async def send_message(self, chat_id: int, text: str) -> bool:
         """Sendet eine Nachricht an einen Chat."""
-        if not self._app:
+        schleife = self._loop
+        if not self._app or schleife is None or not schleife.is_running():
             return False
         try:
-            await self._app.bot.send_message(chat_id=chat_id, text=text)
+            # Gerufen wird von der Hauptschleife (Werkzeug, Erinnerungen); die
+            # Verbindungen des Bots haengen aber an SEINER Schleife. Mit Frist:
+            # endet der Bot waehrenddessen, kaeme sonst nie eine Antwort.
+            await asyncio.wait_for(asyncio.wrap_future(asyncio.run_coroutine_threadsafe(
+                self._app.bot.send_message(chat_id=chat_id, text=text), schleife)), SENDE_FRIST)
             return True
         except Exception as e:
-            print(f"[Telegram] Send-Fehler: {e}", flush=True)
+            print(f"[Telegram] Send-Fehler: {type(e).__name__}: {e}", flush=True)
             return False
 
 

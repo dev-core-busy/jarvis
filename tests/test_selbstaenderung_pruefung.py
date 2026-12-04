@@ -31,8 +31,9 @@ sys.path.insert(0, str(ROOT))
 
 # backend.config nur als Stub – der echte Import schreibt die Live-settings.json
 _cfg = types.ModuleType("backend.config")
+# current_model gibt es wie im Original NUR am Objekt. Bis 2026-12-04 trug der Stub es
+# auch am Modul und verdeckte so zwei Aufrufe, die im Dienst geworfen haetten.
 _cfg.config = types.SimpleNamespace(current_model="attrappe")
-_cfg.current_model = "attrappe"
 sys.modules["backend.config"] = _cfg
 
 ok = fehler = 0
@@ -370,6 +371,42 @@ finally:
     ev_main._engine.load_proposal, ev_main._engine.apply_proposal = alt_load, alt_apply
 check("force nur bei echtem true (\"false\", \"true\", 1, None → False)",
       gesehen == [False, False, False, False, True], gesehen)
+
+# ═══ Modellname ohne Angabe im Profil ══════════════════════════════════════
+print("\n[Modellname] kein Modell aus dem Profil -> globale Wahl, dann Vorgabe")
+
+
+class Anbieter:
+    def __init__(self):
+        self.modelle = []
+
+    async def generate_response(self, model, system_prompt, contents, tools=None, **_):
+        self.modelle.append(model)
+        return types.SimpleNamespace(parts=[types.SimpleNamespace(text="antwort")])
+
+
+_llm_vorher = sys.modules.get("backend.llm")
+_llm = types.ModuleType("backend.llm")
+sys.modules["backend.llm"] = _llm
+try:
+    for weg, ruf in (("reflection", rf._llm_urteil), ("evolution", ev._llm_call)):
+        for aus_profil, global_, soll in (("profil", "global", "profil"), ("", "global", "global"),
+                                          (None, "", "gemini-2.0-flash")):
+            anbieter = Anbieter()
+            _llm.provider_fuer_lauf = lambda a=anbieter, m=aus_profil: (a, m)
+            _cfg.config.current_model = global_
+            try:
+                antwort = lauf(ruf("system", "frage"))
+            except Exception as e:  # noqa: BLE001
+                antwort = f"{type(e).__name__}: {e}"
+            check(f"{weg}: Profil {aus_profil!r}, global {global_!r} -> {soll}",
+                  antwort == "antwort" and anbieter.modelle == [soll], (antwort, anbieter.modelle))
+finally:
+    _cfg.config.current_model = "attrappe"
+    if _llm_vorher is None:
+        sys.modules.pop("backend.llm", None)
+    else:
+        sys.modules["backend.llm"] = _llm_vorher
 
 print(f"\nBilanz: {ok} OK, {fehler} FAIL")
 import shutil  # noqa: E402

@@ -217,16 +217,9 @@ for ort in st.ORTE:
     dateien.update({x.relative_to(ROOT).as_posix(): x.read_bytes() for x in liste})
 if len(dateien) < 200:
     abbruch("nur %d Dateien gefunden" % len(dateien))
-# Alte Aufrufe ins Leere, beim ersten Lauf am 2026-12-04 gefunden; alle hinter
-# ``except Exception``. Wer einen behebt, streicht ihn hier. Nie erweitern: ein neuer
-# Eintrag ist ein Aufruf, den es nicht gibt.
-BEKANNT = {
-    "backend/main.py: backend.learning kennt _index_immediately nicht",
-    "backend/tools/reflection.py: backend.config kennt current_model nicht",
-    "skills/cognitive_evolution/engine.py: backend.config kennt current_model nicht",
-    "skills/telegram/main.py: backend.main kennt _get_main_loop nicht",
-    "deploy/security/security_retest.py: backend.agent kennt _LDAP_SHELL_WRITE_REDIRECT nicht",
-}
+# Alte Aufrufe ins Leere: fuenf beim ersten Lauf am 2026-12-04, am selben Tag behoben.
+# Nie erweitern: ein neuer Eintrag ist ein Aufruf, den es nicht gibt.
+BEKANNT: set[str] = set()
 m = {st._kern(x) for x in st.pruefen(dateien)}
 check("kein neuer Mangel (%d Dateien)" % len(dateien), not m - BEKANNT, sorted(m - BEKANNT))
 check("die Liste der bekannten ist aktuell", not BEKANNT - m, sorted(BEKANNT - m))

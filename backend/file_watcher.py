@@ -27,6 +27,11 @@ _llm_check_fn = None  # async () -> bool : aktives LLM-Profil erreichbar?
 _wa_send_fn = None     # async (path, method, data) -> dict : WhatsApp-Bridge
 
 
+def hauptschleife():
+    """Event-Loop des Dienstes fuer Aufrufer aus eigenen Threads; ``None`` vor dem Start."""
+    return _loop if _loop is not None and _loop.is_running() else None
+
+
 def init(agent_manager, broadcast_fn, llm_check_fn=None, wa_send_fn=None):
     global _agent_manager, _broadcast_fn, _llm_check_fn, _wa_send_fn
     _agent_manager = agent_manager

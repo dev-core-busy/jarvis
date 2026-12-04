@@ -286,6 +286,43 @@ check("⚠ Notiz-Name ausserhalb von LEARNED_DIR: 403, Datei bleibt", r.status_c
 r = ausfuehren("delete_learned_file", ns, _Req({"path": "data/erfahrung/liesmich.txt"}), user="admin")
 check("keine Notiz-Datei: 403", r.status_code == 403 and anders.exists())
 
+# Lernnotiz bearbeiten: speichert und indiziert NICHT (learning.py, 2026-09-13). Die
+# Attrappen nehmen jeden Weg in den Index an, damit ein Aufruf auffiele statt still zu
+# scheitern – genau so blieb der alte Aufruf bis 2026-12-04 unbemerkt.
+notiz.write_text("alt")
+INDIZIERT, AKTIV = [], []
+
+
+class _Fang(types.ModuleType):
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return lambda *a, **k: INDIZIERT.append(name)
+
+
+_fang_lern, _fang_wissen = _Fang("backend.learning"), _Fang("backend.tools.knowledge")
+_fang_lern.LEARNED_DIR, _fang_lern.PROJECT_ROOT = LD, TMP / "proj"
+_vorher = {n: sys.modules.get(n) for n in ("backend.learning", "backend.tools.knowledge")}
+sys.modules.update({"backend.learning": _fang_lern, "backend.tools.knowledge": _fang_wissen})
+try:
+    ns = {"JSONResponse": _JR, "Request": object, "Depends": lambda f: None,
+          "require_knowledge_editor": None, "_aktivitaet": lambda *a, **k: AKTIV.append(a),
+          "_liegt_unter": lambda p, w: Path(p).resolve().is_relative_to(Path(w).resolve())}
+    r = ausfuehren("write_knowledge_file", ns,
+                   _Req({"path": "data/erfahrung/2026-10/auto_lerned_1_ab.md", "content": "neu"}), user="admin")
+    check("Lernnotiz gespeichert", r.status_code == 200 and notiz.read_text() == "neu", r.inhalt)
+    check("Bearbeiten protokolliert", [a[2] for a in AKTIV] == ["lernnotiz_bearbeitet"], AKTIV)
+    check("⚠ Bearbeiten indiziert nichts", INDIZIERT == [], INDIZIERT)
+    r = ausfuehren("write_knowledge_file", ns, _Req({"path": "data/settings.json", "content": "x"}), user="admin")
+    check("⚠ Schreiben ausserhalb von LEARNED_DIR: 403, Datei bleibt",
+          r.status_code == 403 and fremd.read_text() == "{}", r.status_code)
+finally:
+    for _n, _m in _vorher.items():
+        if _m is None:
+            sys.modules.pop(_n, None)
+        else:
+            sys.modules[_n] = _m
+
 # Gedaechtnis-Eintrag loeschen
 MD = TMP / "mem"
 MD.mkdir()

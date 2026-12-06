@@ -268,13 +268,21 @@ class Gedaechtnis:
 
 # ── nft ──────────────────────────────────────────────────────────────────────
 def element_zeile(menge: str, adressen: dict[str, float], jetzt: float) -> str:
-    inhalt = ", ".join(f"{ip} timeout {max(1, int(bis - jetzt))}s" for ip, bis in sorted(adressen.items()))
+    """``expires`` immer mitgeben: ohne erneuert ``add element`` die Frist einer schon
+    eingetragenen Adresse NUR, wenn sich der Wert von ``timeout`` aendert (gemessen am
+    2026-12-06, Kernel 6.12, nft 1.1.3). Hier ist er fast immer genau eine Stunde – die
+    Adresse fiel nach der ersten Stunde aus der Menge, obwohl sie gerade wieder in einer
+    Antwort kam, und der Dienst hielt sie fuer erneuert. Auf ECHT scheiterte so ein
+    Update-Abruf an github.com (2026-12-05 15:30): der Name antwortet mit EINER
+    wechselnden Adresse."""
+    inhalt = ", ".join(f"{ip} timeout {t}s expires {t}s"
+                       for ip, t in ((ip, max(1, int(bis - jetzt))) for ip, bis in sorted(adressen.items())))
     return f"add element inet {TABELLE} {menge} {{ {inhalt} }}\n"
 
 
 def eintragen(neu: dict[str, dict[str, float]], jetzt: float) -> bool:
-    """{Menge: {ip: bis}} in den geladenen Satz. Steht eine Adresse schon drin, erneuert
-    der Kernel (6.12) dabei ihre Frist."""
+    """{Menge: {ip: bis}} in den geladenen Satz. Eine schon eingetragene Adresse bekommt
+    die neue Frist (``expires``, siehe ``element_zeile``)."""
     text = "".join(element_zeile(menge, adressen, jetzt) for menge, adressen in neu.items())
     if not text:
         return True

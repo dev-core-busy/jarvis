@@ -317,6 +317,12 @@ def innen():
         lauf("nft", "-f", "-", input=f"flush set inet jarvis_ausgang {menge}\nadd element inet jarvis_ausgang {menge} {{ {ZIEL} timeout 2s }}\n")
         check("Frist einer schon eingetragenen Adresse laesst sich erneuern",
               m.eintragen({menge: {ZIEL: time.time() + 3600}}, time.time()) and not time.sleep(2.3) and verbindet(ZIEL))
+        # ⚠ GLEICHER timeout-Wert (ECHT 2026-12-05): ohne "expires" blieb die alte Ablaufzeit
+        # stehen; die Probe darueber traf das nicht, weil sich dort der Wert aenderte.
+        j = time.time()
+        lauf("nft", "-f", "-", input=f"flush set inet jarvis_ausgang {menge}\nadd element inet jarvis_ausgang {menge} {{ {ZIEL} timeout 3600s expires 2s }}\n")
+        check("Frist wird erneuert, auch wenn der timeout-Wert gleich bleibt",
+              m.eintragen({menge: {ZIEL: j + 3600}}, j) and not time.sleep(2.3) and verbindet(ZIEL))
         check("eine unbekannte Menge ist ein Fehlschlag, kein Absturz", m.eintragen({"n_000000000000": {ZIEL: time.time() + 9}}, time.time()) is False)
     finally:
         if dienst and dienst.poll() is None:

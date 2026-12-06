@@ -6416,6 +6416,93 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                         <!-- ── Weitere Protokolle (2026-10-20). NUR LESEN, nur Administratoren.
                              Logik: frontend/js/protokolle.js, Endpunkte /api/logs/* und
                              /api/security/csp. Kein Symbol im Kopf (Emojis verboten). ── -->
+                        <!-- Benutzerverlauf (2026-12-06): was ein Benutzer in seinen Sitzungen
+                             getan hat, auch lesend – backend/zugriffs_log.py,
+                             GET /api/logs/benutzerverlauf. -->
+                        <div class="sk-sektion">
+                            <div class="kb-folder-header" style="cursor:pointer;" data-klick="plog-klappen" data-plog="bv">
+                                <span class="kb-folder-path" style="font-weight:600;" data-i18n="plog.bv.titel">Benutzerverlauf</span>
+                                <span style="margin-left:auto;margin-right:8px;display:flex;gap:4px;" data-klick="nicht-klappen">
+                                    <button id="plog-bv-refresh" class="kb-hdr-btn" data-i18n-title="telemetry.refresh_title" title="Aktualisieren"><svg class="jv-ico jv-ico-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></button>
+                                </span>
+                                <span class="kb-folder-arrow">▶</span>
+                            </div>
+                            <div id="plog-bv-body" style="display:none;padding:10px 0 4px;">
+                                <p class="kb-hint" style="margin:0 0 8px;" data-i18n="plog.bv.hint">Was ein Benutzer während seiner Anmeldung getan hat: jeder Aufruf – auch reines Ansehen, Suchen und Herunterladen –, dazu Anmeldungen, Chat-Aufträge und ausgeführte Werkzeuge, geordnet nach Sitzungen. Inhalte (Kennwörter, Texte, Dokumente) werden nie gespeichert, nur was aufgerufen wurde. Wiederholte Abrufe derselben Ansicht werden zusammengefasst. Erfasst wird ab der Einführung dieses Protokolls; auch das Ansehen dieses Verlaufs wird protokolliert.</p>
+                                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;align-items:flex-end;">
+                                    <div class="kb-form-field" style="margin:0;flex:1;min-width:120px;">
+                                        <label class="kb-label" style="margin-bottom:2px;" for="plog-bv-benutzer" data-i18n="plog.akt.benutzer">Benutzer</label>
+                                        <input id="plog-bv-benutzer" type="text" name="protokoll-bv-benutzer" autocomplete="off" maxlength="120" class="kb-input log-feld" data-tabfill-nein="beschreibt, was ein LEERES Feld bewirkt – kein Wert" data-i18n-placeholder="common.all" placeholder="Alle">
+                                    </div>
+                                    <div class="kb-form-field" style="margin:0;flex:1;min-width:140px;">
+                                        <label class="kb-label" style="margin-bottom:2px;" for="plog-bv-zeitraum" data-i18n="plog.zeitraum">Zeitraum</label>
+                                        <select id="plog-bv-zeitraum" class="kb-input log-feld"><option value="1h" data-i18n="plog.z_1h">Letzte Stunde</option><option value="24h" selected data-i18n="plog.z_24h">Letzte 24 Stunden</option><option value="7d" data-i18n="plog.z_7d">Letzte 7 Tage</option><option value="30d" data-i18n="plog.bv.z_30d">Letzte 30 Tage</option><option value="90d" data-i18n="plog.bv.z_90d">Letzte 90 Tage</option><option value="365d" data-i18n="plog.bv.z_365d">Letzte 365 Tage</option></select>
+                                    </div>
+                                    <div class="kb-form-field" style="margin:0;flex:1;min-width:140px;">
+                                        <label class="kb-label" style="margin-bottom:2px;" for="plog-bv-art" data-i18n="plog.bv.art">Umfang</label>
+                                        <select id="plog-bv-art" class="kb-input log-feld"><option value="" selected data-i18n="plog.bv.art_alle">Alles, auch Ansehen</option><option value="aenderungen" data-i18n="plog.bv.art_aend">Nur Handlungen und Änderungen</option></select>
+                                    </div>
+                                    <div class="kb-form-field" style="margin:0;flex:0 1 auto;min-width:110px;">
+                                        <label class="kb-label" style="margin-bottom:2px;" for="plog-bv-sitzung" data-i18n="plog.bv.sitzung">Sitzung</label>
+                                        <input id="plog-bv-sitzung" type="text" name="protokoll-bv-sitzung" autocomplete="off" maxlength="12" class="kb-input log-feld" data-tabfill-nein="beschreibt, was ein LEERES Feld bewirkt – kein Wert" data-i18n-placeholder="common.all" placeholder="Alle">
+                                    </div>
+                                    <div class="kb-form-field" style="margin:0;flex:0 1 auto;min-width:110px;">
+                                        <label class="kb-label" style="margin-bottom:2px;" for="plog-bv-ip" data-i18n="telemetry.sprot_ip">IP-Adresse</label>
+                                        <input id="plog-bv-ip" type="text" name="protokoll-bv-ip" autocomplete="off" maxlength="60" class="kb-input log-feld" data-tabfill-nein="beschreibt, was ein LEERES Feld bewirkt – kein Wert" data-i18n-placeholder="common.all" placeholder="Alle">
+                                    </div>
+                                    <div class="kb-form-field" style="margin:0;flex:1;min-width:140px;">
+                                        <label class="kb-label" style="margin-bottom:2px;" for="plog-bv-suche" data-i18n="plog.journal.suche">Enthält</label>
+                                        <input id="plog-bv-suche" type="text" name="protokoll-bv-suche" autocomplete="off" maxlength="200" class="kb-input log-feld">
+                                    </div>
+                                    <button id="plog-bv-apply" class="kb-btn-action log-feld" style="padding:0 12px;" data-i18n="common.apply">Anwenden</button>
+                                    <button id="plog-bv-csv" class="kb-btn-action log-feld" style="padding:0 12px;" data-i18n="plog.bv.csv">Als CSV speichern</button>
+                                    <span id="plog-bv-count" class="kb-hint" style="margin:0;"></span>
+                                </div>
+                                <div id="plog-bv-status" class="plog-status" role="status"></div>
+                                <div id="plog-bv-fehler" class="sprot-fehler" role="alert" style="display:none;"></div>
+                                <div class="kb-label" style="margin:6px 0 2px;" data-i18n="plog.bv.sitzungen">Sitzungen im Zeitraum</div>
+                                <div style="overflow-x:auto;max-height:220px;overflow-y:auto;margin-bottom:10px;">
+                                    <table id="plog-bvs-table" class="audit-table">
+                                        <thead>
+                                            <tr>
+                                                <th data-i18n="plog.bv.sitzung">Sitzung</th>
+                                                <th data-i18n="telemetry.audit_user_label">Benutzer</th>
+                                                <th data-i18n="plog.bv.angemeldet">Angemeldet</th>
+                                                <th data-i18n="plog.bv.letzte">Letzte Aktion</th>
+                                                <th data-i18n="plog.bv.abgemeldet">Abgemeldet</th>
+                                                <th data-i18n="plog.bv.anzahl">Aufrufe</th>
+                                                <th data-i18n="plog.bv.aenderungen">Änderungen</th>
+                                                <th data-i18n="plog.akt.herkunft">Herkunft</th>
+                                                <th data-i18n="plog.bv.programm">Programm</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="plog-bvs-tbody">
+                                            <tr><td colspan="9" class="audit-empty" data-i18n="common.loading">Lädt…</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div style="overflow-x:auto;max-height:520px;overflow-y:auto;">
+                                    <table id="plog-bv-table" class="audit-table">
+                                        <thead>
+                                            <tr>
+                                                <th data-i18n="telemetry.audit_col_time">Zeit</th>
+                                                <th data-i18n="telemetry.audit_user_label">Benutzer</th>
+                                                <th data-i18n="plog.bv.sitzung">Sitzung</th>
+                                                <th data-i18n="plog.bv.quelle">Art</th>
+                                                <th data-i18n="plog.akt.aktion">Aktion</th>
+                                                <th data-i18n="telemetry.sprot_details">Details</th>
+                                                <th data-i18n="plog.bv.ergebnis">Ergebnis</th>
+                                                <th data-i18n="plog.akt.herkunft">Herkunft</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="plog-bv-tbody">
+                                            <tr><td colspan="8" class="audit-empty" data-i18n="common.loading">Lädt…</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Aktivitaeten (2026-11-04): wer hat was an gemeinsamen Bestaenden
                              geaendert – backend/aktivitaet.py, GET /api/logs/aktivitaet. -->
                         <div class="sk-sektion">
@@ -7444,15 +7531,15 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=601"></script>
-    <script src="/static/js/i18n_fr.js?v=75"></script>
-    <script src="/static/js/i18n_nl.js?v=59"></script>
+    <script src="/static/js/i18n.js?v=603"></script>
+    <script src="/static/js/i18n_fr.js?v=77"></script>
+    <script src="/static/js/i18n_nl.js?v=61"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
     <script src="/static/js/audit.js?v=7"></script>
     <script src="/static/js/sicherheitsprotokoll.js?v=7"></script>
-    <script src="/static/js/protokolle.js?v=8"></script>
+    <script src="/static/js/protokolle.js?v=11"></script>
     <script src="/static/js/token_verbrauch.js?v=7"></script>
     <script src="/static/js/fehleranalyse.js?v=6"></script>
     <script src="/static/js/kbgroups.js?v=7"></script>

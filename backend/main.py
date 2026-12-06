@@ -1856,8 +1856,38 @@ async def _sicherheits_protokoll_mw(request: Request, call_next):
                                                        request.method, pfad))
     except Exception as e:  # noqa: BLE001
         print(f"[Sicherheit] Admin-Aenderung nicht protokollierbar: {e}", flush=True)
+    # Zugriffsprotokoll: Admin-Kennzeichen und Vorgaenge der Anfrage – nur
+    # diese Middleware kennt sie (backend/zugriffs_log.py).
+    try:
+        from backend import zugriffs_log as _zl
+        _zl.uebernehmen(admin=True if halter.get("admin") else None,
+                        vorgaenge=list(halter.get("vorgaenge") or []))
+    except Exception:  # noqa: BLE001
+        pass
     return response
 
+
+def _zugriff_route(scope) -> tuple:
+    """(Routenmuster, Endpunkt, Pfadparameter) fuer das Zugriffsprotokoll –
+    wie ``_sprot_route``, zusaetzlich mit dem Muster (``/api/x/{id}``)."""
+    for r in getattr(app, "router", app).routes:
+        try:
+            treffer, teil = r.matches(scope)
+        except Exception:  # noqa: BLE001
+            continue
+        if getattr(treffer, "name", "") == "FULL":
+            return (getattr(r, "path", ""), getattr(r, "endpoint", None),
+                    dict((teil or {}).get("path_params") or {}))
+    return "", None, {}
+
+
+# Zugriffsprotokoll (Betreiber 2026-12-06): je Anfrage eines angemeldeten
+# Benutzers eine Zeile – auch lesend. Direkt INNERHALB der Pfad-Schicht
+# registriert: der Log-Kontext ist offen, und jede Schicht, die ein Token
+# prueft (Cookie, Zugangsregel, Routen), liegt weiter innen und findet den Halter.
+from backend import zugriffs_log as _zugriffs_log
+_zugriffs_log.aufloeser_setzen(_zugriff_route)
+app.add_middleware(_zugriffs_log.ZugriffsMiddleware)
 
 app.add_middleware(_AnfragePfadMiddleware)
 
@@ -2018,6 +2048,13 @@ def verify_token(token: str) -> str | None:
             _sitzung_kontext.set((_norm_login(username), _sitzung.admin_erhoeht(sig),
                                   _sitzung.ohne_admin(sig)))
             _sitzung_herkunft.set((_norm_login(username), int(ts), _sitzung.schluessel(sig)))
+            # Zugriffsprotokoll: Benutzer und Sitzung der Anfrage. Eigenes try –
+            # der breite except unten machte aus jedem Fehler "Token ungueltig".
+            try:
+                from backend import zugriffs_log as _zl
+                _zl.vermerken(_norm_login(username), int(ts), _sitzung.schluessel(sig))
+            except Exception:  # noqa: BLE001
+                pass
             _halter = _admin_anfrage.get()
             if _halter is not None:
                 _halter.setdefault("sitzung", _norm_login(username))
@@ -2643,6 +2680,11 @@ async def require_auth_or_agent(request: Request) -> str:
             raise HTTPException(status_code=403, detail="NOT_AUTHORIZED")
         return username
     if _verify_agent_api_key(request):
+        try:
+            from backend import zugriffs_log as _zl
+            _zl.vermerken("api")
+        except Exception:  # noqa: BLE001
+            pass
         return "api"
     raise HTTPException(status_code=401, detail="Nicht authentifiziert")
 
@@ -3649,6 +3691,12 @@ def _query_benutzer(request: Request) -> str | None:
         if name:
             if sitz is not None:
                 _sitzung_herkunft.set((_norm_login(name), sitz[0], sitz[1]))
+            try:
+                from backend import zugriffs_log as _zl
+                _zl.vermerken(_norm_login(name), sitz[0] if sitz else None,
+                              sitz[1] if sitz else "")
+            except Exception:  # noqa: BLE001
+                pass
             # ⚠ Code-Review 2026-10-07: der Schluessel bringt die Einschraenkung
             # SEINER Sitzung mit (App/ohne 2FA). Ohne diesen Kontext galten beim
             # Einloesen die Admin-Rechte des KONTOS – `_user_is_admin` sah
@@ -9833,6 +9881,16 @@ async def startup_mcp():
 async def shutdown_mcp():
     """MCP-Server beim Herunterfahren trennen."""
     await mcp_manager.disconnect_all()
+
+
+@app.on_event("shutdown")
+async def shutdown_zugriffs_log():
+    """Offene Wiederholungen des Zugriffsprotokolls beim Stopp nachtragen."""
+    try:
+        from backend import zugriffs_log
+        zugriffs_log.nachtragen()
+    except Exception as e:  # noqa: BLE001
+        print(f"[Zugriff] Nachtrag beim Stopp fehlgeschlagen: {e}", flush=True)
 
 @app.get("/api/mcp/servers")
 async def get_mcp_servers(user: str = Depends(require_local_auth)):
@@ -35274,6 +35332,32 @@ async def protokoll_aktivitaet(limit: int = 200, bereich: str = "", benutzer: st
                                   suche[:200])
     return JSONResponse({"ok": True, "gesamt": erg["gesamt"], "bereiche": erg["bereiche"],
                          "eintraege": _mit_anzeigenamen_feld(erg["eintraege"], "benutzer")})
+
+
+_VERLAUF_ZEITRAEUME = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400,
+                       "90d": 90 * 86400, "365d": 365 * 86400}
+
+
+@app.get("/api/logs/benutzerverlauf")
+async def protokoll_benutzerverlauf(benutzer: str = "", sitzung: str = "", ip: str = "",
+                                    zeitraum: str = "24h", art: str = "", suche: str = "",
+                                    limit: int = 500, _u: str = Depends(require_local_auth)):
+    """Benutzerverlauf: was ein Benutzer in seinen Sitzungen getan hat.
+
+    Fuehrt Zugriffsprotokoll (jede Anfrage, auch lesend), Sicherheitsprotokoll
+    und Chat-Auftraege/Werkzeuge zu einer Zeitleiste zusammen, dazu die
+    Sitzungen im Zeitraum (backend/zugriffs_log.py). Nur Administratoren – und
+    diese Abfrage steht selbst im Zugriffsprotokoll (wer wen angesehen hat)."""
+    from backend import zugriffs_log
+    spanne = _VERLAUF_ZEITRAEUME.get(zeitraum, 86400)
+    bis = time.time()
+    erg = await asyncio.to_thread(
+        zugriffs_log.verlauf, benutzer=benutzer[:120], sitzung=sitzung[:12], ip=ip[:60],
+        von=bis - spanne, bis=bis, nur_aenderungen=(art == "aenderungen"),
+        suche=suche[:200], limit=max(1, min(int(limit or 500), 5000)))
+    return JSONResponse({"ok": True, "gesamt": erg["gesamt"], "von": erg["von"], "bis": erg["bis"],
+                         "eintraege": _mit_anzeigenamen_feld(erg["eintraege"], "benutzer"),
+                         "sitzungen": _mit_anzeigenamen_feld(erg["sitzungen"], "benutzer")})
 
 
 @app.get("/api/logs/code_fixes")

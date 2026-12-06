@@ -217,6 +217,72 @@ async function oeffne(d, name) {
     pruefe(fj.style.display !== 'none', 'Fehler verschwindet nicht von selbst');
     w.close();
 
+    abschnitt('9b. Benutzerverlauf (2026-12-06)');
+    const BV = Object.assign({}, DATEN, { '/api/logs/benutzerverlauf': { ok: true, gesamt: 7, von: 1, bis: 2,
+        sitzungen: [
+            { sitzung: 'aaaa11112222', benutzer: 'max', benutzer_anzeige: 'FIRMA\\max', angemeldet: 1796500000,
+              erste: 1796500000, letzte: 1796503000, ips: ['192.0.2.5'], programme: ['Mozilla/5.0 Probe'],
+              anzahl: 12, aenderungen: 2, abgemeldet: null }],
+        eintraege: [
+            { ts: 1796503000, quelle: 'zugriff', benutzer: 'max', benutzer_anzeige: 'FIRMA\\max', sitzung: 'aaaa11112222',
+              ip: '192.0.2.5', aktion: 'Dokument anzeigen', objekt: 'id=7', status: 200, aenderung: false,
+              methode: 'GET', pfad: '/api/wissen/dok/7<img src=x onerror="window.__xss=1">',
+              details: { query: { q: 'vertrag' }, wiederholt: 2, offen: 4 } },
+            { ts: 1796502900, quelle: 'zugriff', benutzer: 'max', sitzung: 'aaaa11112222', ip: '192.0.2.5',
+              aktion: 'Dokument anzeigen', objekt: '', status: 200, aenderung: false, methode: 'GET',
+              pfad: '/api/wissen/dok/8', details: { nachtrag: true, wiederholt: 3 } },
+            { ts: 1796502800, quelle: 'zugriff', benutzer: 'max', sitzung: 'aaaa11112222', ip: '192.0.2.5',
+              aktion: 'Dokument loeschen', objekt: '=HYPERLINK("http://x")', status: 403, aenderung: true,
+              methode: 'DELETE', pfad: '/api/wissen/dok/7', details: { admin: true } },
+            { ts: 1796502700, quelle: 'sicherheit', benutzer: 'max', sitzung: '', ip: '192.0.2.5',
+              aktion: 'anmeldung', objekt: '', status: 'ok', aenderung: true, methode: '', pfad: '', details: {} },
+            { ts: 1796502600, quelle: 'chat', benutzer: 'max', sitzung: '', ip: '192.0.2.5',
+              aktion: 'chat_auftrag', objekt: 'Fasse Dokument 7 zusammen', status: '', aenderung: true,
+              methode: '', pfad: '', details: {} }] } });
+    ({ w, d, rufe } = baue(BV));
+    w.applyLang();
+    const bvOffen = await oeffne(d, 'bv');
+    await warte(80);
+    pruefe(bvOffen, 'Kopf klappt den Benutzerverlauf auf');
+    const bvRuf = rufe.filter((u) => u.startsWith('/api/logs/benutzerverlauf')).pop() || '';
+    pruefe(/zeitraum=24h/.test(bvRuf) && /limit=\d+/.test(bvRuf), 'Abruf mit Zeitraum und Deckel', bvRuf);
+    const bvRows = d.querySelectorAll('#plog-bv-tbody tr');
+    pruefe(bvRows.length === 5, 'fuenf Zeilen gezeichnet', bvRows.length);
+    const bvText = d.getElementById('plog-bv-tbody').textContent;
+    ['Ansehen', 'Änderung', 'Sicherheit', 'Chat-Auftrag', 'Anmeldung', 'q=vertrag',
+     'dazwischen 2× wiederholt', 'seitdem 4× wiederholt', 'zuvor 3× wiederholt (nachgetragen)',
+     'mit Administrator-Rechten', 'Fasse Dokument 7 zusammen'].forEach((t) =>
+        pruefe(bvText.includes(t), 'Zeile zeigt: ' + t));
+    pruefe(w.__xss === undefined && !d.querySelector('#plog-bv-tbody img'), 'Pfad nur als Text (kein Markup)');
+    pruefe(bvRows[2] && bvRows[2].className === 'sprot-zeile-warn', 'abgewiesene Aenderung (403) hervorgehoben');
+    const sRows = d.querySelectorAll('#plog-bvs-tbody tr');
+    pruefe(sRows.length === 1 && /nicht abgemeldet/.test(sRows[0].textContent) && /12/.test(sRows[0].textContent)
+           && /192\.0\.2\.5/.test(sRows[0].textContent), 'Sitzungstabelle: offen, Aufrufe, Adresse',
+           sRows[0] && sRows[0].textContent);
+    const sKnopf = sRows[0] && sRows[0].querySelector('button');
+    if (sKnopf) sKnopf.click();
+    await warte(60);
+    pruefe(d.getElementById('plog-bv-sitzung').value === 'aaaa11112222'
+           && /sitzung=aaaa11112222/.test(rufe.filter((u) => u.startsWith('/api/logs/benutzerverlauf')).pop()),
+           'Klick auf die Sitzung filtert und laedt neu');
+    const art = d.getElementById('plog-bv-art');
+    art.value = 'aenderungen';
+    art.dispatchEvent(new w.Event('change'));
+    await warte(60);
+    pruefe(/art=aenderungen/.test(rufe.filter((u) => u.startsWith('/api/logs/benutzerverlauf')).pop()),
+           'Umfang "nur Handlungen" geht an den Server');
+    let blob = null;
+    w.URL.createObjectURL = (b) => { blob = b; return 'blob:x'; };
+    w.URL.revokeObjectURL = () => {};
+    w.HTMLAnchorElement.prototype.click = function () {};
+    d.getElementById('plog-bv-csv').click();
+    await warte(30);
+    const csv = blob ? await new Promise((res) => { const r = new w.FileReader(); r.onload = () => res(r.result); r.readAsText(blob); }) : '';
+    pruefe(/^﻿?"zeit";"benutzer";"sitzung"/.test(csv), 'CSV mit Kopfzeile', csv.slice(0, 60));
+    pruefe(csv.includes('"\'=HYPERLINK(""http://x"")'), 'CSV: Formel-Anfang entschaerft und Anfuehrungszeichen verdoppelt');
+    pruefe(csv.split('\r\n').length === 6, 'CSV: eine Zeile je Eintrag', csv.split('\r\n').length);
+    w.close();
+
     abschnitt('10. i18n');
     const schl = new Set();
     const sekHtml = HTML.split('Weitere Protokolle (2026-10-20)')[1].split('id="btn-tele-refresh"')[0];

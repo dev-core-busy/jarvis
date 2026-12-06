@@ -660,6 +660,26 @@ _lf.tresor.platzhalter(GEHEIM, "PERSON")
 _anon.ablegen(_lf)
 check(len(_af.liste(1000)) == _vorher, "Anonymisierer-Lauf mit sensibel=True legt nichts ab")
 
+# Zugriffsprotokoll (backend/zugriffs_log.py, 2026-12-06): Adressparameter
+# koennen Suchbegriffe tragen – im sensiblen Lauf bleiben nur ihre NAMEN.
+section("Zugriffsprotokoll")
+from backend import zugriffs_log as _zl  # noqa: E402
+_zl.DATEI = TMP / "zugriff.jsonl"
+_zl._syslog = types.SimpleNamespace(info=lambda *a, **k: None)
+if TMP not in _zl.DATEI.parents:
+    abbruch("zugriffs_log.DATEI liegt nicht im Sandkasten")
+_scope = {"type": "http", "method": "GET", "path": "/api/suche", "client": ("203.0.113.5", 1),
+          "query_string": ("q=" + GEHEIM).encode(), "headers": []}
+_zl.erfassen(_scope, {"benutzer": "m", "sitzung": "s1"}, 200, 10, time.time(), time.time())
+check(GEHEIM in lesen(_zl.DATEI), "Positivkontrolle: ausserhalb des sensiblen Laufs steht der Suchbegriff im Zugriffsprotokoll")
+_zl.DATEI.write_text("")
+_zl._wiederholt.clear()
+with sensibel.scope(True):
+    _e = _zl.erfassen(dict(_scope, path="/api/suche2"), {"benutzer": "m", "sitzung": "s1"}, 200, 10,
+                      time.time(), time.time())
+check(_e is not None and GEHEIM not in lesen(_zl.DATEI) and '"q"' in lesen(_zl.DATEI),
+      "im sensiblen Lauf: nur der Parametername, kein Wert")
+
 # Frontend: chat.js – jeder Speicherweg prueft zuerst den sensiblen Chat
 _acorn_test = ROOT / "tests" / "test_sensibel_chat.js"
 if _acorn_test.exists():

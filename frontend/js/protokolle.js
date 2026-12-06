@@ -1,6 +1,8 @@
 /**
  * Weitere Protokolle unter Einstellungen -> Protokolle (nur lesen).
  *
+ *   bv       – Benutzerverlauf: was ein Benutzer in seinen Sitzungen getan hat
+ *              (GET /api/logs/benutzerverlauf, backend/zugriffs_log.py)
  *   akt      – Aktivitaeten: wer hat was an gemeinsamen Bestaenden geaendert
  *              (GET /api/logs/aktivitaet, backend/aktivitaet.py)
  *   journal  – Dienst-Journal (GET /api/logs/journal, ueber den Root-Broker)
@@ -153,8 +155,164 @@ window.Protokolle = (function () {
         sel.value = gewaehlt;
     }
 
+    // ── Benutzerverlauf: Hilfen ─────────────────────────────────────────────
+    var LESEND = { GET: 1, HEAD: 1, OPTIONS: 1 };
+
+    function bvQuelle(e) {
+        if (e.quelle === 'sicherheit') return badge(T('plog.bv.q_sicherheit', 'Sicherheit'), 'warn');
+        if (e.quelle === 'chat') return badge(T('plog.bv.q_chat', 'Chat'), 'neutral');
+        if (LESEND[e.methode]) return badge(T('plog.bv.q_ansehen', 'Ansehen'), 'neutral');
+        return badge(T('plog.bv.q_aenderung', 'Änderung'), 'warn');
+    }
+
+    function bvAktion(e) {
+        if (e.quelle === 'sicherheit') return T('sprot.art.' + e.aktion, e.aktion);
+        if (e.quelle === 'chat') {
+            return e.aktion === 'chat_auftrag' ? T('plog.bv.chat_auftrag', 'Chat-Auftrag')
+                                               : T('plog.bv.werkzeug', 'Werkzeug ausgeführt');
+        }
+        return e.aktion || e.pfad || '';
+    }
+
+    function bvDetails(e) {
+        var d = e.details || {}, teile = [];
+        if (e.objekt) teile.push(e.objekt);
+        if (e.quelle === 'zugriff') {
+            var q = d.query || {};
+            var qs = Object.keys(q).map(function (k) { return k + '=' + q[k]; }).join(', ');
+            if (qs) teile.push(qs);
+            (d.vorgaenge || []).forEach(function (v) { teile.push(v); });
+            if (d.nachtrag) teile.push(T('plog.bv.nachtrag', 'zuvor {n}× wiederholt (nachgetragen)').replace('{n}', d.wiederholt));
+            else if (d.wiederholt) teile.push(T('plog.bv.wiederholt', 'dazwischen {n}× wiederholt').replace('{n}', d.wiederholt));
+            if (d.offen) teile.push(T('plog.bv.offen', 'seitdem {n}× wiederholt').replace('{n}', d.offen));
+            if (d.admin) teile.push(T('plog.bv.admin', 'mit Administrator-Rechten'));
+            teile.push((e.methode || '') + ' ' + (e.pfad || ''));
+        } else {
+            Object.keys(d).forEach(function (k) {
+                if (k !== 'herkunft') teile.push(k + ': ' + aktWert(d[k]));
+            });
+        }
+        return teile.filter(Boolean).join(' · ');
+    }
+
+    function bvSitzungKnopf(s) {
+        if (!s) return '—';
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'kb-hdr-btn';
+        b.style.fontFamily = 'monospace';
+        b.textContent = s;
+        b.title = T('plog.bv.sitzung_filtern', 'Nur diese Sitzung zeigen');
+        b.addEventListener('click', function () {
+            var f = $('plog-bv-sitzung');
+            if (f) f.value = s;
+            laden('bv');
+        });
+        return b;
+    }
+
+    function bvErgebnis(e) {
+        var s = e.status;
+        if (s === undefined || s === null || s === '') return '—';
+        var n = parseInt(s, 10);
+        if (!isNaN(n) && n >= 400) return badge(String(s), 'warn');
+        return String(s);
+    }
+
+    function bvSitzungenZeichnen(liste) {
+        var tbody = $('plog-bvs-tbody');
+        if (!tbody) return;
+        tbody.textContent = '';
+        if (!liste.length) {
+            var tr = document.createElement('tr'), td = document.createElement('td');
+            td.colSpan = 9;
+            td.className = 'audit-empty';
+            td.textContent = T('plog.bv.keine_sitzung', 'Keine Sitzung im Zeitraum.');
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+            return;
+        }
+        liste.forEach(function (g) {
+            var prog = (g.programme || []).map(function (p) { return String(p).slice(0, 60); }).join(' | ');
+            tbody.appendChild(zeile([
+                bvSitzungKnopf(g.sitzung),
+                g.benutzer_anzeige || g.benutzer || '',
+                { inhalt: g.angemeldet ? zeit(g.angemeldet) : zeit(g.erste), klasse: 'audit-ts' },
+                { inhalt: zeit(g.letzte), klasse: 'audit-ts' },
+                { inhalt: g.abgemeldet ? zeit(g.abgemeldet) : T('plog.bv.nicht_abgemeldet', 'nicht abgemeldet'), klasse: 'audit-ts' },
+                String(g.anzahl || 0),
+                String(g.aenderungen || 0),
+                { inhalt: (g.ips || []).join(', '), klasse: 'audit-ts' },
+                { inhalt: prog, klasse: 'plog-text' }]));
+        });
+    }
+
+    // CSV fuer die Weitergabe (Revision, Datenschutz). Zellen, die mit = + - @
+    // beginnen, bekommen ein Hochkomma: eine Tabellenkalkulation wuerde sie
+    // sonst als Formel ausfuehren (Pfade und Suchbegriffe stammen von Benutzern).
+    function csvZelle(v) {
+        var s = (v === undefined || v === null) ? '' : String(v);
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+    }
+
+    function bvCsv() {
+        var d = letzte.bv;
+        if (!d || !(d.eintraege || []).length) return;
+        var kopf = ['zeit', 'benutzer', 'sitzung', 'art', 'aktion', 'details', 'methode', 'pfad', 'ergebnis', 'ip'];
+        var zeilen = [kopf.map(csvZelle).join(';')];
+        d.eintraege.forEach(function (e) {
+            var iso = new Date((e.ts || 0) * 1000).toISOString();
+            zeilen.push([iso, e.benutzer_anzeige || e.benutzer, e.sitzung, e.quelle, bvAktion(e),
+                         bvDetails(e), e.methode, e.pfad, e.status, e.ip].map(csvZelle).join(';'));
+        });
+        var blob = new Blob(['﻿' + zeilen.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        var a = document.createElement('a');
+        var stempel = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'benutzerverlauf-' + stempel + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+    }
+
     // ── Quellen ────────────────────────────────────────────────────────────
     var QUELLEN = {
+        bv: {
+            url: function () {
+                var p = new URLSearchParams({ limit: '1000', zeitraum: wert('plog-bv-zeitraum') || '24h' });
+                var u = wert('plog-bv-benutzer'), s = wert('plog-bv-sitzung'), i = wert('plog-bv-ip'),
+                    umfang = wert('plog-bv-art'), q = wert('plog-bv-suche');
+                if (u) p.set('benutzer', u);
+                if (s) p.set('sitzung', s);
+                if (i) p.set('ip', i);
+                if (umfang) p.set('art', umfang);
+                if (q) p.set('suche', q);
+                return '/api/logs/benutzerverlauf?' + p.toString();
+            },
+            binden: function () {
+                var c = $('plog-bv-csv');
+                if (c) c.addEventListener('click', bvCsv);
+            },
+            zeichnen: function (d) {
+                var liste = d.eintraege || [];
+                zaehler('bv', liste.length, d.gesamt);
+                status('bv', []);
+                bvSitzungenZeichnen(d.sitzungen || []);
+                fuellen('bv', liste.map(function (e) {
+                    var n = parseInt(e.status, 10);
+                    var warn = e.quelle === 'sicherheit' || (!isNaN(n) && n >= 400);
+                    return zeile([{ inhalt: zeit(e.ts), klasse: 'audit-ts' },
+                                  e.benutzer_anzeige || e.benutzer || '',
+                                  bvSitzungKnopf(e.sitzung),
+                                  bvQuelle(e),
+                                  bvAktion(e),
+                                  { inhalt: bvDetails(e), klasse: 'plog-text' },
+                                  bvErgebnis(e),
+                                  { inhalt: e.ip || '', klasse: 'audit-ts' }], warn);
+                }), T('plog.bv.leer', 'Keine Einträge – im Zeitraum war niemand angemeldet, oder der Filter passt auf nichts.'));
+            }
+        },
         akt: {
             url: function () {
                 var p = new URLSearchParams({ limit: '300' });
@@ -389,6 +547,7 @@ window.Protokolle = (function () {
     function binden(name) {
         if (gebunden[name]) return;
         gebunden[name] = true;
+        if (QUELLEN[name] && QUELLEN[name].binden) QUELLEN[name].binden();
         var r = $('plog-' + name + '-refresh');
         if (r) r.addEventListener('click', function () { laden(name); });
         var a = $('plog-' + name + '-apply');

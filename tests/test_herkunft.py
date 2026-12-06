@@ -240,6 +240,18 @@ try:
     ak = json.loads(AK.DATEI.read_text().splitlines()[-1])
     pruefe(ak["details"].get("ip") == "203.0.113.60", "Aktivitaet: uebergebene Adresse bleibt")
 
+    # Zugriffsprotokoll (backend/zugriffs_log.py, 2026-12-06): EINE Schreibstelle
+    from backend import zugriffs_log as ZL
+    ZL.DATEI = TMP / "zugriff.jsonl"
+    ZL._syslog = types.SimpleNamespace(info=lambda *a, **k: None)
+    ZL.schreiben({"ts": 1, "benutzer": "tor.probe", "methode": "GET", "pfad": "/api/x"})
+    zg = json.loads(ZL.DATEI.read_text().splitlines()[-1])
+    pruefe(zg.get("ip") == "192.0.2.15" and (zg.get("herkunft") or {}).get("beleg") == "logind",
+           "Zugriffsprotokoll: ohne Adresse traegt der Eintrag die Gegenstelle mit Beleg")
+    ZL.schreiben({"ts": 1, "benutzer": "max", "ip": "203.0.113.61", "methode": "GET", "pfad": "/api/x"})
+    zg = json.loads(ZL.DATEI.read_text().splitlines()[-1])
+    pruefe(zg.get("ip") == "203.0.113.61" and zg.get("herkunft"), "Zugriffsprotokoll: uebergebene Adresse bleibt, Herkunft dazu")
+
     # Anonymisierer: Forensik-Ablage (backend/anonym_forensik.py, 2026-12-03)
     from backend import anonym_forensik as AF
     AF.DATA_DIR = TMP

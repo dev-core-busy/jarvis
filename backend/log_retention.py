@@ -121,6 +121,7 @@ def run_all() -> dict:
                      ("csp_berichte", _prune_csp_berichte),
                      ("update_verlauf", _prune_update_verlauf),
                      ("aktivitaet", _prune_aktivitaet),
+                     ("zugriff", _prune_zugriff),
                      ("token_verbrauch", _prune_token_verbrauch),
                      ("anonym_forensik", _prune_anonym_forensik)):
         try:
@@ -237,3 +238,10 @@ def _prune_aktivitaet(cut: float) -> int:
     Eintrag: "wer hat diesen Ordner angelegt?")."""
     from backend import aktivitaet
     return aktivitaet.prune_older_than(cut)
+
+
+def _prune_zugriff(cut: float) -> int:
+    """Zugriffsprotokoll (data/logs/zugriff.jsonl, backend/zugriffs_log.py) –
+    derselbe Protokolltyp wie Tool-Audit und Aktivitaeten, dieselbe Frist."""
+    from backend import zugriffs_log
+    return zugriffs_log.prune_older_than(cut)

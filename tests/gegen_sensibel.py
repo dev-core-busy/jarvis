@@ -200,6 +200,11 @@ probe("Newsfeed-Uebersetzung wird im Lauf abgelegt",
 probe("Newsfeed-Uebersetzung wird im Lauf angestossen",
       (NFU, "    if sensibel.aktiv() or not offen:", "    if not offen:"))
 
+# ── Zugriffsprotokoll ──
+ZL = B + "zugriffs_log.py"
+probe("Zugriffsprotokoll schreibt Parameterwerte im Lauf",
+      (ZL, "    nur_namen = _sensibel()\n", "    nur_namen = False\n"))
+
 # ── Ablauf ──────────────────────────────────────────────────────────────────
 for name, aend in PROBEN:
     for rel, _a, _n in aend:

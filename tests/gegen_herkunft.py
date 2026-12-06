@@ -58,6 +58,7 @@ PROBEN = [
     # Befund Mythos 5.2, N8: Benutzer-Einheit gleichen Namens
     ("Dienst am letzten Pfadteil erkannt", HK, "    if _cgroup_pfad(pid) == DIENST_CGROUP:",
      '    if einheit == "jarvis.service":', 1),
+    ("Zugriffsprotokoll ohne Herkunft", "backend/zugriffs_log.py", "        herkunft.ergaenzen(e)\n", "        pass\n", 1),
     ("Broker vor Zulassung mit loginctl", "backend/broker/daemon.py", "        if not voll:\n", "        if False:\n", 1),
     ("Broker ohne Gegenstelle", "backend/broker/daemon.py",
      "        t = herkunft.kurz(herkunft.prozess(pid))\n", '        t = ""\n', 1),

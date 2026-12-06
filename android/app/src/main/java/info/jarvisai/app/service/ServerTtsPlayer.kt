@@ -44,7 +44,7 @@ class ServerTtsPlayer @Inject constructor(
     private var player: MediaPlayer? = null
     private var playerDatei: File? = null
 
-    /** Spricht Text via Server edge-tts. Gibt true zurück wenn erfolgreich. */
+    /** Spricht Text ueber die lokale Sprachausgabe des Servers (Piper). Gibt true zurück wenn erfolgreich. */
     suspend fun speak(serverUrl: String, apiKey: String, text: String, voice: String): Boolean =
         withContext(Dispatchers.IO) {
             try {

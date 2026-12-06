@@ -737,7 +737,11 @@ class VisionEngine:
             log.info("LLM-Aktion (kein Callback): %s", filled)
 
     def generate_greet_audio(self, name: str, text: str = "") -> str:
-        """Generiert Audio-Datei fuer Begruessungs-Text. Versucht edge-tts, Fallback auf espeak-ng."""
+        """Generiert Audio-Datei fuer Begruessungs-Text. Lokal mit Piper, Fallback espeak-ng.
+
+        Bis 2026-12-06 edge-tts (Microsoft-Dienst) – der Name der erkannten Person
+        ging damit nach aussen. Beide Wege rechnen jetzt auf dem Server.
+        """
         display_name = name.replace("_", " ").title()
         greeting = text.replace("{name}", display_name) if text else f"Hallo {display_name}!"
 
@@ -746,49 +750,20 @@ class VisionEngine:
         mp3_path = audio_dir / f"greet_{name}.mp3"
         wav_path = audio_dir / f"greet_{name}.wav"
 
-        # 1) Versuch: edge-tts (natuerliche Stimme)
+        # 1) Versuch: Piper (natuerliche Stimme, lokal). Ist die Stimme noch nicht
+        # eingerichtet, stoesst der Aufruf das Laden an und es bleibt bei espeak-ng.
         try:
-            import asyncio
-            import edge_tts
-
-            voice = "de-DE-SeraphinaMultilingualNeural"
-            communicate = edge_tts.Communicate(
-                greeting, voice, pitch="-8Hz", rate="-5%"
-            )
-
-            loop = None
-            try:
-                loop = asyncio.get_running_loop()
-            except RuntimeError:
-                pass
-
-            if loop and loop.is_running():
-                import concurrent.futures
-                with concurrent.futures.ThreadPoolExecutor() as pool:
-                    future = pool.submit(asyncio.run, communicate.save(str(mp3_path)))
-                    future.result(timeout=30)
-            else:
-                asyncio.run(communicate.save(str(mp3_path)))
-
-            # Pruefen ob Datei tatsaechlich Inhalt hat
-            if mp3_path.exists() and mp3_path.stat().st_size > 0:
-                # Alte WAV aufräumen falls vorhanden
-                if wav_path.exists():
-                    wav_path.unlink()
-                log.info("Audio generiert (edge-tts Seraphina): %s -> %s", greeting, mp3_path)
-                return str(mp3_path)
-            else:
-                # Leere Datei entfernen
-                if mp3_path.exists():
-                    mp3_path.unlink()
-                log.warning("edge-tts erzeugte leere Datei – Fallback auf espeak-ng")
-        except ImportError:
-            log.info("edge-tts nicht installiert – Fallback auf espeak-ng")
+            from backend import sprachausgabe
+            erzeugt = sprachausgabe.datei_erzeugen(greeting, mp3_path, "de-DE-Kerstin")
+            if erzeugt is not None and erzeugt.stat().st_size > 0:
+                # Die jeweils andere Endung aufraeumen, sonst spielte /greet-audio die alte
+                for alt in (mp3_path, wav_path):
+                    if alt != erzeugt and alt.exists():
+                        alt.unlink()
+                log.info("Audio generiert (Piper): %s -> %s", greeting, erzeugt)
+                return str(erzeugt)
         except Exception as e:
-            log.warning("edge-tts fehlgeschlagen: %s – Fallback auf espeak-ng", e)
-            # Leere/kaputte Datei aufräumen
-            if mp3_path.exists() and mp3_path.stat().st_size == 0:
-                mp3_path.unlink()
+            log.warning("Piper fehlgeschlagen: %s – Fallback auf espeak-ng", e)
 
         # 2) Fallback: espeak-ng (WAV)
         try:
@@ -798,6 +773,9 @@ class VisionEngine:
                 capture_output=True, timeout=15
             )
             if wav_path.exists() and wav_path.stat().st_size > 0:
+                # Eine aeltere MP3 haette Vorrang bei /greet-audio und spielte den alten Text
+                if mp3_path.exists():
+                    mp3_path.unlink()
                 log.info("Audio generiert (espeak-ng Fallback): %s -> %s", greeting, wav_path)
                 return str(wav_path)
             else:

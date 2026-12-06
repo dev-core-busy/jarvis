@@ -74,7 +74,7 @@ ALIAS = {
     "google_auth_httplib2": "google-auth-httplib2",
     "google_auth_oauthlib": "google-auth-oauthlib",
     "apscheduler": "apscheduler",
-    "edge_tts": "edge-tts",
+    "piper": "piper-tts",
     "sentence_transformers": "sentence-transformers",
     "face_recognition": "face-recognition",
     "faster_whisper": "faster-whisper",

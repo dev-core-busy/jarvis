@@ -38,10 +38,21 @@ pdfplumber>=0.10.0
 python-docx>=1.0.0
 openpyxl>=3.1.0
 python-pptx>=0.6.23
-edge-tts>=7.3.1        # TTS im Chat: Stimmen-Liste (/api/tts/voices) + Sprachsynthese; ohne edge-tts nur eine "Standard"-Stimme
-# Untergrenze 7.3.1 (2026-10-22): 7.2.8 bekommt vom Microsoft-Dienst nur noch
-# "403 Invalid response status" (auf DEV und mit derselben Fassung auf ECHT) –
-# die Sprachausgabe lieferte damit gar nichts mehr. 7.3.1 synthetisiert wieder.
+# Sprachausgabe (2026-12-06): Piper rechnet LOKAL (backend/sprachausgabe.py).
+# edge-tts ist entfernt – es schickte jeden vorgelesenen Text an einen
+# Microsoft-Dienst; es duerfen keine Daten nach extern gehen. Piper laeuft nur
+# als EIGENER Prozess (python -m piper), nie per import im Dienst: das Paket
+# steht unter GPL-3.0, und ein Absturz in onnxruntime trifft so nicht den Dienst.
+# FEST genagelt: 1.9.0 war beim Umstieg drei Tage alt; 1.8.0 (2026-09-04) lief auf
+# der DEV-VM ohne SSE4.2 (1,3 s je Satz samt Modell-Laden, ~240 MB).
+piper-tts==1.8.0
+# onnxruntime kommt mit piper-tts (und unverlockt mit faster-whisper). FEST auf
+# 1.26.0 = Stand von ECHT; auf der DEV-VM ohne SSE4.2 mit Piper gemessen
+# (2026-12-06). Ohne Grenze waehlte die Lock 1.32.0 – auf DEV ungeprueft.
+# protobuf <7: Beigabe von onnxruntime; die Kern-Lock ist Constraint der
+# Skill-Locks, und der Anonymisierer verlangt protobuf <7 (skill.json).
+onnxruntime==1.26.0
+protobuf>=5.29,<7
 wsgidav>=4.3.0
 # ── Am 2026-08-12 nachgetragen: bis dahin NICHT deklariert, obwohl im Backend
 # direkt importiert. Sie waren nur als Beigabe anderer Pakete vorhanden und
@@ -75,10 +86,10 @@ urllib3>=2.7.0         # mail_client (direkt) + Beigabe von requests
 # (2026-10-01). Sie werden hier nirgends direkt importiert; der Eintrag soll
 # allein verhindern, dass eine Neuinstallation unter die Grenze zurueckfaellt.
 # Wer sie entfernt, verliert die Grenze still – die Pakete bleiben ueber ihre
-# Mitnutzer trotzdem installiert (idna ueber requests/httpx/anyio/yarl,
-# aiohttp ueber edge-tts).
+# Mitnutzer trotzdem installiert (idna ueber requests/httpx/anyio).
+# aiohttp stand hier bis 2026-12-06 mit >=3.14.1 – einziger Mitnutzer war
+# edge-tts; mit dessen Entfernung braucht es niemand mehr.
 idna>=3.15
-aiohttp>=3.14.1
 # starlette direkt genutzt in main.py (kommt sonst nur ueber fastapi).
 # Untergrenze 1.0.1 ist Pflicht: CVE-2026-48710 (BadHost) – Host-Header ohne
 # Pruefung vergiftet request.url.path, womit pfadbasierte Entscheidungen ins

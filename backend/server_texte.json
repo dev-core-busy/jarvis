@@ -488,6 +488,30 @@
    "nl": "De vraag is niet gevonden."
   },
   {
+   "de": "Die lokale Sprachausgabe ist nicht installiert.",
+   "en": "Local speech output is not installed.",
+   "fr": "La synthèse vocale locale n’est pas installée.",
+   "nl": "De lokale spraakuitvoer is niet geïnstalleerd."
+  },
+  {
+   "de": "Die Sprachausgabe hat zu lange gebraucht.",
+   "en": "Speech output took too long.",
+   "fr": "La synthèse vocale a pris trop de temps.",
+   "nl": "De spraakuitvoer duurde te lang."
+  },
+  {
+   "de": "Die Stimme konnte nicht heruntergeladen werden. Ist das Modell-Archiv im Ausgangsfilter freigegeben?",
+   "en": "The voice could not be downloaded. Is the model archive allowed in the outbound filter?",
+   "fr": "La voix n’a pas pu être téléchargée. L’archive des modèles est-elle autorisée dans le filtre sortant ?",
+   "nl": "De stem kon niet worden gedownload. Is het modelarchief toegestaan in het uitgaande filter?"
+  },
+  {
+   "de": "Die Stimme wird gerade eingerichtet. Bitte in einer Minute erneut versuchen.",
+   "en": "The voice is being set up. Please try again in a minute.",
+   "fr": "La voix est en cours d’installation. Veuillez réessayer dans une minute.",
+   "nl": "De stem wordt ingesteld. Probeer het over een minuut opnieuw."
+  },
+  {
    "de": "Die Vorgabe wurde nicht gefunden.",
    "en": "The default was not found.",
    "fr": "La valeur par défaut est introuvable.",
@@ -1944,12 +1968,6 @@
    "en": "crm missing.",
    "fr": "crm manquant.",
    "nl": "crm ontbreekt."
-  },
-  {
-   "de": "edge-tts nicht installiert",
-   "en": "edge-tts not installed",
-   "fr": "edge-tts non installé",
-   "nl": "edge-tts niet geïnstalleerd"
   },
   {
    "de": "einheit/stufe/zeitraum ungueltig",

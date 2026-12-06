@@ -32997,7 +32997,7 @@ async def vision_greet_audio(name: str, user: str = Depends(require_admin_or_que
 
     from pathlib import Path as _Path
     audio_dir = _Path(__file__).parent.parent / "data" / "vision" / "audio"
-    # MP3 bevorzugt (edge-tts), WAV als Fallback (espeak-ng)
+    # MP3 bevorzugt (Piper ueber backend/sprachausgabe), WAV als Fallback (espeak-ng)
     # Leere Dateien ignorieren (fehlgeschlagene Generierung)
     mp3_path = audio_dir / f"greet_{name}.mp3"
     wav_path = audio_dir / f"greet_{name}.wav"
@@ -33028,7 +33028,11 @@ async def vision_download_stream_tools(request: Request):
 
 @app.post("/api/tts")
 async def tts_synthesize(request: Request):
-    """Text-to-Speech via edge-tts. Gibt MP3-Audio zurück."""
+    """Sprachausgabe LOKAL ueber Piper (backend/sprachausgabe.py). Gibt MP3 zurueck.
+
+    Bis 2026-12-06 edge-tts – das schickte jeden vorgelesenen Text an einen
+    Microsoft-Dienst. Jetzt verlaesst kein Text den Server.
+    """
     # Auth: Bearer-Token, X-API-Key als Login-Token oder Agent-API-Key
     user, status = _sitzung_oder_schluessel(request)
     if user is None:
@@ -33041,68 +33045,43 @@ async def tts_synthesize(request: Request):
     # ueber diesen Endpunkt (backend/meta_marke.py).
     from backend.meta_marke import ohne_meta
     text  = ohne_meta(body.get("text", "")).strip()
-    voice = body.get("voice", "de-DE-ConradNeural")
+    voice = str(body.get("voice") or "")
 
     if not text:
         return JSONResponse({"error": "Kein Text angegeben"}, status_code=400)
 
+    from backend import sprachausgabe
     try:
-        import edge_tts
-        communicate = edge_tts.Communicate(text, voice)
-        chunks = []
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                chunks.append(chunk["data"])
-        audio_bytes = b"".join(chunks)
-        if not audio_bytes:
-            return JSONResponse({"error": "Keine Audiodaten generiert"}, status_code=500)
-        return Response(
-            content=audio_bytes,
-            media_type="audio/mpeg",
-            headers={"Cache-Control": "no-cache"},
-        )
-    except ImportError:
-        return JSONResponse({"error": "edge-tts nicht installiert"}, status_code=503)
-    except Exception as e:
-        # Fallback auf Standardstimme wenn Voice ungültig
-        if "voice" in str(e).lower() or "invalid" in str(e).lower():
-            try:
-                import edge_tts as _et
-                communicate = _et.Communicate(text, "de-DE-KatjaNeural")
-                chunks = []
-                async for chunk in communicate.stream():
-                    if chunk["type"] == "audio":
-                        chunks.append(chunk["data"])
-                audio_bytes = b"".join(chunks)
-                return Response(content=audio_bytes, media_type="audio/mpeg",
-                                headers={"Cache-Control": "no-cache"})
-            except Exception as e2:
-                return JSONResponse({"error": str(e2)}, status_code=500)
-        return JSONResponse({"error": str(e)}, status_code=500)
+        audio, typ = await asyncio.to_thread(
+            sprachausgabe.synthese, text, voice, request.cookies.get("jarvis_lang"))
+    except sprachausgabe.NichtBereit as e:
+        if e.grund == "paket":
+            return JSONResponse({"error": "Die lokale Sprachausgabe ist nicht installiert."},
+                                status_code=503)
+        if e.grund == "laedt":
+            return JSONResponse({"error": "Die Stimme wird gerade eingerichtet. Bitte in einer Minute erneut versuchen."},
+                                status_code=503)
+        if e.grund == "laden_fehlgeschlagen":
+            print(f"[TTS] Stimme nicht ladbar: {e.detail}", flush=True)
+            return JSONResponse({"error": "Die Stimme konnte nicht heruntergeladen werden. Ist das Modell-Archiv im Ausgangsfilter freigegeben?"},
+                                status_code=503)
+        print(f"[TTS] Synthese fehlgeschlagen: {e.detail}", flush=True)
+        return JSONResponse({"error": "Keine Audiodaten generiert"}, status_code=500)
+    except subprocess.TimeoutExpired:
+        return JSONResponse({"error": "Die Sprachausgabe hat zu lange gebraucht."}, status_code=504)
+    return Response(content=audio, media_type=typ, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/tts/voices")
 async def tts_voices(request: Request):
-    """Verfügbare edge-tts Stimmen (gefiltert nach Sprache, Standard: de-)."""
+    """Stimmen der lokalen Sprachausgabe (gefiltert nach Sprache, Standard: de-)."""
     # Auth: Bearer-Token, X-API-Key als Login-Token oder Agent-API-Key
     user, status = _sitzung_oder_schluessel(request)
     if user is None:
         return JSONResponse({"detail": "Nicht autorisiert"}, status_code=status)
 
-    locale = request.query_params.get("locale", "de-")
-    try:
-        import edge_tts
-        all_voices = await edge_tts.list_voices()
-        voices = [
-            {"name": v["ShortName"], "gender": v["Gender"], "locale": v["Locale"],
-             "display": v.get("FriendlyName", v["ShortName"])}
-            for v in all_voices if v["Locale"].startswith(locale)
-        ]
-        return JSONResponse(voices)
-    except ImportError:
-        return JSONResponse({"error": "edge-tts nicht installiert"}, status_code=503)
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=500)
+    from backend import sprachausgabe
+    return JSONResponse(sprachausgabe.katalog(request.query_params.get("locale", "de-")))
 
 
 # ─── STT API (Browser-Mikrofon) ──────────────────────────────────────────────

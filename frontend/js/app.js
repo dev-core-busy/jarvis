@@ -3355,7 +3355,8 @@
                 });
                 if (!resp.ok) { selectTtsVoice.innerHTML = '<option value="">Standard</option>'; return; }
                 const voices = await resp.json();
-                selectTtsVoice.innerHTML = '<option value="">Standard (de-DE-ConradNeural)</option>';
+                // Vorgabe = Stimme der Sprache auf dem Server (backend/sprachausgabe.py)
+                selectTtsVoice.innerHTML = '<option value="">' + window.t('chat.voice_default') + '</option>';
                 voices.forEach(v => {
                     const opt = document.createElement('option');
                     opt.value = v.name;

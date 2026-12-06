@@ -728,7 +728,7 @@ func ShowTrayBalloon(title, text string) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// TTS-Stimmen – Windows SAPI + Backend (edge-tts)
+// TTS-Stimmen – Windows SAPI + Backend (lokale Sprachausgabe des Servers, Piper)
 // ─────────────────────────────────────────────────────────────────────────────
 
 var (
@@ -760,7 +760,7 @@ func StopTTS() {
 	}
 }
 
-// SetTTSVoice setzt die aktive Stimme (SAPI-Name oder Backend-ID wie "de-DE-KatjaNeural").
+// SetTTSVoice setzt die aktive Stimme (SAPI-Name oder Backend-ID wie "de-DE-Thorsten").
 func SetTTSVoice(voice string) { currentTTSVoice = voice }
 
 // SetTTSServer speichert Server-URL + API-Key für Backend-TTS.
@@ -769,7 +769,7 @@ func SetTTSServer(serverURL, apiKey string) {
 	currentAPIKey = apiKey
 }
 
-// isBackendVoice erkennt Backend-Stimmen am Format "xx-XX-...Neural".
+// isBackendVoice erkennt Backend-Stimmen am Format "xx-XX-<Name>" (z.B. "de-DE-Thorsten").
 func isBackendVoice(voice string) bool {
 	if voice == "" || strings.HasPrefix(voice, "sapi:") {
 		return false
@@ -781,7 +781,7 @@ func isBackendVoice(voice string) bool {
 // ── Backend-Stimmen ───────────────────────────────────────────────────────────
 
 type ttsVoiceEntry struct {
-	Name    string `json:"name"`    // Voice-ID (z.B. "de-DE-KatjaNeural")
+	Name    string `json:"name"`    // Voice-ID (z.B. "de-DE-Thorsten")
 	Display string `json:"display"` // Anzeigename
 	Gender  string `json:"gender"`
 	Locale  string `json:"locale"`
@@ -825,7 +825,7 @@ func jarvisHTTP(method, url, token string, body interface{}) ([]byte, error) {
 // Code-Review 2026-10-18: wsURLToHTTPS entfiel (doppelt zu issuesBaseURL und
 // SetImageServer) – gemeinsamer Helfer ist hilfen.HTTPBasis.
 
-// FetchBackendVoices holt verfügbare TTS-Stimmen vom Backend (edge-tts).
+// FetchBackendVoices holt verfügbare TTS-Stimmen vom Backend (lokal, Piper).
 // Gibt (Namen, IDs) zurück – beide Slices gleich lang.
 func FetchBackendVoices(serverURL, apiKey string) (names []string, ids []string) {
 	url := hilfen.HTTPBasis(serverURL) + "/api/tts/voices"
@@ -843,7 +843,7 @@ func FetchBackendVoices(serverURL, apiKey string) (names []string, ids []string)
 			display = v.Name
 		}
 		names = append(names, display)
-		ids = append(ids, v.Name) // Name = Voice-ID (z.B. "de-DE-KatjaNeural")
+		ids = append(ids, v.Name) // Name = Voice-ID (z.B. "de-DE-Thorsten")
 	}
 	return names, ids
 }

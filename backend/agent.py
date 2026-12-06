@@ -1941,7 +1941,7 @@ Regeln:
 
 18. SPRACHAUSGABE / VORLESEN – passiert IMMER CLIENTSEITIG, niemals auf dem Server:
     - Das Vorlesen der Antwort uebernimmt der CLIENT (Chat-UI bzw. Windows-App haben eine TTS-Funktion / Lautsprecher-Symbol). Der Server ist headless und hat KEIN Audiogeraet.
-    - Versuche NIEMALS, Audio serverseitig zu erzeugen UND abzuspielen (kein edge-tts/espeak + aplay/mpv/ffplay/ALSA via shell_execute). Das schlaegt zwangslaeufig fehl ("cannot open audio device") und ist der falsche Weg.
+    - Versuche NIEMALS, Audio serverseitig zu erzeugen UND abzuspielen (kein piper/espeak + aplay/mpv/ffplay/ALSA via shell_execute). Das schlaegt zwangslaeufig fehl ("cannot open audio device") und ist der falsche Weg.
     - Fragt der Nutzer, ob die Antwort vorgelesen wird ("lies vor", "vorlesen", "Sprachausgabe testen"): antworte einfach normal mit Text. Der Client liest diesen Text vor, wenn die Sprachausgabe dort aktiviert ist (Lautsprecher-Symbol). Weise ggf. genau darauf hin – behaupte NICHT, Sprachausgabe sei nicht moeglich.
 
 19. KEINE FALSCHEN ABLEHNUNGEN – verfuegbare Server-Faehigkeiten:

@@ -40,7 +40,7 @@ data class JarvisSettings(
     val voiceSilenceMs: Int = 800,
     val avatarType: AvatarType = AvatarType.IRONMAN,
     val serverTtsEnabled: Boolean = false,
-    val serverTtsVoice: String = "de-DE-ConradNeural",
+    val serverTtsVoice: String = "de-DE-Thorsten",
     val androidTtsVoice: String = "de-de-x-deb-network",
     val domainUsername: String = "",
     val ttsEnabled: Boolean = true,   // Sprachausgabe global an/aus
@@ -121,7 +121,7 @@ class SettingsDataStore @Inject constructor(
                 ?.let { runCatching { AvatarType.valueOf(it) }.getOrNull() }
                 ?: if (prefs[KEY_AVATAR] == false) AvatarType.NONE else AvatarType.IRONMAN,
             serverTtsEnabled    = prefs[KEY_SERVER_TTS_ENABLED] ?: false,
-            serverTtsVoice      = prefs[KEY_SERVER_TTS_VOICE] ?: "de-DE-ConradNeural",
+            serverTtsVoice      = prefs[KEY_SERVER_TTS_VOICE] ?: "de-DE-Thorsten",
             androidTtsVoice     = prefs[KEY_ANDROID_TTS_VOICE] ?: "de-de-x-deb-network",
             domainUsername      = prefs[KEY_DOMAIN_USERNAME] ?: "",
             ttsEnabled          = prefs[KEY_TTS_ENABLED] ?: true,

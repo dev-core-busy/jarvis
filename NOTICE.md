@@ -53,9 +53,30 @@ in der ausgelieferten Fassung bereit.
 *Ist der WhatsApp-Skill nicht aktiviert, ist die Bridge nicht installiert und dieser
 Abschnitt gegenstandslos.*
 
+### GPL-3.0 — lokale Sprachausgabe (`piper-tts`), eigener Prozess
+
+`piper-tts` (GPL-3.0-or-later, bringt espeak-ng mit) erzeugt die Sprachausgabe auf dem
+Server (`backend/sprachausgabe.py`, seit 2026-12-06 anstelle von edge-tts).
+
+**Abgrenzung:** Piper wird **nie importiert**, sondern je Aufruf als eigener Prozess
+gestartet (`python -I -m piper`). Text geht über die Standardeingabe hinein, eine
+WAV-Datei kommt heraus – kein gemeinsamer Adressraum. Das Backend bildet daher nach
+gängiger Auslegung kein abgeleitetes Werk (wie bei der WhatsApp-Bridge oben).
+
+**Pflicht bei Weitergabe:** Wer Jarvis als Ganzes samt installiertem `piper-tts`
+weitergibt, schuldet dessen Quelltext; unverändert zu beziehen über
+<https://github.com/OHF-Voice/piper1-gpl>.
+
+**Stimmen:** Die Sprachmodelle stammen aus <https://huggingface.co/rhasspy/piper-voices>
+(feste Revision, Prüfsummen in `backend/sprachausgabe.py`) und werden erst bei Bedarf
+geladen. Im Katalog stehen nur Stimmen ohne Nutzungsbeschränkung: Thorsten, Kerstin,
+Gilles, Pim, Nathalie (CC0), John und LJSpeech (gemeinfrei) sowie **Siwis — CC BY 4.0,
+SIWIS French Speech Synthesis Database, University of Edinburgh / Idiap Research
+Institute**.
+
 ### LGPL — dynamisch eingebunden, unverändert
 
-`edge-tts`, `ldap3`, `python-telegram-bot` (alle LGPL-3.0) sowie serverseitig
+`ldap3`, `python-telegram-bot` (beide LGPL-3.0) sowie serverseitig
 `websockify` (LGPL-3) und `ffmpeg` (LGPL-2.1+) werden **unverändert** und als
 austauschbare Bibliotheken bzw. eigenständige Prozesse verwendet. Die Austauschbarkeit
 bleibt gewahrt: Alle sind über die üblichen Paketwege durch eine eigene Fassung

@@ -272,7 +272,7 @@ class Config:
 
     # Globale Einstellungen (nicht profil-spezifisch)
     TTS_ENABLED: bool = False
-    TTS_VOICE: str = ""          # z.B. "de-DE-ConradNeural", "" = Server-Standard
+    TTS_VOICE: str = ""          # z.B. "de-DE-Thorsten" (backend/sprachausgabe.py), "" = Server-Standard
     USE_PHYSICAL_DESKTOP: bool = False
     # Timeout (Sekunden) fuer LLM-Anfragen (read/total). Langsame lokale Modelle
     # brauchen mehr Zeit als Cloud-APIs – daher konfigurierbar (10..1800).

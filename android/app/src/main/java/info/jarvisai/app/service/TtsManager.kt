@@ -36,7 +36,7 @@ class TtsManager @Inject constructor(
     private var serverTtsEnabled = false
     private var serverUrl = ""
     private var apiKey = ""
-    private var serverVoice = "de-DE-ConradNeural"
+    private var serverVoice = "de-DE-Thorsten"
     private var androidVoice = ""   // "" = Automatisch
 
     /** Konfiguration aus Settings übernehmen (wird vom ChatViewModel aufgerufen). */
@@ -110,7 +110,7 @@ class TtsManager @Inject constructor(
         // Meta-Bloecke (U+2063) VOR beiden Wegen entfernen – Server und lokal.
         val text = VorleseText.ohneMeta(roh).trim()
         if (text.isBlank()) return
-        // Server-TTS (edge-tts)
+        // Server-TTS (lokal auf dem Server, Piper)
         if (serverTtsEnabled && serverUrl.isNotBlank() && apiKey.isNotBlank()) {
             scope.launch {
                 _isSpeaking.value = true

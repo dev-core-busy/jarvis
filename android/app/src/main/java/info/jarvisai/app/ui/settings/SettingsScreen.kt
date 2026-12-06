@@ -63,7 +63,7 @@ private fun ServerVoicePickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(s("Server-Stimme (edge-tts)", "Server Voice (edge-tts)", lang)) },
+        title = { Text(s("Server-Stimme", "Server Voice", lang)) },
         text = {
             when {
                 loadingVoices -> Box(
@@ -712,7 +712,7 @@ fun SettingsScreen(
             }
 
             SettingRow(
-                label = s("Server-Stimme (edge-tts)", "Server Voice (edge-tts)", lang),
+                label = s("Server-Stimme", "Server Voice", lang),
                 description = s("Sprachausgabe via Jarvis-Server (höhere Qualität)",
                                  "Speech output via Jarvis server (higher quality)", lang),
             ) {
@@ -731,7 +731,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(s("Server-Stimme", "Server Voice", lang), style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            settings.serverTtsVoice.ifBlank { "de-DE-ConradNeural" },
+                            settings.serverTtsVoice.ifBlank { "de-DE-Thorsten" },
                             style = MaterialTheme.typography.bodySmall,
                             color = JarvisGreen,
                         )

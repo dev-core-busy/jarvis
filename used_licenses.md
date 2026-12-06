@@ -125,6 +125,16 @@ GPL-3.0-Komponente mit und schuldet dafür den Quelltext samt Installationsinfor
 > Dauer-Randbedingung „WhatsApp am Echt-System"). Wer sie dort aktiviert, aktiviert
 > damit auch diese Pflicht.
 
+### 4.1a GPL-3.0 in der Sprachausgabe (`piper-tts`) – eigener Prozess
+
+**Nachtrag 2026-12-06:** `edge-tts` (LGPL-3.0) ist entfernt – es schickte jeden
+vorgelesenen Text an einen Microsoft-Dienst. Ersatz ist `piper-tts` 1.8.0
+(**GPL-3.0-or-later**) mit `onnxruntime` 1.26.0 (MIT), `pathvalidate` 3.3.1 (MIT) und
+`flatbuffers` (Apache-2.0). Piper läuft wie die WhatsApp-Bridge als **eigener Prozess**
+(`python -I -m piper`, nie per import), siehe NOTICE.md Abschnitt 2. Die Stimmenmodelle
+und ihre Lizenzen stehen im Katalog in `backend/sprachausgabe.py`; eine davon (Siwis,
+Französisch) verlangt eine Namensnennung (CC BY 4.0), die in NOTICE.md steht.
+
 ### 4.2 GPL im Backend-Prozess – über `pyautogui` ✅
 
 Drei GPL-Pakete lagen **im selben Python-Prozess** wie das Backend:
@@ -583,11 +593,10 @@ MIT, © 2020 Shiqi Yu) liegt als Datei im Repository; der Lizenztext steht daneb
 | `tldextract` | 5.4.0 | transitiv |
 | `torch` | 2.10.0+cpu | transitiv |
 
-### LGPL-3.0 (3)
+### LGPL-3.0 (2)
 
 | Paket | Version | Rolle |
 |---|---|---|
-| `edge-tts` | 7.2.7 | Kern |
 | `ldap3` | 2.9.1 | Kern |
 | `python-telegram-bot` | 22.8 | Skill `telegram` |
 

@@ -152,5 +152,43 @@ check(st == 401, "ohne Anmeldung -> 401", str(st))
 st, _r, _t = ruf("/api/tts", tok, json.dumps({"text": "   "}).encode(), "application/json")
 check(st == 400, "leerer Text -> 400", str(st))
 
+# ── Verwaltung der Stimmen (Einstellungen, nur Admin) ───────────────────────
+# Ueber HTTP messbar ist nur die SCHRANKE: die Admin-Erhoehung (Zahnrad + 2FA) lebt
+# im Speicher des Dienstes, ein Token aus diesem Prozess kennt sie nicht – auch der
+# bestehende Endpunkt /api/settings/stt antwortet hier 403 (DEV 2026-12-06 gemessen).
+# Die Verwaltung selbst laeuft deshalb hier im Prozess, als Dienstbenutzer, mit echtem
+# Download, echter Platte und echtem Loeschen – derselbe Code wie hinter dem Endpunkt.
+# Stellt den VORGEFUNDENEN Zustand wieder her: fehlte Kerstin vorher, wird sie am
+# Ende wieder entfernt (Register: eine Messung raet den Zustand nicht).
+print("\nVerwaltung der Stimmen")
+for pfad in ("/api/settings/tts/stimmen",):
+    st, roh, _t = ruf(pfad, tok)
+    check(st == 403, "GET %s ohne Admin-Erhoehung -> 403" % pfad, str(st))
+st, roh, _t = ruf("/api/settings/tts/stimmen/de-DE-Kerstin/laden", tok, b"")
+check(st == 403, "POST …/laden ohne Admin-Erhoehung -> 403", str(st))
+
+from backend import sprachausgabe as SA  # noqa: E402
+K = "de-DE-Kerstin"
+vorher = SA.zustand(K)["zustand"]
+check(SA.zustand("de-DE-Thorsten")["zustand"] == "installiert", "(Positivkontrolle) Thorsten liegt auf der Platte")
+if vorher != "installiert":
+    check(SA.laden_anstossen(K) is True, "Laden angestossen")
+    prozent = set()
+    ende = time.monotonic() + FRIST_LADEN
+    while time.monotonic() < ende:
+        z = SA.zustand(K)
+        if z["zustand"] != "laedt":
+            break
+        if z.get("gesamt"):
+            prozent.add(int(100 * z.get("geladen", 0) / z["gesamt"]))
+        time.sleep(0.5)
+    check(z["zustand"] == "installiert", "nach dem Laden: installiert (Pruefsumme passte)", str(z))
+    check(len(prozent) >= 2, "Fortschritt bewegt sich (%s %%)" % sorted(prozent)[:12])
+st, audio, typ = ruf("/api/tts", tok, json.dumps({"text": SATZ, "voice": K}).encode(), "application/json")
+check(st == 200 and typ.startswith("audio/mpeg"), "Dienst spricht mit Kerstin", "%s %s" % (st, typ))
+if vorher != "installiert":
+    check(SA.modell_loeschen(K) is True and SA.zustand(K)["zustand"] == "fehlt",
+          "entfernt -> fehlt (vorgefundener Zustand wiederhergestellt)", str(SA.zustand(K)))
+
 print("\nErgebnis: %d OK, %d FAIL" % (_ok, _fail))
 sys.exit(1 if _fail else 0)

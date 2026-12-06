@@ -2018,10 +2018,16 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                                         </td>
                                                         <td>
                                                             <span data-i18n="profile.systab_tts_wirkung">Stimme, mit der Antworten vorgelesen werden. ▶ spielt eine Hörprobe ab.</span>
+                                                            <button type="button" class="systab-mehr" id="btn-tts-stimmen" data-klick="systab-details" aria-expanded="false" data-i18n="ttsst.verwalten">Stimmen verwalten</button>
                                                         </td>
                                                         <td class="systab-save">
                                                             <span class="systab-status" data-i18n="profile.systab_auto">speichert sofort</span>
                                                         </td>
+                                                    </tr>
+                                                    <!-- Stimmen der lokalen Sprachausgabe (Piper): laden/entfernen.
+                                                         Logik tts_stimmen.js, Endpunkte /api/settings/tts/stimmen (nur Admin). -->
+                                                    <tr class="systab-hint" hidden>
+                                                        <td colspan="4"><div id="tts-stimmen"></div></td>
                                                     </tr>
 
                                                     <!-- Antwort-Timeout (global) -->
@@ -7438,9 +7444,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=600"></script>
-    <script src="/static/js/i18n_fr.js?v=74"></script>
-    <script src="/static/js/i18n_nl.js?v=58"></script>
+    <script src="/static/js/i18n.js?v=601"></script>
+    <script src="/static/js/i18n_fr.js?v=75"></script>
+    <script src="/static/js/i18n_nl.js?v=59"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7491,6 +7497,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/ausgangsfilter.js?v=14"></script>
     <script src="/static/js/grub_schutz.js?v=1"></script>
     <script src="/static/js/code_schutz.js?v=2"></script>
+    <script src="/static/js/tts_stimmen.js?v=1"></script>
     <script src="/static/js/platten_schutz.js?v=1"></script>
     <script src="/static/js/totp_admin.js?v=7"></script>
     <script src="/static/js/ldap_picker.js?v=18"></script>

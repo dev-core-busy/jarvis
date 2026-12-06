@@ -512,6 +512,12 @@
    "nl": "De stem wordt ingesteld. Probeer het over een minuut opnieuw."
   },
   {
+   "de": "Die Stimme wird gerade geladen.",
+   "en": "The voice is currently being downloaded.",
+   "fr": "La voix est en cours de téléchargement.",
+   "nl": "De stem wordt op dit moment gedownload."
+  },
+  {
    "de": "Die Vorgabe wurde nicht gefunden.",
    "en": "The default was not found.",
    "fr": "La valeur par défaut est introuvable.",
@@ -2892,6 +2898,12 @@
    "en": "Nothing to change.",
    "fr": "Rien à modifier.",
    "nl": "Niets te wijzigen."
+  },
+  {
+   "de": "Unbekannte Stimme",
+   "en": "Unknown voice",
+   "fr": "Voix inconnue",
+   "nl": "Onbekende stem"
   },
   {
    "de": "Unbekannte Wissensgruppe: {w1}",

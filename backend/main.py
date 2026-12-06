@@ -33084,6 +33084,41 @@ async def tts_voices(request: Request):
     return JSONResponse(sprachausgabe.katalog(request.query_params.get("locale", "de-")))
 
 
+# ── Stimmen der Sprachausgabe verwalten (nur Admin, Einstellungen → System) ──
+# Bewusst unter /api/settings/ und nicht unter /api/tts/: der Pfad /api/tts
+# gehoert dem Bereich "sprache" der Agent-Schluessel (agent_schluessel.PFADE).
+
+@app.get("/api/settings/tts/stimmen")
+async def tts_stimmen_liste(user: str = Depends(require_local_auth)):
+    """Alle Stimmen des Katalogs mit Zustand (installiert, laedt, fehlt, fehler)."""
+    from backend import sprachausgabe
+    return JSONResponse({"ok": True, "paket": sprachausgabe.paket_vorhanden(),
+                         "stimmen": sprachausgabe.stimmen_status()})
+
+
+@app.post("/api/settings/tts/stimmen/{kennung}/laden")
+async def tts_stimme_laden(kennung: str, user: str = Depends(require_local_auth)):
+    """Eine Stimme im Hintergrund vom Modell-Archiv laden (feste Datei, Pruefsumme)."""
+    from backend import sprachausgabe
+    if kennung not in sprachausgabe.STIMMEN:
+        return JSONResponse({"error": "Unbekannte Stimme"}, status_code=404)
+    if not sprachausgabe.modell_vorhanden(kennung) and sprachausgabe.laden_anstossen(kennung):
+        _sicherheits_log.ereignis("tts_stimme_laden", benutzer=user, stimme=kennung)
+    return JSONResponse({"ok": True, "stimme": sprachausgabe.zustand(kennung)})
+
+
+@app.delete("/api/settings/tts/stimmen/{kennung}")
+async def tts_stimme_entfernen(kennung: str, user: str = Depends(require_local_auth)):
+    """Modell einer Stimme vom Server entfernen (beim naechsten Gebrauch neu geladen)."""
+    from backend import sprachausgabe
+    if kennung not in sprachausgabe.STIMMEN:
+        return JSONResponse({"error": "Unbekannte Stimme"}, status_code=404)
+    if not sprachausgabe.modell_loeschen(kennung):
+        return JSONResponse({"error": "Die Stimme wird gerade geladen."}, status_code=409)
+    _sicherheits_log.ereignis("tts_stimme_entfernt", benutzer=user, stimme=kennung)
+    return JSONResponse({"ok": True, "stimme": sprachausgabe.zustand(kennung)})
+
+
 # ─── STT API (Browser-Mikrofon) ──────────────────────────────────────────────
 
 def _stt_quelle_fern() -> bool:

@@ -348,6 +348,7 @@ SATZ = "Geheimer Satz 4711, der den Server nicht verlassen darf."
 with tempfile.TemporaryDirectory() as tmp:
     alt_ordner = sa.MODELL_ORDNER
     sa.MODELL_ORDNER = Path(tmp)
+    echtes_anstossen, echtes_paket = sa.laden_anstossen, sa.paket_vorhanden
     sa._lauf = fake_lauf
     sa.paket_vorhanden = lambda: True
     angestossen = []
@@ -402,6 +403,8 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         sa.MODELL_ORDNER = alt_ordner
         sa._lauf = echter_lauf
+        # Zuruecklegen – sonst saehe Abschnitt H die Attrappen statt des Moduls
+        sa.laden_anstossen, sa.paket_vorhanden = echtes_anstossen, echtes_paket
 
 
 # ── G. Endpunkt ──────────────────────────────────────────────────────────────
@@ -430,6 +433,137 @@ if "tts_voices" in fn:
                        for c in ast.walk(f))
     check("tts_voices: liefert sprachausgabe.katalog()", ruft_katalog)
     check("tts_voices: kein edge_tts", not any(i.split(".")[0] == "edge_tts" for i in importe(f)))
+
+
+# ── H. Verwaltung der Stimmen (Einstellungen) ────────────────────────────────
+print("\n=== H. Stimmen verwalten: Zustand, Fortschritt, Loeschen, Rechte ===")
+with tempfile.TemporaryDirectory() as tmp:
+    alt_ordner = sa.MODELL_ORDNER
+    sa.MODELL_ORDNER = Path(tmp)
+    sa._laeuft.clear(); sa._fehler.clear(); sa._fortschritt.clear()
+    try:
+        k = "de-DE-Kerstin"
+        e = sa.STIMMEN[k]
+        z = sa.zustand(k)
+        check("Positivkontrolle: Zustand traegt Name, Groesse, Lizenz",
+              z.get("name") == k and z.get("groesse") == e["onnx"][0] + e["json"][0] and z.get("lizenz") == e["lizenz"], str(z))
+        check("ohne Dateien: fehlt", z.get("zustand") == "fehlt", str(z))
+        check("Vorgabestimme markiert, andere nicht",
+              sa.zustand(sa.VORGABE["de"]).get("vorgabe") is True and z.get("vorgabe") is False)
+        check("stimmen_status: alle Stimmen in Katalog-Reihenfolge",
+              [x["name"] for x in sa.stimmen_status()] == list(sa.STIMMEN))
+
+        # laden_anstossen ohne echten Faden: Fortschritt beginnt bei 0 von gesamt
+        echter_faden = sa.threading.Thread
+
+        class KeinFaden:
+            def __init__(self, *a, **kw):
+                pass
+
+            def start(self):
+                pass
+
+        sa.threading.Thread = KeinFaden
+        try:
+            gestartet = sa.laden_anstossen(k)
+            zweimal = sa.laden_anstossen(k)
+        finally:
+            sa.threading.Thread = echter_faden
+        z = sa.zustand(k)
+        check("laden_anstossen: startet einmal, zweiter Aufruf nicht", gestartet is True and zweimal is False)
+        check("waehrend des Ladens: laedt mit 0 von gesamt",
+              z.get("zustand") == "laedt" and z.get("geladen") == 0 and z.get("gesamt") == e["onnx"][0] + e["json"][0], str(z))
+        check("loeschen waehrend des Ladens: abgewiesen", sa.modell_loeschen(k) is False)
+        sa._laeuft.discard(k); sa._fortschritt.pop(k, None)
+
+        sa._fehler[k] = "ConnectError: x"
+        z = sa.zustand(k)
+        check("nach Fehlschlag: fehler mit Grund", z.get("zustand") == "fehler" and "ConnectError" in z.get("fehler", ""), str(z))
+
+        onnx, cfg = sa._pfade(k)
+        for pfad, groesse in ((onnx, e["onnx"][0]), (cfg, e["json"][0])):
+            with open(pfad, "wb") as f:
+                f.truncate(groesse)
+        (Path(tmp) / (onnx.name + ".teil")).write_bytes(b"rest")
+        check("mit Dateien: installiert (Fehler von frueher zaehlt nicht mehr)", sa.zustand(k).get("zustand") == "installiert")
+        check("loeschen: True", sa.modell_loeschen(k) is True)
+        check("loeschen: Modell, Konfiguration und Teilstueck weg, Fehler vergessen",
+              not onnx.exists() and not cfg.exists() and not list(Path(tmp).glob("*.teil")) and k not in sa._fehler,
+              str(list(Path(tmp).iterdir())))
+        check("nach dem Loeschen: fehlt", sa.zustand(k).get("zustand") == "fehlt")
+
+        # Fortschritt waehrend _laden: melde() zaehlt die Bytes beider Dateien
+        fake2 = FakeHttpx()
+        fake2.daten = b"x" * 10
+        sys.modules["httpx"] = fake2
+        gesehen = []
+        echtes_hole = sa._hole
+
+        def hole_mit_blick(url, ziel, groesse, sha, melde=None):
+            try:
+                return echtes_hole(url, ziel, groesse, sha, melde=melde)
+            finally:
+                gesehen.append(list(sa._fortschritt.get(k) or []))
+
+        sa._hole = hole_mit_blick
+        try:
+            sa._laeuft.add(k); sa._fortschritt[k] = [0, 999]
+            sa._laden(k)   # scheitert an der Pruefsumme – gemessen wird der Zaehler
+        finally:
+            sa._hole = echtes_hole
+            if echte_httpx is not None:
+                sys.modules["httpx"] = echte_httpx
+            else:
+                sys.modules.pop("httpx", None)
+        check("Fortschritt zaehlt die geladenen Bytes mit", bool(gesehen) and gesehen[0][:1] == [10], str(gesehen))
+        check("nach dem Laden: Fortschritt und Lauf abgeraeumt", k not in sa._fortschritt and k not in sa._laeuft)
+        sa._fehler.clear()
+    finally:
+        sa.MODELL_ORDNER = alt_ordner
+
+routen = {}
+for n in ast.walk(main_baum):
+    if isinstance(n, ast.AsyncFunctionDef):
+        for d in n.decorator_list:
+            if (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.args
+                    and isinstance(d.args[0], ast.Constant) and "tts/stimmen" in str(d.args[0].value)):
+                routen[(d.func.attr, d.args[0].value)] = n
+erwartet = {("get", "/api/settings/tts/stimmen"), ("post", "/api/settings/tts/stimmen/{kennung}/laden"),
+            ("delete", "/api/settings/tts/stimmen/{kennung}")}
+check("Positivkontrolle: drei Verwaltungs-Endpunkte unter /api/settings/", set(routen) == erwartet, str(sorted(routen)))
+
+
+def nur_admin(fn):
+    """Parameter mit Depends(require_local_auth) – die Admin-Schranke dieses Projekts."""
+    for a, d in zip(reversed(fn.args.args), reversed(fn.args.defaults)):
+        if (isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "Depends"
+                and d.args and isinstance(d.args[0], ast.Name) and d.args[0].id == "require_local_auth"):
+            return True
+    return False
+
+
+for r, fn in sorted(routen.items()):
+    check(f"{r[0].upper()} {r[1]}: nur Admin (require_local_auth)", nur_admin(fn))
+for r in (("post", "/api/settings/tts/stimmen/{kennung}/laden"), ("delete", "/api/settings/tts/stimmen/{kennung}")):
+    fn = routen.get(r)
+    if fn is None:
+        continue
+    prueft = any(isinstance(c, ast.Compare) and any(isinstance(o, ast.NotIn) for o in c.ops)
+                 and isinstance(c.left, ast.Name) and c.left.id == "kennung" for c in ast.walk(fn))
+    check(f"{r[0].upper()}: unbekannte Kennung wird abgewiesen (nur Katalog)", prueft)
+    ereignisse = [c.args[0].value for c in ast.walk(fn) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                  and c.func.attr == "ereignis" and c.args and isinstance(c.args[0], ast.Constant)]
+    check(f"{r[0].upper()}: im Sicherheitsprotokoll vermerkt", len(ereignisse) == 1, str(ereignisse))
+
+spec = importlib.util.spec_from_file_location("agent_schluessel_p", ROOT / "backend" / "agent_schluessel.py")
+ags = importlib.util.module_from_spec(spec)
+try:
+    spec.loader.exec_module(ags)
+    check("Positivkontrolle: /api/tts gehoert dem Bereich sprache", ags.bereich_fuer_pfad("/api/tts") == "sprache")
+    check("Verwaltung liegt AUSSERHALB der Agent-Schluessel-Bereiche",
+          ags.bereich_fuer_pfad("/api/settings/tts/stimmen/de-DE-Thorsten/laden") == "")
+except Exception as ex:  # noqa: BLE001
+    check("agent_schluessel ladbar", False, str(ex))
 
 print(f"\n{OK} OK, {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

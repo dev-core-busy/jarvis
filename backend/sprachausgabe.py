@@ -195,10 +195,15 @@ def modell_vorhanden(kennung: str) -> bool:
 _lade_sperre = threading.Lock()
 _laeuft: set[str] = set()
 _fehler: dict[str, str] = {}
+# Kennung -> [geladene Bytes, Bytes gesamt] waehrend des Ladens (fuer die Anzeige)
+_fortschritt: dict[str, list] = {}
 
 
-def _hole(url: str, ziel: Path, groesse: int, sha256: str) -> None:
-    """Eine Datei laden und NUR bei passender Groesse und Pruefsumme ablegen."""
+def _hole(url: str, ziel: Path, groesse: int, sha256: str, melde=None) -> None:
+    """Eine Datei laden und NUR bei passender Groesse und Pruefsumme ablegen.
+
+    ``melde(n)`` bekommt je Stueck die Zahl der neu geladenen Bytes (Fortschritt).
+    """
     import httpx  # noqa: PLC0415 – nur beim Herunterladen gebraucht
 
     teil = ziel.with_name(ziel.name + ".teil")
@@ -214,6 +219,8 @@ def _hole(url: str, ziel: Path, groesse: int, sha256: str) -> None:
                         raise ValueError(f"mehr als die erwarteten {groesse} Bytes")
                     h.update(stueck)
                     f.write(stueck)
+                    if melde:
+                        melde(len(stueck))
         # Eine abgeschnittene Datei trifft die Pruefsumme nie – ein eigener
         # Groessenvergleich waere eine zweite Schranke fuer dieselbe Frage.
         if h.hexdigest() != sha256:
@@ -230,11 +237,17 @@ def _laden(kennung: str) -> None:
     e = STIMMEN[kennung]
     onnx, cfg = _pfade(kennung)
     basis = f"{ARCHIV}/{REVISION}/{e['pfad']}/{e['datei']}"
+
+    def melde(n: int) -> None:
+        with _lade_sperre:
+            if kennung in _fortschritt:
+                _fortschritt[kennung][0] += n
+
     try:
         MODELL_ORDNER.mkdir(parents=True, exist_ok=True)
         # JSON zuerst: klein, und ohne sie gilt das Modell nicht als vorhanden
-        _hole(basis + ".onnx.json", cfg, *e["json"])
-        _hole(basis + ".onnx", onnx, *e["onnx"])
+        _hole(basis + ".onnx.json", cfg, *e["json"], melde=melde)
+        _hole(basis + ".onnx", onnx, *e["onnx"], melde=melde)
         log.info("Sprachausgabe: Stimme %s eingerichtet (%s)", kennung, onnx.name)
         with _lade_sperre:
             _fehler.pop(kennung, None)
@@ -246,6 +259,7 @@ def _laden(kennung: str) -> None:
     finally:
         with _lade_sperre:
             _laeuft.discard(kennung)
+            _fortschritt.pop(kennung, None)
 
 
 def laden_anstossen(kennung: str) -> bool:
@@ -255,8 +269,65 @@ def laden_anstossen(kennung: str) -> bool:
             return False
         _laeuft.add(kennung)
         _fehler.pop(kennung, None)
+        e = STIMMEN[kennung]
+        _fortschritt[kennung] = [0, e["onnx"][0] + e["json"][0]]
     threading.Thread(target=_laden, args=(kennung,), name=f"tts-laden-{kennung}",
                      daemon=True).start()
+    return True
+
+
+def zustand(kennung: str) -> dict:
+    """Zustand einer Stimme fuer die Verwaltung in den Einstellungen.
+
+    ``zustand``: ``installiert`` | ``laedt`` | ``fehler`` | ``fehlt``. Waehrend
+    des Ladens zusaetzlich ``geladen``/``gesamt`` (Bytes), nach einem
+    gescheiterten Versuch ``fehler`` (Grund).
+    """
+    e = STIMMEN[kennung]
+    with _lade_sperre:
+        laeuft = kennung in _laeuft
+        fehler = _fehler.get(kennung, "")
+        fort = list(_fortschritt.get(kennung) or [0, 0])
+    aus = {
+        "name": kennung,
+        "display": e["anzeige"],
+        "locale": "-".join(kennung.split("-")[:2]),
+        "gender": e["gender"],
+        "lizenz": e["lizenz"],
+        "groesse": e["onnx"][0] + e["json"][0],
+        "vorgabe": kennung in VORGABE.values(),
+    }
+    if laeuft:
+        aus.update(zustand="laedt", geladen=fort[0], gesamt=fort[1])
+    elif modell_vorhanden(kennung):
+        aus["zustand"] = "installiert"
+    elif fehler:
+        aus.update(zustand="fehler", fehler=fehler)
+    else:
+        aus["zustand"] = "fehlt"
+    return aus
+
+
+def stimmen_status() -> list[dict]:
+    """Alle Stimmen des Katalogs mit ihrem Zustand (Reihenfolge des Katalogs)."""
+    return [zustand(k) for k in STIMMEN]
+
+
+def modell_loeschen(kennung: str) -> bool:
+    """Modell einer Stimme vom Server entfernen. False, solange sie gerade laedt.
+
+    Die Stimme bleibt im Katalog: beim naechsten Gebrauch wird sie neu geladen.
+    """
+    with _lade_sperre:
+        if kennung in _laeuft:
+            return False
+        _fehler.pop(kennung, None)
+    onnx, cfg = _pfade(kennung)
+    for p in (onnx, cfg, onnx.with_name(onnx.name + ".teil"), cfg.with_name(cfg.name + ".teil")):
+        try:
+            p.unlink()
+        except FileNotFoundError:
+            pass
     return True
 
 

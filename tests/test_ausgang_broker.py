@@ -6,6 +6,8 @@ Zusagen:
       Kommentare zaehlen nicht; ``treffer_lesen`` zaehlt Protokollzeilen je
       Wirkung/Benutzer/Protokoll/Ziel/Port, nennt den Kontonamen zur uid,
       sortiert nach Anzahl und uebergeht fremde Zeilen.
+  [1b] Blockaden (``blockiere``, seit 2026-12-06): getrennt von den Freigaben
+      gelesen, ``pruefen`` zaehlt ihre Regeln eigens (``blockaden``).
   [2] Pruefen geht durch das ECHTE ``ausgang.sh --zeigen`` an einer
       Wegwerf-Kopie: ein guter Text ist gueltig (mit Regelzahl), ein schlechter
       nennt Zeile und Grund – und die gespeicherte Konfiguration bleibt
@@ -186,7 +188,9 @@ check("Modus und drei Freigaben, Kommentare zaehlen nicht",
       z["modus"] == "protokoll" and len(z["freigaben"]) == 3, z)
 check("Felder einer Freigabe", z["freigaben"][1] == {"benutzer": "root", "proto": "tcp", "ports": "22,443",
                                                      "ziele": "*", "zeile": 5} if len(z["freigaben"]) > 1 else False, z)
-check("ohne Datei: Vorgabe protokoll, keine Freigaben", ag.freigaben_lesen("") == {"modus": "protokoll", "freigaben": []})
+check("ohne Datei: Vorgabe protokoll, keine Freigaben, keine Blockaden",
+      ag.freigaben_lesen("") == {"modus": "protokoll", "freigaben": [], "blockaden": []})
+check("ohne blockiere-Zeile: keine Blockaden", z.get("blockaden") == [], z)
 jetzt = time.time()
 zeilen = [
     f"{jetzt - 30:.6f} h kernel: nft-aus-frei: IN= OUT=eth0 SRC=192.0.2.10 DST=203.0.113.5 PROTO=TCP SPT=1 DPT=443 UID=0 GID=0",
@@ -208,6 +212,22 @@ check("verworfen getrennt gezaehlt, nobody erkannt",
       len(drop) == 1 and drop[0]["benutzer"] == "nobody" and drop[0]["proto"] == "UDP", drop)
 kern = [t for t in tr if t.get("ziel") == "224.0.0.22"]
 check("ohne uid: kein Kontoname", len(kern) == 1 and kern[0]["uid"] == "" and kern[0]["benutzer"] == "", kern)
+
+print("[1b] Blockaden (blockiere, seit 2026-12-06)")
+MIT_BLOCK = GUT + "# bewusst nicht\nblockiere nobody tcp 443 203.0.113.9\nblockiere alle udp - 203.0.113.0/24,*.beispiel.de\n"
+zb = ag.freigaben_lesen(MIT_BLOCK)
+check("Blockaden getrennt von den Freigaben gelesen",
+      len(zb["freigaben"]) == 3 and len(zb.get("blockaden") or []) == 2, zb)
+check("Felder einer Blockade mit Zeilennummer",
+      (zb.get("blockaden") or [{}])[0] == {"benutzer": "nobody", "proto": "tcp", "ports": "443",
+                                            "ziele": "203.0.113.9", "zeile": 8}, zb.get("blockaden"))
+pb = ag.pruefen(MIT_BLOCK)
+# 3 Freigaben = 3 Regeln; Blockaden: 1 + (Netz + Name) = 3 Regeln
+check("Pruefen zaehlt Freigabe- und Blockaderegeln getrennt",
+      pb.get("ok") is True and pb.get("regeln") == 3 and pb.get("blockaden") == 3, pb)
+check("Pruefen ohne Blockaden: 0", p0.get("blockaden") == 0, p0)
+pf = ag.pruefen("MODUS=protokoll\nblockiere alle tcp 443 *\n")
+check("blockiere alle ... *: ungueltig, Grund nennt die Zeile", pf.get("ok") is False and "Zeile 2" in pf.get("meldung", ""), pf)
 
 print("[2] Pruefen")
 check("guter Text: gueltig, drei Regeln", p0.get("regeln") == 3, p0)

@@ -42,3 +42,8 @@ erlaube admin        tcp  25,587  192.0.2.25
 
 # root: Update per Git (Port 22)
 erlaube root         tcp  22      *
+
+# Bewusst NICHT erlaubt: wird in beiden Modi verworfen, gezaehlt und ohne
+# Protokollzeile – steht damit nicht immer wieder in der Liste "ohne Freigabe".
+# Greift erst hinter allen Freigaben, nimmt also nichts weg, was oben erlaubt ist.
+blockiere alle       udp/tcp -    203.0.113.0/24

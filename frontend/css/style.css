@@ -5671,6 +5671,8 @@ body.light .kb-cl-spanne { color: #5b6678; }
 .af-tabelle .af-unter { font-size: 0.72rem; font-weight: 400; color: var(--text-secondary); overflow-wrap: anywhere; }
 .af-tabelle td.af-tun { white-space: nowrap; }
 .af-tabelle td.af-tun select { width: auto; max-width: 260px; margin-right: 6px; }
+/* Freigeben und Blockieren (2026-12-06) stehen nebeneinander */
+.af-tabelle td.af-tun .sec-btn + .sec-btn { margin-left: 6px; }
 .af-mit-name { text-decoration: underline dotted var(--accent); text-underline-offset: 3px; cursor: help; }
 /* Im Eingabefeld zeichnet der Browser keine Unterstreichung – dort der untere Rand */
 .af-tabelle input.af-mit-name { cursor: text; border: 1px solid var(--border); border-bottom: 2px dotted var(--accent); }

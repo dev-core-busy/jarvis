@@ -63,6 +63,11 @@ VERFAELSCHUNGEN = [
      'ab = f"@{int(seit)}" if seit else f"-{stunden}h"'),
     (AUSGANG, "geleert: nicht bestaetigt", '"skript": SKRIPT.is_file(), "seit": seit}', '"skript": SKRIPT.is_file()}'),
     (AUSGANG, "geleert: unbrauchbarer Zeitpunkt gilt", 'return seit if seit > 0 and seit == seit and seit < 1e11 else 0.0', 'return seit'),
+    # Blockaden (2026-12-06)
+    (AUSGANG, "Blockaden nicht gelesen", 'if len(t) == 5 and t[0] in ("erlaube", "blockiere"):', 'if len(t) == 5 and t[0] == "erlaube":'),
+    (AUSGANG, "Blockaden als Freigaben gelesen", '(liste if t[0] == "erlaube" else blockaden).append(', '(liste).append('),
+    (AUSGANG, "Blockaden nicht gemeldet", '"freigaben": liste, "blockaden": blockaden}', '"freigaben": liste}'),
+    (AUSGANG, "Blockaderegeln nicht gezaehlt", '"blockaden": r.stdout.count(" drop comment ")}', '"blockaden": 0}'),
     (META, "geleert: Zeitpunkt nicht weitergereicht",
      'ausgang.status(args.get("stunden", ausgang.STUNDEN_VORGABE), args.get("seit"))',
      'ausgang.status(args.get("stunden", ausgang.STUNDEN_VORGABE))'),

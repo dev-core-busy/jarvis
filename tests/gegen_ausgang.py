@@ -26,10 +26,17 @@ WAECHTER = REPO / "tests" / "test_ausgang.py"
 
 VERFAELSCHUNGEN = {
     "Log-Regel vor den Freigaben": (
-        '    for r in "${REGELN[@]}"; do echo "        $r"; done\n'
+        '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
         '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n',
         '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n'
-        '    for r in "${REGELN[@]}"; do echo "        $r"; done\n'),
+        '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'),
+    "Log-Regel vor den Blockaden": (
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
+        '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n',
+        '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n'
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'),
     "Sperre ohne drop": ('policy="drop"; praefix="$PRAEFIX_DROP"', 'policy="accept"; praefix="$PRAEFIX_DROP"'),
     "Vorgabe sperre statt protokoll": ('MODUS="protokoll"\nREGELN=()', 'MODUS="sperre"\nREGELN=()'),
     "alle mit * erlaubt": ('[[ "$benutzer" != "alle" || "$ziele" != "*" ]] ||', 'true ||'),
@@ -45,7 +52,7 @@ VERFAELSCHUNGEN = {
     "Laenge eines Namensteils ungeprueft": ('do (( ${#teil} <= 63 )) ||', 'do true ||'),
     "Komma am Ende": ('[[ "$z" != *, ]] ||', 'true ||'),
     "Grossschreibung bleibt": ('teil="${teil,,}"; ', ''),
-    "Name ohne Benutzerbindung": ('REGELN+=("${wer}ip daddr @', 'REGELN+=("ip daddr @'),
+    "Name ohne Benutzerbindung": ('_regel "$wort" "${wer}ip daddr @', '_regel "$wort" "ip daddr @'),
     "nur die Adressen, Namen fallen weg": ('for name in ${ZIEL_NAMEN[@]+"${ZIEL_NAMEN[@]}"}; do', 'for name in; do'),
     "Menge doppelt angelegt": ('[[ " ${MENGEN[*]-} " == *" $name "* ]] || MENGEN', 'MENGEN'),
     "Menge ohne Frist": ('flags timeout; size', 'size'),
@@ -69,6 +76,19 @@ VERFAELSCHUNGEN = {
     "udp/tcp nur als tcp": ('then was="meta l4proto { tcp, udp } th dport', 'then was="tcp dport'),
     "udp/tcp ohne Ports nur tcp": ('"-" ]]; then was="meta l4proto { tcp, udp }"', '"-" ]]; then was="meta l4proto tcp"'),
     "udp/tcp mit Ports ohne Portbedingung": ('was="meta l4proto { tcp, udp } th dport { ${ports//,/, } }"', 'was="meta l4proto { tcp, udp }"'),
+    # Blockaden (2026-12-06)
+    "blockiere abgewiesen": ('[[ ( "$wort" == "erlaube" || "$wort" == "blockiere" ) &&', '[[ ( "$wort" == "erlaube" ) &&'),
+    "Blockade laesst durch": ('else urteil="counter drop"; fi', 'else urteil="accept"; fi'),
+    "Blockade ungezaehlt": ('else urteil="counter drop"; fi', 'else urteil="drop"; fi'),
+    "Blockade wird protokolliert": ('else urteil="counter drop"; fi', 'else urteil="counter log drop"; fi'),
+    "Blockade landet bei den Freigaben": ('if [[ "$1" == "erlaube" ]]; then REGELN+=("$2"); else BLOCKADEN+=("$2"); fi',
+                                          'REGELN+=("$2")'),
+    "Blockaden vor den Freigaben": (
+        '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n',
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
+        '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'),
+    "Blockaden fallen weg": ('    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n', ''),
     "MODUS ungeprueft": ('*) fehler "Zeile $nr: MODUS muss', '*) MODUS=protokoll; : "'),
 }
 

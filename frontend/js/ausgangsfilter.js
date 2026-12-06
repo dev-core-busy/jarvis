@@ -17,6 +17,13 @@
  *     kommt mit dem Status) ist freigebbar; der Name aus der Rueckwaertsaufloesung ist
  *     nur ein Hinweis, steht als solcher da und wird NACH den Tabellen geholt
  *   - Freigaben, die sich nur in den Ports unterscheiden, stehen in EINER Zeile
+ *   - Blockiert (seit 2026-12-06): Eintraege, die bewusst NICHT freigegeben werden
+ *     ("blockiere" in der Datei). Der Filter verwirft sie in beiden Modi ohne
+ *     Protokollzeile, sie tauchen deshalb nicht immer wieder in der Liste auf; was
+ *     noch aus den letzten 24 h im Protokoll steht, blendet die Liste aus wie bei
+ *     einer Freigabe. Eigene Tabelle, Knopf "Blockieren" neben "Freigeben"; dieselbe
+ *     Zeile im Stand mit dem Merkmal block, damit Sortierung, Loeschen und
+ *     Zurueckholen der Eingaben fuer beide Tabellen EIN Weg bleiben
  *   - Schalter "Ausgangsfilter einschalten" wie "RDP erlauben" (2026-11-29):
  *     an = mit den Freigaben der Tabelle laden, aus = entfernen (beides mit
  *     Freigabe-Code); er zeigt immer den Stand des Servers
@@ -75,10 +82,12 @@
             }
             begonnen = true;
             var t = ohne.split(/\s+/);
-            if (t.length === 5 && t[0] === 'erlaube') {
+            if (t.length === 5 && (t[0] === 'erlaube' || t[0] === 'blockiere')) {
                 if (kommentar) notiz.push(kommentar);
                 // "tcp/udp" ist im Skript dasselbe wie "udp/tcp" – eine Schreibweise im Klappmenue
-                zeilen.push({ benutzer: t[1], proto: t[2] === 'tcp/udp' ? 'udp/tcp' : t[2], ports: t[3], ziele: t[4], notiz: notiz.join(' ') });
+                var r = { benutzer: t[1], proto: t[2] === 'tcp/udp' ? 'udp/tcp' : t[2], ports: t[3], ziele: t[4], notiz: notiz.join(' ') };
+                if (t[0] === 'blockiere') r.block = true;
+                zeilen.push(r);
             } else {
                 zeilen.push({ roh: roh });
             }
@@ -96,7 +105,7 @@
         (stand.zeilen || []).forEach(function (r) {
             if (r.roh != null) { aus.push(r.roh); return; }
             if (r.notiz) aus.push('# ' + String(r.notiz).replace(/\s*\n\s*/g, ' '));
-            aus.push(['erlaube', r.benutzer, r.proto, r.ports, r.ziele].map(function (x) {
+            aus.push([r.block ? 'blockiere' : 'erlaube', r.benutzer, r.proto, r.ports, r.ziele].map(function (x) {
                 return String(x == null ? '' : x).trim();
             }).join(' '));
         });
@@ -143,12 +152,13 @@
 
     // Freigaben mit gleichem Benutzer, Protokoll, Ziel UND gleicher Notiz zu einer
     // Zeile vereinen. Erlaubt ist danach genau dasselbe; eine abweichende Notiz
-    // bleibt eine eigene Zeile, sonst beschriebe sie fremde Ports.
+    // bleibt eine eigene Zeile, sonst beschriebe sie fremde Ports. Blockaden ebenso,
+    // aber nie mit einer Freigabe.
     function zusammenfassen(zeilen) {
         var aus = [], je = {};
         (zeilen || []).forEach(function (r) {
             if (r.roh != null || !r.benutzer || !r.ports || !r.ziele) { aus.push(r); return; }
-            var k = JSON.stringify([r.benutzer, r.proto, r.ziele, r.notiz || '']);
+            var k = JSON.stringify([!!r.block, r.benutzer, r.proto, r.ziele, r.notiz || '']);
             var ports = je[k] ? portsVereinen(je[k].ports, r.ports) : null;
             if (ports !== null) { je[k].ports = ports; return; }
             var neu = Object.assign({}, r);
@@ -204,8 +214,10 @@
         return aus;
     }
 
-    // Deckt eine Freigabe der Tabelle diesen Protokolleintrag ab? Nur fuer die
-    // ANZEIGE – was wirklich durchgeht, entscheidet allein der geladene Filter.
+    // Deckt eine Freigabe oder Blockade der Tabellen diesen Protokolleintrag ab?
+    // Beides nimmt ihn aus der Liste: das eine laesst ihn durch, das andere
+    // verwirft ihn ohne Protokollzeile. Nur fuer die ANZEIGE – was wirklich
+    // durchgeht, entscheidet allein der geladene Filter.
     // Ohne Benutzer (Kernel) hilft nur "alle", wie im Regelsatz.
     function abgedeckt(tr, zeilen) {
         var proto = String(tr.proto || '').toLowerCase();
@@ -289,18 +301,25 @@
         return aus.concat(tr.ziel ? [tr.ziel] : []);
     }
 
-    // Eine Zeile "ohne Freigabe" als Vorschlag fuer die Tabelle
-    function vorschlag(tr, ziel) {
+    // Eine Zeile "ohne Freigabe" als Vorschlag fuer die Tabelle; block = als Blockade
+    function vorschlag(tr, ziel, block) {
         var proto = String(tr.proto || '').toLowerCase();
         if (['tcp', 'udp', 'icmp'].indexOf(proto) < 0) return null;
-        return {
+        var r = {
             benutzer: tr.benutzer || tr.uid || 'alle',
             proto: proto,
             ports: proto === 'icmp' ? '-' : (tr.port || '-'),
             ziele: ziel || tr.ziel || '*',
             notiz: ''
         };
+        if (block) r.block = true;
+        return r;
     }
+
+    // Die beiden Tabellen: Kasten-id, Merkmal im Stand
+    var TABELLEN = [{ id: 'af-freigaben', block: false }, { id: 'af-blockaden', block: true }];
+    // Gehoert eine Zeile des Stands in diese Tabelle? Unlesbares steht bei den Freigaben.
+    function inTabelle(r, block) { return block ? !!r.block && r.roh == null : !r.block || r.roh != null; }
 
     var Af = {
         _stand: null,
@@ -318,6 +337,7 @@
             var self = this;
             function an(id, fn) { var el = $(id); if (el) el.addEventListener('click', fn); }
             an('af-neu', function () { self._zeileHinzu({ benutzer: '', proto: 'tcp', ports: '', ziele: '', notiz: '' }); });
+            an('af-neu-block', function () { self._zeileHinzu({ benutzer: '', proto: 'tcp', ports: '', ziele: '', notiz: '', block: true }); });
             an('af-pruefen', function () { self.senden('pruefen'); });
             an('af-speichern', function () { self.senden('speichern'); });
             // Nur auf 'change' hoeren – das <label> schaltet selbst um
@@ -326,34 +346,38 @@
             an('af-neu-laden', function () { self.laden(); });
             an('af-warnung-weg', function () { self.warnungZuruecksetzen(); });
             an('af-leeren', function () { self.listeLeeren(); });
-            var tab = $('af-freigaben');
-            if (tab) tab.addEventListener('click', function (e) {
-                var s = e.target.closest('[data-af-fsort]');
-                if (s) { self._umsortierenFrei(s.getAttribute('data-af-fsort')); return; }
-                var b = e.target.closest('[data-af-weg]');
-                if (!b) return;
-                var i = parseInt(b.getAttribute('data-af-weg'), 10);
-                self._ausTabelle();
-                self._stand.zeilen.splice(i, 1);
-                self._tabelle();
-                self._trefferZeigen(self._daten);
-            });
-            // Auch eine von Hand eingetragene Freigabe nimmt ihre Eintraege aus der Liste
-            if (tab) tab.addEventListener('change', function () {
-                self._ausTabelle();
-                self._trefferZeigen(self._daten);
-                self._namenZeigen();
-                self.namenLaden(true);
+            // Beide Tabellen gehen ueber denselben Stand (Stellen in _stand.zeilen)
+            TABELLEN.forEach(function (tb) {
+                var tab = $(tb.id);
+                if (tab) tab.addEventListener('click', function (e) {
+                    var s = e.target.closest('[data-af-fsort]');
+                    if (s) { self._umsortierenFrei(s.getAttribute('data-af-fsort'), tb.id); return; }
+                    var b = e.target.closest('[data-af-weg]');
+                    if (!b) return;
+                    var i = parseInt(b.getAttribute('data-af-weg'), 10);
+                    self._ausTabelle();
+                    self._stand.zeilen.splice(i, 1);
+                    self._tabelle();
+                    self._trefferZeigen(self._daten);
+                });
+                // Auch eine von Hand eingetragene Zeile nimmt ihre Eintraege aus der Liste
+                if (tab) tab.addEventListener('change', function () {
+                    self._ausTabelle();
+                    self._trefferZeigen(self._daten);
+                    self._namenZeigen();
+                    self.namenLaden(true);
+                });
             });
             var tr = $('af-treffer');
             if (tr) tr.addEventListener('click', function (e) {
                 var s = e.target.closest('[data-af-sort]');
                 if (s) { self._umsortieren(s.getAttribute('data-af-sort')); return; }
-                var b = e.target.closest('[data-af-frei]');
+                var b = e.target.closest('[data-af-frei],[data-af-block]');
                 if (!b) return;
-                var t = (self._treffer || [])[parseInt(b.getAttribute('data-af-frei'), 10)];
+                var block = b.hasAttribute('data-af-block');
+                var t = (self._treffer || [])[parseInt(b.getAttribute(block ? 'data-af-block' : 'data-af-frei'), 10)];
                 var wahl = b.parentNode.querySelector('[data-af-wahl]');
-                var v = t && vorschlag(t, wahl ? wahl.value : '');
+                var v = t && vorschlag(t, wahl ? wahl.value : '', block);
                 if (!v) return;
                 self._zeileHinzu(v);
                 self._stand.zeilen = zusammenfassen(self._stand.zeilen);
@@ -410,7 +434,7 @@
 
         // Nur das title-Attribut setzen, nie die Zeilen neu zeichnen (siehe setze())
         _namenZeigen: function () {
-            var self = this, box = $('af-treffer'), frei = $('af-freigaben');
+            var self = this, box = $('af-treffer');
             if (box) box.querySelectorAll('[data-af-ip]').forEach(function (el) {
                 var ip = el.getAttribute('data-af-ip');
                 el.title = self._nameText(ip);
@@ -421,13 +445,16 @@
                 el.textContent = n ? T('af.name_ptr', 'vermutlich {n}').replace('{n}', n) : '';
                 el.title = n ? T('af.name_ptr_titel', 'Laut Rückwärtsauflösung der Adresse. Welchen Namen das Programm gefragt hat, ist nicht bekannt – freigeben lässt sich deshalb nur die Adresse.') : '';
             });
-            // Freigaben: ein Feld kann mehrere Adressen nennen, dann eine Zeile je Adresse
-            if (frei) frei.querySelectorAll('[data-f="ziele"]').forEach(function (el) {
+            // Freigaben/Blockaden: ein Feld kann mehrere Adressen nennen, dann eine Zeile je Adresse
+            TABELLEN.forEach(function (tb) {
+              var frei = $(tb.id);
+              if (frei) frei.querySelectorAll('[data-f="ziele"]').forEach(function (el) {
                 var ips = adressen(el.value).filter(function (ip) { return self._nameText(ip); });
                 var eine = el.value.trim() === ips[0];
                 el.title = ips.map(function (ip) { return (eine ? '' : ip + ': ') + self._nameText(ip); }).join('\n');
                 el.classList.toggle('af-mit-name', ips.some(function (ip) { return !!self._namen[ip]; }));
                 self._unterZiel(el);
+              });
             });
         },
 
@@ -473,13 +500,13 @@
                 .concat(alle.filter(unten)).map(function (x) { return x.i; });
         },
 
-        _umsortierenFrei: function (nach) {
+        _umsortierenFrei: function (nach, kasten) {
             if (!SPALTEN_FREI[nach] || !this._stand) return;
             this._ausTabelle();
             this._stand.zeilen.forEach(function (r) { delete r.neu; });
             this._sortFrei = { nach: nach, ab: this._sortFrei.nach === nach && !this._sortFrei.ab };
             this._tabelle();
-            var k = document.querySelector('#af-freigaben [data-af-fsort="' + nach + '"]');
+            var k = document.querySelector('#' + (kasten || 'af-freigaben') + ' [data-af-fsort="' + nach + '"]');
             if (k) k.focus();
         },
 
@@ -605,20 +632,27 @@
             if (!d.skript) return T('af.st_ohne_skript', 'Dieser Server hat das Programm für den Ausgangsfilter noch nicht – erst ein Update einspielen.');
             if (!d.konfiguration) return T('af.st_keine', 'Nicht eingerichtet – ausgehende Verbindungen werden nicht gefiltert. Lege Freigaben an und schalte den Filter ein.');
             // Gezaehlt wie in der Tabelle, nicht die Zeilen der Datei
-            var n = zusammenfassen(zerlegen(d.text).zeilen).filter(function (r) { return r.roh == null; }).length;
+            var alle = zusammenfassen(zerlegen(d.text).zeilen).filter(function (r) { return r.roh == null; });
+            var n = alle.filter(function (r) { return !r.block; }).length;
+            var nb = alle.length - n;
+            // Blockaden nur nennen, wenn es welche gibt
+            var anzahl = T('af.st_anzahl', '{n} Freigaben.').replace('{n}', n)
+                + (nb ? ' ' + T('af.st_blockaden', '{n} blockiert.').replace('{n}', nb) : '');
             // Entfernt (nicht geladen, kein Start-Eintrag) ist AUS, kein Fehler: der
             // Satz "nicht geladen – Speichern laedt ihn" liess das Entfernen wie
             // einen Defekt aussehen, und es wurde gleich wieder eingeschaltet
             // (ECHT 2026-11-28).
             if (d.geladen === false && d.unit !== 'enabled')
                 return T('af.st_aus', 'Ausgeschaltet – ausgehende Verbindungen werden weder gefiltert noch aufgezeichnet. Die Freigaben bleiben gespeichert; der Schalter schaltet den Filter wieder ein.')
-                    + ' ' + T('af.st_anzahl', '{n} Freigaben.').replace('{n}', n);
+                    + ' ' + anzahl;
             var teile = [];
             if (d.geladen === null) teile.push(T('af.st_unbekannt', 'Ob der Filter geladen ist, ließ sich nicht prüfen.'));
             else if (!d.geladen) teile.push(T('af.st_nicht_geladen', 'Die Freigaben sind gespeichert, der Filter ist aber nicht geladen – der Schalter lädt ihn wieder.'));
             else if (d.policy === 'drop') teile.push(T('af.st_sperre', 'Sperrmodus: Verbindungen ohne Freigabe werden verworfen.'));
+            // Mit Blockaden stimmt "nichts wird gesperrt" nicht mehr
+            else if (nb) teile.push(T('af.st_protokoll_block', 'Protokollmodus: Verbindungen ohne Freigabe werden nur aufgezeichnet, blockierte Einträge verworfen.'));
             else teile.push(T('af.st_protokoll', 'Protokollmodus: nichts wird gesperrt, Verbindungen ohne Freigabe werden nur aufgezeichnet.'));
-            teile.push(T('af.st_anzahl', '{n} Freigaben.').replace('{n}', n));
+            teile.push(anzahl);
             teile.push(d.unit === 'enabled'
                 ? T('af.st_start_an', 'Wird beim Systemstart geladen.')
                 : T('af.st_start_aus', 'Wird beim Systemstart NICHT geladen.'));
@@ -660,14 +694,23 @@
         },
 
         _tabelle: function () {
-            var box = $('af-freigaben');
+            var self = this;
+            TABELLEN.forEach(function (tb) { self._tabelleIn($(tb.id), tb.block); });
+            this._namenZeigen();
+        },
+
+        // Eine der beiden Tabellen zeichnen; die Zeilen tragen ihre Stelle im Stand
+        _tabelleIn: function (box, block) {
             if (!box) return;
             var zeilen = (this._stand && this._stand.zeilen) || [];
-            if (!zeilen.length) {
-                box.innerHTML = '<div class="kb-hint">' + esc(T('af.leer', 'Noch keine Freigaben.')) + '</div>';
+            var hier = this._reihenfolge().filter(function (i) { return inTabelle(zeilen[i], block); });
+            if (!hier.length) {
+                box.innerHTML = '<div class="kb-hint">' + esc(block
+                    ? T('af.leer_block', 'Nichts blockiert. Einträge aus der Liste darunter lassen sich mit „Blockieren“ hierher übernehmen.')
+                    : T('af.leer', 'Noch keine Freigaben.')) + '</div>';
                 return;
             }
-            var weg = esc(T('af.weg', 'Freigabe löschen'));
+            var weg = esc(block ? T('af.weg_block', 'Blockade löschen') : T('af.weg', 'Freigabe löschen'));
             var muell = window.JarvisIcons ? window.JarvisIcons.trash() : '';
             var sf = this._sortFrei;
             function th(nach, titel) { return kopfzelle('data-af-fsort', sf, nach, titel); }
@@ -677,7 +720,7 @@
                 + th('ports', T('af.sp_ports', 'Ports'))
                 + th('ziele', T('af.sp_ziele', 'Ziele'))
                 + th('notiz', T('af.sp_notiz', 'Notiz')) + '<th></th></tr></thead><tbody>';
-            this._reihenfolge().forEach(function (i) {
+            hier.forEach(function (i) {
                 var r = zeilen[i];
                 if (r.roh != null) {
                     html += '<tr data-af-roh="' + i + '"><td colspan="5"><code>' + esc(r.roh) + '</code></td>'
@@ -697,18 +740,19 @@
                     + '<td><button type="button" class="sec-btn small danger" data-af-weg="' + i + '" title="' + weg + '" aria-label="' + weg + '">' + muell + '</button></td></tr>';
             });
             box.innerHTML = html + '</tbody></table>';
-            this._namenZeigen();
         },
 
         // Eingaben aus der Tabelle in den Stand zurueckholen
         _ausTabelle: function () {
             var self = this;
-            var box = $('af-freigaben');
-            if (!box || !self._stand) return;
-            box.querySelectorAll('tr[data-af-zeile]').forEach(function (tr) {
-                var r = self._stand.zeilen[parseInt(tr.getAttribute('data-af-zeile'), 10)];
-                if (!r) return;
-                tr.querySelectorAll('[data-f]').forEach(function (el) { r[el.getAttribute('data-f')] = el.value.trim(); });
+            if (!self._stand) return;
+            TABELLEN.forEach(function (tb) {
+                var box = $(tb.id);
+                if (box) box.querySelectorAll('tr[data-af-zeile]').forEach(function (tr) {
+                    var r = self._stand.zeilen[parseInt(tr.getAttribute('data-af-zeile'), 10)];
+                    if (!r) return;
+                    tr.querySelectorAll('[data-f]').forEach(function (el) { r[el.getAttribute('data-f')] = el.value.trim(); });
+                });
             });
             var m = $('af-modus');
             if (m) self._stand.modus = m.value;
@@ -742,7 +786,7 @@
             // Ausgeblendetes nennen: "keine Verbindung ohne Freigabe" waere sonst falsch,
             // und eine eben uebernommene Freigabe wirkt erst nach dem Speichern
             var weg = alle.length === offen.length ? '' : '<div class="kb-hint" data-af-ausgeblendet>'
-                + esc(T('af.tr_ausgeblendet', 'Einträge, die eine Freigabe aus der Tabelle oben abdeckt, sind ausgeblendet. Neue Freigaben gelten erst nach dem Speichern.')) + '</div>';
+                + esc(T('af.tr_ausgeblendet', 'Einträge, die eine Freigabe oder Blockade aus den Tabellen oben abdeckt, sind ausgeblendet. Neue Freigaben und Blockaden gelten erst nach dem Speichern.')) + '</div>';
             if (!this._treffer.length) {
                 // Nach dem Leeren nicht "in den letzten 24 Stunden": davor ist ausgeblendet
                 var leer = d.geleert && d.geleert.ts > Date.now() / 1000 - (d.stunden || 24) * 3600
@@ -772,7 +816,9 @@
                     + '<td>' + esc(String(t.port || '–').replace(/,/g, ', ')) + '</td><td>' + esc(t.anzahl) + '</td><td>' + esc(zeit) + '</td>'
                     + '<td class="af-tun">' + (geht && wahl.length > 1 ? '<select data-af-wahl aria-label="' + esc(T('af.wahl', 'Was freigegeben wird')) + '">' + wahl.map(function (w) {
                         return '<option value="' + esc(w) + '">' + esc(w) + '</option>';
-                    }).join('') + '</select>' : '') + (geht ? '<button type="button" class="sec-btn small" data-af-frei="' + i + '">' + esc(T('af.freigeben', 'Freigeben')) + '</button>' : '') + '</td></tr>';
+                    }).join('') + '</select>' : '') + (geht ? '<button type="button" class="sec-btn small" data-af-frei="' + i + '">' + esc(T('af.freigeben', 'Freigeben')) + '</button>'
+                        + '<button type="button" class="sec-btn small" data-af-block="' + i + '" title="' + esc(T('af.blockieren_titel', 'In die Liste „Blockiert“ übernehmen: wird nach dem Speichern verworfen, ohne aufgezeichnet zu werden, und erscheint hier nicht mehr.')) + '">'
+                        + esc(T('af.blockieren', 'Blockieren')) + '</button>' : '') + '</td></tr>';
             });
             setze(html + '</tbody></table>' + weg);
             this._namenZeigen();
@@ -787,16 +833,21 @@
             el.style.display = text ? '' : 'none';
         },
 
-        // Eine leere Zelle wuerde das Skript ablehnen – hier schon mit Zeilennummer
+        // Eine leere Zelle wuerde das Skript ablehnen – hier schon mit Zeilennummer.
+        // null = alles ausgefuellt, sonst {n, block}: n-te Zeile ihrer Tabelle.
         _leereZeile: function () {
             var zeilen = (this._stand && this._stand.zeilen) || [];
+            var folge = this._reihenfolge();
             for (var i = 0; i < zeilen.length; i++) {
                 var r = zeilen[i];
                 if (r.roh != null) continue;
-                // Gezaehlt wird, wie es der Benutzer sieht
-                if (!r.benutzer || !r.proto || !r.ports || !r.ziele) return this._reihenfolge().indexOf(i) + 1;
+                // Gezaehlt wird, wie es der Benutzer sieht: in SEINER Tabelle
+                if (!r.benutzer || !r.proto || !r.ports || !r.ziele) {
+                    var block = !!r.block;
+                    return { n: folge.filter(function (j) { return inTabelle(zeilen[j], block); }).indexOf(i) + 1, block: block };
+                }
             }
-            return 0;
+            return null;
         },
 
         // vomSchalter: Einschalten ('speichern') bzw. Ausschalten ('entfernen')
@@ -809,7 +860,9 @@
             if (aktion !== 'entfernen') {
                 var leer = self._leereZeile();
                 if (leer) {
-                    self._ergebnis('fehler', T('af.leeres_feld', 'Freigabe {n}: Benutzer, Protokoll, Ports und Ziele müssen ausgefüllt sein („-“ = alle Ports, „*“ = jedes Ziel).').replace('{n}', leer));
+                    self._ergebnis('fehler', (leer.block
+                        ? T('af.leeres_feld_block', 'Blockade {n}: Benutzer, Protokoll, Ports und Ziele müssen ausgefüllt sein („-“ = alle Ports).')
+                        : T('af.leeres_feld', 'Freigabe {n}: Benutzer, Protokoll, Ports und Ziele müssen ausgefüllt sein („-“ = alle Ports, „*“ = jedes Ziel).')).replace('{n}', leer.n));
                     abbruch();
                     return;
                 }
@@ -823,6 +876,10 @@
                         : (vomSchalter
                             ? T('af.frage_an', 'Ausgangsfilter mit den Freigaben aus der Tabelle einschalten?')
                             : T('af.frage_speichern', 'Freigaben speichern und anwenden?')));
+                // Blockaden verwerfen auch im Protokollmodus – das sagt die Rueckfrage dazu
+                var bl = aktion === 'entfernen' ? 0 : self._stand.zeilen.filter(function (r) { return r.block && r.roh == null; }).length;
+                if (bl && self._stand.modus !== 'sperre')
+                    frage += '\n\n' + T('af.frage_block', '{n} blockierte Einträge werden ab sofort verworfen – auch im Modus „Nur aufzeichnen“.').replace('{n}', bl);
                 if (!window.confirm(frage)) { abbruch(); return; }
                 var c = fz() ? fz()._code() : window.prompt(T('security.broker_code_prompt', 'Freigabe-Code:'), '');
                 if (c === null) { abbruch(); return; }
@@ -839,6 +896,7 @@
                   if (d && d.ok) {
                       self._ergebnis('ok', aktion === 'pruefen'
                           ? T('af.ok_pruefen', 'Die Freigaben sind gültig ({n} Regeln). Gespeichert ist noch nichts.').replace('{n}', d.regeln == null ? '?' : d.regeln)
+                            + (d.blockaden > 0 ? ' ' + T('af.ok_pruefen_block', 'Dazu {n} Blockaderegeln.').replace('{n}', d.blockaden) : '')
                           : (aktion === 'entfernen' ? T('af.ok_entfernen', 'Der Ausgangsfilter ist ausgeschaltet.') : T('af.ok_speichern', 'Gespeichert und angewendet.'))
                           + (d.entfernt > 0 ? ' ' + T('af.ok_warnung', 'Die Warnung am Zahnrad ist zurückgesetzt; was weiterhin abgewiesen wird, meldet sich dort neu.') : ''));
                       if (aktion !== 'pruefen') self._zahnrad();
@@ -863,7 +921,7 @@
     };
 
     // Rechenhelfer fuer den Waechter (tests/test_ausgangsfilter_ui.js)
-    Af._rechnen = { zerlegen: zerlegen, zusammensetzen: zusammensetzen, vorschlag: vorschlag,
+    Af._rechnen = { zerlegen: zerlegen, zusammensetzen: zusammensetzen, vorschlag: vorschlag, inTabelle: inTabelle,
                     zusammenfassen: zusammenfassen, abgedeckt: abgedeckt, protoDeckt: protoDeckt, gruppieren: gruppieren,
                     sortieren: sortieren, adressen: adressen, musterTrifft: musterTrifft, zielWahl: zielWahl };
     window.Ausgangsfilter = Af;

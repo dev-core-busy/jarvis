@@ -20,6 +20,13 @@
 # deploy/security/ausgang.conf.beispiel. Format, eine Freigabe je Zeile:
 #   MODUS=protokoll|sperre
 #   erlaube <benutzer|alle> <tcp|udp|udp/tcp|icmp> <ports|-> <ziele|*>
+#   blockiere <benutzer|alle> <tcp|udp|udp/tcp|icmp> <ports|-> <ziele|*>
+#     blockiere (seit 2026-12-06): bewusst NICHT freigegeben. Das Paket wird in
+#               BEIDEN Modi verworfen, gezaehlt und OHNE Protokollzeile – der
+#               Eintrag taucht damit nicht immer wieder in der Liste "ohne
+#               Freigabe" (und nicht in der Warnung am Zahnrad) auf. Die Regeln
+#               stehen HINTER den Freigaben: eine Blockade nimmt nie etwas weg,
+#               das eine Freigabe erlaubt. Felder wie bei erlaube.
 #     proto     "udp/tcp" gibt beide Protokolle mit denselben Ports frei (z. B. DNS);
 #               "tcp/udp" ist dasselbe.
 #     benutzer  Name oder uid; wird beim Erzeugen in die uid aufgeloest
@@ -72,6 +79,7 @@ fehler() { echo "FEHLER: $*" >&2; exit 1; }
 
 MODUS="protokoll"
 REGELN=()
+BLOCKADEN=()        # hinter den Freigaben, vor der Log-Regel
 MENGEN=()           # Namen und Muster in der Reihenfolge ihres ersten Auftretens
 ZIEL_IP=""
 ZIEL_NAMEN=()
@@ -157,12 +165,17 @@ _ziele_lesen() {
     done
 }
 
-# Liest die Konfiguration und baut je Freigabe eine nft-Zeile. Jeder Fehler
+# _regel <erlaube|blockiere> <nft-Zeile> – in die Liste des Schluesselworts
+_regel() {
+    if [[ "$1" == "erlaube" ]]; then REGELN+=("$2"); else BLOCKADEN+=("$2"); fi
+}
+
+# Liest die Konfiguration und baut je Freigabe/Blockade eine nft-Zeile. Jeder Fehler
 # bricht ab, BEVOR etwas ausgegeben wird – ein halber Satz waere schlimmer als
 # keiner.
 _laden() {
     [[ -f "$KONF" ]] || fehler "Konfiguration fehlt: $KONF (Vorlage: deploy/security/ausgang.conf.beispiel)"
-    local zeile nr=0 wort benutzer proto ports ziele rest wer was name
+    local zeile nr=0 wort benutzer proto ports ziele rest wer was name urteil
     while IFS= read -r zeile || [[ -n "$zeile" ]]; do
         nr=$((nr + 1))
         zeile="${zeile%%#*}"
@@ -176,8 +189,8 @@ _laden() {
             continue
         fi
         read -r wort benutzer proto ports ziele rest <<<"$zeile"
-        [[ "$wort" == "erlaube" && -n "${ziele:-}" && -z "${rest:-}" ]] \
-            || fehler "Zeile $nr: erwartet 'erlaube <benutzer|alle> <proto> <ports|-> <ziele|*>'"
+        [[ ( "$wort" == "erlaube" || "$wort" == "blockiere" ) && -n "${ziele:-}" && -z "${rest:-}" ]] \
+            || fehler "Zeile $nr: erwartet 'erlaube|blockiere <benutzer|alle> <proto> <ports|-> <ziele|*>'"
         case "$proto" in
             tcp|udp|icmp|udp/tcp) ;;
             tcp/udp) proto="udp/tcp" ;;
@@ -185,6 +198,8 @@ _laden() {
         esac
         [[ "$proto" != "icmp" || "$ports" == "-" ]] || fehler "Zeile $nr: icmp hat keine Ports (\"-\")"
         [[ "$benutzer" =~ ^\*+$ ]] && benutzer="alle"
+        # Auch bei blockiere: alles eines Protokolls still zu verwerfen waere der
+        # Sperrmodus ohne Protokoll – dafuer gibt es MODUS=sperre
         [[ "$benutzer" != "alle" || "$ziele" != "*" ]] || fehler "Zeile $nr: 'alle' mit Ziel '*' waere kein Filter"
         _ports_pruefen "$ports"
         _ziele_lesen "$ziele"
@@ -197,14 +212,17 @@ _laden() {
         elif [[ "$proto" == "udp/tcp" ]]; then was="meta l4proto { tcp, udp } th dport { ${ports//,/, } }"
         elif [[ "$ports" == "-" ]]; then was="meta l4proto $proto"
         else was="$proto dport { ${ports//,/, } }"; fi
+        # Eine Freigabe laesst durch; eine Blockade verwirft gezaehlt (der Zaehler
+        # zeigt in `nft list`, dass sie greift – eine Protokollzeile gibt es nicht)
+        if [[ "$wort" == "erlaube" ]]; then urteil="accept"; else urteil="counter drop"; fi
         if [[ "$ziele" == "*" ]]; then
-            REGELN+=("$wer$was accept comment \"$benutzer\"")
+            _regel "$wort" "$wer$was $urteil comment \"$benutzer\""
         elif [[ -n "$ZIEL_IP" ]]; then
-            REGELN+=("${wer}ip daddr { $ZIEL_IP } $was accept comment \"$benutzer\"")
+            _regel "$wort" "${wer}ip daddr { $ZIEL_IP } $was $urteil comment \"$benutzer\""
         fi
         for name in ${ZIEL_NAMEN[@]+"${ZIEL_NAMEN[@]}"}; do
             [[ " ${MENGEN[*]-} " == *" $name "* ]] || MENGEN+=("$name")
-            REGELN+=("${wer}ip daddr @$(_menge "$name") $was accept comment \"$benutzer\"")
+            _regel "$wort" "${wer}ip daddr @$(_menge "$name") $was $urteil comment \"$benutzer\""
         done
     done < "$KONF"
 }
@@ -214,7 +232,8 @@ _laden() {
 # Transaktion (nft -f haengt sonst an und verdoppelt jede Regel, siehe
 # firewall.sh) und ist auch beim ersten Lauf fehlerfrei.
 # Reihenfolge: loopback und bestehende Verbindungen zuerst, dann die
-# Freigaben, die Log-Zeile ZULETZT – davor protokollierte sie Erlaubtes.
+# Freigaben, dann die Blockaden (verworfen, ohne Protokoll), die Log-Zeile
+# ZULETZT – davor protokollierte sie Erlaubtes bzw. Blockiertes.
 # `ct state invalid` (FIN/RST einer Verbindung, die conntrack nicht mehr kennt)
 # kann nie eine Verbindung aufbauen und bekommt deshalb eine eigene, gezaehlte
 # Regel OHNE Protokollzeile. Auf DEV waren das 110 von 127 Zeilen in fuenf Tagen:
@@ -236,7 +255,8 @@ _regeln_text() {
     echo "        oifname \"lo\" accept"
     echo "        ct state established,related accept"
     echo "        ct state invalid counter $policy"
-    for r in "${REGELN[@]}"; do echo "        $r"; done
+    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done
+    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done
     echo "        limit rate $LOG_RATE log prefix \"$praefix\" flags skuid"
     echo "    }"
     # Nur Antworten auf eigene Anfragen. Auch ohne Namensfreigabe: die Oberflaeche
@@ -259,7 +279,7 @@ zeigen() {
 pruefen() {
     echo "── Konfiguration: $KONF"
     if [[ -f "$KONF" ]]; then
-        ( _laden; echo "   MODUS=$MODUS, ${#REGELN[@]} Freigaben" ) || echo "   ungueltig (siehe FEHLER)"
+        ( _laden; echo "   MODUS=$MODUS, ${#REGELN[@]} Freigaben, ${#BLOCKADEN[@]} Blockaden" ) || echo "   ungueltig (siehe FEHLER)"
     else
         echo "   fehlt"
     fi
@@ -397,7 +417,7 @@ UNITTEXT
     rm -f "$voll"
     _namen_dienst >/dev/null 2>&1 \
         || echo "WARNUNG: $NAMEN_UNIT liess sich nicht starten – Freigaben mit Namen greifen nicht (systemctl status $NAMEN_UNIT)." >&2
-    echo "Ausgangsfilter geladen (MODUS=$MODUS, ${#REGELN[@]} Freigaben), gespeichert in $ABLAGE, $UNIT aktiv."
+    echo "Ausgangsfilter geladen (MODUS=$MODUS, ${#REGELN[@]} Freigaben, ${#BLOCKADEN[@]} Blockaden), gespeichert in $ABLAGE, $UNIT aktiv."
 }
 
 entfernen() {

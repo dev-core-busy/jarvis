@@ -12226,7 +12226,8 @@ async def broker_ausgang(request: Request, user: str = Depends(require_local_aut
         _admin_badge_stand["ts"] = 0.0
     return JSONResponse({"ok": bool(res.get("ok")), "rc": res.get("rc"),
                          "meldung": res.get("meldung") or res.get("error", ""),
-                         "regeln": res.get("regeln"), "zurueck": bool(res.get("zurueck")),
+                         "regeln": res.get("regeln"), "blockaden": res.get("blockaden"),
+                         "zurueck": bool(res.get("zurueck")),
                          "entfernt": res.get("entfernt") if isinstance(res.get("entfernt"), int) else 0},
                         status_code=200 if res.get("ok") else 409)
 

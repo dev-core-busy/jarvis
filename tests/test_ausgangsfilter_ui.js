@@ -34,6 +34,11 @@
  *      ein Name gerade oeffnet. Benutzermuster ebenso.
  *   6g. Freigaben nach jeder Spalte sortierbar, ohne die Datei umzuordnen; Eingeben und
  *      Loeschen treffen in der sortierten Ansicht die richtige Zeile.
+ *   6h. Blockiert (seit 2026-12-06): "blockiere"-Zeilen stehen in einer eigenen
+ *      Tabelle und ueberstehen Zerlegen + Zusammensetzen; was eine Blockade abdeckt,
+ *      faellt aus der Liste; "Blockieren" uebernimmt einen Eintrag dorthin, Loeschen
+ *      holt ihn zurueck; Speichern im Protokollmodus sagt in der Rueckfrage, dass
+ *      verworfen wird; Statuszeile nennt die Blockaden; leeres Feld mit eigener Nummer.
  *   7. Loeschen entfernt genau die Zeile und behaelt die Eingaben der anderen;
  *      ein Sprachwechsel behaelt sie ebenfalls.
  *   7b. Warnung am Zahnrad: steht mit Anzahl da, "Warnung zuruecksetzen" mit
@@ -620,6 +625,93 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
           (posts(s)[0] || { body: {} }).body.text);
     await s.w.Ausgangsfilter.laden(); await warte(5);
     check('Neu laden behaelt die Sortierung', wer() === 'jarvis,alle,root', wer());
+    s.w.close();
+
+    console.log('\n── 6h. Blockiert');
+    const KB = KONF + '# bewusst nicht\nblockiere _apt tcp 80 198.51.100.7\n';
+    s = await seite(stand({ text: KB }));
+    const RB = s.w.Ausgangsfilter._rechnen;
+    const zb = RB.zerlegen(KB);
+    const bz = zb.zeilen.filter(r => r.block);
+    check('Zerlegen: blockiere -> Zeile mit Merkmal block und Notiz', bz.length === 1 && bz[0].benutzer === '_apt'
+          && bz[0].ziele === '198.51.100.7' && bz[0].notiz === 'bewusst nicht' && zb.zeilen.length === 4, JSON.stringify(zb.zeilen));
+    const wiederB = RB.zusammensetzen(zb);
+    check('Zusammensetzen schreibt blockiere zurueck, erneut zerlegt derselbe Stand',
+          /\n# bewusst nicht\nblockiere _apt tcp 80 198\.51\.100\.7\n/.test(wiederB)
+          && JSON.stringify(RB.zerlegen(wiederB)) === JSON.stringify(zb), wiederB);
+    check('Zusammenfassen legt Freigabe und Blockade NIE zusammen',
+          RB.zusammenfassen([{ benutzer: 'root', proto: 'tcp', ports: '22', ziele: '*', notiz: '' },
+                             { benutzer: 'root', proto: 'tcp', ports: '443', ziele: '*', notiz: '', block: true }]).length === 2);
+    const zwei = RB.zusammenfassen([{ benutzer: 'root', proto: 'tcp', ports: '22', ziele: '198.51.100.7', notiz: '', block: true },
+                                    { benutzer: 'root', proto: 'tcp', ports: '443', ziele: '198.51.100.7', notiz: '', block: true }]);
+    check('… zwei Blockaden zum selben Ziel aber schon (Portliste)', zwei.length === 1 && zwei[0].ports === '22,443' && zwei[0].block === true, JSON.stringify(zwei));
+    check('Vorschlag als Blockade traegt das Merkmal', (RB.vorschlag({ proto: 'TCP', port: '80', ziel: '198.51.100.7' }, '', true) || {}).block === true);
+    const blZ = () => Array.from(s.w.document.querySelectorAll('#af-blockaden tr[data-af-zeile]'));
+    check('Markup: Tabelle "Blockiert" vorhanden (Positivkontrolle)', !!s.w.document.getElementById('af-blockaden'));
+    check('eine Zeile in "Blockiert" mit den Werten', blZ().length === 1 && feld(blZ()[0], 'benutzer').value === '_apt'
+          && feld(blZ()[0], 'ports').value === '80' && feld(blZ()[0], 'notiz').value === 'bewusst nicht', blZ().length);
+    check('… und NICHT bei den Freigaben', zeilen(s.w).length === 3, zeilen(s.w).length);
+    const stB = text(s.w, 'af-status');
+    check('Status nennt die Blockade und sagt, dass im Protokollmodus verworfen wird',
+          /3 Freigaben\. 1 blockiert\./.test(stB) && /blockierte Einträge verworfen/.test(stB) && !/nichts wird gesperrt/.test(stB), stB);
+    const inL = (ip) => trZeilen(s.w).filter(z => z.textContent.indexOf(ip) >= 0);
+    check('Blockiertes steht nicht mehr in der Liste, das andere schon', inL('198.51.100.7').length === 0 && inL('192.0.2.9').length === 1);
+    check('… mit Hinweis, dass Blockaden ausblenden', /Freigabe oder Blockade/.test(text(s.w, 'af-treffer')), text(s.w, 'af-treffer'));
+    // Loeschen der Blockade holt den Eintrag zurueck
+    const wegB = blZ().length ? blZ()[0].querySelector('[data-af-weg]') : null;
+    check('Loeschknopf in der Blockade-Zeile', !!wegB);
+    if (wegB) wegB.click(); await warte(5);
+    check('nach dem Loeschen: Tabelle leer mit Hinweis, Eintrag wieder in der Liste',
+          blZ().length === 0 && /Nichts blockiert/.test(text(s.w, 'af-blockaden')) && inL('198.51.100.7').length === 1 && zeilen(s.w).length === 3);
+    s.w.close();
+
+    s = await seite(stand());
+    check('Gegenkontrolle: ohne Blockade kein "blockiert" im Status, alter Satz', !/blockiert/.test(text(s.w, 'af-status'))
+          && /nichts wird gesperrt/.test(text(s.w, 'af-status')), text(s.w, 'af-status'));
+    const kb = trZeilen(s.w).length ? trZeilen(s.w)[0].querySelector('[data-af-block]') : null;
+    check('Knopf "Blockieren" am TCP-Eintrag', !!kb && /Blockieren/.test(kb.textContent));
+    check('kein "Blockieren" ohne Vorschlag (IGMP)', !Array.from(s.w.document.querySelectorAll('#af-treffer tbody tr'))
+          .some(z => /224\.0\.0\.22/.test(z.textContent) && z.querySelector('[data-af-block]')));
+    if (kb) kb.click(); await warte(5);
+    check('Blockieren: Zeile in "Blockiert", nicht bei den Freigaben', blZ().length === 1 && zeilen(s.w).length === 3
+          && feld(blZ()[0], 'benutzer').value === '_apt' && feld(blZ()[0], 'proto').value === 'tcp'
+          && feld(blZ()[0], 'ports').value === '80' && feld(blZ()[0], 'ziele').value === '198.51.100.7');
+    check('… und der Eintrag verschwindet aus der Liste', inL('198.51.100.7').length === 0);
+    s.w.__fragen = [];
+    klick(s.w, 'af-speichern'); await warte(20);
+    p = posts(s);
+    check('Speichern: blockiere im Text, die drei Freigaben unveraendert',
+          p.length === 1 && /\nblockiere _apt tcp 80 198\.51\.100\.7\n/.test(p[0].body.text)
+          && (p[0].body.text.match(/^erlaube /mg) || []).length === 3, p.length ? p[0].body.text : '');
+    check('Rueckfrage im Protokollmodus: Blockiertes wird ab sofort verworfen',
+          /1 blockierte Einträge werden ab sofort verworfen/.test(s.w.__fragen.join(' | ')), s.w.__fragen.join(' | '));
+    s.w.close();
+
+    s = await seite(stand({ text: KB }));
+    s.w.document.getElementById('af-modus').value = 'sperre';
+    klick(s.w, 'af-speichern'); await warte(20);
+    check('Sperrmodus: kein Zusatz zur Rueckfrage (dort wird ohnehin verworfen)',
+          !/blockierte Einträge/.test(s.w.__fragen.join(' | ')) && /Sperrmodus/.test(s.w.__fragen.join(' | ')), s.w.__fragen.join(' | '));
+    s.w.close();
+
+    s = await seite(stand({ text: KB }));
+    // Ohne Zeile ein FAIL statt eines Wurfs (Register: nie [0] ungeprueft)
+    const leerB = blZ().length === 1;
+    if (leerB) feld(blZ()[0], 'ziele').value = '';
+    klick(s.w, 'af-speichern'); await warte(10);
+    check('leeres Feld in einer Blockade: kein Aufruf, "Blockade 1:" am Knopf',
+          leerB && posts(s).length === 0 && /Blockade 1:/.test(text(s.w, 'af-result')), text(s.w, 'af-result'));
+    s.w.close();
+
+    s = await seite(stand(), { '/api/broker/ausgang': { ok: true, regeln: 3, blockaden: 2 } });
+    klick(s.w, 'af-neu-block'); await warte(5);
+    check('"+ Blockade" legt eine leere Zeile in "Blockiert" an', blZ().length === 1 && feld(blZ()[0], 'benutzer').value === '' && zeilen(s.w).length === 3);
+    const handB = blZ()[0] || null;
+    if (handB) { feld(handB, 'benutzer').value = 'root'; feld(handB, 'ports').value = '25'; feld(handB, 'ziele').value = '203.0.113.25'; }
+    klick(s.w, 'af-pruefen'); await warte(20);
+    p = posts(s);
+    check('Pruefen schickt die von Hand angelegte Blockade', p.length === 1 && /\nblockiere root tcp 25 203\.0\.113\.25\n/.test(p[0].body.text));
+    check('Pruefen nennt die Zahl der Blockaderegeln', /Dazu 2 Blockaderegeln/.test(text(s.w, 'af-result')), text(s.w, 'af-result'));
     s.w.close();
 
     console.log('\n── 7. Loeschen und Sprachwechsel');

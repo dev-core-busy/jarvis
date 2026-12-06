@@ -13,6 +13,10 @@ Zusagen:
     hinter der Log-Regel.
   - Jede Benutzer-Freigabe ist an genau die uid des Benutzers gebunden; eine
     "alle"-Freigabe an keine uid, aber an ein Ziel.
+  - Blockaden (``blockiere``, seit 2026-12-06): verwerfen in BEIDEN Modi, gezaehlt
+    und OHNE Protokollzeile, stehen HINTER allen Freigaben (auch wenn sie in der
+    Datei davor stehen) und VOR der Log-Regel; Benutzer- und Namensbindung wie bei
+    einer Freigabe, "alle" mit "*" wird auch hier abgewiesen.
   - Ungueltige Konfigurationen (unbekannter Benutzer, kaputter Port/Ziel,
     "alle" mit "*", falscher MODUS, icmp mit Port, fehlende Datei) brechen mit
     Fehler ab und geben KEINEN Satz aus.
@@ -236,6 +240,55 @@ if rc2 == 0:
               treffer_von(nur_tcp, TCP_DPORT) is not None and treffer_von(nur_tcp, L4) in (None, "tcp"), str(nur_tcp)[:300])
 for text in ("erlaube root udp/tcp 70000 *\n", "erlaube root udp/icmp - *\n", "erlaube root udp/tcp/icmp - *\n"):
     rc, satz, err = zeigen(text)
+    check(f"'{text.strip()}': Fehler, kein Satz", rc != 0 and "table" not in satz, f"rc={rc}")
+
+print("[1c] Blockaden: verworfen, gezaehlt, ohne Protokoll, hinter den Freigaben")
+
+
+def ist_blockade(regel):
+    return hat(regel, "drop") and hat(regel, "counter") and not hat(regel, "accept") and not hat(regel, "log")
+
+
+# Blockaden stehen in der Datei ZUERST und dazwischen – im Satz muessen sie trotzdem
+# hinter allen Freigaben stehen
+BLOCK = ("MODUS={modus}\n"
+         "blockiere nobody tcp 443,8080 198.51.100.9,*.beispiel.de\n"
+         "erlaube root tcp 22 *\n"
+         "blockiere alle udp/tcp - 203.0.113.0/24\n"
+         "erlaube alle udp 53 192.0.2.53\n")
+for modus, policy in (("protokoll", "accept"), ("sperre", "drop")):
+    rc, satz, err = zeigen(BLOCK.format(modus=modus))
+    rc2, liste = laden_json(satz) if rc == 0 else (rc, err)
+    check(f"{modus}: Satz mit Blockaden laedt", rc2 == 0, str(liste)[:300])
+    if rc2 != 0:
+        continue
+    kette, regeln = kette_und_regeln(liste)
+    check(f"{modus}: policy {policy} unveraendert", kette.get("policy") == policy, str(kette))
+    mitte = regeln[3:-1]
+    art = ["frei" if hat(r, "accept") else ("block" if ist_blockade(r) else "?") for r in mitte]
+    check(f"{modus}: 2 Freigaben, dann 3 Blockaden (Adresse, Name, Netz) – Reihenfolge der Datei zaehlt nicht",
+          art == ["frei", "frei", "block", "block", "block"], art)
+    check(f"{modus}: die Log-Regel bleibt die letzte",
+          bool(regeln) and any("log" in a for a in regeln[-1].get("expr", [])), str(regeln[-1:])[:200])
+    if art == ["frei", "frei", "block", "block", "block"]:
+        b1, b2, b3 = mitte[2:]
+        check(f"{modus}: Blockade an die uid gebunden, mit Ziel und Ports",
+              skuids(b1) == [("==", NOBODY)] and hat_ziel(b1)
+              and menge(treffer_von(b1, TCP_DPORT) or 0) == {443, 8080}, str(b1)[:300])
+        je_name = dict(__import__("re").findall(r'set (n_\w+) \{.*comment "([^"]+)"', satz))
+        ziel_b2 = treffer_von(b2, {"payload": {"protocol": "ip", "field": "daddr"}})
+        check(f"{modus}: Name einer Blockade bekommt seine Menge, gleiche Bindung",
+              isinstance(ziel_b2, str) and je_name.get(ziel_b2.lstrip("@")) == "*.beispiel.de"
+              and skuids(b2) == [("==", NOBODY)], (ziel_b2, je_name))
+        check(f"{modus}: 'alle'-Blockade ohne uid, mit Ziel, beide Protokolle",
+              skuids(b3) == [] and hat_ziel(b3) and menge(treffer_von(b3, L4) or "") == {"tcp", "udp"}, str(b3)[:300])
+rc, satz, err = zeigen("blockiere root tcp 443 198.51.100.9\n")
+rc2, liste = laden_json(satz) if rc == 0 else (rc, err)
+check("nur Blockaden, keine Freigabe: Satz laedt, genau eine Blockade",
+      rc2 == 0 and [ist_blockade(r) for r in kette_und_regeln(liste)[1][3:-1]] == [True], str(liste)[:300])
+for text in ("blockiere alle tcp 443 *\n", "blockiere * udp - *\n", "blockiere root tcp 70000 198.51.100.9\n",
+             "blockiere gibtsnicht_d1 tcp 443 198.51.100.9\n", "blockiere root tcp 443\n", "blockiere root icmp 8 192.0.2.1\n"):
+    rc, satz, err = zeigen("erlaube alle udp 53 192.0.2.53\n" + text)
     check(f"'{text.strip()}': Fehler, kein Satz", rc != 0 and "table" not in satz, f"rc={rc}")
 
 print("[2] Sperrmodus und Vorgabe")

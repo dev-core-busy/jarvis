@@ -81,9 +81,12 @@ def _fehlertext(r: subprocess.CompletedProcess) -> str:
 
 def freigaben_lesen(text: str) -> dict:
     """Konfiguration fuer die ANZEIGE zerlegen – geprueft wird nur im Skript.
-    Gibt {modus, freigaben: [{benutzer, proto, ports, ziele, zeile}]} zurueck."""
+    Gibt {modus, freigaben: [...], blockaden: [...]} zurueck, je Eintrag
+    {benutzer, proto, ports, ziele, zeile}. Blockaden (``blockiere``, seit
+    2026-12-06) verwirft der Filter ohne Protokollzeile."""
     modus = "protokoll"
     liste = []
+    blockaden = []
     for nr, zeile in enumerate(text.splitlines(), 1):
         z = zeile.split("#", 1)[0].strip()
         if not z:
@@ -92,9 +95,10 @@ def freigaben_lesen(text: str) -> dict:
             modus = z[len("MODUS="):].strip()
             continue
         t = z.split()
-        if len(t) == 5 and t[0] == "erlaube":
-            liste.append({"benutzer": t[1], "proto": t[2], "ports": t[3], "ziele": t[4], "zeile": nr})
-    return {"modus": modus, "freigaben": liste}
+        if len(t) == 5 and t[0] in ("erlaube", "blockiere"):
+            (liste if t[0] == "erlaube" else blockaden).append(
+                {"benutzer": t[1], "proto": t[2], "ports": t[3], "ziele": t[4], "zeile": nr})
+    return {"modus": modus, "freigaben": liste, "blockaden": blockaden}
 
 
 def _name(uid: str) -> str:
@@ -279,7 +283,8 @@ def pruefen(text) -> dict:
             return {"ok": False, "meldung": str(e)[:200]}
     if r.returncode != 0:
         return {"ok": False, "meldung": _fehlertext(r)}
-    return {"ok": True, "text": text, "regeln": r.stdout.count(" accept comment ")}
+    return {"ok": True, "text": text, "regeln": r.stdout.count(" accept comment "),
+            "blockaden": r.stdout.count(" drop comment ")}
 
 
 def speichern(text) -> dict:

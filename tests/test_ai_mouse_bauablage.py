@@ -16,7 +16,11 @@ schreibt sie obj/ und bin/ neben das Projekt, mit nur dorthin). Die Zusagen:
   2. die Zwischenstaende liegen im Arbeitsordner des Laufs (TMPDIR), nicht
      unter der Wurzel;
   3. der Arbeitsordner ist nach dem Lauf geloescht;
-  4. der uebrige Quellbaum bleibt unberuehrt, die EXE liegt in vendor/.
+  4. der uebrige Quellbaum bleibt unberuehrt, die EXE liegt in vendor/;
+  5. JEDER dotnet-Aufruf laeuft mit abgeschalteter Telemetrie
+     (DOTNET_CLI_TELEMETRY_OPTOUT=1) – auch wenn der Aufrufer 0 vererbt.
+     Anlass 2026-12-06: Verbindungen zu dc.services.visualstudio.com
+     (Application Insights), das Bauskript setzte den Schalter nicht.
 
 JARVIS_TEST_BAUSKRIPT: Pfad einer (sabotierten) Kopie des Skripts – fuer
 tests/gegen_ai_mouse_bauablage.py; der Arbeitsbaum wird nie angefasst.
@@ -58,6 +62,9 @@ ATTRAPPE = r'''#!/usr/bin/env python3
 import os, sys
 from pathlib import Path
 a = sys.argv[1:]
+# Je Aufruf: erstes Argument + Telemetrie-Schalter, wie ihn das SDK saehe.
+with open(os.environ["ATTRAPPE_UMGEBUNG"], "a") as f:
+    f.write("%s\t%s\n" % ((a[:1] or ["-"])[0], os.environ.get("DOTNET_CLI_TELEMETRY_OPTOUT", "<fehlt>")))
 def wert(name):
     return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else None
 # restore legt nur die Paketliste ab (seit 2026-12-04 ein eigener Schritt): ein
@@ -121,10 +128,14 @@ try:
     TMPD = SANDKASTEN / "tmp"
     TMPD.mkdir()
     PROT = SANDKASTEN / "dotnet.args"
+    UMG = SANDKASTEN / "dotnet.umgebung"
     # Ohne Python-Interpreter unter der Wurzel scheitern Hauswerte und Signatur
     # (fail-open, je eine Warnung) – beides ist hier nicht Gegenstand.
     env = {"PATH": "%s:/usr/bin:/bin" % ATT, "HOME": str(SANDKASTEN), "TMPDIR": str(TMPD),
-           "LANG": "C", "JARVIS_AIMOUSE_SDK_AUTO": "0", "ATTRAPPE_PROTOKOLL": str(PROT)}
+           "LANG": "C", "JARVIS_AIMOUSE_SDK_AUTO": "0", "ATTRAPPE_PROTOKOLL": str(PROT),
+           "ATTRAPPE_UMGEBUNG": str(UMG),
+           # Geerbte 0: der Bau muss die Telemetrie trotzdem abschalten
+           "DOTNET_CLI_TELEMETRY_OPTOUT": "0"}
     r = subprocess.run(["bash", str(W / "deploy" / "ai_mouse_build.sh")], env=env, capture_output=True,
                        text=True, timeout=120)
     ausgabe = (r.stdout + r.stderr).strip()
@@ -164,6 +175,16 @@ try:
     pruefe((PROJ / "Program.cs").read_text() == "static class Program {}\n"
            and (PROJ / "AiMouse.csproj").is_file() and (PROJ / "Configuration" / "Vorgaben.cs").is_file(),
            "Quelldateien und Vorgaben.cs stehen unveraendert")
+
+    print("[5] Telemetrie bei jedem dotnet-Aufruf aus")
+    aufrufe = [z.split("\t") for z in (UMG.read_text().splitlines() if UMG.is_file() else []) if z]
+    befehle = {z[0] for z in aufrufe}
+    # Positivkontrolle: die Attrappe hat restore UND publish mitgeschrieben
+    if not {"restore", "publish"} <= befehle:
+        abbruch("Umgebung der dotnet-Aufrufe nicht erfasst (gesehen: %s)" % sorted(befehle))
+    falsch = ["%s=%s" % (z[0], z[1] if len(z) > 1 else "?") for z in aufrufe if len(z) < 2 or z[1] != "1"]
+    pruefe(not falsch, "alle %d dotnet-Aufrufe mit DOTNET_CLI_TELEMETRY_OPTOUT=1 (abweichend: %s)"
+           % (len(aufrufe), falsch or "keine"))
 finally:
     shutil.rmtree(SANDKASTEN, ignore_errors=True)
 

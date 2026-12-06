@@ -49,6 +49,17 @@ if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ ! -w "$XDG_RUNTIME_DIR" ]; then
     unset XDG_RUNTIME_DIR
 fi
 
+# ⚠ KEINE NUTZUNGSDATEN AN MICROSOFT (2026-12-06, Verbindung zu
+# dc.services.visualstudio.com). Die .NET-CLI meldet jeden Aufruf (restore,
+# publish) an Application Insights, solange die Telemetrie nicht abgeschaltet
+# ist. Das Laden des SDK ueber den Broker und alle live_-Proben setzten den
+# Schalter schon, der Bau selbst nicht – er laeuft aus dem Dienst, aus dem
+# Bootstrap und von Hand, also gehoert der Schalter HIER hin und nicht an
+# einen der Aufrufer. Fest gesetzt, nicht als Vorgabe: ein geerbtes
+# DOTNET_CLI_TELEMETRY_OPTOUT=0 schaltet sie nicht wieder ein.
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_NOLOGO=1
+
 # ── Zustand ─────────────────────────────────────────────────────────────────
 # Geprueft wird der INHALT, nicht nur die Existenz: eine 0-Byte-Datei oder ein
 # abgebrochener Download saehe sonst wie ein fertiger Stand aus. Die magischen

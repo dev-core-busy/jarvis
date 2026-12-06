@@ -37,6 +37,10 @@ PROBEN = [
     ("Reste frueherer Baue bleiben liegen", 'rm -rf "$PROJEKT_ORDNER/obj" "$PROJEKT_ORDNER/bin"', ":", 1),
     ("nur obj/ wird geraeumt", 'rm -rf "$PROJEKT_ORDNER/obj" "$PROJEKT_ORDNER/bin"', 'rm -rf "$PROJEKT_ORDNER/obj"', 1),
     ("Arbeitsordner bleibt liegen", "trap 'rm -rf \"$TMP\"' EXIT", ":", 1),
+    # Telemetrie (2026-12-06): Schalter fehlt bzw. nur als Vorgabe (geerbte 0 gewinnt)
+    ("Telemetrie nicht abgeschaltet", "export DOTNET_CLI_TELEMETRY_OPTOUT=1\n", "\n", 1),
+    ("Telemetrie nur als Vorgabe", "export DOTNET_CLI_TELEMETRY_OPTOUT=1\n",
+     'export DOTNET_CLI_TELEMETRY_OPTOUT="${DOTNET_CLI_TELEMETRY_OPTOUT:-1}"\n', 1),
 ]
 
 

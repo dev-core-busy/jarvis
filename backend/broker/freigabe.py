@@ -178,15 +178,27 @@ def _schreibe_privat(p: Path, inhalt: str) -> None:
 
 
 def _schreibe_privat_roh(p: Path, inhalt: str) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
+    # Ein VERWEIS bleibt stehen, geschrieben wird an sein Ziel (Haertung D4:
+    # /etc/jarvis/broker-freigabe.key -> /srv/jarvis/schluessel/…). Bis 2026-12-06
+    # ersetzte os.replace auf den Pfad selbst den Verweis still durch eine Datei
+    # auf der Systemplatte – der Schluessel lag nach jedem Neueinrichten wieder
+    # neben dem Schloss. Den Ordner des Ziels legt diese Funktion NICHT an: fehlt
+    # er (Datenplatte nicht eingehaengt), entstuende er sonst auf der Systemplatte.
+    if p.is_symlink():
+        ziel = Path(os.path.realpath(p))
+        if not ziel.parent.is_dir():
+            raise OSError(f"Ziel des Verweises {p} fehlt: {ziel.parent} (Datenplatte nicht eingehaengt?)")
+    else:
+        ziel = p
+        ziel.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ziel.with_name(ziel.name + ".tmp")
     fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.write(fd, inhalt.encode("utf-8"))
     finally:
         os.close(fd)
     os.chmod(tmp, 0o600)
-    os.replace(tmp, p)
+    os.replace(tmp, ziel)
 
 
 def pruefen(code, jetzt: float | None = None,

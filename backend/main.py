@@ -12146,18 +12146,45 @@ async def broker_rdp(request: Request, user: str = Depends(require_local_auth)):
 async def broker_ausgang_status(request: Request, user: str = Depends(require_local_auth)):
     """Ausgangsfilter (Haertung D1): Konfiguration als Text und zerlegt, geladen/
     Policy, Boot-Unit und die Protokollzeilen ohne Freigabe der letzten Stunden
-    (?stunden=, Vorgabe 24), je Benutzer/Ziel/Port gezaehlt. Liest nur (Admin)."""
+    (?stunden=, Vorgabe 24), je Benutzer/Ziel/Port gezaehlt. Liest nur (Admin).
+
+    Wurde die Liste geleert (``backend/ausgang_geleert.py``), zaehlen nur juengere
+    Zeilen; ``geleert`` nennt Zeitpunkt und Admin. Ein Broker, der ``seit`` nicht
+    kennt, bestaetigt es nicht – dann fallen hier wenigstens die Eintraege weg,
+    deren letzte Zeile vor dem Leeren lag (die Anzahl kann Aelteres enthalten)."""
     try:
         stunden = int(request.query_params.get("stunden") or 24)
     except ValueError:
         stunden = 24
-    from backend import broker_client
-    res = await broker_client.call("broker.ausgang_status", {"stunden": stunden}, user=user, timeout=90)
+    from backend import ausgang_geleert, broker_client
+    geleert = ausgang_geleert.lesen()
+    args = {"stunden": stunden}
+    if geleert:
+        args["seit"] = geleert["ts"]
+    res = await broker_client.call("broker.ausgang_status", args, user=user, timeout=90)
     if not res.get("ok"):
         return JSONResponse({"ok": False, "error": res.get("error", "Broker nicht erreichbar")},
                             status_code=502)
     res.pop("type", None)
+    if geleert and res.get("seit") != geleert["ts"] and isinstance(res.get("treffer"), list):
+        res["treffer"] = [t for t in res["treffer"]
+                          if isinstance(t, dict) and float(t.get("zuletzt") or 0) > geleert["ts"]]
+    res["geleert"] = geleert
     return JSONResponse(res)
+
+
+@app.post("/api/broker/ausgang/leeren")
+async def broker_ausgang_leeren(request: Request, user: str = Depends(require_local_auth)):
+    """Liste "Verbindungen ohne Freigabe" leeren (Admin): merkt JETZT als Zeitpunkt,
+    ab dem sie zaehlt. Das Journal bleibt unberuehrt, der Filter auch – deshalb
+    ohne Freigabe-Code (wie das Zuruecksetzen der Warnung). Protokolliert."""
+    from backend import ausgang_geleert
+    try:
+        e = await asyncio.to_thread(ausgang_geleert.leeren, user)
+    except OSError as fehler:
+        return JSONResponse({"ok": False, "error": str(fehler)[:200]}, status_code=500)
+    _aktivitaet(user, "ausgangsfilter", "liste_geleert")
+    return JSONResponse({"ok": True, "geleert": e})
 
 
 @app.post("/api/broker/ausgang/namen")

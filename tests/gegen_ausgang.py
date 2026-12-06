@@ -63,6 +63,12 @@ VERFAELSCHUNGEN = {
     "Abbaupakete im Sperrmodus durchgelassen": ('ct state invalid counter $policy"', 'ct state invalid counter accept"'),
     "invalid-Regel verwirft auch neue": ('ct state invalid counter $policy"', 'ct state invalid,new counter $policy"'),
     "anhaengen statt ersetzen": ('    echo "delete table inet $TABELLE"\n', ''),
+    # udp/tcp (2026-12-06)
+    "udp/tcp abgewiesen": ('            tcp|udp|icmp|udp/tcp) ;;\n', '            tcp|udp|icmp) ;;\n'),
+    "tcp/udp nicht als udp/tcp": ('            tcp/udp) proto="udp/tcp" ;;\n', '            tcp/udp) ;;\n'),
+    "udp/tcp nur als tcp": ('then was="meta l4proto { tcp, udp } th dport', 'then was="tcp dport'),
+    "udp/tcp ohne Ports nur tcp": ('"-" ]]; then was="meta l4proto { tcp, udp }"', '"-" ]]; then was="meta l4proto tcp"'),
+    "udp/tcp mit Ports ohne Portbedingung": ('was="meta l4proto { tcp, udp } th dport { ${ports//,/, } }"', 'was="meta l4proto { tcp, udp }"'),
     "MODUS ungeprueft": ('*) fehler "Zeile $nr: MODUS muss', '*) MODUS=protokoll; : "'),
 }
 

@@ -347,6 +347,23 @@ check("Treffer gelesen", st.get("protokoll_lesbar") is True and len(st.get("tref
 jz = [z for z in log().splitlines() if z.startswith("journalctl ")]
 check("Protokoll ueber alle Systemstarts (_TRANSPORT=kernel, nicht -k = nur dieser Start)",
       bool(jz) and "_TRANSPORT=kernel" in jz[-1] and " -k" not in jz[-1] and " -b" not in jz[-1], jz[-1:] or jz)
+check("ohne Leeren: kein seit, Zeitraum in Stunden", st.get("seit") == 0 and "--since -24h" in jz[-1], (st.get("seit"), jz[-1:]))
+# Liste geleert (2026-12-06): die Attrappe liefert ALLE Zeilen – der Feinfilter je
+# Zeile muss die aelteren selbst verwerfen, --since allein (Sekunden) reicht nicht
+seit = jetzt - 25
+st = meta.behandeln("broker.ausgang_status", {"stunden": 24, "seit": seit})
+jz = [z for z in log().splitlines() if z.startswith("journalctl ")]
+je = {(t.get("ziel"), t.get("proto")): t.get("anzahl") for t in st.get("treffer") or []}
+check("geleert: nur Zeilen danach, Anzahl ohne die aelteren",
+      je == {("203.0.113.5", "TCP"): 1, ("203.0.113.9", "UDP"): 1}, st.get("treffer"))
+check("geleert: der Broker bestaetigt seit in der Antwort", st.get("seit") == seit, st.get("seit"))
+check("geleert: Abfrage beginnt beim Leeren", f"--since @{int(seit)}" in (jz[-1] if jz else ""), jz[-1:])
+st = ag.status(24, jetzt - 48 * 3600)
+jz = [z for z in log().splitlines() if z.startswith("journalctl ")]
+check("vor dem Zeitraum geleert: Zeitraum bleibt 24 h, alle Zeilen",
+      "--since -24h" in jz[-1] and len(st.get("treffer") or []) == 2, (jz[-1:], st.get("treffer")))
+for kaputt in ("abc", -5, float("nan"), None, 1e13):
+    check(f"seit={kaputt!r}: gilt als nicht geleert", ag.status(24, kaputt).get("seit") == 0)
 (SK / "journal").write_text("")
 st = ag.status()
 check("keine Zeilen: lesbar, leer", st.get("protokoll_lesbar") is True and st.get("treffer") == [])

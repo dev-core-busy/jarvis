@@ -194,6 +194,50 @@ if rc == 0:
         else:
             check(f"'{name}': genau an uid {uid} gebunden", skuids(r) == [("==", uid)], str(skuids(r)))
 
+print("[1b] udp/tcp: beide Protokolle in einer Freigabe")
+
+
+def treffer_von(regel, links):
+    """Rechte Seite der Bedingung mit dieser linken Seite (None = keine)."""
+    for x in regel.get("expr", []):
+        m = x.get("match")
+        if m and m.get("left") == links:
+            return m.get("right")
+    return None
+
+
+def menge(wert):
+    """nft-JSON-Wert als Menge: {"set": [...]} oder Einzelwert; Bereiche als Tupel."""
+    roh = wert.get("set") if isinstance(wert, dict) and "set" in wert else [wert]
+    return {tuple(w["range"]) if isinstance(w, dict) and "range" in w else w for w in roh}
+
+
+L4 = {"meta": {"key": "l4proto"}}
+TH = {"payload": {"protocol": "th", "field": "dport"}}
+TCP_DPORT = {"payload": {"protocol": "tcp", "field": "dport"}}
+rc, satz, err = zeigen("erlaube root udp/tcp 53,853,8000-8100 192.0.2.53\n"
+                       "erlaube root tcp/udp - 192.0.2.54\n"
+                       "erlaube root tcp 443 192.0.2.55\n")
+rc2, liste = laden_json(satz) if rc == 0 else (rc, err)
+check("Satz mit udp/tcp laedt", rc2 == 0, str(liste))
+if rc2 == 0:
+    fr = kette_und_regeln(liste)[1][3:-1]
+    check("drei Freigaben, je eine Regel", len(fr) == 3, str(len(fr)))
+    if len(fr) == 3:
+        mit, ohne, nur_tcp = fr
+        check("udp/tcp mit Ports: Protokoll tcp UND udp",
+              treffer_von(mit, L4) is not None and menge(treffer_von(mit, L4)) == {"tcp", "udp"}, str(mit)[:300])
+        check("… Ports gelten fuer beide (th dport), Bereich bleibt Bereich",
+              treffer_von(mit, TH) is not None and menge(treffer_von(mit, TH)) == {53, 853, (8000, 8100)}, str(mit)[:300])
+        check("tcp/udp ohne Ports: dasselbe Protokollpaar, KEINE Portbedingung",
+              treffer_von(ohne, L4) is not None and menge(treffer_von(ohne, L4)) == {"tcp", "udp"}
+              and treffer_von(ohne, TH) is None and hat(ohne, "accept"), str(ohne)[:300])
+        check("Gegenkontrolle: tcp allein bleibt tcp dport (ohne udp)",
+              treffer_von(nur_tcp, TCP_DPORT) is not None and treffer_von(nur_tcp, L4) in (None, "tcp"), str(nur_tcp)[:300])
+for text in ("erlaube root udp/tcp 70000 *\n", "erlaube root udp/icmp - *\n", "erlaube root udp/tcp/icmp - *\n"):
+    rc, satz, err = zeigen(text)
+    check(f"'{text.strip()}': Fehler, kein Satz", rc != 0 and "table" not in satz, f"rc={rc}")
+
 print("[2] Sperrmodus und Vorgabe")
 rc, satz, err = zeigen(GUT.format(modus="sperre"))
 rc2, liste = laden_json(satz) if rc == 0 else (rc, err)

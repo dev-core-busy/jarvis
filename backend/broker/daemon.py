@@ -29,7 +29,7 @@ Meta-Operationen (Admin-UI), Regeln in backend/broker/meta.py:
                          einer Anonymisierer-Zuordnung (Forensik), auditiert
 - broker.rdp_status     – RDP (xrdp/3389): erlaubt, installiert, laeuft, im Filter frei
 - broker.rdp            – {aktion: an|aus[, nachweis]}; "an" nur mit Freigabe-Code
-- broker.ausgang_status – Ausgangsfilter (D1): Konfiguration, geladen, Protokoll {stunden}
+- broker.ausgang_status – Ausgangsfilter (D1): Konfiguration, geladen, Protokoll {stunden, seit}
 - broker.ausgang        – {aktion: pruefen|speichern|entfernen|warnung_zuruecksetzen,
                           text, nachweis}; speichern/entfernen nur mit Freigabe-Code (ausgang.py)
 - broker.grub_status    – GRUB-Kennwort (D6): geschuetzt, eingerichtet, Hinweise

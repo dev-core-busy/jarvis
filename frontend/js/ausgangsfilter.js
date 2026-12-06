@@ -77,7 +77,8 @@
             var t = ohne.split(/\s+/);
             if (t.length === 5 && t[0] === 'erlaube') {
                 if (kommentar) notiz.push(kommentar);
-                zeilen.push({ benutzer: t[1], proto: t[2], ports: t[3], ziele: t[4], notiz: notiz.join(' ') });
+                // "tcp/udp" ist im Skript dasselbe wie "udp/tcp" – eine Schreibweise im Klappmenue
+                zeilen.push({ benutzer: t[1], proto: t[2] === 'tcp/udp' ? 'udp/tcp' : t[2], ports: t[3], ziele: t[4], notiz: notiz.join(' ') });
             } else {
                 zeilen.push({ roh: roh });
             }
@@ -100,6 +101,14 @@
             }).join(' '));
         });
         return aus.join('\n') + '\n';
+    }
+
+    // Protokolle im Klappmenue; "udp/tcp" gibt beide mit denselben Ports frei
+    var PROTOKOLLE = ['tcp', 'udp', 'udp/tcp', 'icmp'];
+
+    // Deckt das Protokoll einer Freigabe das eines Protokolleintrags ab?
+    function protoDeckt(freigabe, eintrag) {
+        return freigabe === eintrag || (freigabe === 'udp/tcp' && (eintrag === 'tcp' || eintrag === 'udp'));
     }
 
     // ── Ports und Ziele ──────────────────────────────────────────────────────
@@ -201,7 +210,7 @@
     function abgedeckt(tr, zeilen) {
         var proto = String(tr.proto || '').toLowerCase();
         return (zeilen || []).some(function (r) {
-            if (r.roh != null || !r.benutzer || !r.ports || !r.ziele || r.proto !== proto) return false;
+            if (r.roh != null || !r.benutzer || !r.ports || !r.ziele || !protoDeckt(r.proto, proto)) return false;
             if (r.benutzer !== 'alle' && !/^\*+$/.test(r.benutzer) && r.benutzer !== tr.uid
                 && !(tr.benutzer && musterTrifft(r.benutzer, tr.benutzer))) return false;
             if (!imZiel(tr.ziel, r.ziele, tr.namen)) return false;
@@ -316,6 +325,7 @@
             if (cb) cb.addEventListener('change', function () { self.senden(cb.checked ? 'speichern' : 'entfernen', true); });
             an('af-neu-laden', function () { self.laden(); });
             an('af-warnung-weg', function () { self.warnungZuruecksetzen(); });
+            an('af-leeren', function () { self.listeLeeren(); });
             var tab = $('af-freigaben');
             if (tab) tab.addEventListener('click', function (e) {
                 var s = e.target.closest('[data-af-fsort]');
@@ -552,6 +562,37 @@
               .then(function () { if (knopf) knopf.disabled = false; });
         },
 
+        // "Zuletzt geleert am … von …" unter der Liste; ohne Stand kein Knopf
+        _geleertZeigen: function (d) {
+            var el = $('af-geleert'), knopf = $('af-leeren');
+            if (knopf) knopf.style.display = d && d.protokoll_lesbar ? '' : 'none';
+            if (!el) return;
+            var g = d && d.geleert;
+            el.textContent = g && g.ts
+                ? T('af.geleert', 'Zuletzt geleert am {t} von {wer} – ältere Einträge sind ausgeblendet.')
+                    .replace('{t}', new Date(g.ts * 1000).toLocaleString()).replace('{wer}', String(g.wer || '?'))
+                : '';
+        },
+
+        listeLeeren: function () {
+            var self = this, knopf = $('af-leeren');
+            if (!window.confirm(T('af.leeren_frage', 'Liste leeren? Die bisherigen Einträge werden ausgeblendet, im Systemprotokoll des Servers bleiben sie erhalten. Was danach ohne Freigabe verbunden wird, erscheint wieder.'))) return;
+            if (knopf) knopf.disabled = true;
+            self._ergebnis('laeuft', T('af.leeren_laeuft', 'Wird geleert …'), 'af-leeren-result');
+            return fetch('/api/broker/ausgang/leeren', {
+                method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: '{}'
+            }).then(function (r) { return r.json().catch(function () { return {}; }); })
+              .then(function (d) {
+                  if (d && d.ok) {
+                      self._ergebnis('ok', T('af.leeren_ok', 'Die Liste ist geleert.'), 'af-leeren-result');
+                      return self.laden();
+                  }
+                  self._ergebnis('fehler', self._fehlerText(d), 'af-leeren-result');
+              })
+              .catch(function (e) { self._ergebnis('fehler', T('af.fehler', 'Fehlgeschlagen') + ': ' + (e && e.message || e), 'af-leeren-result'); })
+              .then(function () { if (knopf) knopf.disabled = false; });
+        },
+
         _fehlerText: function (d) {
             var text = (d && d.grund && fz() && fz()._codeText(d.grund)) || (d && (d.meldung || d.error)) || '';
             var vorsatz = d && d.zurueck ? T('af.zurueck', 'Nicht angewendet, die vorherigen Freigaben gelten weiter') : T('af.fehler', 'Fehlgeschlagen');
@@ -599,6 +640,7 @@
             if (m) m.value = z.modus === 'sperre' ? 'sperre' : 'protokoll';
             this._tabelle();
             this._trefferZeigen(d);
+            this._geleertZeigen(d);
             // Schalter: an = Kette geladen. Unbekannt (nicht lesbar) wird nicht zu
             // "aus" gemacht, sondern nicht bedienbar; ohne Skript gibt es nichts.
             var an = this._an(d);
@@ -644,8 +686,10 @@
                 }
                 html += '<tr data-af-zeile="' + i + '">'
                     + '<td><input data-tabfill-nein="Freigabe im Ausgangsfilter – ein Beispielwert darf nicht per Tab zur Regel werden" type="text" data-f="benutzer" value="' + esc(r.benutzer) + '" placeholder="jarvis"></td>'
-                    + '<td><select data-f="proto">' + ['tcp', 'udp', 'icmp'].map(function (p) {
-                        return '<option value="' + p + '"' + (r.proto === p ? ' selected' : '') + '>' + p + '</option>';
+                    // Ein unbekannter Wert aus der Datei bleibt waehlbar, statt beim
+                    // naechsten Speichern still zu "tcp" zu werden – das Skript meldet ihn
+                    + '<td><select data-f="proto">' + PROTOKOLLE.concat(PROTOKOLLE.indexOf(r.proto) < 0 && r.proto ? [r.proto] : []).map(function (p) {
+                        return '<option value="' + esc(p) + '"' + (r.proto === p ? ' selected' : '') + '>' + esc(p) + '</option>';
                     }).join('') + '</select></td>'
                     + '<td><input data-tabfill-nein="Freigabe im Ausgangsfilter – ein Beispielwert darf nicht per Tab zur Regel werden" type="text" data-f="ports" value="' + esc(r.ports) + '" placeholder="443"></td>'
                     + '<td><input data-tabfill-nein="Freigabe im Ausgangsfilter – ein Beispielwert darf nicht per Tab zur Regel werden" type="text" data-f="ziele" value="' + esc(r.ziele) + '" placeholder="*.beispiel.de"><div class="af-unter" data-af-unter></div></td>'
@@ -700,7 +744,11 @@
             var weg = alle.length === offen.length ? '' : '<div class="kb-hint" data-af-ausgeblendet>'
                 + esc(T('af.tr_ausgeblendet', 'Einträge, die eine Freigabe aus der Tabelle oben abdeckt, sind ausgeblendet. Neue Freigaben gelten erst nach dem Speichern.')) + '</div>';
             if (!this._treffer.length) {
-                setze(weg || '<div class="kb-hint">' + esc(T('af.tr_leer', 'In den letzten {h} Stunden gab es keine Verbindung ohne Freigabe.').replace('{h}', d.stunden || 24)) + '</div>');
+                // Nach dem Leeren nicht "in den letzten 24 Stunden": davor ist ausgeblendet
+                var leer = d.geleert && d.geleert.ts > Date.now() / 1000 - (d.stunden || 24) * 3600
+                    ? T('af.tr_leer_geleert', 'Seit dem Leeren der Liste gab es keine Verbindung ohne Freigabe.')
+                    : T('af.tr_leer', 'In den letzten {h} Stunden gab es keine Verbindung ohne Freigabe.').replace('{h}', d.stunden || 24);
+                setze(weg || '<div class="kb-hint">' + esc(leer) + '</div>');
                 return;
             }
             function th(nach, titel) { return kopfzelle('data-af-sort', self._sort, nach, titel); }
@@ -816,7 +864,7 @@
 
     // Rechenhelfer fuer den Waechter (tests/test_ausgangsfilter_ui.js)
     Af._rechnen = { zerlegen: zerlegen, zusammensetzen: zusammensetzen, vorschlag: vorschlag,
-                    zusammenfassen: zusammenfassen, abgedeckt: abgedeckt, gruppieren: gruppieren,
+                    zusammenfassen: zusammenfassen, abgedeckt: abgedeckt, protoDeckt: protoDeckt, gruppieren: gruppieren,
                     sortieren: sortieren, adressen: adressen, musterTrifft: musterTrifft, zielWahl: zielWahl };
     window.Ausgangsfilter = Af;
 
@@ -832,6 +880,7 @@
             Af.warnungZeigen(Af._ue);
             Af._tabelle();
             Af._trefferZeigen(Af._daten);
+            Af._geleertZeigen(Af._daten);
         }
     });
 })();

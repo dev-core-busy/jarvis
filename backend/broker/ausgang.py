@@ -9,7 +9,10 @@ Dieses Modul ruft es aus der ROOT-EIGENEN Kopie (``CODE_ROOT``, Befund K1):
                   ``nft-aus-drop``), je Benutzer, Ziel und Port gezaehlt. Zu jedem
                   Ziel die DNS-Namen, die Programme dazu gefragt haben, und zu jedem
                   freigegebenen Namen die Adressen, die er gerade oeffnet
-                  (``backend/ausgang_namen.py``).
+                  (``backend/ausgang_namen.py``). Mit ``seit`` (Zeitpunkt, an
+                  dem die Liste geleert wurde, ``backend/ausgang_geleert.py``)
+                  zaehlen nur juengere Zeilen; die Antwort bestaetigt ihn in
+                  ``seit`` – fehlt das Feld, hat ein alter Broker ihn verworfen.
 * ``speichern()`` prueft einen neuen Konfigurationstext mit ``--zeigen`` an
                   einer Wegwerf-Kopie, schreibt ihn erst DANACH nach
                   ``/etc/jarvis/ausgang.conf`` und wendet ihn an. Scheitert das
@@ -38,6 +41,7 @@ import pwd
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from backend import ausgang_namen
@@ -100,9 +104,12 @@ def _name(uid: str) -> str:
         return ""
 
 
-def treffer_lesen(zeilen: list[str]) -> list[dict]:
+def treffer_lesen(zeilen: list[str], seit: float = 0.0) -> list[dict]:
     """Protokollzeilen (journalctl -o short-unix) je Art, Benutzer, Protokoll,
-    Ziel und Port zaehlen. Zeilen ohne nft-aus-Praefix werden uebergangen."""
+    Ziel und Port zaehlen. Zeilen ohne nft-aus-Praefix werden uebergangen,
+    ebenso Zeilen bis einschliesslich ``seit`` (die Liste wurde danach geleert;
+    ``--since`` rechnet nur in Sekunden). Ohne lesbaren Zeitstempel zaehlt eine
+    Zeile nur, wenn nie geleert wurde."""
     zaehler: dict[tuple, dict] = {}
     for z in zeilen:
         art = "drop" if "nft-aus-drop:" in z else ("frei" if "nft-aus-frei:" in z else "")
@@ -113,6 +120,8 @@ def treffer_lesen(zeilen: list[str]) -> list[dict]:
             ts = float(z.split(None, 1)[0])
         except (ValueError, IndexError):
             ts = 0.0
+        if seit and ts <= seit:
+            continue
         uid = f.get("UID", "")
         schluessel = (art, uid, f.get("PROTO", ""), f.get("DST", ""), f.get("DPT", ""))
         e = zaehler.get(schluessel)
@@ -125,20 +134,31 @@ def treffer_lesen(zeilen: list[str]) -> list[dict]:
     return sorted(zaehler.values(), key=lambda e: (-e["anzahl"], -e["zuletzt"]))[:MAX_TREFFER]
 
 
-def _protokoll(stunden: int) -> tuple[list[dict], bool]:
-    """(Treffer, lesbar). Nicht lesbar ist etwas anderes als "keine Zeilen"."""
+def _seit_lesen(seit) -> float:
+    """Zeitpunkt des Leerens als Zahl; 0 = nicht geleert bzw. unbrauchbar."""
+    try:
+        seit = float(seit or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return seit if seit > 0 and seit == seit and seit < 1e11 else 0.0
+
+
+def _protokoll(stunden: int, seit: float = 0.0) -> tuple[list[dict], bool]:
+    """(Treffer, lesbar). Nicht lesbar ist etwas anderes als "keine Zeilen".
+    Liegt ``seit`` innerhalb des Zeitraums, beginnt die Abfrage dort."""
     # _TRANSPORT=kernel statt -k: -k schliesst -b ein und liest nur den
     # laufenden Systemstart – nach einem Neustart waere der Zeitraum davor
     # leer, obwohl er im Journal steht (DEV 26.11.2026 gesehen)
     try:
+        ab = f"@{int(seit)}" if seit > time.time() - stunden * 3600 else f"-{stunden}h"
         r = _lauf(["journalctl", "_TRANSPORT=kernel", "--no-pager", "-o", "short-unix", "--since",
-                   f"-{stunden}h", "--grep", "nft-aus-(frei|drop):"], timeout=60)
+                   ab, "--grep", "nft-aus-(frei|drop):"], timeout=60)
     except Exception:  # noqa: BLE001
         return [], False
     # journalctl --grep endet mit 1, wenn nichts passt
     if r.returncode not in (0, 1):
         return [], False
-    return treffer_lesen(r.stdout.splitlines()), True
+    return treffer_lesen(r.stdout.splitlines(), seit), True
 
 
 def _geladen() -> dict:
@@ -179,7 +199,7 @@ def _aufgeloest(freigaben: list[dict]) -> dict:
     return aus
 
 
-def status(stunden=STUNDEN_VORGABE) -> dict:
+def status(stunden=STUNDEN_VORGABE, seit=None) -> dict:
     try:
         stunden = max(1, min(MAX_STUNDEN, int(stunden)))
     except (TypeError, ValueError):
@@ -203,7 +223,8 @@ def status(stunden=STUNDEN_VORGABE) -> dict:
         unit = _lauf(["systemctl", "is-enabled", UNIT], timeout=15).stdout.strip() or "fehlt"
     except Exception:  # noqa: BLE001
         unit = "unbekannt"
-    treffer, lesbar = _protokoll(stunden)
+    seit = _seit_lesen(seit)
+    treffer, lesbar = _protokoll(stunden, seit)
     gefragt = ausgang_namen.Gedaechtnis.laden()
     for t in treffer:
         t["namen"] = gefragt.namen(t["ziel"])
@@ -213,7 +234,7 @@ def status(stunden=STUNDEN_VORGABE) -> dict:
         namen_dienst = None
     erg = {"ok": True, "konfiguration": vorhanden, "text": text, "gueltig": gueltig,
            "fehler": fehler, "unit": unit, "stunden": stunden, "treffer": treffer,
-           "protokoll_lesbar": lesbar, "skript": SKRIPT.is_file()}
+           "protokoll_lesbar": lesbar, "skript": SKRIPT.is_file(), "seit": seit}
     erg["namen_dienst"] = namen_dienst
     erg.update(freigaben_lesen(text))
     erg["aufgeloest"] = _aufgeloest(erg["freigaben"])

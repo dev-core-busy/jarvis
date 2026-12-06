@@ -680,6 +680,76 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
     check('nicht abrufbar: gesagt, nicht als "keine Warnung" gezeigt, kein Knopf', dw.zu && /nicht abfragen/.test(dw.text) && !dw.knopf, JSON.stringify(dw));
     s.w.close();
 
+    console.log('\n── 7c. udp/tcp als viertes Protokoll');
+    {
+        const R = s.w.Ausgangsfilter._rechnen;
+        const konf = 'MODUS=protokoll\nerlaube _apt tcp/udp 80 198.51.100.7\nerlaube root sctp 9 192.0.2.1\n';
+        s.w.close();
+        s = await seite(stand({ text: konf }));
+        const zz = zeilen(s.w);
+        // An einer Zeile mit ANDEREM Protokoll gemessen: an der udp/tcp-Zeile stuende die
+        // Option auch ueber den Rueckfall fuer unbekannte Werte (Gegenprobe biss dort nicht)
+        const optionen = zz.length > 1 ? Array.from(feld(zz[1], 'proto').options).map(o => o.value) : [];
+        check('Klappmenue bietet tcp, udp, udp/tcp, icmp (an einer Zeile mit anderem Protokoll)', ['tcp', 'udp', 'udp/tcp', 'icmp'].every(p => optionen.indexOf(p) >= 0), optionen.join(','));
+        check('"tcp/udp" aus der Datei steht als udp/tcp gewaehlt', zz.length === 2 && feld(zz[0], 'proto').value === 'udp/tcp', zz.length && feld(zz[0], 'proto').value);
+        check('unbekanntes Protokoll bleibt gewaehlt (wird nicht still zu tcp)', zz.length === 2 && feld(zz[1], 'proto').value === 'sctp', zz.length > 1 && feld(zz[1], 'proto').value);
+        s.w.__confirm = true;
+        klick(s.w, 'af-pruefen'); await warte(15);
+        const gesendet = (posts(s).pop() || {}).body || {};
+        check('Pruefen schickt udp/tcp und das unbekannte Protokoll unveraendert',
+            /erlaube _apt udp\/tcp 80 198\.51\.100\.7/.test(gesendet.text || '') && /erlaube root sctp 9/.test(gesendet.text || ''), gesendet.text);
+        const ziele = trZeilen(s.w).map(tr => tr.textContent);
+        check('Liste: TCP-Eintrag von _apt ist durch udp/tcp abgedeckt', !ziele.some(t => /198\.51\.100\.7/.test(t)), ziele.join(' | '));
+        const fr = { benutzer: '_apt', proto: 'udp/tcp', ports: '80', ziele: '198.51.100.7' };
+        const tr = { uid: '42', benutzer: '_apt', ziel: '198.51.100.7', port: '80' };
+        check('udp/tcp deckt UDP ab', R.abgedeckt(Object.assign({ proto: 'UDP' }, tr), [fr]));
+        check('udp/tcp deckt ICMP NICHT ab', !R.abgedeckt(Object.assign({ proto: 'ICMP', port: '' }, tr), [Object.assign({}, fr, { ports: '-' })]));
+        check('tcp allein deckt UDP NICHT ab (Gegenkontrolle)', !R.abgedeckt(Object.assign({ proto: 'UDP' }, tr), [Object.assign({}, fr, { proto: 'tcp' })]));
+        check('udp/tcp mit anderem Port deckt nicht ab', !R.abgedeckt(Object.assign({ proto: 'TCP' }, tr), [Object.assign({}, fr, { ports: '443' })]));
+    }
+    s.w.close();
+
+    console.log('\n── 7d. Liste leeren');
+    {
+        const LE = '/api/broker/ausgang/leeren';
+        const geleert = { ts: Math.floor(Date.now() / 1000) - 60, wer: 'admin.test' };
+        s = await seite(stand(), { [LE]: { ok: true, geleert } });
+        check('Knopf "Liste leeren" sichtbar, noch kein "geleert"-Vermerk', sichtbar(s.w, 'af-leeren') && text(s.w, 'af-geleert') === '', text(s.w, 'af-geleert'));
+        s.w.__confirm = false;
+        klick(s.w, 'af-leeren'); await warte(15);
+        check('Rueckfrage abgelehnt: kein Aufruf', s.w.__fragen.some(f => /Liste leeren\?/.test(f)) && !posts(s).some(a => a.pfad === LE), s.w.__fragen.join(' | '));
+        s.w.__confirm = true;
+        const vorher = s.aufrufe.filter(a => a.pfad === '/api/broker/ausgang/status').length;
+        s.setze(stand({ treffer: [], geleert }));
+        klick(s.w, 'af-leeren'); await warte(20);
+        const p = posts(s).filter(a => a.pfad === LE);
+        check('bestaetigt: genau ein POST, ohne Freigabe-Code', p.length === 1 && !(p[0].body || {}).nachweis, JSON.stringify(p));
+        check('danach neu geladen', s.aufrufe.filter(a => a.pfad === '/api/broker/ausgang/status').length > vorher);
+        check('Erfolg am Knopf', /Liste ist geleert/.test(text(s.w, 'af-leeren-result')), text(s.w, 'af-leeren-result'));
+        check('Vermerk nennt Admin, ältere Einträge ausgeblendet', /admin\.test/.test(text(s.w, 'af-geleert')) && /ausgeblendet/.test(text(s.w, 'af-geleert')), text(s.w, 'af-geleert'));
+        check('Liste leer: "seit dem Leeren", nicht "in den letzten 24 Stunden"', /Seit dem Leeren/.test(text(s.w, 'af-treffer')) && !/24 Stunden/.test(text(s.w, 'af-treffer')), text(s.w, 'af-treffer'));
+        check('Knopf wieder frei', s.w.document.getElementById('af-leeren').disabled === false);
+        s.w.close();
+
+        // Lange vor dem Zeitraum geleert: dann gilt wieder der Zeitraum
+        s = await seite(stand({ treffer: [], geleert: { ts: 1000, wer: 'x' } }));
+        check('vor dem Zeitraum geleert: Leertext nennt die Stunden', /24 Stunden/.test(text(s.w, 'af-treffer')), text(s.w, 'af-treffer'));
+        s.w.close();
+
+        s = await seite(stand(), { [LE]: { ok: false, error: 'Platte voll' } });
+        s.w.__confirm = true;
+        klick(s.w, 'af-leeren'); await warte(20);
+        check('Fehlschlag: Grund am Knopf', /Fehlgeschlagen: Platte voll/.test(text(s.w, 'af-leeren-result')), text(s.w, 'af-leeren-result'));
+        s.w.close();
+
+        s = await seite(stand({ protokoll_lesbar: false }));
+        check('Protokoll nicht lesbar: kein Knopf', !sichtbar(s.w, 'af-leeren'));
+        s.w.close();
+        s = await seite(null);
+        check('kein Stand: kein Knopf', !sichtbar(s.w, 'af-leeren'));
+    }
+    s.w.close();
+
     console.log('\n── 8. Laufender Vorgang');
     s = await seite(stand());
     let loese;

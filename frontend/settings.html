@@ -2522,13 +2522,19 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <button type="button" id="af-neu" class="sec-btn small" style="margin-top:6px;" data-i18n="af.neu">+ Freigabe</button>
                                     <div style="font-size:0.82rem;font-weight:600;margin:12px 0 4px;" data-i18n="af.ohne">Verbindungen ohne Freigabe (letzte 24 Stunden)</div>
                                     <div id="af-treffer" class="af-box"></div>
+                                    <!-- Liste leeren (2026-12-06): blendet nur aus, das Journal bleibt -->
+                                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;">
+                                        <button type="button" id="af-leeren" class="sec-btn small" data-i18n="af.leeren">Liste leeren</button>
+                                        <span id="af-geleert" class="kb-hint" style="margin:0;"></span>
+                                    </div>
+                                    <div id="af-leeren-result" class="sec-ssh-result" style="display:none;margin-top:6px;"></div>
                                     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
                                         <button type="button" id="af-pruefen" class="sec-btn" data-i18n="af.pruefen">Prüfen</button>
                                         <button type="button" id="af-speichern" class="sec-btn primary" style="display:none;" data-i18n="af.speichern">Speichern und anwenden</button>
                                         <button type="button" id="af-neu-laden" class="sec-btn" data-i18n="af.neu_laden">Neu laden</button>
                                     </div>
                                     <div id="af-result" class="sec-ssh-result" style="display:none;margin-top:8px;"></div>
-                                    <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n-html="af.hinweis">Legt fest, wohin der Server Verbindungen aufbauen darf – je Benutzerkonto, Protokoll, Port und Ziel. <b>Benutzer</b>: Kontoname oder uid, mit „*“ für mehrere („jarvis*“), oder „alle“ (nötig für Netzlaufwerke, die der Kernel selbst verbindet). <b>Ports</b>: z. B. „443“, „22,443“, „8000-8100“ oder „-“ für alle. <b>Ziele</b>: IPv4-Adressen, Netze und DNS-Namen, kommagetrennt, oder „*“ für jedes Ziel. „*.beispiel.de“ gibt alles unterhalb von beispiel.de frei, beispiel.de selbst gehört dazu nur, wenn es eigens dasteht. Ein Name gilt, sobald ein Programm ihn beim DNS-Server nachschlägt; teilen sich mehrere Namen eine Adresse, sind darüber alle erreichbar. Neu angelegte Konten trifft ein „*“ erst nach erneutem Speichern. Zuerst im Modus „Nur aufzeichnen“ betreiben und die Liste darunter leeren, erst dann sperren. Einschalten, Ausschalten und Speichern brauchen den Freigabe-Code der Root-Freigaben.</small>
+                                    <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n-html="af.hinweis">Legt fest, wohin der Server Verbindungen aufbauen darf – je Benutzerkonto, Protokoll, Port und Ziel. <b>Benutzer</b>: Kontoname oder uid, mit „*“ für mehrere („jarvis*“), oder „alle“ (nötig für Netzlaufwerke, die der Kernel selbst verbindet). <b>Ports</b>: z. B. „443“, „22,443“, „8000-8100“ oder „-“ für alle. <b>Ziele</b>: IPv4-Adressen, Netze und DNS-Namen, kommagetrennt, oder „*“ für jedes Ziel. „*.beispiel.de“ gibt alles unterhalb von beispiel.de frei, beispiel.de selbst gehört dazu nur, wenn es eigens dasteht. Ein Name gilt, sobald ein Programm ihn beim DNS-Server nachschlägt; teilen sich mehrere Namen eine Adresse, sind darüber alle erreichbar. Neu angelegte Konten trifft ein „*“ erst nach erneutem Speichern. Zuerst im Modus „Nur aufzeichnen“ betreiben und alles, was gebraucht wird, aus der Liste darunter freigeben, erst dann sperren. Einschalten, Ausschalten und Speichern brauchen den Freigabe-Code der Root-Freigaben.</small>
                                 </div>
 
                             </div>
@@ -7427,9 +7433,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=598"></script>
-    <script src="/static/js/i18n_fr.js?v=72"></script>
-    <script src="/static/js/i18n_nl.js?v=56"></script>
+    <script src="/static/js/i18n.js?v=599"></script>
+    <script src="/static/js/i18n_fr.js?v=73"></script>
+    <script src="/static/js/i18n_nl.js?v=57"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7477,7 +7483,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/security_incidents.js?v=58"></script>
     <script src="/static/js/fernzugang.js?v=9"></script>
     <script src="/static/js/mailversand.js?v=9"></script>
-    <script src="/static/js/ausgangsfilter.js?v=12"></script>
+    <script src="/static/js/ausgangsfilter.js?v=13"></script>
     <script src="/static/js/grub_schutz.js?v=1"></script>
     <script src="/static/js/code_schutz.js?v=2"></script>
     <script src="/static/js/platten_schutz.js?v=1"></script>

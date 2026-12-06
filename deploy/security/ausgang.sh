@@ -19,7 +19,9 @@
 # Echte Adressen stehen NUR dort, nie im Repo – Vorlage mit Platzhaltern:
 # deploy/security/ausgang.conf.beispiel. Format, eine Freigabe je Zeile:
 #   MODUS=protokoll|sperre
-#   erlaube <benutzer|alle> <tcp|udp|icmp> <ports|-> <ziele|*>
+#   erlaube <benutzer|alle> <tcp|udp|udp/tcp|icmp> <ports|-> <ziele|*>
+#     proto     "udp/tcp" gibt beide Protokolle mit denselben Ports frei (z. B. DNS);
+#               "tcp/udp" ist dasselbe.
 #     benutzer  Name oder uid; wird beim Erzeugen in die uid aufgeloest
 #               (unbekannt = Abbruch). Mit "*" jedes Konto, das passt
 #               ("jarvis*") – Stand beim Anwenden, ein spaeter angelegtes Konto
@@ -176,7 +178,11 @@ _laden() {
         read -r wort benutzer proto ports ziele rest <<<"$zeile"
         [[ "$wort" == "erlaube" && -n "${ziele:-}" && -z "${rest:-}" ]] \
             || fehler "Zeile $nr: erwartet 'erlaube <benutzer|alle> <proto> <ports|-> <ziele|*>'"
-        case "$proto" in tcp|udp|icmp) ;; *) fehler "Zeile $nr: Protokoll muss tcp, udp oder icmp sein" ;; esac
+        case "$proto" in
+            tcp|udp|icmp|udp/tcp) ;;
+            tcp/udp) proto="udp/tcp" ;;
+            *) fehler "Zeile $nr: Protokoll muss tcp, udp, udp/tcp oder icmp sein" ;;
+        esac
         [[ "$proto" != "icmp" || "$ports" == "-" ]] || fehler "Zeile $nr: icmp hat keine Ports (\"-\")"
         [[ "$benutzer" =~ ^\*+$ ]] && benutzer="alle"
         [[ "$benutzer" != "alle" || "$ziele" != "*" ]] || fehler "Zeile $nr: 'alle' mit Ziel '*' waere kein Filter"
@@ -184,7 +190,11 @@ _laden() {
         _ziele_lesen "$ziele"
         wer=""
         [[ "$benutzer" == "alle" ]] || wer="$(_uid_bedingung "$benutzer")" || exit 1
+        # udp/tcp: beide Protokolle in EINER Regel, die Ports ueber den gemeinsamen
+        # Transportkopf (th dport) – tcp/udp dport gaebe es nur je Protokoll
         if [[ "$proto" == "icmp" ]]; then was="ip protocol icmp"
+        elif [[ "$proto" == "udp/tcp" && "$ports" == "-" ]]; then was="meta l4proto { tcp, udp }"
+        elif [[ "$proto" == "udp/tcp" ]]; then was="meta l4proto { tcp, udp } th dport { ${ports//,/, } }"
         elif [[ "$ports" == "-" ]]; then was="meta l4proto $proto"
         else was="$proto dport { ${ports//,/, } }"; fi
         if [[ "$ziele" == "*" ]]; then

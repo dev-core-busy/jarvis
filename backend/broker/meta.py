@@ -210,7 +210,7 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
     # ── Ausgangsfilter (Haertung D1, Regeln in deploy/security/ausgang.sh) ──
     if op == "broker.ausgang_status":
         from backend.broker import ausgang
-        return ausgang.status(args.get("stunden", ausgang.STUNDEN_VORGABE))
+        return ausgang.status(args.get("stunden", ausgang.STUNDEN_VORGABE), args.get("seit"))
     # pruefen schreibt nichts (Wegwerf-Kopie) und braucht keinen Code;
     # speichern und entfernen entscheiden, was der Server nach aussen darf.
     # warnung_zuruecksetzen nimmt nur die Meldung am Zahnrad weg – OHNE Code

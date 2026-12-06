@@ -432,6 +432,14 @@ if "tts_voices" in fn:
     ruft_katalog = any(isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == "katalog"
                        for c in ast.walk(f))
     check("tts_voices: liefert sprachausgabe.katalog()", ruft_katalog)
+    # Ohne ?locale= ALLE Stimmen: Einstellungen, Chat, Windows-App und Android fragen
+    # ohne Parameter; mit Vorgabe "de-" zeigte die Auswahl nur Thorsten/Kerstin (2026-12-06).
+    vorgaben = [c.args[1] for c in ast.walk(f)
+                if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == "get"
+                and len(c.args) >= 1 and isinstance(c.args[0], ast.Constant) and c.args[0].value == "locale"
+                and len(c.args) >= 2]
+    check("tts_voices: ohne locale kein Sprachfilter (Vorgabe leer)",
+          bool(vorgaben) and all(isinstance(v, ast.Constant) and v.value == "" for v in vorgaben), ast.dump(vorgaben[0]) if vorgaben else "kein get('locale', …)")
     check("tts_voices: kein edge_tts", not any(i.split(".")[0] == "edge_tts" for i in importe(f)))
 
 

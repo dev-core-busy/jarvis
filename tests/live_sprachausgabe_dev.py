@@ -110,7 +110,9 @@ st, roh, _t = ruf("/api/tts/voices", tok)
 liste = js(roh) if st == 200 else []
 namen = [v.get("name") for v in liste] if isinstance(liste, list) else []
 check(st == 200 and "de-DE-Thorsten" in namen, "/api/tts/voices liefert die deutschen Stimmen", "%s %s" % (st, namen))
-check(all(n.startswith("de-") for n in namen), "Vorgabe-Filter de- greift", str(namen))
+check(any(not n.startswith("de-") for n in namen), "ohne locale alle Sprachen (kein Vorgabe-Filter)", str(namen))
+st, roh, _t = ruf("/api/tts/voices?locale=de-", tok)
+check(st == 200 and js(roh) and all(v.get("name", "").startswith("de-") for v in js(roh)), "locale=de- liefert nur deutsche Stimmen")
 st, roh, _t = ruf("/api/tts/voices?locale=fr-", tok)
 check(st == 200 and {v.get("name") for v in js(roh)} >= {"fr-FR-Siwis"}, "locale=fr- liefert franzoesische Stimmen")
 

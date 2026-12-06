@@ -33074,14 +33074,18 @@ async def tts_synthesize(request: Request):
 
 @app.get("/api/tts/voices")
 async def tts_voices(request: Request):
-    """Stimmen der lokalen Sprachausgabe (gefiltert nach Sprache, Standard: de-)."""
+    """Stimmen der lokalen Sprachausgabe; ``?locale=de-`` filtert, ohne Angabe alle.
+
+    Vorgabe bis 2026-12-06 war ``de-`` – die Auswahl in Einstellungen, Chat und den
+    Clients (die alle ohne ``locale`` fragen) zeigte dadurch nur die deutschen Stimmen.
+    """
     # Auth: Bearer-Token, X-API-Key als Login-Token oder Agent-API-Key
     user, status = _sitzung_oder_schluessel(request)
     if user is None:
         return JSONResponse({"detail": "Nicht autorisiert"}, status_code=status)
 
     from backend import sprachausgabe
-    return JSONResponse(sprachausgabe.katalog(request.query_params.get("locale", "de-")))
+    return JSONResponse(sprachausgabe.katalog(request.query_params.get("locale", "")))
 
 
 # ── Stimmen der Sprachausgabe verwalten (nur Admin, Einstellungen → System) ──

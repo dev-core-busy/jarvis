@@ -86,8 +86,11 @@ PROBEN = [
      '        audio, typ = await asyncio.to_thread(\n            sprachausgabe.synthese, text, voice, request.cookies.get("jarvis_lang"))\n',
      '        audio, typ = sprachausgabe.synthese(text, voice, request.cookies.get("jarvis_lang"))\n'),
     ("Stimmenliste nicht aus dem Katalog", MAIN,
-     '    return JSONResponse(sprachausgabe.katalog(request.query_params.get("locale", "de-")))\n',
+     '    return JSONResponse(sprachausgabe.katalog(request.query_params.get("locale", "")))\n',
      '    return JSONResponse([])\n'),
+    ("Stimmenliste ohne locale nur deutsch (Vorgabe de-)", MAIN,
+     '    return JSONResponse(sprachausgabe.katalog(request.query_params.get("locale", "")))\n',
+     '    return JSONResponse(sprachausgabe.katalog(request.query_params.get("locale", "de-")))\n'),
     # ── Verwaltung der Stimmen (Einstellungen)
     ('Zustand zeigt ein ladendes Modell nicht als laedt', MODUL,
      '    if laeuft:\n        aus.update(zustand="laedt"',

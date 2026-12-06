@@ -38,7 +38,7 @@ Bau einkompiliert, und die Fragen liegen beim Server.
 
 ## Bauen
 
-Das .NET-8-SDK genügt — **auch auf Linux**. Die EXE muss hier nicht laufen, nur
+Das .NET-10-SDK genügt — **auch auf Linux**. Die EXE muss hier nicht laufen, nur
 entstehen:
 
 ```bash

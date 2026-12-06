@@ -84,7 +84,7 @@ ARB = Path(tempfile.mkdtemp(prefix="netzpfad-", dir="/tmp"))
 try:
     (ARB / "P.csproj").write_text("""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>P</AssemblyName><RootNamespace>P</RootNamespace>
   </PropertyGroup>

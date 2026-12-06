@@ -59,7 +59,8 @@ DIESES MODUL teilt jeden Eintrag des Berichts ein:
     /opt/jarvis ab (deploy/ai_mouse_build.sh);
   * Code-Schutz (Haertung D3, backend/broker/code_schutz.py): der Wechsel des
     Eigentuemers Dienst <-> root, wenn der Schalter seit dem letzten Stand
-    umgelegt wurde und der Inhalt gleich blieb; und jede Datei der venv, deren
+    umgelegt wurde und der Inhalt gleich blieb; und jede Datei der venv und des
+    .NET-SDK der AI-Maus (vendor/dotnet, backend/broker/aimaus_sdk.py), deren
     Pruefsumme der Broker nach seinem eigenen Einspielen festgehalten hat;
   * Protokollrotation, Arbeitsordner der AIDE-Pruefung, Desktop-Zustand
     (wireplumber), das leere dynamicmaps.cf aus Postfix' Paketskript;
@@ -1569,10 +1570,11 @@ JARVIS_WURZEL = "/opt/jarvis"
 
 
 def code_schutz_laden(basis_zeit: float | None) -> dict:
-    """``{"wert": an|aus|"", "neu": seit dem Stand umgelegt, "venv": Pruefsummen, "venv_neu": …}``
+    """``{"wert": an|aus|"", "neu": seit dem Stand umgelegt, "venv": Pruefsummen, "venv_neu": …,
+    "sdk": Pruefsummen des .NET-SDK, "sdk_neu": …}``
 
     Gelesen wird nur, was root gehoert und niemand sonst schreiben kann."""
-    erg = {"wert": "", "neu": False, "venv": None, "venv_neu": False}
+    erg = {"wert": "", "neu": False, "venv": None, "venv_neu": False, "sdk": None, "sdk_neu": False}
     ablage = _p(CODE_ABLAGE)
     if not _root_ordner_0700(CODE_ABLAGE):
         return erg
@@ -1581,11 +1583,12 @@ def code_schutz_laden(basis_zeit: float | None) -> dict:
             s = json.loads((ablage / "schalter.json").read_text())
             erg["wert"] = s["wert"] if s.get("wert") in ("an", "aus") else ""
             erg["neu"] = basis_zeit is None or float(s.get("zeit") or 0) >= basis_zeit
-        liste = ablage / "venv_stand.json.gz"
-        if _root_privat(liste, 0o022):
-            with gzip.open(liste, "rt", encoding="utf-8") as f:
-                erg["venv"] = json.load(f)
-            erg["venv_neu"] = basis_zeit is None or liste.stat().st_mtime >= basis_zeit
+        for was in ("venv", "sdk"):
+            liste = ablage / (was + "_stand.json.gz")
+            if _root_privat(liste, 0o022):
+                with gzip.open(liste, "rt", encoding="utf-8") as f:
+                    erg[was] = json.load(f)
+                erg[was + "_neu"] = basis_zeit is None or liste.stat().st_mtime >= basis_zeit
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return erg
@@ -1601,6 +1604,11 @@ def _eigentuemer_umgelegt(pfad: str, k: dict) -> bool:
     if c["wert"] == "an" and not cs.ist_ausnahme(pfad[len(JARVIS_WURZEL) + 1:]):
         return _root_konto(eig[0]) and _root_gruppe(eig[1])
     return _dienst_benutzer(eig[0])
+
+
+# Was der Broker selbst einspielt und Datei fuer Datei belegt: Ordner -> (Beleg, Name)
+_BELEGT = {"venv": ("venv", "Paketstand des Brokers"),
+           "vendor/dotnet": ("sdk", "Bauwerkzeug der AI-Maus")}
 
 
 def _code_schutz_erklaert(e: dict, k: dict) -> str | None:
@@ -1628,10 +1636,11 @@ def _code_schutz_erklaert(e: dict, k: dict) -> str | None:
     if not pfad.startswith(JARVIS_WURZEL) or not c.get("wert"):
         return None
     rel = pfad[len(JARVIS_WURZEL) + 1:]
-    in_venv = rel == "venv" or rel.startswith("venv/")
+    ordner = next((o for o in _BELEGT if rel == o or rel.startswith(o + "/")), None)
+    was, name = _BELEGT.get(ordner, ("", ""))
+    beleg, innen = c.get(was) if was else None, rel[len(ordner) + 1:] if ordner else ""
     if art == "entfernt":
-        return "Paketstand des Brokers (entfernt)" if in_venv and c.get("venv") is not None and c["venv_neu"] \
-            and rel[5:] not in c["venv"] else None
+        return name + " (entfernt)" if beleg is not None and c[was + "_neu"] and innen not in beleg else None
     eig = _eigentuemer(pfad)
     if eig is None or (not stat.S_ISLNK(eig[2]) and eig[2] & 0o7022):
         return None
@@ -1648,11 +1657,11 @@ def _code_schutz_erklaert(e: dict, k: dict) -> str | None:
                 _ohne_ausfuehrung(pfad) and _klein_lesen(_p(pfad), 64) == "{}\n":
             return "Ablage des Dienstes (Code-Schutz)"
         return None
-    if in_venv and soll_root and c.get("venv") is not None:
+    if beleg is not None and soll_root:
         if typ == "d":
-            return "Paketstand des Brokers (Ordner)"
+            return name + " (Ordner)"
         ist = "-> " + os.readlink(_p(pfad)) if stat.S_ISLNK(eig[2]) else _sha256_datei(_p(pfad))
-        return "Paketstand des Brokers (Pruefsumme)" if ist and c["venv"].get(rel[5:]) == ist else None
+        return name + " (Pruefsumme)" if ist and beleg.get(innen) == ist else None
     # Nur der Eigentuemer hat gewechselt (und hoechstens Schreibrecht verloren)
     if art == "geaendert" and c["neu"] and merkmale & {"u", "g", "p"} and \
             merkmale <= {"u", "g", "p", "c", "m", "n", "b", "i", "A"}:

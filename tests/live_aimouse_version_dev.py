@@ -113,7 +113,7 @@ try:
         # AssemblyInfo (in der EXE selbst sind die Zeichenketten komprimiert,
         # eine Suche darin ist untauglich – Register 2026-09-09).
         ai = (am._projekt_wurzel() / "ai-mouse" / "src" / "AiMouse" / "obj"
-              / "Release" / "net8.0-windows" / "win-x64"
+              / "Release" / "net10.0-windows" / "win-x64"
               / "AiMouse.AssemblyInfo.cs")
         if ai.is_file():
             txt = ai.read_text(encoding="utf-8", errors="replace")

@@ -789,6 +789,9 @@ def _apply_update_gesperrt() -> dict:
 _BROKER_PFADE = ("backend/broker/", "start_jarvis_root.sh", "deploy/security/",
                  "backend/mail_meldung.py", "backend/ueberwachung.py", "backend/aide_abgleich.py",
                  "backend/eigene_dateien.py", "backend/herkunft.py",
+                 # Neue SDK-Fassung fuer den AI-Maus-Bau: mit Code-Schutz tauscht sie
+                 # nur der Broker, und nur beim Start (backend/broker/aimaus_sdk.py)
+                 "deploy/ai_mouse_pruefsummen.txt",
                  "frontend/js/i18n.js", "frontend/js/i18n_fr.js", "frontend/js/i18n_nl.js")
 
 

@@ -736,6 +736,34 @@ check("ein laufender Bau wird nicht doppelt angestossen",
 am._bau["laeuft"] = False
 am._bau["letzter_start"] = 0.0
 
+# ⚠ EINE ALTE EXE BELEGT KEINEN BAU (DEV 2026-12-04): der Bau scheiterte, die
+# vorige Anwendung lag da, und gemeldet wurde „bereit" – der Grund war weg.
+import subprocess as _sp8, tempfile as _tf8, types as _ty8  # noqa: E401
+_run8, _pfad8, _pv8, _hw8 = _sp8.run, am.exe_pfad, am.paket_vorhanden, am._hauswerte_schreiben
+with _tf8.TemporaryDirectory() as _d8:
+    _exe8 = Path(_d8) / "AiMouse.exe"
+    am.exe_pfad, am._hauswerte_schreiben = (lambda: _exe8), (lambda *a, **k: None)
+    am.paket_vorhanden = lambda: _exe8.is_file()
+
+    def _bau8(rc, neu):
+        _exe8.write_bytes(b"MZalt")
+
+        def _f(*a, **k):
+            if neu:
+                _exe8.write_bytes(b"MZ ganz neu")
+            return _ty8.SimpleNamespace(returncode=rc, stdout="", stderr="der Grund" if rc else "")
+        _sp8.run = _f
+        try:
+            am._bauen("test")
+        finally:
+            _sp8.run = _run8
+        return am.bau_zustand()["fehler"]
+    check("Bau gelungen: kein Fehler", _bau8(0, True) == "")
+    check("Bau gescheitert, alte Anwendung liegt noch da: der Grund bleibt stehen", _bau8(1, False) == "der Grund")
+    check("gescheitert, aber inzwischen liegt eine neue da (Broker-Start baute): kein Fehler", _bau8(1, True) == "")
+am.exe_pfad, am.paket_vorhanden, am._hauswerte_schreiben = _pfad8, _pv8, _hw8
+am._bau["letzter_start"], am._bau["fehler"] = 0.0, ""
+
 # ⚠ DER BAU BRAUCHT KEINE ROOT-RECHTE – und das ist eine Zusage, keine
 # Nebensache. Eine erste Fassung ging ueber eine Broker-Op mit
 # `apt-get install dotnet-sdk-8.0`; GEMESSEN am 2026-09-09 gibt es dieses Paket
@@ -760,7 +788,7 @@ check("keine verwaiste Broker-Op (Rechtefrage ohne Aufrufer)",
 # Das Skript muss das SDK selbst beschaffen koennen.
 skript = (ROOT / "deploy" / "ai_mouse_build.sh").read_text(encoding="utf-8")
 check("das Bauskript holt das SDK bei Bedarf selbst",
-      "sdk_holen" in skript and "dotnet-sdk-$version-linux-x64.tar.gz" in skript)
+      "sdk_holen" in skript and "dotnet-sdk-$SDK_SOLL-linux-x64.tar.gz" in skript)
 check("und fuehrt dafuer kein geladenes Skript aus (Verhalten: test_ai_mouse_pruefsummen.py)",
       "dot.net/v1" not in skript and "| bash" not in skript)
 check("es legt es unter vendor/ ab (dem Dienstbenutzer gehoerend)",

@@ -51,8 +51,8 @@ def abbruch(text):
     sys.exit(2)
 
 
-# Attrappe fuer `dotnet publish`: Ablage wie das SDK 8 (gemessen 28.11.2026
-# lokal mit 8.0.425: mit --artifacts-path landen bin/ und obj/ darunter, der
+# Attrappe fuer `dotnet publish`: Ablage wie das SDK (gemessen 28.11.2026
+# lokal mit 8.0.425, 04.12.2026 mit 10.0.404: mit --artifacts-path landen bin/ und obj/ darunter, der
 # Projektordner bleibt leer).
 ATTRAPPE = r'''#!/usr/bin/env python3
 import os, sys
@@ -75,6 +75,8 @@ if a[:1] == ["restore"]:
         "libraries": {"Beispiel/1.0.0": {"type": "package"}}, "packageFolders": {str(speicher): {}},
         "project": {"frameworks": {}}}))
     sys.exit(0)
+if a[:1] == ["--version"]:
+    print("9.9.9")
 if a[:1] != ["publish"]:
     sys.exit(0)
 Path(os.environ["ATTRAPPE_PROTOKOLL"]).write_text("\n".join(a))
@@ -101,7 +103,7 @@ try:
     (W / "deploy").mkdir(parents=True)
     shutil.copyfile(SKRIPT, W / "deploy" / "ai_mouse_build.sh")
     (W / "deploy" / "ai_mouse_pruefsummen.txt").write_text(
-        "paket %s beispiel.1.0.0.nupkg\n" % hashlib.sha256(b"paket").hexdigest())
+        "sdk 9.9.9 " + "0" * 128 + "\npaket %s beispiel.1.0.0.nupkg\n" % hashlib.sha256(b"paket").hexdigest())
     PROJ = W / "ai-mouse" / "src" / "AiMouse"
     (PROJ / "Configuration").mkdir(parents=True)
     (PROJ / "AiMouse.csproj").write_text("<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n")

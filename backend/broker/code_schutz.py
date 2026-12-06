@@ -820,10 +820,10 @@ def venv_pruefen(venv: Path) -> tuple[bool, str]:
     return True, ""
 
 
-def stand_festhalten() -> int:
-    """Pruefsumme jeder Datei der venv – der AIDE-Abgleich erklaert damit genau das, was
-    dieses Modul eingespielt hat, und nichts anderes."""
-    venv, erg = PROJECT_ROOT / "venv", {}
+def stand_festhalten(ordner: Path | None = None, beleg: str = "venv_stand.json.gz") -> int:
+    """Pruefsumme jeder Datei der venv (oder von ``ordner``: aimaus_sdk.py) – der
+    AIDE-Abgleich erklaert damit genau das, was der Broker eingespielt hat."""
+    venv, erg = ordner or PROJECT_ROOT / "venv", {}
     for d, unter, dateien in os.walk(venv):
         unter[:] = [u for u in unter if u != "__pycache__"]
         for f in dateien + [u for u in unter if os.path.islink(os.path.join(d, u))]:
@@ -838,11 +838,11 @@ def stand_festhalten() -> int:
                     h.update(block)
             erg[rel] = h.hexdigest()
     ABLAGE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = ABLAGE / "venv_stand.json.gz.tmp"
+    tmp = ABLAGE / (beleg + ".tmp")
     with gzip.open(tmp, "wt", encoding="utf-8") as z:
         json.dump(erg, z)
     os.chmod(tmp, 0o600)
-    os.replace(tmp, ABLAGE / "venv_stand.json.gz")
+    os.replace(tmp, ABLAGE / beleg)
     return len(erg)
 
 

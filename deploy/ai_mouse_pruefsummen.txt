@@ -1,36 +1,29 @@
 # Pruefsummen fuer den Bau der AI-Maus (Haertungsliste Punkt 112).
 #
-# deploy/ai_mouse_build.sh nimmt nichts aus dem Netz, das hier nicht steht:
+# Aus dem Netz wird nichts genommen, das hier nicht steht:
 #   sdk    <Version> <SHA-512 des Archivs dotnet-sdk-<Version>-linux-x64.tar.gz>
 #   paket  <SHA-256> <Paketdatei aus dem NuGet-Verzeichnis>
-# Massgeblich fuer ein neu geholtes SDK ist die ERSTE sdk-Zeile.
+# Gebaut wird NUR mit dem SDK der ERSTEN sdk-Zeile. Liegt auf einem Server ein
+# anderes, wird es ersetzt: ohne Code-Schutz von deploy/ai_mouse_build.sh, mit
+# Code-Schutz beim Start des Brokers (backend/broker/aimaus_sdk.py).
 #
 # Herkunft der Werte (04.12.2026): SDK aus Microsofts Release-Liste, verglichen
 # mit dem GitHub-Projekt dotnet/core (zweite Quelle) und der geladenen Datei.
 # Pakete: geladene Datei gegen den NuGet-Katalog, dazu die Autorensignatur von
 # Microsoft mit `dotnet nuget verify --all` geprueft.
 #
-# Neue Fassung: SDK-Zeile voranstellen, die Pakete dazu eintragen (ihre Version
-# bestimmt das SDK) und beides wie oben gegenpruefen. 8.0.31 bleibt stehen,
-# solange Server das SDK 8.0.425 tragen.
-sdk 8.0.428 33212bb99a2bf003973d41106c7e8fe94208a12958ff601d4a476be379403c85a7dc9183a6ec64dfb44ded7102965be09f35add1758e68e9251bae7891d7b7bf
-paket a8b850f501e297795860cfe1b98328172ce9bbbc7549c546d847068e29d0a23b microsoft.aspnetcore.app.runtime.win-arm64.8.0.31.nupkg
-paket 5672fe1d974c88b7b3420bf7b1bd633a5622ed5a9488242ccf9644e9415ff8b8 microsoft.aspnetcore.app.runtime.win-arm64.8.0.34.nupkg
-paket 154d1acb4d15809193c3179dffb3e4408fc1dd92dd6e8de5dfccecbf7e7d4ab7 microsoft.aspnetcore.app.runtime.win-x64.8.0.31.nupkg
-paket c968d893eaf83b68a1cec2765a639ffa2d0df2f765f2fa675dc8234b76ef3493 microsoft.aspnetcore.app.runtime.win-x64.8.0.34.nupkg
-paket 0e7c0a293e9436b4dd31e4ae1af99a3607840c7e4a68f32cbf9882527efbfce5 microsoft.netcore.app.host.win-arm64.8.0.31.nupkg
-paket c6b667282bc766f23bf40c43df1450f2299dbdbb63047ea753ce5f272aaa4669 microsoft.netcore.app.host.win-arm64.8.0.34.nupkg
-paket d8acca41e27c80fdefa6ccd6dcbd2b76a7cda5900432755351415a39c5571a1c microsoft.netcore.app.host.win-x64.8.0.31.nupkg
-paket 8ce8729f8acad25ec331e810a31fd54761cc76d9c073bcd65bc2cbe4eb4e9eee microsoft.netcore.app.host.win-x64.8.0.34.nupkg
-paket 85247418a07f7ebec6dcd3970d8d0c4dddbc2ee3b2d0dd9a48eaeb1098cea3f5 microsoft.netcore.app.runtime.win-arm64.8.0.31.nupkg
-paket 6c166c2eaac753fee6fb1dc25782de213d9cc1edd94396cfd1e79c03700a8e7e microsoft.netcore.app.runtime.win-arm64.8.0.34.nupkg
-paket 1504ead20c9a25e4c47ece56b6cd407697ea0cde0148e07e71bebc1e2d841c2f microsoft.netcore.app.runtime.win-x64.8.0.31.nupkg
-paket 8924cfef40729b5e5eb75112146626c0b81e45d29436917d32c311c3f795d205 microsoft.netcore.app.runtime.win-x64.8.0.34.nupkg
-paket b2ae5b55f8c123e10f00ba7599f5681ff6d74957baa2d03a19f7b6cb96a3b446 microsoft.net.illink.tasks.8.0.31.nupkg
-paket ee9ae4ff0d2123d8acd59f6db9a51f0ec0883c5b23dcb926f96d10238c1707ae microsoft.net.illink.tasks.8.0.34.nupkg
-paket 989004ed9f2d78471d6ec25a4f11a73e4fb56d623a5a14a6f1975feb7264789e microsoft.windowsdesktop.app.ref.8.0.31.nupkg
-paket 5989566e437b7f1b1d9bb3c3ff4118a6b7306de6e58edff6d342afa9bfe032c0 microsoft.windowsdesktop.app.ref.8.0.34.nupkg
-paket 5f956f12097421a869b0d8a0913cb8596af94109c5545d09750ed4a92c1d7d0d microsoft.windowsdesktop.app.runtime.win-arm64.8.0.31.nupkg
-paket db0de0809b23452e26b304b128c42dacbd5a79a1100d11eaeee685484c9b8eec microsoft.windowsdesktop.app.runtime.win-arm64.8.0.34.nupkg
-paket f2d14397e990f3c39efb325abd6d6430312a16a3c4596a55fb10b36c8fdcbd33 microsoft.windowsdesktop.app.runtime.win-x64.8.0.31.nupkg
-paket 3f522c10d9fd93f42035bfb9ad8ee8300ad8b634c5d00e409bff99dfbcec548f microsoft.windowsdesktop.app.runtime.win-x64.8.0.34.nupkg
+# Neue Fassung: SDK-Zeile und Pakete ersetzen (deren Version bestimmt das SDK;
+# fuer win-x64 UND win-arm64), beides wie oben gegenpruefen, dann in
+# AiMouse.csproj die Version hochzaehlen – erst sie bringt die neue Laufzeit auf
+# die Arbeitsplaetze. .NET 10 bekommt bis 14.11.2028 Korrekturen.
+sdk 10.0.404 577d0eb17fec33d029104c5c63a1ab0accc3e28776274abef2218dbac5af18d2109b5406d26b31d76f5c245215e3ba0926a94c20246c672c41847c9e1eb1dc50
+paket 0d4830ad2a5e8a110bcdde8bf62a289839fa928bf83e10ba54600af5aedb14e0 microsoft.aspnetcore.app.runtime.win-arm64.10.0.15.nupkg
+paket d2a18c23269c91106c7d87695600f7fc25d56672dcdb9c59ed947f8f71611a72 microsoft.aspnetcore.app.runtime.win-x64.10.0.15.nupkg
+paket 214a4264933e9143fc1c39ba31e37640d03b6b71b4ec834c21d2bc07987f2ed9 microsoft.net.illink.tasks.10.0.15.nupkg
+paket 4c88b08c59ee0cde9f27d3ee45b474826180c2b6565970c3ccf3f0d3d499f2d7 microsoft.netcore.app.host.win-arm64.10.0.15.nupkg
+paket 41d6989224d9e273880072041c0fa7a2d8c92f1cf11e989e8967d3d589a066ad microsoft.netcore.app.host.win-x64.10.0.15.nupkg
+paket a23df3479004d3c3b4538245effd547624237578b45d8b2acb11a235f8c6f33e microsoft.netcore.app.runtime.win-arm64.10.0.15.nupkg
+paket 7423f58917342b9e4bf276fb164d5726d2c90fe2fe989c552b9e39056256a035 microsoft.netcore.app.runtime.win-x64.10.0.15.nupkg
+paket 648517d72a772bc461be25ef637bba3c689de426ef71f73cff4b4c1cd63a77a6 microsoft.windowsdesktop.app.ref.10.0.15.nupkg
+paket 2d4485e50148ea65723f8b1acfec618a3fda0ee20e0052c8746e3d876e57a911 microsoft.windowsdesktop.app.runtime.win-arm64.10.0.15.nupkg
+paket a036c174bac57a716e21dedccf96459804e4d8d8c31a08e3a8de649bf7684497 microsoft.windowsdesktop.app.runtime.win-x64.10.0.15.nupkg

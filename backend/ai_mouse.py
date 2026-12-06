@@ -1529,24 +1529,23 @@ def automatik_an() -> bool:
 
 
 def sdk_vorhanden() -> bool:
-    """Ist ein .NET-SDK da? Fehlertolerant, im Zweifel ``False``.
+    """Liegt das SDK bereit, mit dem gebaut wird? Im Zweifel ``False``.
 
-    ⚠ AUCH DAS EIGENE unter ``vendor/dotnet`` – das Bauskript legt es dorthin,
-    und es steht in KEINEM PATH. Eine Pruefung nur ueber ``shutil.which``
-    meldete deshalb "kein SDK", obwohl 578 MB davon danebenliegen (auf DEV am
-    2026-09-09 genau so gemessen): eine Anzeige, die einen Zustand behauptet,
-    den sie nicht kennt.
+    ⚠ GENAU DIE FASSUNG AUS DER PRUEFSUMMENLISTE (seit 2026-12-04): mit jeder
+    anderen baut das Skript nicht, ein vorhandenes SDK 8 ist also keins. Und
+    nicht nur im PATH suchen – das eigene unter ``vendor/dotnet`` steht in
+    keinem.
     """
     import shutil  # noqa: PLC0415
-    if shutil.which("dotnet"):
-        return True
-    # Zweiter Ort: mit Code-Schutz (D3) gehoert vendor/ root, ein dann erst
-    # geholtes SDK liegt unter data/ (dieselbe Regel im Bauskript).
-    import os  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
     try:
-        return any(p.is_file() and os.access(p, os.X_OK) for p in (
-            _projekt_wurzel() / "vendor" / "dotnet" / "dotnet",
-            _projekt_wurzel() / "data" / "werkzeuge" / "dotnet" / "dotnet"))
+        liste = _projekt_wurzel() / "deploy" / "ai_mouse_pruefsummen.txt"
+        soll = next(z.split()[1] for z in liste.read_text(encoding="utf-8").splitlines()
+                    if z.startswith("sdk "))
+        orte = [_projekt_wurzel() / "vendor" / "dotnet" / "dotnet"]
+        if shutil.which("dotnet"):
+            orte.append(Path(shutil.which("dotnet")).resolve())
+        return any((p.parent / "sdk" / soll).is_dir() for p in orte)
     except Exception:  # noqa: BLE001
         return False
 
@@ -1642,6 +1641,15 @@ def einrichtung_anstossen(ausloeser: str = "", erzwingen: bool = False) -> str:
     return "angestossen"
 
 
+def _exe_stand():
+    """Zeitstempel und Groesse der Anwendung – ``None``, wenn keine da ist."""
+    try:
+        st = exe_pfad().stat()
+        return st.st_mtime_ns, st.st_size
+    except OSError:
+        return None
+
+
 def _bauen(ausloeser: str) -> None:
     """Laeuft im Hintergrund-Thread. Darf unter keinen Umstaenden werfen."""
     import subprocess  # noqa: PLC0415
@@ -1664,9 +1672,9 @@ def _bauen(ausloeser: str) -> None:
         pass
 
     grund = " (Ausloeser: %s)" % ausloeser if ausloeser else ""
-    fehler = ""
+    fehler, vorher = "", _exe_stand()
     try:
-        print("[AI-Mouse] Die Anwendung fehlt%s – baue sie (etwa 30 s)…"
+        print("[AI-Mouse] Die Anwendung fehlt oder ist veraltet%s – baue sie (etwa 30 s)…"
               % grund, flush=True)
         skript = _projekt_wurzel() / "deploy" / "ai_mouse_build.sh"
         if not skript.is_file():
@@ -1675,6 +1683,8 @@ def _bauen(ausloeser: str) -> None:
             # ⚠ IMMER DAS SKRIPT, AUCH OHNE SDK. Es holt sich das .NET-SDK bei
             # Bedarf selbst nach `vendor/dotnet` (festes Archiv mit Pruefsumme)
             # – das braucht KEINE Root-Rechte, kein apt und kein fremdes Repo.
+            # Mit Code-Schutz erneuert es der Root-Broker bei SEINEM Start und
+            # baut danach selbst; bis dahin endet das Skript mit diesem Grund.
             #
             # Der Umweg ueber den Root-Broker ist damit entfallen: eine erste
             # Fassung wollte `apt-get install dotnet-sdk-8.0`, und GEMESSEN am
@@ -1688,7 +1698,10 @@ def _bauen(ausloeser: str) -> None:
         # ⚠ MASSGEBLICH IST DER ZUSTAND AUF PLATTE, NICHT DER RUECKGABEWERT.
         # Ein "Erfolg", der nichts hergestellt hat, ist eine Zusage, die der
         # naechste Abruf kassiert (dieselbe Regel wie bei tika_setup).
-        if paket_vorhanden():
+        # Eine Datei, die schon VORHER dalag, belegt aber keinen Bau: nach einem
+        # Fehlschlag zaehlt sie nur, wenn sie inzwischen neu ist (DEV 2026-12-04:
+        # „✓ bereit" bei gescheitertem Bau, ausgeliefert wurde die alte Fassung).
+        if paket_vorhanden() and (not fehler or _exe_stand() != vorher):
             print("[AI-Mouse] ✓ bereit: %s" % exe_pfad(), flush=True)
             fehler = ""
         elif not fehler:

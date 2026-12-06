@@ -98,7 +98,7 @@ PROBEN = [
     ("aide", "Zeitpunkt egal", '    if art == "geaendert" and c["neu"] and merkmale', '    if art == "geaendert" and merkmale'),
     ("aide", "Eigentuemer egal", "    if not (_root_konto(eig[0]) if soll_root else _dienst_benutzer(eig[0])):\n        return None\n", ""),
     ("aide", "s-Bit egal", "if eig is None or (not stat.S_ISLNK(eig[2]) and eig[2] & 0o7022):", "if eig is None:"),
-    ("aide", "Pruefsumme egal", 'if ist and c["venv"].get(rel[5:]) == ist else None', 'if ist else None'),
+    ("aide", "Pruefsumme egal", 'if ist and beleg.get(innen) == ist else None', 'if ist else None'),
     ("aide", "Umgelegt: signierter Inhalt nie", 'if soll and soll == _git_blob(_p(pfad)) else None\n    return None', 'if False else None\n    return None'),
     ("aide", "Umgelegt: Inhalt egal", 'if soll and soll == _git_blob(_p(pfad)) else None\n    return None', 'if soll else None\n    return None'),
     ("aide", "Umgelegt: Rechte egal", "_eigentuemer_umgelegt(pfad, k) and \\\n            _rechte_ueblich(pfad, eig, (0o644, 0o755)):", "_eigentuemer_umgelegt(pfad, k):"),

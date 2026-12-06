@@ -57,7 +57,7 @@
   privileges.
 
 <sub>Requires Windows 11 (64-bit) and a language model that can read images. Provided in the Jarvis
-portal under “AI Mouse” and enabled by the administrator. Source: `ai-mouse/` (C#/.NET 8).</sub>
+portal under “AI Mouse” and enabled by the administrator. Source: `ai-mouse/` (C#/.NET 10).</sub>
 
 ---
 

@@ -110,7 +110,7 @@ arbeit = Path(tempfile.mkdtemp(prefix="aimouse_ver_"))
 try:
     (arbeit / "p.csproj").write_text(
         "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>"
-        "<OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>"
+        "<OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>"
         "<Nullable>enable</Nullable><AssemblyName>ver</AssemblyName>"
         "</PropertyGroup></Project>", encoding="utf-8")
 

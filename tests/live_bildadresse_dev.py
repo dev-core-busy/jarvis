@@ -100,7 +100,7 @@ ARB = Path(tempfile.mkdtemp(prefix="bildadresse-", dir="/tmp"))
 try:
     (ARB / "P.csproj").write_text("""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>P</AssemblyName><RootNamespace>P</RootNamespace>
   </PropertyGroup>
@@ -157,7 +157,7 @@ Console.WriteLine(JsonSerializer.Serialize(raus));
         print((b.stdout + b.stderr)[-1500:])
         sys.exit(2)
 
-    exe = next(ARB.glob("bin/Release/net8.0/P.dll"), None)
+    exe = next(ARB.glob("bin/Release/net10.0/P.dll"), None)
     if exe is None:
         print("ABBRUCH: gebautes Programm nicht gefunden.")
         sys.exit(2)

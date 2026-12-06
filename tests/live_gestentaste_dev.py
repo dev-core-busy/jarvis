@@ -95,7 +95,7 @@ if "WM_RBUTTONDOWN" not in PROC or "TasteGehalten(Durchreichen)" not in PROC:
 ARB = Path(tempfile.mkdtemp(prefix="gtaste-", dir="/tmp"))
 try:
     (ARB / "P.csproj").write_text("""<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
   <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
 </Project>""", encoding="utf-8")
 
@@ -544,7 +544,7 @@ internal static class Programm
         print("ABBRUCH: Testprogramm liess sich nicht uebersetzen:")
         print((b.stdout + b.stderr)[-2000:])
         sys.exit(2)
-    dll = next(ARB.glob("bin/Release/net8.0/P.dll"), None)
+    dll = next(ARB.glob("bin/Release/net10.0/P.dll"), None)
     r = subprocess.run([str(DOTNET), str(dll)], capture_output=True, text=True,
                        timeout=120, env=umg)
     if r.returncode != 0:

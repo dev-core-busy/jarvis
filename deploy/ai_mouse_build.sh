@@ -41,6 +41,14 @@ esac
 
 meldung() { printf '[AI-Mouse] %s\n' "$*"; }
 
+# ⚠ SEIT .NET 9 LIEGEN BENANNTE MUTEXE UNTER $XDG_RUNTIME_DIR (gemessen DEV
+# 06.12.2026, SDK 10.0.404): wer aus einer root-Sitzung `runuser -u jarvis` ruft,
+# erbt /run/user/0, und das SDK bricht beim ersten Start mit EACCES ab
+# ("NuGet-Migrations"). Die Dienste setzen die Variable nicht; der Handaufruf schon.
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ ! -w "$XDG_RUNTIME_DIR" ]; then
+    unset XDG_RUNTIME_DIR
+fi
+
 # ── Zustand ─────────────────────────────────────────────────────────────────
 # Geprueft wird der INHALT, nicht nur die Existenz: eine 0-Byte-Datei oder ein
 # abgebrochener Download saehe sonst wie ein fertiger Stand aus. Die magischen
@@ -90,83 +98,92 @@ if [ "$NUR_PRUEFEN" = "1" ]; then
 fi
 
 # ── SDK finden oder holen ───────────────────────────────────────────────────
-# ⚠ AUF DEBIAN 13 GIBT ES KEIN apt-PAKET `dotnet-sdk-8.0` (gemessen auf DEV am
-# 2026-09-09: "kann nicht gefunden werden" in trixie main). Microsoft liefert
-# das SDK ueber ein eigenes Repo oder als Archiv zum Auspacken – und der
-# zweite Weg braucht KEINE Root-Rechte: er legt das SDK einfach in ein
-# Verzeichnis. Genau das tun wir, unter vendor/, das ohnehin dem Dienstbenutzer
-# gehoert. Kein apt, kein fremdes Repo, kein Broker.
-# Mit Code-Schutz (Haertung D3) gehoert vendor/ root: ein dort fehlendes SDK
-# kommt dann nach data/werkzeuge (Suchorte auch in backend/ai_mouse.py).
+# ⚠ KEIN apt: Debian 13 fuehrt kein .NET-SDK (gemessen auf DEV am 2026-09-09).
+# Microsoft liefert es als Archiv zum Auspacken, und das braucht KEINE
+# Root-Rechte – es liegt unter vendor/, das dem Dienstbenutzer gehoert.
+#
+# ⚠ GENAU DIE FASSUNG AUS DER PRUEFSUMMENLISTE, KEINE ANDERE (2026-12-04). Bis
+# dahin nahm das Skript jedes vorhandene SDK; Server blieben damit fuer immer auf
+# dem ersten (8.0.425), obwohl das SDK bestimmt, welche .NET-Laufzeit in der
+# Anwendung steckt. Mit einem anderen fehlten ausserdem die Pruefsummen seiner
+# Pakete.
+#
+# Mit Code-Schutz (Haertung D3) gehoert vendor/ root. Dann tauscht der Root-Broker
+# das SDK bei seinem Start (backend/broker/aimaus_sdk.py) und baut danach selbst.
 DOTNET_EIGEN="$WURZEL/vendor/dotnet"
-if [ ! -x "$DOTNET_EIGEN/dotnet" ] && [ -d "$WURZEL/vendor" ] && [ ! -w "$WURZEL/vendor" ]; then
-    DOTNET_EIGEN="$WURZEL/data/werkzeuge/dotnet"
-fi
-if [ -x "$DOTNET_EIGEN/dotnet" ]; then
-    export PATH="$DOTNET_EIGEN:$PATH"
-    export DOTNET_ROOT="$DOTNET_EIGEN"
-fi
 
 # ⚠ NUR MIT FESTER PRUEFSUMME (Haertungsliste Punkt 112, 2026-12-04). Bis dahin
 # holte dieser Schritt Microsofts dotnet-install.sh und fuehrte es ungeprueft
 # aus; das Archiv dahinter pruefte niemand. Jetzt: ein festes Archiv, SHA-512 aus
 # deploy/ai_mouse_pruefsummen.txt, ausgepackt erst NACH der Pruefung und an seinen
-# Platz geschoben erst, wenn es vollstaendig ist.
+# Platz geschoben erst, wenn es vollstaendig ist und laeuft.
 SUMMEN="$WURZEL/deploy/ai_mouse_pruefsummen.txt"
 SDK_QUELLE="${JARVIS_AIMOUSE_SDK_QUELLE:-https://builds.dotnet.microsoft.com/dotnet/Sdk}"
+SDK_SOLL="" SDK_SUMME=""
+read -r SDK_SOLL SDK_SUMME < <(awk '$1=="sdk"{print $2, $3; exit}' "$SUMMEN" 2>/dev/null) || true
+if [ -z "$SDK_SOLL" ] || [ "${#SDK_SUMME}" -ne 128 ]; then
+    echo "[AI-Mouse] FEHLER: in $SUMMEN steht keine Pruefsumme fuer das SDK - es wird nichts geladen und nicht gebaut." >&2
+    exit 1
+fi
+
+sdk_passt() { [ -x "$1" ] && [ "$("$1" --version 2>/dev/null)" = "$SDK_SOLL" ]; }
+sdk_eigenes_nehmen() {
+    export PATH="$DOTNET_EIGEN:$PATH"
+    export DOTNET_ROOT="$DOTNET_EIGEN"
+}
 
 sdk_holen() {
-    local version summe ablage archiv
-    read -r version summe < <(awk '$1=="sdk"{print $2, $3; exit}' "$SUMMEN" 2>/dev/null) || true
-    if [ -z "${version:-}" ] || [ "${#summe}" -ne 128 ]; then
-        meldung "WARNUNG: in $SUMMEN steht keine Pruefsumme fuer das SDK - es wird nichts geladen."
-        return 1
-    fi
-    meldung "kein .NET-SDK gefunden – hole $version nach $DOTNET_EIGEN (~220 MB, einmalig)…"
+    local ablage archiv
+    meldung "hole das .NET-SDK $SDK_SOLL nach $DOTNET_EIGEN (~240 MB, einmalig)…"
     # Neben dem Ziel, nicht in /tmp: dort liegt auf den Servern ein tmpfs.
     mkdir -p "$(dirname "$DOTNET_EIGEN")" || return 1
     ablage="$(mktemp -d "$(dirname "$DOTNET_EIGEN")/.dotnet-neu.XXXXXX")" || return 1
     archiv="$ablage/sdk.tar.gz"
-    if ! curl -fsSL --max-time 1200 "$SDK_QUELLE/$version/dotnet-sdk-$version-linux-x64.tar.gz" -o "$archiv" 2>/dev/null; then
+    if ! curl -fsSL --max-time 1200 "$SDK_QUELLE/$SDK_SOLL/dotnet-sdk-$SDK_SOLL-linux-x64.tar.gz" -o "$archiv" 2>/dev/null; then
         meldung "WARNUNG: das SDK ist nicht abrufbar (kein Netzweg zu $SDK_QUELLE?)."
-    elif [ "$(sha512sum "$archiv" | cut -d' ' -f1)" != "$summe" ]; then
+    elif [ "$(sha512sum "$archiv" | cut -d' ' -f1)" != "$SDK_SUMME" ]; then
         meldung "WARNUNG: die Pruefsumme des geladenen SDK stimmt NICHT – verworfen."
     elif ! mkdir "$ablage/sdk" || ! tar -xzf "$archiv" -C "$ablage/sdk" --no-same-owner; then
         meldung "WARNUNG: das SDK liess sich nicht auspacken (Platz?)."
-    elif [ -e "$DOTNET_EIGEN" ] && ! rm -rf "$DOTNET_EIGEN"; then
-        meldung "WARNUNG: der Rest eines alten SDK unter $DOTNET_EIGEN laesst sich nicht entfernen."
-    elif mv "$ablage/sdk" "$DOTNET_EIGEN"; then
+    elif ! sdk_passt "$ablage/sdk/dotnet"; then
+        meldung "WARNUNG: das geladene SDK laesst sich hier nicht ausfuehren (noexec?)."
+    # Das bisherige erst beiseite, dann das neue an seine Stelle – bei einem
+    # Fehlschlag zurueck. Geloescht wird es mit der Ablage.
+    elif [ -e "$DOTNET_EIGEN" ] && ! mv -T "$DOTNET_EIGEN" "$ablage/alt"; then
+        meldung "WARNUNG: das alte SDK unter $DOTNET_EIGEN laesst sich nicht ersetzen."
+    elif ! mv -T "$ablage/sdk" "$DOTNET_EIGEN"; then
+        [ ! -e "$ablage/alt" ] || mv -T "$ablage/alt" "$DOTNET_EIGEN" || true
+        meldung "WARNUNG: das neue SDK laesst sich nicht nach $DOTNET_EIGEN legen."
+    else
         rm -rf "$ablage"
-        # Auf einer Datendisk mit noexec laeuft dort nichts (D4).
-        if ! "$DOTNET_EIGEN/dotnet" --version >/dev/null 2>&1; then
-            meldung "WARNUNG: das SDK unter $DOTNET_EIGEN laesst sich dort nicht ausfuehren (noexec?)."
-            return 1
-        fi
-        export PATH="$DOTNET_EIGEN:$PATH"
-        export DOTNET_ROOT="$DOTNET_EIGEN"
-        meldung "SDK bereit: $version (Pruefsumme stimmt)"
+        meldung "SDK bereit: $SDK_SOLL (Pruefsumme stimmt)"
         return 0
     fi
     rm -rf "$ablage"
     return 1
 }
 
-if ! command -v dotnet >/dev/null 2>&1 && [ "${JARVIS_AIMOUSE_SDK_AUTO:-1}" != "0" ]; then
-    sdk_holen || true
-fi
-
-if ! command -v dotnet >/dev/null 2>&1; then
+if sdk_passt "$DOTNET_EIGEN/dotnet"; then
+    sdk_eigenes_nehmen
+elif sdk_passt "$(command -v dotnet || true)"; then
+    :   # ein selbst installiertes SDK genau dieser Fassung
+elif [ -d "$WURZEL/vendor" ] && [ ! -w "$WURZEL/vendor" ]; then
+    echo "[AI-Mouse] Das .NET-SDK $SDK_SOLL fehlt noch. Der Programmcode ist geschuetzt, deshalb holt es der Root-Broker bei seinem Start und baut die Anwendung danach selbst. Bleibt es dabei: journalctl -u jarvis-broker | grep AI-Mouse" >&2
+    exit 1
+elif [ "${JARVIS_AIMOUSE_SDK_AUTO:-1}" != "0" ] && sdk_holen; then
+    sdk_eigenes_nehmen
+else
     # Fail-closed MIT WEG: eine Meldung "dotnet fehlt" allein sagt nicht, dass
     # es das SDK sein muss (die Runtime genuegt nicht) und auch nicht, dass es
     # eine Alternative gibt.
-    cat >&2 <<'ENDE'
-[AI-Mouse] FEHLER: Es ist kein .NET SDK installiert.
+    cat >&2 <<ENDE
+[AI-Mouse] FEHLER: Das .NET SDK $SDK_SOLL ist nicht installiert.
 
 Der automatische Weg hat nicht funktioniert, der Grund steht darueber -
 meist fehlt der Netzweg zu builds.dotnet.microsoft.com.
 
 Abhilfe, eine von beiden:
-  a) Das Archiv dotnet-sdk-<Version>-linux-x64.tar.gz auf einem anderen Rechner
+  a) Das Archiv dotnet-sdk-$SDK_SOLL-linux-x64.tar.gz auf einem anderen Rechner
      laden, die SHA-512 mit deploy/ai_mouse_pruefsummen.txt vergleichen und nach
      vendor/dotnet auspacken (dort liegt dann vendor/dotnet/dotnet).
   b) Die Datei auf einem anderen Rechner bauen (ai-mouse/build.ps1 unter
@@ -293,7 +310,7 @@ print("%d Pakete geprueft" % len(brauch))
 ENDE
 then
     echo "[AI-Mouse] FEHLER: Pakete nicht freigegeben, es wird nicht gebaut" >&2
-    echo "(deploy/ai_mouse_pruefsummen.txt; bei einem anderen SDK als dort genannt fehlen dessen Pakete):" >&2
+    echo "(deploy/ai_mouse_pruefsummen.txt; zu einer neuen SDK-Zeile gehoeren auch deren Pakete):" >&2
     cat "$TMP/pakete.log" >&2
     exit 1
 fi

@@ -80,7 +80,7 @@ def main():
             print("ABBRUCH: uebersetzt nicht\n" + bau.stdout[-2500:])
             return 2
 
-        exe = w / "bin" / "Release" / "net8.0" / "brems"
+        exe = w / "bin" / "Release" / "net10.0" / "brems"
         if not exe.is_file():
             print("ABBRUCH: kein Messprogramm gebaut")
             return 2

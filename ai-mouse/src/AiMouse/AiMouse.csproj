@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -180,12 +180,19 @@
          2FA weist er mit `idp_erforderlich` ab; die Maske zeigt dann den
          Grund und den Firmenkonto-Knopf. Eine 1.0.18 zeigt weiter nur den
          Knopf, eine 1.0.17 den Notweg (beide funktionieren mit dem Server). -->
-    <Version>1.0.19</Version>
+    <!-- 1.0.20 (2026-12-04): .NET 10 statt .NET 8. Die Laufzeit steckt in der
+         Anwendung selbst, und .NET 8 bekommt seit dem 10.11.2026 keine
+         Sicherheitskorrekturen mehr – auf jedem Arbeitsplatz. An der Bedienung
+         aendert sich nichts. Die Datei ist 17 MB kleiner, weil .NET 10 die
+         WPF-Teile nicht mehr mitpackt (die Anwendung nutzt keine).
+         ⚠ EINE NEUE LAUFZEIT KOMMT NUR MIT EINER NEUEN VERSION AN: ohne
+         Erhoehung baut der Server neu, aber kein Arbeitsplatz holt es. -->
+    <Version>1.0.20</Version>
     <!-- DPI awareness is owned by app.manifest, not by ApplicationHighDpiMode: it has to
          be in effect from process start, before any screen coordinate is read.
-         WFAC010 asks for the opposite; suppressed because that trade-off is intentional. -->
+         WFO0003 (bis .NET 8: WFAC010) asks for the opposite; suppressed because that trade-off is intentional. -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <NoWarn>$(NoWarn);WFAC010</NoWarn>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
   </PropertyGroup>
 

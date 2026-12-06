@@ -164,7 +164,7 @@ with tempfile.TemporaryDirectory(prefix="tastenprobe-") as tmp:
     tmp = Path(tmp)
     (tmp / "p.csproj").write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
-        "<OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>"
+        "<OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>"
         "<Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>"
         "<AssemblyName>p</AssemblyName>"
         "<InvariantGlobalization>true</InvariantGlobalization>"

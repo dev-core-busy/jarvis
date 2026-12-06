@@ -26,8 +26,13 @@ WAECHTER = REPO / "tests" / "test_ai_mouse_pruefsummen.py"
 
 # (Name, alt, neu)
 PROBEN = [
-    ("SDK-Summe wird nicht verglichen", '[ "$(sha512sum "$archiv" | cut -d\' \' -f1)" != "$summe" ]', "false"),
-    ("SDK ohne hinterlegte Summe erlaubt", '|| [ "${#summe}" -ne 128 ]; then', '&& false; then'),
+    ("SDK-Summe wird nicht verglichen", '[ "$(sha512sum "$archiv" | cut -d\' \' -f1)" != "$SDK_SUMME" ]', "false"),
+    ("SDK ohne hinterlegte Summe erlaubt", '|| [ "${#SDK_SUMME}" -ne 128 ]; then', '&& false; then'),
+    ("jedes vorhandene SDK genuegt", '[ "$("$1" --version 2>/dev/null)" = "$SDK_SOLL" ]', "true"),
+    ("neues SDK ungeprobt eingewechselt", 'elif ! sdk_passt "$ablage/sdk/dotnet"; then', "elif false; then"),
+    ("altes SDK geht vor dem Ersatz verloren", '    archiv="$ablage/sdk.tar.gz"\n', '    archiv="$ablage/sdk.tar.gz"; rm -rf "$DOTNET_EIGEN"\n'),
+    ("fremdes XDG_RUNTIME_DIR bleibt", '[ ! -w "$XDG_RUNTIME_DIR" ]; then\n    unset XDG_RUNTIME_DIR', '[ ! -w "$XDG_RUNTIME_DIR" ]; then\n    :'),
+    ("gesperrtes vendor/ nicht erkannt", '[ -d "$WURZEL/vendor" ] && [ ! -w "$WURZEL/vendor" ]', "false"),
     ("verworfenes SDK bleibt liegen", '    rm -rf "$ablage"\n    return 1\n}', "    return 1\n}"),
     ("Paketfehler haelt den Bau nicht auf", "if fehler:\n", "if False:\n"),
     ("Paket ohne Eintrag erlaubt", '        fehler.append("%s: keine Pruefsumme hinterlegt" % datei)', "        pass"),

@@ -643,7 +643,7 @@ fi
 
 # 6g. AI-Mouse-Anwendung sicherstellen (Bildschirmausschnitt vom Arbeitsplatz)
 #
-# WARUM HIER: Die Windows-Anwendung wird aus ai-mouse/ uebersetzt (C#/.NET 8).
+# WARUM HIER: Die Windows-Anwendung wird aus ai-mouse/ uebersetzt (C#/.NET 10).
 # Ein git pull bringt die fertige Datei NICHT mit – sie ist 66 MB und liegt
 # bewusst nicht im oeffentlichen Repo. Ohne diesen Schritt bleibt der
 # Download-Knopf im Portal aus, und eine Meldung wuerde den Administrator ins
@@ -652,8 +652,14 @@ fi
 # bei 6c/6d/6e – bei mehreren Servern skaliert nur eine Automatik.
 #
 # Im HINTERGRUND, damit der Broker-Socket nicht wartet: der Bau dauert rund
-# 30 Sekunden (gemessen), ohne .NET-SDK kommen ~200 MB apt dazu. Das Skript ist
-# idempotent und auf einem eingerichteten Server ein No-op (--pruefen, ~0,01 s).
+# 30 Sekunden (gemessen), ohne passendes .NET-SDK kommen ~240 MB Laden dazu. Das
+# Skript ist idempotent und auf einem eingerichteten Server ein No-op (--pruefen,
+# ~0,01 s).
+#
+# SDK: ohne Code-Schutz holt es das Bauskript selbst, mit Code-Schutz (vendor/
+# gehoert root) backend/broker/aimaus_sdk.py – auch wenn gerade nichts zu bauen
+# ist, denn eine Aenderung an Marke oder Adresse baut spaeter ohne Broker-Start.
+# Scheitert es (kein Netzweg), noch dreimal: nach 10 Minuten, 1 und 6 Stunden.
 #
 # Gebaut wird als DIENSTBENUTZER – eine als root angelegte Datei in vendor/
 # koennte das Backend spaeter nicht ersetzen (Register).
@@ -663,18 +669,19 @@ fi
 AIMOUSE_BUILD="$JARVIS_DIR/deploy/ai_mouse_build.sh"
 if [ "${JARVIS_AIMOUSE_AUTO:-1}" != "0" ] && [ -f "$AIMOUSE_BUILD" ] && id jarvis >/dev/null 2>&1; then
     (
+        for PAUSE in 0 600 3600 21600; do
+            sleep "$PAUSE"
+            (cd "$CODE_DIR" && JARVIS_PROJECT_ROOT="$JARVIS_DIR" python3 -m backend.broker.aimaus_sdk)
+            SDK_RC=$?
+            [ "$SDK_RC" = "0" ] || [ "$SDK_RC" = "3" ] && break
+        done
         # Das Bauskript liegt im PROJEKTBAUM (es baut dessen Quellen) und laeuft
         # deshalb auch beim Pruefen als Dienstbenutzer – als root waere es ein
         # Skript, das jarvis vorher umschreiben kann (K1).
         if runuser -u jarvis -- bash "$AIMOUSE_BUILD" --pruefen >/dev/null 2>&1; then
             :   # liegt bereit – nichts melden, sonst rauscht jeder Start
         else
-            echo "[AI-Mouse] Anwendung fehlt – baue sie (etwa 30 s)..."
-            if ! command -v dotnet >/dev/null 2>&1; then
-                echo "[AI-Mouse] Kein .NET-SDK – installiere dotnet-sdk-8.0 (~200 MB)..."
-                DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1
-                DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dotnet-sdk-8.0 >/dev/null 2>&1
-            fi
+            echo "[AI-Mouse] Anwendung fehlt oder ist veraltet – baue sie (etwa 30 s)..."
             # Ausgabe erst einsammeln, DANN filtern: eine Pipeline liefert den
             # Exit-Code des LETZTEN Glieds, der Fehlschlag waere unsichtbar.
             AUSGABE="$(runuser -u jarvis -- bash "$AIMOUSE_BUILD" 2>&1)"

@@ -12,7 +12,7 @@ EC-Zertifikat und schaden mit RSA nicht.
 
 **Haertung B17 (2026-12-02):** bis dahin waren auch die CBC-Suites mit SHA-2 an,
 als Rueckweg fuer aeltere Windows-Clients. Die TR laesst sie zu, die
-Haertungs-Checkliste nicht. Windows 10/11, jeder heutige Browser, .NET 8
+Haertungs-Checkliste nicht. Windows 10/11, jeder heutige Browser, .NET 10
 (AI-Maus) und Androids okhttp koennen GCM. SITZUNGSTICKETS sind aus
 (TLS 1.2: ``-SessionTicket`` in ``openssl_tls.cnf``; TLS 1.3:
 ``tickets_abschalten`` am Server-Kontext): der Schluessel, der sie verschluesselt, lebt so lange wie der Prozess

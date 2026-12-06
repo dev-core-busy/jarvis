@@ -162,6 +162,8 @@ qrcode[pil]>=7.4.2
 # Behebung uebernimmt (sie bevorzugt die bestehende Fassung):
 #   filelock  ueber torch/transformers/huggingface-hub/tldextract – 3.29.1 traegt
 #             CVE-2026-112909/-112910/-112915/-112935/-112936/-112939, behoben in 4.2.1.
+#             4.2.4 traegt 30 OSV-Eintraege (CVE-2026-144333 bis -144405, veroeffentlicht
+#             2026-12-04, u. a. GHSA-22wc-j8c9-7gxg), behoben in 4.3.0 (eine schon in 4.2.12).
 #   dnspython seit 2026-12-03 auch DIREKT genutzt (backend/dns_namen.py, Namen zu
 #             Zieladressen) – die Zeile also nie mit dem E-Mail-Skill entfernen.
 #             Sonst ueber exchangelib (E-Mail-Skill) – 2.8.0 traegt CVE-2026-114605,
@@ -175,6 +177,6 @@ qrcode[pil]>=7.4.2
 #             2026-10-31 die vier Befunde der Klasse "nur ueber die Lock-Datei"
 #             im Fenster "Installierte Pakete" auf DEV: ein Server im Lock-Modus
 #             hebt Python-Pakete nie selbst, also behebt sie erst diese Zeile.
-filelock>=4.2.1
+filelock>=4.3.0
 dnspython>=2.9.2
 pyasn1>=0.6.5

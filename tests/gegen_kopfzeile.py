@@ -46,8 +46,18 @@ PROBEN = [
      "frontend/js/kopfzeile.js", "        anker = cpuBalken(wirt, anker);\n", ""),
     ("Abmelden fehlt, wo die Seite keins hat",
      "frontend/js/kopfzeile.js", "        abmelden(wirt);\n", ""),
-    ("Update-Pille fragt trotz Merker nach (git fetch je Seite)",
-     "frontend/js/update_widget.js", "if (g) pille(g); else check();", "check();"),
+    ("Update-Pille: frischer Merker ersetzt die Nachfrage (Stand vor 2026-12-07)",
+     "frontend/js/update_widget.js", "        if (g) pille(g);\n        check(false);",
+     "        if (g) pille(g); else check(false);"),
+    ("Update-Pille: Merker wird nicht vorgezeichnet",
+     "frontend/js/update_widget.js", "        if (g) pille(g);\n        check(false);", "        check(false);"),
+    ("Update-Pille: Seitenaufbau holt am Puffer vorbei",
+     "frontend/js/update_widget.js", "        if (g) pille(g);\n        check(false);",
+     "        if (g) pille(g);\n        check(true);"),
+    ("Update-Pille: Popup holt nicht frisch",
+     "frontend/js/update_widget.js", "        check(true);\n    }\n    function close", "        check(false);\n    }\n    function close"),
+    ("Update-Pille: aeltere Antwort ueberschreibt neuere",
+     "frontend/js/update_widget.js", "if (!d || nr < _gezeichnet) return;", "if (!d) return;"),
     ("CPU wieder nur fuer Admins (Nachtrag 2026-11-16: fuer alle)",
      "frontend/js/kopfzeile.js",
      "        return nachDem(anker, b);\n    }\n\n    function paketKnopf",
@@ -86,7 +96,8 @@ PROBEN = [
      '        <details class="vm-sect" id="vm-sect-abfrage" open>\n',
      '        <details class="vm-card" id="vm-sect-abfrage" open>\n'),
     ("Chat bindet kopfzeile.js nicht ein",
-     "frontend/chat.html", '    <script src="/static/js/kopfzeile.js?v=3"></script>\n', ""),
+     # Anker ohne Cache-Buster: mit "?v=3" brach die Probe beim Hochzaehlen still (Anker 0x).
+     "frontend/chat.html", '<script src="/static/js/kopfzeile.js?', '<script src="/static/js/kopfzeile-weg.js?'),
 ]
 DATEIEN = sorted({p[1] for p in PROBEN})
 

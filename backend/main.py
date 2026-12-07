@@ -8625,10 +8625,14 @@ async def get_version():
 # ─── Update-System ────────────────────────────────────────────────────────────
 
 @app.get("/api/update/status")
-async def update_status(user: str = Depends(require_local_auth)):
-    """Prüft ob eine neue Version im Git-Repository verfügbar ist (git fetch)."""
-    from backend.update_manager import check_update
-    result = await asyncio.to_thread(check_update)
+async def update_status(frisch: bool = False, user: str = Depends(require_local_auth)):
+    """Prüft ob eine neue Version im Git-Repository verfügbar ist (git fetch).
+
+    Ohne ``frisch`` aus dem Puffer (hoechstens 2 min alt, verworfen bei neuem
+    HEAD) – die Pille fragt bei jedem Seitenaufbau. ``frisch=1`` holt immer
+    neu (Popup geoeffnet)."""
+    from backend.update_manager import status_gepuffert
+    result = await asyncio.to_thread(status_gepuffert, 0 if frisch else None)
     result["jarvis_version"] = JARVIS_VERSION
     return JSONResponse(result)
 

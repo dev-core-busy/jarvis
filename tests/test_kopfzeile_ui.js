@@ -120,9 +120,11 @@ function seite(f, opt) {
                                   runScripts: 'outside-only', pretendToBeVisual: true });
     const w = dom.window;
     w.__abrufe = [];
+    w.__urls = [];
     w.fetch = (url) => {
         w.__abrufe.push(String(url).split('?')[0]);
-        return opt.fetch ? opt.fetch(String(url).split('?')[0]) : new Promise(() => {});
+        w.__urls.push(String(url));
+        return opt.fetch ? opt.fetch(String(url).split('?')[0], String(url)) : new Promise(() => {});
     };
     sitzungLaden(w, opt.token === null ? undefined : { token: opt.token || 'TOK-A' });
     if (opt.stand !== undefined) {
@@ -260,26 +262,66 @@ const KERN = [
     /* ═══════════════════════════════════════════════════════════════════ */
     abschnitt('4. Module hinter der Leiste');
     {
-        // Update-Pille: frischer Merker -> KEIN /api/update/status (git fetch).
+        // Update-Pille (gemeldet 2026-12-07: „wird nicht mehr zuverlaessig gruen
+        // oder rot“): ein frischer Merker wird sofort gezeichnet, gefragt wird
+        // TROTZDEM – ueber den Puffer des Dienstes, nicht am Puffer vorbei.
+        // Bis dahin galt der Merker 15 min als Antwort, und nach Update/Reset/
+        // Push blieb die Pille auf dem alten Stand.
         const lauf = (zeit) => {
             const dom = seite('tracks.html', { stand: Object.assign(STAND('TOK-A'),
                 { update: { jarvis_version: '9.8.7', has_update: true, commits_behind: 3, ok: true, zeit: zeit } }) });
             const w = dom.window;
             w.eval(UPDATE);
             w.JarvisUpdateWidget.init();
-            const n = w.__abrufe.filter((u) => u === '/api/update/status').length;
+            const urls = w.__urls.filter((u) => u.split('?')[0] === '/api/update/status');
             const pill = w.document.getElementById('version-pill');
             const rot = !!pill && pill.classList.contains('has-update');
+            pill && pill.click();
+            const nachKlick = w.__urls.filter((u) => u.split('?')[0] === '/api/update/status').slice(urls.length);
             w.close();
-            return { n, rot };
+            return { urls, rot, nachKlick };
         };
-        // Gegenkontrolle: ein ALTER Merker fragt nach (sonst waere "keine
-        // Abfrage" unten trivial wahr). Ein Ausfall ist ein Produktbefund.
         const alt = lauf(Date.now() - 60 * 60 * 1000);
-        pruefe(alt.n === 1, 'Update-Pille: alter Merker -> fragt neu nach', 'Abrufe ' + alt.n);
         const frisch = lauf(Date.now());
-        pruefe(alt.n === 1 && frisch.n === 0, 'Update-Pille: frischer Merker -> kein git fetch beim Seitenwechsel', 'Abrufe ' + frisch.n);
+        pruefe(alt.urls.length === 1, 'Update-Pille: alter Merker -> fragt nach', 'Abrufe ' + alt.urls.length);
+        pruefe(frisch.urls.length === 1,
+               'Update-Pille: auch ein FRISCHER Merker fragt nach (sonst bleibt der alte Stand stehen)',
+               'Abrufe ' + frisch.urls.length);
+        pruefe(frisch.urls.length === 1 && frisch.urls.every((u) => u === '/api/update/status'),
+               'Update-Pille: Seitenaufbau fragt den Puffer, nicht frisch (kein git fetch je Seite)',
+               JSON.stringify(frisch.urls));
         pruefe(frisch.rot, 'Update-Pille: Farbe kommt sofort aus dem Merker');
+        pruefe(!alt.rot, 'Update-Pille: ein ALTER Merker faerbt nicht vor', 'rot=' + alt.rot);
+        pruefe(frisch.nachKlick.length === 1 && frisch.nachKlick[0] === '/api/update/status?frisch=1',
+               'Update-Pille: Popup oeffnen holt frisch (am Puffer vorbei)', JSON.stringify(frisch.nachKlick));
+    }
+    {
+        // Reihenfolge: eine Antwort, die NACH einer spaeter gestellten Anfrage
+        // eintrifft (langsamer Pufferabruf gegen frischen Abruf), zeichnet nicht.
+        const offen = [];
+        const antwort = (body) => ({ ok: true, status: 200, json: () => Promise.resolve(body) });
+        const dom = seite('tracks.html', { stand: STAND('TOK-A'),
+            fetch: (p) => p === '/api/update/status'
+                ? new Promise((r) => offen.push(r)) : new Promise(() => {}) });
+        const w = dom.window;
+        w.eval(UPDATE);
+        w.JarvisUpdateWidget.init();
+        const pill = w.document.getElementById('version-pill');
+        pill.click();
+        const basis = offen.length === 2;
+        pruefe(basis, 'Reihenfolge: Positivkontrolle – zwei Anfragen offen', 'offen ' + offen.length);
+        if (basis) {
+            offen[1](antwort({ ok: true, has_update: false, commits_behind: 0, jarvis_version: '2.0' }));
+            await new Promise((r) => setTimeout(r, 20));
+            const gruen = pill.classList.contains('up-to-date');
+            offen[0](antwort({ ok: true, has_update: true, commits_behind: 4, jarvis_version: '1.0' }));
+            await new Promise((r) => setTimeout(r, 20));
+            pruefe(gruen, 'Reihenfolge: Positivkontrolle – die neuere Antwort faerbt gruen');
+            pruefe(pill.classList.contains('up-to-date') && !pill.classList.contains('has-update'),
+                   'Reihenfolge: die aeltere, spaeter eintreffende Antwort ueberschreibt nicht',
+                   pill.className);
+        }
+        w.close();
     }
     {
         // CPU: fuer ALLE Angemeldeten (Nachtrag 2026-11-16) – auch ein belegter

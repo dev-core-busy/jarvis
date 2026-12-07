@@ -568,6 +568,48 @@ def check_update() -> dict:
     }
 
 
+# ─── Gepufferter Status fuer die Versions-Pille ─────────────────────────────
+#
+# Die Pille steht auf JEDER Seite. Bis 2026-12-07 merkte sich der Browser das
+# Ergebnis 15 min und fragte offene Seiten nur alle 30 min nach – damit nicht
+# jeder Seitenwechsel einen ``git fetch`` ausloest. Folge (gemeldet 2026-12-07,
+# „die Pille wird nicht mehr zuverlaessig gruen oder rot“): nach einem Update,
+# einem Reset auf DEV oder einem Push zeigte sie bis zu einer halben Stunde
+# den alten Stand – rot auf einem aktuellen Server, gruen trotz neuem Commit.
+# Jetzt fragt die Seite immer, und der Puffer haelt den git-Server fern:
+# hoechstens ein Abruf je STATUS_FRIST_S, und ein geaenderter HEAD (Update,
+# Reset) verwirft den Puffer sofort.
+
+STATUS_FRIST_S = 120.0
+_PUFFER_SPERRE = threading.Lock()
+_puffer: dict = {}
+
+
+def status_gepuffert(frist_s: float | None = None) -> dict:
+    """Update-Status, hoechstens ``frist_s`` Sekunden alt (Vorgabe STATUS_FRIST_S).
+
+    ``frist_s=0`` holt immer neu (Popup geoeffnet, „Erneut pruefen“) und
+    erneuert dabei den Puffer. Ein Fehlschlag wird NICHT gepuffert – sonst
+    stuende ein voruebergehender Netzfehler zwei Minuten lang in der Pille.
+    Die Sperre umfasst den Abruf: gleichzeitige Seiten warten auf EINEN Fetch
+    und bekommen dessen Ergebnis, statt je einen eigenen zu starten."""
+    frist = STATUS_FRIST_S if frist_s is None else frist_s
+    with _PUFFER_SPERRE:
+        _, head, _ = _git("rev-parse", "HEAD")
+        p = _puffer.get("stand")
+        jetzt = time.monotonic()
+        # Frist 0 verfehlt die Bedingung von selbst (0 <= alter < 0).
+        if (p and head and p["head"] == head
+                and 0 <= jetzt - p["zeit"] < frist):
+            return dict(p["erg"])
+        erg = check_update()
+        if erg.get("ok") and head:
+            _puffer["stand"] = {"head": head, "zeit": jetzt, "erg": dict(erg)}
+        else:
+            _puffer.pop("stand", None)
+        return dict(erg)
+
+
 def _selbsttest(branch: str) -> list[str]:
     """Den Stand auf GitHub holen und pruefen, ohne den Arbeitsbaum anzufassen.
 

@@ -41,6 +41,12 @@
         return f;
     }
     var _open = false, _timer = null, _inited = false;
+    // Nachfrage offener Seiten; der Dienst puffert, also kein git fetch je Tab.
+    var NACHFRAGE_MS = 5 * 60 * 1000;
+    // _zuletzt: Zeit der letzten Anfrage. _folge/_gezeichnet: eine Antwort,
+    // die nach einer spaeter gestellten eintrifft, zeichnet nicht mehr –
+    // sonst ueberschriebe ein langsamer Pufferabruf das frische Ergebnis.
+    var _zuletzt = 0, _folge = 0, _gezeichnet = 0;
     // 'status' = Update-Zustand, 'verlauf' = Aenderungsverlauf. Die periodische
     // Pruefung darf den Verlauf nicht unter dem Leser wegziehen.
     var _ansicht = 'status', _verlaufLimit = 50;
@@ -59,14 +65,22 @@
         document.addEventListener('click', function (e) {
             if (_open && !widget.contains(e.target) && !(dropdown && dropdown.contains(e.target))) close();
         });
-        // Die Pille steht seit 2026-11-16 auf JEDER Seite (kopfzeile.js) –
-        // und /api/update/status macht ein `git fetch`. Bei jedem Seitenwechsel
-        // nachzufragen hiesse, je Klick eines Admins einmal zum Git-Server.
-        // Ein frischer gemerkter Stand wird deshalb nur gezeichnet; beim
-        // Oeffnen des Popups fragt open() wie bisher neu nach.
+        // Die Pille steht seit 2026-11-16 auf JEDER Seite (kopfzeile.js).
+        // Der gemerkte Stand wird sofort gezeichnet (kein Flackern), gefragt
+        // wird TROTZDEM: bis 2026-12-07 galt ein Merker 15 min als Antwort und
+        // offene Seiten fragten alle 30 min – nach Update, DEV-Reset oder Push
+        // blieb die Pille so lange auf dem alten Stand (gemeldet: „wird nicht
+        // mehr zuverlaessig gruen oder rot“). Den git-Server haelt jetzt der
+        // Puffer im Dienst fern (update_manager.status_gepuffert).
         var g = gemerkt();
-        if (g) pille(g); else check();
-        _timer = setInterval(check, 30 * 60 * 1000);
+        if (g) pille(g);
+        check(false);
+        _timer = setInterval(function () { check(false); }, NACHFRAGE_MS);
+        // Zurueck im Tab: ein Hintergrund-Tab drosselt Zeitgeber, der Stand
+        // kann deutlich aelter sein als NACHFRAGE_MS.
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible' && Date.now() - _zuletzt > 60 * 1000) check(false);
+        });
     }
 
     // Gemerkter Stand fuer die Pille – null, wenn keiner oder zu alt.
@@ -91,14 +105,21 @@
     function open() {
         _open = true; _ansicht = 'status';
         if (dropdown) dropdown.classList.remove('hidden');
-        check();
+        check(true);
     }
     function close() { _open = false; if (dropdown) dropdown.classList.add('hidden'); }
 
-    function check() {
-        fetch('/api/update/status', { headers: auth() })
+    // frisch=true: am Puffer vorbei (Popup offen, Knopf „Erneut pruefen“).
+    function check(frisch) {
+        var nr = ++_folge;
+        _zuletzt = Date.now();
+        fetch('/api/update/status' + (frisch ? '?frisch=1' : ''), { headers: auth() })
             .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (d) { if (d) render(d); })
+            .then(function (d) {
+                if (!d || nr < _gezeichnet) return;
+                _gezeichnet = nr;
+                render(d);
+            })
             .catch(function () {});
     }
 
@@ -187,7 +208,7 @@
         var applyBtn = document.getElementById('upd-apply-btn');
         if (applyBtn) applyBtn.addEventListener('click', applyUpdate);
         var checkBtn = document.getElementById('upd-check-btn');
-        if (checkBtn) checkBtn.addEventListener('click', check);
+        if (checkBtn) checkBtn.addEventListener('click', function () { check(true); });
         var sched = document.getElementById('upd-schedule');
         if (sched) sched.addEventListener('change', function (e) { saveSchedule(e.target.value); });
         var verlaufBtn = document.getElementById('upd-verlauf-btn');
@@ -215,7 +236,7 @@
                 e.stopPropagation();
                 _ansicht = 'status';
                 if (body) body.innerHTML = '<p class="kb-hint" style="margin:0;">' + esc(T('update.verlauf_laedt')) + '</p>';
-                check();
+                check(false);
             });
         }
         fetch('/api/update/verlauf?limit=' + _verlaufLimit, { headers: auth() })

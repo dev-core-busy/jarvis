@@ -427,7 +427,7 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
     check('Name steht als Tooltip an der Adresse, die Adresse bleibt stehen', ziel(s.w, '198.51.100.7').title === 'spiegel.beispiel.de'
           && ziel(s.w, '198.51.100.7').textContent === '198.51.100.7', ziel(s.w, '198.51.100.7').title);
     check('nur mit Name gekennzeichnet', /af-mit-name/.test(ziel(s.w, '198.51.100.7').className) && !/af-mit-name/.test(ziel(s.w, '224.0.0.22').className));
-    check('kein Eintrag: eigener Text', /kein Name eingetragen/.test(ziel(s.w, '224.0.0.22').title), ziel(s.w, '224.0.0.22').title);
+    check('kein Eintrag: eigener Text', /kein bestätigter Name eingetragen/.test(ziel(s.w, '224.0.0.22').title), ziel(s.w, '224.0.0.22').title);
     check('nicht abfragbar: eigener Text', /ließ sich nicht abfragen/.test(ziel(s.w, '192.0.2.9').title), ziel(s.w, '192.0.2.9').title);
     const kn = trZeilen(s.w)[0] && trZeilen(s.w)[0].querySelector('[data-af-frei]');
     if (kn) kn.click();
@@ -468,7 +468,7 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
     check('Freigabe mit mehreren: je Adresse eine Zeile, das Netz nicht', zt(1).title.split('\n').length === 3
           && zt(1).title.indexOf('192.0.2.53: dns.beispiel.de\n198.51.100.9: neun.beispiel.de\n192.0.2.60: ') === 0, zt(1).title);
     check('Freigabe "*": kein Tooltip, keine Kennzeichnung', zt(2).title === '' && !/af-mit-name/.test(zt(2).className), zt(2).title);
-    check('Freigabe ohne DNS-Eintrag: eigener Text, keine Kennzeichnung', /kein Name eingetragen/.test(zt(3).title) && !/af-mit-name/.test(zt(3).className), zt(3).title);
+    check('Freigabe ohne DNS-Eintrag: eigener Text, keine Kennzeichnung', /kein bestätigter Name eingetragen/.test(zt(3).title) && !/af-mit-name/.test(zt(3).className), zt(3).title);
     const anzahlNamen = () => s.aufrufe.filter(a => a.pfad === NAMEN).length;
     klick(s.w, 'af-neu');
     check('neu gezeichnete Freigaben behalten den Tooltip', zt(0).title === 'dns.beispiel.de', zt(0).title);
@@ -580,7 +580,7 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
     s = await seite(stand({ treffer: [], text: NT, aufgeloest: Object.assign({ '*.beispiel.de': { anzahl: 2, adressen: ['203.0.113.5', '203.0.113.7'] }, 'srv.firma.local': { anzahl: 0, adressen: [] } }, fuenf) }), antN);
     const unter = (i) => Array.from(zeilen(s.w)[i].querySelectorAll('[data-af-unter] > div'));
     check('unter dem Feld: was der Name oeffnet, was noch fehlt, Name zur Adresse; Nicht-Angewandtes ohne Behauptung',
-          JSON.stringify(unter(0).map(e => e.textContent)) === JSON.stringify(['*.beispiel.de: zurzeit 2 Adressen offen', 'srv.firma.local: noch nicht nachgeschlagen', '192.0.2.53 = dns.beispiel.de']),
+          JSON.stringify(unter(0).map(e => e.textContent)) === JSON.stringify(['*.beispiel.de: zurzeit 2 Adressen offen', 'srv.firma.local: noch nicht nachgeschlagen', '192.0.2.53 = vermutlich dns.beispiel.de']),
           JSON.stringify(unter(0).map(e => e.textContent)));
     check('Adressen im Tooltip', unter(0)[0] && unter(0)[0].title === '203.0.113.5\n203.0.113.7');
     check('viele Namen: gekuerzt und beziffert, der Rest im Tooltip', unter(1).length === 4 && /und 2 weitere/.test(unter(1)[3].textContent) && /a5\.x\.de/.test(unter(1)[3].title), unter(1).map(e => e.textContent).join(' | '));

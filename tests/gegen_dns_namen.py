@@ -29,11 +29,19 @@ VERFAELSCHUNGEN = {
     "Fehlschlag wird gemerkt": ("            if erg[ip] is not None:\n", "            if True:\n"),
     "nichts wird gemerkt": ("                _gemerkt[ip] = (jetzt, erg[ip])\n", "                pass\n"),
     "Gemerktes laeuft nie ab": ("if c and jetzt - c[0] < _GUELTIG_S:", "if c:"),
-    "Adresse ungeprueft": ("        except ValueError:\n            continue\n", "        except ValueError:\n            pass\n"),
+    "Adresse ungeprueft": ("            ipaddress.ip_address(a)\n        except ValueError:\n            continue\n",
+                           "            ipaddress.ip_address(a)\n        except ValueError:\n            pass\n"),
     "kein Deckel": ("        if len(aus) >= MAX_ADRESSEN:\n            break\n", ""),
     "Zeichenkette gilt als Liste": ("adressen if isinstance(adressen, list) else []", "adressen or []"),
     "keine Gesamtzeit": ("timeout=_GESAMT_S", "timeout=None"),
     "Auftraege laufen weiter": ("            a.cancel()      # bei fertigen Auftraegen ohne Wirkung\n", "            pass\n"),
+    # Mythos P20: Vorwaertsbestaetigung
+    "PTR ungeprueft": ("    gut = [z for z, u in zip(ziele, urteile) if u is True]", "    gut = ziele"),
+    "immer A statt AAAA": ('"A" if gesucht.version == 4 else "AAAA"', '"A"'),
+    "Vorwaertsfehler gilt als kein Name": ('    return None if None in urteile else ""', '    return ""'),
+    "Schreibweise der Adresse verglichen": ("            if ipaddress.ip_address(str(getattr(r, \"address\", \"\"))) == gesucht:",
+                                           "            if str(getattr(r, \"address\", \"\")) == ip:"),
+    "jede Vorwaertsantwort bestaetigt": ("                return True\n        except ValueError:", "                pass\n            return True\n        except ValueError:"),
     "ohne DNS-Konfiguration Wurf": ("    except Exception:  # noqa: BLE001 – ohne DNS-Server", "    except ImportError:  # ohne DNS-Server"),
 }
 

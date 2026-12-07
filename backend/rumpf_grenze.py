@@ -15,6 +15,12 @@ vor den Dependencies) und haelt zwei Grenzen waehrend des Empfangs:
   (Wissens-Upload fuer Editoren, SQL-Schema, Muster-Archive): nach dem Upload
   muessen im Temp-Ordner noch ``RESERVE`` Byte frei bleiben, abzueglich dessen,
   was gleichzeitig laufende Uploads noch angekuendigt haben. Sonst 507.
+  ⚠ Eine Ankuendigung ist eine BEHAUPTUNG (Mythos P19, 2026-12-07): 48 GB
+  angekuendigt und nichts gesendet liessen jeden fremden Upload mit 507
+  scheitern. Ein anderer Upload belegt deshalb hoechstens, was er schon
+  GESENDET hat, plus ``VORSCHUSS`` – die Belegung waechst nur, solange Daten
+  fliessen. Damit der Platz trotzdem haelt, prueft jeder Upload alle
+  ``PLATZ_PRUEF_ABSTAND`` Byte nach, ob sein REST noch passt.
   Eine feste Zahl fuer die unbegrenzten Routen waere eine neue
   Produktentscheidung; der Platz-Deckel verhindert nur, dass die Platte voll
   laeuft.
@@ -33,7 +39,8 @@ MB = 1024 * 1024
 RESERVE = 2 * 1024 * MB            # wie MUSTER_UPLOAD_MIN_FREI / SQL_UPLOAD_MIN_FREI
 AUFSCHLAG_FEST = MB                 # Koepfe, Formularfelder, Grenzzeilen
 AUFSCHLAG_JE_DATEI = 64 * 1024
-PLATZ_PRUEF_ABSTAND = 8 * MB        # ohne Laengenangabe: so oft den Platz nachsehen
+PLATZ_PRUEF_ABSTAND = 8 * MB        # waehrend des Empfangs: so oft den Platz nachsehen
+VORSCHUSS = 64 * MB                 # so viel belegt eine Ankuendigung ueber das Gesendete hinaus
 
 ZU_GROSS = "Die Anfrage ist zu groß (höchstens {} MB)."
 ZU_WENIG_PLATZ = "Zu wenig freier Speicher auf dem Server für diesen Upload."
@@ -72,7 +79,10 @@ class PlatzBuch:
         self._offen.pop(schluessel, None)
 
     def _fremd_offen(self, schluessel: int) -> int:
-        return sum(max(0, a - e) for k, (a, e) in self._offen.items() if k != schluessel)
+        """Was die ANDEREN Uploads noch belegen: der Rest ihrer Ankuendigung, aber
+        hoechstens so viel, wie sie schon gesendet haben, plus ``VORSCHUSS`` (P19)."""
+        return sum(max(0, min(a - e, e + VORSCHUSS)) for k, (a, e) in self._offen.items()
+                   if k != schluessel)
 
     def reicht(self, schluessel: int, noch: int) -> bool:
         """Bleiben nach ``noch`` weiteren Byte die Reserve und die Ankuendigungen
@@ -143,10 +153,12 @@ async def deckeln(app, scope, receive, send, grenze: "int | None",
                 if grenze is not None and z["n"] > grenze:
                     z["verstoss"] = (413, _text_zu_gross(grenze))
                     return {"type": "http.disconnect"}
-                ueber_ankuendigung = laenge is None or z["n"] > laenge
-                if ueber_ankuendigung and z["seit"] >= PLATZ_PRUEF_ABSTAND:
+                if z["seit"] >= PLATZ_PRUEF_ABSTAND:
+                    # Auch MIT Ankuendigung (P19): die Belegung der anderen waechst
+                    # erst mit ihren Daten – passt der eigene Rest noch?
                     z["seit"] = 0
-                    if not buch.reicht(schluessel, 0):
+                    rest = 0 if laenge is None or z["n"] > laenge else laenge - z["n"]
+                    if not buch.reicht(schluessel, rest):
                         print(f"[Upload] {scope.get('path', '')}: Temp-Ordner unter der Reserve "
                               f"nach {z['n']} Byte – abgebrochen (507)", flush=True)
                         z["verstoss"] = (507, ZU_WENIG_PLATZ)

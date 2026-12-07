@@ -154,6 +154,9 @@
         // data:-Bild, oder absolute Adresse mit gleicher Herkunft wie die Seite.
         function _bildIntern(raw) {
             const s = String(raw || '').trim();
+            // Tab/Zeilenumbruch streicht der Browser vor dem Aufloesen:
+            // "/<Tab>/fremd" waere sonst "//fremd" (Mythos P16).
+            if (/[\x00-\x1f\x7f]/.test(s)) return false;
             if (/^data:image\//i.test(s)) return true;
             if (/^\/(?![\/\\])/.test(s)) return true;
             if (/^https?:\/\//i.test(s)) {
@@ -163,6 +166,18 @@
                 } catch (_) { return false; }
             }
             return false;
+        }
+
+        // Fuehrt ein Link-Ziel zu einem FREMDEN Server? Entschieden an der
+        // Adresse, die der Browser daraus macht – nicht an der Schreibweise
+        // ("/\\fremd" ist fremd, Mythos P16). Unlesbares gilt als fremd.
+        function _fremdesZiel(ziel) {
+            if (ziel === '#') return false;
+            try {
+                const ort = (global.location && global.location.origin) || '';
+                return !ort || ort === 'null'
+                    || new URL(ziel, global.location.href).origin !== ort;
+            } catch (_) { return true; }
         }
 
         function _withToken(url) {
@@ -318,10 +333,16 @@
                 const raw = url.replace(/&amp;/g, '&');
                 // Auch hier Token anhaengen: per Liefer-Marker koennen Dateien
                 // beliebigen Typs (zip/csv/mp4 …) kommen, die kein Chip werden.
-                const safe = /^https?:\/\/|^\//.test(raw) ? _withToken(raw) : '#';
-                // Fremde Ziele fragen vor dem Oeffnen nach (linkwarnung.js).
+                // "/\\fremd" und "//fremd" loest der Browser zu einem FREMDEN
+                // Server auf, Tab/Zeilenumbruch streicht er vorher (Mythos P16,
+                // 2026-12-07): Steuerzeichen machen den Link tot, und ob das Ziel
+                // fremd ist, entscheidet unten die aufgeloeste Adresse.
+                const safe = !/[\x00-\x1f\x7f]/.test(raw)
+                    && /^https?:\/\/|^\//i.test(raw) ? _withToken(raw) : '#';
+                // Fremde Ziele fragen vor dem Oeffnen nach (linkwarnung.js) –
+                // entschieden an der AUFGELOESTEN Adresse, nicht an ihrer Schreibweise.
                 return `<a href="${_A(safe)}" target="_blank" rel="noopener noreferrer"`
-                     + `${/^(?:https?:)?\/\//i.test(safe) ? ' class="jv-ext"' : ''}>${tit}</a>`;
+                     + `${_fremdesZiel(safe) ? ' class="jv-ext"' : ''}>${tit}</a>`;
             });
 
             // Nackte URLs (http/https/www) klickbar machen. Bestehende Markdown-<a>-

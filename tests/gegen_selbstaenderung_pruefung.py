@@ -37,6 +37,13 @@ def lauf():
 
 
 PROBEN = [
+    # Mythos P20: update_report nur fuer Berichte
+    ("update_report ohne Pfadpruefung", RF,
+     "        rpath = _report_pfad(report_id)", "        rpath = REPORTS_DIR / report_id"),
+    ("Berichtspfad aus dem Ordner", RF,
+     "        if pfad.resolve().parent != REPORTS_DIR.resolve():", "        if False:"),
+    ("Bericht ohne .md", RF, '    if not rid.endswith(".md"):', "    if False:"),
+    ("unbekannter Status", RF, "        if new_status not in STATUSES:", "        if False:"),
     ("Modellfehler gibt frei", SP,
      'return False, f"Prüfung nicht verfügbar', 'return True, f"Prüfung nicht verfügbar'),
     ("Zeitdeckel gibt frei", SP,

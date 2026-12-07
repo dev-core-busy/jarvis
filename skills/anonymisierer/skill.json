@@ -64,7 +64,7 @@
         "gliner_modell": {
             "type": "string",
             "label": "GLiNER-Modell",
-            "description": "Name des Modells.",
+            "description": "Name des Modells. Geladen werden nur Modelle mit hinterlegter Prüfsumme (derzeit urchade/gliner_multi_pii-v1).",
             "default": "urchade/gliner_multi_pii-v1"
         },
         "llm_nachpruefung": {

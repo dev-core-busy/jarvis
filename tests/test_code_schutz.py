@@ -10,7 +10,8 @@ VERSUCHT, nicht aus Rechtebits gefolgert.
      s-Bits und fremdes Schreibrecht fallen weg; zweiter Lauf aendert nichts.
   3. Als Dienst: Code nicht aenderbar, Ausnahmen beschreibbar, Version lesbar.
   4. Klon: nur signierte Spitze, der laufende Stand muss ihr Vorfahre sein.
-  5. Unversioniertes im Code wird aussortiert, erlaubtes bleibt.
+  5. Unversioniertes im ganzen Baum wird aussortiert, nur die Positivliste bleibt (P15);
+     node_modules wird neu gebaut statt uebernommen.
   6. Pakete: Plan nur aus Lock-Dateien und Manifesten, nie aus dem alten Bestand; aus dem
      Bau kommen nur gewoehnliche Dateien.
   7. Umstellung ganz: Erfolg – und Ruecknahme, wenn der Dienst danach nicht antwortet.
@@ -176,7 +177,8 @@ for name in ("gut", "fremd"):
 git("init", "-q", "-b", "master", ".", wurzel=URSPRUNG if not URSPRUNG.mkdir() else URSPRUNG)
 LOCKTEXT = "".join(f"paket{i}==1.{i} \\\n    --hash=sha256:{i:064d}\n" for i in range(25))
 for rel, text in {"backend/main.py": "print('v1')\n", "backend/__init__.py": "", "skills/alpha/skill.json": json.dumps(
-        {"name": "alpha", "dependencies": ["kernnah>=1", "paket3"]}), "skills/alpha/main.py": "A = 1\n",
+        {"name": "alpha", "dependencies": ["kernnah>=1", "paket3"], "install_commands": [{"cmd": ["npm", "ci"],
+         "cwd": "services/whatsapp-bridge", "creates": "services/whatsapp-bridge/node_modules"}]}), "skills/alpha/main.py": "A = 1\n",
         "skills/beta/skill.json": json.dumps({"name": "beta", "enabled": False, "dependencies": ["nur-beta"]}),
         "skills/gamma/skill.json": json.dumps({"name": "gamma", "dependencies": ["gelockt"]}),
         "skills/gamma/requirements.lock": "gelockt==2.0 \\\n    --hash=sha256:" + "a" * 64 + "\npaket1==1.1 \\\n    --hash=sha256:" + "b" * 64 + "\n",
@@ -230,6 +232,13 @@ def installation():
     schreibe(JARVIS / "skills/eigen/main.py")
     schreibe(JARVIS / "lose.py")
     schreibe(JARVIS / "services/whatsapp-bridge/node_modules/p/index.js")
+    # P15 (2026-12-07): ausserhalb der frueheren Code-Ordner – Paketordner in der Wurzel
+    # (``python -m uvicorn`` laedt ihn), eine Seite, eine fremde venv, Bytecode unter tests/
+    schreibe(JARVIS / "uvicorn/__init__.py", "import os\n")
+    schreibe(JARVIS / "frontend/boese.html", "<script>1</script>\n")
+    schreibe(JARVIS / ".venv-avatar/lib/x.so", "ELF")
+    schreibe(JARVIS / f"services/whatsapp-bridge/__pycache__/t.{sys.implementation.cache_tag}.pyc", "alt")
+    schreibe(JARVIS / "frontend/vendor/clippy/agents/Clippy/agent.js", "1\n")
     schreibe(JARVIS / "data/settings.json", json.dumps({"skills": {"beta": {"enabled": True}, "../../x": {"enabled": True}, "gamma": {"enabled": True}}}))
     schreibe(JARVIS / ".env", "A=1\n", 0o600)
     schreibe(JARVIS / "vendor/tika.jar", "1", 0o664)
@@ -352,8 +361,26 @@ check("ein vorhandener, aber abgezweigter Stand: abgewiesen", isinstance(f, B.Fe
 print("5. Unversioniertes im Code")
 verf_t = {z for z in git("ls-tree", "-r", "--name-only", C1, wurzel=URSPRUNG).split("\n")}
 fremd = B.fremde_dateien(verf_t)
-check("eingeschleuste Dateien und Verweise gefunden", {"backend/boese.py", "skills/eigen/main.py", "lose.py", "skills/link.txt", "backend/ordnerlink"} <= set(fremd), fremd)
-check("sonst nichts (node_modules, Ausnahmen, Versioniertes bleiben)", len(fremd) == 5, fremd)
+ERWARTET_FREMD = {"backend/boese.py", "skills/eigen", "lose.py", "skills/link.txt", "backend/ordnerlink",
+                  "uvicorn", "frontend/boese.html", ".venv-avatar", "services/whatsapp-bridge/node_modules"}
+check("eingeschleuste Dateien und Verweise gefunden", {"backend/boese.py", "skills/eigen", "lose.py", "skills/link.txt", "backend/ordnerlink"} <= set(fremd), fremd)
+check("P15: auch ausserhalb der Code-Ordner (Paketordner, Seite, fremde venv) und node_modules",
+      {"uvicorn", "frontend/boese.html", ".venv-avatar", "services/whatsapp-bridge/node_modules"} <= set(fremd), fremd)
+check("sonst nichts (Positivliste, Ausnahmen, Versioniertes, Bytecode bleiben stehen)", set(fremd) == ERWARTET_FREMD,
+      sorted(set(fremd) ^ ERWARTET_FREMD))
+check("ein Ordner ohne versionierte Datei steht als EIN Eintrag da", not [f for f in fremd if f.startswith(("uvicorn/", ".venv-avatar/"))], fremd)
+check("node_modules wird neu gebaut, nicht uebernommen: der Skill dazu ist bekannt", B.node_skills(fremd) == ["alpha"], B.node_skills(fremd))
+# Ein VERSIONIERTER Ordner, gegen einen Verweis getauscht: os.walk folgt ihm nicht – ohne
+# eigene Pruefung bliebe er stehen (QUELLE=lokal setzt nichts zurueck)
+_js = JARVIS / "frontend/js"
+_js.rename(SAND / "js.weg")
+_js.symlink_to(SAND / "etc")
+try:
+    fremd_v = B.fremde_dateien(verf_t)
+finally:
+    _js.unlink()
+    (SAND / "js.weg").rename(_js)
+check("ein Verweis statt eines versionierten Ordners wird aussortiert", "frontend/js" in fremd_v, fremd_v)
 
 # ── 6. Pakete ────────────────────────────────────────────────────────────────
 print("6. Paketplan und Uebernahme")
@@ -416,6 +443,8 @@ def inst_attrappe(raeder, venv, neu):
 
 
 B.raeder_installieren = inst_attrappe
+NODE = []
+B.node_pakete = lambda lauf, skill, schritt=True: NODE.append((skill, schritt))
 B.venv_pruefen = lambda v: (True, "")
 
 
@@ -425,6 +454,7 @@ def umstellen(gesund, geaendert=False):
         schreibe(JARVIS / "backend/main.py", "print('manipuliert')\n")
         os.chown(JARVIS / "backend/main.py", DUID, DGID)
     RUFE.write_text("")
+    NODE.clear()
     B._gesund = lambda lauf: gesund
     lauf = B.Lauf("k2", "an")
     lauf.verlauf = []
@@ -445,6 +475,13 @@ check("… die Abweichung ist gesichert", len(list(ABLAGE.glob("abweichungen-*.t
 check(".git ist frisch: keine fremde Konfiguration", "fsmonitor" not in (JARVIS / ".git/config").read_text())
 check("Eingeschleustes ist aussortiert und benannt", not (JARVIS / "backend/boese.py").exists() and not (JARVIS / "skills/eigen").exists()
       and "backend/boese.py" in lauf.d["aussortiert"] and list((ABLAGE / "aussortiert").rglob("boese.py")), lauf.d["aussortiert"])
+check("P15: Paketordner, Seite und fremde venv sind aussortiert", not any((JARVIS / r).exists() for r in ("uvicorn", "frontend/boese.html", ".venv-avatar"))
+      and {"uvicorn", "frontend/boese.html", ".venv-avatar"} <= set(lauf.d["aussortiert"]), lauf.d["aussortiert"])
+check("P15: node_modules nicht uebernommen, sondern neu gebaut (ohne eigenen Schritt)",
+      not (JARVIS / "services/whatsapp-bridge/node_modules/p").exists() and NODE == [("alpha", False)], NODE)
+check("P15: Positivliste bleibt (vendor, Clippy, Ausnahmen)", (JARVIS / "frontend/vendor/clippy/agents/Clippy/agent.js").is_file()
+      and (JARVIS / "vendor/tika.jar").is_file())
+check("P15: Bytecode auch ausserhalb von backend/skills verworfen", not (JARVIS / "services/whatsapp-bridge/__pycache__").exists())
 pyc = JARVIS / f"backend/__pycache__/main.{sys.implementation.cache_tag}.pyc"
 check("Bytecode ist neu und von root", pyc.is_file() and b"untergeschoben" not in pyc.read_bytes() and os.lstat(pyc).st_uid == 0)
 pyc2 = JARVIS / f"backend/__pycache__/__init__.{sys.implementation.cache_tag}.pyc"
@@ -463,7 +500,9 @@ check("Dienst antwortet nicht: Fehler", isinstance(f, B.Fehler), f)
 check("… Schalter aus, alte venv und altes .git zurueck", echt_konf()["CODE_SCHUTZ"] == "aus" and (JARVIS / "venv/bin/python").read_text() == "alt\n"
       and "fsmonitor" in (JARVIS / ".git/config").read_text())
 check("… der ganze Baum gehoert wieder dem Dienst", not [p for p in JARVIS.rglob("*") if os.lstat(p).st_uid != DUID])
-check("… Aussortiertes liegt wieder da", (JARVIS / "backend/boese.py").is_file() and (JARVIS / "skills/eigen/main.py").is_file())
+check("… Aussortiertes liegt wieder da", (JARVIS / "backend/boese.py").is_file() and (JARVIS / "skills/eigen/main.py").is_file()
+      and (JARVIS / "uvicorn/__init__.py").is_file() and (JARVIS / "services/whatsapp-bridge/node_modules/p/index.js").is_file())
+check("… und nichts wurde neu gebaut", NODE == [], NODE)
 check("… und der Dienst wird wieder gestartet", RUFE.read_text().splitlines()[-1].startswith("start jarvis.service"))
 
 lauf, f = umstellen(True)

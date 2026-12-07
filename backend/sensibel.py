@@ -87,6 +87,7 @@ def scope(an: bool = True):
         yield
         return
     token = _cv.set(_neu())
+    _anfrage_vermerken()
     try:
         yield
     finally:
@@ -94,6 +95,20 @@ def scope(an: bool = True):
             _cv.reset(token)
         except (ValueError, RuntimeError):
             pass
+
+
+def _anfrage_vermerken() -> None:
+    """Die laufende HTTP-Anfrage als sensibel vermerken (Zugriffsprotokoll).
+
+    ANLASS (Mythos P20, 2026-12-07): ``zugriffs_log.erfassen`` laeuft NACH der
+    Antwort – das Merkmal ist dann schon zurueckgesetzt, Query-Parameter eines
+    sensiblen Laufs standen im Protokoll. Der Halter der Anfrage ist ein
+    veraenderliches dict und ueberlebt die Klammer."""
+    try:
+        from backend import zugriffs_log
+        zugriffs_log.uebernehmen(sensibel=True)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def text(s):
@@ -236,6 +251,7 @@ async def anfrage(an: bool = True):
         return
     d = _neu()
     token = _cv.set(d)
+    _anfrage_vermerken()
     try:
         yield
     finally:

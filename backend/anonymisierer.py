@@ -72,6 +72,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from backend import anonym_regeln as regeln
+from backend import gliner_modell
 
 SKILL = "anonymisierer"
 _SKILL_JSON = Path(__file__).resolve().parent.parent / "skills" / SKILL / "skill.json"
@@ -457,9 +458,16 @@ async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
                   f"{str(e)[:160]}", flush=True)
         if cfg.get("gliner"):
             try:
+                # Nur aus dem geprueften Katalog und erst, wenn es abgelegt ist (Mythos P17);
+                # bis dahin fehlt die Stufe und der Bericht sagt es.
+                ordner = gliner_modell.bereit(cfg.get("gliner_modell") or "")
+                if ordner is None:
+                    gliner_modell.laden_starten(cfg.get("gliner_modell") or "")
+                    z = gliner_modell.zustand(cfg.get("gliner_modell") or "")
+                    raise RuntimeError(z["fehler"] or "Modell wird geprüft abgelegt")
                 antw = await _helfer().anfrage(
                     {"op": "gliner", "texte": neu, "labels": ["person", "name"],
-                     "schwelle": 0.5, "modell": cfg.get("gliner_modell") or ""},
+                     "schwelle": 0.5, "modell": str(ordner)},
                     frist=GLINER_FRIST_S)
                 for t, f in zip(neu, antw.get("treffer") or []):
                     funde[t] += _person_treffer(t, f)
@@ -730,6 +738,7 @@ async def faehigkeiten() -> dict:
     """Welche Erkennungsstufen stehen bereit? (Einstellungsreiter)"""
     import importlib.util  # noqa: PLC0415
     erg = {"presidio": False, "gliner_paket": importlib.util.find_spec("gliner") is not None,
+           "gliner_modell": gliner_modell.zustand(einstellungen().get("gliner_modell") or ""),
            "fehler": {}}
     try:
         f = await _helfer().faehigkeiten()

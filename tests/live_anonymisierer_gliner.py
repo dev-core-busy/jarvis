@@ -18,8 +18,12 @@ Einstellungen, es wird nichts gespeichert:
 
   [1] sentencepiece_model_pb2 laesst sich mit dem installierten protobuf laden
       (die Ursache selbst, ohne Modell).
-  [2] Positivkontrolle: der Hilfsprozess meldet sich bereit.
-  [3] GLiNER antwortet ohne Fehler und findet einen Namen ohne Anrede.
+  [2] Modell geprueft ablegen (Mythos P17: feste Revision, sha256 – aus dem HF-Cache
+      des Dienstes, sonst aus dem Netz; schreibt nach data/anonym/gliner).
+  [3] Positivkontrolle: der Hilfsprozess meldet sich bereit – mit LEEREM HOME und
+      HF_HUB_OFFLINE=1, also ohne Cache und ohne Netz.
+  [4] GLiNER antwortet ohne Fehler und findet einen Namen ohne Anrede; ein Hub-Name
+      statt des Ordners wird abgewiesen.
 
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 """
@@ -29,6 +33,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # ``--wurzel /opt/jarvis``: fuer Server ohne tests/ (die Probe liegt dann in /var/tmp).
@@ -68,10 +73,22 @@ def main() -> int:
     check(r.returncode == 0, "sentencepiece_model_pb2 laedt (sentencepiece, protobuf: "
           f"{r.stdout.strip() or '-'})", r.stderr.strip()[-300:])
 
-    print("[2] Hilfsprozess")
-    env = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "/tmp"),
+    print("[2] Modell geprueft ablegen")
+    sys.path.insert(0, str(ROOT))
+    from backend import gliner_modell  # noqa: PLC0415
+    ordner = gliner_modell.bereit(gliner_modell.VORGABE)
+    if ordner is None:
+        try:
+            ordner = gliner_modell.ablegen(gliner_modell.VORGABE)
+        except Exception as e:  # noqa: BLE001
+            abbruch(f"Modell liess sich nicht ablegen: {type(e).__name__}: {e}")
+    check(gliner_modell.bereit(gliner_modell.VORGABE) == ordner, f"abgelegt und bereit: {ordner}")
+
+    print("[3] Hilfsprozess (leeres HOME, offline)")
+    leer = tempfile.mkdtemp(prefix="gliner_home_")
+    env = {"PATH": "/usr/bin:/bin", "HOME": leer,
            "LANG": "C.UTF-8", "OMP_THREAD_LIMIT": "1", "PYTHONUNBUFFERED": "1",
-           "PYTHONDONTWRITEBYTECODE": "1"}
+           "PYTHONDONTWRITEBYTECODE": "1", "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
     proc = subprocess.Popen([sys.executable, "-I", str(HELFER), str(MODELL)],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             # stderr NICHT als Pipe: transformers schreibt dort viel, eine
@@ -82,9 +99,14 @@ def main() -> int:
         if not kopf.get("bereit"):
             abbruch(f"Hilfsprozess meldet sich nicht bereit: {kopf}")
         check(True, "Hilfsprozess bereit (Positivkontrolle)")
-        print("[3] GLiNER")
+        print("[4] GLiNER")
         proc.stdin.write(json.dumps({"op": "gliner", "texte": [TEXT], "labels": ["person", "name"],
-                                     "schwelle": 0.5, "modell": ""}) + "\n")
+                                     "schwelle": 0.5, "modell": gliner_modell.VORGABE}) + "\n")
+        proc.stdin.flush()
+        weg = json.loads(proc.stdout.readline() or "{}")
+        check(weg.get("ok") is False and "geprueft" in str(weg.get("fehler")), "Hub-Name statt Ordner: abgewiesen", weg)
+        proc.stdin.write(json.dumps({"op": "gliner", "texte": [TEXT], "labels": ["person", "name"],
+                                     "schwelle": 0.5, "modell": str(ordner)}) + "\n")
         proc.stdin.flush()
         antw = json.loads(proc.stdout.readline() or "{}")
         check(antw.get("ok") is True, "GLiNER antwortet ohne Fehler", antw.get("fehler"))
@@ -98,6 +120,10 @@ def main() -> int:
             proc.wait(timeout=30)
         except Exception:  # noqa: BLE001
             proc.kill()
+        check(not any(Path(leer).rglob("*")), "nichts im leeren HOME angelegt (kein Cache, kein Download)",
+              [str(p) for p in Path(leer).rglob("*")][:5])
+        import shutil  # noqa: PLC0415
+        shutil.rmtree(leer, ignore_errors=True)
     print(f"\nErgebnis: {OK} OK, {FAIL} FAIL")
     return 1 if FAIL else 0
 

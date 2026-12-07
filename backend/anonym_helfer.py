@@ -19,7 +19,8 @@ PROTOKOLL – eine JSON-Zeile je Anfrage auf stdin, eine je Antwort auf stdout:
   {"op": "personen", "text": "..."}  -> {"ok": true, "treffer": [{"start","end","typ","score"}]}
   {"op": "gesichter", "pfad": "..."} -> {"ok": true, "boxen": [[x, y, w, h, score], ...]}
   {"op": "pii", "texte": [...], "arten": [...]} -> {"ok": true, "treffer": [[{start,end,typ,score}], ...]}
-  {"op": "gliner", "texte": [...], "labels": [...], "schwelle": 0.5, "modell": "..."} -> wie "pii"
+  {"op": "gliner", "texte": [...], "labels": [...], "schwelle": 0.5, "modell": "<ordner>"} -> wie "pii"
+      (nur ein geprueft abgelegter Ordner unter data/anonym/gliner, backend/gliner_modell.py)
   (beide fuer den Anonymisierer, backend/anonymisierer.py)
 Fehlt eine Faehigkeit (Paket nicht installiert), meldet der Start das, statt zu
 sterben: das Anonymisieren laeuft dann ohne diesen Teil und SAGT das.
@@ -29,6 +30,8 @@ ein privates Wegwerfverzeichnis (0700) und raeumt es nach dem Lauf selbst ab.
 """
 
 import json
+import os
+import re
 import sys
 
 # Welche Arten Presidio melden soll. ORGANIZATION und URL liefert es ebenfalls
@@ -156,6 +159,20 @@ def pii(texte: list, arten: list) -> list:
 
 _gliner_modell = None
 _gliner_name = ""
+# Einziger Ort, aus dem ein GLiNER-Modell geladen wird (backend/gliner_modell.WURZEL – kein
+# Import, s. Kopf). Der Dienst legt dort nur geprueft ab (feste Revision, sha256; Mythos P17).
+GLINER_WURZEL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "data", "anonym", "gliner")
+
+
+def gliner_ordner_pruefen(modell: str) -> str:
+    """Nur ein abgelegter Ordner direkt unter GLINER_WURZEL – nie ein Name aus dem Netz."""
+    modell = str(modell or "")
+    if (not os.path.isabs(modell) or os.path.dirname(modell) != GLINER_WURZEL
+            or not re.fullmatch(r"[A-Za-z0-9._-]+", os.path.basename(modell))
+            or os.path.islink(modell) or not os.path.isfile(os.path.join(modell, ".fertig"))):
+        raise ValueError("GLiNER-Modell nicht geprueft abgelegt")
+    return modell
 
 
 def _torch_threads_begrenzen() -> None:
@@ -185,11 +202,14 @@ def gliner(texte: list, labels: list, schwelle: float, modell: str) -> list:
     Speicher dafuer. Fehlt Paket oder Modell, wirft es: der Aufrufer nennt die
     Luecke, statt still ohne diese Stufe zu laufen."""
     global _gliner_modell, _gliner_name
-    modell = modell or "urchade/gliner_multi_pii-v1"
+    modell = gliner_ordner_pruefen(modell)
     if _gliner_modell is None or _gliner_name != modell:
         _torch_threads_begrenzen()
         from gliner import GLiNER  # noqa: PLC0415
-        _gliner_modell = GLiNER.from_pretrained(modell)
+        # Lokaler Ordner als model_id: GLiNER nimmt einen vorhandenen Ordner ohne Download
+        # und setzt model_dir selbst (ein eigenes model_dir= wirft in 0.2.30). Ohne Netz:
+        # der Prozess laeuft mit HF_HUB_OFFLINE=1.
+        _gliner_modell = GLiNER.from_pretrained(modell, local_files_only=True)
         _gliner_name = modell
     labels = [str(x) for x in labels if str(x).strip()] or ["person"]
     raus = []

@@ -169,8 +169,9 @@ probe("WebSocket umgeht die Klammer",
 probe("jeder wahre Wert macht einen Auftrag sensibel",
       (MA, '            and msg.get("sensibel") is True)', '            and bool(msg.get("sensibel")))'))
 probe("Hauptlauf raeumt nicht auf",
-      (MA, '_hintergrund(_sensibel.uebergeben(_run_main_agent_and_notify()), "Hauptlauf")',
-           '_hintergrund(_run_main_agent_and_notify(), "Hauptlauf")'))
+      # seit feb17029 liegt der Anonymisierer-Lauf dazwischen – Anker nachgezogen 2026-12-07
+      (MA, '        _hintergrund(_sensibel.uebergeben(_anon.mit_lauf(\n            _run_main_agent_and_notify(),',
+           '        _hintergrund((_anon.mit_lauf(\n            _run_main_agent_and_notify(),'))
 probe("Download haelt Browser-Cache und loescht nicht",
       (MA, "    if _documents.ist_sensibel(name):\n        from starlette", "    if False:\n        from starlette"))
 probe("Anhang-Merkliste im sensiblen Lauf",
@@ -203,7 +204,7 @@ probe("Newsfeed-Uebersetzung wird im Lauf angestossen",
 # ── Zugriffsprotokoll ──
 ZL = B + "zugriffs_log.py"
 probe("Zugriffsprotokoll schreibt Parameterwerte im Lauf",
-      (ZL, "    nur_namen = _sensibel()\n", "    nur_namen = False\n"))
+      (ZL, '    nur_namen = _sensibel() or bool(halter.get("sensibel"))\n', "    nur_namen = False\n"))
 
 # ── Ablauf ──────────────────────────────────────────────────────────────────
 for name, aend in PROBEN:

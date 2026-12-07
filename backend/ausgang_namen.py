@@ -106,6 +106,31 @@ def brauchbar(ip: str) -> bool:
     return not (a.is_loopback or a.is_multicast or a.is_unspecified or int(a) >> 24 in (0, 255))
 
 
+# Mythos P20 (2026-12-07): wer den DNS eines freigegebenen Namens kontrolliert, kann
+# auf eine INTERNE Adresse zeigen und oeffnet so den Weg ins eigene Netz.
+NIE = tuple(ipaddress.IPv4Network(n) for n in (
+    "169.254.0.0/16",       # Link-Local, darunter der Metadatendienst von Cloud-Hosts
+    "240.0.0.0/4",          # reserviert
+))
+# Nur fuer einen FEST eingetragenen Namen: den hat der Administrator selbst benannt
+# (interne Server). Ein Muster mit "*" trifft auch Namen, die ein Fremder anlegt.
+NUR_FEST = tuple(ipaddress.IPv4Network(n) for n in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",   # RFC 1918
+    "100.64.0.0/10",                                    # Carrier-NAT (RFC 6598)
+))
+
+
+def zulaessig(muster: str, ip: str) -> bool:
+    """Darf ``ip`` aus einer DNS-Antwort in die Menge von ``muster``?"""
+    try:
+        a = ipaddress.IPv4Address(ip)
+    except ValueError:
+        return False
+    if not brauchbar(ip) or any(a in n for n in NIE):
+        return False
+    return "*" not in muster or not any(a in n for n in NUR_FEST)
+
+
 # ── DNS-Antwort ──────────────────────────────────────────────────────────────
 def _name(b: bytes, pos: int) -> tuple[str, int]:
     """Name ab ``pos`` (klein geschrieben) und die Stelle dahinter. Ein Namensteil mit
@@ -366,7 +391,7 @@ class Gedaechtnis:
         erg: dict[str, float] = {}
         for ip, namen in self.daten.items():
             for name, (_, bis) in namen.items():
-                if bis > jetzt + 1 and passt(muster, name):
+                if bis > jetzt + 1 and passt(muster, name) and zulaessig(muster, ip):
                     erg[ip] = max(erg.get(ip, 0), bis)
         return erg
 
@@ -591,11 +616,13 @@ class Dienst:
     def uebernehmen(self, name: str, adressen: list[tuple[str, int]]) -> None:
         jetzt = time.time()
         with self.sperre:
-            mengen = [menge for muster, menge in self.mengen.items() if passt(muster, name)]
+            mengen = [(muster, menge) for muster, menge in self.mengen.items() if passt(muster, name)]
             neu: dict[str, dict[str, float]] = {}
             for ip, ttl in adressen:
                 bis = self.gedaechtnis.merken(ip, name, ttl, jetzt)
-                for menge in mengen:
+                for muster, menge in mengen:
+                    if not zulaessig(muster, ip):
+                        continue
                     # Erst ab der halben Frist erneuern – sonst liefe nft je Antwort
                     if self.gesetzt.get((menge, ip), 0) - jetzt < (bis - jetzt) / 2:
                         neu.setdefault(menge, {})[ip] = bis

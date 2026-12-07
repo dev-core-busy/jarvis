@@ -138,6 +138,23 @@ _name_pruefen() {
     for teil in "${teile[@]}"; do (( ${#teil} <= 63 )) || fehler "Name ungueltig: $n"; done
     [[ "$n" =~ (^|\.)[^.*]+\.[^.*]*[a-z][^.*]*$ ]] \
         || fehler "Bei * muessen die letzten beiden Namensteile fest sein (z. B. *.beispiel.de): $n"
+    # Mythos P20: der feste Teil hinter dem letzten "*" darf keine oeffentliche Endung
+    # sein (co.uk, github.io, s3.amazonaws.com) – darunter legt JEDER Namen an
+    [[ "$n" == *"*"* ]] || return 0
+    local fest="${n##*\*}"; fest="${fest#*.}"
+    ! _oeffentliche_endung "$fest" \
+        || fehler "Bei * muss davor ein eigener Name stehen – unter $fest kann jeder Namen anlegen (z. B. *.beispiel.github.io statt *.github.io): $n"
+}
+
+# _oeffentliche_endung <name> – steht er in der Public-Suffix-Liste (Regel, Platzhalter-
+# regel "*.<rest>" ohne Ausnahme "!<name>")? Fehlt die Liste: Abbruch (fail-closed)
+PSL="${JARVIS_AUSGANG_PSL:-/usr/share/publicsuffix/public_suffix_list.dat}"
+_oeffentliche_endung() {
+    local f="$1"
+    [[ -r "$PSL" ]] || fehler "Liste oeffentlicher Namensendungen fehlt ($PSL, Paket publicsuffix) – Muster mit * nicht pruefbar"
+    grep -Fxq -- "$f" "$PSL" && return 0
+    [[ "$f" == *.* ]] && grep -Fxq -- "*.${f#*.}" "$PSL" && ! grep -Fxq -- "!$f" "$PSL" && return 0
+    return 1
 }
 
 # Menge zu einem Namen – dieselbe Rechnung wie menge_zu() in ausgang_namen.py

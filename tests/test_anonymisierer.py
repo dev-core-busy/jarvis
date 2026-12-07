@@ -751,8 +751,23 @@ _torch = _TorchAttrappe()
 
 
 class _GlinerAttrappe:
+    # Wie ``gliner.GLiNER.from_pretrained`` (0.2.30, auf DEV gelesen): der Wrapper hat KEIN
+    # ``model_dir`` – er ermittelt es aus ``model_id`` (vorhandener Ordner = kein Download)
+    # und reicht es selbst an ``BaseGLiNER.from_pretrained(model_dir=...)`` weiter; ein
+    # zusaetzliches ``model_dir=`` landet in ``**model_kwargs`` und wirft dort
+    # (live auf DEV 2026-12-07 gesehen, die erste Attrappe hatte es als Parameter).
+    aufrufe: list = []
+
     @classmethod
-    def from_pretrained(cls, name):
+    def from_pretrained(cls, model_id, revision=None, cache_dir=None, force_download=False,
+                        proxies=None, resume_download=False, local_files_only=False, token=None,
+                        **model_kwargs):
+        if "model_dir" in model_kwargs:
+            raise TypeError("gliner.model.BaseGLiNER.from_pretrained() got multiple values for "
+                            "keyword argument 'model_dir'")
+        if not Path(model_id).is_dir() and local_files_only:
+            raise OSError("kein lokaler Ordner und local_files_only")
+        cls.aufrufe.append({"model_id": model_id, "local_files_only": local_files_only})
         return cls()
 
     def predict_entities(self, text, labels, threshold=0.5):
@@ -774,13 +789,18 @@ try:
     H = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(H)          # lenkt sys.stdout um – unten zurueck
     sys.stdout = _vorher_out
+    # Geprueft abgelegter Modellordner im Sandkasten (P17: nur so etwas laedt der Helfer)
+    H.GLINER_WURZEL = str(TMP / "gliner")
+    _gl_ok = TMP / "gliner" / "gliner_multi_pii-v1-1fcf13e85f4e"
+    _gl_ok.mkdir(parents=True)
+    (_gl_ok / ".fertig").write_text("x\n")
     _t = "Bitte rufen Sie Erika Mustermann zurueck."
     # Positivkontrolle: die Attrappe stellt den Fehler WIRKLICH her.
     os.environ["OMP_THREAD_LIMIT"] = "1"
     _torch.n = 8
     check(_GlinerAttrappe().predict_entities(_t, ["person"]) == [],
           "Positivkontrolle: Attrappe liefert leer bei torch 8 / Grenze 1")
-    _r = H.gliner([_t], ["person"], 0.5, "")
+    _r = H.gliner([_t], ["person"], 0.5, str(_gl_ok))
     check(_r and _r[0] and _t[_r[0][0]["start"]:_r[0][0]["end"]] == "Erika Mustermann",
           "mit OMP_THREAD_LIMIT=1 findet GLiNER den Namen (torch auf die Grenze gesetzt)", _r)
     check(_torch.n == 1, "torch-Threads = Grenze", _torch.n)
@@ -788,8 +808,28 @@ try:
     del os.environ["OMP_THREAD_LIMIT"]
     H._gliner_modell = None
     _torch.n = 8
-    H.gliner([_t], ["person"], 0.5, "")
+    H.gliner([_t], ["person"], 0.5, str(_gl_ok))
     check(_torch.n == 8, "ohne Grenze bleibt torch bei seiner Threadzahl", _torch.n)
+
+    print("\n── GLiNER nur aus geprueft abgelegtem Ordner (Befund Mythos 5.2, P17) ──")
+    check(_GlinerAttrappe.aufrufe and all(a["model_id"] == str(_gl_ok) and a["local_files_only"] is True
+                                          for a in _GlinerAttrappe.aufrufe),
+          "der Helfer laedt den Ordner lokal (Ordner als model_id, local_files_only)", _GlinerAttrappe.aufrufe)
+    (TMP / "gliner" / "ohne_marke").mkdir()
+    (TMP / "gliner" / "verweis").symlink_to(_gl_ok)
+    for _name, _m in (("Hub-Name", "urchade/gliner_multi_pii-v1"), ("leer", ""),
+                      ("fremder Ordner", "/etc"), ("Ordner ohne Marke", str(TMP / "gliner" / "ohne_marke")),
+                      ("Weg ueber ..", str(TMP / "gliner" / "x" / ".." / _gl_ok.name)),
+                      ("Verweis", str(TMP / "gliner" / "verweis")),
+                      ("tiefer", str(_gl_ok / "unter"))):
+        H._gliner_modell = None
+        _GlinerAttrappe.aufrufe.clear()
+        try:
+            H.gliner([_t], ["person"], 0.5, _m)
+            _fehl = None
+        except ValueError as _e:
+            _fehl = _e
+        check(_fehl is not None and not _GlinerAttrappe.aufrufe, f"abgewiesen ohne Laden: {_name}", _fehl)
 except Exception as e:  # noqa: BLE001
     sys.stdout = _vorher_out
     check(False, "GLiNER-Abschnitt lief durch", f"{type(e).__name__}: {e}")
@@ -915,6 +955,146 @@ asyncio.run(ablauf_p7())
 _sj = json.loads((ROOT / "skills" / "anonymisierer" / "skill.json").read_text(encoding="utf-8"))
 check("Bilder" in _sj.get("description", "") and "PDF" in _sj.get("description", ""),
       "skill.json nennt die Grenze (Bilder, Anhaenge ohne Vorschrift)")
+
+print("\n── GLiNER-Katalog: feste Revision, Pruefsumme, offline (Befund Mythos 5.2, P17) ──")
+import hashlib  # noqa: E402
+import os  # noqa: E402
+from backend import gliner_modell as GM  # noqa: E402
+
+_kat = GM.KATALOG.get(A.VORGABEN["gliner_modell"])
+check(_kat is not None, "Positivkontrolle: die Vorgabe des Skills steht im Katalog", list(GM.KATALOG))
+for _n, _e in GM.KATALOG.items():
+    for _q in (_e, _e["basis"]):
+        check(re.fullmatch(r"[0-9a-f]{40}", _q["revision"]) is not None, f"{_q['repo']}: feste Revision (Commit)")
+        for _d, (_g, _h) in _q["dateien"].items():
+            check(isinstance(_g, int) and _g > 0 and re.fullmatch(r"[0-9a-f]{64}", _h) is not None,
+                  f"{_q['repo']}/{_d}: Groesse und sha256")
+    _alle_d = set(_e["dateien"]) | set(_e["basis"]["dateien"])
+    check({"gliner_config.json", "pytorch_model.bin", "tokenizer_config.json", "spm.model", "config.json"} <= _alle_d,
+          f"{_n}: Tokenizer und Encoder-Konfiguration liegen bei (nichts wird nachgeladen)", sorted(_alle_d))
+check(GM.bereit("boese/modell") is None and GM.zustand("boese/modell")["bekannt"] is False
+      and GM.laden_starten("boese/modell") is False, "unbekannter Modellname: nichts wird geladen")
+
+# Ablegen im Sandkasten mit synthetischem Katalog (kleine Dateien, echte sha256)
+_inhalt = {"gliner_config.json": b'{"model_name": "microsoft/mdeberta-v3-base", "max_len": 384}',
+           "pytorch_model.bin": b"GEWICHTE" * 100, "config.json": b'{"model_type": "deberta-v2"}',
+           "spm.model": b"SPM" * 50, "tokenizer_config.json": b'{"vocab_type": "spm"}'}
+_sha = {k: (len(v), hashlib.sha256(v).hexdigest()) for k, v in _inhalt.items()}
+_vorher_gm = (GM.KATALOG, GM.WURZEL, os.environ.get("HF_HUB_CACHE"), sys.modules.get("backend.sprachausgabe"))
+GM.KATALOG = {"probe/modell": {"kennung": "probe-modell-0", "repo": "probe/modell", "revision": "a" * 40,
+                               "dateien": {k: _sha[k] for k in ("gliner_config.json", "pytorch_model.bin")},
+                               "basis": {"repo": "probe/basis", "revision": "b" * 40,
+                                         "dateien": {k: _sha[k] for k in ("config.json", "spm.model", "tokenizer_config.json")}}}}
+GM.WURZEL = TMP / "gm"
+_cache = TMP / "hfcache"
+os.environ["HF_HUB_CACHE"] = str(_cache)
+_HOLE: list = []
+
+
+def _hole_attrappe(url, ziel, groesse, sha256, melde=None):
+    """Wie sprachausgabe._hole: schreibt nur bei passender Pruefsumme, sonst ValueError."""
+    _HOLE.append(url)
+    name = url.rsplit("/", 1)[-1]
+    roh = _NETZ.get(name, b"")
+    if hashlib.sha256(roh).hexdigest() != sha256 or len(roh) != groesse:
+        raise ValueError("Pruefsumme passt nicht")
+    Path(ziel).write_bytes(roh)
+
+
+_sa = types.ModuleType("backend.sprachausgabe")
+_sa._hole = _hole_attrappe
+sys.modules["backend.sprachausgabe"] = _sa
+try:
+    def _in_cache(repo, rev, name, roh):
+        p = _cache / ("models--" + repo.replace("/", "--")) / "snapshots" / rev / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(roh)
+    # (a) alles im Cache, eine Datei dort veraendert -> diese kommt aus dem Netz
+    for _k in ("gliner_config.json", "pytorch_model.bin"):
+        _in_cache("probe/modell", "a" * 40, _k, _inhalt[_k])
+    for _k in ("config.json", "spm.model", "tokenizer_config.json"):
+        _in_cache("probe/basis", "b" * 40, _k, _inhalt[_k])
+    _in_cache("probe/modell", "a" * 40, "pytorch_model.bin", b"UNTERGESCHOBEN" * 10)
+    _NETZ = dict(_inhalt)
+    _o = GM.ablegen("probe/modell")
+    check(_HOLE == ["https://huggingface.co/probe/modell/resolve/" + "a" * 40 + "/pytorch_model.bin"],
+          "veraenderte Cache-Datei verworfen, nur sie kommt aus dem Netz – von der FESTEN Revision", _HOLE)
+    check((_o / "pytorch_model.bin").read_bytes() == _inhalt["pytorch_model.bin"], "abgelegt ist der gepruefte Inhalt")
+    check(GM.bereit("probe/modell") == _o and (_o / ".fertig").is_file(), "danach bereit")
+    _gc = json.loads((_o / "gliner_config.json").read_text())
+    check(_gc.get("model_name") == str(_o) and _gc.get("max_len") == 384,
+          "gliner_config: der Encoder kommt aus dem Ordner, sonst unveraendert", _gc)
+    check((_o / "gliner_config.orig.json").read_bytes() == _inhalt["gliner_config.json"], "Original liegt daneben")
+    check(all((_o / k).is_file() for k in ("spm.model", "tokenizer_config.json", "config.json")),
+          "Tokenizer und Encoder-Konfiguration liegen im Modellordner")
+    # (b) Groesse spaeter veraendert -> nicht mehr bereit
+    (_o / "pytorch_model.bin").write_bytes(b"x")
+    check(GM.bereit("probe/modell") is None, "eine veraenderte Datei: nicht mehr bereit")
+    # (c) weder Cache noch Netz liefern den richtigen Inhalt -> keine Marke, Fehler
+    shutil.rmtree(_cache)
+    _NETZ = {**_inhalt, "spm.model": b"falsch"}
+    _HOLE.clear()
+    try:
+        GM.ablegen("probe/modell")
+        _f = None
+    except ValueError as _e:
+        _f = _e
+    check(_f is not None and not (_o / ".fertig").exists() and GM.bereit("probe/modell") is None,
+          "falsche Pruefsumme aus dem Netz: abgebrochen, nicht bereit", _f)
+finally:
+    GM.KATALOG, GM.WURZEL = _vorher_gm[0], _vorher_gm[1]
+    if _vorher_gm[2] is None:
+        os.environ.pop("HF_HUB_CACHE", None)
+    else:
+        os.environ["HF_HUB_CACHE"] = _vorher_gm[2]
+    if _vorher_gm[3] is None:
+        sys.modules.pop("backend.sprachausgabe", None)
+    else:
+        sys.modules["backend.sprachausgabe"] = _vorher_gm[3]
+
+# Hilfsprozess startet offline – gemessen am Syntaxbaum von _Helfer._starten
+_an = ast.parse((ROOT / "backend" / "anonymisieren.py").read_text(encoding="utf-8"))
+_env = None
+for _kl in ast.walk(_an):
+    if isinstance(_kl, ast.AsyncFunctionDef) and _kl.name == "_starten":
+        for _st in ast.walk(_kl):
+            if isinstance(_st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "env" for t in _st.targets) \
+                    and isinstance(_st.value, ast.Dict):
+                _env = {ast.literal_eval(k): ast.literal_eval(v) for k, v in zip(_st.value.keys, _st.value.values)
+                        if isinstance(k, ast.Constant) and isinstance(v, ast.Constant)}
+check(_env is not None and "OMP_THREAD_LIMIT" in _env, "Positivkontrolle: Umgebung des Hilfsprozesses gefunden", _env)
+check(bool(_env) and _env.get("HF_HUB_OFFLINE") == "1" and _env.get("TRANSFORMERS_OFFLINE") == "1",
+      "Hilfsprozess laeuft offline (HF_HUB_OFFLINE, TRANSFORMERS_OFFLINE)", _env)
+
+
+async def ablauf_p17():
+    """GLiNER an, Modell nicht abgelegt: kein Auftrag an den Helfer, Luecke, Ablegen angestossen."""
+    gestartet = []
+    vorher = (GM.bereit, GM.laden_starten)
+    GM.bereit = lambda name: None
+    GM.laden_starten = lambda name: gestartet.append(name) or True
+    try:
+        skill(True, gliner=True, gliner_modell="urchade/gliner_multi_pii-v1", kategorien="person")
+        HELFER[0] = _Helfer()
+        tr = A.Tresor()
+        await A.maskieren_baum("Bitte rufen Sie Anna Schulz zurueck.", A.einstellungen(), tr)
+        ops = [a.get("op") for a in HELFER[0].auftraege]
+        check("gliner" not in ops and "pii" in ops, "kein GLiNER-Auftrag, solange das Modell nicht abgelegt ist", ops)
+        check("gliner" in tr.luecken, "die Luecke steht im Bericht", tr.luecken)
+        check(gestartet == ["urchade/gliner_multi_pii-v1"], "Ablegen wird angestossen", gestartet)
+        GM.bereit = lambda name: Path("/srv/probe/gliner/x")
+        HELFER[0] = _Helfer()
+        await A.maskieren_baum("Bitte rufen Sie Anna Schulz an.", A.einstellungen(), A.Tresor())
+        gl = [a for a in HELFER[0].auftraege if a.get("op") == "gliner"]
+        check(len(gl) == 1 and gl[0].get("modell") == "/srv/probe/gliner/x",
+              "abgelegt: der Helfer bekommt den ORDNER, nie den Hub-Namen", gl)
+    finally:
+        GM.bereit, GM.laden_starten = vorher
+        HELFER[0] = _Helfer()
+        skill(True)
+
+
+asyncio.run(ablauf_p17())
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nErgebnis: {OK} OK, {FAIL} FAIL")

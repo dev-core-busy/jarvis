@@ -12,7 +12,8 @@ Schutz gehoeren Code, ``.git`` und Python-Umgebung root, der Dienst schreibt nur
     * ``.git`` kommt frisch aus dem Repository (Deploy Key des Brokers), die Spitze muss
       mit einem zugelassenen Schluessel signiert sein, der laufende Stand ihr Vorfahre;
     * versionierte Dateien werden auf genau diesen Stand gesetzt, alles Unversionierte in
-      den Code-Ordnern wandert nach ``ABLAGE/aussortiert`` (wird benannt);
+      Baum (Positivliste ``BLEIBT``) wandert nach ``ABLAGE/aussortiert`` (wird benannt);
+      ``node_modules`` wird neu gebaut statt uebernommen;
     * Bytecode wird verworfen und von root neu erzeugt;
     * die venv wird NEU gebaut – aus requirements.lock, den Skill-Locks und den
       ``dependencies`` eingeschalteter Skills, nie aus dem Inhalt der alten.
@@ -78,12 +79,16 @@ GESUND_S = 300
 # Alte venv (2,5 GB) + neue + Baustand
 MIN_FREI = 8 * 1024 ** 3
 
-# Ordner, aus denen Python, Node oder eine Shell Programmcode laden. Unversionierte
-# Dateien darin gehoeren nicht zum Programm und werden beim Einschalten aussortiert.
-CODE_ORDNER = ("backend", "skills", "deploy", "services", "tests", "frontend/js", "frontend/css",
-               "frontend/addin", "browser-addon", "vorgaben", "go2rtc_setup")
-# Nicht versioniert, gehoert trotzdem dorthin
-BLEIBT = re.compile(r"(^|/)node_modules(/|$)|^frontend/js/vendor/")
+# Unversioniert und trotzdem Teil des Programms – eine POSITIVLISTE (Mythos P15, 2026-12-07).
+# Alles andere Unversionierte im Baum (ausser ``.git``, ``venv`` und den Ausnahmen des Dienstes)
+# wird beim Einschalten aussortiert. Bis dahin galt das nur fuer einige Code-Ordner: ein
+# eingeschleustes ``uvicorn/`` in der Wurzel (``python -m uvicorn`` laedt es aus dem
+# Arbeitsordner), eine Seite unter ``frontend/`` oder ``node_modules`` wurden root-eigen
+# uebernommen. ``vendor/`` (dotnet, Tika) und die Clippy-Figur stehen aus Lizenzgruenden nicht
+# im Repo; root fuehrt sie nie aus (Grenze im Modulkopf).
+BLEIBT = ("vendor/", "frontend/vendor/clippy/")
+# Werden beim Einschalten frisch geholt bzw. neu gebaut, nie geprueft uebernommen
+NEU_GEBAUT = (".git", "venv")
 
 # Schritte je Auftrag mit ihrem Anteil an der Dauer in Prozent (gemessen DEV 2026-12-03:
 # 384 s, davon 283 Laden/Bauen). Auftraege ohne Eintrag zeigen keinen Balken.
@@ -622,51 +627,91 @@ def versionierte(wurzel: Path, rev: str = "HEAD") -> set[str]:
     return {z for z in _git("ls-tree", "-r", "-z", "--name-only", rev, wurzel=wurzel).stdout.split("\0") if z}
 
 
+def _bleibt(rel: str) -> bool:
+    return any(rel == b[:-1] or rel.startswith(b) for b in BLEIBT)
+
+
+def _ueber_erlaubtem(rel: str) -> bool:
+    """Liegt unter diesem Ordner etwas aus der Positivliste oder eine Ausnahme? Dann wird er
+    durchlaufen statt als Ganzes aussortiert (``frontend/vendor`` ueber der Clippy-Figur)."""
+    return any(a.startswith(rel + "/") for a in (*BLEIBT, *cs.AUSNAHMEN))
+
+
 def fremde_dateien(verf: set[str]) -> list[str]:
-    """Unversionierte Dateien in den Code-Ordnern und lose Python-Dateien in der Wurzel."""
+    """Alles Unversionierte im ganzen Baum – ausser ``.git``, ``venv``, den Ausnahmen des
+    Dienstes und der Positivliste ``BLEIBT``.
+
+    Ein Ordner ohne versionierte Datei steht als EIN Eintrag da (``node_modules``, eine
+    fremde venv, ein Paketordner) und wird nicht durchlaufen; Verweise werden nie verfolgt.
+    ``__pycache__`` verwirft ``bytecode_erneuern``."""
+    mit_code: set[str] = set()
+    for p in verf:
+        p = os.path.dirname(p)
+        while p and p not in mit_code:
+            mit_code.add(p)
+            p = os.path.dirname(p)
     erg = []
-    for ordner in CODE_ORDNER:
-        for d, unter, dateien in os.walk(PROJECT_ROOT / ordner):
-            unter[:] = sorted(u for u in unter if u != "__pycache__")
-            rel_d = os.path.relpath(d, PROJECT_ROOT)
-            # Ein Verweis auf einen Ordner steht in ``unter`` und waere sonst unsichtbar
-            namen = sorted(dateien) + [u for u in unter if os.path.islink(os.path.join(d, u))]
-            for f in namen:
-                rel = f"{rel_d}/{f}"
-                if rel not in verf and not cs.ist_ausnahme(rel) and not BLEIBT.search(rel):
+    for d, unter, dateien in os.walk(PROJECT_ROOT):
+        rel_d = os.path.relpath(d, PROJECT_ROOT)
+        vor = "" if rel_d == "." else rel_d + "/"
+        weiter = []
+        for u in sorted(unter):
+            rel = vor + u
+            if u == "__pycache__" or (not vor and u in NEU_GEBAUT) or cs.ist_ausnahme(rel) or _bleibt(rel):
+                continue
+            # Ein Verweis auf einen Ordner steht in ``unter``; versioniert ist er eine Datei
+            if os.path.islink(os.path.join(d, u)) or (rel not in mit_code and not _ueber_erlaubtem(rel)):
+                if rel not in verf:
                     erg.append(rel)
-    for f in sorted(os.listdir(PROJECT_ROOT)):
-        if f.endswith((".py", ".pth", ".so", ".sh")) and f not in verf:
-            erg.append(f)
+                continue
+            weiter.append(u)
+        unter[:] = weiter
+        for f in sorted(dateien):
+            rel = vor + f
+            if rel not in verf and not cs.ist_ausnahme(rel) and not _bleibt(rel):
+                erg.append(rel)
+    return erg
+
+
+def node_skills(aussortiert: list[str]) -> list[str]:
+    """Skills, deren ``node_modules`` aussortiert wurde – sie werden neu gebaut, nicht uebernommen."""
+    weg = {r for r in aussortiert if r.endswith("/node_modules")}
+    erg = []
+    for m in sorted((PROJECT_ROOT / "skills").glob("*/skill.json")):
+        try:
+            befehle = json.loads(m.read_text(encoding="utf-8")).get("install_commands") or []
+        except (OSError, ValueError, AttributeError):
+            continue
+        if any(isinstance(c, dict) and c.get("creates") in weg for c in befehle):
+            erg.append(m.parent.name)
     return erg
 
 
 def aussortieren(liste: list[str]) -> Path | None:
     if not liste:
         return None
-    ziel = ABLAGE / "aussortiert" / time.strftime("%Y%m%d-%H%M%S")
+    # Eigener Ordner je Lauf – zwei Laeufe in derselben Sekunde treffen sonst denselben
+    ziel = ABLAGE / "aussortiert" / (time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3))
+    # Ordner ohne versionierte Datei stehen als Ganzes in der Liste: es bleibt kein leerer zurueck
     for rel in liste:
         _umlegen(PROJECT_ROOT / rel, ziel / rel)
-    # Leere Ordner eines aussortierten Skills mitnehmen
-    for rel in sorted({os.path.dirname(r) for r in liste}, key=len, reverse=True):
-        while rel and rel not in CODE_ORDNER:
-            try:
-                os.rmdir(PROJECT_ROOT / rel)
-            except OSError:
-                break
-            rel = os.path.dirname(rel)
     return ziel
 
 
 def bytecode_erneuern(verwerfen: bool = False) -> None:
-    """Der Dienst kann ``__pycache__`` nicht mehr schreiben; root uebersetzt (fuehrt nicht aus)."""
+    """Der Dienst kann ``__pycache__`` nicht mehr schreiben; root uebersetzt (fuehrt nicht aus).
+
+    Verworfen wird im GANZEN Baum (ausser venv, .git und den Ausnahmen): Bytecode, den Python
+    fuer aktuell haelt, laeuft statt der Quelle – auch unter ``tests/`` oder ``deploy/``."""
     ordner = [PROJECT_ROOT / o for o in ("backend", "skills") if (PROJECT_ROOT / o).is_dir()]
     if verwerfen:
-        for o in ordner:
-            for d, unter, _ in os.walk(o):
-                if "__pycache__" in unter:
-                    _weg(Path(d) / "__pycache__")
-                    unter.remove("__pycache__")
+        for d, unter, _ in os.walk(PROJECT_ROOT):
+            rel_d = os.path.relpath(d, PROJECT_ROOT)
+            vor = "" if rel_d == "." else rel_d + "/"
+            if "__pycache__" in unter:
+                _weg(Path(d) / "__pycache__")
+            unter[:] = [u for u in unter if u != "__pycache__" and not (not vor and u in NEU_GEBAUT)
+                        and not cs.ist_ausnahme(vor + u) and not os.path.islink(os.path.join(d, u))]
     _befehl([sys.executable, "-I", "-m", "compileall", "-q", "-j", "0", *ordner], still=True, timeout=600)
 
 
@@ -985,9 +1030,10 @@ def paketlauf(lauf: Lauf, art: str, skill: str) -> None:
     return None
 
 
-def node_pakete(lauf: Lauf, skill: str) -> None:
+def node_pakete(lauf: Lauf, skill: str, schritt: bool = True) -> None:
     """``npm``-Installation eines Skills (``install_commands``) – gebaut ohne Rechte, der
-    fertige ``node_modules``-Ordner wird root-eigen uebernommen."""
+    fertige ``node_modules``-Ordner wird root-eigen uebernommen. ``schritt=False``: als Zeile
+    im laufenden Vorgang (Einschalten), ohne eigenen Schritt."""
     for c in skill_manifest(PROJECT_ROOT, skill).get("install_commands") or []:
         argv, ort = c.get("cmd") or [], str(c.get("cwd") or "")
         if argv[:1] != ["npm"] or not re.fullmatch(r"(services|skills)/[A-Za-z0-9_-]+", ort) \
@@ -1004,7 +1050,7 @@ def node_pakete(lauf: Lauf, skill: str) -> None:
                 shutil.copyfile(ziel / f, arbeit / "node" / f)
             for p in [arbeit, *arbeit.rglob("*")]:
                 os.chown(p, konto.pw_uid, konto.pw_gid)
-            lauf.schritt("laden", f"Node-Pakete für {ort} werden geladen …")
+            (lauf.schritt if schritt else lambda _n, t: lauf.zeile(t))("laden", f"Node-Pakete für {ort} werden geladen …")
             r = _einheit(["/bin/bash", "-c", "cd /mnt/arbeit/node && HOME=/mnt/arbeit npm ci --omit=dev --no-fund --no-audit"],
                          [f"BindPaths={arbeit}:/mnt/arbeit", *_unter_verbergen()], konto=BAUKONTO, lauf=lauf)
             if r.returncode != 0:
@@ -1214,6 +1260,17 @@ def einschalten(lauf: Lauf) -> None:
             lauf.zeile(f"{len(aussortiert)} Datei(en) gehörten nicht zum Programm und liegen jetzt in {ablage_aus}")
         _weg(vorher / "venv")
     _weg(ABLAGE / "klon")
+    # node_modules wurde nicht uebernommen (P15): neu bauen. Ein Fehlschlag nimmt die
+    # Umstellung nicht zurueck – der Skill nennt den Weg (Pakete neu einspielen).
+    gebaut = False
+    for skill in node_skills(aussortiert):
+        try:
+            node_pakete(lauf, skill, schritt=False)
+            gebaut = True
+        except Fehler as e:
+            lauf.zeile(f"Node-Pakete für {skill} bitte über die Skill-Verwaltung neu einspielen: {e}")
+    if gebaut and bruecke:
+        _befehl(["systemctl", "restart", BRUECKE], still=True, timeout=180)
     lauf.schritt("festhalten", "Prüfsummen für die nächtliche Integritätsprüfung …")
     stand_festhalten()
     lauf.zeile("Der Programmcode gehört jetzt root")

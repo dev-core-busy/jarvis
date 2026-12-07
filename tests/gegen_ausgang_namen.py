@@ -50,6 +50,14 @@ VERFAELSCHUNGEN = [
     (NAMEN, "TCP: Wiederholung legt still",
      '            elif ((naechste - seq - len(daten)) & 0xFFFFFFFF) < 0x80000000:', '            elif False:'),
     (NAMEN, "TCP: Flags nicht aus dem Paket", '        flags = p[kopf + 13]\n', '        flags = 0x10\n'),
+    # Mythos P20: interne Adressen aus DNS-Antworten
+    (NAMEN, "Link-Local zugelassen", '    if not brauchbar(ip) or any(a in n for n in NIE):', '    if not brauchbar(ip):'),
+    (NAMEN, "privat auch fuer Muster", '    return "*" not in muster or not any(a in n for n in NUR_FEST)', '    return True'),
+    (NAMEN, "privat auch fuer feste Namen gesperrt", '    return "*" not in muster or not any(a in n for n in NUR_FEST)',
+     '    return not any(a in n for n in NUR_FEST)'),
+    (NAMEN, "Dienst traegt ohne Pruefung ein", '                    if not zulaessig(muster, ip):\n                        continue\n', ''),
+    (NAMEN, "Neuaufbau ohne Pruefung", ' and passt(muster, name) and zulaessig(muster, ip):', ' and passt(muster, name):'),
+    (NAMEN, "Carrier-NAT fehlt", '    "100.64.0.0/10",', ''),
     # Zusatz P8: nur Antworten auf vorgemerkte eigene Anfragen
     (NAMEN, "Antwort ohne Vormerkung uebernommen",
      "                if not f or not self._einloesen((proto, quelle, nach, f[0], f[2]), jetzt):", "                if False:"),

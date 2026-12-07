@@ -641,6 +641,7 @@ class _Req:
         self.scope = {}
         self.client = types.SimpleNamespace(host="192.0.2.7")
         self.base_url = "https://jarvis.beispiel.de/"
+        self.url = types.SimpleNamespace(scheme="https")
         self._body = body or {}
 
 
@@ -746,6 +747,7 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
               "_oidc_ursprung_sig", "_oidc_app_ursprung", "_oidc_app_parameter",
               "_oidc_office_ursprung", "_oidc_office_ursprung_zulaessig",
               "_oidc_app_freigabe", "oidc_app_bestaetigung", "oidc_app_bestaetigen",
+              "_oidc_nur_eigene_seite", "_oidc_fremde_seite_antwort",
               "_oidc_app_einloesen_ablauf", "_addin_postfach_verknuepfen", "logout", "oidc_start",
               "_oidc_braucht_2fa", "_oidc_bindung_festschreiben", "_totp_code_pruefen",
               "oidc_bindungen_lesen", "oidc_bindung_loesen", "_oidc_ad_claim"):
@@ -1443,16 +1445,21 @@ pruefe(set(O.APP_CODES._d) == _codes_vorher and "code" not in _ziel(r),
 pruefe("__Host-jarvis_oidc_schein" not in r.cookies, "Callback (App): kein Einloese-Schein im Cookie")
 
 
-def _bestaetigung(cookie, einst=None):
+EIGEN = {"sec-fetch-site": "same-origin"}     # wie fetch() der eigenen Bestaetigungsseite
+
+
+def _bestaetigung(cookie, einst=None, kopf=None):
     ns, _ = _ns(EINST if einst is None else einst)
-    r = asyncio.run(ns["oidc_app_bestaetigung"](_Req(cookies={"__Host-jarvis_app_ok": cookie})))
+    r = asyncio.run(ns["oidc_app_bestaetigung"](_Req(cookies={"__Host-jarvis_app_ok": cookie},
+                                                     headers=EIGEN if kopf is None else kopf)))
     return r, json.loads(bytes(r.body).decode() or "{}")
 
 
-def _bestaetigen(cookie, body, einst=None):
+def _bestaetigen(cookie, body, einst=None, kopf=None):
     ns, log = _ns(EINST if einst is None else einst)
     r = asyncio.run(ns["oidc_app_bestaetigen"](
-        _Req(cookies={"__Host-jarvis_app_ok": cookie} if cookie else {}, body=body)))
+        _Req(cookies={"__Host-jarvis_app_ok": cookie} if cookie else {}, body=body,
+             headers=EIGEN if kopf is None else kopf)))
     return r, json.loads(bytes(r.body).decode() or "{}"), log
 
 
@@ -1497,6 +1504,35 @@ for _rumpf, _fall in (({"bestaetigt": False}, "Abbrechen"), ({"bestaetigt": "tru
              "N5: %s -> fehler=abgebrochen an den Client, KEIN Code" % _fall, str(d))
 pruefe(any(a == "anmeldung_fehlgeschlagen" and kw.get("ergebnis") == "abgebrochen"
            for a, kw in log["sicherheit"]), "N5: Ablehnung steht im Sicherheitsprotokoll")
+# ── P18 (Befund Mythos 5.2, 2026-12-07): nur die EIGENE Seite, nicht nur dieselbe Site ──
+# SameSite=Lax schickt das Cookie auch von einer Nachbaradresse derselben Domaene; steht sie
+# in cors_origins, liest sie die Antwort samt Code. Gemessen mit GUELTIGEM Cookie – sonst
+# waere die Abweisung die des Cookies (401), nicht die des Ursprungs.
+r, log = _callback_app(APP)
+_k18 = (r.cookies.get("__Host-jarvis_app_ok") or (None,))[0]
+r, d = _bestaetigung(_k18)
+pruefe(r.status_code == 200, "P18: Positivkontrolle – das Cookie ist gueltig, die eigene Seite liest")
+_FREMD = {"same-site": {"sec-fetch-site": "same-site", "origin": "https://andere.beispiel.de"},
+          "cross-site": {"sec-fetch-site": "cross-site", "origin": "https://boese.example"},
+          "none": {"sec-fetch-site": "none"},
+          "ohne Kopf, fremder Origin": {"origin": "https://andere.beispiel.de"},
+          "ohne Kopf, anderes Schema": {"origin": "http://jarvis.beispiel.de"},
+          "ohne Kopf und Origin": {}}
+for _fall, _kopf in _FREMD.items():
+    r, d = _bestaetigung(_k18, kopf=_kopf)
+    pruefe_d(r.status_code == 403 and "konto" not in d, "P18: Abfrage von %s abgewiesen" % _fall, str(d))
+    _vor = set(O.APP_CODES._d)
+    r, d, log = _bestaetigen(_k18, {"bestaetigt": True}, kopf=_kopf)
+    pruefe_d(r.status_code == 403 and "ziel" not in d and set(O.APP_CODES._d) == _vor,
+             "P18: Bestaetigen von %s -> kein Code" % _fall, str(d))
+r, d = _bestaetigung(_k18)
+pruefe(r.status_code == 200, "P18: die abgewiesenen Versuche verbrauchen die Freigabe nicht")
+r, d, log = _bestaetigen(_k18, {"bestaetigt": True}, kopf={"origin": "https://jarvis.beispiel.de"})
+pruefe_d(r.status_code == 200 and "code=" in d.get("ziel", ""),
+         "P18: Browser ohne Sec-Fetch-Site mit eigenem Origin wird bedient", str(d))
+pruefe("Die Anmeldung lässt sich nur auf der Bestätigungsseite bestätigen." in
+       (ROOT / "backend" / "server_texte.json").read_text(encoding="utf-8"), "P18: Satz in server_texte.json")
+
 _BR = dict(APP, art="browser", rueck=CHROME)
 r, log = _callback_app(_BR)
 pruefe(_ziel(r) == "/idp-bestaetigen", "N5: Browser-Erweiterung ebenfalls ueber die Bestaetigung")

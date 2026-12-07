@@ -3018,6 +3018,12 @@
    "en": "Reading the mailbox by the add-in is not switched on (Settings → E-mail).",
    "fr": "La lecture de la boîte aux lettres par le complément n'est pas activée (Paramètres → E-mail).",
    "nl": "Het lezen van het postvak door de invoegtoepassing is niet ingeschakeld (Instellingen → E-mail)."
+  },
+  {
+   "de": "Die Anmeldung lässt sich nur auf der Bestätigungsseite bestätigen.",
+   "en": "The sign-in can only be confirmed on the confirmation page.",
+   "fr": "La connexion ne peut être confirmée que sur la page de confirmation.",
+   "nl": "De aanmelding kan alleen op de bevestigingspagina worden bevestigd."
   }
  ]
 }

@@ -244,6 +244,26 @@ def _code_fix_pfad(file: str) -> Optional[Path]:
     return pfad
 
 
+def _report_pfad(report_id: str) -> Optional[Path]:
+    """Pfad eines Lernberichts – nur ein Name direkt in REPORTS_DIR, sonst None.
+
+    ANLASS (Mythos P20, 2026-12-07): ``REPORTS_DIR / report_id`` ohne Pruefung –
+    ``../../instructions/tools.md`` haengte Text an eine Anweisungsdatei an, an der
+    Modellpruefung von ``apply_instruction`` vorbei. EINE Schranke am AUFGELOESTEN
+    Pfad (wie ``_code_fix_pfad``): sie faengt ``..``, absolute Pfade, Unterordner und
+    Verweise nach draussen in einem Zug; dazu nur ``.md``."""
+    rid = str(report_id or "")
+    if not rid.endswith(".md"):
+        return None
+    pfad = REPORTS_DIR / rid
+    try:
+        if pfad.resolve().parent != REPORTS_DIR.resolve():
+            return None
+    except (OSError, ValueError):
+        return None
+    return pfad
+
+
 # ─── Haupt-Tool ──────────────────────────────────────────────────────────────
 
 class ReflectionTool(BaseTool):
@@ -527,13 +547,17 @@ class ReflectionTool(BaseTool):
         if not report_id or not new_status:
             return "❌ report_id und new_status sind Pflicht."
 
-        rpath = REPORTS_DIR / report_id
-        if not rpath.exists():
+        if new_status not in STATUSES:
+            return f"❌ Unbekannter Status: {new_status[:40]} (erlaubt: {', '.join(STATUSES)})"
+        rpath = _report_pfad(report_id)
+        if rpath is None:
+            return "❌ report_id muss ein Dateiname aus list_reports sein (ohne Pfad)."
+        if not rpath.is_file():
             return f"❌ Report nicht gefunden: {report_id}"
 
         content = rpath.read_text(encoding="utf-8")
         # Status-Zeile aktualisieren
-        content = re.sub(r'\*\*Status:\*\* \w+', f'**Status:** {new_status}', content)
+        content = re.sub(r'\*\*Status:\*\* \w+', lambda _m: f'**Status:** {new_status}', content)
         # Status-Verlauf anhaengen
         now = datetime.now().strftime("%Y-%m-%d %H:%M")
         entry = f"- {now}: Status → {new_status}" + (f" – {note}" if note else "")

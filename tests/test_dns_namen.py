@@ -48,6 +48,16 @@ class NoAnswer(Exception):
 gefragt: list[str] = []
 ANTWORT = {"192.0.2.1": ["server.beispiel.de."], "192.0.2.2": NXDOMAIN, "192.0.2.3": NoAnswer,
            "192.0.2.4": TimeoutError, "192.0.2.5": ["b.beispiel.de.", "a.beispiel.de."], "2001:db8::1": ["sechs.beispiel.de."]}
+# Vorwaertseintraege (Name, Typ) -> Adressen oder Ausnahme (Mythos P20: FCrDNS)
+VORWAERTS = {("server.beispiel.de", "A"): ["192.0.2.1"], ("a.beispiel.de", "A"): ["192.0.2.5"],
+             ("b.beispiel.de", "A"): ["198.51.100.1", "192.0.2.5"], ("sechs.beispiel.de", "AAAA"): ["2001:db8:0:0::1"],
+             # P20: PTR behauptet einen fremden Namen
+             ("bank.beispiel.de", "A"): ["198.51.100.99"], ("weg.beispiel.de", "A"): NXDOMAIN,
+             ("langsam.beispiel.de", "A"): TimeoutError, ("halb.beispiel.de", "A"): ["192.0.2.12"],
+             ("sechs.beispiel.de", "A"): ["192.0.2.13"]}
+ANTWORT.update({"192.0.2.10": ["bank.beispiel.de.", "weg.beispiel.de."], "192.0.2.11": ["langsam.beispiel.de."],
+                "192.0.2.12": ["halb.beispiel.de.", "bank.beispiel.de."], "192.0.2.13": ["sechs.beispiel.de."]})
+vorwaerts: list = []
 
 
 class Resolver:
@@ -65,6 +75,14 @@ class Resolver:
         if isinstance(a, type):
             raise a()
         return [types.SimpleNamespace(target=z) for z in a]
+
+    async def resolve(self, qname, rdtype="A", *args, **kwargs):
+        """Wie dnspython 2.x: Antwort iterierbar, je Eintrag ``.address``."""
+        vorwaerts.append((str(qname), str(rdtype)))
+        a = VORWAERTS.get((str(qname), str(rdtype)), NoAnswer)
+        if isinstance(a, type):
+            raise a()
+        return [types.SimpleNamespace(address=z) for z in a]
 
 
 dns = types.ModuleType("dns")
@@ -96,9 +114,21 @@ check("IPv6", e.get("2001:db8::1") == "sechs.beispiel.de", e)
 check("kein Eintrag = leer (NXDOMAIN und NoAnswer)", e.get("192.0.2.2") == "" and e.get("192.0.2.3") == "", e)
 check("Zeitablauf = None, nicht leer", "192.0.2.4" in e and e["192.0.2.4"] is None, e)
 
+check("Positivkontrolle: Namen wurden vorwaerts nachgeschlagen",
+      ("server.beispiel.de", "A") in vorwaerts and ("sechs.beispiel.de", "AAAA") in vorwaerts, vorwaerts)
+
+print("[1b] Vorwaertsbestaetigung (Mythos P20)")
+check("PTR auf fremde Namen (zeigen woanders hin / gibt es nicht) = kein Name",
+      e.get("192.0.2.10") == "", e.get("192.0.2.10"))
+check("Vorwaertsabfrage scheitert = None (nicht gemerkt)", "192.0.2.11" in e and e["192.0.2.11"] is None, e.get("192.0.2.11"))
+check("nur der bestaetigte von zwei Namen", e.get("192.0.2.12") == "halb.beispiel.de", e.get("192.0.2.12"))
+check("IPv4 fragt A, nicht AAAA (sechs.beispiel.de zeigt per A auf die Adresse)",
+      e.get("192.0.2.13") == "sechs.beispiel.de", e.get("192.0.2.13"))
+check("Adresse in anderer Schreibweise gilt (2001:db8:0:0::1)", e.get("2001:db8::1") == "sechs.beispiel.de", e)
+
 print("[3] Merken")
 e = frage(list(ANTWORT))
-check("nur der Fehlschlag wird erneut gefragt", gefragt == ["192.0.2.4"], gefragt)
+check("nur die Fehlschlaege werden erneut gefragt", gefragt == ["192.0.2.4", "192.0.2.11"], gefragt)
 check("Gemerktes kommt an", e.get("192.0.2.1") == "server.beispiel.de" and e.get("192.0.2.2") == "", e)
 m._gemerkt.update({ip: (t - m._GUELTIG_S - 1, n) for ip, (t, n) in m._gemerkt.items()})
 frage(["192.0.2.1"])

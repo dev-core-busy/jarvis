@@ -80,6 +80,7 @@ DATEI = WURZEL / "data" / "logs" / "zugriff.jsonl"
 
 WIEDERHOLUNG_S = 900          # Fenster fuer zusammengefasste lesende Abrufe
 WERT_MAX = 120                # Zeichen je Parameterwert
+PFAD_MAX = 300                # Zeichen des Pfads (Mythos P20: 50 x 60 KB = 3 MB je Zeile)
 PARAM_MAX = 20                # Parameter je Zeile
 UA_MAX = 160                  # Zeichen des User-Agent
 SYSLOG_KENNUNG = "jarvis-zugriff"
@@ -251,6 +252,11 @@ def _pfad_geschwaerzt(pfad: str, params: dict, roh: dict) -> str:
     return pfad
 
 
+def _pfad_kurz(pfad: str) -> str:
+    """Pfad auf PFAD_MAX Zeichen kappen (mit Marke, damit es sichtbar bleibt)."""
+    return pfad if len(pfad) <= PFAD_MAX else pfad[:PFAD_MAX] + "…"
+
+
 # ─── Middleware ────────────────────────────────────────────────────────────
 
 class ZugriffsMiddleware:
@@ -312,7 +318,9 @@ def erfassen(scope, halter: dict, status: int, groesse: int, beginn: float,
     methode = str(scope.get("method") or "").upper()
     pfad = str(scope.get("path") or "")
     muster, beschreibung, roh_params = _route(scope)
-    nur_namen = _sensibel()
+    # Das Merkmal selbst ist nach der Antwort zurueckgesetzt – die Klammer
+    # (``sensibel.scope``/``anfrage``) vermerkt es am Halter (Mythos P20).
+    nur_namen = _sensibel() or bool(halter.get("sensibel"))
     pp = parameter(roh_params.items(), nur_namen)
     try:
         qs = parse_qsl((scope.get("query_string") or b"").decode("latin-1"),
@@ -328,7 +336,8 @@ def erfassen(scope, halter: dict, status: int, groesse: int, beginn: float,
          "sitzung": halter.get("sitzung", ""),
          "ip": ip,
          "methode": methode,
-         "pfad": _pfad_geschwaerzt(pfad, pp, roh_params),
+         "pfad": _pfad_kurz(muster if (nur_namen and muster) else
+                            _pfad_geschwaerzt(pfad, pp, roh_params)),
          "status": int(status or 0),
          "dauer_ms": int((ende - beginn) * 1000),
          "bytes": int(groesse or 0)}

@@ -177,6 +177,61 @@ z = zeilen()
 pruefe(len(z) == 1 and z[0].get("benutzer") == "max" and z[0].get("sitzung") == "a1b2c3d4e5f6",
        "der erste Vermerk gilt (ein zweites Token in derselben Anfrage ueberschreibt nicht)")
 
+# ── 1b. Sensibler Lauf und Pfadlaenge (Mythos P20) ─────────────────────────
+print("[1b] sensibler Lauf, Pfadlaenge")
+from backend import sensibel as SENS  # noqa: E402
+
+
+def app_sensibel(art):
+    """Endpunkt, der einen sensiblen Lauf oeffnet und wieder schliesst – bevor
+    die Middleware die Zeile schreibt (wie die Track-/Chat-Endpunkte)."""
+    async def app(sc, receive, send):
+        async def innen():
+            ZL.vermerken("max", 1, "a1b2c3d4e5f6")
+            if art == "anfrage":
+                async with SENS.anfrage(True):
+                    pass
+            elif art == "scope":
+                with SENS.scope(True):
+                    pass
+        await asyncio.create_task(innen())
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"x"})
+    return app
+
+
+for art in ("anfrage", "scope"):
+    leeren()
+    fahre(app_sensibel(art), scope(pfad="/api/x/INHALTPFAD77", methode="POST",
+                                    query=b"q=VERTRAULICH789"))
+    roh = ZL.DATEI.read_text() if ZL.DATEI.exists() else ""
+    z = zeilen()
+    if len(z) != 1:
+        abbruch(f"Positivkontrolle sensibel/{art}: eine Zeile erwartet, {len(z)}")
+    pruefe(z[0].get("sensibel") is True, f"{art}: Zeile traegt das Merkmal sensibel")
+    pruefe("VERTRAULICH789" not in roh and (z[0].get("query") or {}).get("q") == "…",
+           f"{art}: Wert des Adressparameters steht nicht in der Datei")
+    pruefe("INHALTPFAD77" not in roh and z[0].get("pfad") == "/api/x",
+           f"{art}: statt des Pfads steht das Routenmuster")
+
+# Gegenkontrolle: dieselbe Anfrage ohne sensiblen Lauf zeigt den Wert
+leeren()
+fahre(app_sensibel("keiner"), scope(pfad="/api/x/INHALTPFAD77", methode="POST",
+                                     query=b"q=VERTRAULICH789"))
+roh = ZL.DATEI.read_text() if ZL.DATEI.exists() else ""
+pruefe("VERTRAULICH789" in roh and "INHALTPFAD77" in roh and "sensibel" not in roh,
+       "Gegenkontrolle: ohne sensiblen Lauf stehen Wert und Pfad da")
+
+# Pfadlaenge: 60 KB Pfad -> gekappt
+leeren()
+fahre(app_mit(), scope(pfad="/api/x/" + "A" * 60_000))
+z = zeilen()
+pruefe(len(z) == 1 and len(z[0].get("pfad", "")) <= ZL.PFAD_MAX + 1
+       and z[0].get("pfad", "").startswith("/api/x/AAA"),
+       f"Pfad auf {ZL.PFAD_MAX} Zeichen gekappt (60 KB angefragt)")
+pruefe(ZL.DATEI.stat().st_size < 4000 if ZL.DATEI.exists() else False,
+       "Zeile bleibt klein")
+
 # ── 2. Geheimnisse ──────────────────────────────────────────────────────────
 print("[2] Geheimnisse")
 leeren()

@@ -471,7 +471,8 @@
                     : T('af.adressen_keine', 'noch nicht nachgeschlagen')), h: (a.adressen || []).join('\n') });
             });
             adressen(el.value).forEach(function (ip) {
-                if (self._namen[ip]) zeilen.push({ t: ip + ' = ' + self._namen[ip], h: '' });
+                // Nur eine Angabe des Adressinhabers (Rueckwaertsaufloesung) – nie als Tatsache
+                if (self._namen[ip]) zeilen.push({ t: ip + ' = ' + T('af.name_ptr', 'vermutlich {n}').replace('{n}', self._namen[ip]), h: '' });
             });
             var mehr = zeilen.slice(MAX_UNTER);
             box.textContent = '';

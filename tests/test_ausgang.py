@@ -325,7 +325,9 @@ FAELLE = {
     "Name zu lang": "erlaube root tcp 443 " + "a." * 60 + "beispiel.de\n",
     "Namensteil zu lang": "erlaube root tcp 443 " + "a" * 64 + ".beispiel.de\n",
     "Muster ueber eine ganze Endung": "erlaube root tcp 443 *.de\n",
-    "Muster, das fremde Namen trifft": "erlaube root tcp 443 *beispiel.de\n",
+    # Seit P20 faengt "*beispiel.de" auch die Public-Suffix-Pruefung (fester Teil "de") –
+    # ".local" steht nicht in der Liste, hier traegt allein die Regel "letzte zwei Teile fest"
+    "Muster, das fremde Namen trifft": "erlaube root tcp 443 *firma.local\n",
     "Muster am Ende": "erlaube root tcp 443 api.*\n",
     "Adresse mit *": "erlaube root tcp 443 192.0.2.*\n",
     "Adresse unvollstaendig": "erlaube root tcp 443 192.0.2\n",
@@ -349,6 +351,29 @@ for name, text in FAELLE.items():
 for text, sagt in (("server", "unvollstaendig"), ("*.de", "letzten beiden"), ("192.0.2.300", "Ziel ungueltig"), ("192.0.2", "Ziel ungueltig")):
     _, _, err = zeigen(f"erlaube root tcp 443 {text}\n")
     check(f"'{text}': der Grund sagt, was fehlt ({sagt})", sagt in err, err)
+# Mythos P20: Muster unter einer oeffentlichen Endung (Public-Suffix-Liste)
+PSL = Path(os.environ.get("JARVIS_AUSGANG_PSL", "/usr/share/publicsuffix/public_suffix_list.dat"))
+if not PSL.is_file():
+    abbruch(f"Public-Suffix-Liste fehlt ({PSL}) – Paket publicsuffix")
+for muster in ("*.co.uk", "*.github.io", "*.s3.amazonaws.com", "x*.github.io", "x*y.github.io", "a.*.github.io",
+               "*.eu-west-1.compute.amazonaws.com"):
+    rc, satz, err = zeigen(f"erlaube root tcp 443 {muster}\n")
+    check(f"'{muster}' unter oeffentlicher Endung abgewiesen", rc != 0 and "table" not in satz
+          and "kann jeder Namen anlegen" in err, f"rc={rc} {err[-200:]}")
+for muster in ("*.beispiel.de", "*.konto.github.io", "*.www.ck", "a*b.konto.github.io"):
+    rc, satz, err = zeigen(f"erlaube root tcp 443 {muster}\n")
+    check(f"'{muster}' (eigener Name vor der Endung bzw. Ausnahmeregel) angenommen",
+          rc == 0 and "table" in satz, f"rc={rc} {err[-200:]}")
+with tempfile.TemporaryDirectory() as d:
+    konf = Path(d) / "ausgang.conf"
+    konf.write_text("erlaube root tcp 443 *.beispiel.de\n")
+    env = dict(os.environ, JARVIS_AUSGANG_CONF=str(konf), JARVIS_AUSGANG_PSL=str(Path(d) / "fehlt.dat"))
+    p_ = subprocess.run(["bash", str(SKRIPT), "--zeigen"], capture_output=True, text=True, timeout=30, env=env)
+    check("ohne Public-Suffix-Liste: Muster mit * abgewiesen (fail-closed)",
+          p_.returncode != 0 and "table" not in p_.stdout and "publicsuffix" in p_.stderr, p_.stderr[-200:])
+    konf.write_text("erlaube root tcp 443 api.beispiel.de\n")
+    p_ = subprocess.run(["bash", str(SKRIPT), "--zeigen"], capture_output=True, text=True, timeout=30, env=env)
+    check("ohne Public-Suffix-Liste: fester Name weiter angenommen", p_.returncode == 0, p_.stderr[-200:])
 rc, satz, err = zeigen(None)
 check("fehlende Datei: Fehler, kein Satz", rc != 0 and "table" not in satz, f"rc={rc}")
 
@@ -388,6 +413,12 @@ q = [a["queue"] for r in dns for a in r.get("expr", []) if "queue" in a]
 check("… an die Warteschlange des Dienstes, mit bypass (ohne Dienst geht DNS weiter)",
       len(q) == 1 and q[0].get("num") == 4711 and "bypass" in str(q[0].get("flags")), q)
 check("… nur Antworten auf eigene Anfragen", "ct direction reply" in satz)
+fr = [o["rule"] for o in liste if "rule" in o and o["rule"].get("chain") == "dnsfrage"] if rc2 == 0 else []
+kfr = next((o["chain"] for o in liste if "chain" in o and o["chain"].get("name") == "dnsfrage"), {}) if rc2 == 0 else {}
+qf = [a["queue"] for r in fr for a in r.get("expr", []) if "queue" in a]
+check("DNS-Anfragen (Mythos P8): Kette am Hook output, verwirft nichts, mit bypass",
+      kfr.get("hook") == "output" and kfr.get("policy") == "accept" and len(qf) == 1
+      and qf[0].get("num") == 4711 and "bypass" in str(qf[0].get("flags")), (kfr, qf))
 
 konten = {p.pw_name: p.pw_uid for p in pwd.getpwall()}
 rc, satz, err = zeigen("erlaube sys* tcp 443 192.0.2.1\nerlaube roo* tcp 443 192.0.2.1\n")

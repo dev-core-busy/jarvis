@@ -7068,10 +7068,34 @@ def _oidc_app_freigabe(request: Request, nehmen: bool) -> dict | None:
     return _oidc.APP_FREIGABEN.nehmen(k) if nehmen else _oidc.APP_FREIGABEN.lesen(k)
 
 
+def _oidc_nur_eigene_seite(request: Request) -> bool:
+    """Kommt die Anfrage von einer Seite DIESES Servers? (Befund Mythos 5.2, P18)
+
+    ``SameSite=Lax`` haelt nur fremde SITES ab: eine andere Adresse derselben
+    registrierbaren Domaene schickt das Cookie bei ``fetch`` mit, und steht sie in
+    ``cors_origins``, kann sie die Antwort samt Einmal-Code LESEN. Verlangt wird
+    ``Sec-Fetch-Site: same-origin``; ein Browser ohne diesen Kopf braucht einen
+    ``Origin`` gleich dem eigenen (fehlt auch der, gilt die Anfrage als fremd)."""
+    sfs = request.headers.get("sec-fetch-site")
+    if sfs is not None:
+        return sfs.strip().lower() == "same-origin"
+    herkunft, host = request.headers.get("origin", ""), request.headers.get("host", "")
+    return bool(herkunft and host) and herkunft == f"{request.url.scheme}://{host}"
+
+
+def _oidc_fremde_seite_antwort() -> JSONResponse:
+    return JSONResponse({"success": False,
+                         "error": "Die Anmeldung lässt sich nur auf der Bestätigungsseite bestätigen."},
+                        status_code=403, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/login/oidc/app-bestaetigung")
 async def oidc_app_bestaetigung(request: Request):
     """Fuer die Bestaetigungsseite: welcher Client meldet sich als welches Konto
-    an (Befund Mythos 5.2, N5). Nur mit dem Cookie aus dem Callback."""
+    an (Befund Mythos 5.2, N5). Nur mit dem Cookie aus dem Callback und nur von
+    einer eigenen Seite (P18)."""
+    if not _oidc_nur_eigene_seite(request):
+        return _oidc_fremde_seite_antwort()
     eintrag = _oidc_app_freigabe(request, nehmen=False)
     if eintrag is None:
         return JSONResponse({"success": False, "abgelaufen": True,
@@ -7091,9 +7115,13 @@ async def oidc_app_bestaetigen(request: Request):
     dorthin (Rueckkehr des Clients mit ``code`` bzw. ``fehler=abgebrochen``).
 
     Ohne das Cookie aus dem Callback gibt es nichts zu bestaetigen: eine fremde
-    Seite kann die Anfrage nicht mit dem Cookie schicken (``SameSite=Lax``,
-    POST), ein zugeschickter Link fuehrt nur bis zur Seite mit der Frage."""
+    Site kann die Anfrage nicht mit dem Cookie schicken (``SameSite=Lax``,
+    POST), ein zugeschickter Link fuehrt nur bis zur Seite mit der Frage. Eine
+    Seite derselben Site (``cors_origins``) haelt ``_oidc_nur_eigene_seite`` ab
+    (P18) – VOR dem Verbrauch der Freigabe, sonst koennte sie sie verbrennen."""
     from backend import oidc_anmeldung as _oidc
+    if not _oidc_nur_eigene_seite(request):
+        return _oidc_fremde_seite_antwort()
     ip = request.client.host if request.client else "unknown"
     if not _check_rate_limit(ip):
         return JSONResponse({"success": False,

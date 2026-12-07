@@ -272,6 +272,40 @@ for name in ("data/settings.json", "backend/broker/ops.py", "../x.py", "/etc/pas
           not m.aufrufe and r.startswith("❌"), r)
 check("Broker-Code unveraendert", (be / "broker" / "ops.py").read_text() == "WERT = 1\n")
 
+# ═══ 3b. reflection update_report – nur Berichte (Mythos P20) ══════════════
+print("\n[3b] reflection update_report – nur ein Berichtsname, kein Pfad")
+rf.REPORTS_DIR = rf.LEARNINGS_DIR / "reports"
+rf.PROPOSALS_DIR = rf.LEARNINGS_DIR / "proposals"
+rf.INDEX_FILE = rf.LEARNINGS_DIR / "index.json"
+for n in ("REPORTS_DIR", "PROPOSALS_DIR", "INDEX_FILE"):
+    if not im_sandkasten(getattr(rf, n)):
+        abbruch(f"reflection.{n} zeigt aus dem Sandkasten")
+rf.REPORTS_DIR.mkdir(parents=True)
+bericht = "2026-12-07_10-00_probe-öäü.md"
+(rf.REPORTS_DIR / bericht).write_text("# Lernbericht\n**Status:** offen\n", encoding="utf-8")
+r = werkzeug._update_report(report_id=bericht, new_status="korrigiert", status_note="T")
+inhalt = (rf.REPORTS_DIR / bericht).read_text(encoding="utf-8")
+check("Positivkontrolle: Bericht bekommt den neuen Status",
+      "**Status:** korrigiert" in inhalt and r.startswith("✅"), r)
+if "**Status:** korrigiert" not in inhalt:
+    abbruch("Positivkontrolle update_report: Bericht wird gar nicht geschrieben")
+tools_vorher = (inst / "tools.md").read_text()
+(rf.REPORTS_DIR / "raus.md").symlink_to(inst / "tools.md")
+for rid in ("../../instructions/tools.md", "../index.json", "/etc/x.md",
+            str(inst / "tools.md"), "unter/x.md", "..\\x.md", "raus.md", ".versteckt.md",
+            "x.md\n", "x.txt"):
+    r = werkzeug._update_report(report_id=rid, new_status="offen", status_note="BOESE")
+    check(f"report_id {rid!r} → abgewiesen", r.startswith("❌")
+          and (inst / "tools.md").read_text() == tools_vorher, r)
+check("Anweisungsdatei unveraendert", (inst / "tools.md").read_text() == tools_vorher)
+(rf.REPORTS_DIR / "notiz.txt").write_text("frei\n")
+r = werkzeug._update_report(report_id="notiz.txt", new_status="offen", status_note="BOESE")
+check("Datei ohne .md im Berichtsordner → abgewiesen",
+      r.startswith("❌") and (rf.REPORTS_DIR / "notiz.txt").read_text() == "frei\n", r)
+r = werkzeug._update_report(report_id=bericht, new_status="offen\\1 BOESE", status_note="")
+check("unbekannter Status → abgewiesen, Bericht unveraendert",
+      r.startswith("❌") and "BOESE" not in (rf.REPORTS_DIR / bericht).read_text(encoding="utf-8"), r)
+
 # ═══ 4. cognitive_evolution ════════════════════════════════════════════════
 print("\n[4] cognitive_evolution – nur gepruefte, unveraenderte Vorschlaege")
 ev.PROJECT_ROOT = SANDKASTEN / "proj"

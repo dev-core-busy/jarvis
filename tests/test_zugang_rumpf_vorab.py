@@ -471,8 +471,40 @@ rg.BUCH.empfangen = _empf
 a, g = lauf("/platz", t, n, kopf_extra=GUT, ziel=app2, ohne_laenge=True)
 check("Platz faellt waehrend des Empfangs (ohne Ankuendigung) -> 507", a["status"] == 507, (a["status"], a["body"][:160]))
 check("... Abbruch frueh (%.0f MB von 64 MB gelesen)" % (g["n"] / MB), g["n"] < 32 * MB, g)
+# P19 (Befund Mythos 5.2, 2026-12-07): angekuendigt ist nicht gesendet
+stand["n"] = 0
+a, g = lauf("/platz", t, n, kopf_extra=GUT, ziel=app2)
+check("Platz faellt waehrend des Empfangs (MIT Ankuendigung) -> 507", a["status"] == 507, (a["status"], a["body"][:160]))
+check("... Abbruch frueh (%.0f MB von 64 MB gelesen)" % (g["n"] / MB), g["n"] < 32 * MB, g)
+
+
+def frei_knapp(pfad):
+    # nach 16 MB: noch 10 MB ueber der Reserve – genug fuer "nichts mehr", zu wenig fuer den REST
+    return 100 * 1024 * MB if stand["n"] < 16 * MB else 2 * 1024 * MB + 10 * MB
+
+
+rg.BUCH._frei = frei_knapp
+stand["n"] = 0
+a, g = lauf("/platz", t, n, kopf_extra=GUT, ziel=app2)
+check("Platz reicht nicht mehr fuer den angekuendigten REST -> 507", a["status"] == 507, (a["status"], a["body"][:160]))
 rg.BUCH.empfangen = _alt_empf
 rg.BUCH._frei = lambda pfad: FREI["n"]
+FREI["n"] = 50 * 1024 * MB                  # ohne P19: 50 - 2 - 48 GB = 0 -> jeder Upload 507
+stau = rg.BUCH.anmelden(48 * 1024 * MB)       # 48 GB angekuendigt, nichts gesendet
+t, n = multipart_teile(5 * MB)
+a, g = lauf("/platz", t, n, kopf_extra=GUT, ziel=app2)
+check("P19: fremde Ankuendigung OHNE Daten blockiert keinen anderen Upload (5 MB -> 200)",
+      a["status"] == 200, (a["status"], a["body"][:120]))
+check("P19: sie belegt nur den Vorschuss", rg.BUCH._fremd_offen(-1) == rg.VORSCHUSS, rg.BUCH._fremd_offen(-1))
+rg.BUCH.empfangen(stau, 20 * 1024 * MB)       # sobald Daten fliessen, waechst die Belegung
+check("P19: gesendet 20 GB -> belegt 20 GB + Vorschuss",
+      rg.BUCH._fremd_offen(-1) == 20 * 1024 * MB + rg.VORSCHUSS, rg.BUCH._fremd_offen(-1))
+FREI["n"] = 22 * 1024 * MB
+a, g = lauf("/platz", t, n, kopf_extra=GUT, ziel=app2)
+check("P19: ein Upload, der Daten schickt, haelt seinen Platz weiter frei -> 507",
+      a["status"] == 507 and g["n"] == 0, (a["status"], g))
+rg.BUCH.abmelden(stau)
+FREI["n"] = 100 * 1024 * MB
 check("Buch nach allen Laeufen leer (keine haengende Ankuendigung)", rg.BUCH._offen == {}, rg.BUCH._offen)
 
 # ═════════════════════════════════════════════════════════════════════════════

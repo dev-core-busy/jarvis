@@ -603,6 +603,45 @@ def rechnen():
             check(f"kaputte Datei {kaputt[:24]!r}: leer, kein Wurf", ist == {}, ist)
     check("DNS-Server nur aus resolv.conf; nicht lesbar = keiner", not (setattr(m, "RESOLV", [Path("/gibt/es/nicht")]) or m.dns_server()))
 
+    print("[4] Interne Adressen aus DNS-Antworten (Mythos P20)")
+    for muster, ip, soll in [
+        ("*.beispiel.de", ZIEL, True), ("api.beispiel.de", ZIEL, True),
+        ("srv.firma.local", "10.0.0.5", True), ("*.beispiel.de", "10.0.0.5", False),
+        ("srv.firma.local", "172.16.0.1", True), ("*.beispiel.de", "172.31.255.255", False),
+        ("*.beispiel.de", "172.32.0.1", True), ("*.beispiel.de", "192.168.1.1", False),
+        ("*.beispiel.de", "100.64.0.1", False), ("api-*.eu.beispiel.de", "10.1.2.3", False),
+        ("srv.firma.local", "169.254.169.254", False), ("*.beispiel.de", "169.254.0.1", False),
+        ("srv.firma.local", "240.0.0.1", False), ("srv.firma.local", "127.0.0.1", False),
+        ("srv.firma.local", "keine-ip", False),
+    ]:
+        check(f"zulaessig({muster}, {ip}) -> {soll}", m.zulaessig(muster, ip) is soll)
+    # Wirkung im Dienst: fester Name und Muster treffen denselben Namen
+    eingetragen = []
+    alt_eintragen = m.eintragen
+    m.eintragen = lambda neu, jetzt: eingetragen.append(neu) or True
+    try:
+        m.MERKDATEI = Path(tempfile.mkdtemp()) / "namen.json"
+        d = m.Dienst()
+        d.mengen = {"*.beispiel.de": "n_muster", "api.beispiel.de": "n_fest"}
+        d.uebernehmen("api.beispiel.de", [(ZIEL, 60), ("10.0.0.5", 60), ("169.254.169.254", 60)])
+        je = {}
+        for neu in eingetragen:
+            for menge, adr in neu.items():
+                je.setdefault(menge, set()).update(adr)
+        check("Positivkontrolle: oeffentliche Adresse in beide Mengen", ZIEL in je.get("n_muster", ())
+              and ZIEL in je.get("n_fest", ()), je)
+        check("private Adresse nur in die Menge des festen Namens",
+              "10.0.0.5" in je.get("n_fest", ()) and "10.0.0.5" not in je.get("n_muster", ()), je)
+        check("Link-Local in keine Menge", all("169.254.169.254" not in v for v in je.values()), je)
+        g = d.gedaechtnis
+        jetzt = time.time()
+        check("Gedaechtnis (Neuaufbau des Satzes) fuellt das Muster nicht mit der privaten Adresse",
+              set(g.gueltige("*.beispiel.de", jetzt)) == {ZIEL}
+              and set(g.gueltige("api.beispiel.de", jetzt)) == {ZIEL, "10.0.0.5"},
+              (g.gueltige("*.beispiel.de", jetzt), g.gueltige("api.beispiel.de", jetzt)))
+    finally:
+        m.eintragen = alt_eintragen
+
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--gegenstelle"]:

@@ -246,7 +246,9 @@ class _Helfer:
         # Geheimnisse aus der Dienstumgebung, ein Kern fuer OpenMP.
         env = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "/tmp"),
                "LANG": "C.UTF-8", "OMP_THREAD_LIMIT": "1", "PYTHONUNBUFFERED": "1",
-               "PYTHONDONTWRITEBYTECODE": "1"}
+               "PYTHONDONTWRITEBYTECODE": "1",
+               # Nie aus dem Netz nachladen: Modelle liegen geprueft im Dateisystem (P17)
+               "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
         self._pakete = _pakete_stand()
         self._proc = await asyncio.create_subprocess_exec(
             sys.executable, "-I", str(_HELFER), str(_MODELL),

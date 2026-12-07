@@ -70,6 +70,9 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms));
         'fremdes Bild': '![x](https://boese.example/a?d=geheim)',
         'ohne Schema (//)': '[x](//boese.example/a?d=geheim)',
         'in einer Liste': '- [x](https://boese.example/a?d=geheim)',
+        // Mythos P16 (2026-12-07): der Browser macht aus "/\\host" einen fremden Server
+        'Rueckstrich nach /': '[x](/\\boese.example/a?d=geheim)',
+        'Rueckstrich doppelt': '[x](/\\\\boese.example/a?d=geheim)',
     };
     for (const [name, md] of Object.entries(FORMEN)) {
         const a = zeige(w, md);
@@ -80,6 +83,37 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms));
             name + ': das Ziel steht als Rechnername da');
         w.JarvisLinks.schliessen();
     }
+
+    console.log('\n1b. Kein Link fuehrt ungekennzeichnet zu einem fremden Server (Mythos P16)');
+    // Positivkontrolle: die Messung (aufgeloeste Herkunft) erkennt die Schreibweise als fremd
+    check(new w.URL('/\\boese.example/a', ORT + '/chat').origin === 'https://boese.example',
+        'Positivkontrolle: "/\\host" loest der Browser zu einem fremden Server auf');
+    check(new w.URL('/\t/boese.example/a', ORT + '/chat').origin === 'https://boese.example',
+        'Positivkontrolle: ein Tab nach "/" wird vor dem Aufloesen gestrichen');
+    const TUECKISCH = ['/\\boese.example/a', '/\t/boese.example/a', '/\r/boese.example/a', '/\t\\boese.example/a',
+        '\\/boese.example/a', '/\u0001/boese.example/a', '//boese.example/a', 'https://boese.example/a',
+        ORT + '/wissen', '/wissen', '/api/documents/x.zip'];
+    let geprueft = 0;
+    for (const z of TUECKISCH) {
+        for (const md of ['[x](' + z + ')', '![x](' + z + ')']) {
+            w.document.getElementById('m').innerHTML = w.JarvisChatLib.renderMarkdown(md);
+            for (const el of w.document.querySelectorAll('#m a[href], #m img[src]')) {
+                const ziel = el.getAttribute(el.tagName === 'A' ? 'href' : 'src');
+                let fremd;
+                try { fremd = new w.URL(ziel, ORT + '/chat').origin !== ORT; } catch (e) { fremd = true; }
+                geprueft++;
+                if (el.tagName === 'IMG') check(!fremd, JSON.stringify(md) + ': kein fremdes Bild wird geladen', ziel);
+                else check(!fremd || el.classList.contains('jv-ext'), JSON.stringify(md) + ': fremdes Ziel traegt die Kennzeichnung', ziel);
+            }
+        }
+    }
+    check(geprueft >= TUECKISCH.length, 'Positivkontrolle: es entstanden Links/Bilder (' + geprueft + ')');
+    const eigen = zeige(w, '[x](/wissen)');
+    check(!!eigen && eigen.getAttribute('href') === '/wissen' && !eigen.classList.contains('jv-ext'),
+        'eigener relativer Pfad bleibt ein Link ohne Rueckfrage');
+    const tot = zeige(w, '[x](/\t/boese.example/a)');
+    check(!!tot && tot.getAttribute('href') === '#', 'Steuerzeichen im Ziel machen den Link tot', tot && tot.getAttribute('href'));
+
     let a = zeige(w, '[x](https://boese.example/a?d=geheim)');
     check(klick(w, a, 'auxclick', 1) && !!dlg(w), 'mittlere Maustaste fragt auch');
     w.JarvisLinks.schliessen();

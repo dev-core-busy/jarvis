@@ -75,8 +75,10 @@ if (AUSSCHNITT.fehlend.length) bilanz(2);
            && titel.textContent.trim() === 'Paket-Updates und Integrität', 'Titel "Paket-Updates und Integrität" mit i18n-Schluessel');
     const body = echt.getElementById('prof-sect-pakete-body');
     const gruppen = body ? Array.from(body.querySelectorAll(':scope > .tuning-group h4')).map((h) => h.getAttribute('data-i18n')) : [];
-    pruefe(gruppen.join(',') === 'security.section_unattended,security.section_updates,security.section_aide',
-           'drei Gruppen in dieser Reihenfolge: Sicherheitsupdates, Paket-Updates, Integritaetspruefung', gruppen.join(','));
+    // Seit 2026-12-07 steht die Gruppe "Paketquelle" (paketquelle.js) VOR den
+    // dreien: woher die Pakete kommen, wird vor dem Einspielen festgelegt.
+    pruefe(gruppen.join(',') === 'pq.titel,security.section_unattended,security.section_updates,security.section_aide',
+           'vier Gruppen in dieser Reihenfolge: Paketquelle, Sicherheitsupdates, Paket-Updates, Integritaetspruefung', gruppen.join(','));
     const sys = echt.getElementById('prof-sect-tuning-body');
     pruefe(!!sys && !['sec-unatt-status', 'sec-upd-einspielen', 'sec-aide-status'].some((id) => sys.contains(echt.getElementById(id))),
            'nichts davon steht mehr in den System-Einstellungen');

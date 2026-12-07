@@ -100,3 +100,13 @@ frontend/js/i18n_fr.js:generic-api-key:4477
 # mit openssl -pubin dekodiert), der die Extension-ID festlegt (Befund N5, Kennung in
 # oidc_anmeldung.BROWSER_KENNUNGEN). Muss im Repo stehen. Mit gitleaks 8.28.0 gemessen.
 browser-addon/manifest.json:generic-api-key:3
+# 2026-12-07, Commit a0015247 (Benutzerverlauf): erfundener Pfad-Token
+# "PFADGEHEIM123" - der Waechter prueft, dass er NICHT im Zugriffsprotokoll
+# landet. Regel generic-api-key, Entropie 3.55 knapp ueber 3.5; Fundstelle
+# lokal nachgerechnet (Regel + Entropie), zwei Funde wie in der CI gemeldet.
+tests/test_zugriffs_log.py:generic-api-key:102
+tests/test_zugriffs_log.py:generic-api-key:250
+# 2026-12-07, Commit edc34ed3 (Paket-Spiegel): erfundener, abgeschnittener
+# Client-Schluessel (Kopf eines EC-PKCS8-Blocks + "SONDE") fuer den UI-Waechter
+# der Paketquelle - kein gueltiger Schluessel. Regel private-key, lokal nachgerechnet.
+tests/test_paketquelle_ui.js:private-key:39

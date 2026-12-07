@@ -739,6 +739,18 @@
         return _vorl.liste[0].id;
     }
 
+    /* Start-Knopf mit Dreieck, gleich dem im Jira-Add-in (browser-addon/
+       popup.html #btn-start). Inline-SVG statt Zeichen: U+25B6 wird je nach
+       System als farbiges Emoji gezeichnet und folgt dann keinem Thema.
+       Die Beschriftung steht nur in title/aria-label – sichtbar ist sie
+       ueber das Pulldown daneben. */
+    function startKnopf(id, text) {
+        return '<button type="button" class="ad-btn ad-btn-primary ad-btn-start" id="' + id +
+            '" title="' + esc(text) + '" aria-label="' + esc(text) + '">' +
+            '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">' +
+            '<polygon points="6 4 20 12 6 20"/></svg></button>';
+    }
+
     function auswertungBlock() {
         var teile = [];
         teile.push('<div class="ad-sep"></div>');
@@ -757,14 +769,16 @@
             return teile.join('');
         }
         var gewaehlt = vorlVorauswahl();
-        teile.push('<div class="ad-field" style="margin-top:8px;"><label>' +
+        // Dreieck VOR dem Pulldown statt eines Knopfes darunter – dieselbe
+        // Bedienung wie im Jira-Add-in (Vorgabe 2026-12-07: "ueberall gleich").
+        teile.push('<div class="ad-field" style="margin-top:8px;"><label for="ad-eval-vorl">' +
             esc(T('addin.eval_pick', 'Vorlage')) + '</label>' +
+            '<div class="ad-feld-zeile">' +
+            startKnopf('ad-eval-run', T('addin.eval_run', 'Auswerten')) +
             '<select id="ad-eval-vorl">' + _vorl.liste.map(function (v) {
                 return '<option value="' + esc(v.id) + '"' + (v.id === gewaehlt ? ' selected' : '') +
                     '>' + esc(v.name) + '</option>';
-            }).join('') + '</select></div>');
-        teile.push('<button class="ad-btn ad-btn-primary ad-btn-block" id="ad-eval-run">' +
-            esc(T('addin.eval_run', 'Auswerten')) + '</button>');
+            }).join('') + '</select></div></div>');
         if (_auswertung) {
             teile.push('<p class="ad-hint" style="margin-top:8px;">' +
                 esc(T('addin.eval_used', 'Vorlage')) + ': ' + esc(_auswertung.vorlage || '') + '</p>');
@@ -1135,13 +1149,18 @@
                 '<input type="text" id="ad-reply-hint" data-tabfill placeholder="' +
                 esc(T('addin.reply_hint_ph', 'z. B. freundlich absagen, Termin bestätigen')) +
                 '"></div>');
+            // Dreieck VOR dem Stil-Pulldown (wie beim Auswerten und im
+            // Jira-Add-in). Ohne Stile gibt es kein Pulldown – dann steht
+            // das Dreieck allein in der Zeile, die Funktion bleibt erreichbar.
+            var machen = startKnopf('ad-reply-make', T('addin.reply_make', 'Antwort vorschlagen'));
             if (_stile.length) {
                 teile.push('<div class="ad-field">' +
-                    '<label>' + esc(T('mail.style_pick', 'Stil')) + '</label>' +
-                    '<select id="ad-reply-stil">' + stilOptionen(_stilWahl) + '</select></div>');
+                    '<label for="ad-reply-stil">' + esc(T('mail.style_pick', 'Stil')) + '</label>' +
+                    '<div class="ad-feld-zeile">' + machen +
+                    '<select id="ad-reply-stil">' + stilOptionen(_stilWahl) + '</select></div></div>');
+            } else {
+                teile.push('<div class="ad-feld-zeile">' + machen + '</div>');
             }
-            teile.push('<button class="ad-btn ad-btn-primary ad-btn-block" id="ad-reply-make">' +
-                esc(T('addin.reply_make', 'Antwort vorschlagen')) + '</button>');
             teile.push('<p class="ad-hint" style="margin-top:6px;">' + esc(T('addin.reply_safe',
                 'Es wird nichts gesendet – du siehst den Text zuerst.')) + '</p>');
         }
@@ -1175,7 +1194,7 @@
                 '<select id="ad-run-rule">' + aktive.map(function (r) {
                     return '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>';
                 }).join('') + '</select></div>');
-            teile.push('<button class="ad-btn ad-btn-block" id="ad-run-msg">' +
+            teile.push('<button class="ad-btn ad-btn-primary ad-btn-block" id="ad-run-msg">' +
                 esc(T('addin.run_now', 'Jetzt verarbeiten')) + '</button>');
             teile.push('<p class="ad-hint" style="margin-top:6px;">' + esc(T('addin.run_hint',
                 'Die Regel wird auf genau dieser Nachricht ausgeführt – die Aktionen sind echt (sie kann also tatsächlich antworten).')) + '</p>');

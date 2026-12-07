@@ -175,7 +175,7 @@
         if (_verlauf) {
             t.push(ergebnisHtml('ad-vl-erg', _verlauf));
         } else {
-            t.push('<button class="ad-btn ad-btn-block" id="ad-vl-run">' +
+            t.push('<button class="ad-btn ad-btn-primary ad-btn-block" id="ad-vl-run">' +
                 esc(T('addin.vl_run', 'Verlauf auswerten')) + '</button>');
         }
         t.push('<p class="ad-status" id="ad-vl-status" style="margin-top:8px;"></p>');

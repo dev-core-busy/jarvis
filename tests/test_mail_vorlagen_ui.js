@@ -46,13 +46,13 @@ const VORLAGEN = {
              { id: 'g2', name: 'Kurz (Team-Leitung)', text: 'GEHEIMER VORLAGENTEXT g2' }]
 };
 
-async function baueAddin(vorlagen) {
+async function baueAddin(vorlagen, stile) {
     const dom = new JSDOM(TASKPANE, { url: 'https://x/addin/taskpane.html', runScripts: 'outside-only' });
     const w = dom.window;
     sitzungLaden(w);
     w.localStorage.setItem('jarvis_token', 'T');
     const KONTO = { vorhanden: true, adresse: 'a@beispiel.de', aktiv: true, kanal: 'ews',
-                    passwort_gesetzt: true, antwort_format: 'html', stile: [], signaturen: [],
+                    passwort_gesetzt: true, antwort_format: 'html', stile: stile || [], signaturen: [],
                     server_zugriff: false };
     const posts = [];
     w.fetch = (u, o) => {
@@ -166,6 +166,44 @@ function bauePortal(vorlagen, istAdmin) {
         const box = w.document.getElementById('ad-msg-box');
         check(!w.document.getElementById('ad-eval-run') && /Kachel/.test(box ? box.textContent : ''),
               'ohne Vorlagen: kein Knopf, Hinweis auf die Kachel');
+        w.close();
+    }
+
+    console.log('\n1b. Add-in: Start-Dreieck vor dem Pulldown (wie im Jira-Add-in)');
+    {
+        // Lage am DOM gemessen: Knopf und Pulldown teilen sich EINE Zeile, der
+        // Knopf steht VOR dem Pulldown und traegt das Dreieck statt Text.
+        const lage = (d, knopfId, selId) => {
+            const k = d.getElementById(knopfId), s = d.getElementById(selId);
+            if (!k || !s) return 'fehlt';
+            if (k.parentElement !== s.parentElement) return 'andere Zeile';
+            if (!k.parentElement.classList.contains('ad-feld-zeile')) return 'keine Feldzeile';
+            if (!(k.compareDocumentPosition(s) & d.defaultView.Node.DOCUMENT_POSITION_FOLLOWING)) return 'nicht davor';
+            if (!k.querySelector('svg polygon') || k.textContent.trim() !== '') return 'kein reines Dreieck';
+            if (!k.getAttribute('aria-label')) return 'ohne aria-label';
+            return 'ok';
+        };
+        const STILE = [{ id: 's1', name: 'Foermlich', text: 'x', standard: true },
+                       { id: 's2', name: 'Locker', text: 'y' }];
+        const { w } = await baueAddin(VORLAGEN, STILE);
+        const d = w.document;
+        if (!d.getElementById('ad-eval-vorl') || !d.getElementById('ad-reply-stil')) {
+            console.log('ABBRUCH: Pulldowns nicht gezeichnet (Messaufbau)'); process.exit(2);
+        }
+        check(lage(d, 'ad-eval-run', 'ad-eval-vorl') === 'ok', 'Auswerten: Dreieck vor dem Vorlage-Pulldown',
+              lage(d, 'ad-eval-run', 'ad-eval-vorl'));
+        check(lage(d, 'ad-reply-make', 'ad-reply-stil') === 'ok', 'Antwort: Dreieck vor dem Stil-Pulldown',
+              lage(d, 'ad-reply-make', 'ad-reply-stil'));
+        const kein = (id) => !d.getElementById(id) || !d.getElementById(id).classList.contains('ad-btn-block');
+        check(kein('ad-eval-run') && kein('ad-reply-make'), 'kein breiter Text-Knopf mehr fuer die beiden');
+        w.close();
+    }
+    {
+        // Ohne Stile kein Pulldown – das Dreieck muss trotzdem da sein.
+        const { w } = await baueAddin(VORLAGEN, []);
+        const k = w.document.getElementById('ad-reply-make');
+        check(!!k && !!k.querySelector('svg polygon') && !w.document.getElementById('ad-reply-stil'),
+              'ohne Stile: Dreieck fuer „Antwort vorschlagen“ bleibt');
         w.close();
     }
 

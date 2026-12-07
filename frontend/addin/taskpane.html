@@ -174,6 +174,14 @@
         .ad-btn-danger:hover:not(:disabled) { border-color: var(--danger); color: var(--danger);
             background: color-mix(in srgb, var(--danger) 10%, transparent); }
         .ad-btn-block { display: block; width: 100%; text-align: center; }
+        /* Start-Dreieck vor einem Pulldown (Auswerten, Antwort vorschlagen) –
+           wie #btn-start im Jira-Add-in. flex 0 0 auto ist Pflicht: sonst teilt
+           sich der Knopf die Breite mit dem Pulldown. align-self: stretch zieht
+           ihn auf die Hoehe des Pulldowns statt einer festen Zahl. */
+        .ad-feld-zeile { display: flex; align-items: center; gap: 6px; }
+        .ad-feld-zeile select { flex: 1 1 auto; min-width: 0; }
+        .ad-btn-start { flex: 0 0 auto; align-self: stretch; display: flex;
+            align-items: center; justify-content: center; min-width: 30px; padding: 6px 8px; }
         .ad-link-btn { background: none; border: none; padding: 4px 0; margin-top: 4px;
             color: var(--text-secondary); font-size: 12px; text-decoration: underline;
             cursor: pointer; font-family: inherit; }
@@ -626,8 +634,8 @@
 <script src="/static/js/branding.js?v=31"></script>
 <script src="/static/js/office_idp.js?v=2"></script>
 <script src="/static/addin/ews.js?v=1"></script>
-<script src="/static/addin/postfach.js?v=2"></script>
+<script src="/static/addin/postfach.js?v=3"></script>
 <script src="/static/addin/verfassen.js?v=2"></script>
-<script src="/static/addin/addin.js?v=30"></script>
+<script src="/static/addin/addin.js?v=31"></script>
 </body>
 </html>

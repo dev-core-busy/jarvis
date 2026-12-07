@@ -10,10 +10,15 @@ Verbindungsaufbau trifft die Freigabe dann schon.
     Regelsatz (deploy/security/ausgang.sh)
         set n_<sha256[:12]> { ... comment "<muster>"; }   je Name/Muster eine Menge
         chain dns: Antworten von Port 53 -> Warteschlange 4711, "bypass"
+        chain dnsfrage: eigene Anfragen an Port 53 -> dieselbe Warteschlange, "bypass"
 
 * Gezaehlt wird der GEFRAGTE Name, nicht der letzte einer CNAME-Kette.
 * Nur Antworten der eingetragenen DNS-Server (resolv.conf) auf eigene Anfragen:
-  sonst koennte, wer einen DNS-Server betreibt, sich selbst freischalten.
+  sonst koennte, wer einen DNS-Server betreibt, sich selbst freischalten. Seit
+  Mythos P8 (2026-12-07) GESEHEN, nicht nur ueber conntrack: eine Antwort zaehlt
+  nur, wenn eine ausgehende Anfrage mit gleicher Kennung, Frage, gleichem Port und
+  Protokoll vorgemerkt ist (30 s, einmal). TCP wird je Richtung ab dem SYN bzw.
+  SYN-ACK zusammengesetzt, nach einer Luecke nie neu angesetzt.
 * Faellt der Dienst aus, gehen die Antworten ungelesen durch (``bypass``; haengt er,
   laesst der Kernel bei voller Warteschlange durch, und der Wachhund von systemd
   startet ihn neu). Dann laufen Namensfreigaben ab, nie oeffnet sich etwas.
@@ -66,6 +71,14 @@ SPEICHERN_S = 10
 MERKEN_S = 14 * 86400       # wie MAX_STUNDEN in broker/ausgang.py
 MAX_ADRESSEN = 4000
 MAX_NAMEN_JE_ADRESSE = 6
+# Vorgemerkte eigene Anfragen (Mythos P8): so lange wartet eine Anfrage auf ihre
+# Antwort, hoechstens so viele zugleich (die aeltesten weichen)
+FRAGE_FRIST_S = 30
+MAX_VORGEMERKT = 4096
+# Kette, die eigene Anfragen in die Warteschlange gibt – Zeile wie in ausgang.sh
+FRAGE_KETTE = "dnsfrage"
+FRAGE_HOOK = "type filter hook output priority filter + 10; policy accept;"
+FRAGE_REGEL = f"meta l4proto {{ tcp, udp }} th dport 53 ct direction original queue flags bypass to {WARTESCHLANGE}"
 
 _MENGE = re.compile(r'^\s*set (n_[0-9a-f]{12}) \{.*comment "([a-z0-9_.*-]+)"', re.M)
 _TEIL = re.compile(rb"[A-Za-z0-9_-]{1,63}\Z")
@@ -119,6 +132,21 @@ def _name(b: bytes, pos: int) -> tuple[str, int]:
         pos += n
 
 
+def frage_lesen(b: bytes) -> tuple[int, bool, str] | None:
+    """(Kennung, ist Antwort, gefragter Name) einer DNS-Nachricht mit genau einer
+    Frage der Art QUERY – sonst None. Fuer Anfrage UND Antwort dieselbe Lesart,
+    damit beide denselben Schluessel ergeben."""
+    try:
+        kennung, kennz, fragen = struct.unpack_from("!3H", b, 0)
+        if fragen != 1 or kennz & 0x7800:
+            return None
+        name, pos = _name(b, 12)
+        struct.unpack_from("!2H", b, pos)
+    except (ValueError, IndexError, struct.error):
+        return None
+    return (kennung, bool(kennz & 0x8000), name) if name else None
+
+
 def antwort_lesen(b: bytes) -> tuple[str, list[tuple[str, int]]] | None:
     """(gefragter Name, [(IPv4, Gueltigkeit in s)]) – None, wenn es keine verwertbare
     Antwort ist. Adressen zaehlen nur, wenn sie ueber CNAMEs am gefragten Namen haengen."""
@@ -170,9 +198,11 @@ class TcpStrom:
       * ein schon gelesenes Segment (Wiederholung) aendert nichts;
       * FIN/RST beenden den Zustand, der naechste Strom braucht ein neues SYN-ACK."""
 
-    def __init__(self, hoechstens: int = 64):
+    def __init__(self, hoechstens: int = 64, anfang: int = _SYN | _ACK):
+        # anfang: SYN-ACK fuer Antworten (Server), blosses SYN fuer eigene Anfragen
         self.offen: OrderedDict = OrderedDict()
         self.hoechstens = hoechstens
+        self.anfang = anfang
 
     def _setzen(self, schluessel, zustand) -> None:
         self.offen[schluessel] = zustand
@@ -182,8 +212,7 @@ class TcpStrom:
 
     def dazu(self, schluessel, seq: int, daten: bytes, flags: int = _ACK) -> list[bytes]:
         if flags & _SYN:
-            # SYN-ACK = neuer Strom; ein blosses SYN kommt vom Client und nicht hier an
-            if flags & _ACK:
+            if flags & (_SYN | _ACK) == self.anfang:
                 self._setzen(schluessel, ((seq + 1) & 0xFFFFFFFF, b""))
             else:
                 self.offen.pop(schluessel, None)
@@ -216,23 +245,74 @@ class TcpStrom:
         return fertig
 
 
-def paket_lesen(p: bytes, strom: TcpStrom) -> tuple[str, list[bytes]]:
-    """(Absender, DNS-Nachrichten) eines IPv4-Pakets von Port 53."""
+def paket_teile(p: bytes, antworten: TcpStrom, fragen: TcpStrom):
+    """(Protokoll, Quelle, Ziel, Quellport, Zielport, DNS-Nachrichten) eines
+    IPv4-Pakets von oder zu Port 53 – None, wenn es keines ist. Antworten (Quellport
+    53) und eigene Anfragen (Zielport 53) haben je einen eigenen TCP-Zusammenbau."""
     if len(p) < 20 or p[0] >> 4 != 4:
-        return "", []
-    kopf, proto, quelle = (p[0] & 15) * 4, p[9], socket.inet_ntoa(p[12:16])
+        return None
+    kopf, proto = (p[0] & 15) * 4, p[9]
+    quelle, ziel = socket.inet_ntoa(p[12:16]), socket.inet_ntoa(p[16:20])
     try:
+        von, nach = struct.unpack_from("!2H", p, kopf)
         if proto == 17:
-            return quelle, [p[kopf + 8:]]
-        if proto == 6:
-            von, nach, seq = struct.unpack_from("!2HI", p, kopf)
-            flags = p[kopf + 13]
-            gesamt = struct.unpack_from("!H", p, 2)[0]
-            daten = p[kopf + (p[kopf + 12] >> 4) * 4:gesamt]
-            return quelle, strom.dazu((quelle, von, nach), seq, daten, flags)
+            return proto, quelle, ziel, von, nach, [p[kopf + 8:]]
+        if proto != 6:
+            return None
+        seq = struct.unpack_from("!I", p, kopf + 4)[0]
+        flags = p[kopf + 13]
+        gesamt = struct.unpack_from("!H", p, 2)[0]
+        daten = p[kopf + (p[kopf + 12] >> 4) * 4:gesamt]
+        if von == 53 and nach != 53:
+            nachrichten = antworten.dazu((quelle, von, nach), seq, daten, flags)
+        elif nach == 53 and von != 53:
+            nachrichten = fragen.dazu((ziel, nach, von), seq, daten, flags)
+        else:
+            nachrichten = []
+        return proto, quelle, ziel, von, nach, nachrichten
     except (struct.error, IndexError):
-        pass
-    return quelle, []
+        return None
+
+
+def paket_lesen(p: bytes, strom: TcpStrom) -> tuple[str, list[bytes]]:
+    """(Absender, DNS-Nachrichten) eines Antwortpakets von Port 53."""
+    t = paket_teile(p, strom, TcpStrom(anfang=_SYN))
+    if t is None:
+        return "", []
+    return t[1], (t[5] if t[3] == 53 else [])
+
+
+def frage_kette_sicherstellen() -> str:
+    """Ist die Kette geladen, die eigene Anfragen in die Warteschlange gibt? Fehlt sie
+    in einem geladenen Filter (Satz von vor 2026-12-07), wird sie nachgetragen –
+    ``policy accept`` und ``bypass``, sie aendert also kein Urteil. Rueckgabe
+    "geladen" / "nachgetragen", leer = keine Tabelle oder Nachtragen gescheitert:
+    dann gilt nur die Rahmung."""
+    env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+
+    def nft(*argv, eingabe=None):
+        try:
+            return subprocess.run(["nft", *argv], input=eingabe, capture_output=True, text=True,
+                                  timeout=5, env=env)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"nft nicht ausfuehrbar: {e}", file=sys.stderr, flush=True)
+            return None
+    r = nft("list", "chain", "inet", TABELLE, FRAGE_KETTE)
+    if r is not None and r.returncode == 0:
+        return "geladen"
+    r = nft("list", "table", "inet", TABELLE)
+    if r is None or r.returncode:
+        return ""
+    text = (f"add chain inet {TABELLE} {FRAGE_KETTE} {{ {FRAGE_HOOK} }}\n"
+            f"add rule inet {TABELLE} {FRAGE_KETTE} {FRAGE_REGEL}\n")
+    # Erst als Entwurf, dann laden (Regel fuer jede Ladestelle, test_nft_entwurf.py)
+    for art in (["-c", "-f", "-"], ["-f", "-"]):
+        r = nft(*art, eingabe=text)
+        if r is None or r.returncode:
+            print(f"Anfrage-Kette nicht nachgetragen: {(r.stderr.strip() if r else '')[:300]}",
+                  file=sys.stderr, flush=True)
+            return ""
+    return "nachgetragen"
 
 
 def dns_server() -> set[str]:
@@ -462,6 +542,11 @@ class Dienst:
     def __init__(self):
         self.gedaechtnis = Gedaechtnis.laden()
         self.strom = TcpStrom()
+        self.strom_fragen = TcpStrom(anfang=_SYN)
+        # (Protokoll, Server, eigener Port, Kennung, Name) -> Ablauf (monotonic)
+        self.vorgemerkt: OrderedDict = OrderedDict()
+        self.nur_vorgemerkt = False
+        self.anfragen = ""          # Zustand der Anfrage-Kette, fuer die Statuszeilen
         self.mengen: dict[str, str] = {}
         self.gesetzt: dict[tuple[str, str], float] = {}    # (Menge, ip) -> bis
         self.server: set[str] = set()
@@ -484,6 +569,24 @@ class Dienst:
                 if adressen and eintragen({menge: adressen}, jetzt):
                     self.gesetzt.update({(menge, ip): bis for ip, bis in adressen.items()})
             self.server = dns_server()
+            self.anfragen = frage_kette_sicherstellen()
+            self.nur_vorgemerkt = bool(self.anfragen)
+
+    def _stand(self) -> str:
+        return (f"{len(self.mengen)} Namen, DNS-Server {len(self.server)}, Anfragen "
+                + ({"geladen": "vorgemerkt", "nachgetragen": "vorgemerkt (Kette nachgetragen)"}
+                   .get(self.anfragen, "nicht gesehen – Antworten gelten ohne Vormerkung")))
+
+    def _vormerken(self, schluessel, jetzt: float) -> None:
+        self.vorgemerkt[schluessel] = jetzt + FRAGE_FRIST_S
+        self.vorgemerkt.move_to_end(schluessel)
+        while len(self.vorgemerkt) > MAX_VORGEMERKT:
+            self.vorgemerkt.popitem(last=False)
+
+    def _einloesen(self, schluessel, jetzt: float) -> bool:
+        """Passende, noch gueltige Anfrage? Wird dabei verbraucht (eine Antwort je Anfrage)."""
+        bis = self.vorgemerkt.pop(schluessel, 0)
+        return bis > jetzt
 
     def uebernehmen(self, name: str, adressen: list[tuple[str, int]]) -> None:
         jetzt = time.time()
@@ -500,13 +603,32 @@ class Dienst:
                 self.gesetzt.update({(m, ip): bis for m, a in neu.items() for ip, bis in a.items()})
 
     def paket(self, roh: bytes) -> None:
-        quelle, nachrichten = paket_lesen(roh, self.strom)
-        if quelle not in self.server:
+        t = paket_teile(roh, self.strom, self.strom_fragen)
+        if t is None:
+            return
+        proto, quelle, ziel, von, nach, nachrichten = t
+        jetzt = time.monotonic()
+        if nach == 53 and von != 53:
+            # Eigene Anfrage: vormerken (nur an die Server, deren Antworten zaehlen)
+            if ziel in self.server:
+                for n in nachrichten:
+                    f = frage_lesen(n)
+                    if f and not f[1]:
+                        self._vormerken((proto, ziel, von, f[0], f[2]), jetzt)
+            return
+        if von != 53 or quelle not in self.server:
             return
         for n in nachrichten:
             gelesen = antwort_lesen(n)
-            if gelesen and gelesen[1]:
-                self.uebernehmen(*gelesen)
+            if not (gelesen and gelesen[1]):
+                continue
+            if self.nur_vorgemerkt:
+                # Mythos P8: nur die Antwort auf eine gesehene eigene Anfrage – gleiche
+                # Kennung, gleiche Frage, gleicher Port, gleiches Protokoll
+                f = frage_lesen(n)
+                if not f or not self._einloesen((proto, quelle, nach, f[0], f[2]), jetzt):
+                    continue
+            self.uebernehmen(*gelesen)
 
     def feste_namen(self, wecken: threading.Event) -> None:
         """Faden: Namen ohne ``*`` regelmaessig selbst nachschlagen."""
@@ -534,7 +656,7 @@ class Dienst:
         wecken = threading.Event()
         threading.Thread(target=self.feste_namen, args=(wecken,), daemon=True).start()
         _systemd("READY=1")
-        print(f"bereit: {len(self.mengen)} Namen, DNS-Server {len(self.server)}", flush=True)
+        print(f"bereit: {self._stand()}", flush=True)
         gespeichert = time.monotonic()
         while True:
             bereit, _, _ = select.select([schlange.s, lies], [], [], 5)
@@ -554,7 +676,7 @@ class Dienst:
                 signale.discard(signal.SIGHUP)
                 self.satz_lesen()
                 wecken.set()
-                print(f"neu gelesen: {len(self.mengen)} Namen", flush=True)
+                print(f"neu gelesen: {self._stand()}", flush=True)
             _systemd("WATCHDOG=1")
             if time.monotonic() - gespeichert >= SPEICHERN_S:
                 gespeichert = time.monotonic()
@@ -563,6 +685,9 @@ class Dienst:
                     self.gesetzt = {k: bis for k, bis in self.gesetzt.items() if bis > time.time()}
                     if self.gedaechtnis.geaendert:
                         self.gedaechtnis.speichern(time.time())
+                # Abgelaufene Vormerkungen (nur dieser Faden fasst sie an)
+                jetzt_m = time.monotonic()
+                self.vorgemerkt = OrderedDict((k, b) for k, b in self.vorgemerkt.items() if b > jetzt_m)
                 # Ein Update tauscht die Broker-Kopie aus, ohne diesen Dienst zu kennen:
                 # enden, systemd startet die neue Fassung
                 neu = _eigener_code()

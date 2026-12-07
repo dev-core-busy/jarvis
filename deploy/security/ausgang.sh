@@ -266,6 +266,13 @@ _regeln_text() {
     echo "        type filter hook input priority filter + 10; policy accept;"
     echo "        meta l4proto { tcp, udp } th sport 53 ct direction reply queue flags bypass to $WARTESCHLANGE"
     echo "    }"
+    # Eigene Anfragen ebenfalls lesen (Mythos P8, 2026-12-07): der Dienst nimmt nur
+    # Antworten an, deren Kennung, Frage und Port er zuvor ausgehend gesehen hat.
+    # Dieselbe Zeile steht in ausgang_namen.FRAGE_REGEL (Waechter vergleicht).
+    echo "    chain dnsfrage {"
+    echo "        type filter hook output priority filter + 10; policy accept;"
+    echo "        meta l4proto { tcp, udp } th dport 53 ct direction original queue flags bypass to $WARTESCHLANGE"
+    echo "    }"
     echo "}"
 }
 

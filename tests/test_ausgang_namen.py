@@ -104,9 +104,16 @@ def gegenstelle():
             teile.append(b[pos + 1:pos + 1 + b[pos]].decode())
             pos += 1 + b[pos]
         name, typ = ".".join(teile).lower(), struct.unpack_from("!H", b, pos + 1)[0]
+        kennung = struct.unpack_from("!H", b)[0]
+        frage_teil = b[12:pos + 5]
+        if name == "luege.test":
+            # Luegender Server: beantwortet eine ANDERE Frage als die gestellte
+            name, frage_teil = "api.beispiel.de", qn("api.beispiel.de") + struct.pack("!2H", 1, 1)
+        if kennung == 4242:
+            kennung = 4243          # Antwort mit fremder Kennung
         rrs = ZONE.get(name, []) if typ == 1 else []
-        return struct.pack("!6H", struct.unpack_from("!H", b)[0], 0x8180 if name in ZONE else 0x8183, 1, len(rrs), 0, 0) \
-            + b[12:pos + 5] + b"".join(rrs)
+        return struct.pack("!6H", kennung, 0x8180 if name in ZONE else 0x8183, 1, len(rrs), 0, 0) \
+            + frage_teil + b"".join(rrs)
 
     def udp(ip):
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -150,9 +157,9 @@ def verbindet(ip, port=443, frist=0.7):
         return False
 
 
-def frage(name, server=DORT, tcp=False, frist=2.0):
+def frage(name, server=DORT, tcp=False, frist=2.0, nr=9):
     """Wie ein Programm: fragen, Antwort abwarten. None = keine Antwort."""
-    b = struct.pack("!6H", 9, 0x0100, 1, 0, 0, 0) + qn(name) + struct.pack("!2H", 1, 1)
+    b = struct.pack("!6H", nr, 0x0100, 1, 0, 0, 0) + qn(name) + struct.pack("!2H", 1, 1)
     try:
         if tcp:
             with socket.create_connection((server, 53), timeout=frist) as s:
@@ -265,6 +272,12 @@ def innen():
         merk.unlink(missing_ok=True)
         anwenden(regeln)
         dienst = starten()
+        check("Anfrage-Kette geladen (aus ausgang.sh)",
+              lauf("nft", "list", "chain", "inet", "jarvis_ausgang", "dnsfrage").returncode == 0)
+        check("P8: Antwort auf eine ANDERE Frage als die gestellte schaltet nichts frei",
+              frage("luege.test") and not verbindet(ZIEL))
+        check("P8: Antwort mit fremder Kennung schaltet nichts frei",
+              frage("api.beispiel.de", nr=4242) and not verbindet(ZIEL))
         check("Antwort eines nicht eingetragenen Servers kommt an, schaltet aber nichts frei",
               frage("api.beispiel.de", FREMD) and not verbindet(ZIEL))
         check("Antwort ueber TCP in zwei Segmenten: freigeschaltet", frage("a.b.beispiel.de", tcp=True) and verbindet(ZIEL2))
@@ -324,6 +337,25 @@ def innen():
         check("Frist wird erneuert, auch wenn der timeout-Wert gleich bleibt",
               m.eintragen({menge: {ZIEL: j + 3600}}, j) and not time.sleep(2.3) and verbindet(ZIEL))
         check("eine unbekannte Menge ist ein Fehlschlag, kein Absturz", m.eintragen({"n_000000000000": {ZIEL: time.time() + 9}}, time.time()) is False)
+
+        print("[4d] Alter Satz ohne Anfrage-Kette (vor 2026-12-07)", flush=True)
+        merk.unlink(missing_ok=True)
+        konf.write_text(regeln)
+        p = lauf("bash", str(SKRIPT), "--zeigen", env=umg)
+        alt = p.stdout
+        a0 = alt.find("    chain dnsfrage {")
+        alt = alt[:a0] + alt[alt.index("    }\n", a0) + 6:] if a0 >= 0 else ""
+        if not alt or "dnsfrage" in alt or lauf("nft", "-f", "-", input=alt).returncode:
+            abbruch("alter Satz ohne Anfrage-Kette laesst sich nicht herstellen")
+        satz.write_text(alt)
+        check("Positivkontrolle: alter Satz geladen, ohne Anfrage-Kette",
+              lauf("nft", "list", "chain", "inet", "jarvis_ausgang", "dnsfrage").returncode != 0)
+        dienst = starten()
+        check("Dienststart traegt die Anfrage-Kette nach",
+              lauf("nft", "list", "chain", "inet", "jarvis_ausgang", "dnsfrage").returncode == 0)
+        check("… und prueft danach: luegende Antwort schaltet nichts frei",
+              frage("luege.test") and not verbindet(ZIEL))
+        check("… regulaere Antwort weiter freigeschaltet", frage("api.beispiel.de") and verbindet(ZIEL))
     finally:
         if dienst and dienst.poll() is None:
             dienst.kill()
@@ -431,10 +463,10 @@ def rechnen():
     # Nachgestellt wie im Befund: echte IPv4/TCP-Pakete, zwei Verbindungen vom selben
     # Quellport; in einer TXT-Antwort steckt eine fertig gerahmte Antwort fuer den
     # freigegebenen Namen mit fremder Adresse.
-    def tcp_paket(seq, flags, daten, quelle=DORT, sport=53, dport=40000):
+    def tcp_paket(seq, flags, daten, quelle=DORT, sport=53, dport=40000, ziel=HIER):
         tcp = struct.pack("!2HIIBBHHH", sport, dport, seq, 0, 5 << 4, flags, 65535, 0, 0) + daten
         ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(tcp), 1, 0, 64, 6, 0,
-                         socket.inet_aton(quelle), socket.inet_aton(HIER))
+                         socket.inet_aton(quelle), socket.inet_aton(ziel))
         return ip + tcp
     falsch = antwort("api.erlaubt.example", [a("api.erlaubt.example", "203.0.113.66")])
     gerahmt = struct.pack("!H", len(falsch)) + falsch
@@ -455,6 +487,92 @@ def rechnen():
     gut_pakete = [m.paket_lesen(p, s)[1] for p in (tcp_paket(999, SA, b""), tcp_paket(1000, AK, txt_n))]
     check("P8: Positivkontrolle – dieselben Pakete ohne Luecke ergeben genau die TXT-Antwort",
           gut_pakete == [[], [txt]], gut_pakete)
+
+    # ── P8 Zusatz: nur Antworten auf vorgemerkte eigene Anfragen ──
+    def anfrage(name, nr=7):
+        return struct.pack("!6H", nr, 0x0100, 1, 0, 0, 0) + qn(name) + struct.pack("!2H", 1, 1)
+
+    def udp_paket(quelle, ziel, sport, dport, daten):
+        udp = struct.pack("!4H", sport, dport, 8 + len(daten), 0) + daten
+        return struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 1, 0, 64, 17, 0,
+                           socket.inet_aton(quelle), socket.inet_aton(ziel)) + udp
+
+    def tcp_aus(seq, flags, daten, sport=41000):     # eigene Anfrage ueber TCP
+        return tcp_paket(seq, flags, daten, quelle=HIER, ziel=DORT, sport=sport, dport=53)
+
+    check("frage_lesen: Anfrage", m.frage_lesen(anfrage("Api.Beispiel.DE", 5)) == (5, False, "api.beispiel.de"))
+    check("frage_lesen: Antwort", m.frage_lesen(gut) == (7, True, "api.beispiel.de"), m.frage_lesen(gut))
+    for name_, b_ in {"leer": b"", "zwei Fragen": antwort("a.test", [], fragen=2),
+                      "anderer Opcode": antwort("a.test", [], kennz=0x9180), "Kopf": gut[:12]}.items():
+        check(f"frage_lesen {name_}: None", m.frage_lesen(b_) is None, m.frage_lesen(b_))
+    sh = SKRIPT.read_text()
+    check("Skript und Dienst: dieselbe Anfrage-Kette",
+          f'echo "    chain {m.FRAGE_KETTE} {{"' in sh and f'echo "        {m.FRAGE_HOOK}"' in sh
+          and f'echo "        {m.FRAGE_REGEL}"'.replace(str(m.WARTESCHLANGE), "$WARTESCHLANGE") in sh)
+
+    m.MERKDATEI = Path(tempfile.mkdtemp()) / "namen.json"
+    d = m.Dienst()
+    d.server, d.nur_vorgemerkt = {DORT}, True
+    genommen = []
+    d.uebernehmen = lambda name, adr: genommen.append(name)
+    a_gut = antwort("api.beispiel.de", [a("api.beispiel.de", ZIEL)], nr=7)
+    ein = udp_paket(DORT, HIER, 53, 40000, a_gut)
+    d.paket(ein)
+    check("P8: Antwort ohne vorgemerkte Anfrage wird nicht uebernommen", genommen == [], genommen)
+    d.paket(udp_paket(HIER, DORT, 40000, 53, anfrage("api.beispiel.de", 7)))
+    d.paket(ein)
+    check("P8: Positivkontrolle – nach der eigenen Anfrage wird uebernommen", genommen == ["api.beispiel.de"], genommen)
+    d.paket(ein)
+    check("P8: Vormerkung gilt fuer EINE Antwort", genommen == ["api.beispiel.de"], genommen)
+    a7 = anfrage("api.beispiel.de", 7)
+    a7_n = struct.pack("!H", len(a7)) + a7
+    for name_, fragen_p in (
+            ("andere Kennung", [udp_paket(HIER, DORT, 40000, 53, anfrage("api.beispiel.de", 8))]),
+            ("anderer Port", [udp_paket(HIER, DORT, 40001, 53, a7)]),
+            ("andere Frage", [udp_paket(HIER, DORT, 40000, 53, anfrage("x.beispiel.de", 7))]),
+            ("anderer (ebenfalls eingetragener) Server", [udp_paket(HIER, FREMD, 40000, 53, a7)]),
+            ("anderes Protokoll (Anfrage TCP, Antwort UDP)",
+             [tcp_aus(0, 0x02, b"", sport=40000), tcp_aus(1, AK, a7_n, sport=40000)])):
+        genommen.clear()
+        d.vorgemerkt.clear()
+        d.server = {DORT, FREMD}
+        for fp in fragen_p:
+            d.paket(fp)
+        if "Server" in name_ or name_.startswith("anderes Protokoll"):
+            # Eigene Pruefung statt Abbruch: genau diese Faehigkeit kann sabotiert sein
+            check(f"P8: {name_} – Anfrage vorgemerkt (Voraussetzung)", len(d.vorgemerkt) == 1, list(d.vorgemerkt))
+        d.paket(ein)
+        check(f"P8: {name_} – nicht uebernommen", genommen == [], genommen)
+    genommen.clear()
+    d.server = {DORT}
+    d.paket(udp_paket(HIER, DORT, 40000, 53, anfrage("api.beispiel.de", 7)))
+    for k in d.vorgemerkt:
+        d.vorgemerkt[k] = time.monotonic() - 1
+    d.paket(ein)
+    check("P8: abgelaufene Vormerkung zaehlt nicht", genommen == [], genommen)
+    # TCP: Anfrage in zwei Segmenten, Antwort in zwei Segmenten
+    genommen.clear()
+    fr = anfrage("api.beispiel.de", 11)
+    fr_n = struct.pack("!H", len(fr)) + fr
+    a11 = antwort("api.beispiel.de", [a("api.beispiel.de", ZIEL)], nr=11)
+    a11_n = struct.pack("!H", len(a11)) + a11
+    for p in (tcp_aus(100, 0x02, b""), tcp_aus(101, AK, fr_n[:2]), tcp_aus(103, AK, fr_n[2:]),
+              tcp_paket(900, SA, b"", sport=53, dport=41000), tcp_paket(901, AK, a11_n[:5], dport=41000),
+              tcp_paket(906, AK, a11_n[5:], dport=41000)):
+        d.paket(p)
+    check("P8: TCP – Anfrage und Antwort je in zwei Segmenten: uebernommen", genommen == ["api.beispiel.de"], genommen)
+    genommen.clear()
+    d.vorgemerkt.clear()
+    d.nur_vorgemerkt = False
+    d.paket(ein)
+    check("ohne Anfrage-Kette (alter Satz): Antwort gilt wie bisher", genommen == ["api.beispiel.de"], genommen)
+    genommen.clear()
+    d.paket(udp_paket(FREMD, HIER, 53, 40000, a_gut))
+    check("ohne Anfrage-Kette: Antwort eines nicht eingetragenen Servers zaehlt nicht", genommen == [], genommen)
+    d.vorgemerkt.clear()
+    for i in range(m.MAX_VORGEMERKT + 50):
+        d._vormerken(("x", i), time.monotonic())
+    check("Vormerkungen gedeckelt", len(d.vorgemerkt) == m.MAX_VORGEMERKT)
 
     print("[3] Gedaechtnis")
     g, t0 = m.Gedaechtnis(), 1_000_000.0

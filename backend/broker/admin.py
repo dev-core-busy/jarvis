@@ -39,6 +39,24 @@ def _wer() -> str:
     return f"root-konsole ({os.environ.get('SUDO_USER') or 'root'})"
 
 
+def _qr_zeigen(uri: str) -> None:
+    """QR-Code der otpauth-URI auf der Konsole.
+
+    Die URI traegt den SCHLUESSEL – sie geht ueber STDIN an qrencode, nie als
+    Argument: auditd protokolliert Programmaufrufe samt Argumenten (Haertung),
+    und /proc/<pid>/cmdline ist fuer jeden lokalen Prozess lesbar. Bis
+    2026-12-07 stand der Freigabe-Schluessel so nach jedem `totp-einrichten`
+    bzw. `totp-zeigen` im Audit-Protokoll. Fehlt qrencode, bleibt es beim
+    Klartext darueber."""
+    try:
+        import shutil
+        import subprocess
+        if shutil.which("qrencode"):
+            subprocess.run(["qrencode", "-t", "ANSIUTF8"], input=uri, text=True, check=False)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _auth_state_datei():
     """``data/auth_state.json`` des Dienstes – der Broker hat eine EIGENE Kopie des
     Codes, aber es gibt nur EINEN Datenbestand (``JARVIS_DIR``)."""
@@ -151,13 +169,7 @@ def _main(argv: list[str]) -> int:
         print("Freigabe-Code eingerichtet. In einer Authenticator-App hinzufuegen:\n")
         print(f"  Schluessel: {b32}")
         print(f"  URI:        {uri}\n")
-        try:
-            import shutil
-            import subprocess
-            if shutil.which("qrencode"):
-                subprocess.run(["qrencode", "-t", "ANSIUTF8", uri], check=False)
-        except Exception:  # noqa: BLE001
-            pass
+        _qr_zeigen(uri)
         print("Der Schluessel liegt root-eigen in", freigabe.SCHLUESSEL,
               "- er wird nicht noch einmal angezeigt.")
         return 0
@@ -230,13 +242,7 @@ def _main(argv: list[str]) -> int:
             print(f"2FA-Schluessel von '{schluessel}' fuer eine weitere Authenticator-App:\n")
             print(f"  Schluessel: {b32}")
             print(f"  URI:        {uri}\n")
-            try:
-                import shutil
-                import subprocess
-                if shutil.which("qrencode"):
-                    subprocess.run(["qrencode", "-t", "ANSIUTF8", uri], check=False)
-            except Exception:  # noqa: BLE001
-                pass
+            _qr_zeigen(uri)
             return 0
 
         # ── totp-uebernehmen ──

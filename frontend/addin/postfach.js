@@ -190,7 +190,7 @@
             if (!cid) return;
             _laeuft = true;
             los.disabled = true;
-            A.melde('ad-vl-status', T('addin.vl_working', 'Lese das Gespräch und werte es aus…'));
+            A.melde('ad-vl-status', T('addin.vl_working', 'Lese das Gespräch und werte es aus…'), 'laeuft');
             verlaufAuswerten(cid).then(function (d) {
                 _laeuft = false;
                 _verlauf = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen,
@@ -375,7 +375,7 @@
         formLesen();
         var knopf = $('ad-pf-run');
         beschaeftigt(knopf, true);
-        A.melde('ad-pf-status', T('addin.pf_working', 'Suche…'));
+        A.melde('ad-pf-status', T('addin.pf_working', 'Suche…'), 'laeuft');
         var mitFrage = !!_form.frage.trim() && !_form.text.trim() && !_form.von.trim();
         var kriterien = mitFrage
             ? A.sende('/api/email/postfach/filter', 'POST', { frage: _form.frage }).then(function (d) {
@@ -423,7 +423,7 @@
         if (art === 'frage') extra.frage = _form.frage;
         var knopf = $('ad-pf-eval');
         beschaeftigt(knopf, true);
-        A.melde('ad-pf-status', T('addin.pf_eval_working', 'Lese {n} Nachrichten und werte sie aus…').replace('{n}', String(ids.length)));
+        A.melde('ad-pf-status', T('addin.pf_eval_working', 'Lese {n} Nachrichten und werte sie aus…').replace('{n}', String(ids.length)), 'laeuft');
         auswertenMit(ids, art, extra).then(function (d) {
             beschaeftigt(knopf, false);
             _ergebnis = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen,
@@ -440,7 +440,7 @@
         var knopf = $('ad-nv-run');
         var tage = parseInt(_nvTage, 10) || 14;
         beschaeftigt(knopf, true);
-        A.melde('ad-nv-status', T('addin.nv_working', 'Sehe die Gespräche durch…'));
+        A.melde('ad-nv-status', T('addin.nv_working', 'Sehe die Gespräche durch…'), 'laeuft');
         mitRueckfall(function () {
             var seit = Math.floor(Date.now() / 1000) - tage * 86400;
             return window.JarvisEws.suchen({ seit: seit, ordner: '' }, 300).then(function (r) {
@@ -463,7 +463,7 @@
     function nvVerlauf(g, knopf) {
         if (_laeuft) return;
         beschaeftigt(knopf, true);
-        A.melde('ad-nv-status', T('addin.vl_working', 'Lese das Gespräch und werte es aus…'));
+        A.melde('ad-nv-status', T('addin.vl_working', 'Lese das Gespräch und werte es aus…'), 'laeuft');
         verlaufAuswerten(g.gespraech).then(function (d) {
             beschaeftigt(knopf, false);
             _ergebnis = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen,
@@ -481,7 +481,7 @@
         var ids = _nv.gespraeche.map(function (g) { return g.letzte && g.letzte.id; }).filter(Boolean).slice(0, 30);
         var knopf = $('ad-nv-ueber');
         beschaeftigt(knopf, true);
-        A.melde('ad-nv-status', T('addin.pf_eval_working', 'Lese {n} Nachrichten und werte sie aus…').replace('{n}', String(ids.length)));
+        A.melde('ad-nv-status', T('addin.pf_eval_working', 'Lese {n} Nachrichten und werte sie aus…').replace('{n}', String(ids.length)), 'laeuft');
         auswertenMit(ids, 'ueberblick').then(function (d) {
             beschaeftigt(knopf, false);
             _ergebnis = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen,

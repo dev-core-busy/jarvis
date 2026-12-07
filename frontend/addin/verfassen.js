@@ -170,7 +170,7 @@
         if (_laeuft) return;
         formLesen();
         _laeuft = true;
-        A.melde('ad-vf-status', T('addin.vf_working', 'Formuliere…'));
+        A.melde('ad-vf-status', T('addin.vf_working', 'Formuliere…'), 'laeuft');
         var mitAuswahl = ['umformulieren', 'kuerzen', 'freundlicher', 'foermlicher', 'uebersetzen'].indexOf(modus) >= 0;
         Promise.all([
             betreffLesen(), empfaengerLesen(),

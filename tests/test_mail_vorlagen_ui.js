@@ -136,6 +136,11 @@ function bauePortal(vorlagen, istAdmin) {
         check(!!sel && sel.value === 'g1', 'Wahl ueberlebt ein Neuzeichnen vor dem Klick',
               sel ? sel.value : '(fehlt)');
         w.document.getElementById('ad-eval-run').click();
+        // Unmittelbar nach dem Klick (vor der Antwort): drehender Kreis an der
+        // Statuszeile – laufender Vorgang ist nie nur Text (Vereinbarung).
+        const st = w.document.getElementById('ad-eval-status');
+        check(!!st && !!st.querySelector('.jv-pkg-spin') && st.textContent.trim() !== '',
+              'Auswerten laeuft: drehender Kreis vor der Meldung', st ? st.innerHTML : '(fehlt)');
         await sleep(300);
         check(posts.length === 1, 'genau ein Aufruf an /api/email/auswerten', String(posts.length));
         const b = posts[0] || {};
@@ -194,6 +199,11 @@ function bauePortal(vorlagen, istAdmin) {
               lage(d, 'ad-eval-run', 'ad-eval-vorl'));
         check(lage(d, 'ad-reply-make', 'ad-reply-stil') === 'ok', 'Antwort: Dreieck vor dem Stil-Pulldown',
               lage(d, 'ad-reply-make', 'ad-reply-stil'));
+        d.getElementById('ad-reply-make').click();
+        const rs = d.getElementById('ad-reply-status');
+        check(!!rs && !!rs.querySelector('.jv-pkg-spin'),
+              'Antwort vorschlagen laeuft: drehender Kreis vor der Meldung', rs ? rs.innerHTML : '(fehlt)');
+        await sleep(300);
         const kein = (id) => !d.getElementById(id) || !d.getElementById(id).classList.contains('ad-btn-block');
         check(kein('ad-eval-run') && kein('ad-reply-make'), 'kein breiter Text-Knopf mehr fuer die beiden');
         w.close();

@@ -155,10 +155,19 @@
     function kopf(extra) {
         return Object.assign({ 'Authorization': 'Bearer ' + token() }, extra || {});
     }
+    /* art 'laeuft': laufender Vorgang – drehender Kreis davor (Vereinbarung,
+       .jv-pkg-spin aus theme.css), nie nur Text. Der Text bleibt textContent
+       eines eigenen Knotens: eine Fehlermeldung des Servers wird nie Markup. */
     function melde(id, text, art) {
         var e = $(id);
         if (!e) return;
         e.textContent = text || '';
+        if (art === 'laeuft' && text) {
+            var kreis = document.createElement('span');
+            kreis.className = 'jv-pkg-spin';
+            kreis.setAttribute('aria-hidden', 'true');
+            e.insertBefore(kreis, e.firstChild);
+        }
         e.style.color = art === 'ok' ? 'var(--success)'
             : art === 'fehler' ? 'var(--danger)' : 'var(--text-muted)';
     }
@@ -247,7 +256,7 @@
         }
         var knopf = $('ad-do-login');
         knopf.disabled = true;
-        melde('ad-login-status', T('login.connecting', 'Verbinde…'));
+        melde('ad-login-status', T('login.connecting', 'Verbinde…'), 'laeuft');
         var rumpf = { username: u, password: p };
         // FELDNAME IST `totp_code` – so liest ihn `/api/login`, und so senden
         // ihn app.js, chat.js, userchat.js und wissen.js. Das Fenster schickte
@@ -821,7 +830,7 @@
         _laeuft = true;
         var knopf = $('ad-eval-run');
         if (knopf) knopf.disabled = true;
-        melde('ad-eval-status', T('addin.eval_working', 'Werte die Nachricht aus…'));
+        melde('ad-eval-status', T('addin.eval_working', 'Werte die Nachricht aus…'), 'laeuft');
         nachrichtLesen()
             .then(function (n) {
                 return sende('/api/email/auswerten', 'POST', {
@@ -1268,7 +1277,7 @@
         _laeuft = true;
         var knopf = $('ad-reply-make');
         if (knopf) knopf.disabled = true;
-        melde('ad-reply-status', T('addin.reply_working', 'Formuliere eine Antwort…'));
+        melde('ad-reply-status', T('addin.reply_working', 'Formuliere eine Antwort…'), 'laeuft');
         var hinweis = (($('ad-reply-hint') || {}).value || '').trim();
         var stil = (($('ad-reply-stil') || {}).value || '');
         // Punkt e: Inhalt aus Outlook, der Server oeffnet kein Postfach.
@@ -1346,7 +1355,7 @@
         var knopf = $('ad-run-msg');
         knopf.disabled = true;
         $('ad-run-result').innerHTML = '';
-        melde('ad-run-status', T('mail.testrun_wait', 'Der Lauf kann eine Weile dauern…'));
+        melde('ad-run-status', T('mail.testrun_wait', 'Der Lauf kann eine Weile dauern…'), 'laeuft');
         sende('/api/email/rules/' + encodeURIComponent(rid) + '/run_message', 'POST',
             { msg_id: _office.id, internet_id: _office.internetId || '' })
             .then(function (d) { zeigeBericht(d.bericht, d.ok); })
@@ -1384,7 +1393,7 @@
 
     /* ── Reiter: Regeln ───────────────────────────────────────────────── */
     function ladeRegeln() {
-        melde('ad-rules-status', T('common.loading', 'Lädt…'));
+        melde('ad-rules-status', T('common.loading', 'Lädt…'), 'laeuft');
         return hole('/api/email/rules?lang=' + serverSprache())
             .then(function (d) {
                 _regeln = d.regeln || [];
@@ -1638,7 +1647,7 @@
     function speichereRegel() {
         var w = formularWerte();
         var neu = _editId === 'neu';
-        melde('ad-f-status', T('common.saving', 'Speichert…'));
+        melde('ad-f-status', T('common.saving', 'Speichert…'), 'laeuft');
         var p = neu ? sende('/api/email/rules', 'POST', w)
             : sende('/api/email/rules/' + encodeURIComponent(_editId), 'PUT', w);
         p.then(function () {
@@ -1693,7 +1702,7 @@
     function testlauf(id) {
         if (_laeuft) return;
         _laeuft = true;
-        melde('ad-rules-status', T('mail.testrun_wait', 'Der Lauf kann eine Weile dauern…'));
+        melde('ad-rules-status', T('mail.testrun_wait', 'Der Lauf kann eine Weile dauern…'), 'laeuft');
         sende('/api/email/rules/' + encodeURIComponent(id) + '/run', 'POST')
             .then(function (d) {
                 var b = d.bericht || {};
@@ -1844,7 +1853,7 @@
             text: (($('ad-s-text') || {}).value || ''),
             standard: !!(($('ad-s-std') || {}).checked)
         };
-        melde('ad-s-status', T('common.saving', 'Speichert…'));
+        melde('ad-s-status', T('common.saving', 'Speichert…'), 'laeuft');
         var p = id ? sende('/api/email/styles/' + encodeURIComponent(id), 'PUT', d)
             : sende('/api/email/styles', 'POST', d);
         p.then(function (a) {
@@ -2049,7 +2058,7 @@
             html: (($('ad-g-html') || {}).value || ''),
             standard: !!(($('ad-g-std') || {}).checked)
         };
-        melde('ad-g-status', T('common.saving', 'Speichert…'));
+        melde('ad-g-status', T('common.saving', 'Speichert…'), 'laeuft');
         var p = id ? sende('/api/email/signatures/' + encodeURIComponent(id), 'PUT', d)
             : sende('/api/email/signatures', 'POST', d);
         p.then(function (a) {
@@ -2090,7 +2099,7 @@
     function uebernehmeSig(ersetzen) {
         var knopf = $('ad-sig-import');
         if (knopf) knopf.disabled = true;
-        melde('ad-sig-status', T('mail.sig_import_run', 'Lese Signatur aus dem Postfach…'));
+        melde('ad-sig-status', T('mail.sig_import_run', 'Lese Signatur aus dem Postfach…'), 'laeuft');
         sende('/api/email/signatures/import', 'POST', { ersetzen: !!ersetzen })
             .then(function (a) {
                 _signaturen = a.signaturen || [];
@@ -2300,7 +2309,7 @@
         // loescht jedes Speichern der uebrigen Felder das Kennwort.
         var pw = $('ad-passwort').value || '';
         if (pw) d.passwort = pw;
-        melde('ad-acct-status', T('common.saving', 'Speichert…'));
+        melde('ad-acct-status', T('common.saving', 'Speichert…'), 'laeuft');
         sende('/api/email/account', 'POST', d)
             .then(function (a) {
                 _konto = a.konto || null;
@@ -2315,7 +2324,7 @@
     }
 
     function testeKonto() {
-        melde('ad-acct-status', T('mail.testing', 'Teste Verbindung…'));
+        melde('ad-acct-status', T('mail.testing', 'Teste Verbindung…'), 'laeuft');
         sende('/api/email/test', 'POST')
             .then(function (d) {
                 var e = d.ergebnis || {};
@@ -2348,7 +2357,7 @@
 
     /* ── Reiter: Protokoll ────────────────────────────────────────────── */
     function ladeLog() {
-        melde('ad-log-status', T('common.loading', 'Lädt…'));
+        melde('ad-log-status', T('common.loading', 'Lädt…'), 'laeuft');
         hole('/api/email/log?limit=40')
             .then(function (d) {
                 var e = d.eintraege || [];

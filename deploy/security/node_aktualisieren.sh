@@ -67,8 +67,10 @@ MINDEST=22
 NODESOURCE_FPR="6F71F525282841EEDAF851B42F59B5F99B1BE0B4"
 SCHLUESSEL_URL="https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key"
 KEYRING=/usr/share/keyrings/nodesource.gpg
-QUELLE=/etc/apt/sources.list.d/nodesource.sources
+# Im Waechter-Modus eine Datei des Sandkastens (JARVIS_NODE_QUELLE)
+QUELLE="${JARVIS_NODE_QUELLE:-/etc/apt/sources.list.d/nodesource.sources}"
 PIN=/etc/apt/preferences.d/nodejs
+KONF="${JARVIS_BROKER_CONF:-/etc/jarvis/broker.conf}"
 
 JARVIS_DIR="${JARVIS_DIR:-/opt/jarvis}"
 BRIDGE_DIR="$JARVIS_DIR/services/whatsapp-bridge"
@@ -94,6 +96,26 @@ fi
 # am Ende nur melden statt umstellen
 TEST="${JARVIS_NODE_TEST:-}"
 [ -n "$TEST" ] || [ "$(id -u)" = "0" ] || { echo "Bitte als root ausfuehren." >&2; exit 1; }
+
+# ZENTRALER SPIEGEL (seit 07.12.2026, Einstellungen -> Paket-Updates und
+# Integritaet -> Paketquelle, backend/broker/paketquelle.py): dann gehoert $QUELLE
+# dem Broker und zeigt auf den Spiegel (oder ist abgeschaltet). Dieses Skript
+# schreibt sie dann NIE mit NodeSource neu und holt keinen NodeSource-Schluessel –
+# ein Linienwechsel geht nur ueber den Node-Pfad in den Einstellungen.
+_spiegel_an() {
+    [ -f "$KONF" ] && grep -qiE '^[[:space:]]*PAKET_SPIEGEL[[:space:]]*=[[:space:]]*"?an' "$KONF"
+}
+
+# Hat $QUELLE eine AKTIVE Quelle? (ECHT 07.12.2026: von Hand komplett
+# auskommentiert – apt-get update lud dann gar nichts, der Kandidat kam aus
+# /var/lib/dpkg/status und das Skript meldete "neuester Stand".)
+_quelle_aktiv() {
+    grep -qE '^[[:space:]]*URIs:[[:space:]]*[^[:space:]#]' "$QUELLE" 2>/dev/null \
+        && ! grep -qiE '^[[:space:]]*Enabled:[[:space:]]*no' "$QUELLE" 2>/dev/null
+}
+_quelle_uri() {
+    sed -n 's/^[[:space:]]*URIs:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$QUELLE" 2>/dev/null | head -1
+}
 
 # Entfernt der Trockenlauf etwas, das NICHT zu Node selbst gehoert? (Liste auf stdout)
 _fremde_entfernungen() {
@@ -127,24 +149,41 @@ _bridge_bauen() {
 # hinaus, nur aus der von diesem Skript eingerichteten Quelle. Waechter-Modus:
 # Staende aus JARVIS_NODE_INST/JARVIS_NODE_KAND, Trockenlauf aus JARVIS_NODE_SIM_ECHT.
 _linie_nachziehen() {
-    local inst kand sim f
+    local inst kand sim f uri madison
+    if [ ! -f "$QUELLE" ]; then
+        echo "[Node] nicht aus NodeSource ($QUELLE fehlt) – Stand innerhalb der Linie nicht pruefbar."
+        return 0
+    fi
+    # Bewusst abgeschaltet (von Hand oder Spiegel ohne Node-Pfad): kein Fehlschlag
+    # der Unit – aber auch kein "neuester Stand", denn geprueft wird nichts.
+    if ! _quelle_aktiv; then
+        echo "[Node] WARNUNG: Node-Quelle abgeschaltet ($QUELLE ohne aktive URIs-Zeile) – Node bekommt keine Updates, Stand nicht geprueft." >&2
+        return 0
+    fi
+    uri="$(_quelle_uri)"
+    uri="${uri%/}"
     if [ -n "$TEST" ]; then
         inst="${JARVIS_NODE_INST:-}"
         kand="${JARVIS_NODE_KAND:-}"
+        madison="$(cat "${JARVIS_NODE_MADISON:-/dev/null}")"
     else
-        if [ ! -f "$QUELLE" ]; then
-            echo "[Node] nicht aus NodeSource ($QUELLE fehlt) – Stand innerhalb der Linie nicht pruefbar."
-            return 0
-        fi
         apt-get update -o Dir::Etc::sourcelist="$QUELLE" -o Dir::Etc::sourceparts=- \
             -o APT::Get::List-Cleanup=0 -o DPkg::Lock::Timeout=300 >/dev/null 2>&1 \
-            || { echo "[Node] WARNUNG: NodeSource-Paketliste nicht ladbar – Stand nicht geprueft." >&2; return 4; }
+            || { echo "[Node] WARNUNG: Node-Paketliste von $uri nicht ladbar – Stand nicht geprueft." >&2; return 4; }
         inst="$(dpkg-query -W -f='${Version}' nodejs 2>/dev/null)"
         # LC_ALL=C: die Ausgabe von apt-cache ist lokalisiert
         kand="$(LC_ALL=C apt-cache policy nodejs | sed -n 's/^ *Candidate: *//p')"
+        # madison nennt nur Paketquellen, nie /var/lib/dpkg/status
+        madison="$(LC_ALL=C apt-cache madison nodejs 2>/dev/null)"
     fi
     if [ -z "$inst" ] || [ -z "$kand" ] || [ "$kand" = "(none)" ]; then
         echo "[Node] WARNUNG: Stand nicht bestimmbar (installiert '$inst', Kandidat '$kand')." >&2
+        return 4
+    fi
+    # Liefert die Quelle ueberhaupt nodejs? Ohne geladene Liste ist der Kandidat
+    # die installierte Fassung selbst, und "neuester Stand" waere trivial wahr.
+    if [ -z "$uri" ] || ! printf '%s\n' "$madison" | grep -qF "$uri"; then
+        echo "[Node] WARNUNG: ${uri:-die Quelle} liefert kein nodejs (Paketliste fehlt oder leer) – Stand nicht geprueft." >&2
         return 4
     fi
     if ! dpkg --compare-versions "$kand" gt "$inst"; then
@@ -184,7 +223,6 @@ _linie_nachziehen() {
 }
 
 if [ "${1:-}" = "--automatisch" ]; then
-    KONF="${JARVIS_BROKER_CONF:-/etc/jarvis/broker.conf}"
     if [ -f "$KONF" ] && grep -qiE '^[[:space:]]*NODE_AUTO[[:space:]]*=[[:space:]]*"?aus' "$KONF"; then
         echo "[Node] NODE_AUTO=aus – keine automatische Umstellung."
         exit 0
@@ -194,6 +232,10 @@ if [ "${1:-}" = "--automatisch" ]; then
         echo "[Node] $(node --version) – Ziel-Linie $ZIEL erreicht."
         _linie_nachziehen
         exit $?
+    fi
+    if _spiegel_an; then
+        echo "[Node] WARNUNG: $(node --version) liegt unter der Ziel-Linie $ZIEL – mit zentralem Spiegel stellt nur der Node-Pfad unter Einstellungen -> Paket-Updates und Integritaet -> Paketquelle um (z. B. node_${ZIEL}.x)." >&2
+        exit 4
     fi
     sim="$(mktemp)"
     if [ -n "$TEST" ]; then
@@ -231,6 +273,13 @@ _schranke_auto() {
     fi
     return 0
 }
+
+# Mit zentralem Spiegel weder Trockenlauf noch Umstellung gegen NodeSource: beide
+# schrieben bzw. simulierten die NodeSource-Quelle, die der Spiegel ersetzt.
+if _spiegel_an; then
+    echo "ABBRUCH: Paketquelle ist der zentrale Spiegel – Node-Linie $ZIEL ueber den Node-Pfad unter Einstellungen -> Paket-Updates und Integritaet -> Paketquelle einstellen (z. B. node_${ZIEL}.x)." >&2
+    exit 4
+fi
 
 if [ -n "$TEST" ]; then
     # Waechter-Modus der Installation: Schranke gegen den Trockenlauf aus

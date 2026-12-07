@@ -12329,6 +12329,66 @@ async def broker_grub(request: Request, user: str = Depends(require_local_auth))
                         headers={"Cache-Control": "no-store"})
 
 
+@app.get("/api/broker/paketquelle/status")
+async def broker_paketquelle_status(request: Request, user: str = Depends(require_local_auth)):
+    """Paketquelle: zentraler Spiegel an/aus, Adresse, Quellen, Zertifikate (nur Betreff,
+    Ablauf, Fingerabdruck – nie Inhalt), noch aktive Fremdquellen. Liest nur (Admin)."""
+    from backend import broker_client
+    res = await broker_client.call("broker.paketquelle_status", {}, user=user, timeout=60)
+    if not res.get("ok"):
+        return JSONResponse({"ok": False, "error": res.get("error", "Broker nicht erreichbar")},
+                            status_code=502)
+    res.pop("type", None)
+    return JSONResponse(res, headers={"Cache-Control": "no-store"})
+
+
+def _paketquelle_args(body: dict, aktion: str, user: str) -> dict:
+    """Eingaben fuer broker.paketquelle, nur Text und begrenzt (der Broker prueft die Form)."""
+    def _t(feld, n):
+        w = body.get(feld)
+        return w[:n] if isinstance(w, str) else ""
+    quellen = body.get("quellen")
+    if isinstance(quellen, list):
+        quellen = [str(q)[:200] for q in quellen[:20] if isinstance(q, str)]
+    else:
+        quellen = _t("quellen", 4000)
+    args = {"aktion": aktion, "by": user, "nachweis": _t("nachweis", 12).strip(),
+            "url": _t("url", 300), "quellen": quellen, "node": _t("node", 200),
+            "schluessel": _t("schluessel", 262144), "ca": _t("ca", 16384),
+            "zert": _t("zert", 16384), "privat": _t("privat", 16384)}
+    for feld in ("ca_entfernen", "zert_entfernen", "privat_entfernen"):
+        if body.get(feld) is True:
+            args[feld] = True
+    return args
+
+
+@app.post("/api/broker/paketquelle")
+async def broker_paketquelle(request: Request, user: str = Depends(require_local_auth)):
+    """Zentralen Spiegel pruefen, einrichten oder abschalten (Admin). Body: {aktion:
+    pruefen|speichern|aus, url, quellen, node, schluessel, ca, zert, privat, nachweis}.
+    speichern/aus nur mit Freigabe-Code, den der BROKER prueft. Leere Felder behalten den
+    hinterlegten Wert; der private Schluessel geht nur hinein, nie heraus."""
+    try:
+        body = await _json_objekt(request)
+    except Exception:  # noqa: BLE001
+        body = {}
+    aktion = str(body.get("aktion") or "").strip()
+    if aktion not in ("pruefen", "speichern", "aus"):
+        return JSONResponse({"ok": False, "error": "aktion: pruefen|speichern|aus"}, status_code=400)
+    from backend import broker_client
+    res = await broker_client.call("broker.paketquelle", _paketquelle_args(body, aktion, user),
+                                   user=user, timeout=240 if aktion == "pruefen" else 600)
+    if not res.get("ok") and res.get("grund"):
+        return JSONResponse({"ok": False, "grund": res.get("grund"),
+                             "error": res.get("error", "")}, status_code=403,
+                            headers={"Cache-Control": "no-store"})
+    res.pop("type", None)
+    if not res.get("meldung"):
+        res["meldung"] = res.get("error", "")
+    return JSONResponse(res, status_code=200 if res.get("ok") else 409,
+                        headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/broker/code/status")
 async def broker_code_status(request: Request, user: str = Depends(require_local_auth)):
     """Programmcode gehoert root (Haertung D3): an, wirksam, laufender Vorgang. Liest nur (Admin)."""

@@ -43,6 +43,9 @@ Meta-Operationen (Admin-UI), Regeln in backend/broker/meta.py:
                           von vorbereiten (datendisk.py)
 - broker.grub           – {aktion: setzen|entfernen, nachweis}; nur mit Freigabe-Code,
                           das erzeugte Kennwort steht einmal in der Antwort (grub.py)
+- broker.paketquelle_status – Paketquelle: zentraler Spiegel, Zertifikate (ohne Inhalt), Fremdquellen
+- broker.paketquelle    – {aktion: pruefen|speichern|aus, url, quellen, node, schluessel, ca, zert,
+                          privat, nachweis}; speichern/aus nur mit Freigabe-Code (paketquelle.py)
 - broker.mailversand_status – E-Mail-Versand: Postfix, Empfaenger, Relay, Quellen
 - broker.mailversand     – {aktion: einrichten|speichern|test, …}; ohne Freigabe-Code
 - broker.mail_melden     – {art, benutzer, kanal, muster, ip, anzahl}: Sicherheitsmeldung

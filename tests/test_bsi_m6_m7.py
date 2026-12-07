@@ -540,6 +540,19 @@ check("…stoppt einen vorhandenen Timer vorher (Broker-Neustart legt ihn neu an
 
 # --automatisch: Entscheidung wirklich ausfuehren (Attrappe node, Trockenlauf aus Datei)
 fake = Path(tempfile.mkdtemp(prefix="jv_node_auto_"))
+# Node-Quelle und apt-cache-madison des Sandkastens (seit 2026-12-07): ohne sie
+# fiele das Skript auf /etc/apt/sources.list.d/nodesource.sources des Pruefrechners
+_NS_URI = "https://deb.nodesource.com/node_%d.x" % ziel
+_NS_AKTIV = (f"Types: deb\nURIs: {_NS_URI}\nSuites: nodistro\nComponents: main\n"
+             "Signed-By: /usr/share/keyrings/nodesource.gpg\n")
+_MADISON = f"    nodejs | {ziel}.22.1-1nodesource1 | {_NS_URI} nodistro/main amd64 Packages\n"
+
+
+def _quelle_setzen(text: str = _NS_AKTIV, madison: str = _MADISON) -> dict:
+    (fake / "nodesource.sources").write_text(text)
+    (fake / "madison.txt").write_text(madison)
+    return {"JARVIS_NODE_QUELLE": str(fake / "nodesource.sources"),
+            "JARVIS_NODE_MADISON": str(fake / "madison.txt")}
 
 
 def auto(major: int, sim: str, konf: str = "", extra: dict | None = None) -> subprocess.CompletedProcess:
@@ -552,6 +565,8 @@ def auto(major: int, sim: str, konf: str = "", extra: dict | None = None) -> sub
     env = dict(os.environ, PATH=f"{fake}:{os.environ.get('PATH', '')}",
                JARVIS_NODE_TEST="1", JARVIS_NODE_SIM=str(fake / "sim.txt"),
                JARVIS_BROKER_CONF=str(fake / "broker.conf"), JARVIS_DIR=str(fake / "kein-jv"))
+    if "JARVIS_NODE_QUELLE" not in (extra or {}):
+        env.update(_quelle_setzen())
     env.update(extra or {})
     return subprocess.run(["bash", str(NODE_SKRIPT), "--automatisch"], capture_output=True, text=True,
                           timeout=60, env=env)
@@ -594,6 +609,8 @@ def auto_echt(major, sim, sim_echt, extra=None):
     env = dict(os.environ, PATH=f"{fake}:{os.environ.get('PATH', '')}", JARVIS_NODE_TEST="1",
                JARVIS_NODE_SIM=str(fake / "sim.txt"), JARVIS_NODE_SIM_ECHT=str(fake / "sim_echt.txt"),
                JARVIS_BROKER_CONF=str(fake / "broker.conf"), JARVIS_DIR=str(fake / "jv"))
+    if "JARVIS_NODE_QUELLE" not in (extra or {}):
+        env.update(_quelle_setzen())
     env.update(extra or {})
     return subprocess.run(["bash", str(NODE_SKRIPT), "--automatisch"], capture_output=True,
                           text=True, timeout=60, env=env)
@@ -639,13 +656,14 @@ check("Positivkontrolle: Bridge gehoert jarvis -> npm rebuild als jarvis",
 NACH_SAUBER = f"  Inst nodejs [{ziel}.21.0-1nodesource1] ({ziel}.22.1-1nodesource1)\n"
 
 
-def nach(inst, kand, sim_echt=NACH_SAUBER, konf=""):
+def nach(inst, kand, sim_echt=NACH_SAUBER, konf="", quelle=_NS_AKTIV, madison=_MADISON):
     # eigene Konfigurationsdatei: auto_echt schreibt broker.conf leer
     _log.write_text("")
     (fake / "broker_nach.conf").write_text(konf)
-    return auto_echt(ziel, SAUBER, sim_echt, {"FAKE_EIGNER": "jarvis", "JARVIS_NODE_INST": inst,
-                                              "JARVIS_NODE_KAND": kand,
-                                              "JARVIS_BROKER_CONF": str(fake / "broker_nach.conf")})
+    extra = {"FAKE_EIGNER": "jarvis", "JARVIS_NODE_INST": inst, "JARVIS_NODE_KAND": kand,
+             "JARVIS_BROKER_CONF": str(fake / "broker_nach.conf")}
+    extra.update(_quelle_setzen(quelle, madison))
+    return auto_echt(ziel, SAUBER, sim_echt, extra)
 
 
 r = nach(f"{ziel}.21.0-1nodesource1", f"{ziel}.22.1-1nodesource1")
@@ -678,6 +696,59 @@ check("Stand nicht bestimmbar -> Exit 4 statt still 'aktuell'",
 r = nach(f"{ziel}.21.0-1nodesource1", f"{ziel}.22.1-1nodesource1", konf="NODE_AUTO=aus\n")
 check("NODE_AUTO=aus gilt auch fuers Nachziehen",
       r.returncode == 0 and "wuerde jetzt" not in r.stdout, (r.returncode, r.stdout))
+
+# ── Abgeschaltete Quelle / Kandidat nur aus dpkg (ECHT 2026-12-07) ──
+# Von Hand auskommentiert: apt-get update lud nichts, apt-cache policy nannte die
+# installierte Fassung als Kandidaten, das Skript meldete "neuester Stand".
+_gleich = f"{ziel}.23.0-1nodesource1"
+_aus = "".join("#" + z + "\n" for z in _NS_AKTIV.splitlines())
+r = nach(_gleich, _gleich, quelle=_aus, madison="")
+check("⚠ Quelle auskommentiert -> Warnung 'abgeschaltet', KEIN 'neuester Stand', Exit 0",
+      r.returncode == 0 and "abgeschaltet" in r.stderr and "neueste Stand" not in r.stdout
+      and "wuerde jetzt" not in r.stdout, (r.returncode, r.stdout, r.stderr))
+r = nach(_gleich, _gleich, quelle=_NS_AKTIV + "Enabled: no\n", madison="")
+check("Quelle mit 'Enabled: no' gilt ebenso als abgeschaltet",
+      r.returncode == 0 and "abgeschaltet" in r.stderr and "neueste Stand" not in r.stdout,
+      (r.returncode, r.stdout, r.stderr))
+_nur_debian = f"    nodejs | 20.19.2+dfsg-1 | https://deb.debian.org/debian trixie/main amd64 Packages\n"
+r = nach(_gleich, _gleich, madison=_nur_debian)
+check("⚠ Quelle aktiv, liefert aber kein nodejs (Kandidat nur aus dpkg/status) -> Exit 4",
+      r.returncode == 4 and "liefert kein nodejs" in r.stderr and "neueste Stand" not in r.stdout,
+      (r.returncode, r.stdout, r.stderr))
+r = nach(_gleich, _gleich)
+check("Positivkontrolle: Quelle aktiv und liefert nodejs, gleicher Stand -> 'neuester Stand'",
+      r.returncode == 0 and "neueste Stand" in r.stdout, (r.returncode, r.stdout, r.stderr))
+
+# ── Zentraler Spiegel (Paketquelle, backend/broker/paketquelle.py) ──
+_SP_URI = "https://spiegel.beispiel.de/nodesource/node_%d.x" % ziel
+_SP_QUELLE = _NS_AKTIV.replace(_NS_URI, _SP_URI)
+_SP_MADISON = f"    nodejs | {ziel}.22.1-1nodesource1 | {_SP_URI} nodistro/main amd64 Packages\n"
+r = nach(f"{ziel}.21.0-1nodesource1", f"{ziel}.22.1-1nodesource1", konf="PAKET_SPIEGEL=an\n",
+         quelle=_SP_QUELLE, madison=_SP_MADISON)
+check("Spiegel an, Node-Pfad auf dem Spiegel: Nachziehen innerhalb der Linie geht",
+      r.returncode == 0 and "wuerde jetzt nachziehen" in r.stdout, (r.returncode, r.stdout, r.stderr))
+r = nach(f"{ziel}.21.0-1nodesource1", f"{ziel}.22.1-1nodesource1", konf="PAKET_SPIEGEL=an\n",
+         quelle=_SP_QUELLE, madison=_MADISON)
+check("…nodejs nur aus NodeSource gelistet, Quelle ist der Spiegel -> 'liefert kein nodejs'",
+      r.returncode == 4 and "liefert kein nodejs" in r.stderr, (r.returncode, r.stderr))
+(fake / "broker_sp.conf").write_text("PAKET_SPIEGEL=an\n")
+r = auto_echt(20, SAUBER, SAUBER, {"FAKE_EIGNER": "jarvis",
+                                   "JARVIS_BROKER_CONF": str(fake / "broker_sp.conf")})
+check("⚠ Spiegel an + Linienwechsel -> Abbruch vor jeder NodeSource-Umstellung",
+      r.returncode == 4 and "zentralem Spiegel" in r.stderr and "wuerde jetzt" not in r.stdout,
+      (r.returncode, r.stdout, r.stderr))
+_env_sp = dict(_env_hand, JARVIS_BROKER_CONF=str(fake / "broker_sp.conf"))
+r = subprocess.run(["bash", str(NODE_SKRIPT)], capture_output=True, text=True, timeout=60, env=_env_sp)
+check("⚠ Spiegel an + Installation von Hand -> Abbruch",
+      r.returncode == 4 and "zentrale Spiegel" in r.stderr and "wuerde jetzt" not in r.stdout,
+      (r.returncode, r.stdout, r.stderr))
+# Regel am Skript: --simulieren und das Schreiben von $QUELLE liegen HINTER dem Abbruch
+_p_sp = _ns_ohne_sp = ohne_kommentare(NODE_SKRIPT.read_text(encoding="utf-8"))
+_i_sp = _ns_ohne_sp.find("if _spiegel_an; then")
+check("Regel: Spiegel-Abbruch steht vor --simulieren und vor dem Schreiben der Quelle",
+      0 <= _i_sp < _ns_ohne_sp.find('"--simulieren" ]; then', _i_sp)
+      and _i_sp < _ns_ohne_sp.find('_quelle "$KEYRING" > "$QUELLE"'),
+      _i_sp)
 # Echter Weg (root, apt) als REGEL: im Rumpf von _linie_nachziehen steht die
 # Fremd-Schranke VOR dem einzigen Installationsaufruf, und der ist --only-upgrade
 # (ein blosses install koennte eine andere Quelle/Linie ziehen).

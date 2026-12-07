@@ -292,7 +292,19 @@ def _limits_ok() -> bool:
     origins = effective_origins()
     # JEDER Eintrag muss die Sicherheits-Quelle sein – ein einziger allgemeiner
     # Eintrag (label=Debian) wuerde beliebige Updates einspielen lassen.
-    return bool(origins) and all("Debian-Security" in o for o in origins)
+    return bool(origins) and all(_nur_sicherheit(o) for o in origins)
+
+
+# Muster des zentralen Spiegels (backend/broker/paketquelle.py, 53jarvis-spiegel-unattended):
+# aptly setzt das Label anders als Debian ("debian-security trixie-security"), deshalb
+# Sicherheits-Suite + Adresse des Spiegels statt label=. Nur GENAU diese Form.
+_SPIEGEL_MUSTER = re.compile(
+    r"origin=Debian,codename=\$\{distro_codename\}-security,site=[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?")
+
+
+def _nur_sicherheit(origin: str) -> bool:
+    """Erlaubt dieser Eintrag nur Sicherheitsupdates?"""
+    return "Debian-Security" in origin or bool(_SPIEGEL_MUSTER.fullmatch(origin))
 
 
 def status(live: bool = False) -> dict:

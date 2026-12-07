@@ -254,6 +254,20 @@ Probe an einer Wegwerfplatte (als root auf einem Testserver, ändert nichts an d
   Node-Sicherheitsfixes ankommen, denn die automatischen Sicherheitsupdates lassen nur
   Debian-Security zu. Beides nur, wenn apt außer Node selbst nichts entfernen würde;
   abschalten mit `NODE_AUTO=aus` in `/etc/jarvis/broker.conf`.
+  Ist die Node-Quelle abgeschaltet (auskommentiert, `Enabled: no`), meldet der Lauf
+  eine WARNUNG und prüft nichts; liefert sie kein `nodejs` (Liste nicht geladen,
+  Kandidat nur aus `/var/lib/dpkg/status`), endet er mit Exit 4 statt „neuester
+  Stand" (ECHT 07.12.2026).
+- **Zentraler Spiegel** (Einstellungen → Paket-Updates und Integrität → Paketquelle,
+  `backend/broker/paketquelle.py`): alle Pakete von einem internen Spiegel statt aus
+  dem Internet – eigene `jarvis-spiegel.sources` mit `Signed-By`, mTLS in
+  `60jarvis-spiegel`, Sicherheitsupdates über `53jarvis-spiegel-unattended`
+  (`origin=Debian,codename=…-security,site=<spiegel>` – aptly setzt das Label anders
+  als Debian). Speichern prüft zuerst nur gegen den Spiegel (Wegwerf-Verzeichnis) und
+  richtet erst danach ein; jede andere Quelle wird mit Marke auskommentiert und beim
+  Ausschalten byte-gleich zurückgelegt (außer, sie wurde seitdem von Hand geändert).
+  Mit Spiegel stellt das Node-Skript keine Linie um – die Linie ist der Node-Pfad auf
+  dem Spiegel. Speichern und Ausschalten nur mit Freigabe-Code.
 
 ## Geheimnisse (BSI M5)
 

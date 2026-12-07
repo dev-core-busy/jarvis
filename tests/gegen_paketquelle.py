@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Gegenprobe zu test_paketquelle.py und test_paketquelle_ui.js: beissen sie?
+
+Verfaelscht werden KOPIEN (JARVIS_*_PRUEFLING), nie Repo-Dateien.
+Exit 0 = jede Verfaelschung erkannt, 1 = mindestens eine nicht, 2 = konnte nicht laufen.
+"""
+# Schreibschutz: kein Zurueckschreiben ueber fremde Aenderungen (Pflicht fuer
+# jeden Harness). Regeln und Vorfall in tests/lib/schreibschutz.py.
+import sys as _sys, pathlib as _pathlib  # noqa: E401
+_sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parent / "lib"))
+import schreibschutz  # noqa: E402
+schreibschutz.aktivieren(__file__)
+
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+PY, UI = [sys.executable, str(REPO / "tests/test_paketquelle.py")], ["node", str(REPO / "tests/test_paketquelle_ui.js")]
+D = {"pq": (REPO / "backend/broker/paketquelle.py", "JARVIS_PAKETQUELLE_PRUEFLING", PY),
+     "meta": (REPO / "backend/broker/meta.py", "JARVIS_META_PRUEFLING", PY),
+     "main": (REPO / "backend/main.py", "JARVIS_MAIN_PRUEFLING", PY),
+     "ed": (REPO / "backend/eigene_dateien.py", "JARVIS_EIGENE_PRUEFLING", PY),
+     "apt": (REPO / "backend/apt_upgrades.py", "JARVIS_APTUP_PRUEFLING", PY),
+     "ui": (REPO / "frontend/js/paketquelle.js", "JARVIS_PQUI_PRUEFLING", UI)}
+PROBEN = [
+    ("pq", "Probe gescheitert, trotzdem eingerichtet",
+     '    if not pr["ok"]:\n        _zustand_schreiben(z)\n        return antwort(False, _probe_meldung(pr), probe=pr, geaendert=False)',
+     '    if False:\n        pass'),
+    ("pq", "Fremdquellen bleiben aktiv", "if pfad != NODE_QUELLE and aktive_eintraege(pfad, _lesen(pfad)):", "if False:"),
+    ("pq", "zweites Speichern ueberschreibt das Original", "    if pfad not in vorher:\n", "    if True:\n"),
+    ("pq", "aus ueberschreibt Handarbeit", 'if _sha(jetzt.encode("utf-8") if jetzt is not None else None) != e.get("sha"):', "if False:"),
+    ("pq", "'..' in der Adresse", 'or any(t in (".", "..") for t in m.group("pfad").split("/")):', "or False:"),
+    ("pq", "Quellzeile ohne Zeichenpruefung",
+     'if ".." in pfad.split("/") or not _PFAD.match(pfad) or not _WORT.match(suite) \\\n            or not all(_WORT.match(c) for c in komp) or len(komp) > 10:',
+     "if False:"),
+    ("pq", "Client-Schluessel lesbar fuer alle", '(PRIVAT, w["privat"], 0o640, "_apt")', '(PRIVAT, w["privat"], 0o644, "_apt")'),
+    ("pq", "Muster laesst alle Updates zu", "codename=${distro_codename}-security,site=%s", "codename=${distro_codename},site=%s"),
+    ("pq", "Schluessel passt nicht zum Zertifikat", 'if werte["zert"] and not _passt(werte["zert"], werte["privat"]):', "if False:"),
+    ("pq", "leeres Feld loescht den hinterlegten Wert", 'text = _lesen(pfad) or ""     # leer = hinterlegten Wert behalten', 'text = ""'),
+    ("pq", "Status nennt den privaten Schluessel", '"privat": {"da": _p(PRIVAT).is_file()},', '"privat": {"da": _p(PRIVAT).is_file(), "x": _lesen(PRIVAT)},'),
+    ("pq", "Node bleibt ohne Pfad auf der alten Quelle", 'if not w["node"] and aktive_eintraege(NODE_QUELLE, _lesen(NODE_QUELLE)):', "if False:"),
+    ("pq", "Probe raeumt nicht auf", "    finally:\n        shutil.rmtree(tmp, ignore_errors=True)\n\n\ndef _sicherheit", "    finally:\n        pass\n\n\ndef _sicherheit"),
+    ("pq", "broker.conf unter der Wurzel", "    pfad = Path(BROKER_CONF)    # eigener Pfad", "    pfad = _p(BROKER_CONF)    # eigener Pfad"),
+    ("pq", "Probe ohne mTLS", 'befehl += _apt_opts(host, dateien.get("ca.crt", ""), dateien.get("client.crt", ""),', 'befehl += _apt_opts(host, "", "", "") or [] or _apt_opts(host, "", "",'),
+    ("pq", "Rohsatz ohne eingesetzte Werte", '            satz = satz.replace("{" + k + "}", str(v))\n', "            pass\n"),
+    ("pq", "Schluesselgrenze zu klein fuer Debians Archivschluessel", "MAX_PGP = 256 * 1024", "MAX_PGP = 64 * 1024"),
+    ("meta", "speichern ohne Freigabe-Code", '        if aktion != "pruefen":\n            fehler = _nachweis(args, by, op, audit_key, peer)',
+     '        if False:\n            fehler = _nachweis(args, by, op, audit_key, peer)'),
+    ("meta", "Schluessel im Audit", 'detail=(url + " " + str(erg.get("meldung", ""))).strip()[:200]', "detail=str(args)[:3000]"),
+    ("main", "Antwort darf zwischengespeichert werden",
+     'return JSONResponse(res, status_code=200 if res.get("ok") else 409,\n                        headers={"Cache-Control": "no-store"})',
+     'return JSONResponse(res, status_code=200 if res.get("ok") else 409)'),
+    ("main", "Benutzer aus dem Rumpf", 'args = {"aktion": aktion, "by": user, "nachweis": _t("nachweis", 12).strip(),',
+     'args = {"aktion": aktion, "by": body.get("by") or user, "nachweis": _t("nachweis", 12).strip(),'),
+    ("main", "nicht nur fuer Admins", "async def broker_paketquelle(request: Request, user: str = Depends(require_local_auth)):",
+     "async def broker_paketquelle(request: Request, user: str = Depends(require_auth)):"),
+    ("main", "Felder unbegrenzt", '"url": _t("url", 300)', '"url": _t("url", 10**9)'),
+    ("main", "Nicht-Text geht durch", "        return w[:n] if isinstance(w, str) else \"\"", "        return w[:n] if isinstance(w, str) else str(w or \"\")"),
+    ("ed", "Ablage des Spiegels nicht im AIDE-Register", '"/etc/apt/jarvis-spiegel",', ""),
+    ("apt", "jedes site= gilt als Sicherheit", 'return "Debian-Security" in origin or bool(_SPIEGEL_MUSTER.fullmatch(origin))',
+     'return "Debian-Security" in origin or "site=" in origin'),
+    ("apt", "Spiegelmuster nicht anerkannt", 'return "Debian-Security" in origin or bool(_SPIEGEL_MUSTER.fullmatch(origin))', 'return "Debian-Security" in origin'),
+    ("ui", "keine Rueckfrage", "if (!window.confirm(frage)) { zurueck(); return Promise.resolve(); }", ""),
+    ("ui", "Schluessel bleibt nach Erfolg im Feld", "FELDER.forEach(function (id) { var el = $(id); if (el) el.value = ''; });", ""),
+    ("ui", "Code fehlt im Aufruf", "body.nachweis = code;", "body.nachweis = '';"),
+    ("ui", "Pruefen verlangt Code", "if (aktion !== 'pruefen') {\n                var frage", "if (true) {\n                var frage"),
+    ("ui", "kein drehender Kreis", "k.className = 'jv-pkg-spin';", "k.className = '';"),
+    ("ui", "Ausschalten schickt das Formular mit", "if (aktion === 'aus') return b;", ""),
+    ("ui", "Werte nicht eingesetzt", "if (t) return einsetzen(t, d.werte);", "if (t) return t;"),
+    ("ui", "Fehler leert die Felder", "                      self._ergebnis('fehler', T('pq.fehler', 'Fehlgeschlagen') + (text ? ': ' + text : ''));",
+     "                      FELDER.forEach(function (id) { $(id).value = ''; });\n                      self._ergebnis('fehler', T('pq.fehler', 'Fehlgeschlagen') + (text ? ': ' + text : ''));"),
+    ("ui", "nicht abfragbar gilt als aus", "if (!d) return T('pq.st_fehler', 'Der Zustand ließ sich nicht abfragen.');", "if (!d) d = { an: false };"),
+    ("ui", "Schalter ein schickt sofort", "                this._formOffen = true;\n", "                this._formOffen = true; this.senden('speichern');\n"),
+]
+
+
+def lauf(befehl, **extra):
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", **extra)
+    p = subprocess.run(befehl, capture_output=True, text=True, timeout=400, env=env)
+    return p.returncode, p.stdout
+
+
+def main():
+    if not {p[0] for p in PROBEN} <= set(D):
+        print("ABBRUCH: Probe ohne Prueflings-Zuordnung")
+        return 2
+    for b in (PY, UI):
+        rc, aus = lauf(b)
+        if rc != 0:
+            print(f"ABBRUCH: Basislauf nicht gruen: {b[-1]} (rc={rc})\n{aus[-600:]}")
+            return 2
+    print("Beide Basislaeufe gruen.")
+    nicht = 0
+    with tempfile.TemporaryDirectory() as d:
+        for art, name, alt, neu in PROBEN:
+            datei, var, befehl = D[art]
+            text = datei.read_text()
+            if text.count(alt) != 1:
+                print(f"  ABBRUCH: Stelle fuer '{name}' nicht eindeutig ({text.count(alt)}x)")
+                return 2
+            kopie = Path(d) / datei.name
+            kopie.write_text(text.replace(alt, neu))
+            rc, aus = lauf(befehl, **{var: str(kopie)})
+            gut = rc == 1 and "rgebnis" in aus.lower()
+            nicht += not gut
+            print(f"  {'✓' if gut else '✗'} {name}: {'erkannt' if gut else 'NICHT erkannt'} (rc={rc}, {aus.count('  FAIL ')} FAIL)")
+    print(f"\n{len(PROBEN) - nicht}/{len(PROBEN)} erkannt")
+    return 1 if nicht else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -51,7 +51,15 @@ PFADE = ("/etc/jarvis/broker.conf", "/etc/jarvis/broker-policy.json", "/etc/jarv
          "/etc/jarvis/ausgang.conf", "/etc/jarvis/ausgang.nft",
          # GRUB-Kennwort (D6). grub.cfg bleibt sonst bewusst zur Durchsicht (Startweg);
          # erklaert ist nur der eine Uebergang, den der Broker selbst erzeugt hat
-         "/etc/grub.d/01_jarvis_kennwort", "/boot/grub/grub.cfg")
+         "/etc/grub.d/01_jarvis_kennwort", "/boot/grub/grub.cfg",
+         # Paketquelle / zentraler Spiegel (backend/broker/paketquelle.py)
+         "/etc/apt/sources.list", "/etc/apt/apt.conf.d/60jarvis-spiegel",
+         "/etc/apt/apt.conf.d/53jarvis-spiegel-unattended")
+# Verzeichnisse, deren DATEIEN (eine Ebene, keine Unterordner) wie PFADE gelten: die
+# Paketquelle schaltet Quellen ab, deren Namen sie nicht kennt (mirror.list,
+# veeam.list …), und legt Sicherungen unter frei gewaehlten Namen an.
+VERZEICHNISSE = ("/etc/apt/sources.list.d", "/etc/apt/jarvis-spiegel",
+                 "/var/lib/jarvis-paketquelle", "/var/lib/jarvis-paketquelle/vorher")
 # Im (AIDE-ausgenommenen, root-eigenen 0700) Zustandsverzeichnis des Abgleichs
 ZUSTAND_DIR = "/var/lib/jarvis-aide"
 REGISTER = ZUSTAND_DIR + "/eigene.json"
@@ -72,7 +80,28 @@ def _norm(pfad) -> str | None:
     s = str(pfad)
     if W and s.startswith(W):
         s = s[len(W):]
-    return s if s in PFADE else None
+    if s in PFADE:
+        return s
+    kopf, _, name = s.rpartition("/")
+    return s if kopf in VERZEICHNISSE and name not in ("", ".", "..") else None
+
+
+def gehoert(pfad) -> bool:
+    """Fuehrt das Register diesen Pfad (fester Pfad oder Datei in VERZEICHNISSE)?"""
+    return _norm(pfad) is not None
+
+
+def _verzeichnis_dateien() -> list[str]:
+    """Systempfade aller Dateien, die jetzt in VERZEICHNISSE liegen."""
+    namen = []
+    for v in VERZEICHNISSE:
+        try:
+            for e in os.scandir(_p(v)):
+                if e.is_file(follow_symlinks=False):
+                    namen.append(v + "/" + e.name)
+        except OSError:
+            pass
+    return namen
 
 
 def _darf() -> bool:
@@ -155,13 +184,17 @@ def schreibt(pfad):
 def stand() -> dict:
     """Pruefsummen aller Registerdateien (fuer eine Op, die mehrere Schreiber
     anstossen kann – auch Shell-Skripte wie firewall.sh)."""
-    return {name: sha(_p(name)) for name in PFADE}
+    return {name: sha(_p(name)) for name in (*PFADE, *_verzeichnis_dateien())}
 
 
 def stand_vermerken(vorher: dict) -> None:
     """Gegenstueck zu ``stand()`` nach der Op: jede geaenderte Datei vermerken."""
     try:
-        for name, alt in (vorher or {}).items():
+        vorher = dict(vorher or {})
+        # NEU angelegte Dateien in VERZEICHNISSE stehen nicht in ``vorher``
+        for name in _verzeichnis_dateien():
+            vorher.setdefault(name, None)
+        for name, alt in vorher.items():
             neu = sha(_p(name))
             if neu != alt:
                 vermerken(_p(name), alt, neu)
@@ -183,8 +216,8 @@ def aus_aide(wert: str | None) -> str | None:
 def erklaert(pfad: str, alt: str | None, neu: str | None) -> bool:
     """Fuehrt eine lueckenlose Kette vermerkter Uebergaenge von ``alt`` nach
     ``neu``? (``None`` = Datei existierte nicht.) Ohne Register: nie."""
-    name = _norm(pfad) or pfad
-    if name not in PFADE or alt == neu:
+    name = _norm(pfad)
+    if name is None or alt == neu:
         return False
     kanten: dict = {}
     for u in lesen().get(name, []):
@@ -200,3 +233,14 @@ def erklaert(pfad: str, alt: str | None, neu: str | None) -> bool:
                 gesehen.add(weiter)
                 offen.append(weiter)
     return False
+
+
+def erklaert_entfernt(pfad: str) -> bool:
+    """Gemeldet als ENTFERNT: endet der LETZTE vermerkte Uebergang mit "weg" und
+    fehlt die Datei wirklich? (AIDE nennt fuer entfernte Dateien keine Pruefsumme,
+    die Kette laesst sich also nur vom Ende her pruefen.)"""
+    name = _norm(pfad)
+    if name is None or sha(_p(name)) is not None:
+        return False
+    liste = [u for u in lesen().get(name, []) if isinstance(u, list) and len(u) == 3]
+    return bool(liste) and liste[-1][1] is None

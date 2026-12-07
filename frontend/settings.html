@@ -2370,6 +2370,49 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                             </div>
                             <div id="prof-sect-pakete-body" class="kb-collapse-body" style="display:none;">
 
+                                <!-- Paketquelle: zentraler Spiegel statt oeffentlicher Quellen (2026-12-07,
+                                     Anlass ECHT). Logik: paketquelle.js (window.PaketQuelle), Regeln:
+                                     backend/broker/paketquelle.py. Pruefen ohne, Speichern/Aus mit Freigabe-Code. -->
+                                <div class="tuning-group" id="paketquelle">
+                                    <h4 class="tuning-group-title" data-i18n="pq.titel">Paketquelle (zentraler Spiegel)</h4>
+                                    <div class="jv-schalter-zeile">
+                                        <label class="toggle-switch">
+                                            <input type="checkbox" id="pq-an" disabled />
+                                            <span class="toggle-slider"></span>
+                                        </label>
+                                        <span class="jv-schalter-text" data-i18n="pq.schalter">Pakete vom zentralen Spiegel beziehen</span>
+                                    </div>
+                                    <div id="pq-status" class="kb-hint" style="margin:0 0 4px;" data-i18n="pq.laedt">Status wird geladen…</div>
+                                    <div id="pq-form" style="display:none;margin-top:6px;">
+                                        <label class="kb-hint" style="display:block;margin:4px 0 2px;" for="pq-url" data-i18n="pq.url">Adresse des Spiegels</label>
+                                        <input data-tabfill-nein="Beispieladresse, kein Wert" type="text" id="pq-url" class="systab-feld" autocomplete="off" spellcheck="false" style="width:100%;" data-i18n-placeholder="pq.url_ph" placeholder="https://spiegel.beispiel.de">
+                                        <label class="kb-hint" style="display:block;margin:8px 0 2px;" for="pq-quellen" data-i18n="pq.quellen">Quellen auf dem Spiegel (je Zeile: Pfad Suite Komponenten)</label>
+                                        <textarea data-tabfill-nein="Format-Hinweis, kein Wert" id="pq-quellen" rows="3" class="config-input" spellcheck="false" autocomplete="off" style="width:100%;box-sizing:border-box;font-family:var(--font-mono);font-size:0.78rem;resize:vertical;" placeholder="debian trixie main"></textarea>
+                                        <button type="button" id="pq-vorgabe" class="sec-btn" style="margin-top:4px;" data-i18n="pq.vorgabe">Debian-Vorgabe einsetzen</button>
+                                        <label class="kb-hint" style="display:block;margin:8px 0 2px;" for="pq-node" data-i18n="pq.node">Node.js-Quelle auf dem Spiegel (leer = Node.js ohne Quelle)</label>
+                                        <input data-tabfill-nein="Format-Hinweis, kein Wert" type="text" id="pq-node" class="systab-feld" autocomplete="off" spellcheck="false" style="width:100%;" data-i18n-placeholder="pq.node_ph" placeholder="z. B. nodesource node_22.x nodistro main">
+                                        <label class="kb-hint" style="display:block;margin:8px 0 2px;" for="pq-schluessel" data-i18n="pq.schluessel">Signaturschlüssel des Spiegels (öffentlicher PGP-Schlüssel)</label>
+                                        <textarea data-tabfill-nein="Format-Hinweis, kein Wert" id="pq-schluessel" rows="4" class="config-input" spellcheck="false" autocomplete="off" style="width:100%;box-sizing:border-box;font-family:var(--font-mono);font-size:0.78rem;resize:vertical;" data-i18n-placeholder="pq.leer_behalten" placeholder="leer lassen = hinterlegten Wert behalten"></textarea>
+                                        <div class="kb-hint" style="margin:2px 0 0;"><span data-i18n="pq.ist">Auf dem Server</span>: <span id="pq-schluessel-ist">–</span></div>
+                                        <label class="kb-hint" style="display:block;margin:8px 0 2px;" for="pq-ca" data-i18n="pq.ca">CA-Zertifikat (nur bei eigener Zertifizierungsstelle)</label>
+                                        <textarea data-tabfill-nein="Format-Hinweis, kein Wert" id="pq-ca" rows="3" class="config-input" spellcheck="false" autocomplete="off" style="width:100%;box-sizing:border-box;font-family:var(--font-mono);font-size:0.78rem;resize:vertical;" data-i18n-placeholder="pq.leer_behalten" placeholder="leer lassen = hinterlegten Wert behalten"></textarea>
+                                        <div class="kb-hint" style="margin:2px 0 0;"><span data-i18n="pq.ist">Auf dem Server</span>: <span id="pq-ca-ist">–</span></div>
+                                        <label class="kb-hint" style="display:block;margin:8px 0 2px;" for="pq-zert" data-i18n="pq.zert">Client-Zertifikat (wenn der Spiegel eines verlangt)</label>
+                                        <textarea data-tabfill-nein="Format-Hinweis, kein Wert" id="pq-zert" rows="3" class="config-input" spellcheck="false" autocomplete="off" style="width:100%;box-sizing:border-box;font-family:var(--font-mono);font-size:0.78rem;resize:vertical;" data-i18n-placeholder="pq.leer_behalten" placeholder="leer lassen = hinterlegten Wert behalten"></textarea>
+                                        <div class="kb-hint" style="margin:2px 0 0;"><span data-i18n="pq.ist">Auf dem Server</span>: <span id="pq-zert-ist">–</span></div>
+                                        <label class="kb-hint" style="display:block;margin:8px 0 2px;" for="pq-privat" data-i18n="pq.privat">Client-Schlüssel (ohne Kennwort; wird nie wieder angezeigt)</label>
+                                        <textarea data-tabfill-nein="Format-Hinweis, kein Wert" id="pq-privat" rows="3" class="config-input" spellcheck="false" autocomplete="off" style="width:100%;box-sizing:border-box;font-family:var(--font-mono);font-size:0.78rem;resize:vertical;" data-i18n-placeholder="pq.leer_behalten" placeholder="leer lassen = hinterlegten Wert behalten"></textarea>
+                                        <div class="kb-hint" style="margin:2px 0 0;"><span data-i18n="pq.ist">Auf dem Server</span>: <span id="pq-privat-ist">–</span></div>
+                                        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+                                            <button type="button" id="pq-pruefen" class="sec-btn" data-i18n="pq.pruefen">Prüfen</button>
+                                            <button type="button" id="pq-speichern" class="sec-btn primary" data-i18n="pq.speichern">Speichern und anwenden</button>
+                                        </div>
+                                    </div>
+                                    <div id="pq-result" class="sec-ssh-result" style="display:none;margin-top:8px;"></div>
+                                    <div id="pq-details" style="display:none;margin-top:6px;"></div>
+                                    <small class="tab-note" style="opacity:0.7;display:block;margin-top:6px;" data-i18n="pq.hinweis">Holt alle Pakete – Debian, Sicherheitsupdates und auf Wunsch Node.js – von einem internen Spiegel statt aus dem Internet. „Prüfen“ lädt die Paketlisten nur probeweise und ändert nichts. „Speichern und anwenden“ prüft erneut, richtet den Spiegel erst danach ein und schaltet alle anderen Paketquellen ab; beim Ausschalten werden sie zurückgelegt. Die automatischen Sicherheitsupdates werden auf die Sicherheitsquelle des Spiegels umgestellt. Speichern und Ausschalten brauchen den Freigabe-Code der Root-Freigaben.</small>
+                                </div>
+
                                 <!-- Automatische Sicherheitsupdates (System).
                                      Verschoben 2026-07-28 aus Sicherheit -> Systemschutz in die
                                      System-Einstellungen, 2026-11-24 in "Paket-Updates und Integritaet".
@@ -7531,9 +7574,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=603"></script>
-    <script src="/static/js/i18n_fr.js?v=77"></script>
-    <script src="/static/js/i18n_nl.js?v=61"></script>
+    <script src="/static/js/i18n.js?v=604"></script>
+    <script src="/static/js/i18n_fr.js?v=78"></script>
+    <script src="/static/js/i18n_nl.js?v=62"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7583,6 +7626,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/mailversand.js?v=9"></script>
     <script src="/static/js/ausgangsfilter.js?v=14"></script>
     <script src="/static/js/grub_schutz.js?v=1"></script>
+    <script src="/static/js/paketquelle.js?v=1"></script>
     <script src="/static/js/code_schutz.js?v=2"></script>
     <script src="/static/js/tts_stimmen.js?v=1"></script>
     <script src="/static/js/platten_schutz.js?v=1"></script>
@@ -7610,7 +7654,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/settings_search.js?v=8"></script>
     <script src="/static/js/loeschkonzept.js?v=3"></script>
     <script src="/static/js/wissensgraph_steuerung.js?v=2"></script>
-    <script src="/static/js/app.js?v=295"></script>
+    <script src="/static/js/app.js?v=296"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist) -->
 <script src="/static/vendor/clippy/jquery-3.7.1.min.js"></script>
 <script src="/static/vendor/clippy/clippy.min.js"></script>

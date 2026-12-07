@@ -1480,8 +1480,10 @@ def _eigene_erklaert(e: dict, k: dict) -> str | None:
     except Exception:  # noqa: BLE001
         return None
     pfad, art = e["pfad"], e["art"]
-    if pfad not in ed.PFADE or art not in ("neu", "geaendert"):
+    if not ed.gehoert(pfad) or art not in ("neu", "geaendert", "entfernt"):
         return None
+    if art == "entfernt":
+        return "vom Broker entfernt (vermerkt)" if ed.erklaert_entfernt(pfad) else None
     if art == "neu":
         alt, neu = None, ed.sha(_p(pfad))
     else:

@@ -1,0 +1,477 @@
+#!/usr/bin/env python3
+"""Waechter: zentraler Paket-Spiegel (backend/broker/paketquelle.py, meta.py, main.py).
+
+Anlass ECHT 07.12.2026: von Hand auf einen Spiegel umgestellt – Node-Quelle still aus,
+Sicherheitsupdates spielten wegen eines anderen Labels nichts mehr ein, AIDE kannte nichts.
+
+Zusagen:
+  [1] Eingaben: Adresse, Quellzeilen, PGP-Schluessel, Zertifikate werden geprueft; nichts,
+      was eine Zeile in eine .sources-Datei schmuggeln koennte, kommt durch.
+  [2] ``pruefen`` laedt NUR gegen den Spiegel (Wegwerf-Verzeichnis) und aendert am
+      System nichts. Fehlt eine Quelle auf dem Spiegel, sagt die Antwort welche.
+  [3] ``speichern`` ist fail-closed: scheitert die Probe, bleibt alles, wie es war.
+      Gelingt sie: eigene Quelle mit Signed-By, mTLS, Muster fuer die Sicherheitsupdates
+      (site= des Spiegels), JEDE andere aktive Quelle aus, Node auf den Spiegel oder aus.
+  [4] Leere Felder behalten den hinterlegten Wert; der Client-Schluessel ist root:_apt
+      0640-Art (Modus 0640) und steht NIE in Status, Antwort oder Audit.
+  [5] ``aus`` legt die Originale byte-gleich zurueck – ausser, wo seitdem von Hand
+      geaendert wurde (bleibt und wird genannt). Doppeltes Speichern verliert das
+      Original nicht.
+  [6] Meta-Op: speichern/aus nur mit Freigabe-Code, pruefen ohne; Audit ohne Geheimnisse.
+  [7] Endpunkt (am Syntaxbaum aus main.py geschnitten): Admin-Schranke, no-store, nur
+      Text und begrenzt an den Broker, Grund eines falschen Codes kommt durch.
+  [8] Zusammenspiel: apt_upgrades nimmt GENAU das geschriebene Muster als "nur
+      Sicherheit" an; das Node-Skript erkennt die abgeschaltete bzw. umgestellte Quelle;
+      jede geschriebene Datei steht im AIDE-Register (eigene_dateien.gehoert).
+
+Echtes gpg und openssl, apt-get als Attrappe (erzeugt Release-Dateien je Quelle).
+Gegenprobe (tests/gegen_paketquelle.py): JARVIS_PAKETQUELLE_PRUEFLING / JARVIS_META_PRUEFLING /
+JARVIS_MAIN_PRUEFLING / JARVIS_EIGENE_PRUEFLING / JARVIS_APTUP_PRUEFLING.
+Exit 0 = gruen, 1 = FAIL, 2 = konnte nicht laufen.
+"""
+import ast
+import asyncio
+import importlib
+import importlib.util
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import types
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+PQPY = Path(os.environ.get("JARVIS_PAKETQUELLE_PRUEFLING") or ROOT / "backend" / "broker" / "paketquelle.py")
+META = Path(os.environ.get("JARVIS_META_PRUEFLING") or ROOT / "backend" / "broker" / "meta.py")
+MAIN = Path(os.environ.get("JARVIS_MAIN_PRUEFLING") or ROOT / "backend" / "main.py")
+NODE_SH = ROOT / "deploy" / "security" / "node_aktualisieren.sh"
+OK = FAIL = 0
+
+
+def check(name, bed, detail=""):
+    global OK, FAIL
+    if bed:
+        OK += 1
+        print(f"  OK   {name}")
+    else:
+        FAIL += 1
+        print(f"  FAIL {name}" + (f" – {str(detail)[:400]}" if detail != "" else ""))
+
+
+def abbruch(grund):
+    print(f"ABBRUCH: {grund}")
+    sys.exit(2)
+
+
+for w in ("gpg", "openssl", "bash"):
+    if not shutil.which(w):
+        abbruch(f"{w} fehlt")
+
+SK = Path(tempfile.mkdtemp(prefix="jv_paketquelle_"))
+W = SK / "wurzel"
+BIN, LOG, FEHLT = SK / "bin", SK / "apt.log", SK / "fehlt"
+for p in (BIN, W / "etc/apt/sources.list.d", W / "etc/apt/apt.conf.d", W / "etc/jarvis", W / "run", SK / "etc", SK / "gpg"):
+    p.mkdir(parents=True)
+(W / "etc/os-release").write_text('NAME="Debian GNU/Linux"\nVERSION_CODENAME=trixie\n')
+KONF = W / "etc/jarvis/broker.conf"
+KONF.write_text('QUELLE="github"\n')
+
+# apt-get-Attrappe: mit Dir::State::Lists = Probe (Release je Quelle), sonst Systemlauf
+(BIN / "apt-get").write_text(f'''#!{sys.executable}
+import sys, re, pathlib
+a = sys.argv[1:]
+o = dict(a[i + 1].split("=", 1) for i, x in enumerate(a) if x == "-o" and "=" in a[i + 1])
+fehlt = pathlib.Path("{FEHLT}").read_text().split() if pathlib.Path("{FEHLT}").exists() else []
+lst = o.get("Dir::State::Lists")
+with open("{LOG}", "a") as f:
+    f.write(("probe " + " ".join(sorted(k + "=" + v for k, v in o.items() if k.startswith("Acquire::https")))
+             if lst else "system " + " ".join(a)) + "\\n")
+if not lst:
+    sys.exit(100 if "system" in fehlt else 0)
+rc = 0
+for d in pathlib.Path(o["Dir::Etc::SourceParts"]).glob("*.sources"):
+    for abschnitt in d.read_text().split("\\n\\n"):
+        f = dict((k.strip(), v.strip()) for k, v in (z.split(":", 1) for z in abschnitt.splitlines() if ":" in z and not z.startswith("#")))
+        if "URIs" not in f:
+            continue
+        uri, suite = f["URIs"], f["Suites"]
+        if suite in fehlt:
+            print("Err:1 " + uri + " " + suite + " InRelease"); print("E: Failed to fetch " + uri, file=sys.stderr); rc = 100; continue
+        host_pfad = re.sub(r"^https?://", "", uri).replace("/", "_")
+        pfad = uri.split("/")[-1]
+        origin = "Debian" if pfad.startswith("debian") else pfad
+        (pathlib.Path(lst) / (host_pfad + "_dists_" + suite + "_InRelease")).write_text(
+            "Origin: %s\\nLabel: %s %s\\nSuite: %s\\nCodename: %s\\n" % (origin, pfad, suite, suite, suite))
+sys.exit(rc)
+''')
+(BIN / "apt-get").chmod(0o755)
+os.environ.update({
+    "PATH": f"{BIN}:/usr/bin:/usr/sbin:/bin:/sbin", "JARVIS_PAKETQUELLE_WURZEL": str(W),
+    "JARVIS_BROKER_CONF": str(KONF), "JARVIS_AIDE_WURZEL": str(SK / "aide"),
+    "JARVIS_BROKER_FREIGABE_KEY": str(SK / "etc" / "freigabe.key"), "JARVIS_BROKER_FREIGABE_STATE": str(SK / "etc" / "freigabe.state"),
+    "JARVIS_BROKER_POLICY": str(SK / "etc" / "policy.json"), "JARVIS_BROKER_AUDIT": str(SK / "audit.jsonl")})
+
+
+def laden(name, pfad):
+    sp = importlib.util.spec_from_file_location(name, pfad)
+    m = importlib.util.module_from_spec(sp)
+    sys.modules[name] = m
+    sp.loader.exec_module(m)
+    return m
+
+
+pq = laden("backend.broker.paketquelle", PQPY)
+import backend.broker as paket  # noqa: E402
+paket.paketquelle = pq
+meta = laden("backend.broker.meta", META)
+freigabe = importlib.import_module("backend.broker.freigabe")
+ed = laden("backend.eigene_dateien", os.environ.get("JARVIS_EIGENE_PRUEFLING") or ROOT / "backend" / "eigene_dateien.py")
+apt_upgrades = laden("backend.apt_upgrades", os.environ.get("JARVIS_APTUP_PRUEFLING") or ROOT / "backend" / "apt_upgrades.py")
+
+# ── Positivkontrolle: alles im Sandkasten, Attrappe wird benutzt ─────────────
+if pq.W != str(W) or not str(pq._p(pq.QUELLE)).startswith(str(SK)) or pq.BROKER_CONF != str(KONF) \
+        or not str(freigabe.SCHLUESSEL).startswith(str(SK)) or ed.W != str(SK / "aide"):
+    abbruch("ein Pfad zeigt aus dem Sandkasten")
+if shutil.which("apt-get") != str(BIN / "apt-get"):
+    abbruch("apt-get-Attrappe liegt nicht vorn im PATH")
+
+# ── Testmaterial: echter PGP-Schluessel, zwei Client-Paare ───────────────────
+G = {"GNUPGHOME": str(SK / "gpg")}
+(SK / "gpg").chmod(0o700)
+r = subprocess.run(["gpg", "--batch", "--passphrase", "", "--quick-gen-key", "Spiegel <spiegel@beispiel.de>", "ed25519", "sign", "never"],
+                   capture_output=True, text=True, env=dict(os.environ, **G))
+PGP = subprocess.run(["gpg", "--batch", "--armor", "--export"], capture_output=True, text=True, env=dict(os.environ, **G)).stdout
+if r.returncode != 0 or "BEGIN PGP PUBLIC KEY BLOCK" not in PGP:
+    abbruch(f"PGP-Schluessel nicht erzeugbar: {r.stderr[-300:]}")
+
+
+def paar(n):
+    k, c = SK / f"k{n}.pem", SK / f"c{n}.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+                    "-keyout", str(k), "-out", str(c), "-subj", f"/CN=client{n}", "-days", "30"], capture_output=True, check=True)
+    return c.read_text(), k.read_text()
+
+
+Z1, K1 = paar(1)
+Z2, K2 = paar(2)
+KENC = subprocess.run(["openssl", "pkey", "-aes256", "-passout", "pass:geheim"], input=K1, capture_output=True, text=True).stdout
+if "PRIVATE KEY" not in K1 or "ENCRYPTED" not in KENC:
+    abbruch("Zertifikate nicht erzeugbar")
+
+URL = "https://spiegel.beispiel.de"
+HOST = "spiegel.beispiel.de"
+BASIS = {"url": URL, "quellen": ["debian trixie main", "debian-security trixie-security main"],
+         "schluessel": PGP, "ca": Z2, "zert": Z1, "privat": K1}
+
+# Bestand: eine aktive Fremdquelle, eine reine Kommentar-Datei, eine aktive NodeSource
+MIRROR = "# Handarbeit\ndeb [signed-by=/x.asc] https://alt.beispiel.de/debian/ trixie main\n\n# kommentiert\n"
+NODE = "Types: deb\nURIs: https://deb.nodesource.com/node_22.x\nSuites: nodistro\nComponents: main\nSigned-By: /usr/share/keyrings/nodesource.gpg\n"
+LISTE = "# Offizielle Repos deaktiviert\n"
+(W / "etc/apt/sources.list").write_text(LISTE)
+(W / "etc/apt/sources.list.d/mirror.list").write_text(MIRROR)
+(W / "etc/apt/sources.list.d/nodesource.sources").write_text(NODE)
+(W / "etc/apt/apt.conf.d/99mtls").write_text(f'Acquire::https::{HOST} {{ SslCert "/x"; }};\n')
+
+
+def baum():
+    """Alle Dateien unter der Wurzel ausser /run: Pfad -> Bytes."""
+    return {str(p.relative_to(W)): p.read_bytes() for p in W.rglob("*") if p.is_file() and not str(p.relative_to(W)).startswith("run")}
+
+
+def apt_log():
+    return LOG.read_text().splitlines() if LOG.exists() else []
+
+
+def leer_run():
+    return not any((W / "run").iterdir())
+
+
+# ── [1] Eingaben ─────────────────────────────────────────────────────────────
+print("[1] Eingaben")
+for u, gut in ((URL, True), (URL + "/", True), ("https://spiegel.beispiel.de:8443/repo", True), ("http://192.0.2.1", True),
+               ("https://a@spiegel.beispiel.de", False), ("https://spiegel.beispiel.de/../x", False), ("ftp://x.de", False),
+               ("https://x.de/?a=b", False), ("https://x.de\nURIs: https://boese.de", False), ("https://x.de:70000", False), ("", False)):
+    _url, _h, f = pq.url_pruefen(u)
+    check(f"Adresse {u!r}: {'angenommen' if gut else 'abgewiesen'}", (f is None) == gut, f)
+for z, gut in (("debian trixie main", True), ("pfad/tief trixie main contrib", True), ("debian trixie", False),
+               ("../etc trixie main", False), ("debian trixie main Signed-By:/x", False), ("debian trix$ie main", False)):
+    _q, f = pq.quellen_pruefen([z])
+    check(f"Quelle {z!r}: {'angenommen' if gut else 'abgewiesen'}", (f is None) == gut, f)
+q, f = pq.quellen_pruefen("debian trixie main\nTypes: deb-src")
+check("mehrzeiliger Text wird zeilenweise geprueft (eingeschmuggelte Zeile faellt auf)", f is not None, q)
+check("Vorgabe-Quellen folgen dem Codenamen", pq.vorgabe_quellen() == ["debian trixie main", "debian-security trixie-security main"],
+      pq.vorgabe_quellen())
+for name, aenderung, code in (("ohne Schluessel", {"schluessel": ""}, "schluessel_fehlt"),
+                              ("kaputter Schluessel", {"schluessel": "-----BEGIN PGP PUBLIC KEY BLOCK-----\nxyz\n-----END PGP PUBLIC KEY BLOCK-----"}, "schluessel_ungueltig"),
+                              ("Zertifikat ohne Schluessel", {"privat": ""}, "mtls_halb"),
+                              ("fremder Schluessel", {"privat": K2}, "mtls_passt_nicht"),
+                              ("Schluessel mit Kennwort", {"privat": KENC}, "privat_kennwort"),
+                              ("Zertifikat ueber http", {"url": "http://spiegel.beispiel.de"}, "mtls_ohne_https"),
+                              ("kein PEM", {"ca": "hallo"}, "ca_ungueltig")):
+    vor = apt_log()
+    r = pq.pruefen(dict(BASIS, **aenderung))
+    check(f"{name}: abgewiesen ({code}), apt nicht gefragt", r.get("ok") is False and r.get("code") == code and apt_log() == vor, r)
+
+DEBIAN_KR = Path("/usr/share/keyrings/debian-archive-keyring.gpg")
+if DEBIAN_KR.is_file():
+    gross = subprocess.run(["gpg", "--no-default-keyring", "--keyring", str(DEBIAN_KR), "--armor", "--export"],
+                           capture_output=True, text=True, env=dict(os.environ, **G)).stdout
+    r = pq.pruefen(dict(BASIS, schluessel=gross))
+    check(f"echter Debian-Archivschluessel ({len(gross) // 1024} KB) wird angenommen (DEV 07.12.: 64-KB-Grenze zu klein)",
+          len(gross) > 64 * 1024 and r.get("ok") is True, (len(gross), r.get("code")))
+else:
+    print("  (Debian-Archivschluessel nicht vorhanden – Pruefung uebersprungen)")
+
+# ── [2] pruefen ──────────────────────────────────────────────────────────────
+print("[2] Pruefen aendert nichts")
+vor = baum()
+r = pq.pruefen(BASIS)
+check("Probe gelingt, alle Quellen ladbar", r.get("ok") is True and r.get("code") == "probe_ok"
+      and [e["ok"] for e in r["probe"]["quellen"]] == [True, True], r)
+check("Satz mit eingesetzten Werten (kein Platzhalter im Rohsatz)", r.get("meldung") == "Der Spiegel antwortet, alle 2 Quellen sind signiert und ladbar.", r.get("meldung"))
+check("Probe liest Origin/Codename der Release-Datei", r["probe"]["quellen"][1].get("codename") == "trixie-security"
+      and r["probe"]["quellen"][1].get("origin") == "Debian", r["probe"]["quellen"])
+nachher = baum()
+geaendert = {k for k in set(vor) | set(nachher) if vor.get(k) != nachher.get(k)}
+check("am System nur das Pruefergebnis geschrieben", geaendert <= {"var/lib/jarvis-paketquelle/zustand.json"}, geaendert)
+check("Wegwerf-Verzeichnis aufgeraeumt", leer_run(), list((W / "run").iterdir()))
+check("Probe mit mTLS des Spiegels (Zertifikat und Schluessel)", any(f"Acquire::https::{HOST}::SslKey=" in z for z in apt_log() if z.startswith("probe")), apt_log()[-1:])
+FEHLT.write_text("trixie-security")
+r = pq.pruefen(BASIS)
+check("fehlende Suite: abgewiesen, Quelle genannt", r.get("ok") is False and r.get("code") == "probe_quelle"
+      and "trixie-security" in r.get("werte", {}).get("quellen", "") and "trixie-security" in r.get("meldung", "") and "{" not in r.get("meldung", ""), r)
+FEHLT.unlink()
+
+# ── [3] speichern ────────────────────────────────────────────────────────────
+print("[3] Speichern")
+FEHLT.write_text("trixie")
+vor = baum()
+r = pq.speichern(BASIS)
+nachher = baum()
+check("Probe scheitert: nichts eingerichtet (fail-closed)", r.get("ok") is False and r.get("geaendert") is False
+      and {k for k in set(vor) | set(nachher) if vor.get(k) != nachher.get(k)} <= {"var/lib/jarvis-paketquelle/zustand.json"}, r)
+FEHLT.unlink()
+n_sys = sum(z.startswith("system") for z in apt_log())
+r = pq.speichern(dict(BASIS, node="nodesource node_22.x nodistro main"))
+check("gelingt", r.get("ok") is True and r.get("geaendert") is True and r.get("code") == "gespeichert", r)
+q = (W / pq.QUELLE.lstrip("/")).read_text()
+check("eigene Quelle: beide Suites, Signed-By auf den hinterlegten Schluessel",
+      f"URIs: {URL}/debian\nSuites: trixie\n" in q and f"URIs: {URL}/debian-security\nSuites: trixie-security\n" in q
+      and q.count(f"Signed-By: {pq.SCHLUESSEL}\n") == 2, q)
+check("Schluessel abgelegt, Inhalt wie eingegeben", (W / pq.SCHLUESSEL.lstrip("/")).read_text().strip() == PGP.strip())
+mt = (W / pq.MTLS_CONF.lstrip("/")).read_text()
+check("mTLS: CA, Zertifikat, Schluessel fuer den Host", f"Acquire::https::{HOST} {{" in mt and pq.CA in mt and pq.ZERT in mt and pq.PRIVAT in mt, mt)
+modus = stat.S_IMODE((W / pq.PRIVAT.lstrip("/")).stat().st_mode)
+check("Client-Schluessel 0640", modus == 0o640, oct(modus))
+ml = (W / "etc/apt/sources.list.d/mirror.list").read_text()
+check("Fremdquelle abgeschaltet (Zeile mit Marke auskommentiert, Kommentare unberuehrt)",
+      pq.aktive_eintraege("x.list", ml) == [] and pq.MARKE + "deb [signed-by" in ml and "\n# kommentiert\n" in ml, ml)
+check("reine Kommentar-Datei nicht angefasst", (W / "etc/apt/sources.list").read_text() == LISTE)
+nd = (W / "etc/apt/sources.list.d/nodesource.sources").read_text()
+check("Node-Quelle zeigt auf den Spiegel", f"URIs: {URL}/nodesource\nSuites: node_22.x\n" in nd and "deb.nodesource.com" not in nd, nd)
+uu = (W / pq.UU_CONF.lstrip("/")).read_text()
+check("Muster fuer Sicherheitsupdates mit site= des Spiegels", f'"origin=Debian,codename=${{distro_codename}}-security,site={HOST}";' in uu, uu)
+k = pq.konf()
+check("broker.conf: an, Adresse, Quellen, Node", k == {"an": True, "url": URL, "quellen": BASIS["quellen"], "node": "nodesource node_22.x nodistro main"}
+      and 'QUELLE="github"' in KONF.read_text() and 'PAKET_SPIEGEL="an"' in KONF.read_text(), (k, KONF.read_text()))
+check("broker.conf nur an EINER Stelle (keine Kopie unter der Wurzel)", [p for p in W.rglob("broker.conf") if p != KONF] == [])
+check("apt-get update gegen das System danach", sum(z.startswith("system") for z in apt_log()) == n_sys + 1, apt_log()[-2:])
+st = pq.status()
+check("Status: an, keine Fremdquellen, Node auf dem Spiegel, Muster da",
+      st["an"] and st["fremde"] == [] and st["node_quelle"] == "spiegel" and st["uu_muster"] and "fremde_aktiv" not in st["hinweise"], st)
+check("Status nennt die fremde mTLS-Einstellung", st["fremde_konf"] == ["/etc/apt/apt.conf.d/99mtls"] and "fremde_konf" in st["hinweise"], st.get("fremde_konf"))
+check("Status: Zertifikat mit Betreff, Schluessel nur 'da'", "client1" in st["zert"].get("betreff", "") and st["privat"] == {"da": True}
+      and st["schluessel"]["fingerabdruecke"], (st["zert"], st["privat"]))
+alles = json.dumps(st) + json.dumps(r)
+check("privater Schluessel steht nie in Status oder Antwort", "PRIVATE KEY" not in alles and K1.splitlines()[1] not in alles)
+
+# ── [4] Leere Felder behalten den Wert ───────────────────────────────────────
+print("[4] Leere Felder")
+schl_vor, priv_vor = (W / pq.SCHLUESSEL.lstrip("/")).read_bytes(), (W / pq.PRIVAT.lstrip("/")).read_bytes()
+r = pq.speichern({"url": URL, "quellen": BASIS["quellen"]})
+check("ohne Schluessel/Zertifikate erneut gespeichert: hinterlegte bleiben", r.get("ok") is True
+      and (W / pq.SCHLUESSEL.lstrip("/")).read_bytes() == schl_vor and (W / pq.PRIVAT.lstrip("/")).read_bytes() == priv_vor, r)
+nd = (W / "etc/apt/sources.list.d/nodesource.sources").read_text()
+check("ohne Node-Pfad: Node-Quelle aus", pq.aktive_eintraege(pq.NODE_QUELLE, nd) == [], nd)
+check("Status meldet Node ohne Quelle", "node_ohne_quelle" in pq.status()["hinweise"])
+r = pq.speichern(dict({"url": URL, "quellen": BASIS["quellen"]}, ca_entfernen=True, zert_entfernen=True, privat_entfernen=True))
+mt_da = (W / pq.MTLS_CONF.lstrip("/")).exists()
+check("Zertifikate ausdruecklich entfernen: Dateien und mTLS weg", r.get("ok") is True and not mt_da
+      and not (W / pq.PRIVAT.lstrip("/")).exists() and not (W / pq.ZERT.lstrip("/")).exists(), r)
+r = pq.speichern(dict(BASIS, node="nodesource node_22.x nodistro main"))
+check("wieder mit mTLS und Node gespeichert", r.get("ok") is True)
+
+# ── [5] aus ──────────────────────────────────────────────────────────────────
+print("[5] Ausschalten")
+(W / "etc/apt/sources.list.d/neu.list").write_text("deb https://drittquelle.beispiel.de/ x main\n")
+r = pq.speichern(BASIS)
+check("eine spaeter dazugekommene Quelle wird beim naechsten Speichern abgeschaltet",
+      pq.aktive_eintraege("neu.list", (W / "etc/apt/sources.list.d/neu.list").read_text()) == [], r.get("meldung"))
+r = pq.aus()
+check("aus gelingt", r.get("ok") is True and r.get("code") == "aus" and r.get("behalten") == [], r)
+check("mirror.list byte-gleich zurueck (Original vom ERSTEN Speichern)", (W / "etc/apt/sources.list.d/mirror.list").read_text() == MIRROR)
+check("NodeSource byte-gleich zurueck", (W / "etc/apt/sources.list.d/nodesource.sources").read_text() == NODE)
+check("spaeter dazugekommene Quelle zurueck", (W / "etc/apt/sources.list.d/neu.list").read_text().startswith("deb https://drittquelle"))
+check("eigene Quelle, mTLS und Muster weg", not any((W / p.lstrip("/")).exists() for p in (pq.QUELLE, pq.MTLS_CONF, pq.UU_CONF)))
+check("broker.conf: aus", pq.konf()["an"] is False and not pq.status()["an"])
+check("keine Sicherungen liegen mehr", not any((W / pq.VORHER_DIR.lstrip("/")).glob("*")))
+r = pq.speichern(BASIS)
+(W / "etc/apt/sources.list.d/mirror.list").write_text("deb https://hand.beispiel.de/ y main\n")
+r = pq.aus()
+check("von Hand geaendert: bleibt stehen und wird genannt", r.get("code") == "aus_teilweise"
+      and r.get("behalten") == ["/etc/apt/sources.list.d/mirror.list"]
+      and (W / "etc/apt/sources.list.d/mirror.list").read_text().startswith("deb https://hand"), r)
+check("die uebrigen trotzdem zurueck", (W / "etc/apt/sources.list.d/nodesource.sources").read_text() == NODE)
+(W / "etc/apt/sources.list.d/mirror.list").write_text(MIRROR)
+
+# ── [6] Meta-Op ──────────────────────────────────────────────────────────────
+print("[6] Freigabe-Code")
+freigabe.einrichten()
+schluessel = freigabe._lade()
+
+
+def op(aktion, code=True, **mehr):
+    args = dict(BASIS, aktion=aktion, by="admin", **mehr)
+    if code is True:
+        freigabe.ZUSTAND.unlink(missing_ok=True)
+        args["nachweis"] = freigabe._code(schluessel, int(time.time() // freigabe.SCHRITT_S))
+    elif code:
+        args["nachweis"] = code
+    return meta.behandeln("broker.paketquelle", args)
+
+
+for a in ("speichern", "aus"):
+    vor = baum()
+    r = op(a, None)
+    check(f"{a} ohne Code: abgewiesen, nichts geaendert", r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
+r = op("speichern", "000000")
+check("speichern mit falschem Code: abgewiesen", r.get("ok") is False and r.get("grund") and not pq.konf()["an"], r)
+r = op("pruefen", None)
+check("pruefen ohne Code", r.get("ok") is True and r.get("code") == "probe_ok", r)
+check("unbekannte Aktion: abgewiesen", op("loeschen").get("ok") is False)
+r = op("speichern")
+check("speichern mit Code", r.get("ok") is True and pq.konf()["an"], r.get("meldung"))
+st = meta.behandeln("broker.paketquelle_status", {})
+check("Status-Op ohne Code", st.get("ok") is True and st.get("an") is True)
+r = op("aus")
+check("aus mit Code", r.get("ok") is True and not pq.konf()["an"], r.get("meldung"))
+audit = [json.loads(z) for z in (SK / "audit.jsonl").read_text().splitlines() if z.strip()]
+schluessel_im_audit = [e for e in audit if any(s in json.dumps(e) for s in ("PRIVATE KEY", "BEGIN CERTIFICATE", "PGP PUBLIC", K1.splitlines()[1]))]
+check("Audit nennt Speichern, Aus und Abweisung", {("broker.paketquelle:speichern", "executed"), ("broker.paketquelle:aus", "executed"),
+                                                   ("broker.paketquelle:speichern", "abgewiesen")} <= {(e.get("key"), e.get("decision")) for e in audit}, audit[-4:])
+check("Audit ohne Schluessel und Zertifikate", schluessel_im_audit == [], schluessel_im_audit[:1])
+check("Audit nennt die Adresse", any(URL in str(e.get("detail", "")) for e in audit if e.get("key") == "broker.paketquelle:speichern"))
+
+# ── [7] Endpunkte ────────────────────────────────────────────────────────────
+print("[7] Endpunkte")
+baum_main = ast.parse(MAIN.read_text(encoding="utf-8"))
+fn = {k.name: k for k in baum_main.body if isinstance(k, (ast.AsyncFunctionDef, ast.FunctionDef))
+      and k.name in ("broker_paketquelle", "broker_paketquelle_status", "_paketquelle_args")}
+if len(fn) != 3:
+    abbruch(f"Endpunkte fehlen in main.py: {sorted(fn)}")
+for n in ("broker_paketquelle", "broker_paketquelle_status"):
+    dep = [d.args[0].id for d in fn[n].args.defaults if isinstance(d, ast.Call) and d.args and isinstance(d.args[0], ast.Name)]
+    check(f"{n}: nur fuer Admins", dep == ["require_local_auth"], dep)
+
+
+class Antwort:
+    def __init__(self, inhalt, status_code=200, headers=None):
+        self.inhalt, self.status, self.headers = inhalt, status_code, headers or {}
+
+
+ruf = []
+
+
+def endpunkt(body, antwort):
+    import backend
+    bc = types.ModuleType("backend.broker_client")
+
+    async def call(o, args=None, *, user="", timeout=0, stream_cb=None):
+        ruf.append((o, args, timeout))
+        return dict(antwort)
+    bc.call = call
+    sys.modules["backend.broker_client"] = bc
+    backend.broker_client = bc
+
+    async def _json(_r):
+        return body
+    k = ast.AsyncFunctionDef(**{f: getattr(fn["broker_paketquelle"], f) for f in fn["broker_paketquelle"]._fields})
+    k.decorator_list, k.args = [], ast.arguments(posonlyargs=[], args=[ast.arg("request"), ast.arg("user")], kwonlyargs=[], kw_defaults=[], defaults=[])
+    ns = {"JSONResponse": Antwort, "_json_objekt": _json}
+    exec(compile(ast.fix_missing_locations(ast.Module(body=[fn["_paketquelle_args"], k], type_ignores=[])), "main", "exec"), ns)
+    return asyncio.run(ns["broker_paketquelle"](None, "admin"))
+
+
+a = endpunkt({"aktion": "speichern", "nachweis": "123456", "url": URL, "quellen": ["debian trixie main", 7], "privat": K1,
+              "by": "boese", "schluessel": {"kein": "text"}, "ca_entfernen": "ja", "zert_entfernen": True},
+             {"ok": True, "meldung": "x", "code": "gespeichert"})
+o, args, to = ruf[-1]
+check("speichern: 200, no-store", a.status == 200 and "no-store" in a.headers.get("Cache-Control", ""), (a.status, a.headers))
+check("Benutzer vom Server, nicht aus dem Rumpf", args.get("by") == "admin", args.get("by"))
+check("nur Text geht durch (Zahl, Objekt, 'ja' fallen weg)", args["quellen"] == ["debian trixie main"] and args["schluessel"] == ""
+      and "ca_entfernen" not in args and args.get("zert_entfernen") is True, args)
+check("Code und Schluessel kommen an", args["nachweis"] == "123456" and args["privat"] == K1)
+check("langer Vorgang: Wartezeit reicht fuer Probe + Update", to >= pq.PROBE_TIMEOUT + pq.UPDATE_TIMEOUT, to)
+a = endpunkt({"aktion": "speichern", "url": "x" * 5000, "schluessel": "y" * 600000}, {"ok": False, "meldung": "kaputt"})
+o, args, to = ruf[-1]
+check("Fehlschlag: 409; Felder begrenzt", a.status == 409 and len(args["url"]) <= 300 and len(args["schluessel"]) == pq.MAX_PGP, (a.status, len(args["url"])))
+a = endpunkt({"aktion": "aus"}, {"ok": False, "grund": "nachweis_falsch", "error": "e"})
+check("falscher Code: 403 mit Grund", a.status == 403 and a.inhalt.get("grund") == "nachweis_falsch", a.inhalt)
+n = len(ruf)
+a = endpunkt({"aktion": "alles"}, {"ok": True})
+check("unbekannte Aktion: 400, Broker nicht gefragt", a.status == 400 and len(ruf) == n)
+
+# ── [8] Zusammenspiel ────────────────────────────────────────────────────────
+print("[8] Zusammenspiel")
+muster = [z.strip().strip('";') for z in pq.uu_text(HOST).splitlines() if z.strip().startswith('"origin=')]
+check("apt_upgrades: geschriebenes Muster gilt als 'nur Sicherheit'", len(muster) == 1 and apt_upgrades._nur_sicherheit(muster[0]), muster)
+for falsch in ("origin=Debian,codename=${distro_codename},site=" + HOST, "origin=Debian,site=" + HOST,
+               "origin=Debian,codename=${distro_codename}-security,site=" + HOST + ",label=Debian"):
+    check(f"apt_upgrades: {falsch[:60]} gilt NICHT als nur Sicherheit", not apt_upgrades._nur_sicherheit(falsch))
+def sh_funktion(name):
+    """Funktion aus dem Node-Skript schneiden: von ``name() {`` bis zur ersten ``}``-Zeile."""
+    zeilen, drin, aus = NODE_SH.read_text().splitlines(), False, []
+    for z in zeilen:
+        drin = drin or z.startswith(name + "() {")
+        if drin:
+            aus.append(z)
+            if z == "}":
+                break
+    return "\n".join(aus) if aus and aus[-1] == "}" else ""
+
+
+aktiv_fn, spiegel_fn = sh_funktion("_quelle_aktiv"), sh_funktion("_spiegel_an")
+if not aktiv_fn or not spiegel_fn:
+    abbruch("_quelle_aktiv/_spiegel_an fehlen in node_aktualisieren.sh")
+
+
+def node_aktiv(text):
+    f = SK / "node.sources"
+    f.write_text(text)
+    return subprocess.run(["bash", "-c", f'QUELLE="{f}"; {aktiv_fn}\n_quelle_aktiv'], capture_output=True).returncode == 0
+
+
+check("Node-Skript: Positivkontrolle (Original aktiv)", node_aktiv(NODE))
+check("Node-Skript: abgeschaltete Quelle gilt als aus", not node_aktiv(pq.abschalten(NODE)))
+check("Node-Skript: Quelle auf dem Spiegel gilt als aktiv", node_aktiv(pq.sources_text(URL, ["nodesource node_22.x nodistro main"], pq.SCHLUESSEL)))
+pq.speichern(dict(BASIS, node="nodesource node_22.x nodistro main"))
+check("Node-Skript erkennt den eingeschalteten Spiegel in broker.conf", subprocess.run(
+    ["bash", "-c", f'KONF="{KONF}"; {spiegel_fn}\n_spiegel_an'], capture_output=True).returncode == 0, KONF.read_text())
+geschrieben = ["/" + k for k in baum() if k not in ("etc/os-release", "etc/jarvis/broker.conf", "etc/apt/apt.conf.d/99mtls")]
+fehlt = [p for p in geschrieben if not ed.gehoert(p)]
+check("AIDE-Register: jede geschriebene Datei gehoert dazu", geschrieben and fehlt == [], fehlt)
+check("AIDE-Register: broker.conf steht in PFADE", "/etc/jarvis/broker.conf" in ed.PFADE)
+konst = [getattr(pq, n) for n in ("SCHLUESSEL", "CA", "ZERT", "PRIVAT", "QUELLE", "NODE_QUELLE", "MTLS_CONF", "UU_CONF", "SOURCES_LIST", "ZUSTAND")]
+check("AIDE-Register: alle Pfadkonstanten des Moduls", [p for p in konst if not ed.gehoert(p)] == [], [p for p in konst if not ed.gehoert(p)])
+pq.aus()
+check("Node-Skript: nach dem Ausschalten kein Spiegel mehr", subprocess.run(
+    ["bash", "-c", f'KONF="{KONF}"; {spiegel_fn}\n_spiegel_an'], capture_output=True).returncode == 1, KONF.read_text())
+
+shutil.rmtree(SK, ignore_errors=True)
+print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL")
+sys.exit(1 if FAIL else 0)

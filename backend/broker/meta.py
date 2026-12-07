@@ -263,6 +263,33 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
                      rc=erg.get("rc"), detail=str(erg.get("meldung", ""))[:200], peer=peer)
         return erg
+    # ── Paketquelle: zentraler Spiegel (Regeln in paketquelle.py) ──
+    if op == "broker.paketquelle_status":
+        from backend.broker import paketquelle
+        return paketquelle.status()
+    # ``pruefen`` schreibt nichts ausser dem Ergebnis der Probe. ``speichern`` und
+    # ``aus`` mit Freigabe-Code: beides bestimmt, woher root Programme installiert.
+    # Das Audit nennt Aktion und Adresse, NIE Schluessel oder Zertifikate.
+    if op == "broker.paketquelle":
+        from backend.broker import paketquelle
+        aktion = str(args.get("aktion", ""))
+        if aktion not in ("pruefen", "speichern", "aus"):
+            return {"ok": False, "meldung": f"Unbekannte Aktion: {aktion[:40]}"}
+        audit_key = f"{op}:{aktion}"
+        if aktion != "pruefen":
+            fehler = _nachweis(args, by, op, audit_key, peer)
+            if fehler:
+                return fehler
+        if aktion == "pruefen":
+            erg = paketquelle.pruefen(args)
+        elif aktion == "speichern":
+            erg = paketquelle.speichern(args)
+        else:
+            erg = paketquelle.aus()
+        url = str(args.get("url") or "")[:120] if aktion != "aus" else ""
+        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
+                     detail=(url + " " + str(erg.get("meldung", ""))).strip()[:200], peer=peer)
+        return erg
     # ── Programmcode gehoert root (Haertung D3, Regeln in code_schutz.py) ──
     if op == "broker.code_status":
         from backend.broker import code_schutz

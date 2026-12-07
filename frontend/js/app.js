@@ -1042,6 +1042,7 @@
                     if (window.Ausgangsfilter) window.Ausgangsfilter.onShow();
                     // Startschutz (grub_schutz.js) – dieselbe Lage
                     if (window.GrubSchutz) window.GrubSchutz.onShow();
+                    if (window.PaketQuelle) window.PaketQuelle.onShow();
                     if (window.CodeSchutz) window.CodeSchutz.onShow();
                     if (window.PlattenSchutz) window.PlattenSchutz.onShow();
                     if (window.agentKeysOnShow) window.agentKeysOnShow();
@@ -1755,6 +1756,7 @@
             if (window.Ausgangsfilter) window.Ausgangsfilter.onShow();
             // Startschutz (grub_schutz.js) – dieselbe Lage
             if (window.GrubSchutz) window.GrubSchutz.onShow();
+            if (window.PaketQuelle) window.PaketQuelle.onShow();
             if (window.CodeSchutz) window.CodeSchutz.onShow();
             if (window.PlattenSchutz) window.PlattenSchutz.onShow();
             // Ebenso der E-Mail-Versand (mailversand.js, idempotent)

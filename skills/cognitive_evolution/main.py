@@ -240,6 +240,14 @@ class EvolutionApplyTool(BaseTool):
             "required": ["proposal_id"],
         }
 
+    def wirkung(self, args: dict):
+        """Mythos P6 (2026-12-07): ``force`` wendet Code ohne bestandene Pruefung
+        an – die Wirkung ist so wenig eingegrenzt wie ein Befehl ohne Sandbox.
+        Deshalb fragt die Bestaetigungskarte den Menschen (BSI H9); ohne
+        Oberflaeche gilt die Freigabe des Auftrags, sonst wird abgewiesen."""
+        from backend import wirkung as _wirkung
+        return _wirkung.SHELL if (args or {}).get("force") is True else None
+
     async def execute(self, **kwargs) -> str:
         proposal_id = kwargs.get("proposal_id", "")
         # Nur ein echtes true – bool("false") waere True gewesen

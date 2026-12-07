@@ -389,14 +389,72 @@ def rechnen():
             wuerfe += 1
     check("3000 verstuemmelte Pakete: kein Wurf", wuerfe == 0, wuerfe)
 
+    SA, AK, FI, RS = 0x12, 0x10, 0x11, 0x14       # SYN-ACK, ACK, FIN-ACK, RST-ACK
     s = m.TcpStrom()
     n = struct.pack("!H", len(gut)) + gut
     check("TCP: Laenge und Nachricht getrennt, zwei Nachrichten in einem Segment",
-          s.dazu("x", 100, n[:2]) == [] and s.dazu("x", 102, n[2:] + n) == [gut, gut])
-    check("TCP: Luecke wird verworfen, nicht geraten", s.dazu("y", 1, n[:5]) == [] and s.dazu("y", 9, n[5:]) == [])
+          s.dazu("x", 99, b"", SA) == [] and s.dazu("x", 100, n[:2]) == [] and s.dazu("x", 102, n[2:] + n) == [gut, gut])
+    check("TCP: Luecke wird verworfen, nicht geraten",
+          s.dazu("y", 0, b"", SA) == [] and s.dazu("y", 1, n[:5]) == [] and s.dazu("y", 9, n[5:]) == [])
     for i in range(500):
-        s.dazu(i, 0, b"\xff\xff")
+        s.dazu(i, 0, b"", SA)
     check("TCP: offene Verbindungen gedeckelt", len(s.offen) <= s.hoechstens)
+
+    # Mythos P8 (2026-12-07): Rahmung nur ab dem SYN-ACK, nach einer Luecke nie neu ansetzen
+    s = m.TcpStrom()
+    check("P8: ohne SYN-ACK wird nichts gelesen (auch keine vollstaendige Nachricht)",
+          s.dazu("a", 500, n) == [] and s.dazu("a", 500 + len(n), n) == [])
+    s.dazu("b", 0, b"", SA)
+    s.dazu("b", 1, n[:7])
+    check("P8: nach einer Luecke liefert auch eine passend gerahmte Nachricht nichts",
+          s.dazu("b", 30, n) == [] and s.dazu("b", 30 + len(n), n) == [])
+    s.dazu("b", 30 + 2 * len(n), b"", FI)
+    check("P8: Verbindungsende raeumt ab, danach ohne SYN-ACK nichts", "b" not in s.offen and s.dazu("b", 1, n) == [])
+    check("P8: neues SYN-ACK auf demselben Port beginnt sauber", s.dazu("b", 7000, b"", SA) == [] and s.dazu("b", 7001, n) == [gut])
+    s.dazu("c", 0, b"", SA)
+    erste = s.dazu("c", 1, n)
+    check("P8: Wiederholung eines gelesenen Segments aendert nichts",
+          erste == [gut] and s.dazu("c", 1, n) == [] and s.dazu("c", 1 + len(n), n) == [gut])
+    s.dazu("d", 0, b"", SA)
+    s.dazu("d", 1, n[:10])
+    check("P8: Ueberlappung legt still", s.dazu("d", 5, n[4:]) == [] and s.dazu("d", 1 + len(n), n) == [])
+    s.dazu("e", 0, b"", SA)
+    check("P8: RST beendet", s.dazu("e", 1, b"", RS) == [] and "e" not in s.offen and s.dazu("e", 1, n) == [])
+    s.dazu("g", 0, b"", SA)
+    erste = s.dazu("g", 1, n)
+    s.dazu("g", 1 + len(n), b"", FI)
+    check("P8: FIN auf intaktem Strom beendet, danach ohne SYN-ACK nichts",
+          erste == [gut] and "g" not in s.offen and s.dazu("g", 1 + len(n), n) == [])
+    s.dazu("f", 0xFFFFFFFF, b"", SA)
+    check("P8: Sequenzueberlauf", s.dazu("f", 0, n) == [gut])
+
+    # Nachgestellt wie im Befund: echte IPv4/TCP-Pakete, zwei Verbindungen vom selben
+    # Quellport; in einer TXT-Antwort steckt eine fertig gerahmte Antwort fuer den
+    # freigegebenen Namen mit fremder Adresse.
+    def tcp_paket(seq, flags, daten, quelle=DORT, sport=53, dport=40000):
+        tcp = struct.pack("!2HIIBBHHH", sport, dport, seq, 0, 5 << 4, flags, 65535, 0, 0) + daten
+        ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(tcp), 1, 0, 64, 6, 0,
+                         socket.inet_aton(quelle), socket.inet_aton(HIER))
+        return ip + tcp
+    falsch = antwort("api.erlaubt.example", [a("api.erlaubt.example", "203.0.113.66")])
+    gerahmt = struct.pack("!H", len(falsch)) + falsch
+    txt = antwort("frei.test", [rr("frei.test", 16, bytes([len(gerahmt)]) + gerahmt)])
+    txt_n = struct.pack("!H", len(txt)) + txt
+    ab = txt_n.index(gerahmt)
+    s, gelesen = m.TcpStrom(), []
+    for p in (tcp_paket(999, SA, b""), tcp_paket(1000, AK, txt_n[:ab]),
+              tcp_paket(5000, AK, txt_n[ab:]),                       # Luecke: Rest ab der eingebetteten Antwort
+              tcp_paket(6000, SA, b""), tcp_paket(9000, AK, gerahmt),  # zweite Verbindung, Daten ausserhalb
+              tcp_paket(6001 + len(txt_n), FI, b""), tcp_paket(1, AK, gerahmt)):
+        q, nachrichten = m.paket_lesen(p, s)
+        gelesen += [m.antwort_lesen(x) for x in nachrichten]
+    check("P8: Positivkontrolle Paketbau – Absender erkannt", q == DORT, q)
+    check("P8: eingebettete Antwort fuer den freigegebenen Namen wird nie gelesen",
+          not any(g and g[0] == "api.erlaubt.example" for g in gelesen), gelesen)
+    s = m.TcpStrom()
+    gut_pakete = [m.paket_lesen(p, s)[1] for p in (tcp_paket(999, SA, b""), tcp_paket(1000, AK, txt_n))]
+    check("P8: Positivkontrolle – dieselben Pakete ohne Luecke ergeben genau die TXT-Antwort",
+          gut_pakete == [[], [txt]], gut_pakete)
 
     print("[3] Gedaechtnis")
     g, t0 = m.Gedaechtnis(), 1_000_000.0

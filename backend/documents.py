@@ -86,7 +86,15 @@ def _norm(username: str) -> str:
     ``m.mustermann@beispiel.de`` muessen denselben Schluessel ergeben, sonst
     haengt der Zugriff daran, wie sich der Nutzer angemeldet hat.
     """
-    return (username or "").split("@")[0].split("\\")[-1].strip().lower()
+    s = (username or "").strip()
+    # Kanal-Kennungen (``api:``/``wa:``/``tg:``) nie am Backslash zerlegen:
+    # ``api:x\\alice`` waere sonst ``alice`` (Mythos P5, 2026-12-07).
+    if s.lower().startswith(_KANAL_PRAEFIXE):
+        return s.split("@")[0].strip().lower()
+    return s.split("@")[0].split("\\")[-1].strip().lower()
+
+
+_KANAL_PRAEFIXE = ("wa:", "tg:", "api:")
 
 
 def is_capability(name: str) -> bool:

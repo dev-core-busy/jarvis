@@ -151,31 +151,68 @@ def antwort_lesen(b: bytes) -> tuple[str, list[tuple[str, int]]] | None:
     return gefragt, [(ip, ttl) for name, ip, ttl in adressen if name in kette and brauchbar(ip)]
 
 
+_FIN, _SYN, _RST, _ACK = 0x01, 0x02, 0x04, 0x10
+
+
 class TcpStrom:
     """DNS ueber TCP (grosse Antworten): setzt Nachrichten je Verbindung zusammen.
-    Verlorenes oder Vertauschtes wird verworfen statt geraten."""
+
+    Mythos P8 (2026-12-07): bis dahin galt bei einer unpassenden Sequenznummer das
+    NAECHSTE Segment als Anfang einer DNS-Nachricht, und der Zustand ueberlebte das
+    Verbindungsende. Mit zwei Verbindungen vom selben Quellport las der Dienst Bytes
+    aus der MITTE einer Antwort (etwa den Inhalt eines TXT-Eintrags) als neue Antwort
+    – ein lokaler Prozess trug so beliebige Adressen unter einem freigegebenen Namen
+    ein. Jetzt:
+      * ein Strom beginnt NUR mit dem SYN-ACK des Servers (dessen Sequenznummer + 1
+        ist das erste Nutzbyte – ab dort ist die Rahmung sicher);
+      * eine Luecke oder Ueberlappung loescht den Zustand – ohne Zustand wird nichts
+        gelesen, also nie neu angesetzt (erst das naechste SYN-ACK beginnt wieder);
+      * ein schon gelesenes Segment (Wiederholung) aendert nichts;
+      * FIN/RST beenden den Zustand, der naechste Strom braucht ein neues SYN-ACK."""
 
     def __init__(self, hoechstens: int = 64):
         self.offen: OrderedDict = OrderedDict()
         self.hoechstens = hoechstens
 
-    def dazu(self, schluessel, seq: int, daten: bytes) -> list[bytes]:
-        if not daten:
-            return []
-        naechste, puffer = self.offen.pop(schluessel, (seq, b""))
-        if seq != naechste:
-            return []
-        puffer += daten
-        fertig = []
-        while len(puffer) >= 2:
-            n = struct.unpack_from("!H", puffer)[0]
-            if len(puffer) < 2 + n:
-                break
-            fertig.append(puffer[2:2 + n])
-            puffer = puffer[2 + n:]
-        self.offen[schluessel] = ((seq + len(daten)) & 0xFFFFFFFF, puffer)
+    def _setzen(self, schluessel, zustand) -> None:
+        self.offen[schluessel] = zustand
+        self.offen.move_to_end(schluessel)
         while len(self.offen) > self.hoechstens:
             self.offen.popitem(last=False)
+
+    def dazu(self, schluessel, seq: int, daten: bytes, flags: int = _ACK) -> list[bytes]:
+        if flags & _SYN:
+            # SYN-ACK = neuer Strom; ein blosses SYN kommt vom Client und nicht hier an
+            if flags & _ACK:
+                self._setzen(schluessel, ((seq + 1) & 0xFFFFFFFF, b""))
+            else:
+                self.offen.pop(schluessel, None)
+            return []
+        if schluessel not in self.offen:
+            return []                       # Anfang nicht gesehen: nie raten
+        if flags & _RST:
+            self.offen.pop(schluessel, None)
+            return []
+        fertig: list[bytes] = []
+        if daten:
+            naechste, puffer = self.offen[schluessel]
+            abstand = (seq - naechste) & 0xFFFFFFFF
+            if abstand == 0:
+                puffer += daten
+                while len(puffer) >= 2:
+                    n = struct.unpack_from("!H", puffer)[0]
+                    if len(puffer) < 2 + n:
+                        break
+                    fertig.append(puffer[2:2 + n])
+                    puffer = puffer[2 + n:]
+                self._setzen(schluessel, ((seq + len(daten)) & 0xFFFFFFFF, puffer))
+            elif ((naechste - seq - len(daten)) & 0xFFFFFFFF) < 0x80000000:
+                pass                        # endet vor ``naechste``: schon gelesen (Wiederholung)
+            else:
+                self.offen.pop(schluessel, None)        # Luecke/Ueberlappung: nie neu ansetzen
+                return []
+        if flags & _FIN:
+            self.offen.pop(schluessel, None)
         return fertig
 
 
@@ -189,9 +226,10 @@ def paket_lesen(p: bytes, strom: TcpStrom) -> tuple[str, list[bytes]]:
             return quelle, [p[kopf + 8:]]
         if proto == 6:
             von, nach, seq = struct.unpack_from("!2HI", p, kopf)
+            flags = p[kopf + 13]
             gesamt = struct.unpack_from("!H", p, 2)[0]
             daten = p[kopf + (p[kopf + 12] >> 4) * 4:gesamt]
-            return quelle, strom.dazu((quelle, von, nach), seq, daten)
+            return quelle, strom.dazu((quelle, von, nach), seq, daten, flags)
     except (struct.error, IndexError):
         pass
     return quelle, []

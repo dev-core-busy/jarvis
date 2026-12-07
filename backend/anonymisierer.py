@@ -492,16 +492,44 @@ async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
 
 # ── Baumweise Bearbeitung (genai-Contents, Werkzeugargumente) ──────────────
 
+# Bildmarken, die unmaskiert bleiben (Bilder werden nicht anonymisiert, und
+# maskierte base64-Daten waeren ein kaputtes Bild). Mythos P7 (2026-12-07): bis
+# dahin genuegte der VORSATZ – ``data:image`` vor einem Text schickte Kennwort,
+# Mailadresse und IBAN im Klartext an das Modell, auch bei Pflicht. Jetzt muss
+# die GANZE Zeichenkette eine Bildmarke sein: base64 ohne Leerraum, dessen
+# Anfang als Rasterbild dekodiert. Formen wie im Code erzeugt:
+# ``IMAGE_BASE64:<pfad>|<b64>`` (screenshot.py) und ``data:image/<typ>;base64,<b64>``.
+_BILD_RE = re.compile(
+    r"(?:IMAGE_BASE64:[^|\n]{0,1024}\||data:image/[a-z0-9.+-]{1,32};base64,)"
+    r"(?P<b64>[A-Za-z0-9+/]{16,}={0,2})", re.IGNORECASE)
+_BILD_KOEPFE = (b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"RIFF", b"BM", b"II*\x00", b"MM\x00*",
+                b"\x00\x00\x01\x00")
+
+
+def ist_bildmarke(s: str) -> bool:
+    m = _BILD_RE.fullmatch(s)
+    if m is None:
+        return False
+    import base64  # noqa: PLC0415
+    try:
+        kopf = base64.b64decode(m.group("b64")[:16], validate=True)
+    except Exception:  # noqa: BLE001
+        return False
+    return kopf.startswith(_BILD_KOEPFE)
+
+
 def _ueberspringen(s: str) -> bool:
-    return len(s) < MIN_LAENGE or s.startswith(("IMAGE_BASE64:", "data:image"))
+    return len(s) < MIN_LAENGE or ist_bildmarke(s)
 
 
 def _baum(obj, fn):
-    """Alle Zeichenketten in Listen/dicts durch ``fn`` schicken (Schluessel bleiben)."""
+    """Alle Zeichenketten in Listen/dicts durch ``fn`` schicken – auch die
+    SCHLUESSEL (Mythos P7: ein Werkzeugergebnis ``{"anna@x.de": 3}`` ging sonst
+    im Klartext hinaus). Ein Schluessel ohne Fund bleibt zeichengleich."""
     if isinstance(obj, str):
         return obj if _ueberspringen(obj) else fn(obj)
     if isinstance(obj, dict):
-        return {k: _baum(v, fn) for k, v in obj.items()}
+        return {(_baum(k, fn) if isinstance(k, str) else k): _baum(v, fn) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return type(obj)(_baum(v, fn) for v in obj)
     return obj
@@ -518,6 +546,38 @@ def _part(p, fn):
     if fr is not None and getattr(fr, "response", None):
         aenderung["function_response"] = fr.model_copy(update={"response": _baum(dict(fr.response), fn)})
     return p.model_copy(update=aenderung) if aenderung else p
+
+
+ANHANG_HINWEIS = ("[Anhang ({mime}) nicht übermittelt: die Anonymisierung ist vorgeschrieben, "
+                  "und Inhalte dieser Art lassen sich nicht maskieren.]")
+
+
+def _anhang_erlaubt(blob) -> bool:
+    mime = str(getattr(blob, "mime_type", "") or "").lower()
+    return mime.startswith("image/")
+
+
+def anhaenge_zurueckhalten(contents, tresor: "Tresor"):
+    """Bei vorgeschriebener Anonymisierung (Mythos P7): Inline- und
+    Datei-Anhaenge, die keine Bilder sind (PDF, Audio, Video …), gehen NICHT an
+    das Modell – an ihrer Stelle steht ein Hinweis. Bilder bleiben (bewusste,
+    in skill.json genannte Grenze). Der Vermerk ``anhang`` erscheint im Bericht."""
+    raus = []
+    for c in contents or []:
+        if not (hasattr(c, "parts") and hasattr(c, "model_copy")):
+            raus.append(c)
+            continue
+        teile = []
+        for p in c.parts or []:
+            blob = getattr(p, "inline_data", None) or getattr(p, "file_data", None)
+            if blob is not None and not _anhang_erlaubt(blob):
+                mime = str(getattr(blob, "mime_type", "") or "unbekannt")[:60]
+                tresor.luecken.add("anhang")
+                p = p.model_copy(update={"inline_data": None, "file_data": None,
+                                         "text": ANHANG_HINWEIS.format(mime=mime)})
+            teile.append(p)
+        raus.append(c.model_copy(update={"parts": teile}))
+    return raus
 
 
 def _contents(contents, fn):
@@ -604,8 +664,10 @@ def umhuellen(original):
                 if isinstance(ba.arguments.get("prompt"), str):
                     ba.arguments["prompt"] = await maskieren_baum(ba.arguments["prompt"], cfg, tresor)
             else:
-                ba.arguments["contents"] = await maskieren_baum(
-                    ba.arguments.get("contents") or [], cfg, tresor, contents=True)
+                inhalt = ba.arguments.get("contents") or []
+                if cfg.get("pflicht"):
+                    inhalt = anhaenge_zurueckhalten(inhalt, tresor)
+                ba.arguments["contents"] = await maskieren_baum(inhalt, cfg, tresor, contents=True)
                 sp = ba.arguments.get("system_prompt")
                 if isinstance(sp, str):
                     ba.arguments["system_prompt"] = (await maskieren_baum(sp, cfg, tresor)

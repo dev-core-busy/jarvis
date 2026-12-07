@@ -806,6 +806,68 @@ _im_thread = [n for n in ast.walk(_erk[0]) if isinstance(n, ast.Call) and isinst
 check(bool(_erk) and len(_direkt) == 1 and len(_im_thread) == 1,
       "erkennen: regeln.finden laeuft nur im Thread, nicht auf der Ereignisschleife", (len(_direkt), len(_im_thread)))
 
+# ════════════════════════════════════════════════════════════════════════════
+print("\n── Bildmarken, Schluessel, Anhaenge (Befund Mythos 5.2, P7, 2026-12-07) ──")
+import base64 as _b64  # noqa: E402
+
+_PNG = _b64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(range(64))).decode()
+_JPG = _b64.b64encode(b"\xff\xd8\xff\xe0" + bytes(range(64))).decode()
+_ECHT = [f"data:image/png;base64,{_PNG}", f"IMAGE_BASE64:/tmp/jarvis_screenshots/a.png|{_PNG}",
+         f"data:image/jpeg;base64,{_JPG}"]
+# Positivkontrolle: echte Bildmarken bleiben ganz (sonst kaputtes Bild)
+for _s in _ECHT:
+    check(A._ueberspringen(_s), f"echte Bildmarke bleibt: {_s[:28]}")
+_SATZ = f"Kennwort: Sommer2026! Mail erika.mustermann@beispiel.de IBAN {IBAN}"
+for _vor in ("data:image", "data:image/png;base64,", "IMAGE_BASE64:", f"data:image/png;base64,{_PNG} ",
+             f"IMAGE_BASE64:/tmp/a.png|{_PNG}\n", "IMAGE_BASE64:x|"):
+    check(not A._ueberspringen(_vor + _SATZ), f"Vorsatz {_vor[:24]!r} + Text wird maskiert")
+check(not A._ueberspringen("data:image/png;base64," + "QUFB" * 8), "base64 ohne Bildkopf ist keine Bildmarke")
+
+
+async def ablauf_p7():
+    # Wirkung ueber die echte Huelle, mit Pflicht
+    skill(True, pflicht=True)
+    p = Attrappe()
+    inhalt = [
+        gt.Content(role="user", parts=[gt.Part.from_text(text="data:image " + _SATZ)]),
+        gt.Content(role="user", parts=[gt.Part.from_function_response(
+            name="suche", response={"erika.mustermann@beispiel.de": 3, "IMAGE_BASE64:x|" + IBAN: 1})]),
+        gt.Content(role="user", parts=[gt.Part.from_bytes(data=b"%PDF-1.4 Anna Schulz", mime_type="application/pdf"),
+                                       gt.Part.from_bytes(data=_b64.b64decode(_PNG), mime_type="image/png"),
+                                       gt.Part.from_text(text=f"data:image/png;base64,{_PNG}")]),
+    ]
+    with A.lauf(True, benutzer="max", sitzung="p7"):
+        await p.generate_response(model="m", system_prompt="x", contents=inhalt, tools=[])
+        bericht = A.bericht()
+    g = gesamt(p.gesehen[0])
+    check("GEHEIMNIS_1" in g and "IBAN_" in g, "Positivkontrolle P7: Platzhalter erreichen das Modell", g[:200])
+    for klar in ("Sommer2026!", "erika.mustermann@beispiel.de", IBAN):
+        check(klar not in g, f"Pflicht: kein Klartext trotz Bildvorsatz/Schluessel: {klar[:14]}")
+    teile = p.gesehen[0]["contents"][2].parts
+    check(len(teile) == 3 and teile[0].inline_data is None and "application/pdf" in (teile[0].text or ""),
+          "Pflicht: PDF-Anhang ersetzt durch Hinweis", teile[0] if teile else None)
+    check(len(teile) == 3 and teile[1].inline_data is not None and teile[1].inline_data.mime_type == "image/png",
+          "Pflicht: Bild-Anhang bleibt (benannte Grenze)")
+    check(len(teile) == 3 and teile[2].text == f"data:image/png;base64,{_PNG}",
+          "echte Bildmarke im Text unveraendert")
+    check(bericht and "anhang" in bericht["luecken"], "Bericht nennt den zurueckgehaltenen Anhang",
+          bericht and bericht["luecken"])
+    check(inhalt[2].parts[0].inline_data is not None, "Verlauf des Aufrufers bleibt unveraendert")
+    # Ohne Pflicht: Anhang geht (wie in skill.json beschrieben) unveraendert
+    skill(True, vorgabe_chat=True)
+    p2 = Attrappe()
+    with A.lauf(True):
+        await p2.generate_response(model="m", system_prompt="x", contents=inhalt[2:], tools=[])
+    check(p2.gesehen[0]["contents"][0].parts[0].inline_data is not None,
+          "ohne Pflicht: Anhang wird nicht zurueckgehalten")
+    skill(True)
+
+
+asyncio.run(ablauf_p7())
+_sj = json.loads((ROOT / "skills" / "anonymisierer" / "skill.json").read_text(encoding="utf-8"))
+check("Bilder" in _sj.get("description", "") and "PDF" in _sj.get("description", ""),
+      "skill.json nennt die Grenze (Bilder, Anhaenge ohne Vorschrift)")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nErgebnis: {OK} OK, {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

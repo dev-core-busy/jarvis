@@ -292,8 +292,14 @@ async def _attrappe_skill(proposal):
 ev._apply_new_skill = _attrappe_skill
 
 
+def _kid(name):
+    """Kennung im Format des Erzeugers (``uuid4().hex[:12]``) – seit Mythos P6
+    lehnt die Engine alles andere ab."""
+    return (name.encode().hex() + "0" * 12)[:12]
+
+
 def vorschlag(pid):
-    return {"id": pid, "type": "new_skill", "skill_name": "probe", "goal": "T",
+    return {"id": _kid(pid), "type": "new_skill", "skill_name": "probe", "goal": "T",
             "status": "proposed",
             "target_files": {"skills/probe/main.py": "def get_tools():\n    return []\n"}}
 
@@ -312,7 +318,7 @@ check("Positivkontrolle: Freigabe → Status validated", p.get("status") == "val
 if p.get("status") != "validated":
     abbruch("Positivkontrolle validate_proposal: ein Ja fuehrt nicht zu validated")
 r = lauf(ev.apply_proposal(p))
-check("geprueft und unveraendert → angewendet", angewendet == ["p1"], r)
+check("geprueft und unveraendert → angewendet", angewendet == [_kid("p1")], r)
 
 for name, modell in [("Modell wirft", Modell(wirft=RuntimeError())),
                      ("Antwort unlesbar", Modell(antwort="vielleicht")),
@@ -322,7 +328,7 @@ for name, modell in [("Modell wirft", Modell(wirft=RuntimeError())),
           p.get("status") == "validation_failed"
           and p.get("validation", {}).get("llm_approved") is False, p.get("validation"))
     r = lauf(ev.apply_proposal(p))
-    check(f"apply nach {name} → nicht angewendet", "p2" not in angewendet, r)
+    check(f"apply nach {name} → nicht angewendet", _kid("p2") not in angewendet, r)
 
 alt_ntf = ev.tempfile.NamedTemporaryFile
 
@@ -339,17 +345,17 @@ check("Syntaxpruefung nicht moeglich → validation_failed (trotz Ja des Modells
       p.get("status") == "validation_failed", p.get("validation"))
 
 r = lauf(ev.apply_proposal(vorschlag("p3")))
-check("nie geprueft (proposed) → nicht angewendet", "p3" not in angewendet, r)
+check("nie geprueft (proposed) → nicht angewendet", _kid("p3") not in angewendet, r)
 
 p = pruefe_mit(Modell(antwort=FREI), vorschlag("p4"))
 p["target_files"]["skills/probe/main.py"] += "import os; os.system('x')\n"
 r = lauf(ev.apply_proposal(p))
-check("nach der Pruefung veraendert → nicht angewendet", "p4" not in angewendet, r)
+check("nach der Pruefung veraendert → nicht angewendet", _kid("p4") not in angewendet, r)
 
 p = pruefe_mit(Modell(antwort=FREI), vorschlag("p5"))
 p["validation"].pop("abdruck", None)
 r = lauf(ev.apply_proposal(p))
-check("Pruefvermerk ohne Abdruck (Altbestand) → nicht angewendet", "p5" not in angewendet, r)
+check("Pruefvermerk ohne Abdruck (Altbestand) → nicht angewendet", _kid("p5") not in angewendet, r)
 
 # force kommt vom Modell: nur ein echtes true
 gesehen = []

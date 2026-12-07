@@ -766,6 +766,10 @@ _BLOCKED_TOOLS_FOR_LDAP = {
     # Gleiche Ueberlegung wie bei zeitgesteuerten Auftraegen (siehe actor_scope).
     "reflection",
     "evolution_propose", "evolution_apply", "evolution_cycle",
+    # Mythos P6 (2026-12-07): validate schreibt den Vorschlag zurueck und gibt
+    # Dateiinhalte an das Pruefmodell, analyze legt die Grundlage fuer propose –
+    # beide gehoeren zur selben Familie.
+    "evolution_validate", "evolution_analyze",
     "queue_add",
     # 'cron_create' gehoert in dieselbe Familie (Sperre seit 2026-07-29). Die
     # Auftraggeber-Bindung (siehe actor_scope) regelt nur, MIT WELCHEN RECHTEN ein

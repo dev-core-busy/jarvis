@@ -240,9 +240,13 @@ def _norm_user(benutzer: str) -> str:
     s = (benutzer or "").strip().lower()
     if not s:
         return ""
+    # Kanal-Kennungen bleiben ganz – auch kein Schnitt am Backslash, sonst
+    # waere ``api:x\\alice`` die Ablage von ``alice`` (Mythos P5, 2026-12-07).
+    if s.startswith(("wa:", "tg:", "api:")):
+        return s
     if "\\" in s:
         s = s.rsplit("\\", 1)[-1]
-    if "@" in s and not s.startswith(("wa:", "tg:", "api:")):
+    if "@" in s:
         s = s.split("@", 1)[0]
     return s
 

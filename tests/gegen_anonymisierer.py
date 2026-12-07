@@ -136,6 +136,22 @@ PROBEN = [
     ("Regelsuche auf der Ereignisschleife", "backend/anonymisierer.py",
      "    funde = await asyncio.to_thread(lambda: {t: regeln.finden(t, kats) for t in neu})\n",
      "    funde = {t: regeln.finden(t, kats) for t in neu}\n", "py"),
+    # P7 (2026-12-07): Bildvorsatz, Schluessel, Anhaenge bei Pflicht
+    ("Bildmarke nur am Vorsatz", "backend/anonymisierer.py",
+     "    return len(s) < MIN_LAENGE or ist_bildmarke(s)\n",
+     '    return len(s) < MIN_LAENGE or s.startswith(("IMAGE_BASE64:", "data:image"))\n', "py"),
+    ("Bildmarke ohne Kopfpruefung", "backend/anonymisierer.py",
+     "    return kopf.startswith(_BILD_KOEPFE)\n", "    return True\n", "py"),
+    ("Bildmarke mit Leerraum", "backend/anonymisierer.py",
+     'r"(?P<b64>[A-Za-z0-9+/]{16,}={0,2})"', 'r"(?P<b64>[A-Za-z0-9+/][A-Za-z0-9+/=\\s\\S]{15,})"', "py"),
+    ("Schluessel bleiben Klartext", "backend/anonymisierer.py",
+     "{(_baum(k, fn) if isinstance(k, str) else k): _baum(v, fn)", "{k: _baum(v, fn)", "py"),
+    ("Pflicht laesst Anhaenge durch", "backend/anonymisierer.py",
+     "                if cfg.get(\"pflicht\"):\n                    inhalt = anhaenge_zurueckhalten(inhalt, tresor)\n", "", "py"),
+    ("Anhang: jeder Typ gilt als Bild", "backend/anonymisierer.py",
+     '    return mime.startswith("image/")\n', "    return True\n", "py"),
+    ("Anhang: Luecke nicht gemeldet", "backend/anonymisierer.py",
+     '                tresor.luecken.add("anhang")\n', "", "py"),
 ]
 
 KOPIEREN = ["backend", "frontend", "skills/anonymisierer", "tests/lib",

@@ -1,6 +1,6 @@
 {
     "name": "Anonymisierer",
-    "description": "Verbirgt Geheimnisse und personenbezogene Daten (Namen, Kontaktangaben, IBAN, Kennnummern, Kennwoerter) vor dem KI-Modell: sie werden vor jeder Anfrage durch Platzhalter ersetzt und in der Antwort wieder eingesetzt. Im Chat per Schalter ein- und ausschaltbar, vom Administrator vorschreibbar. Fragt vor dem Schreiben nach Jira und Confluence zurueck, wenn der Text solche Angaben enthaelt.",
+    "description": "Verbirgt Geheimnisse und personenbezogene Daten (Namen, Kontaktangaben, IBAN, Kennnummern, Kennwoerter) vor dem KI-Modell: sie werden vor jeder Anfrage durch Platzhalter ersetzt und in der Antwort wieder eingesetzt. Im Chat per Schalter ein- und ausschaltbar, vom Administrator vorschreibbar. Fragt vor dem Schreiben nach Jira und Confluence zurueck, wenn der Text solche Angaben enthaelt. Grenzen: Bilder werden nicht anonymisiert; angehaengte PDF-, Audio- und Videodateien gehen nur bei vorgeschriebener Anonymisierung nicht an das Modell, sonst unveraendert.",
     "version": "1.0.0",
     "author": "Jarvis",
     "module": "main",

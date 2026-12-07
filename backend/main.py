@@ -26051,6 +26051,19 @@ def _verify_agent_api_key(request: Request) -> bool:
     return _is_valid_agent_key(presented, bereich)
 
 
+_AGENT_QUELLE_UNERLAUBT = re.compile(r"[^0-9A-Za-zÄÖÜäöüß ._-]+")
+
+
+def _agent_quelle(roh) -> str:
+    """Quelle eines Agent-API-Aufrufs als harmloser Name: nur Buchstaben,
+    Ziffern, Leerzeichen, Punkt, Unterstrich, Bindestrich; hoechstens 64
+    Zeichen. Kein Backslash, kein ``@``, kein Doppelpunkt – die Kennung
+    ``api:<quelle>`` darf durch keine Normierung zu einem Benutzernamen werden."""
+    s = _AGENT_QUELLE_UNERLAUBT.sub(" ", roh if isinstance(roh, str) else "")
+    s = " ".join(s.split())[:64].strip()
+    return s or "Externes System"
+
+
 @app.post("/api/agent/task")
 async def agent_task(request: Request):
     """Führt eine Aufgabe headless über den Agenten aus.
@@ -26090,8 +26103,10 @@ async def agent_task(request: Request):
             status_code=400,
         )
 
-    # Quelle des Aufrufs (optional, z.B. "Raspberry Pi Vision")
-    source = body.get("source", "Externes System").strip()
+    # Quelle des Aufrufs (optional, z.B. "Raspberry Pi Vision"). Sie wird Teil
+    # der Lauf-Kennung ``api:<quelle>`` – nur harmlose Zeichen, sonst machten
+    # die Normierungen aus ``x\\alice`` den Benutzer alice (Mythos P5).
+    source = _agent_quelle(body.get("source"))
 
     # Task-Text mit Kontext wrappen, damit das LLM weiß:
     # 1. Die Nachricht kommt von einem EXTERNEN System (nicht lokal)

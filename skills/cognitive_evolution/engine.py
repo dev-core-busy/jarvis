@@ -156,12 +156,36 @@ def _ensure_dirs():
     EVOLUTION_LOG.parent.mkdir(parents=True, exist_ok=True)
 
 
+# Kennung eines Vorschlags: genau das, was ``uuid4().hex[:12]`` erzeugt. Bis
+# Mythos P6 (2026-12-07) bildeten load/save den Pfad ungeprueft aus der Kennung
+# bzw. der ``id`` IN der Datei – ``../../documents/p`` lud eine eigene Datei,
+# deren ``id`` ``../../knowledge/.groups`` hiess, und save schrieb dorthin.
+_ID_RE = re.compile(r"[0-9a-f]{12}")
+# Teilkennung beim Laden (Bequemlichkeit fuer das Modell): nur Hex, mind. 4.
+_TEIL_ID_RE = re.compile(r"[0-9a-f]{4,12}")
+
+
+class UngueltigeKennung(FileNotFoundError):
+    """Kennung ist keine Vorschlags-Kennung. Unterklasse von FileNotFoundError,
+    damit jeder Aufrufer, der "nicht gefunden" faengt, auch das faengt."""
+
+
+def _vorschlag_pfad(pid: str) -> Path:
+    """Pfad der Datei zu einer GUELTIGEN Kennung – sonst UngueltigeKennung."""
+    if not isinstance(pid, str) or not _ID_RE.fullmatch(pid):
+        raise UngueltigeKennung(f"Ungültige Proposal-ID: {str(pid)[:40]!r}")
+    pfad = PROPOSALS_DIR / f"{pid}.json"
+    if pfad.is_symlink():
+        raise UngueltigeKennung(f"Proposal '{pid}' ist ein Verweis – abgelehnt.")
+    return pfad
+
+
 def save_proposal(proposal: dict) -> str:
     """Speichert Proposal in data/learnings/proposals/<id>.json. Gibt Pfad zurück."""
     _ensure_dirs()
     pid = proposal.get("id") or uuid.uuid4().hex[:12]
+    path = _vorschlag_pfad(pid)
     proposal["id"] = pid
-    path = PROPOSALS_DIR / f"{pid}.json"
     path.write_text(json.dumps(proposal, indent=2, ensure_ascii=False), encoding="utf-8")
     return str(path)
 
@@ -169,15 +193,25 @@ def save_proposal(proposal: dict) -> str:
 def load_proposal(proposal_id: str) -> dict:
     """Lädt Proposal aus data/learnings/proposals/. Wirft FileNotFoundError wenn nicht gefunden."""
     _ensure_dirs()
-    path = PROPOSALS_DIR / f"{proposal_id}.json"
-    if not path.exists():
-        # Suche auch Partial-Match
-        matches = list(PROPOSALS_DIR.glob(f"{proposal_id}*.json"))
-        if matches:
-            path = matches[0]
-        else:
-            raise FileNotFoundError(f"Proposal '{proposal_id}' nicht gefunden in {PROPOSALS_DIR}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    pid = str(proposal_id or "").strip().lower()
+    if not _TEIL_ID_RE.fullmatch(pid):
+        raise UngueltigeKennung(f"Ungültige Proposal-ID: {str(proposal_id)[:40]!r}")
+    if len(pid) < 12:
+        # Teilkennung: nur eindeutig, nur gueltige Dateinamen
+        treffer = sorted(p.stem for p in PROPOSALS_DIR.glob(f"{pid}*.json")
+                         if _ID_RE.fullmatch(p.stem))
+        if len(treffer) != 1:
+            raise FileNotFoundError(
+                f"Proposal '{pid}' nicht gefunden in {PROPOSALS_DIR}" if not treffer
+                else f"Proposal '{pid}' ist nicht eindeutig ({len(treffer)} Treffer)")
+        pid = treffer[0]
+    path = _vorschlag_pfad(pid)
+    if not path.is_file():
+        raise FileNotFoundError(f"Proposal '{pid}' nicht gefunden in {PROPOSALS_DIR}")
+    daten = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(daten, dict) or daten.get("id") != pid:
+        raise UngueltigeKennung(f"Proposal '{pid}' trägt eine fremde ID – abgelehnt.")
+    return daten
 
 
 def list_proposals(status: str = "") -> list[dict]:
@@ -383,6 +417,10 @@ async def propose(
         if not target_file:
             return {**proposal, "status": "error", "error": "target_file ist bei code_fix erforderlich."}
 
+        from backend.tools.reflection import _code_fix_pfad
+        if _code_fix_pfad(target_file) is None:
+            return {**proposal, "status": "error",
+                    "error": f"target_file '{target_file[:120]}' ist für Code-Fixes nicht freigegeben."}
         full_path = PROJECT_ROOT / target_file
         old_code = ""
         if full_path.exists():
@@ -436,6 +474,65 @@ def _abdruck(proposal: dict) -> str:
         json.dumps(kern, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+_SKILL_NAME_RE = re.compile(r"[a-z0-9_]{1,64}")
+_SELF_PATCH_ZIEL = "skills/cognitive_evolution/engine.py"
+
+
+def _unter(rel_path, basis: Path) -> "tuple[str, ...] | None":
+    """Teile von ``rel_path`` relativ zu ``basis`` – am AUFGELOESTEN Pfad (faengt
+    ``..``, absolute Pfade und Verweise) – oder None, wenn er hinausfuehrt."""
+    if not isinstance(rel_path, str) or not rel_path or "\x00" in rel_path:
+        return None
+    try:
+        teile = (PROJECT_ROOT / rel_path).resolve().relative_to(basis.resolve()).parts
+    except (OSError, ValueError):
+        return None
+    return teile or None
+
+
+def ziele_pruefen(proposal: dict) -> list[str]:
+    """Fehler in den Zielen eines Vorschlags – leer = alle Ziele zulaessig.
+
+    Mythos P6 (2026-12-07): ``target_files`` kam ungeprueft aus der Datei; die
+    Pruefung las jede genannte Datei (``data/.secret_key``) und gab sie dem
+    Pruefmodell, die Anwendung haette sie geschrieben. Je Typ ist nur der
+    Bereich erlaubt, den ``propose`` selbst erzeugt."""
+    typ = proposal.get("type", "")
+    ziele = proposal.get("target_files")
+    if not isinstance(ziele, dict) or not ziele:
+        return ["Keine Zieldateien im Proposal."]
+    fehler = []
+    if typ == "new_skill":
+        name = proposal.get("skill_name", "")
+        if not isinstance(name, str) or not _SKILL_NAME_RE.fullmatch(name):
+            return [f"Ungültiger Skill-Name: {str(name)[:40]!r}"]
+        for rel in ziele:
+            teile = _unter(rel, SKILLS_DIR / name)
+            if teile is None:
+                fehler.append(f"{str(rel)[:120]}: liegt nicht unter skills/{name}/")
+    elif typ == "self_patch":
+        for rel in ziele:
+            # Genau der Schluessel, den _apply_self_patch liest – jede andere
+            # Schreibweise waere ein Ziel, das geprueft, aber nie geschrieben wird.
+            if rel != _SELF_PATCH_ZIEL:
+                fehler.append(f"{str(rel)[:120]}: self_patch ändert nur {_SELF_PATCH_ZIEL}")
+    elif typ == "instruction":
+        for rel in ziele:
+            teile = _unter(rel, PROJECT_ROOT / "data" / "instructions")
+            if teile is None or len(teile) != 1 or not teile[0].endswith(".md"):
+                fehler.append(f"{str(rel)[:120]}: Instruktionen nur als data/instructions/<name>.md")
+    elif typ == "code_fix":
+        if len(ziele) != 1:
+            fehler.append("code_fix ändert genau eine Datei.")
+        from backend.tools.reflection import _code_fix_pfad
+        for rel in ziele:
+            if not isinstance(rel, str) or _code_fix_pfad(rel) is None:
+                fehler.append(f"{str(rel)[:120]}: für Code-Fixes nicht freigegeben")
+    else:
+        fehler.append(f"Unbekannter Typ: {str(typ)[:40]!r}")
+    return fehler
+
+
 def _pruef_aenderungen(proposal: dict) -> list[tuple[str, str, str]]:
     """Je Datei (datei, vorher, nachher) – was die Anwendung wirklich schreibt."""
     aenderungen = []
@@ -475,6 +572,18 @@ async def validate_proposal(proposal: dict) -> dict:
         "llm_note": "",
         "validated_at": datetime.now().isoformat(timespec="seconds"),
     }
+
+    # ── 0. Ziele (Mythos P6): VOR jedem Lesen – sonst ginge eine beliebige
+    # Dienstdatei als "vorher" an das Pruefmodell.
+    ziel_fehler = ziele_pruefen(proposal)
+    if ziel_fehler:
+        validation["syntax_ok"] = False
+        validation["syntax_errors"] = ziel_fehler
+        validation["llm_note"] = "Nicht geprüft: unzulässige Zieldateien."
+        proposal["validation"] = validation
+        proposal["status"] = "validation_failed"
+        save_proposal(proposal)
+        return proposal
 
     target_files: dict = proposal.get("target_files", {})
 
@@ -560,6 +669,12 @@ async def apply_proposal(proposal: dict, force: bool = False) -> str:
             f"LLM-Note: {v.get('llm_note', '')}\n\n"
             f"Nutze force=true um trotzdem anzuwenden (auf eigene Gefahr)."
         )
+
+    # Zieldateien gelten auch mit force (Mythos P6): force ueberspringt das
+    # Urteil der Pruefung, nicht die Grenze, WOHIN geschrieben wird.
+    ziel_fehler = ziele_pruefen(proposal)
+    if ziel_fehler:
+        return "❌ Unzulässige Zieldateien – nicht angewendet:\n" + "\n".join(ziel_fehler)
 
     scope = proposal.get("type", "")
     results = []

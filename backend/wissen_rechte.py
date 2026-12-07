@@ -66,7 +66,17 @@ def eingerichtet() -> bool:
     return all(f is not None for f in (_ist_admin, _gruppen_dns, _gruppe_passt, _norm))
 
 
+def _ist_kanal(name) -> bool:
+    return str(name or "").strip().lower().startswith(("wa:", "tg:", "api:"))
+
+
 def _n(name: str) -> str:
+    # Kanal-Kennungen (``api:``/``wa:``/``tg:``) gehen NICHT durch die
+    # Login-Normierung: die schneidet am Backslash, ``api:x\\alice`` erhielte
+    # sonst die Rechte von ``alice`` (Mythos P5, 2026-12-07).
+    roh = (name or "").strip()
+    if _ist_kanal(roh):
+        return roh.lower()
     if _norm is None:
         return (name or "").strip().lower()
     return _norm(name or "")
@@ -96,7 +106,9 @@ def _in_gruppe(dns, raw) -> bool:
 
 
 def _dns(user: str) -> list:
-    if _gruppen_dns is None:
+    # Kanal-Kennungen haben keine AD-Gruppen; die DN-Abfrage normiert per
+    # Login-Regel und landete bei ``api:x\\alice`` in den Gruppen von alice.
+    if _gruppen_dns is None or _ist_kanal(user):
         return []
     try:
         return list(_gruppen_dns(user) or [])

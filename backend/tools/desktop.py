@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import shlex
 from pathlib import Path
 
@@ -10,6 +11,54 @@ from backend.tools.base import BaseTool
 
 def _get_env() -> dict:
     return os.environ.copy()
+
+
+# Befund Mythos 5.2 P14 (2026-12-07): Koordinaten, Tasten, Fenster-ID und Texte
+# kamen vom Modell in Shell-Zeilen (``xdotool key {keys}``, ``wmctrl -i -a
+# {window_id}``) – ``keys="ctrl+c; id"`` lief als Dienstbenutzer, ohne Sandbox
+# und ohne Bestaetigungskarte. Seitdem laeuft jeder Aufruf als Argumentliste ohne
+# Shell; Zahlen und Fenster-IDs sind geprueft, freier Text ist genau EIN Argument
+# (bzw. kommt ueber stdin) und beginnt dort, wo er als Option gelesen wuerde,
+# nie mit '-'.
+_ZAHL = re.compile(r"[+-]?\d{1,6}", re.ASCII)
+_FENSTER_ID = re.compile(r"0[xX][0-9a-fA-F]{1,8}|\d{1,10}", re.ASCII)
+_MAX_SCROLL = 100
+
+
+class _Ungueltig(ValueError):
+    """Unzulaessiger Parameter vom Modell – wird als Fehlertext gemeldet."""
+
+
+def _zahl(wert, name: str, minimum: int | None = None) -> int:
+    """Ganzzahl aus einem Modellparameter (int, ganzzahliger float oder Ziffernfolge)."""
+    if isinstance(wert, bool):
+        raise _Ungueltig(f"'{name}' muss eine ganze Zahl sein.")
+    if isinstance(wert, int):
+        zahl = wert
+    elif isinstance(wert, float) and wert.is_integer():
+        zahl = int(wert)
+    elif isinstance(wert, str) and _ZAHL.fullmatch(wert.strip()):
+        zahl = int(wert.strip())
+    else:
+        raise _Ungueltig(f"'{name}' muss eine ganze Zahl sein.")
+    if abs(zahl) > 999_999 or (minimum is not None and zahl < minimum):
+        raise _Ungueltig(f"'{name}' liegt außerhalb des erlaubten Bereichs.")
+    return zahl
+
+
+def _fenster_id(wert) -> str:
+    """Fenster-ID dezimal oder hexadezimal (``0x…``), sonst Fehler."""
+    text = str(wert or "").strip()
+    if not _FENSTER_ID.fullmatch(text):
+        raise _Ungueltig("'window_id' muss eine Fenster-ID sein (Zahl oder 0x…).")
+    return text
+
+
+def _kein_schalter(text: str, name: str) -> str:
+    """Freier Text an einer Stelle, an der ein fuehrendes '-' eine Option waere."""
+    if str(text).startswith("-"):
+        raise _Ungueltig(f"'{name}' darf nicht mit '-' beginnen.")
+    return str(text)
 
 
 # Die Konsole wird nach dem Hochfahren gesperrt (desktop_control.lock_desktop_screen,
@@ -166,55 +215,58 @@ class DesktopTool(BaseTool):
 
         await desktop_bereit()
         try:
+            if action in ("click", "double_click", "right_click", "middle_click",
+                          "triple_click", "move_mouse", "scroll", "drag_and_drop"):
+                px, py = str(_zahl(x, "x")), str(_zahl(y, "y"))
+
             if action == "click":
-                return await self._run(f"xdotool mousemove --sync {x} {y} sleep 0.05 click 1")
+                return await self._run(["xdotool", "mousemove", "--sync", px, py,
+                                        "sleep", "0.05", "click", "1"])
 
             elif action == "double_click":
-                return await self._run(
-                    f"xdotool mousemove {x} {y} click --repeat 2 --delay 100 1"
-                )
+                return await self._run(["xdotool", "mousemove", px, py,
+                                        "click", "--repeat", "2", "--delay", "100", "1"])
 
             elif action == "right_click":
-                return await self._run(f"xdotool mousemove {x} {y} click 3")
+                return await self._run(["xdotool", "mousemove", px, py, "click", "3"])
 
             elif action == "middle_click":
-                return await self._run(f"xdotool mousemove {x} {y} click 2")
+                return await self._run(["xdotool", "mousemove", px, py, "click", "2"])
 
             elif action == "triple_click":
-                return await self._run(
-                    f"xdotool mousemove {x} {y} click --repeat 3 --delay 80 1"
-                )
+                return await self._run(["xdotool", "mousemove", px, py,
+                                        "click", "--repeat", "3", "--delay", "80", "1"])
 
             elif action == "type_text":
-                # xdotool type mit kurzer Verzögerung für Zuverlässigkeit
-                return await self._run(
-                    f"xdotool type --clearmodifiers --delay 20 -- {self._shell_escape(text)}"
-                )
+                # xdotool type mit kurzer Verzögerung für Zuverlässigkeit; nach '--'
+                # ist der Text genau EIN Argument, auch mit fuehrendem '-'.
+                return await self._run(["xdotool", "type", "--clearmodifiers",
+                                        "--delay", "20", "--", str(text)])
 
             elif action == "key_press":
-                # z.B. "ctrl+c" → "xdotool key ctrl+c"
+                # z.B. "ctrl+c" → "xdotool key ctrl+c"; mehrere Tasten durch Leerzeichen
                 actual_keys = keys if keys else key_combination
                 if not actual_keys:
                     return "Fehler: Keine Taste in 'keys' oder 'key_combination' angegeben."
-                return await self._run(f"xdotool key --clearmodifiers {actual_keys}")
+                tasten = [_kein_schalter(t, "keys") for t in str(actual_keys).split()]
+                return await self._run(["xdotool", "key", "--clearmodifiers", *tasten])
 
             elif action == "move_mouse":
-                return await self._run(f"xdotool mousemove {x} {y}")
+                return await self._run(["xdotool", "mousemove", px, py])
 
             elif action == "scroll":
                 # Button 4=up, 5=down, 6=left, 7=right
                 button_map = {"up": 4, "down": 5, "left": 6, "right": 7}
                 btn = button_map.get(direction, 5)
-                clicks = max(1, amount)
-                return await self._run(
-                    f"xdotool mousemove {x} {y} click --repeat {clicks} --delay 50 {btn}"
-                )
+                clicks = min(max(1, _zahl(amount, "amount")), _MAX_SCROLL)
+                return await self._run(["xdotool", "mousemove", px, py, "click",
+                                        "--repeat", str(clicks), "--delay", "50", str(btn)])
 
             elif action == "drag_and_drop":
-                return await self._run(
-                    f"xdotool mousemove {x} {y} mousedown 1 sleep 0.1 "
-                    f"mousemove --sync {x2} {y2} sleep 0.1 mouseup 1"
-                )
+                return await self._run([
+                    "xdotool", "mousemove", px, py, "mousedown", "1", "sleep", "0.1",
+                    "mousemove", "--sync", str(_zahl(x2, "x2")), str(_zahl(y2, "y2")),
+                    "sleep", "0.1", "mouseup", "1"])
 
             elif action == "open_app":
                 # Programm im Hintergrund starten
@@ -271,85 +323,129 @@ class DesktopTool(BaseTool):
                 return f"Programm '{shlex.join(app_argv)}' gestartet"
 
             elif action == "get_active_window":
-                wid = await self._run("xdotool getactivewindow")
-                name = await self._run(f"xdotool getactivewindow getwindowname")
-                geo = await self._run(f"xdotool getactivewindow getwindowgeometry")
+                wid = await self._run(["xdotool", "getactivewindow"])
+                name = await self._run(["xdotool", "getactivewindow", "getwindowname"])
+                geo = await self._run(["xdotool", "getactivewindow", "getwindowgeometry"])
                 return f"Fenster-ID: {wid}\nName: {name}\nPosition: {geo}"
 
             elif action == "list_windows":
-                return await self._run("wmctrl -l 2>/dev/null || xdotool search --name '' getwindowname %@")
+                return await self._run_erstes(
+                    ["wmctrl", "-l"],
+                    ["xdotool", "search", "--name", "", "getwindowname", "%@"])
 
             elif action == "focus_window":
                 if window_id:
-                    return await self._run(f"wmctrl -i -a {window_id} 2>/dev/null || xdotool windowactivate {window_id}")
+                    wid = _fenster_id(window_id)
+                    return await self._run_erstes(["wmctrl", "-i", "-a", wid],
+                                                  ["xdotool", "windowactivate", wid])
                 elif text:
-                    return await self._run(f"wmctrl -a {self._shell_escape(text)} 2>/dev/null || xdotool search --name {self._shell_escape(text)} windowactivate")
+                    name = _kein_schalter(text, "text")
+                    return await self._run_erstes(
+                        ["wmctrl", "-a", name],
+                        ["xdotool", "search", "--name", name, "windowactivate"])
                 else:
                     return "Fehler: Kein Fenstername (text) oder window_id angegeben."
 
             elif action == "close_window":
                 if window_id:
-                    return await self._run(f"wmctrl -i -c {window_id} 2>/dev/null || xdotool windowclose {window_id}")
+                    wid = _fenster_id(window_id)
+                    return await self._run_erstes(["wmctrl", "-i", "-c", wid],
+                                                  ["xdotool", "windowclose", wid])
                 else:
-                    return await self._run("xdotool getactivewindow windowclose")
+                    return await self._run(["xdotool", "getactivewindow", "windowclose"])
 
             elif action == "minimize_window":
                 if window_id:
-                    return await self._run(f"xdotool windowminimize {window_id}")
+                    return await self._run(["xdotool", "windowminimize", _fenster_id(window_id)])
                 else:
-                    return await self._run("xdotool getactivewindow windowminimize")
+                    return await self._run(["xdotool", "getactivewindow", "windowminimize"])
 
             elif action == "maximize_window":
                 if window_id:
-                    return await self._run(f"wmctrl -i -r {window_id} -b add,maximized_vert,maximized_horz")
+                    return await self._run(["wmctrl", "-i", "-r", _fenster_id(window_id),
+                                            "-b", "add,maximized_vert,maximized_horz"])
                 else:
-                    return await self._run("wmctrl -r :ACTIVE: -b add,maximized_vert,maximized_horz")
+                    return await self._run(["wmctrl", "-r", ":ACTIVE:",
+                                            "-b", "add,maximized_vert,maximized_horz"])
 
             elif action == "resize_window":
                 if not width or not height:
                     return "Fehler: width und height müssen angegeben werden."
+                w, h = str(_zahl(width, "width", 1)), str(_zahl(height, "height", 1))
                 if window_id:
-                    return await self._run(f"xdotool windowsize {window_id} {width} {height}")
+                    return await self._run(["xdotool", "windowsize", _fenster_id(window_id), w, h])
                 else:
-                    return await self._run(f"xdotool getactivewindow windowsize {width} {height}")
+                    return await self._run(["xdotool", "getactivewindow", "windowsize", w, h])
 
             elif action == "move_window":
+                px, py = str(_zahl(x, "x")), str(_zahl(y, "y"))
                 if window_id:
-                    return await self._run(f"xdotool windowmove {window_id} {x} {y}")
+                    return await self._run(["xdotool", "windowmove", _fenster_id(window_id), px, py])
                 else:
-                    return await self._run(f"xdotool getactivewindow windowmove {x} {y}")
+                    return await self._run(["xdotool", "getactivewindow", "windowmove", px, py])
 
             elif action == "clipboard_get":
-                return await self._run("xclip -selection clipboard -o 2>/dev/null || xsel --clipboard --output 2>/dev/null || echo 'Zwischenablage leer oder xclip/xsel nicht installiert'")
+                return await self._run_erstes(
+                    ["xclip", "-selection", "clipboard", "-o"],
+                    ["xsel", "--clipboard", "--output"],
+                    sonst="Zwischenablage leer oder xclip/xsel nicht installiert")
 
             elif action == "clipboard_set":
                 if not text:
                     return "Fehler: Kein Text für die Zwischenablage angegeben."
-                return await self._run(f"echo -n {self._shell_escape(text)} | xclip -selection clipboard 2>/dev/null || echo -n {self._shell_escape(text)} | xsel --clipboard --input 2>/dev/null")
+                # Der Text geht ueber stdin, nie als Argument oder Shell-Wort.
+                return await self._run_erstes(
+                    ["xclip", "-selection", "clipboard"],
+                    ["xsel", "--clipboard", "--input"],
+                    eingabe=str(text))
 
             else:
                 return f"Unbekannte Aktion: {action}"
 
+        except _Ungueltig as e:
+            return f"Fehler: {e}"
         except Exception as e:
             return f"Desktop-Fehler: {str(e)}"
 
-    async def _run(self, cmd: str) -> str:
-        """Hilfsfunktion für Shell-Befehle."""
-        env = _get_env()
-        proc = await asyncio.create_subprocess_shell(
-            cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=env,
-        )
-        stdout, stderr = await proc.communicate()
-        result = stdout.decode("utf-8", errors="replace").strip()
-        if stderr:
-            err = stderr.decode("utf-8", errors="replace").strip()
-            if err:
-                result += f"\n(stderr: {err})"
+    async def _ausfuehren(self, argv: list[str], eingabe: str | None = None
+                          ) -> tuple[int, str, str]:
+        """Programm OHNE Shell ausfuehren; (Rueckgabewert, stdout, stderr).
+
+        Ein fehlendes Programm ergibt Rueckgabewert 127 wie in der Shell."""
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                stdin=asyncio.subprocess.PIPE if eingabe is not None else asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=_get_env(),
+            )
+        except (FileNotFoundError, PermissionError) as e:
+            return 127, "", f"{argv[0]}: {e}"
+        stdout, stderr = await proc.communicate(
+            eingabe.encode("utf-8") if eingabe is not None else None)
+        return (proc.returncode or 0,
+                stdout.decode("utf-8", errors="replace").strip(),
+                stderr.decode("utf-8", errors="replace").strip())
+
+    async def _run(self, argv: list[str]) -> str:
+        """Ein Programm ausfuehren; Ausgabe samt stderr als Text."""
+        _rc, result, err = await self._ausfuehren(argv)
+        if err:
+            result += f"\n(stderr: {err})"
         return result or "(OK)"
 
-    def _shell_escape(self, text: str) -> str:
-        """Escaped Text für Shell-Befehle."""
-        return "'" + text.replace("'", "'\\''") + "'"
+    async def _run_erstes(self, *argvs: list[str], eingabe: str | None = None,
+                          sonst: str | None = None) -> str:
+        """Wie frueher ``a 2>/dev/null || b``: der Reihe nach, bis einer gelingt.
+
+        stderr der fehlgeschlagenen Vorgaenger bleibt stumm; scheitert auch der
+        letzte, gilt ``sonst`` (falls gesetzt) bzw. dessen Ausgabe."""
+        for i, argv in enumerate(argvs):
+            rc, out, err = await self._ausfuehren(argv, eingabe)
+            letzter = i == len(argvs) - 1
+            if rc == 0 or (letzter and sonst is None):
+                if err and letzter:
+                    out += f"\n(stderr: {err})"
+                return out or "(OK)"
+        return sonst or "(OK)"

@@ -33,6 +33,7 @@ ueber MCI ``mpegvideo``), ohne ffmpeg WAV.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import os
@@ -42,6 +43,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -61,6 +63,11 @@ MAX_ZEICHEN = 6000
 FRIST_SYNTHESE = 120
 GLEICHZEITIG = 2
 FRIST_LADEN = 600
+# Warteschlange im Dienst (P11, Mythos 2026-12-07): hoechstens so viele Auftraege
+# warten zusaetzlich zu den laufenden, je Benutzer hoechstens JE_BENUTZER
+# (laufend + wartend). Darueber antwortet der Endpunkt 429 statt zu stapeln.
+WARTEND_MAX = 6
+JE_BENUTZER = 2
 
 # Kennung -> Eintrag. Lizenzen aus der MODEL_CARD der jeweiligen Stimme.
 STIMMEN: dict[str, dict] = {
@@ -131,6 +138,15 @@ class NichtBereit(Exception):
         super().__init__(f"{grund}: {detail}" if detail else grund)
         self.grund = grund
         self.detail = detail
+
+
+class Ausgelastet(Exception):
+    """Warteschlange voll (``grund`` = ``voll``) oder der Benutzer hat schon
+    JE_BENUTZER Auftraege offen (``grund`` = ``benutzer``)."""
+
+    def __init__(self, grund: str):
+        super().__init__(grund)
+        self.grund = grund
 
 
 # ── Stimme waehlen ───────────────────────────────────────────────────────────
@@ -357,6 +373,9 @@ def paket_vorhanden() -> bool:
     return importlib.util.find_spec("piper") is not None
 
 
+# Grenze fuer Aufrufer AUSSERHALB von ``ausfuehren`` (Skripte, kuenftige Hintergrund-
+# Threads). Im Dienst haelt schon der TTS-Pool die Grenze – bewusst doppelt, die
+# Gegenprobe nimmt deshalb beide zugleich weg (gegen_tts_warteschlange.py).
 _gleichzeitig = threading.BoundedSemaphore(GLEICHZEITIG)
 
 
@@ -397,7 +416,8 @@ def text_vorbereiten(text: str) -> str:
 
 
 def synthese(text: str, wunsch: str | None = None, sprache: str | None = None) -> tuple[bytes, str]:
-    """Text -> (Audio, Medientyp). Blockiert – im Dienst ueber ``asyncio.to_thread`` rufen.
+    """Text -> (Audio, Medientyp). Blockiert – im Dienst NUR ueber ``ausfuehren`` rufen
+    (eigener Pool, gedeckelte Warteschlange), nie per ``asyncio.to_thread`` (P11).
 
     Wirft NichtBereit (Paket fehlt, Stimme laedt/fehlgeschlagen, Synthese leer)
     und ``subprocess.TimeoutExpired`` bei Fristablauf.
@@ -430,6 +450,50 @@ def synthese(text: str, wunsch: str | None = None, sprache: str | None = None) -
                 return mp3.read_bytes(), "audio/mpeg"
             log.warning("Sprachausgabe: ffmpeg rc=%s – liefere WAV", k.returncode)
         return wav.read_bytes(), "audio/wav"
+
+
+# ── Ausfuehren im Dienst (P11) ──────────────────────────────────────────────
+#
+# Bis 2026-12-07 rief /api/tts ``asyncio.to_thread(synthese)``: die Grenze von
+# GLEICHZEITIG Laeufen war das blockierende ``_gleichzeitig`` IM Thread – jeder
+# wartende Aufruf belegte einen Thread des GEMEINSAMEN Pools. 40 Aufrufe mit
+# einer 1-s-Attrappe liessen ein fremdes ``to_thread`` 12-18 s warten (Anmeldung,
+# Dateiablage, alles, was im Dienst ``to_thread`` nutzt). Jetzt:
+#   * gerechnet wird in einem EIGENEN Pool mit GLEICHZEITIG Threads – er IST die
+#     Grenze der gleichzeitigen Laeufe; wer wartet, wartet in dessen Auftragsliste
+#     (belegt keinen Thread, ein Abbruch nimmt den Auftrag wieder heraus),
+#   * die Warteschlange ist gedeckelt, je Benutzer und insgesamt (Ausgelastet).
+# Bewusst KEINE zusaetzliche asyncio.Semaphore davor: sie waere eine zweite Schranke
+# fuer dieselbe Frage (Grenze = Poolgroesse) und machte jede Gegenprobe stumm.
+_pool = ThreadPoolExecutor(max_workers=GLEICHZEITIG, thread_name_prefix="jarvis-tts")
+_offen_gesamt = 0
+_offen_je: dict[str, int] = {}
+
+
+async def ausfuehren(fn, *args, benutzer: str = ""):
+    """``fn(*args)`` (blockierend, z. B. ``synthese``) im eigenen TTS-Pool ausfuehren.
+
+    Wirft ``Ausgelastet``, BEVOR etwas wartet, wenn die Warteschlange voll ist oder
+    ``benutzer`` schon JE_BENUTZER Auftraege offen hat. Zaehlen und Pruefen liegen
+    ohne ``await`` dazwischen in der Ereignisschleife – also ohne Wettlauf.
+    """
+    global _offen_gesamt
+    schluessel = str(benutzer or "").strip().lower()
+    if _offen_je.get(schluessel, 0) >= JE_BENUTZER:
+        raise Ausgelastet("benutzer")
+    if _offen_gesamt >= GLEICHZEITIG + WARTEND_MAX:
+        raise Ausgelastet("voll")
+    _offen_gesamt += 1
+    _offen_je[schluessel] = _offen_je.get(schluessel, 0) + 1
+    try:
+        return await asyncio.get_running_loop().run_in_executor(_pool, lambda: fn(*args))
+    finally:
+        _offen_gesamt -= 1
+        rest = _offen_je.get(schluessel, 1) - 1
+        if rest > 0:
+            _offen_je[schluessel] = rest
+        else:
+            _offen_je.pop(schluessel, None)
 
 
 def datei_erzeugen(text: str, ziel: Path, wunsch: str | None = None) -> Path | None:

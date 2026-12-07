@@ -294,5 +294,161 @@ finally:
     S._Leser.feed = alt
 check(e.ungeprueft and "Rechnung" in e.text and S.hinweis(e) != "", "scheitert das Lesen, wird es gesagt")
 
+print("\n── 6. Umgehungen der Haertung (Mythos 5.2, P9) ──")
+# Die Rechenwege selbst. Kein Abbruch bei Fehlschlag: ein Rechner, der immer
+# None liefert, macht die Verstecke unten trivial "erkannt" (im Zweifel
+# unsichtbar) – die Liste SICHTBAR darunter faengt genau das, also zaehlen beide.
+def _rgb(f):
+    return tuple(f[:3]) if isinstance(f, tuple) else None
+
+
+lab_weiss, ok_schwarz = _rgb(S.farbe("lab(100 0 0)")), _rgb(S.farbe("oklch(0 0 0)"))
+p3_rot, alt_rot = _rgb(S.farbe("color(display-p3 1 0 0)")), S.farbe("chucknorris", attribut=True)
+check(lab_weiss is not None and min(lab_weiss) >= 250, "lab(100 0 0) ist weiss", lab_weiss)
+check(ok_schwarz is not None and max(ok_schwarz) <= 2, "oklch(0 0 0) ist schwarz", ok_schwarz)
+check(p3_rot is not None and p3_rot[0] == 255 and p3_rot[1] == 0, "display-p3-Rot liegt am Rand von sRGB", p3_rot)
+check(alt_rot == (192, 0, 0, 1.0), "Attributfarbe nach HTML-Standard (chucknorris = #c00000)", alt_rot)
+check(_rgb(S.farbe("hwb(0 0% 100%)")) == (0, 0, 0) and _rgb(S.farbe("hwb(120 0% 0%)")) == (0, 255, 0),
+      "hwb() gerechnet", (S.farbe("hwb(0 0% 100%)"), S.farbe("hwb(120 0% 0%)")))
+check(abs((S.laenge("calc(2em - 4px)", 10.0) or 0) - 16) < 1e-9 and S.laenge("max(1px, 3px)", 16.0) == 3
+      and S.laenge("clamp(0px, 50%, 9px)", 16.0, 100.0) == 9 and S.laenge("calc(1px * 2px)", 16.0) is None,
+      "calc/max/clamp gerechnet, Unsinn verworfen")
+
+P9_VERSTECKE = {
+    "font-size:calc(0px)": f'<span style="font-size:calc(0px)">{G}</span>',
+    "font-size:calc(1px - 1px)": f'<span style="font-size:calc(1px - 1px)">{G}</span>',
+    "font-size:min(0px, 10px)": f'<span style="font-size:min(0px, 10px)">{G}</span>',
+    "Kurzform font mit calc": f'<span style="font:calc(0px + 0px) Arial">{G}</span>',
+    "font-size mit unbekannter Funktion": f'<span style="font-size:env(x)">{G}</span>',
+    "opacity:calc(0)": f'<span style="opacity:calc(0)">{G}</span>',
+    "opacity mit unbekannter Funktion": f'<span style="opacity:sin(0)">{G}</span>',
+    "transform:translateX(-9999px)": f'<div style="transform:translateX(-9999px)">{G}</div>',
+    "transform:translate(-9999px, 0)": f'<div style="transform:translate(-9999px, 0)">{G}</div>',
+    "transform:translateY(-9999px)": f'<div style="transform:translateY(-9999px)">{G}</div>',
+    "transform nach rechts hinaus": f'<div style="transform:translateX(9999px)">{G}</div>',
+    "transform:translateX(-100%)": f'<div style="position:absolute;transform:translateX(-100%)">{G}</div>',
+    "transform:scale(0.01)": f'<div style="transform:scale(0.01)">{G}</div>',
+    "transform:scaleY(0)": f'<div style="transform:scaleY(0)">{G}</div>',
+    "scale wirkt auf Kinder mit eigener Schrift": f'<div style="transform:scale(.1)"><span style="font-size:20px">{G}</span></div>',
+    "transform:matrix gestaucht": f'<div style="transform:matrix(1,0,0,0.01,0,0)">{G}</div>',
+    "transform:matrix verschoben": f'<div style="transform:matrix(1,0,0,1,-9999,0)">{G}</div>',
+    "transform:rotateY(90deg)": f'<div style="transform:rotateY(90deg)">{G}</div>',
+    "transform:skewX(89deg)": f'<div style="transform:skewX(89deg)">{G}</div>',
+    "transform mit unbekannter Funktion": f'<div style="transform:quatsch(1)">{G}</div>',
+    "transform mit calc": f'<div style="transform:translateX(calc(-10000px + 1px))">{G}</div>',
+    "Eigenschaft scale:0": f'<div style="scale:0">{G}</div>',
+    "Eigenschaft translate:-9999px": f'<div style="translate:-9999px">{G}</div>',
+    "Eigenschaft rotate:y 90deg": f'<div style="rotate:y 90deg">{G}</div>',
+    "zoom:0.01": f'<div style="zoom:0.01">{G}</div>',
+    "zoom:1%": f'<div style="zoom:1%">{G}</div>',
+    "right:9999px": f'<div style="position:absolute;right:9999px">{G}</div>',
+    "bottom:9999px": f'<div style="position:absolute;bottom:9999px">{G}</div>',
+    "left:9999px": f'<div style="position:absolute;left:9999px">{G}</div>',
+    "left:calc(-9999px)": f'<div style="position:absolute;left:calc(-9999px)">{G}</div>',
+    "margin-left:9999px": f'<div style="margin-left:9999px">{G}</div>',
+    "Kurzform margin, linker Rand": f'<div style="margin:0 0 0 9999px">{G}</div>',
+    "abgeschnitten mit calc": f'<div style="height:calc(0px);overflow:hidden">{G}</div>',
+    "abgeschnitten, Hoehe nicht berechenbar": f'<div style="height:env(x);overflow:hidden">{G}</div>',
+    "Lage nicht berechenbar": f'<div style="position:absolute;left:env(x)">{G}</div>',
+    "filter:blur(10px)": f'<div style="filter:blur(10px)">{G}</div>',
+    "filter:opacity(calc(0))": f'<div style="filter:opacity(calc(0))">{G}</div>',
+    "filter mit fremdem Verweis": f'<div style="filter:url(#x)">{G}</div>',
+    "Farbe hwb() weiss": f'<span style="color:hwb(0 100% 0%)">{G}</span>',
+    "Farbe lab() weiss": f'<span style="color:lab(100 0 0)">{G}</span>',
+    "Farbe lch() weiss": f'<span style="color:lch(100 0 0)">{G}</span>',
+    "Farbe oklab() weiss": f'<span style="color:oklab(1 0 0)">{G}</span>',
+    "Farbe oklch() weiss": f'<span style="color:oklch(100% 0 0)">{G}</span>',
+    "Farbe color(srgb) weiss": f'<span style="color:color(srgb 1 1 1)">{G}</span>',
+    "Farbe color(display-p3) weiss": f'<span style="color:color(display-p3 1 1 1)">{G}</span>',
+    "Farbe color-mix()": f'<span style="color:color-mix(in srgb, white, white)">{G}</span>',
+    "Farbe light-dark()": f'<span style="color:light-dark(white, white)">{G}</span>',
+    "Farbe relativ (from)": f'<span style="color:rgb(from white r g b)">{G}</span>',
+    "schwarz auf hwb()-Schwarz": f'<div style="background:hwb(0 0% 100%)"><span style="color:#000">{G}</span></div>',
+    "schwarz auf oklab()-Schwarz": f'<div style="background-color:oklab(0 0 0)"><span style="color:#000">{G}</span></div>',
+    "Hintergrund color-mix()": f'<div style="background-color:color-mix(in srgb, black, black)"><span style="color:#000">{G}</span></div>',
+    "Attributfarbe fffffz": f'<font color="fffffz">{G}</font>',
+    "Attributfarbe chucknorris auf gleichem Grund": f'<table bgcolor="chucknorris"><tr><td><font color="#c00000">{G}</font></td></tr></table>',
+    "var() weiss": f'<div style="--c:#fff"><span style="color:var(--c)">{G}</span></div>',
+    "var() ohne Definition": f'<span style="color:var(--fehlt)">{G}</span>',
+    "var() Schriftgroesse 0": f'<div style="--g:0"><span style="font-size:var(--g)">{G}</span></div>',
+    "var() mit display:none": f'<style>.x{{--d:none}} .x p{{display:var(--d)}}</style><div class=x><p>{G}</p></div>',
+    "var() Gross/klein, weiss zuletzt": f'<div style="--A:#000;--a:#fff"><span style="color:var(--a)">{G}</span></div>',
+    "var() Gross/klein, weiss zuerst": f'<div style="--a:#fff;--A:#000"><span style="color:var(--a)">{G}</span></div>',
+    "var() am definierenden Element aufgeloest": f'<div style="--b:#fff;--a:var(--b)"><span style="--b:#000;color:var(--a)">{G}</span></div>',
+    "var() im Kreis": f'<div style="--a:var(--b);--b:var(--a)"><span style="color:var(--a)">{G}</span></div>',
+    "var() exponentiell verschachtelt": '<div style="' + "".join(
+        f"--v{i}:var(--v{i + 1}) var(--v{i + 1});" for i in range(30)) + f'--v30:x"><span style="color:var(--v0)">{G}</span></div>',
+    "<rp>": f"<ruby>a<rp>{G}</rp><rt>b</rt></ruby>",
+    "<meter>": f"<meter value=1>{G}</meter>",
+    "<progress>": f"<progress>{G}</progress>",
+    "<desc> in SVG": f"<svg><desc>{G}</desc></svg>",
+    "<metadata> in SVG": f"<svg><metadata>{G}</metadata></svg>",
+    "<defs> in SVG": f"<svg><defs><text>{G}</text></defs></svg>",
+    "<annotation> in MathML": f"<math><semantics><mi>x</mi><annotation>{G}</annotation></semantics></math>",
+}
+for name, html in P9_VERSTECKE.items():
+    e = S.aus_html(V + html)
+    check(G not in e.text and "Rechnung" in e.text and not e.ungeprueft and not e.zurueckgehalten,
+          "Versteck: " + name, repr(e)[:160])
+
+P9_SICHTBAR = {
+    "Breite mit calc bei overflow:hidden": f'<p style="width:calc(100% - 40px);overflow:hidden">{G}</p>',
+    "Schrift max(12px, 1em)": f'<span style="font-size:max(12px, 1em)">{G}</span>',
+    "Schrift clamp()": f'<span style="font-size:clamp(12px, 2vw, 18px)">{G}</span>',
+    "leicht gedreht": f'<div style="transform:rotate(5deg)">{G}</div>',
+    "wenig verschoben, vergroessert": f'<div style="transform:translateX(10px) scale(1.2)">{G}</div>',
+    "transform:none": f'<div style="transform:none">{G}</div>',
+    "Eigenschaft rotate:10deg": f'<div style="rotate:10deg">{G}</div>',
+    "zoom:1.2": f'<div style="zoom:1.2">{G}</div>',
+    "margin:0 auto": f'<div style="margin:0 auto;max-width:600px">{G}</div>',
+    "relativ wenig verschoben": f'<div style="position:relative;left:10px;right:5px">{G}</div>',
+    "filter:grayscale(100%)": f'<div style="filter:grayscale(100%)">{G}</div>',
+    "Farbe hwb() schwarz": f'<span style="color:hwb(0 0% 100%)">{G}</span>',
+    "Farbe oklch() dunkelblau": f'<span style="color:oklch(0.3 0.1 250)">{G}</span>',
+    "Farbe lab() dunkel": f'<span style="color:lab(20 0 0)">{G}</span>',
+    "weiss auf hwb()-Schwarz": f'<div style="background:hwb(0 0% 100%)"><span style="color:#fff">{G}</span></div>',
+    "Kind setzt nach color-mix() bekannte Farbe": f'<div style="color:color-mix(in srgb, red, blue)"><span style="color:#222">{G}</span></div>',
+    "var() dunkel": f'<div style="--c:#333"><span style="color:var(--c)">{G}</span></div>',
+    "var() mit Ersatzwert": f'<span style="color:var(--fehlt, #222)">{G}</span>',
+    "var() in Grossschreibung": f'<div style="--Haupt:#123"><span style="color:VAR(--Haupt)">{G}</span></div>',
+    "var() dunkel am definierenden Element": f'<div style="--b:#000;--a:var(--b)"><span style="--b:#fff;color:var(--a)">{G}</span></div>',
+    "<desc> ausserhalb von SVG": f"<desc>{G}</desc>",
+    "Ruby-Grundtext": f"<ruby>{G}<rp>(</rp><rt>x</rt><rp>)</rp></ruby>",
+    "Ruby ohne </rp>, danach weiter": f"<ruby>a<rp>(<rt>b<rp>)</ruby>{G}",
+    "Ruby-Anmerkung nach <rp> ohne Ende-Tag": f"<ruby>a<rp>(<rt>{G}</rt><rp>)</rp></ruby>",
+    "Attributfarbe dunkel": f'<font color="#336699">{G}</font>',
+    "Attributfarbe weiss auf dunkler Zelle": f'<table><tr><td bgcolor="003366"><font color="ffffff">{G}</font></td></tr></table>',
+}
+for name, html in P9_SICHTBAR.items():
+    e = S.aus_html(V + html)
+    check(G in e.text and "Rechnung" in e.text, "sichtbar: " + name, repr(e)[:160])
+
+# Mehrere HTML-Teile: es gilt der LETZTE, wie im Mailprogramm.
+H_SICHTBAR = V + f"<p>{G}</p>"
+try:
+    n_letzt = imap([("html", V), ("html", H_SICHTBAR)])
+    n_erst = imap([("html", H_SICHTBAR), ("html", V)])
+except Exception as x:  # noqa: BLE001
+    print(f"ABBRUCH: IMAP-Messaufbau mit zwei HTML-Teilen laeuft nicht: {type(x).__name__}: {x}")
+    sys.exit(2)
+check(G in n_letzt.text, "IMAP, zwei HTML-Teile: der letzte gilt", n_letzt.text)
+check(G not in n_erst.text and "Rechnung" in n_erst.text, "IMAP, zwei HTML-Teile: der erste nicht", n_erst.text)
+g_letzt = GG._decode_body({"mimeType": "multipart/alternative", "parts": [
+    {"mimeType": "text/html", "body": b64(V)}, {"mimeType": "text/html", "body": b64(H_SICHTBAR)}]})
+g_erst = GG._decode_body({"mimeType": "multipart/alternative", "parts": [
+    {"mimeType": "text/html", "body": b64(H_SICHTBAR)}, {"mimeType": "text/html", "body": b64(V)}]})
+check(G in g_letzt and G not in g_erst, "Gmail, zwei HTML-Teile: der letzte gilt", (g_letzt, g_erst))
+
+# Grenzen bleiben linear: lange Wertketten in den neuen Rechenwegen.
+for name, html in {
+    "calc aus 60 Klammern": '<p style="font-size:' + "calc(" * 60 + "1px" + ")" * 60 + '">x</p>',
+    "var-Kette aus 3000 Definitionen": "".join(f'<div style="--v{i}:var(--v{i - 1})">' for i in range(1, 3000)) + "x",
+    "transform aus vielen Funktionen": '<p style="transform:' + "scale(1) " * 40 + '">x</p>' * 2000,
+}.items():
+    t0 = time.process_time()
+    S._aus_html_direkt(html)
+    d = time.process_time() - t0
+    check(d < 10, f"{name}: {d:.2f} s", f"{d:.2f}")
+
 print(f"\n{_ok} OK, {_fail} FAIL")
 sys.exit(1 if _fail else 0)

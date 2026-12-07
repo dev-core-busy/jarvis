@@ -340,7 +340,11 @@
                 pre.className = 'anon-hinweis';
                 pre.style.whiteSpace = 'pre-wrap';
                 pre.textContent = (d.zuordnung || []).map(function (x) {
-                    return x.platzhalter + ' = ' + x.wert + ' (' + artText(x.art) + ')';
+                    // Geheimnisse legt die Forensik ohne Original ab (nur Laenge)
+                    var wert = (x.art === 'GEHEIMNIS' && !x.wert)
+                        ? t('anadm.geheimnis_ohne_original', '[nicht abgelegt, {n} Zeichen]', { n: x.laenge == null ? '?' : x.laenge })
+                        : x.wert;
+                    return x.platzhalter + ' = ' + wert + ' (' + artText(x.art) + ')';
                 }).join('\n');
                 td.appendChild(pre);
                 tr.appendChild(td);

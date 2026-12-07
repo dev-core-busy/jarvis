@@ -861,6 +861,26 @@ def _fremdes_arbeitsverzeichnis(rp: Path, benutzer: str) -> str:
     return ""
 
 
+def _docs_schreibbar(rp: Path, benutzer: str) -> bool:
+    """Darf ``benutzer`` den Namen ``rp`` in data/documents beschreiben?
+
+    Ja, wenn die Datei ihm gehoert (``may_see_document``, dieselbe Regel wie beim
+    Lesen). Sonst nur ein FREIER Name: keine Datei (auch kein Verweis) und kein
+    Eigentuemer-Eintrag – ein stehender Eintrag ohne Datei wuerde dem fremden
+    Eigentuemer den neuen Inhalt vererben (``register_upload`` aendert einen
+    vorhandenen Eintrag nicht). Eine vorhandene Datei OHNE Eintrag ist zu, wie
+    beim Lesen (fail-closed). Fehler beim Nachsehen = zu."""
+    if may_see_document(rp.name, benutzer):
+        return True
+    try:
+        if os.path.lexists(rp):
+            return False
+        from backend import documents
+        return not documents.owner_of(rp.name)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def authorize_fs(action: str, path: str, username: str | None = None) -> tuple[bool, str]:
     """Zugriffsentscheidung fuers filesystem-Tool (nur Domain-Nutzer).
 
@@ -896,12 +916,16 @@ def authorize_fs(action: str, path: str, username: str | None = None) -> tuple[b
         # (`ergebnis.xlsx`), und vor dem 23.08. nannte `filesystem list /tmp` sie ihm.
         # Ohne diese Zeilen waere der EACCES-Rueckfall in filesystem.py (unlink +
         # neu anlegen) sogar ein Weg, fremde Dateien zu LOESCHEN.
-        # data/documents ist hier ausgenommen: dort gilt "wer schreibt, besitzt"
-        # (documents.register_upload), und `may_see_document` ist fail-closed –
-        # eine NEUE Datei waere damit fuer ihren eigenen Erzeuger unschreibbar.
         _fremd = _fremdes_arbeitsverzeichnis(rp, benutzer)
         if _fremd:
             return False, _fremd
+        # data/documents: "wer schreibt, besitzt" gilt nur fuer NEUE Namen
+        # (documents.register_upload). Bis 2026-12-07 galt es fuer jeden Namen
+        # (Mythos P10): LESEN einer fremden Datei war abgewiesen, SCHREIBEN
+        # erlaubt – der Eigentuemer blieb eingetragen und lud spaeter den
+        # untergeschobenen Inhalt.
+        if rp != DOCS_ROOT and _under(rp, [DOCS_ROOT]) and not _docs_schreibbar(rp, benutzer):
+            return False, "diese Datei gehört einem anderen Benutzer"
         return True, ""
     # read / list / exists
     if is_sensitive(rp):

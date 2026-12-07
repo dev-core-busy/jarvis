@@ -1397,7 +1397,12 @@ class _Imap:
     @staticmethod
     def _koerper(msg) -> tuple[str, str, list[str]]:
         """``(html, text, anhangsnamen)`` – welcher Teil gilt, entscheidet
-        ``_text_setzen``."""
+        ``_text_setzen``.
+
+        Bei mehreren HTML-Teilen gilt der LETZTE (P9, Mythos 5.2): in
+        ``multipart/alternative`` zeigt ein Mailprogramm die letzte Fassung, die
+        es darstellen kann – mit dem ersten las das Modul eine andere Mail als
+        der Empfaenger."""
         text, html, anhaenge = "", "", []
         if msg.is_multipart():
             for teil in msg.walk():
@@ -1415,7 +1420,7 @@ class _Imap:
                     continue
                 if typ == "text/plain" and not text:
                     text = inhalt
-                elif typ == "text/html" and not html:
+                elif typ == "text/html":
                     html = inhalt
         else:
             try:

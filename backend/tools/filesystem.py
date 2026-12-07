@@ -243,6 +243,15 @@ class FileSystemTool(BaseTool):
                 ziel = Path(os.path.abspath(ziel)) if _sbx.tool_user() else ziel.resolve()
                 if ziel.is_dir():
                     ziel = ziel / p.name
+                    # Der Dispatch hat nur ``target`` (das Verzeichnis) freigegeben;
+                    # geschrieben wird ``target/<name>`` – das ENDGUELTIGE Ziel
+                    # braucht dieselbe Freigabe. Sonst ueberschrieb `copy` mit
+                    # data/documents als Ziel eine fremde Datei gleichen Namens
+                    # (Mythos P10, 2026-12-07).
+                    if _sbx.tool_user():
+                        _ok, _warum = _sbx.authorize_fs("write", str(ziel))
+                        if not _ok:
+                            return f"❌ Zugriff verweigert: {_warum}."
                 if p.stat().st_size > self.KOPIE_MAX_BYTES:
                     return (f"❌ '{p.name}' ist größer als {self.KOPIE_MAX_BYTES // (1024 * 1024)} MB "
                             "und wird nicht kopiert.")

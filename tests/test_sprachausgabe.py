@@ -26,7 +26,7 @@ Die Zusagen:
      MP3 ueber ffmpeg (falls vorhanden), fehlendes Modell -> NichtBereit
      ("laedt") und das Laden wird angestossen.
   G. Endpunkt: ``tts_synthesize`` ruft ``sprachausgabe.synthese`` ueber
-     ``asyncio.to_thread`` (kein Blockieren des Event-Loops), ``tts_voices``
+     ``sprachausgabe.ausfuehren`` (eigener Pool, kein Event-Loop), ``tts_voices``
      liefert den Katalog.
 
 Lauf:  python3 tests/test_sprachausgabe.py [sprachausgabe.py] [main.py]
@@ -423,9 +423,20 @@ def to_thread_mit(knoten, attr):
     return False
 
 
+def ausfuehren_mit(knoten, attr):
+    for c in ast.walk(knoten):
+        if (isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == "ausfuehren"
+                and c.args and isinstance(c.args[0], ast.Attribute) and c.args[0].attr == attr):
+            return True
+    return False
+
+
 if "tts_synthesize" in fn:
     f = fn["tts_synthesize"]
-    check("tts_synthesize: sprachausgabe.synthese ueber asyncio.to_thread", to_thread_mit(f, "synthese"))
+    # Seit P11 (2026-12-07) ueber den eigenen TTS-Pool (``sprachausgabe.ausfuehren``) statt
+    # ``asyncio.to_thread`` – die Deckel misst tests/test_tts_warteschlange.py.
+    check("tts_synthesize: sprachausgabe.synthese ueber sprachausgabe.ausfuehren (nicht im Event-Loop)",
+          ausfuehren_mit(f, "synthese"))
     check("tts_synthesize: kein edge_tts", not any(i.split(".")[0] == "edge_tts" for i in importe(f)))
 if "tts_voices" in fn:
     f = fn["tts_voices"]

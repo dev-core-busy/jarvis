@@ -29,14 +29,16 @@ def _decode_body(payload) -> str:
     """Sichtbarer Text einer Nachricht (``backend/mail_sichtbar.py``).
 
     Gibt es einen HTML-Teil, gilt nur er – den zeigt das Mailprogramm; der
-    Nur-Text-Teil daneben darf etwas voellig anderes enthalten."""
+    Nur-Text-Teil daneben darf etwas voellig anderes enthalten. Bei mehreren
+    HTML-Teilen gilt der LETZTE, wie im Mailprogramm (P9)."""
     from backend import mail_sichtbar
     funde = {"text/plain": "", "text/html": ""}
 
     def _sammeln(teil, tiefe=0):
         art = str(teil.get("mimeType") or "").lower()
         daten = (teil.get("body") or {}).get("data", "")
-        if art in funde and daten and not funde[art] and not teil.get("filename"):
+        if art in funde and daten and (art == "text/html" or not funde[art]) \
+                and not teil.get("filename"):
             funde[art] = base64.urlsafe_b64decode(daten).decode("utf-8", errors="replace")
         for t in (teil.get("parts") or []) if tiefe < 20 else []:
             _sammeln(t, tiefe + 1)

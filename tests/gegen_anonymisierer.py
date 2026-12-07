@@ -152,6 +152,14 @@ PROBEN = [
      '    return mime.startswith("image/")\n', "    return True\n", "py"),
     ("Anhang: Luecke nicht gemeldet", "backend/anonymisierer.py",
      '                tresor.luecken.add("anhang")\n', "", "py"),
+    # P12 (Mythos, 2026-12-07): Geheimnisse nie im Original in der Forensik.
+    ("P12: Geheimnis im Original abgelegt", "backend/anonym_forensik.py",
+     "    zuordnung = _ohne_geheimnisse(zuordnung)\n", "", "py"),
+    ("P12: Aufdecken gibt Altbestand-Geheimnis heraus", "backend/anonym_forensik.py",
+     "            return _ohne_geheimnisse(roh if isinstance(roh, dict) else {})\n",
+     "            return roh\n", "py"),
+    ("P12: Geheimnis-Art falsch benannt", "backend/anonym_forensik.py",
+     'GEHEIM = "GEHEIMNIS"\n', 'GEHEIM = "GEHEIM"\n', "py"),
 ]
 
 KOPIEREN = ["backend", "frontend", "skills/anonymisierer", "tests/lib",

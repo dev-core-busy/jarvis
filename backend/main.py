@@ -15879,7 +15879,9 @@ async def anonymisierer_aufdecken(kennung: str, request: Request,
         return JSONResponse({"ok": False, "error": "Unbekannter Eintrag."}, status_code=404)
     _aktivitaet(user, "skills", "forensik_aufgedeckt", kennung)
     return JSONResponse({"ok": True, "zuordnung": [
-        {"platzhalter": f"«{n}»", "wert": (v or ["", ""])[0], "art": (v or ["", ""])[1]}
+        {"platzhalter": f"«{n}»", "wert": (v or ["", ""])[0], "art": (v or ["", ""])[1],
+         # Geheimnisse liegen ohne Original vor (Mythos P12) - nur ihre Laenge
+         "laenge": (v[2] if v and len(v) > 2 else None)}
         for n, v in sorted(zuordnung.items())]})
 
 
@@ -33023,7 +33025,14 @@ async def vision_profile_update(request: Request, user: str = Depends(require_lo
     action = body.get("action")
     if action == "greet":
         action_value = body.get("action_value", "")
-        audio_path = engine.generate_greet_audio(name, action_value)
+        # Rechnet Piper (bis 2 min) – lief bis 2026-12-07 DIREKT auf der Ereignisschleife
+        # und hielt den ganzen Dienst an. Jetzt im TTS-Pool wie /api/tts (P11).
+        from backend import sprachausgabe
+        try:
+            audio_path = await sprachausgabe.ausfuehren(
+                engine.generate_greet_audio, name, action_value, benutzer=str(user))
+        except sprachausgabe.Ausgelastet:
+            audio_path = None
         if audio_path:
             msg += " Audio generiert."
 
@@ -33185,8 +33194,14 @@ async def tts_synthesize(request: Request):
 
     from backend import sprachausgabe
     try:
-        audio, typ = await asyncio.to_thread(
-            sprachausgabe.synthese, text, voice, request.cookies.get("jarvis_lang"))
+        # Eigener TTS-Pool mit gedeckelter Warteschlange (P11, Mythos 2026-12-07):
+        # wartende Synthesen belegen keinen Thread des gemeinsamen Pools mehr.
+        audio, typ = await sprachausgabe.ausfuehren(
+            sprachausgabe.synthese, text, voice, request.cookies.get("jarvis_lang"),
+            benutzer=str(user))
+    except sprachausgabe.Ausgelastet:
+        return JSONResponse({"error": "Die Sprachausgabe ist gerade ausgelastet. Bitte gleich noch einmal versuchen."},
+                            status_code=429, headers={"Retry-After": "5"})
     except sprachausgabe.NichtBereit as e:
         if e.grund == "paket":
             return JSONResponse({"error": "Die lokale Sprachausgabe ist nicht installiert."},

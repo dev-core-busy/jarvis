@@ -39,6 +39,18 @@ Speicher- und CPU-Grenze. Laeuft die Frist ab, kommt KEIN Text zurueck
 (``zurueckgehalten``) – sonst waere „langsam machen" der Weg, versteckten Text
 doch ans Modell zu bringen.
 
+NACHGERECHNET STATT UEBERSPRUNGEN (Befund Mythos 5.2, P9, 2026-12-07): ein Wert,
+den das Modul nicht ausrechnen konnte (``calc(0px)``, ``opacity:calc(0)``,
+``hwb()``/``lab()``, ``var(--x)``), galt als "keine Angabe" – und damit als
+sichtbar. Seitdem rechnet es ``calc``/``min``/``max``/``clamp``, die Farbraeume
+aus CSS Color 4, Eigenschaften mit ``--`` samt ``var()`` (aufgeloest am
+definierenden Element wie im Browser) und die Farbangabe alter Attribute nach
+dem Verfahren des HTML-Standards. Was danach immer noch nicht berechenbar ist,
+gilt bei einer Eigenschaft, die ueber Sichtbarkeit entscheidet, als UNSICHTBAR.
+``transform``, ``scale``, ``translate``, ``rotate`` und ``zoom`` gehen als
+Massstab bzw. Verschiebung ein; Inhalte, die kein Browser zeigt (``<rp>``,
+``<meter>``, ``<progress>``, ``<desc>`` u. a. in SVG/MathML), gelten als stumm.
+
 Nur Standardbibliothek, ohne Postfach pruefbar (``tests/test_mail_sichtbar.py``).
 """
 
@@ -80,6 +92,14 @@ SCHRIFT_MIN_PX = 2 * 96 / 72        # 2 Punkt
 KONTRAST_MIN = 1.25                 # #e5e5e5 auf Weiss; #999 hat 2,8
 DECKKRAFT_MIN = 0.1
 WEIT_WEG_PX = -400                  # aus dem Bild geschoben
+WEIT_RECHTS_PX = 2000               # rechts aus dem Bild (Fensterbreite 1200)
+UNSCHARF_PX = 4.0                   # filter:blur ab hier unlesbar
+# Eigene Eigenschaften (``--x``): hoechstens so viele Namen je Element-Kette, so
+# tief verschachtelte ``var()`` und so lang darf ein eingesetzter Wert werden.
+# Was darueber liegt, gilt als nicht berechenbar – im Zweifel unsichtbar.
+VARIABLEN_MAX = 200
+VAR_TIEFE = 8
+VAR_LAENGE = WERT_MAX * 4
 # Bezugsfenster fuer @media: ein gewoehnlicher Arbeitsplatz.
 _FENSTER = {"width": 1200.0, "height": 800.0}
 
@@ -176,25 +196,201 @@ for _z in (
 _WEISS = (255, 255, 255, 1.0)
 _SCHWARZ = (0, 0, 0, 1.0)
 _LINKBLAU = (0, 0, 238, 1.0)
-_FUNKTION = re.compile(r"^(rgba?|hsla?)\(([^)]*)\)$")
+# Farbe, die das Modul nicht berechnen kann (``color-mix()``, ``light-dark()``,
+# relative Farben, ein nicht aufloesbares ``var()``): Text darin bzw. darauf gilt
+# als unsichtbar, bis ein Kind eine bekannte Farbe setzt (P9).
+_UNKLAR = (-1, -1, -1, -1.0)
+_FUNKTION = re.compile(r"^([a-z0-9-]+)\((.*)\)$", re.S)
 
 
 def _anteil(w: str, voll: float) -> float:
     w = w.strip()
+    if w == "none":
+        return 0.0
     v = float(w[:-1]) / 100 * voll if w.endswith("%") else float(w)
     return max(0.0, min(voll, v))
+
+
+def _zahl(w: str, prozent: float = 1.0) -> float:
+    """Komponente einer Farbe ohne Begrenzung (``%`` bezogen auf ``prozent``)."""
+    w = w.strip()
+    if w == "none":
+        return 0.0
+    return float(w[:-1]) / 100 * prozent if w.endswith("%") else float(w)
+
+
+_WINKEL = {"deg": 1.0, "grad": 0.9, "rad": 180 / 3.141592653589793, "turn": 360.0, "": 1.0}
+
+
+def _winkel(w: str):
+    """Winkel in Grad – ``None``, wenn nicht lesbar."""
+    m = re.fullmatch(r"([+-]?(?:\.\d+|\d+(?:\.\d*)?)(?:e[+-]?\d+)?)(deg|grad|rad|turn)?", w.strip())
+    if not m:
+        return 0.0 if w.strip() == "none" else None
+    return float(m.group(1)) * _WINKEL[m.group(2) or ""]
+
+
+def _gamma(c: float) -> float:
+    c = max(0.0, min(1.0, c))
+    return 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+
+
+def _linear(c: float) -> float:
+    return c / 12.92 if abs(c) <= 0.04045 else ((abs(c) + 0.055) / 1.055) ** 2.4 * (1 if c >= 0 else -1)
+
+
+def _mal(m, v):
+    return [m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2] for i in range(3)]
+
+
+# Matrizen aus CSS Color 4 (Anhang "Sample code for color conversions").
+_XYZ65_SRGB = ((3.2409699419045226, -1.537383177570094, -0.4986107602930034),
+               (-0.9692436362808796, 1.8759675015077202, 0.04155505740717559),
+               (0.05563007969699366, -0.20397695888897652, 1.0569715142428786))
+_D50_D65 = ((0.955473421488075, -0.02309845494876471, 0.06325924320057072),
+            (-0.0283697093338637, 1.0099953980813041, 0.021041441191917323),
+            (0.012314014864481998, -0.020507649298898964, 1.330365926242124))
+_P3_XYZ65 = ((0.4865709486482162, 0.26566769316909306, 0.1982172852343625),
+             (0.2289745640697488, 0.6917385218365064, 0.079286914093745),
+             (0.0, 0.04511338185890264, 1.043944368900976))
+_D50_WEISS = (0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585)
+
+
+def _aus_linear(rgb, a):
+    return tuple(round(_gamma(c) * 255) for c in rgb) + (a,)
+
+
+def _lab(l, a, b):
+    """CIE Lab (D50) -> lineares sRGB."""
+    k, e = 24389 / 27, 216 / 24389
+    f1 = (l + 16) / 116
+    f0, f2 = a / 500 + f1, f1 - b / 200
+    x = f0 ** 3 if f0 ** 3 > e else (116 * f0 - 16) / k
+    y = ((l + 16) / 116) ** 3 if l > k * e else l / k
+    z = f2 ** 3 if f2 ** 3 > e else (116 * f2 - 16) / k
+    xyz50 = [x * _D50_WEISS[0], y * _D50_WEISS[1], z * _D50_WEISS[2]]
+    return _mal(_XYZ65_SRGB, _mal(_D50_D65, xyz50))
+
+
+def _oklab(l, a, b):
+    """OKLab -> lineares sRGB."""
+    l_ = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    m_ = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    s_ = (l - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    return [4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+            -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+            -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_]
+
+
+def _polar(c, h):
+    import math
+    return c * math.cos(math.radians(h)), c * math.sin(math.radians(h))
+
+
+def _funktion_farbe(name: str, teile: list):
+    """Farbfunktionen aus CSS Color 4 – ``None``, wenn unbekannt oder unlesbar."""
+    a = 1.0
+    if name == "color":
+        if len(teile) not in (4, 5):
+            return None
+        raum, teile = teile[0], teile[1:]
+    elif len(teile) not in (3, 4):
+        return None
+    if len(teile) == 4:
+        a = _anteil(teile[3], 1.0)
+    w = teile[:3]
+    if name in ("rgb", "rgba"):
+        return tuple(round(_anteil(t, 255.0)) for t in w) + (a,)
+    if name in ("hsl", "hsla", "hwb"):
+        import colorsys
+        h = _winkel(w[0])
+        if h is None:
+            return None
+        if name == "hwb":
+            weiss, schwarz = _anteil(w[1], 100.0) / 100, _anteil(w[2], 100.0) / 100
+            if weiss + schwarz >= 1:
+                g = round(weiss / (weiss + schwarz) * 255)
+                return (g, g, g, a)
+            r, g, b = colorsys.hls_to_rgb((h % 360) / 360, 0.5, 1.0)
+            return tuple(round((c * (1 - weiss - schwarz) + weiss) * 255) for c in (r, g, b)) + (a,)
+        r, g, b = colorsys.hls_to_rgb((h % 360) / 360, _anteil(w[2], 1.0), _anteil(w[1], 1.0))
+        return (round(r * 255), round(g * 255), round(b * 255), a)
+    if name in ("lab", "lch"):
+        l = max(0.0, min(100.0, _zahl(w[0], 100.0)))
+        if name == "lab":
+            x, y = _zahl(w[1], 125.0), _zahl(w[2], 125.0)
+        else:
+            h = _winkel(w[2])
+            if h is None:
+                return None
+            x, y = _polar(max(0.0, _zahl(w[1], 150.0)), h)
+        return _aus_linear(_lab(l, x, y), a)
+    if name in ("oklab", "oklch"):
+        l = max(0.0, min(1.0, _zahl(w[0], 1.0)))
+        if name == "oklab":
+            x, y = _zahl(w[1], 0.4), _zahl(w[2], 0.4)
+        else:
+            h = _winkel(w[2])
+            if h is None:
+                return None
+            x, y = _polar(max(0.0, _zahl(w[1], 0.4)), h)
+        return _aus_linear(_oklab(l, x, y), a)
+    if name == "color":
+        v = [_zahl(t, 1.0) for t in w]
+        if raum == "srgb":
+            return tuple(round(max(0.0, min(1.0, c)) * 255) for c in v) + (a,)
+        if raum == "srgb-linear":
+            return _aus_linear(v, a)
+        if raum == "display-p3":
+            return _aus_linear(_mal(_XYZ65_SRGB, _mal(_P3_XYZ65, [_linear(c) for c in v])), a)
+        if raum in ("xyz", "xyz-d65"):
+            return _aus_linear(_mal(_XYZ65_SRGB, v), a)
+        if raum == "xyz-d50":
+            return _aus_linear(_mal(_XYZ65_SRGB, _mal(_D50_D65, v)), a)
+    return None
+
+
+def _alt_farbe(w: str):
+    """Farbangabe eines ALTEN Attributs (``bgcolor``, ``<font color>``) nach dem
+    Verfahren des HTML-Standards ("rules for parsing a legacy colour value") –
+    ``color="chucknorris"`` ist im Browser ein dunkles Rot, ``"fffffz"`` fast
+    weiss. Wer das nicht nachrechnet, haelt beides fuer "keine Farbe" (P9)."""
+    w = w.strip()
+    if not w or w.lower() == "transparent":
+        return None
+    if w.lower() in _NAMEN:
+        return _NAMEN[w.lower()]
+    if len(w) == 4 and w[0] == "#" and re.fullmatch(r"[0-9a-fA-F]{3}", w[1:]):
+        return tuple(int(c * 2, 16) for c in w[1:]) + (1.0,)
+    w = "".join("00" if ord(c) > 0xFFFF else c for c in w)[:128]
+    if w.startswith("#"):
+        w = w[1:]
+    w = "".join(c if c in "0123456789abcdefABCDEF" else "0" for c in w)
+    while not w or len(w) % 3:
+        w += "0"
+    n = len(w) // 3
+    teile = [w[:n], w[n:2 * n], w[2 * n:]]
+    if n > 8:
+        teile, n = [s[n - 8:] for s in teile], 8
+    while n > 2 and all(s[0] == "0" for s in teile):
+        teile, n = [s[1:] for s in teile], n - 1
+    if n > 2:
+        teile = [s[:2] for s in teile]
+    return tuple(int(s, 16) for s in teile) + (1.0,)
 
 
 def farbe(wert: str, attribut: bool = False):
     """``(r, g, b, a)`` – ``None``, wenn der Wert keine lesbare Farbe ist.
 
-    ``attribut``: Schreibweise alter Attribute (``bgcolor="ffffff"`` ohne #)."""
+    ``attribut``: Farbangabe alter Attribute (``bgcolor="ffffff"`` ohne #)."""
+    if attribut:
+        return _alt_farbe(str(wert or ""))
     w = str(wert or "").strip().lower()
     if w in _NAMEN:
         return _NAMEN[w]
     if w == "transparent":
         return (0, 0, 0, 0.0)
-    h = w[1:] if w.startswith("#") else (w if attribut else "")
+    h = w[1:] if w.startswith("#") else ""
     if h and re.fullmatch(r"[0-9a-f]+", h):
         if len(h) in (3, 4):
             h = "".join(c * 2 for c in h)
@@ -203,21 +399,16 @@ def farbe(wert: str, attribut: bool = False):
                     int(h[6:8], 16) / 255 if len(h) == 8 else 1.0)
         return None
     m = _FUNKTION.match(w)
-    if not m:
+    if not m or "(" in m.group(2) or " from " in " " + m.group(2):
         return None
     teile = [t for t in re.split(r"[\s,/]+", m.group(2).strip()) if t]
-    if len(teile) not in (3, 4):
-        return None
     try:
-        a = _anteil(teile[3], 1.0) if len(teile) == 4 else 1.0
-        if m.group(1).startswith("rgb"):
-            return tuple(round(_anteil(t, 255.0)) for t in teile[:3]) + (a,)
-        import colorsys
-        hue = (float(re.sub(r"deg$", "", teile[0])) % 360) / 360
-        r, g, b = colorsys.hls_to_rgb(hue, _anteil(teile[2], 1.0), _anteil(teile[1], 1.0))
-        return (round(r * 255), round(g * 255), round(b * 255), a)
-    except ValueError:
+        f = _funktion_farbe(m.group(1), teile)
+    except (ValueError, OverflowError, ZeroDivisionError):
         return None
+    if f is None:
+        return None
+    return tuple(max(0, min(255, c)) for c in f[:3]) + (max(0.0, min(1.0, f[3])),)
 
 
 def _mischen(vorn, hinten):
@@ -246,11 +437,21 @@ _EINHEIT = {"px": 1.0, "": 1.0, "pt": 96 / 72, "pc": 16.0, "in": 96.0, "cm": 96 
 
 
 def laenge(wert: str, em: float, voll: float = 0.0):
-    """Laenge in px – ``None``, wenn nicht ausrechenbar. ``voll`` = Bezug fuer %."""
-    m = _LAENGE.match(str(wert or "").strip().lower())
+    """Laenge in px – ``None``, wenn nicht ausrechenbar. ``voll`` = Bezug fuer %.
+
+    ``calc()``, ``min()``, ``max()`` und ``clamp()`` werden gerechnet (P9:
+    ``font-size:calc(0px)`` galt als "keine Angabe")."""
+    w = str(wert or "").strip().lower()
+    if "(" in w:
+        r = _rechnen(w, em, voll, "px")
+        return r[0] if r else None
+    m = _LAENGE.match(w)
     if not m:
         return None
-    z, e = float(m.group(1)), m.group(2)
+    return _einheit(float(m.group(1)), m.group(2), em, voll)
+
+
+def _einheit(z: float, e: str, em: float, voll: float):
     if e in _EINHEIT:
         return z * _EINHEIT[e]
     if e in ("em", "ch", "ex"):
@@ -264,6 +465,149 @@ def laenge(wert: str, em: float, voll: float = 0.0):
     if e == "vh":
         return z / 100 * _FENSTER["height"]
     return None
+
+
+# Bausteine fuer ``calc()``: jedes Stueck ist eindeutig, die Zerlegung linear.
+_RECHEN_STUECK = re.compile(r"\s*(?:(?P<zahl>(?:\.\d+|\d+(?:\.\d*)?)(?:e[+-]?\d+)?)(?P<einheit>%|[a-z]+)?"
+                            r"|(?P<fn>[a-z-]+)\(|(?P<op>[-+*/(),]))")
+_RECHEN_FN = {"calc", "min", "max", "clamp"}
+
+
+def _rechnen(wert: str, em: float, voll: float, art: str):
+    """``calc()`` & Co. -> ``(zahl, art)``; ``art`` ist ``"px"`` (Laenge) oder
+    ``"zahl"``. ``None``, wenn nicht berechenbar (unbekannte Funktion, ``var()``,
+    falsche Einheiten). ``%`` gilt bei ``art="px"`` als Anteil von ``voll``, sonst
+    als Hundertstel."""
+    stuecke, pos = [], 0
+    while pos < len(wert):
+        m = _RECHEN_STUECK.match(wert, pos)
+        if not m or m.end() == pos:
+            if wert[pos:].strip():
+                return None
+            break
+        pos = m.end()
+        if m.group("zahl") is not None:
+            z, e = float(m.group("zahl")), m.group("einheit") or ""
+            if e == "%":
+                stuecke.append((z / 100 * voll, "px") if art == "px" else (z / 100, "zahl"))
+            elif e:
+                px = _einheit(z, e, em, voll)
+                if px is None:
+                    return None
+                stuecke.append((px, "px"))
+            else:
+                stuecke.append((z, "zahl"))
+        elif m.group("fn"):
+            if m.group("fn") not in _RECHEN_FN:
+                return None
+            stuecke.append(("fn", m.group("fn")))
+        else:
+            stuecke.append(("op", m.group("op")))
+    if len(stuecke) > 200:
+        return None
+    i = [0]
+
+    def nimm():
+        x = stuecke[i[0]] if i[0] < len(stuecke) else None
+        i[0] += 1
+        return x
+
+    def schau():
+        return stuecke[i[0]] if i[0] < len(stuecke) else None
+
+    def summe(tiefe):
+        a = produkt(tiefe)
+        while a is not None and schau() in (("op", "+"), ("op", "-")):
+            op = nimm()[1]
+            b = produkt(tiefe)
+            if b is None or b[1] != a[1]:
+                return None
+            a = (a[0] + b[0] if op == "+" else a[0] - b[0], a[1])
+        return a
+
+    def produkt(tiefe):
+        a = einzel(tiefe)
+        while a is not None and schau() in (("op", "*"), ("op", "/")):
+            op = nimm()[1]
+            b = einzel(tiefe)
+            if b is None:
+                return None
+            if op == "*":
+                if a[1] == "px" and b[1] == "px":
+                    return None
+                a = (a[0] * b[0], "px" if "px" in (a[1], b[1]) else "zahl")
+            else:
+                if b[1] != "zahl" or b[0] == 0:
+                    return None
+                a = (a[0] / b[0], a[1])
+        return a
+
+    def einzel(tiefe):
+        if tiefe > 20:
+            return None
+        x = nimm()
+        if x is None:
+            return None
+        if x == ("op", "-"):
+            y = einzel(tiefe + 1)
+            return (-y[0], y[1]) if y else None
+        if x == ("op", "+"):
+            return einzel(tiefe + 1)
+        if x == ("op", "("):
+            y = summe(tiefe + 1)
+            return y if y is not None and nimm() == ("op", ")") else None
+        if x[0] == "fn":
+            werte = [summe(tiefe + 1)]
+            while werte[-1] is not None and schau() == ("op", ","):
+                nimm()
+                werte.append(summe(tiefe + 1))
+            if None in werte or nimm() != ("op", ")") or len({w[1] for w in werte}) != 1:
+                return None
+            zahlen = [w[0] for w in werte]
+            if x[1] == "calc" and len(zahlen) == 1:
+                return werte[0]
+            if x[1] in ("min", "max"):
+                return ((min if x[1] == "min" else max)(zahlen), werte[0][1])
+            if x[1] == "clamp" and len(zahlen) == 3:
+                return (max(zahlen[0], min(zahlen[1], zahlen[2])), werte[0][1])
+            return None
+        if x[0] == "op":
+            return None
+        return x
+
+    r = summe(0)
+    if r is None or i[0] != len(stuecke):
+        return None
+    if art == "px" and r[1] == "zahl":
+        # Eine nackte Zahl ist nur als 0 eine Laenge.
+        return (0.0, "px") if r[0] == 0 else None
+    if art == "zahl" and r[1] != "zahl":
+        return None
+    return r
+
+
+def _stuecke(wert: str) -> list:
+    """Wert an Leerraum zerlegen, aber nicht in Klammern (``calc(1px + 2px)``)."""
+    raus, teil, tiefe = [], [], 0
+    for c in wert:
+        if c == "(":
+            tiefe += 1
+        elif c == ")":
+            tiefe = max(0, tiefe - 1)
+        if c.isspace() and not tiefe:
+            if teil:
+                raus.append("".join(teil))
+                teil = []
+        else:
+            teil.append(c)
+    if teil:
+        raus.append("".join(teil))
+    return raus
+
+
+def _unberechenbar(wert: str) -> bool:
+    """Ein Funktionswert, den das Modul nicht ausrechnen kann (P9)."""
+    return "(" in wert
 
 
 _GROESSEN = {"xx-small": 9.0, "x-small": 10.0, "small": 13.0, "medium": 16.0,
@@ -280,7 +624,11 @@ def _schrift(wert: str, eltern: float):
         return eltern * 1.2
     if w == "initial":
         return 16.0
-    return laenge(w, eltern, eltern)
+    g = laenge(w, eltern, eltern)
+    if g is None and _unberechenbar(w):
+        # Groesse, die das Modul nicht ausrechnen kann – im Zweifel unsichtbar (P9).
+        return 0.0
+    return g
 
 
 class _ZuAufwendig(Exception):
@@ -297,7 +645,8 @@ _EIGENSCHAFTEN = {
     "background-color", "background-image", "mso-hide", "height", "max-height", "width",
     "max-width", "overflow", "overflow-x", "overflow-y", "position", "left", "top", "right",
     "bottom", "text-indent", "margin", "margin-left", "margin-top", "clip", "clip-path",
-    "transform", "filter", "content-visibility", "-webkit-text-fill-color", "white-space"}
+    "transform", "filter", "content-visibility", "-webkit-text-fill-color", "white-space",
+    "zoom", "scale", "translate", "rotate"}
 
 
 def _entkommen(css: str) -> str:
@@ -331,15 +680,25 @@ def deklarationen(css: str) -> list:
     teile.append("".join(teil))
     for t in teile:
         n, trenner, w = t.partition(":")
-        n = n.strip().lower()
-        if not trenner or n not in _EIGENSCHAFTEN:
+        n = n.strip()
+        # Eigene Eigenschaften unterscheiden Gross- und Kleinschreibung (P9):
+        # ``--A`` und ``--a`` sind zwei Namen, zusammengelegt waere die Reihenfolge
+        # das Versteck.
+        eigene = n.startswith("--") and len(n) <= 64
+        if not eigene:
+            n = n.lower()
+        if not trenner or not (eigene or n in _EIGENSCHAFTEN):
             continue
         w = w.strip()
         # ``!important`` steht am Ende; nur dort suchen, dann den Wert deckeln (P1).
         wichtig = bool(_WICHTIG.search(w[-40:]))
         if wichtig:
             w = _WICHTIG.sub("", w[-40:]).join((w[:-40], ""))
-        raus.append((n, " ".join(w[:WERT_MAX * 4].lower().split())[:WERT_MAX], wichtig))
+        w = " ".join(w[:WERT_MAX * 4].split())[:WERT_MAX]
+        # Mit ``var()`` bleibt die Schreibweise bis zum Einsetzen (Namen!).
+        if not eigene and "var(" not in w.lower():
+            w = w.lower()
+        raus.append((n, w, wichtig))
     return raus
 
 
@@ -575,16 +934,23 @@ class _Regeln:
 
 class _Zustand:
     """Vererbte Sichtbarkeit: was fuer Text direkt in diesem Element gilt."""
-    __slots__ = ("weg", "sichtbar", "deckkraft", "schrift", "farbe", "grund", "roh")
+    __slots__ = ("weg", "sichtbar", "deckkraft", "schrift", "farbe", "grund", "roh",
+                 "massstab", "variablen")
 
     def __init__(self):
         self.weg = False            # nicht umkehrbar (display:none, abgeschnitten)
         self.sichtbar = True        # visibility – ein Kind darf es aufheben
         self.deckkraft = 1.0
         self.schrift = 16.0
-        self.farbe = _SCHWARZ
-        self.grund = _WEISS         # None = unbekannt (Bild, Verlauf)
+        self.farbe = _SCHWARZ       # _UNKLAR = nicht berechenbar
+        self.grund = _WEISS         # None = unbekannt (Bild, Verlauf), _UNKLAR = nicht berechenbar
         self.roh = False            # Leerraum erhalten (pre)
+        # Verkleinerung durch transform/zoom/scale der Vorfahren – ein Kind mit
+        # eigener Schriftgroesse hebt sie NICHT auf (P9).
+        self.massstab = 1.0
+        # Eigene Eigenschaften (``--x``), schon aufgeloest; wird nie veraendert,
+        # nur ersetzt (Kopien teilen sich das Woerterbuch).
+        self.variablen: dict = {}
 
     def kopie(self) -> "_Zustand":
         k = _Zustand()
@@ -596,6 +962,12 @@ class _Zustand:
         if self.weg or not self.sichtbar or self.deckkraft < DECKKRAFT_MIN:
             return False
         if self.schrift < SCHRIFT_MIN_PX - 0.01:
+            return False
+        # Verkleinert durch transform/zoom eines Vorfahren (P9) – eigene Frage,
+        # eigene Bedingung.
+        if self.massstab < 1 and self.schrift * self.massstab < SCHRIFT_MIN_PX - 0.01:
+            return False
+        if self.farbe is _UNKLAR or self.grund is _UNKLAR:
             return False
         if self.farbe[3] * self.deckkraft < DECKKRAFT_MIN:
             return False
@@ -612,14 +984,310 @@ def _hintergrund(z: _Zustand, wert: str) -> None:
     if "url(" in wert or "gradient(" in wert:
         z.grund = None
         return
-    for teil in re.findall(r"[\w#.-]+\([^)]*\)|[^\s]+", wert):
+    for teil in _stuecke(wert.replace(",", " , ")):
         f = farbe(teil)
         if f is not None:
             if f[3] >= 0.999:
                 z.grund = f
-            elif z.grund is not None:
+            elif z.grund is not None and z.grund is not _UNKLAR:
                 z.grund = _mischen(f, z.grund)
             return
+        if _unberechenbar(teil):
+            # Hintergrund in einer Farbe, die das Modul nicht kennt: ob Text
+            # darauf lesbar ist, ist offen – im Zweifel unsichtbar (P9).
+            z.grund = _UNKLAR
+            return
+
+
+# ── Eigene Eigenschaften und var() ──────────────────────────────────────────
+
+_VAR_ANFANG = re.compile(r"var\(", re.I)
+_UNGUELTIG = None
+
+
+def _klammer_ende(w: str, auf: int) -> int:
+    """Stelle der schliessenden Klammer zu ``w[auf - 1] == "("`` (oder -1)."""
+    tiefe = 1
+    for i in range(auf, len(w)):
+        if w[i] == "(":
+            tiefe += 1
+        elif w[i] == ")":
+            tiefe -= 1
+            if not tiefe:
+                return i
+    return -1
+
+
+def _einsetzen(w: str, nachschlagen, tiefe: int):
+    """Jedes ``var(--name[, ersatz])`` in ``w`` ersetzen – ``None``, wenn eine
+    Variable fehlt (ohne Ersatz), ein Kreis entsteht oder die Grenzen
+    (``VAR_TIEFE``, ``VAR_LAENGE``) reissen."""
+    if tiefe > VAR_TIEFE:
+        return _UNGUELTIG
+    raus, pos = [], 0
+    while True:
+        m = _VAR_ANFANG.search(w, pos)
+        if not m:
+            raus.append(w[pos:])
+            break
+        ende = _klammer_ende(w, m.end())
+        if ende < 0:
+            return _UNGUELTIG
+        raus.append(w[pos:m.start()])
+        name, komma, ersatz = w[m.end():ende].partition(",")
+        wert = nachschlagen(name.strip(), tiefe + 1)
+        if wert is _UNGUELTIG and komma:
+            wert = _einsetzen(ersatz.strip(), nachschlagen, tiefe + 1)
+        if wert is _UNGUELTIG:
+            return _UNGUELTIG
+        raus.append(wert)
+        pos = ende + 1
+        if sum(len(x) for x in raus) > VAR_LAENGE:
+            return _UNGUELTIG
+    erg = "".join(raus)
+    return erg if len(erg) <= VAR_LAENGE else _UNGUELTIG
+
+
+def _variablen(eltern: _Zustand, stil: dict) -> dict:
+    """Eigene Eigenschaften dieses Elements, aufgeloest WIE IM BROWSER: am
+    definierenden Element, Verweise auf Geschwister-Variablen desselben Elements
+    zuerst, dann die geerbten. Spaeter aufzuloesen hiesse, ein Kind koennte den
+    Wert umdeuten – genau das waere das Versteck."""
+    eigene = {n: w for n, w in stil.items() if n.startswith("--")}
+    if not eigene:
+        return eltern.variablen
+    geerbt = eltern.variablen
+    neu = dict(geerbt)
+    unterwegs: set = set()
+
+    def nachschlagen(name, tiefe):
+        if name in eigene:
+            if name in unterwegs:
+                return _UNGUELTIG
+            unterwegs.add(name)
+            try:
+                return aufloesen(name, tiefe)
+            finally:
+                unterwegs.discard(name)
+        return geerbt.get(name, _UNGUELTIG)
+
+    def aufloesen(name, tiefe):
+        w = eigene[name].strip()
+        if w in ("initial", "unset", "revert", "revert-layer"):
+            return _UNGUELTIG
+        if w == "inherit":
+            return geerbt.get(name, _UNGUELTIG)
+        return _einsetzen(w, nachschlagen, tiefe)
+
+    for name in eigene:
+        if name not in neu and len(neu) >= VARIABLEN_MAX:
+            continue
+        unterwegs.add(name)
+        w = aufloesen(name, 0)
+        unterwegs.discard(name)
+        if w is _UNGUELTIG:
+            neu.pop(name, None)
+        else:
+            neu[name] = w
+    return neu
+
+
+# ── Verschiebung und Massstab ───────────────────────────────────────────────
+
+_FN_ANFANG = re.compile(r"\s*([a-z0-9-]+)\(")
+
+
+def _funktionen(wert: str):
+    """``[(name, [argumente])]`` aus ``translate(…) scale(…)`` – ``None``, wenn
+    etwas anderes als Funktionen dasteht."""
+    raus, pos = [], 0
+    while pos < len(wert):
+        m = _FN_ANFANG.match(wert, pos)
+        if not m:
+            return None if wert[pos:].strip() else raus
+        ende = _klammer_ende(wert, m.end())
+        if ende < 0:
+            return None
+        innen, args, teil, tiefe = wert[m.end():ende], [], [], 0
+        for c in innen:
+            if c == "(":
+                tiefe += 1
+            elif c == ")":
+                tiefe -= 1
+            if c == "," and not tiefe:
+                args.append("".join(teil).strip())
+                teil = []
+            else:
+                teil.append(c)
+        args.append("".join(teil).strip())
+        raus.append((m.group(1), args))
+        pos = ende + 1
+    return raus
+
+
+def _min_streckung(a: float, b: float, c: float, d: float) -> float:
+    """Kleinster Streckfaktor der Abbildung ``[[a, c], [b, d]]`` (Singulaerwert)."""
+    s = a * a + b * b + c * c + d * d
+    det = a * d - b * c
+    unter = max(0.0, s * s - 4 * det * det)
+    return max(0.0, (s - unter ** 0.5) / 2) ** 0.5
+
+
+def _quer(winkel) -> bool:
+    """Steht die Flaeche nach einer Drehung um x/y (fast) hochkant bzw. ist sie
+    (fast) bis zur Linie geschert?"""
+    if winkel is None:
+        return True
+    r = winkel % 180
+    return 80 <= r <= 100
+
+
+def _verschiebung(x, y, em) -> bool:
+    """Liegt das Element nach der Verschiebung ausserhalb des Bildes?
+    ``x``/``y`` sind Argumenttexte; Prozent beziehen sich auf das Element selbst."""
+    for w, ist_x in ((x, True), (y, False)):
+        if not w:
+            continue
+        w = w.strip()
+        if w.endswith("%") and "(" not in w:
+            try:
+                if float(w[:-1]) <= -100:
+                    return True
+            except ValueError:
+                return True
+            continue
+        px = laenge(w, em, 0.0)
+        if px is None:
+            return True
+        if px <= WEIT_WEG_PX or (ist_x and px >= WEIT_RECHTS_PX):
+            return True
+    return False
+
+
+def _faktor(w: str):
+    """Skalierungsfaktor (``0.5`` oder ``50%``) – ``None``, wenn nicht lesbar."""
+    w = w.strip()
+    try:
+        return float(w[:-1]) / 100 if w.endswith("%") else float(w)
+    except ValueError:
+        r = _rechnen(w, 16.0, 0.0, "zahl")
+        return r[0] if r else None
+
+
+def _transform(z: _Zustand, wert: str, em: float) -> None:
+    """``transform`` auf Massstab und Lage anwenden; Unbekanntes = unsichtbar."""
+    if wert in ("none", "initial", "unset", "inherit", "revert", ""):
+        return
+    fn = _funktionen(wert)
+    if fn is None or not fn:
+        z.weg = True
+        return
+    for name, args in fn:
+        if name.startswith("translate"):
+            if name in ("translate", "translate3d"):
+                x, y = args[0], (args[1] if len(args) > 1 else "")
+            elif name == "translatex":
+                x, y = args[0], ""
+            elif name == "translatey":
+                x, y = "", args[0]
+            elif name == "translatez":
+                continue
+            else:
+                z.weg = True
+                return
+            if _verschiebung(x, y, em):
+                z.weg = True
+        elif name.startswith("scale"):
+            f = [_faktor(a) for a in args if a]
+            if not f or None in f:
+                z.weg = True
+                return
+            if name in ("scale", "scale3d"):
+                fx, fy = f[0], (f[1] if len(f) > 1 else f[0])
+            elif name == "scalex":
+                fx, fy = f[0], 1.0
+            elif name == "scaley":
+                fx, fy = 1.0, f[0]
+            elif name == "scalez":
+                continue
+            else:
+                z.weg = True
+                return
+            z.massstab *= min(abs(fx), abs(fy))
+        elif name in ("rotate", "rotatez"):
+            if _winkel(args[0]) is None:
+                z.weg = True
+        elif name in ("rotatex", "rotatey"):
+            if _quer(_winkel(args[0])):
+                z.weg = True
+        elif name == "rotate3d":
+            try:
+                x, y = float(args[0]), float(args[1])
+            except (ValueError, IndexError):
+                z.weg = True
+                return
+            w = _winkel(args[3]) if len(args) == 4 else None
+            if w is None or ((x or y) and (w % 360) not in (0.0, 180.0)):
+                z.weg = True
+        elif name in ("skew", "skewx", "skewy"):
+            if any(_quer(_winkel(a)) for a in args if a):
+                z.weg = True
+        elif name in ("matrix", "matrix3d"):
+            try:
+                v = [float(a) for a in args]
+            except ValueError:
+                z.weg = True
+                return
+            if name == "matrix" and len(v) == 6:
+                a, b, c, d, e, f = v
+            elif name == "matrix3d" and len(v) == 16:
+                a, b, c, d, e, f = v[0], v[1], v[4], v[5], v[12], v[13]
+            else:
+                z.weg = True
+                return
+            z.massstab *= _min_streckung(a, b, c, d)
+            if e <= WEIT_WEG_PX or e >= WEIT_RECHTS_PX or f <= WEIT_WEG_PX:
+                z.weg = True
+        elif name == "perspective":
+            continue
+        else:
+            z.weg = True
+            return
+
+
+def _einzel_transform(z: _Zustand, stil: dict, em: float) -> None:
+    """Die eigenen Eigenschaften ``scale``, ``translate``, ``rotate``, ``zoom``."""
+    w = stil.get("scale", "")
+    if w and w not in ("none", "initial", "unset", "inherit", "revert"):
+        f = [_faktor(x) for x in _stuecke(w)]
+        if not f or None in f:
+            z.weg = True
+        else:
+            z.massstab *= min(abs(f[0]), abs(f[1] if len(f) > 1 else f[0]))
+    w = stil.get("translate", "")
+    if w and w not in ("none", "initial", "unset", "inherit", "revert"):
+        t = _stuecke(w)
+        if _verschiebung(t[0], t[1] if len(t) > 1 else "", em):
+            z.weg = True
+    w = stil.get("rotate", "")
+    if w and w not in ("none", "initial", "unset", "inherit", "revert"):
+        t = _stuecke(w)
+        winkel = _winkel(t[-1])
+        achse = t[:-1]
+        if winkel is None:
+            z.weg = True
+        elif achse and achse != ["z"] and not (len(achse) == 3 and achse[:2] == ["0", "0"]):
+            if achse in (["x"], ["y"]) and not _quer(winkel):
+                pass
+            elif (winkel % 360) not in (0.0, 180.0):
+                z.weg = True
+    w = stil.get("zoom", "")
+    if w and w not in ("normal", "reset", "initial", "unset", "inherit", "revert"):
+        f = _faktor(w)
+        if f is None:
+            z.weg = True
+        elif f > 0:
+            z.massstab *= f
 
 
 def _anwenden(eltern: _Zustand, tag: str, attrs: dict, stil: dict) -> _Zustand:
@@ -639,12 +1307,27 @@ def _anwenden(eltern: _Zustand, tag: str, attrs: dict, stil: dict) -> _Zustand:
         z.grund = None
     if tag == "pre":
         z.roh = True
+    if not stil:
+        if "hidden" in attrs or (tag in ("dialog", "details") and "open" not in attrs):
+            z.weg = True
+        return z
+    # Eigene Eigenschaften zuerst, dann ``var()`` in allen anderen Werten (P9).
+    # Was sich nicht aufloesen laesst, wird zu einer unbekannten Funktion – die
+    # Regeln darunter werten sie bei sichtbarkeitsrelevanten Eigenschaften als
+    # unsichtbar.
+    z.variablen = _variablen(eltern, stil)
+    roh_stil, stil = stil, {}
+    for n, w in roh_stil.items():
+        if n.startswith("--"):
+            continue
+        if "var(" in w.lower():
+            w = _einsetzen(w, lambda name, _t: z.variablen.get(name, _UNGUELTIG), 0)
+            w = "unklar()" if w is _UNGUELTIG else " ".join(w.lower().split())[:VAR_LAENGE]
+        stil[n] = w
     if "hidden" in attrs and "display" not in stil:
         z.weg = True
     if tag in ("dialog", "details") and "open" not in attrs:
         z.weg = True
-    if not stil:
-        return z
 
     def s(name: str) -> str:
         return stil.get(name, "")
@@ -657,22 +1340,17 @@ def _anwenden(eltern: _Zustand, tag: str, attrs: dict, stil: dict) -> _Zustand:
         z.sichtbar = True
     if s("white-space"):
         z.roh = s("white-space").startswith("pre")
-    for name in ("opacity", "filter"):
-        w = s(name)
-        if name == "filter":
-            m = re.search(r"opacity\(\s*([^)]*)\)", w)
-            w = m.group(1) if m else ""
-        if w:
-            try:
-                z.deckkraft = eltern.deckkraft * _anteil(w, 1.0)
-            except ValueError:
-                pass
+    if s("opacity"):
+        z.deckkraft = eltern.deckkraft * _deckkraft(s("opacity"))
+    if s("filter"):
+        _filter(z, s("filter"))
 
     if s("font"):
         # ``font: <stil> <groesse>/<zeile> <familie>`` – das erste Stueck, das
         # eine Groesse ist. Reine Zahlen sind das Gewicht (400).
-        for t in s("font").split():
-            t = t.split("/", 1)[0]
+        for t in _stuecke(s("font")):
+            if "(" not in t:
+                t = t.split("/", 1)[0]
             if re.fullmatch(r"[\d.]+", t) and float(t or 0):
                 continue
             g = _schrift(t, eltern.schrift)
@@ -692,38 +1370,98 @@ def _anwenden(eltern: _Zustand, tag: str, attrs: dict, stil: dict) -> _Zustand:
         z.grund = None
     for name in ("color", "-webkit-text-fill-color"):
         w = s(name)
-        if w == "inherit":
-            z.farbe = eltern.farbe
+        if w in ("inherit", "unset", "revert", "revert-layer"):
+            z.farbe = eltern.farbe if name == "color" else z.farbe
+        elif w == "currentcolor":
+            z.farbe = eltern.farbe if name == "color" else z.farbe
+        elif w == "initial":
+            z.farbe = _SCHWARZ if name == "color" else z.farbe
         elif w:
-            z.farbe = farbe(w) or z.farbe
+            f = farbe(w)
+            if f is not None:
+                z.farbe = f
+            elif _unberechenbar(w):
+                # ``color-mix()``, ``light-dark()``, relative Farbe … (P9)
+                z.farbe = _UNKLAR
 
     em = z.schrift
     ueber = " ".join((s("overflow"), s("overflow-x"), s("overflow-y"))).split()
     if any(u in _ABGESCHNITTEN for u in ueber):
         for name in ("height", "max-height", "width", "max-width"):
             px = laenge(s(name), em, 1000.0) if s(name) else None
-            if px is not None and px <= 1.01:
+            if (px is not None and px <= 1.01) or (px is None and _unberechenbar(s(name))):
                 z.weg = True
-    rand = s("margin").split()
-    kandidaten = [s("text-indent"), s("margin-left"), s("margin-top")] + rand
+    rand = _stuecke(s("margin"))
+    # Linker Rand aus der Kurzform: 1 Wert = alle, 2/3 = zweiter, 4 = vierter.
+    links_rand = rand[{1: 0, 2: 1, 3: 1, 4: 3}[len(rand)]] if 0 < len(rand) <= 4 else ""
+    # (Wert, darf er nach RECHTS aus dem Bild schieben?) – ``right``/``bottom``
+    # schieben mit positiven Werten nach links bzw. oben hinaus (P9).
+    kandidaten = [(s("text-indent"), True), (s("margin-left"), True), (s("margin-top"), False),
+                  (links_rand, True)] + [(w, False) for w in rand]
     if s("position") in ("absolute", "fixed", "relative"):
-        kandidaten += [s("left"), s("top"), s("right"), s("bottom")]
-    for w in kandidaten:
-        px = laenge(w, em, 1000.0) if w else None
-        if px is not None and px <= WEIT_WEG_PX:
+        kandidaten += [(s("left"), True), (s("top"), False), (s("right"), True), (s("bottom"), False)]
+        for name in ("right", "bottom"):
+            px = laenge(s(name), em, 1000.0) if s(name) else None
+            if px is not None and px >= WEIT_RECHTS_PX:
+                z.weg = True
+    for w, rechts in kandidaten:
+        if not w:
+            continue
+        px = laenge(w, em, 1000.0)
+        if px is None:
+            if _unberechenbar(w):
+                z.weg = True
+            continue
+        if px <= WEIT_WEG_PX or (rechts and px >= WEIT_RECHTS_PX):
             z.weg = True
     if re.match(r"rect\(\s*0(?:px)?[\s,]+[01](?:px)?[\s,]+[01](?:px)?[\s,]+0", s("clip")):
         z.weg = True
     if re.match(r"(?:inset\(\s*(?:[5-9]\d|100)%|circle\(\s*0)", s("clip-path")):
         z.weg = True
-    m = re.search(r"scale[xy]?\(\s*([\d.]+)", s("transform"))
-    if m:
-        try:
-            if float(m.group(1)) < DECKKRAFT_MIN:
-                z.weg = True
-        except ValueError:
-            pass
+    if s("transform"):
+        _transform(z, s("transform"), em)
+    _einzel_transform(z, stil, em)
     return z
+
+
+def _deckkraft(w: str) -> float:
+    """``opacity`` als Anteil; nicht berechenbar = 0 (P9: ``opacity:calc(0)``)."""
+    if w in ("initial", "unset", "revert", "revert-layer"):
+        return 1.0
+    try:
+        return _anteil(w, 1.0)
+    except ValueError:
+        r = _rechnen(w, 16.0, 0.0, "zahl")
+        if r is not None:
+            return max(0.0, min(1.0, r[0]))
+        return 0.0 if _unberechenbar(w) else 1.0
+
+
+def _filter(z: _Zustand, w: str) -> None:
+    """``filter``: Deckkraft, Unschaerfe; Unbekanntes = unsichtbar (P9)."""
+    if w in ("none", "initial", "unset", "inherit", "revert"):
+        return
+    fn = _funktionen(w)
+    if not fn:
+        z.weg = True
+        return
+    for name, args in fn:
+        a = args[0] if args and args[0] else "1"
+        if name == "opacity":
+            z.deckkraft *= _deckkraft(a)
+        elif name == "blur":
+            px = laenge(a, z.schrift, 0.0)
+            if px is None or px >= UNSCHARF_PX:
+                z.weg = True
+        elif name in ("brightness", "contrast"):
+            f = _faktor(a)
+            if f is None or f < DECKKRAFT_MIN:
+                z.weg = True
+        elif name in ("grayscale", "sepia", "saturate", "hue-rotate", "invert", "drop-shadow"):
+            continue
+        else:
+            z.weg = True
+            return
 
 
 # ── HTML ────────────────────────────────────────────────────────────────────
@@ -732,7 +1470,14 @@ _LEER = {"area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "
          "input", "link", "meta", "param", "source", "track", "wbr"}
 # Tag samt Inhalt ohne Anzeige in einer Mail.
 _STUMM = {"title", "template", "iframe", "noembed", "noframes", "canvas", "video", "audio",
-          "datalist", "script", "style", "textarea"}
+          "datalist", "script", "style", "textarea",
+          # Ersatzinhalt, den jeder heutige Browser verbirgt (P9)
+          "rp", "meter", "progress"}
+# In SVG und MathML nie gezeichnet: Beschreibungen, Vorlagen, Anmerkungen (P9).
+# Nur DORT stumm – in gewoehnlichem HTML ist ``<desc>`` ein unbekanntes Element,
+# dessen Text der Browser zeigt.
+_STUMM_FREMD = {"desc", "metadata", "defs", "symbol", "clippath", "mask", "pattern", "marker",
+                "lineargradient", "radialgradient", "annotation", "annotation-xml"}
 _FORMAT = {"a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike",
            "strong", "tt", "u"}
 _BLOCK = {"address", "article", "aside", "blockquote", "center", "details", "dialog", "dir",
@@ -866,11 +1611,14 @@ class _Leser(HTMLParser):
     # -- Ereignisse -----------------------------------------------------
     def handle_starttag(self, tag, attrs):
         t = tag.lower()
+        if self.stumm == "rp" and t in ("rt", "rp"):
+            # ``</rp>`` darf fehlen: ein folgendes ``<rt>``/``<rp>`` beendet es.
+            self.stumm = ""
         if self.stumm:
             if t == self.stumm:
                 self.stumm_tiefe += 1
             return
-        if t in _STUMM:
+        if t in _STUMM or (t in _STUMM_FREMD and (self.offen.get("svg") or self.offen.get("math"))):
             self.stumm, self.stumm_tiefe = t, 1
             return
         # Bei doppelten Attributen gewinnt im Browser das ERSTE.
@@ -926,6 +1674,8 @@ class _Leser(HTMLParser):
 
     def handle_endtag(self, tag):
         t = tag.lower()
+        if self.stumm == "rp" and t == "ruby":
+            self.stumm = ""
         if self.stumm:
             if t == self.stumm:
                 self.stumm_tiefe -= 1

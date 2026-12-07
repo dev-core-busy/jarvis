@@ -6431,6 +6431,7 @@ _I18N.fr = {
     "anadm.sp_herkunft": "Origine",
     "anadm.aufdecken": "Révéler",
     "anadm.aufdecken_fehler": "Révélation refusée : {e}",
+    "anadm.geheimnis_ohne_original": "[non conservé, {n} caractères]",
     "muadm.intro": "La <b>détection de motifs</b> recherche des liens qu’aucune source ne révèle à elle seule – par exemple des tickets clients qui s’accumulent après une modification de code. Les utilisateurs autorisés déposent plusieurs sources par analyse sur la page <b>Détection de motifs</b> (tuile du portail) : exports de tickets, git log, e-mails, tableaux ou groupes de connaissances. L’exécution trouve les termes communs à plusieurs sources, les accumulations dans le temps, les clusters thématiques et les vagues ; l’IA en tire des hypothèses vérifiables. Les contenus déposés restent dans l’analyse et n’apparaissent <b>pas</b> dans la recherche de connaissances générale. Une analyse n’est visible que par son créateur – et ici par l’administration.",
     "muadm.skill_off": "Le skill <b>Détection de motifs</b> est désactivé – la tuile du portail n’apparaît qu’après son activation sous <b>Skills</b>.",
     "muadm.list_h": "Analyses de tous les utilisateurs",

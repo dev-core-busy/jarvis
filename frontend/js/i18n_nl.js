@@ -6432,6 +6432,7 @@ _I18N.nl = {
     "anadm.sp_herkunft": "Herkomst",
     "anadm.aufdecken": "Onthullen",
     "anadm.aufdecken_fehler": "Onthullen geweigerd: {e}",
+    "anadm.geheimnis_ohne_original": "[niet opgeslagen, {n} tekens]",
     "muadm.intro": "<b>Patroonherkenning</b> zoekt naar verbanden die geen enkele bron op zichzelf laat zien – bijvoorbeeld klanttickets die zich na een codewijziging opstapelen. Gemachtigde gebruikers plaatsen per analyse meerdere bronnen op de pagina <b>Patroonherkenning</b> (tegel in het portaal): ticketexports, git log, e-mails, tabellen of kennisgroepen. De run vindt termen die in meerdere bronnen voorkomen, opeenhopingen in de tijd, themaclusters en golven; daaruit formuleert de AI toetsbare hypothesen. Geüploade inhoud blijft in de analyse en komt <b>niet</b> in de algemene kenniszoekfunctie terecht. Een analyse is alleen zichtbaar voor de maker – en hier voor het beheer.",
     "muadm.skill_off": "De skill <b>Patroonherkenning</b> is uitgeschakeld – de tegel in het portaal verschijnt pas nadat u hem onder <b>Skills</b> inschakelt.",
     "muadm.list_h": "Analyses van alle gebruikers",

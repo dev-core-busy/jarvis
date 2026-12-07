@@ -146,6 +146,18 @@ def aufdecken_sicher(kennung):
         return {"__fehler__": type(e).__name__}
 
 
+def roh_zuordnung(kennung):
+    """Entschluesselter Rohinhalt eines Eintrags, an ``aufdecken`` VORBEI."""
+    for z in AF.DATEI.read_text(encoding="utf-8").splitlines():
+        try:
+            e = json.loads(z)
+            if e.get("id") == kennung:
+                return json.loads(AF._fernet().decrypt(e["daten"].encode()).decode())
+        except Exception as ex:  # noqa: BLE001
+            return {"__fehler__": type(ex).__name__}
+    return {}
+
+
 def arten(text, kats=R.KATEGORIEN):
     return [(t.art, text[t.start:t.ende]) for t in R.finden(text, kats)]
 
@@ -322,6 +334,22 @@ async def ablauf_huelle():
     check(eintraege and "Anna Schulz" in json.dumps(aufdecken_sicher(eintraege[0]["id"]), ensure_ascii=False),
           "Forensik deckt das Original auf")
     check("Anna Schulz" not in AF.DATEI.read_text(encoding="utf-8"), "Forensik-Datei ohne Klartext")
+    # P12 (Mythos, 2026-12-07): Geheimnisse nie im Original abgelegt. Gemessen am
+    # ENTSCHLUESSELTEN Rohinhalt (an ``aufdecken`` vorbei) – sonst saehe eine nur
+    # beim Lesen greifende Unterdrueckung wie eine Behebung an der Schreibstelle aus.
+    roh_z = roh_zuordnung(eintraege[0]["id"]) if eintraege else {}
+    geh = {n: v for n, v in roh_z.items() if isinstance(v, list) and len(v) > 1 and v[1] == "GEHEIMNIS"}
+    check(bericht and bericht["geheim"] >= 1 and len(geh) >= 1,
+          "Positivkontrolle P12: der Lauf hatte ein Geheimnis, die Ablage fuehrt es als Art", roh_z)
+    check("Sommer2026!" not in json.dumps(roh_z, ensure_ascii=False),
+          "P12: abgelegte Zuordnung enthaelt das Geheimnis nicht (Schreibstelle)")
+    check(all(v[0] == "" and len(v) > 2 and v[2] == len("Sommer2026!") for v in geh.values()) and geh,
+          "P12: Geheimnis nur mit Art und Laenge abgelegt", geh)
+    check(eintraege and eintraege[0].get("arten", {}).get("GEHEIMNIS", 0) >= 1,
+          "P12: Metadaten zaehlen das Geheimnis weiter", eintraege and eintraege[0].get("arten"))
+    auf = aufdecken_sicher(eintraege[0]["id"]) if eintraege else {}
+    check("Sommer2026!" not in json.dumps(auf, ensure_ascii=False) and "Anna Schulz" in json.dumps(auf, ensure_ascii=False),
+          "P12: Aufdecken zeigt Person, nicht das Geheimnis")
 
     # Zweiter Aufruf im selben Lauf: gleicher Platzhalter, Cache greift.
     p2 = Attrappe()
@@ -431,6 +459,26 @@ check(k and IBAN not in roh and "IBAN" in roh, "verschluesselt; offen nur Metada
 with sensibel.scope(True):
     check(AF.speichern({"benutzer": "x"}, {"IBAN_1": [IBAN, "IBAN"]}) == "", "sensibler Lauf: nichts abgelegt")
 check(aufdecken_sicher("0" * 16) is None, "unbekannte Kennung: None")
+# P12: direkt ueber speichern – Geheimnis weg, andere Art unveraendert.
+k2 = AF.speichern({"benutzer": "x"}, {"GEHEIMNIS_1": ["ghp_Xy12345678", "GEHEIMNIS"], "IBAN_1": [IBAN, "IBAN"]})
+r2 = roh_zuordnung(k2)
+check(r2.get("GEHEIMNIS_1") == ["", "GEHEIMNIS", 14] and r2.get("IBAN_1") == [IBAN, "IBAN"],
+      "P12: speichern legt Geheimnis nur als Art+Laenge ab, IBAN im Original", r2)
+# P12 Altbestand: ein Eintrag aus der Zeit vor der Behebung (Original im
+# Chiffrat) – aufdecken gibt das Original nicht mehr heraus.
+import secrets as _sec  # noqa: E402
+import time as _zeit  # noqa: E402
+alt_id = _sec.token_hex(8)
+with open(AF.DATEI, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps({"id": alt_id, "ts": _zeit.time(), "arten": {"GEHEIMNIS": 1, "PERSON": 1},
+                         "daten": AF._fernet().encrypt(json.dumps(
+                             {"GEHEIMNIS_1": ["altKennwort99", "GEHEIMNIS"],
+                              "PERSON_1": ["Anna Schulz", "PERSON"]}).encode()).decode()}) + "\n")
+check("altKennwort99" in json.dumps(roh_zuordnung(alt_id)),
+      "Positivkontrolle P12: Alteintrag traegt das Original im Chiffrat")
+a2 = aufdecken_sicher(alt_id) or {}
+check(a2.get("GEHEIMNIS_1") == ["", "GEHEIMNIS", 13] and a2.get("PERSON_1") == ["Anna Schulz", "PERSON"],
+      "P12: aufdecken unterdrueckt Geheimnis auch im Altbestand", a2)
 check(AF.prune_older_than(9e18) >= 2 and AF.liste(100) == [], "Frist raeumt ab")
 check(oct(AF.DATEI.stat().st_mode & 0o777) == "0o600", "Datei 0600", oct(AF.DATEI.stat().st_mode & 0o777))
 skill(True, forensik=False)

@@ -346,7 +346,9 @@ def nachrichten_aus_client(liste) -> list:
 # Nachverfolgung – rein deterministisch
 # ═══════════════════════════════════════════════════════════════════════════
 
-_PRAEFIX = re.compile(r"^\s*((re|aw|wg|fw|fwd|antw|tr|rv|sv)\s*(\[\d+\])?\s*:\s*)+", re.I)
+# ``(?:\[n\]\s*)?`` statt ``(\[n\])?\s*``: zwei ``\s*`` mit optionalem Teil
+# dazwischen waren mehrdeutig und damit quadratisch (Mythos 5.2 P13).
+_PRAEFIX = re.compile(r"^\s*((re|aw|wg|fw|fwd|antw|tr|rv|sv)\s*(?:\[\d+\]\s*)?:\s*)+", re.I)
 
 
 def _faden(kopf: dict) -> str:
@@ -573,16 +575,19 @@ async def auswerten(user: str, nachrichten: list, art: str, auftrag_text: str = 
             block = nachrichten[ab:ab + JE_AUFRUF]
             nonce = secrets.token_hex(4).upper()
             from backend.mail_runner import _markensicher  # noqa: PLC0415
+            # Fremdtext rahmen ausserhalb der Ereignisschleife (Mythos 5.2 P13).
             auftrag = (_VORSPANN.format(postfach=_markensicher(postfach or "Postfach des Benutzers"),
                                         nonce=nonce, sprache=_sprache(lang))
                        + "\n===== [%s] AUFGABE =====\n" % nonce + _ZWISCHEN_AUFTRAG
-                       + _nachrichten_block(block, nonce, ab + 1)
+                       + await asyncio.to_thread(_nachrichten_block, block, nonce, ab + 1)
                        + "\n\nGib jetzt AUSSCHLIESSLICH die Zusammenfassungen aus.\n")
             zwischen.append(_ohne_codeblock(await _modell(auftrag, _AUSWERTUNG_SYSTEM)))
     nonce = secrets.token_hex(4).upper()
-    text = _ohne_codeblock(await _modell(
-        auswertung_auftrag(nachrichten, art, nonce, postfach, auftrag_text, lang, zwischen),
-        _AUSWERTUNG_SYSTEM))
+    # Auftragsbau (Fremdtext entschaerfen) im Thread: er laeuft ueber bis zu
+    # TEXT_GESAMT Zeichen Fremdtext und gehoert nicht auf die Ereignisschleife (P13).
+    auftrag = await asyncio.to_thread(auswertung_auftrag, nachrichten, art, nonce, postfach,
+                                      auftrag_text, lang, zwischen)
+    text = _ohne_codeblock(await _modell(auftrag, _AUSWERTUNG_SYSTEM))
     if not text:
         raise MailFehler("Das Sprachmodell hat kein Ergebnis geliefert. Bitte erneut versuchen.",
                          "llm")
@@ -757,8 +762,10 @@ async def entwurf(user: str, roh: dict, postfach: str = "") -> dict:
             betreff=e["betreff"], text=(e["zitat"] + "\n" + e["auswahl"]).strip())],
             "Entwurf im Verfassen-Fenster")
 
-    roh_text = await _modell(entwurf_auftrag(e, nonce, postfach, stil, katalog, auto),
-                             _ENTWURF_SYSTEM)
+    # Auftragsbau (Auswahl und Zitat entschaerfen) im Thread, nicht auf der
+    # Ereignisschleife (Mythos 5.2 P13).
+    auftrag = await asyncio.to_thread(entwurf_auftrag, e, nonce, postfach, stil, katalog, auto)
+    roh_text = await _modell(auftrag, _ENTWURF_SYSTEM)
     if not roh_text:
         raise MailFehler("Das Sprachmodell hat keinen Text geliefert. Bitte erneut versuchen.",
                          "llm")

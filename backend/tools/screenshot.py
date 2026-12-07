@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import os
+import re
 from pathlib import Path
 from datetime import datetime
 
@@ -17,6 +18,38 @@ SCREENSHOT_TIMEOUT = 10
 
 def _get_env() -> dict:
     return os.environ.copy()
+
+
+# Befund Mythos 5.2 P14 (2026-12-07): ``filename`` und ``region`` kamen vom Modell
+# ungeprueft in eine Shell-Zeile (``scrot … {filepath}``) – ``a.png; id`` fuehrte
+# ``id`` als Dienstbenutzer aus, ohne Sandbox und ohne Bestaetigungskarte, auch
+# nach einer gelesenen Mail (``screenshot`` steht in ``wirkung._NACH_MAIL_FREI``).
+# Seitdem: keine Shell mehr (Argumentlisten), und beide Werte sind eng geprueft.
+# Der Dateiname ist EIN Pfadteil ohne Trenner und ohne fuehrenden Punkt/Strich –
+# er bleibt damit in SCREENSHOT_DIR und wird nie als Programmoption gelesen.
+_DATEINAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+_BEREICH = re.compile(r"\s*(\d{1,5})\s*,\s*(\d{1,5})\s*,\s*(\d{1,5})\s*,\s*(\d{1,5})\s*", re.ASCII)
+
+
+def dateiname_pruefen(filename: str) -> str | None:
+    """Gueltiger Dateiname (mit ``.png``) oder ``None``."""
+    name = str(filename or "")
+    if not _DATEINAME.fullmatch(name):
+        return None
+    if not name.lower().endswith(".png"):
+        name += ".png"
+    return name
+
+
+def bereich_pruefen(region: str) -> tuple[int, int, int, int] | None:
+    """``x,y,breite,hoehe`` als vier nicht-negative Ganzzahlen oder ``None``."""
+    m = _BEREICH.fullmatch(str(region or ""))
+    if not m:
+        return None
+    x, y, w, h = (int(g) for g in m.groups())
+    if w <= 0 or h <= 0:
+        return None
+    return x, y, w, h
 
 
 
@@ -59,11 +92,13 @@ class ScreenshotTool(BaseTool):
             "required": [],
         }
 
-    async def _run_cmd(self, cmd: str, env: dict) -> tuple[int, str, str]:
-        """Führt einen Befehl mit Timeout aus."""
+    async def _run_cmd(self, argv: list[str], env: dict) -> tuple[int, str, str]:
+        """Führt ein Programm OHNE Shell mit Timeout aus (Argumentliste)."""
+        proc = None
         try:
-            proc = await asyncio.create_subprocess_shell(
-                cmd,
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=env,
@@ -76,6 +111,8 @@ class ScreenshotTool(BaseTool):
                 stdout.decode("utf-8", errors="replace").strip(),
                 stderr.decode("utf-8", errors="replace").strip(),
             )
+        except (FileNotFoundError, PermissionError) as e:
+            return (-1, "", f"{argv[0]} nicht ausfuehrbar ({e})")
         except asyncio.TimeoutError:
             try:
                 proc.kill()
@@ -90,6 +127,21 @@ class ScreenshotTool(BaseTool):
         **kwargs,
     ) -> str:
         """Screenshot erstellen und als Base64 zurückgeben."""
+        # Pruefen VOR jeder Wirkung (Entsperren, Ordner anlegen).
+        if filename:
+            geprueft = dateiname_pruefen(filename)
+            if geprueft is None:
+                return ("Ungültiger Dateiname. Erlaubt sind Buchstaben, Ziffern, "
+                        "'.', '_' und '-' (höchstens 100 Zeichen, nicht mit '.' "
+                        "oder '-' am Anfang), z. B. 'fenster.png'.")
+            filename = geprueft
+        bereich = None
+        if region:
+            bereich = bereich_pruefen(region)
+            if bereich is None:
+                return ("Ungültiges Region-Format. Verwende: x,y,breite,höhe "
+                        "(vier ganze Zahlen, Breite und Höhe größer 0).")
+
         from backend.tools.desktop import desktop_bereit
         await desktop_bereit()
         self.SCREENSHOT_DIR.mkdir(exist_ok=True)
@@ -106,28 +158,33 @@ class ScreenshotTool(BaseTool):
         errors = []
 
         # Methode 1: scrot
-        if region:
-            parts = region.split(",")
-            if len(parts) == 4:
-                x, y, w, h = parts
-                cmd = f"scrot -a {x},{y},{w},{h} {filepath}"
-            else:
-                return "Ungültiges Region-Format. Verwende: x,y,breite,höhe"
+        if bereich:
+            argv = ["scrot", "-a", ",".join(str(v) for v in bereich), str(filepath)]
         else:
-            cmd = f"scrot --silent {filepath}"
+            argv = ["scrot", "--silent", str(filepath)]
 
-        rc, out, err = await self._run_cmd(cmd, env)
+        rc, out, err = await self._run_cmd(argv, env)
         if rc != 0 or not filepath.exists():
             errors.append(f"scrot: {err}")
             # Methode 2: import (ImageMagick) mit Timeout
-            cmd2 = f"import -window root -display {display} {filepath}"
-            rc2, out2, err2 = await self._run_cmd(cmd2, env)
+            rc2, out2, err2 = await self._run_cmd(
+                ["import", "-window", "root", "-display", display, str(filepath)], env)
             if rc2 != 0 or not filepath.exists():
                 errors.append(f"import: {err2}")
-                # Methode 3: xwd + ffmpeg/pnmtopng
-                tmp_xwd = str(filepath).replace(".png", ".xwd")
-                cmd3 = f"xwd -root -silent -display {display} > {tmp_xwd} && convert {tmp_xwd} {filepath} 2>&1; rm -f {tmp_xwd}"
-                rc3, out3, err3 = await self._run_cmd(cmd3, env)
+                # Methode 3: xwd + convert (frueher eine Shell-Zeile mit '>' und '&&')
+                tmp_xwd = filepath.with_suffix(".xwd")
+                try:
+                    rc3, out3, err3 = await self._run_cmd(
+                        ["xwd", "-root", "-silent", "-display", display,
+                         "-out", str(tmp_xwd)], env)
+                    if rc3 == 0:
+                        rc3, out3, err3 = await self._run_cmd(
+                            ["convert", str(tmp_xwd), str(filepath)], env)
+                finally:
+                    try:
+                        tmp_xwd.unlink()
+                    except OSError:
+                        pass
                 if rc3 != 0 or not filepath.exists():
                     errors.append(f"xwd+convert: {err3}")
 

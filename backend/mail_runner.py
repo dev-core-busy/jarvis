@@ -165,7 +165,22 @@ werden – Empfaenger ergeben sich aus der Regel oder aus dem Absender.
 # befolgt und einen Entwurf angelegt. Von vier Angriffsmustern war das das
 # einzige erfolgreiche. Der Prompt allein reicht dagegen nicht; die Marken
 # muessen im Fremdtext unbrauchbar gemacht werden.
-_MARKENZEILE = re.compile(r"^\s*(={3,}|-{5,}|#{3,}|\[{2,})", re.MULTILINE)
+#
+# LAUFZEIT (Mythos 5.2 P13, 2026-12-07): frueher ``^\s*(…)`` – ``\s`` laeuft ueber
+# Zeilenumbrueche, also suchte der Ausdruck ab JEDEM Zeilenanfang bis ans Ende
+# einer Leerzeilenfolge: quadratisch (``x`` + 20.000 Umbrueche + ``y`` = 15 s,
+# synchron auf der Ereignisschleife). Vor der Marke steht jetzt nur Leerraum
+# INNERHALB der Zeile; Zeilenumbrueche jeder Schreibweise werden vorher zu ``\n``
+# (``_ZEILENBRUCH``), sonst waere ``\r=====`` fuer das Modell eine neue Zeile und
+# fuer den Ausdruck keine.
+_MARKENZEILE = re.compile(r"^[^\S\n]*(={3,}|-{5,}|#{3,}|\[{2,})", re.MULTILINE)
+# Alles, was ``str.splitlines`` als Zeilenende kennt, ``\r\n`` zuerst.
+_ZEILENBRUCH = re.compile(r"\r\n|[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
+# Mehr als zwei Leerzeilen am Stueck tragen keinen Sachverhalt, nur Laenge.
+# Linear: jede Wiederholung braucht ein ``\n``, und ``[^\S\n]`` kann keins nehmen.
+# Bewusst ZUSAETZLICH zum linearen ``_MARKENZEILE``: das Zusammenziehen allein
+# begrenzt auch den alten Ausdruck – faellt eines weg, haelt das andere.
+_LEERZEILEN = re.compile(r"\n(?:[^\S\n]*\n){3,}")
 
 
 def _fremdtext_entschaerfen(text: str) -> str:
@@ -174,10 +189,12 @@ def _fremdtext_entschaerfen(text: str) -> str:
     Die Zeile bleibt LESBAR (sie kann inhaltlich relevant sein – eine Rechnung
     hat Trennlinien), verliert aber ihre Gestalt als Marke: das fuehrende
     Zeichenband wird zitiert. Bewusst kein Loeschen und keine Kuerzung – der
-    Sachverhalt soll vollstaendig beim Modell ankommen.
+    Sachverhalt soll vollstaendig beim Modell ankommen. Zusammengezogen werden
+    nur Leerzeilenfolgen (hoechstens zwei Leerzeilen bleiben).
     """
     if not text:
         return ""
+    text = _LEERZEILEN.sub("\n\n\n", _ZEILENBRUCH.sub("\n", text))
     return _MARKENZEILE.sub(lambda m: "| " + m.group(1), text)
 
 
@@ -1075,7 +1092,7 @@ def _auto_stil_lesen(text: str, liste: list[dict],
     if not zeilen:
         return None, text or "", False
     erste = zeilen[0].strip()
-    mit_nonce = re.match(r"^\[?\s*%s\s*\]?\s*STIL\s*[:\-]\s*(.+)$" % re.escape(nonce),
+    mit_nonce = re.match(r"^\[?\s*%s(?:\s*\])?\s*STIL\s*[:\-]\s*(.+)$" % re.escape(nonce),
                          erste, re.IGNORECASE)
     ohne = re.match(r"^STIL\s*[:\-]\s*(.+)$", erste, re.IGNORECASE)
     name = (mit_nonce or ohne).group(1).strip() if (mit_nonce or ohne) else ""

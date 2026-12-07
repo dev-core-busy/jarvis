@@ -14,6 +14,13 @@ wer, Kanal, Anzahl je Art, Herkunft.
   ``log_retention.run_all``.
 * Im SENSIBLEN Lauf wird nichts abgelegt (Senke, ``tests/test_sensibel.py``).
 * Jede Zeile traegt die Herkunft (``herkunft.ergaenzen``, ``tests/test_herkunft.py``).
+* GEHEIMNISSE (Art ``GEHEIMNIS``: Kennwoerter, Tokens, Schluessel) werden NIE
+  im Original abgelegt, nur Art und Laenge (Befund Mythos P12, 2026-12-07).
+  Bis dahin stand die ganze Zuordnung in der Ablage – und deren Schluessel
+  liegt beim Dienst, der Freigabe-Code schuetzt nur den HTTP-Weg. Damit
+  waere ``«GEHEIMNIS_n»`` doch umkehrbar gewesen, entgegen der Festlegung
+  „Geheimnisse nur einweg“. ``aufdecken`` unterdrueckt das Original auch in
+  Eintraegen von vorher (Altbestand bis zur Protokollfrist).
 """
 from __future__ import annotations
 
@@ -32,6 +39,27 @@ SCHLUESSEL_MODUS = 0o600
 DATEI_MODUS = 0o600
 
 _lock = threading.Lock()
+
+# Art der Geheimnisse – gleicher Wert wie ``anonymisierer.GEHEIM`` (hier nicht
+# importiert: das Modul zieht Erkennung und Provider-Huelle nach sich).
+GEHEIM = "GEHEIMNIS"
+
+
+def _ohne_geheimnisse(zuordnung: dict) -> dict:
+    """Zuordnung, in der fuer Art ``GEHEIMNIS`` statt des Originals nur
+    ``["", "GEHEIMNIS", laenge]`` steht. Alles andere unveraendert."""
+    raus = {}
+    for name, v in zuordnung.items():
+        werte = list(v) if isinstance(v, (list, tuple)) else [v, ""]
+        orig = werte[0] if werte else ""
+        art = werte[1] if len(werte) > 1 else ""
+        if art == GEHEIM:
+            laenge = werte[2] if len(werte) > 2 and isinstance(werte[2], int) and not orig \
+                else len(str(orig or ""))
+            raus[name] = ["", GEHEIM, laenge]
+        else:
+            raus[name] = [orig, art]
+    return raus
 
 
 def _fernet():
@@ -52,8 +80,9 @@ def speichern(meta: dict, zuordnung: dict) -> str:
     """Eine Zeile anhaengen; Rueckgabe: Kennung (``""`` = nichts abgelegt)."""
     if _sensibel() or not zuordnung:
         return ""
+    zuordnung = _ohne_geheimnisse(zuordnung)
     arten: dict = {}
-    for _name, (_orig, art) in zuordnung.items():
+    for _name, (_orig, art, *_rest) in zuordnung.items():
         arten[art] = arten.get(art, 0) + 1
     eintrag = {
         "id": secrets.token_hex(8),
@@ -102,10 +131,12 @@ def liste(n: int = 200, benutzer: str = "") -> list:
 
 
 def aufdecken(kennung: str) -> dict | None:
-    """Zuordnung ``{"PERSON_1": [original, art]}`` oder None (unbekannt)."""
+    """Zuordnung ``{"PERSON_1": [original, art]}`` oder None (unbekannt).
+    Geheimnisse nur als ``["", "GEHEIMNIS", laenge]`` – auch aus Altbestand."""
     for e in _lesen():
         if e.get("id") == kennung:
-            return json.loads(_fernet().decrypt(str(e.get("daten") or "").encode()).decode())
+            roh = json.loads(_fernet().decrypt(str(e.get("daten") or "").encode()).decode())
+            return _ohne_geheimnisse(roh if isinstance(roh, dict) else {})
     return None
 
 

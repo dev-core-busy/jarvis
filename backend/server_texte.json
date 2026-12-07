@@ -500,6 +500,12 @@
    "nl": "De spraakuitvoer duurde te lang."
   },
   {
+   "de": "Die Sprachausgabe ist gerade ausgelastet. Bitte gleich noch einmal versuchen.",
+   "en": "Speech output is busy right now. Please try again in a moment.",
+   "fr": "La synthèse vocale est actuellement saturée. Veuillez réessayer dans un instant.",
+   "nl": "De spraakuitvoer is op dit moment overbelast. Probeer het zo meteen opnieuw."
+  },
+  {
    "de": "Die Stimme konnte nicht heruntergeladen werden. Ist das Modell-Archiv im Ausgangsfilter freigegeben?",
    "en": "The voice could not be downloaded. Is the model archive allowed in the outbound filter?",
    "fr": "La voix n’a pas pu être téléchargée. L’archive des modèles est-elle autorisée dans le filtre sortant ?",

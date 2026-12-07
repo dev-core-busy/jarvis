@@ -125,6 +125,10 @@ if B.PROJECT_ROOT != JARVIS or B.ABLAGE != ABLAGE:
 import pwd  # noqa: E402
 DIENST = pwd.struct_passwd(("dienst", "x", DUID, DGID, "", str(SAND), "/bin/sh"))
 B.dienstkonto = lambda: DIENST
+# Echte Prozessbeendigung (loginctl, pkill) nie im Waechter – die Attrappe vermerkt
+# den Aufruf und ob die Wurzel in diesem Moment schon root gehoerte (P3).
+BEENDET = []
+B.dienstprozesse_beenden = lambda: BEENDET.append(os.lstat(B.PROJECT_ROOT).st_uid)
 B._konf_setzen = lambda w: KONF.write_text(f"QUELLE=github\nCODE_SCHUTZ={w}\n")
 
 
@@ -217,6 +221,12 @@ def installation():
     pc = JARVIS / f"backend/__pycache__/main.{sys.implementation.cache_tag}.pyc"
     pc.parent.mkdir()
     pc.write_bytes(roh)
+    # Dasselbe fuer eine Datei, die das Zuruecksetzen NICHT anfasst: bei main.py haengt
+    # "gilt als aktuell" an der Uhr (neue Sekunde = ohnehin neu uebersetzt).
+    q2 = JARVIS / "backend/__init__.py"
+    (JARVIS / f"backend/__pycache__/__init__.{sys.implementation.cache_tag}.pyc").write_bytes(
+        importlib._bootstrap_external._code_to_timestamp_pyc(compile("untergeschoben = 2", "__init__.py", "exec"),
+                                                             int(q2.stat().st_mtime), q2.stat().st_size))
     schreibe(JARVIS / "skills/eigen/main.py")
     schreibe(JARVIS / "lose.py")
     schreibe(JARVIS / "services/whatsapp-bridge/node_modules/p/index.js")
@@ -239,9 +249,12 @@ print("2. Eigentuemer setzen")
 installation()
 check("Positivkontrolle: vorher kann der Dienst seinen Code aendern", als_dienst("open(W+'/backend/main.py','a').write('#')\nprint('geschrieben')") == "geschrieben")
 check("… und gilt nicht als gesperrt", als_dienst("from pathlib import Path\nfrom backend import code_schutz as c\nprint(c.gesperrt(Path(W)))") == "False")
-n1 = B.eigner_setzen()
-n2 = B.eigner_setzen()
-check("erster Lauf aendert, zweiter nicht", n1 > 10 and n2 == 0, (n1, n2))
+# Abgefangen: seit P2 bricht eigner_setzen mit Fehler ab, wenn die Ordner ueber einer
+# Ausnahme nicht root gehoeren – das ist dann ein FAIL, kein Absturz ohne Bilanz.
+n1, f1 = sicher(B.eigner_setzen)
+n2, f2 = sicher(B.eigner_setzen)
+check("eigner_setzen laeuft auf einem Bestandsserver durch", f1 is None and f2 is None, (f1, f2))
+check("erster Lauf aendert, zweiter nicht", (n1 or 0) > 10 and n2 == 0, (n1, n2))
 
 
 def o(r):
@@ -263,6 +276,30 @@ check("abweichung() nennt eine Datei des Dienstes", B.abweichung() == "skills/al
 B.eigner_setzen(nur_code=True)
 os.chmod(JARVIS / "backend", 0o777)
 check("… und einen fuer alle beschreibbaren Ordner", B.abweichung() == "backend", B.abweichung())
+B.eigner_setzen(nur_code=True)
+
+print("2b. Ausnahmen nur in root-eigenen Ordnern, ohne Verweisen zu folgen (P2)")
+installation()
+ROOTORDNER = SAND / "rootordner"
+ROOTORDNER.mkdir()
+shutil.rmtree(JARVIS / "services/whatsapp-bridge")
+(JARVIS / "services/whatsapp-bridge").symlink_to(ROOTORDNER)
+os.lchown(JARVIS / "services/whatsapp-bridge", DUID, DGID)
+check("Positivkontrolle: der Verweis zeigt in einen root-Ordner", os.lstat(ROOTORDNER).st_uid == 0
+      and (JARVIS / "services/whatsapp-bridge").resolve() == ROOTORDNER)
+_, f = sicher(B.eigner_setzen)
+check("Verweis als Elternordner einer Ausnahme: Abbruch mit Grund", isinstance(f, B.Fehler) and "Verweis" in str(f), f)
+check("… und root legt im Ziel des Verweises nichts an", not list(ROOTORDNER.iterdir()), list(ROOTORDNER.iterdir()))
+installation()
+VORGABEN = JARVIS / "ai-mouse/src/AiMouse/Configuration/Vorgaben.cs"
+check("Positivkontrolle: Vorgaben.cs fehlt, ihr Ordner gehoert dem Dienst",
+      not VORGABEN.exists() and os.lstat(VORGABEN.parent).st_uid == DUID)
+_, f = sicher(B.ausnahmen_anlegen, DUID, DGID)
+check("in einem Ordner des Dienstes legt root nichts an", isinstance(f, B.Fehler) and not VORGABEN.exists(), f)
+_, f = sicher(B.eigner_setzen)
+check("eigner_setzen legt Ausnahmen erst an, wenn die Ordner darueber root gehoeren",
+      f is None and VORGABEN.is_file() and os.lstat(VORGABEN).st_uid == DUID and os.lstat(VORGABEN.parent).st_uid == 0, f)
+check("… neue Datei ohne fremdes Schreibrecht", stat.S_IMODE(os.lstat(VORGABEN).st_mode) == 0o644, oct(os.lstat(VORGABEN).st_mode))
 B.eigner_setzen(nur_code=True)
 
 print("3. Als Dienst")
@@ -410,6 +447,9 @@ check("Eingeschleustes ist aussortiert und benannt", not (JARVIS / "backend/boes
       and "backend/boese.py" in lauf.d["aussortiert"] and list((ABLAGE / "aussortiert").rglob("boese.py")), lauf.d["aussortiert"])
 pyc = JARVIS / f"backend/__pycache__/main.{sys.implementation.cache_tag}.pyc"
 check("Bytecode ist neu und von root", pyc.is_file() and b"untergeschoben" not in pyc.read_bytes() and os.lstat(pyc).st_uid == 0)
+pyc2 = JARVIS / f"backend/__pycache__/__init__.{sys.implementation.cache_tag}.pyc"
+check("… auch fuer eine unveraenderte Datei, deren alter Bytecode als aktuell galt",
+      pyc2.is_file() and b"untergeschoben" not in pyc2.read_bytes() and os.lstat(pyc2).st_uid == 0)
 check("Betriebsdaten unberuehrt", "beta" in (JARVIS / "data/settings.json").read_text() and (JARVIS / ".env").read_text() == "A=1\n")
 rufe = RUFE.read_text().splitlines()
 check("Dienst angehalten, dann gestartet", [r for r in rufe if r.startswith(("stop", "start"))] == ["stop jarvis.service", "start jarvis.service"], rufe)
@@ -436,6 +476,73 @@ check("Ausschalten: Schalter aus, der ganze Baum gehoert wieder dem Dienst", f i
 r = als_dienst("import subprocess\nprint(subprocess.run(['git','-C',W,'config','--get-regexp','^(core.sshcommand|remote.origin.url)'],capture_output=True,text=True).stdout.strip())")
 check("… mit dem Zugang von vorher, nicht mit dem Schluessel von root", r == f"remote.origin.url {BARE}", r)
 check("… und der Dienst fuehrt sein Update wieder selbst aus", als_dienst("open(W+'/backend/main.py','a').write('#')\nprint('ok')") == "ok")
+
+print("7b. Tausch von .git waehrend der Umstellung (P3)")
+UMLEGEN_ECHT = B._umlegen
+ANGRIFF = []
+
+
+def _umlegen_mit(angriff):
+    def f(von, nach):
+        UMLEGEN_ECHT(von, nach)
+        if Path(nach) == JARVIS / ".git" and Path(von).parent.name == "klon":
+            ANGRIFF.append(angriff())
+    return f
+
+
+def als_dienst_tauschen():
+    return als_dienst("import os\nos.rename(W+'/.git',W+'/.git-weg')\nos.mkdir(W+'/.git')\n"
+                      "open(W+'/.git/config','w').write('[core]\\n\\tfsmonitor = /bin/false-boese\\n')\nprint('getauscht')")
+
+
+B._umlegen = _umlegen_mit(als_dienst_tauschen)
+BEENDET.clear()
+try:
+    lauf, f = umstellen(True)
+finally:
+    B._umlegen = UMLEGEN_ECHT
+check("Positivkontrolle: der Tausch wurde versucht", len(ANGRIFF) == 1, ANGRIFF)
+check("der Dienst kann .git nach dem Anhalten nicht mehr tauschen", ANGRIFF[-1:] and ANGRIFF[-1].startswith("FEHLER: PermissionError"), ANGRIFF)
+check("… die Umstellung laeuft durch, .git ist der Klon", f is None and "fsmonitor" not in (JARVIS / ".git/config").read_text()
+      and not (JARVIS / ".git-weg").exists(), f)
+check("Dienstprozesse beendet – erst NACHDEM die Wurzel root gehoerte", BEENDET == [0], BEENDET)
+
+
+def als_root_tauschen():
+    os.rename(JARVIS / ".git", SAND / "git-klon-weg")
+    (JARVIS / ".git").mkdir()
+    (JARVIS / ".git/config").write_text("[core]\n\tfsmonitor = /bin/false-boese\n")
+    os.chown(JARVIS / ".git", DUID, DGID)
+    return "getauscht"
+
+
+B._umlegen = _umlegen_mit(als_root_tauschen)
+try:
+    lauf, f = umstellen(True)
+finally:
+    B._umlegen = UMLEGEN_ECHT
+    shutil.rmtree(SAND / "git-klon-weg", ignore_errors=True)
+check("ein trotzdem getauschtes .git wird nach dem Eigentuemerwechsel erkannt",
+      isinstance(f, B.Fehler) and "ausgetauscht" in str(f), f)
+check("… und die Umstellung zurueckgenommen", echt_konf()["CODE_SCHUTZ"] == "aus"
+      and not [x for x in JARVIS.rglob("*") if os.lstat(x).st_uid != DUID])
+
+# root-git ohne Hooks und fsmonitor, auch in einem .git, das vorher dem Dienst gehoerte
+SPUR = SAND / "fsmonitor-lief"
+FSM = SAND / "fsmonitor.sh"
+FSM.write_text(f"#!/bin/sh\ntouch {SPUR}\nexit 1\n")
+FSM.chmod(0o755)
+PR = SAND / "probe-repo"
+git("init", "-q", str(PR), wurzel=SAND)
+schreibe(PR / "a.txt")
+git("add", "a.txt", wurzel=PR)
+git("config", "core.fsmonitor", str(FSM), wurzel=PR)
+subprocess.run(["git", "-C", str(PR), "status", "--porcelain"], capture_output=True)
+check("Positivkontrolle: gewoehnliches git fuehrt den fsmonitor aus", SPUR.exists())
+SPUR.unlink(missing_ok=True)
+B._git("status", "--porcelain", wurzel=PR, still=True)
+B._git("update-index", "-q", "--refresh", wurzel=PR, still=True)
+check("B._git fuehrt ihn nicht aus", not SPUR.exists())
 
 # Die Gesundheitsprobe selbst: gegen einen echten TLS-Server mit dem Zertifikat des Dienstes
 import http.server  # noqa: E402

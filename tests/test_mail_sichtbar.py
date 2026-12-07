@@ -203,12 +203,87 @@ GEMEIN = {
     "Anfuehrungszeichen": "<p " + 'a="' * 100000,
     "Regeln mal Vorfahren": "<style>" + ".a .b .c .d .e{color:red}" * 3000 + "</style>" + '<div class="e d c b">' * 400 + "x",
 }
+# Befund Mythos 5.2, P1 (2026-12-07): quadratische Ausdruecke, alte Fassung
+# 4,9 / 18,8 / 4,2 s; die Liste belegte 235 MB.
+GEMEIN.update({
+    "Laenge aus 20.000 Ziffern": '<p style="font-size:' + "1" * 20000 + '!">x</p>',
+    # Im Deklarationswert deckelt WERT_MAX; die @media-Bedingung ist ungedeckelt,
+    # dort traegt allein das eindeutige Laengenmuster (alt 4,8 s bei 10.000).
+    "Laenge in @media aus 20.000 Ziffern": "<style>@media (min-width:" + "1" * 20000
+                                           + "!){p{color:red}}</style><p>x</p>",
+    "Auswahl mit 20.000 Leerzeichen": "<style>a" + " " * 20000 + "b{color:red}</style><p>x</p>",
+    "Auswahlliste aus 100.000 Selektoren": "<style>" + ",".join("a%d" % i for i in range(100000))
+                                           + "{color:red}</style><p>x</p>",
+})
+# Gemessen an der Pruefung SELBST (im eigenen Prozess, Rechenzeit) – ueber
+# ``aus_html`` liefe es im Kindprozess, und dessen Zeit saehe ``process_time``
+# hier nicht: die Messung waere trivial gruen.
 for name, html in GEMEIN.items():
     t0 = time.process_time()
-    S.aus_html(html)
+    S._aus_html_direkt(html)
     d = time.process_time() - t0
     # Rechenzeit des Prozesses, nicht Wanduhr; quadratisch waeren es Minuten.
-    check(d < 20, f"{name}: {d:.1f} s", f"{d:.1f}")
+    # ``SCHRITTE_MAX`` erlaubt grob zwei bis drei Sekunden; quadratisch waeren es Minuten.
+    check(d < 10, f"{name}: {d:.2f} s", f"{d:.2f}")
+
+r = S._Regeln()
+r.einlesen(".q{color:red}" * (S.REGELN_MAX + 1) + ".x{display:none}")
+check(r.anzahl == S.REGELN_MAX and r.voll, "REGELN_MAX zaehlt je Auswahl, Ueberlauf wird vermerkt", r.anzahl)
+e = S._aus_html_direkt("<style>" + ",".join(".q%d" % i for i in range(S.REGELN_MAX + 1))
+                       + "{color:red}</style><p>Rechnung</p>")
+check(e.ungeprueft and "Rechnung" in e.text, "zu viele Regeln: als ungeprueft gemeldet")
+lang = "html body " + "div " * 200 + ".h{display:none}"
+e = S._aus_html_direkt(f"<style>{lang}</style>" + V + f'<span class="h">{G}</span>')
+check(G not in e.text and "Rechnung" in e.text, "ueberlange Auswahl greift weiter (letztes Glied bleibt)", e.text)
+e = S._aus_html_direkt(V + f'<span style="font-size:0{"0" * 500}px">{G}</span>')
+check(G not in e.text, "ueberlanger Wert: Versteck bleibt erkannt", e.text)
+e = S._aus_html_direkt(V + f'<span style="color:white {" " * 300}!important">{G}</span>')
+check(G not in e.text, "!important hinter langem Leerraum erkannt", e.text)
+
+print("\n── 5b. Kindprozess mit Frist (P1) ──")
+gross = V + f'<div style="display:none">{G}</div>' + "<p>Zeile</p>" * (S.DIREKT_MAX // 10)
+check(len(gross) > S.DIREKT_MAX, "Positivkontrolle: Probe liegt ueber DIREKT_MAX")
+e = S.aus_html(gross)
+d = S._aus_html_direkt(gross)
+check(not e.zurueckgehalten and e.text == d.text and e.weg == d.weg and G not in e.text,
+      "Kindprozess liefert dasselbe wie die Pruefung selbst", (e.zurueckgehalten, e.weg, d.weg))
+aufruf = []
+alt_run = S.subprocess.run
+S.subprocess.run = lambda *a, **k: (aufruf.append(a), alt_run(*a, **k))[1]
+try:
+    S.aus_html(gross)
+    S.aus_html(V)
+finally:
+    S.subprocess.run = alt_run
+check(len(aufruf) == 1, "nur die grosse Mail geht in den Kindprozess", len(aufruf))
+langsam = "<style>" + ".a .b .c .d .e{color:red}" * 3000 + "</style>" + '<div class="e d c b">' * 400 + V + G
+alt_zeit = S.ZEIT_S
+S.ZEIT_S = 1
+try:
+    t0 = time.time()
+    e = S.aus_html(langsam)
+    dauer = time.time() - t0
+finally:
+    S.ZEIT_S = alt_zeit
+check(e.zurueckgehalten and not e.text and dauer < 5, f"Frist abgelaufen: kein Text, nach {dauer:.1f} s", e)
+check("nicht übernommen" in S.hinweis(e), "Frist abgelaufen: der Hinweis sagt es", S.hinweis(e))
+# Die Wanduhr-Frist selbst: der CPU-Deckel im Kind greift oben zuerst, deshalb
+# hier der Ablauf von ``subprocess.run`` hergestellt.
+def _abgelaufen(*a, **k):
+    raise S.subprocess.TimeoutExpired(a[0], k.get("timeout"))
+
+
+for name, attrappe in (("Wanduhr-Frist", _abgelaufen),
+                       ("Kind endet mit Fehler",
+                        lambda *a, **k: S.subprocess.CompletedProcess(a[0], -9, b"", None)),
+                       ("Kind antwortet unlesbar",
+                        lambda *a, **k: S.subprocess.CompletedProcess(a[0], 0, b"{kaputt", None))):
+    S.subprocess.run = attrappe
+    try:
+        e = S.aus_html(langsam)
+    finally:
+        S.subprocess.run = alt_run
+    check(e.zurueckgehalten and not e.text and not e.verborgen, f"{name}: kein Text", e)
 e = S.aus_html("<p>Anfang</p>" + "x" * (S.HTML_MAX + 10))
 check(e.gekuerzt and "Anfang" in e.text and "Anfang" in S.hinweis(e), "zu grosse Mail: Anfang gelesen und gesagt")
 alt = S._Leser.feed

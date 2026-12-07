@@ -21,6 +21,7 @@ TREFFER: ``Treffer(start, ende, art)``; die Kategorie liefert ``KATEGORIE``.
 """
 from __future__ import annotations
 
+import bisect
 import re
 from dataclasses import dataclass
 
@@ -154,9 +155,16 @@ _GEHEIM_SCHLUESSEL = re.compile(
 )
 _BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+(?P<w>[A-Za-z0-9_\-\.=+/]{12,})")
 # Kennwort in einer Adresse: scheme://benutzer:KENNWORT@host
-_URL_KENNWORT = re.compile(r"[a-z][a-z0-9+.\-]*://[^\s:/@]+:(?P<w>[^\s@/]+)@", re.I)
+# Linear (Befund Mythos 5.2, P4, 2026-12-07): ein Versuch begann an JEDER Stelle eines
+# Buchstabenlaufs und las ihn bis zum Ende – 10.000 x "a" = 0,5 s, 40.000 = 7,6 s auf
+# der Ereignisschleife. Das Schema ist jetzt auf 32 Zeichen gedeckelt (laenger ist
+# keines), damit liest jeder Versuch hoechstens so weit.
+_URL_KENNWORT = re.compile(r"[a-z][a-z0-9+.\-]{0,31}://[^\s:/@]{1,256}:(?P<w>[^\s@/]+)@", re.I)
 
-_EMAIL = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
+# Beginnt nur am Anfang eines Laufs (P4). Der Name vor dem @ darf Umlaute tragen –
+# mit der Rueckschau haette ``mueller`` sonst gar nicht mehr getroffen (vorher nur
+# ab dem Punkt dahinter).
+_EMAIL = re.compile(r"(?<![\w.%+\-])[\w.%+\-]+@[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,}\b")
 # Telefon: + oder 0 am Anfang, 7–15 Ziffern, Trenner erlaubt. Ohne fuehrende
 # 0/+ (Bestell-, Rechnungsnummern) kein Treffer.
 _TELEFON = re.compile(r"(?<![\w+])(?:\+|00)?(?:\(?0?\d{1,5}\)?[\s/\-]?)\d[\d\s/\-]{4,16}\d(?!\w)")
@@ -173,11 +181,16 @@ _DATUM = r"(?:\d{1,2}\.\s?\d{1,2}\.\s?(?:19|20)?\d{2}|(?:19|20)\d{2}-\d{2}-\d{2}
 _GEBURT = re.compile(
     r"(?i)\b(?:geb\.|geboren(?:\s+am)?|geburtsdatum|geburtstag|date of birth|dob|born)"
     r"\s*[:=]?\s*(?P<w>" + _DATUM + r")")
+# Ein Wort der Strasse. Hoechstens fuenf Woerter, je 40 Zeichen (P4): ungedeckelt las
+# jeder Versuch alle folgenden Woerter und ging sie rueckwaerts durch – "Ab-" x 10.000
+# kostete 7,5 s. Gedeckelt ist der Aufwand je Versuch fest, auch wenn der Bindestrich
+# Wortzeichen UND Trenner sein kann (gemessen, Waechter test_anonymisierer).
+_STR_WORT = r"[A-ZÄÖÜ][a-zäöüß\-]{1,40}"
 _STRASSE = re.compile(
-    r"\b[A-ZÄÖÜ][a-zäöüß\-]+(?:[\s\-][A-ZÄÖÜ][a-zäöüß\-]+)*"
+    r"\b" + _STR_WORT + r"(?:[\s\-]" + _STR_WORT + r"){0,4}"
     r"(?:stra(?:ß|ss)e|str\.|weg|gasse|allee|platz|ring|damm|ufer|chaussee|steig|pfad)"
-    r"\s+\d{1,4}\s?[a-zA-Z]?"
-    r"(?:\s*,?\s*\d{5}\s+[A-ZÄÖÜ][a-zäöüß\-]+(?:\s[A-ZÄÖÜ][a-zäöüß\-]+)?)?")
+    r"\s{1,5}\d{1,4}\s?[a-zA-Z]?"
+    r"(?:\s{0,5},?\s{0,5}\d{5}\s{1,5}[A-ZÄÖÜ][a-zäöüß\-]{1,40}(?:\s[A-ZÄÖÜ][a-zäöüß\-]{1,40})?)?")
 # Namen ueber eine Anrede/Rolle: der Name SELBST ist der Treffer.
 _ANREDE_NAME = re.compile(
     r"\b(?:Herrn?|Frau|Dr\.|Prof\.|Patient(?:in)?|Klient(?:in)?|Mandant(?:in)?|"
@@ -261,9 +274,17 @@ def bereinigen(treffer) -> list[Treffer]:
     Startposition sortiert."""
     sortiert = sorted(set(treffer), key=lambda t: (t.kategorie != "geheimnis", -(t.ende - t.start),
                                                    _RANG.get(t.kategorie, 9), t.start))
+    # Belegte Bereiche sortiert und ueberlappungsfrei: es genuegt, die beiden
+    # Nachbarn zu pruefen (P4 – der Vergleich mit ALLEN war bei vielen Treffern
+    # quadratisch, 80.000 Zeichen aus 'token="' = 1,1 s).
+    anfaenge: list[int] = []
     belegt: list[Treffer] = []
     for t in sortiert:
-        if any(t.start < b.ende and b.start < t.ende for b in belegt):
+        i = bisect.bisect_right(anfaenge, t.start)
+        if i and belegt[i - 1].ende > t.start:
             continue
-        belegt.append(t)
-    return sorted(belegt, key=lambda t: t.start)
+        if i < len(belegt) and belegt[i].start < t.ende:
+            continue
+        anfaenge.insert(i, t.start)
+        belegt.insert(i, t)
+    return belegt

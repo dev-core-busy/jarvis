@@ -1162,7 +1162,8 @@ async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
         # Outlook-Add-in (Punkt e): die Nachricht hat das Add-in selbst aus
         # Exchange gelesen – der Server oeffnet KEIN Postfach und braucht dafuer
         # weder Kennwort noch Serverzugriff.
-        n = _nachricht_aus_addin(nachricht)
+        # Thread: die Sichtbarkeitspruefung wartet bis zu ``mail_sichtbar.ZEIT_S`` (P1).
+        n = await asyncio.to_thread(_nachricht_aus_addin, nachricht)
         postfach_adresse = (postfach or "").strip()[:254] or "(Postfach des Benutzers)"
     else:
         konto = mail_accounts.konto_fuer(user, trotz_aussetzer=True)
@@ -1434,7 +1435,7 @@ async def vorlage_auswerten(user: str, vorlage_id: str, nachricht: dict,
         raise MailFehler("Die Vorlage wurde nicht gefunden.", "eingabe")
     if not isinstance(nachricht, dict):
         raise MailFehler("Es fehlt die Nachricht.", "eingabe")
-    n = _nachricht_aus_addin(nachricht)
+    n = await asyncio.to_thread(_nachricht_aus_addin, nachricht)
     postfach_adresse = (postfach or "").strip()[:254] or "(Postfach des Benutzers)"
 
     # Sichtbarkeit VOR dem Lauf – wie beim Antwortvorschlag, nie sperrend.

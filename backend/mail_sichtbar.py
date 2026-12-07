@@ -30,13 +30,27 @@ Angreifer gegen einen einfachen Stapel ausspielen kann (wieder geoeffnete
 Formatierung, Tabellenzellen als Grenze, das ERSTE doppelte Attribut gewinnt,
 Kommentarende wie im Browser). Im Zweifel gilt Text als unsichtbar.
 
+LAEUFT IM EIGENEN PROZESS (Befund Mythos 5.2, P1, 2026-12-07): einzelne
+Ausdruecke liefen quadratisch (``font-size:`` + 20.000 Ziffern = 12 s), und der
+Ausdruck haelt den GIL – ein Thread schuetzt die Ereignisschleife nicht. Seitdem
+sind die bekannten Stellen linear UND ``aus_html`` rechnet alles ueber
+``DIREKT_MAX`` Zeichen in einem Kindprozess mit harter Frist (``ZEIT_S``),
+Speicher- und CPU-Grenze. Laeuft die Frist ab, kommt KEIN Text zurueck
+(``zurueckgehalten``) – sonst waere „langsam machen" der Weg, versteckten Text
+doch ans Modell zu bringen.
+
 Nur Standardbibliothek, ohne Postfach pruefbar (``tests/test_mail_sichtbar.py``).
 """
 
 from __future__ import annotations
 
+import json
+import os
 import re
-from dataclasses import dataclass
+import subprocess
+import sys
+import threading
+from dataclasses import asdict, dataclass, fields
 from html.parser import HTMLParser
 
 # Deckel: darueber wird abgeschnitten (und gesagt). Eingebettete Bilder zaehlen
@@ -51,6 +65,16 @@ VERBORGEN_MAX = 20_000
 # wird NICHT ungeprueft weitergelesen, sondern abgeschnitten – die Mail bestimmt
 # sonst, wie lange der Dienst an ihr rechnet.
 SCHRITTE_MAX = 4_000_000
+# Laenge eines Deklarationswerts und einer Auswahlregel (P1): laenger schreibt sie
+# keine Mailvorlage, und jede Rechnung darauf bleibt damit klein.
+WERT_MAX = 200
+AUSWAHL_MAX = 500
+# Bis hierher wird im eigenen Prozess gerechnet (kurze Mails, Signaturen) – darueber
+# im Kindprozess mit Frist, Speicher- und CPU-Grenze.
+DIREKT_MAX = 2000
+ZEIT_S = 10
+SPEICHER_BYTES = 1024 ** 3
+GLEICHZEITIG = 4
 
 SCHRIFT_MIN_PX = 2 * 96 / 72        # 2 Punkt
 KONTRAST_MIN = 1.25                 # #e5e5e5 auf Weiss; #999 hat 2,8
@@ -67,6 +91,8 @@ class Ergebnis:
     weg: int = 0            # Zeichen (ohne Leerraum), die im Original unsichtbar sind
     gekuerzt: bool = False
     ungeprueft: bool = False
+    # Pruefung nicht in der Frist fertig: der Text wurde NICHT uebernommen.
+    zurueckgehalten: bool = False
     # Der entfernte Text selbst – NUR fuer Pruefungen im Server (Protokoll,
     # Ausgangspruefung einer Weiterleitung), nie fuer ein Modell.
     verborgen: str = ""
@@ -83,6 +109,9 @@ def hinweis(e: "Ergebnis") -> str:
         teile.append("sehr große Nachricht, nur der Anfang wurde gelesen")
     if e.ungeprueft:
         teile.append("der Text konnte nicht auf unsichtbare Stellen geprüft werden")
+    if e.zurueckgehalten:
+        teile.append("die Nachricht war zu aufwendig auf unsichtbare Stellen zu prüfen, ihr Text "
+                     "wurde deshalb nicht übernommen – bitte im Mailprogramm lesen")
     return "; ".join(teile)
 
 
@@ -209,7 +238,9 @@ def kontrast(a, b) -> float:
     return (x + 0.05) / (y + 0.05)
 
 
-_LAENGE = re.compile(r"^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z%]*)$")
+# Eindeutig (P1): ``\d+\.?\d*`` zerlegte eine Ziffernfolge auf n Arten und lief
+# vor einem nicht passenden Zeichen quadratisch zurueck.
+_LAENGE = re.compile(r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*([a-z%]*)$")
 _EINHEIT = {"px": 1.0, "": 1.0, "pt": 96 / 72, "pc": 16.0, "in": 96.0, "cm": 96 / 2.54,
             "mm": 96 / 25.4, "q": 96 / 101.6}
 
@@ -304,8 +335,11 @@ def deklarationen(css: str) -> list:
         if not trenner or n not in _EIGENSCHAFTEN:
             continue
         w = w.strip()
-        wichtig = bool(_WICHTIG.search(w))
-        raus.append((n, " ".join(_WICHTIG.sub("", w).lower().split()), wichtig))
+        # ``!important`` steht am Ende; nur dort suchen, dann den Wert deckeln (P1).
+        wichtig = bool(_WICHTIG.search(w[-40:]))
+        if wichtig:
+            w = _WICHTIG.sub("", w[-40:]).join((w[:-40], ""))
+        raus.append((n, " ".join(w[:WERT_MAX * 4].lower().split())[:WERT_MAX], wichtig))
     return raus
 
 
@@ -411,6 +445,20 @@ class _Glied:
         return True
 
 
+def _auswahl_kuerzen(auswahl: str) -> str:
+    """Leerraum zusammenziehen und Ueberlanges kuerzen, BEVOR zerlegt wird (P1).
+
+    Gekuerzt wird von VORN: es bleibt das letzte Glied, die Regel trifft dann
+    mehr Elemente als im Browser – im Zweifel unsichtbar. Vorn abzuschneiden
+    liesse eine lange Vorfahrenkette zum Versteck werden, weil die Regel dann
+    gar nicht mehr griffe."""
+    a = " ".join(auswahl.split())
+    if len(a) <= AUSWAHL_MAX:
+        return a
+    letztes = re.split(r"[\s>+~]", a)[-1]
+    return letztes if 0 < len(letztes) <= AUSWAHL_MAX else "*"
+
+
 class _Regeln:
     """Die ``<style>``-Regeln einer Nachricht, nach ihrem letzten Glied abgelegt."""
 
@@ -418,6 +466,7 @@ class _Regeln:
         self.ablage: dict[str, list] = {}
         self.anzahl = 0
         self.schritte = 0
+        self.voll = False           # REGELN_MAX erreicht: der Rest blieb ungelesen
 
     def einlesen(self, css: str) -> None:
         css = re.sub(r"/\*.*?(?:\*/|\Z)", "", css, flags=re.S)
@@ -425,7 +474,9 @@ class _Regeln:
 
     def _bloecke(self, css: str, ebene: int) -> None:
         pos = 0
-        while pos < len(css) and self.anzahl < REGELN_MAX:
+        # Ende erst, wenn ``_ablegen`` den Ueberlauf VERMERKT hat – vorher fiel
+        # der Rest still weg (P9).
+        while pos < len(css) and not self.voll:
             auf = css.find("{", pos)
             if auf < 0:
                 return
@@ -452,9 +503,16 @@ class _Regeln:
             if not deks:
                 continue
             for auswahl in kopf.split(","):
-                self._ablegen(_entkommen(auswahl.strip()), deks)
+                if self.voll:
+                    return
+                self._ablegen(_auswahl_kuerzen(_entkommen(auswahl)), deks)
 
     def _ablegen(self, auswahl: str, deks: list) -> None:
+        # Gezaehlt wird JEDE Auswahl, nicht jeder Block (P1: eine Liste aus
+        # 100.000 Selektoren in einem Block belegte 235 MB).
+        if self.anzahl >= REGELN_MAX:
+            self.voll = True
+            return
         # ``+`` und ``~`` werden wie ein gewoehnlicher Abstand OHNE Vorfahren-
         # Pruefung behandelt (der Stapel kennt keine Geschwister).
         stuecke = re.sub(r"\s*([>+~])\s*(?![^\[]*\])", r" \1 ", auswahl).split()
@@ -947,13 +1005,30 @@ def _glaetten(t: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", t).strip()
 
 
-def aus_html(html: str) -> Ergebnis:
-    """Sichtbarer Text einer HTML-Nachricht. Wirft nicht.
+def _grob(roh: str) -> str:
+    """Text ohne Pruefung, in LINEARER Zeit (``<[^>]+>`` und ``.*?</\\1>``
+    liefen bei vielen offenen ``<`` quadratisch)."""
+    import html as _h
+    raus, pos, klein = [], 0, roh.lower()
+    while True:
+        m = re.compile(r"<(script|style|head)\b").search(klein, pos)
+        if not m:
+            raus.append(roh[pos:])
+            break
+        raus.append(roh[pos:m.start()])
+        ende = klein.find("</" + m.group(1), m.end())
+        if ende < 0:
+            break
+        pos = klein.find(">", ende)
+        pos = len(roh) if pos < 0 else pos + 1
+    t = " ".join(raus)
+    t = re.sub(r"(?i)<\s*(br|/p|/div|/tr)\s*/?>", "\n", t)
+    t = re.sub(r"<[^<>]*>", " ", t).replace("<", " ")
+    return _glaetten(_h.unescape(t))
 
-    Scheitert das Lesen, kommt der Text OHNE Pruefung zurueck (``ungeprueft``,
-    Grund im Journal): eine Mail, die sich gar nicht lesen laesst, ist fuer den
-    Benutzer der groessere Schaden – und der Hinweis sagt es.
-    """
+
+def _aus_html_direkt(html: str) -> Ergebnis:
+    """Die eigentliche Pruefung im EIGENEN Prozess – nur ueber ``aus_html``."""
     roh = str(html or "")
     if not roh.strip():
         return Ergebnis()
@@ -974,21 +1049,90 @@ def aus_html(html: str) -> Ergebnis:
             leser.close()
         except _ZuAufwendig:
             e.gekuerzt = True
+        if regeln.voll:
+            # Regeln nach der ``REGELN_MAX``-ten blieben ungelesen – sagen (P9).
+            e.ungeprueft = True
         e.text, n = zeichen_saeubern(_glaetten("".join(leser.aus)))
         e.weg = leser.weg + n
         e.verborgen = _glaetten(" ".join(leser.verborgen))[:VERBORGEN_MAX]
     except Exception as f:  # noqa: BLE001
         print("[Mail] Sichtbarkeit nicht pruefbar (%s: %s) – Text ohne Pruefung."
               % (type(f).__name__, f), flush=True)
-        import html as _h
-        t = re.sub(r"(?is)<(script|style|head)[^>]*>.*?</\1>", " ", roh)
-        t = re.sub(r"(?i)<\s*(br|/p|/div|/tr)\s*/?>", "\n", t)
-        e.text, e.weg = zeichen_saeubern(_glaetten(_h.unescape(re.sub(r"<[^>]+>", " ", t))))
+        e.text, e.weg = zeichen_saeubern(_grob(roh))
         e.ungeprueft = True
     return e
+
+
+_plaetze = threading.BoundedSemaphore(GLEICHZEITIG)
+
+
+def _zurueck(grund: str) -> Ergebnis:
+    print("[Mail] Sichtbarkeit: %s – Text zurueckgehalten." % grund, flush=True)
+    return Ergebnis(zurueckgehalten=True)
+
+
+def aus_html(html: str) -> Ergebnis:
+    """Sichtbarer Text einer HTML-Nachricht. Wirft nicht.
+
+    Scheitert das Lesen, kommt der Text OHNE Pruefung zurueck (``ungeprueft``,
+    Grund im Journal): eine Mail, die sich gar nicht lesen laesst, ist fuer den
+    Benutzer der groessere Schaden – und der Hinweis sagt es. Braucht die
+    Pruefung laenger als ``ZEIT_S``, kommt KEIN Text zurueck
+    (``zurueckgehalten``): das kann ein Absender herbeifuehren, ein Scheitern
+    beim Lesen nicht.
+
+    Blockiert bis zu ``ZEIT_S`` (Warten auf den Kindprozess, ohne GIL) – aus der
+    Ereignisschleife nur ueber ``asyncio.to_thread``.
+    """
+    roh = str(html or "")
+    if len(roh) <= DIREKT_MAX:
+        return _aus_html_direkt(roh)
+    if not _plaetze.acquire(timeout=ZEIT_S):
+        return _zurueck("alle %d Plaetze belegt" % GLEICHZEITIG)
+    try:
+        p = subprocess.run(
+            [sys.executable, "-I", os.path.abspath(__file__), str(SPEICHER_BYTES), str(ZEIT_S)],
+            input=roh.encode("utf-8", "surrogatepass"), stdout=subprocess.PIPE,
+            stderr=None, timeout=ZEIT_S, check=False)
+    except subprocess.TimeoutExpired:
+        return _zurueck("Frist von %d s abgelaufen" % ZEIT_S)
+    except OSError as f:
+        return _zurueck("Pruefprozess nicht startbar (%s)" % f)
+    finally:
+        _plaetze.release()
+    if p.returncode != 0:
+        return _zurueck("Pruefprozess endete mit %s" % p.returncode)
+    try:
+        d = json.loads(p.stdout.decode("utf-8", "surrogatepass"))
+        return Ergebnis(**{f.name: d[f.name] for f in fields(Ergebnis)})
+    except (ValueError, KeyError, TypeError) as f:
+        return _zurueck("Antwort des Pruefprozesses unlesbar (%s)" % f)
 
 
 def aus_text(text: str) -> Ergebnis:
     """Reiner Text: nur die unsichtbaren Zeichen fallen weg."""
     t, n = zeichen_saeubern(text)
     return Ergebnis(text=t, weg=n)
+
+
+def _kind(argv: list) -> int:
+    """Kindprozess: HTML auf stdin, ``Ergebnis`` als JSON auf stdout.
+
+    Grenzen setzt das Kind SELBST vor dem ersten Lesen (kein ``preexec_fn`` – im
+    Dienst laufen Threads). Der CPU-Deckel gilt auch dann, wenn der Dienst
+    stirbt und niemand mehr die Frist durchsetzt."""
+    import resource
+    speicher, zeit = int(argv[0]), int(argv[1])
+    resource.setrlimit(resource.RLIMIT_AS, (speicher, speicher))
+    resource.setrlimit(resource.RLIMIT_CPU, (zeit, zeit + 2))
+    aus = sys.stdout
+    sys.stdout = sys.stderr      # Journalzeilen nicht in die Antwort
+    roh = sys.stdin.buffer.read().decode("utf-8", "surrogatepass")
+    e = _aus_html_direkt(roh)
+    aus.write(json.dumps(asdict(e), ensure_ascii=True))
+    aus.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_kind(sys.argv[1:]))

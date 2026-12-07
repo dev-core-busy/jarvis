@@ -181,9 +181,15 @@ def _befehl(argv: list, *, still: bool = False, timeout: int = 120, umg: dict | 
     return r
 
 
+# Befund Mythos 5.2, P3 (2026-12-07): ein ``.git`` kann vor dem Eigentuemerwechsel dem
+# Dienst gehoert haben. Hooks und fsmonitor fuehren dann als root fremden Code aus –
+# root-git laeuft deshalb grundsaetzlich ohne beides.
+GIT_SICHER = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+
+
 def _git(*args, wurzel: Path | None = None, still: bool = False, timeout: int = 120,
          umg: dict | None = None) -> subprocess.CompletedProcess:
-    return _befehl(["git", "-C", wurzel or PROJECT_ROOT, *args], still=still, timeout=timeout,
+    return _befehl(["git", *GIT_SICHER, "-C", wurzel or PROJECT_ROOT, *args], still=still, timeout=timeout,
                    umg=umg or git_umgebung())
 
 
@@ -363,23 +369,72 @@ def _besitz(fd: int, name: str, st, uid: int, gid: int, maske: int) -> bool:
     return True
 
 
+def _ordner_root(fd: int, rel: str) -> None:
+    """Ein Ordner, in dem root etwas fuer den Dienst anlegt, gehoert root und ist fuer
+    niemanden sonst beschreibbar – sonst tauscht der Dienst darin Namen aus."""
+    st = os.fstat(fd)
+    if st.st_uid != os.geteuid() or st.st_mode & 0o022:
+        raise Fehler(f"{rel or 'Programmordner'} gehört nicht root – Ausnahmen werden dort nicht angelegt")
+
+
 def ausnahmen_anlegen(uid: int, gid: int) -> None:
     """Was dem Dienst gehoert, muss es vor dem Sperren geben: in einem root-eigenen Ordner
-    kann er es nicht mehr anlegen."""
+    kann er es nicht mehr anlegen.
+
+    Befund Mythos 5.2, P2 (2026-12-07): die erste Fassung ging ueber PFADE. War ein
+    Elternordner ein Verweis (``services/whatsapp-bridge`` -> ein Ordner, dessen Inhalt
+    root ausfuehrt), legte root dort eine Datei an und gab sie dem Dienst;
+    ``follow_symlinks=False`` schuetzte nur den letzten Pfadteil. Jetzt: erst NACHDEM
+    Wurzel und Code-Ordner root gehoeren (``eigner_setzen`` ruft es nach dem Durchgang),
+    jeder Pfadteil ueber einen Verzeichnis-Deskriptor mit ``O_NOFOLLOW``, Dateien mit
+    ``O_EXCL``, Eigentuemer am Deskriptor. Ein Verweis im Pfad bricht ab."""
+    frei = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     for a in cs.AUSNAHMEN:
-        p = PROJECT_ROOT / a.rstrip("/")
-        if p.is_symlink() or p.exists() or a.endswith(".wwebjs_auth/"):
+        if a.endswith(".wwebjs_auth/"):
             continue
-        if not p.parent.is_dir():
-            if a != "vendor/ai-mouse/":
-                continue
-            p.parent.mkdir(mode=0o755)
-        if a.endswith("/"):
-            p.mkdir(mode=0o755)
-        else:
-            p.write_text("{}\n" if a.endswith(".json") else "", encoding="utf-8")
-            p.chmod(0o600 if a == ".env" else 0o644)
-        os.chown(p, uid, gid, follow_symlinks=False)
+        teile = a.rstrip("/").split("/")
+        fd = os.open(PROJECT_ROOT, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            _ordner_root(fd, "")
+            rel = ""
+            for teil in teile[:-1]:
+                rel = f"{rel}/{teil}" if rel else teil
+                try:
+                    neu = os.open(teil, frei, dir_fd=fd)
+                except FileNotFoundError:
+                    if a != "vendor/ai-mouse/":
+                        break
+                    os.mkdir(teil, 0o755, dir_fd=fd)
+                    neu = os.open(teil, frei, dir_fd=fd)
+                except OSError as e:
+                    if e.errno in (errno.ELOOP, errno.ENOTDIR):
+                        raise Fehler(f"{rel} ist ein Verweis oder keine Ordner – Umstellung abgebrochen") from None
+                    raise
+                os.close(fd)
+                fd = neu
+                _ordner_root(fd, rel)
+            else:
+                name = teile[-1]
+                try:
+                    os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    continue        # vorhanden (auch als Verweis): der Durchgang hat es schon
+                except FileNotFoundError:
+                    pass
+                if a.endswith("/"):
+                    os.mkdir(name, 0o755, dir_fd=fd)
+                    ziel = os.open(name, frei, dir_fd=fd)
+                else:
+                    modus = 0o600 if a == ".env" else 0o644
+                    ziel = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, modus, dir_fd=fd)
+                    if a.endswith(".json"):
+                        os.write(ziel, b"{}\n")
+                try:
+                    os.fchmod(ziel, 0o755 if a.endswith("/") else modus)
+                    os.fchown(ziel, uid, gid)
+                finally:
+                    os.close(ziel)
+        finally:
+            os.close(fd)
 
 
 def eigner_setzen(nur_code: bool = False) -> int:
@@ -388,7 +443,6 @@ def eigner_setzen(nur_code: bool = False) -> int:
     Idempotent; laeuft bei der Umstellung, nach jedem Update und bei jedem Broker-Start."""
     konto = dienstkonto()
     uid, gid, root, n = konto.pw_uid, konto.pw_gid, os.geteuid(), 0
-    ausnahmen_anlegen(uid, gid)
     wurzel = os.open(PROJECT_ROOT, os.O_RDONLY | os.O_DIRECTORY)
     try:
         st = os.fstat(wurzel)
@@ -417,7 +471,46 @@ def eigner_setzen(nur_code: bool = False) -> int:
                 n += _besitz(fd, name, st, root, os.getegid(), 0o7022 if stat.S_ISREG(st.st_mode) else 0o022)
     finally:
         os.close(wurzel)
+    # ERST jetzt: die Ordner darueber gehoeren root (P2)
+    ausnahmen_anlegen(uid, gid)
     return n
+
+
+def wurzel_sperren() -> None:
+    """Die Wurzel sofort root geben: danach kann der Dienst ``.git`` und ``venv`` nicht
+    mehr umbenennen oder ersetzen (P3)."""
+    fd = os.open(PROJECT_ROOT, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        st = os.fstat(fd)
+        os.fchown(fd, os.geteuid(), os.getegid())
+        os.fchmod(fd, stat.S_IMODE(st.st_mode) & ~0o022)   # nach fchown: das loescht s-Bits
+    finally:
+        os.close(fd)
+
+
+def dienstprozesse_beenden() -> None:
+    """Desktop-Sitzung und Reste des Dienstkontos und der Sandbox-Konten beenden.
+
+    Das Dienstkonto ist zugleich das Desktop-Konto: ``systemctl stop`` haelt nur den Dienst
+    an (P3). Auch ``datendisk`` braucht es (Dateien offen halten)."""
+    konto = dienstkonto()
+    _befehl(["loginctl", "terminate-user", konto.pw_name], still=True, timeout=60)
+    uids = [konto.pw_uid] + [p.pw_uid for p in pwd.getpwall() if p.pw_name.startswith("jarvis_sandbox")]
+    liste = ",".join(map(str, uids))
+    for _ in range(20):
+        if _befehl(["pgrep", "-U", liste], still=True).returncode != 0:
+            return
+        time.sleep(0.5)
+    _befehl(["pkill", "-KILL", "-U", liste], still=True)
+    time.sleep(1)
+
+
+def _kennung(pfad: Path) -> tuple[int, int]:
+    """(Geraet, Inode) eines Ordners – ohne Verweisen zu folgen."""
+    st = os.lstat(pfad)
+    if not stat.S_ISDIR(st.st_mode):
+        raise Fehler(f"{pfad.name} ist kein Ordner")
+    return st.st_dev, st.st_ino
 
 
 def dem_dienst_geben() -> None:
@@ -1073,11 +1166,25 @@ def einschalten(lauf: Lauf) -> None:
         aussortiert: list[str] = []
         ablage_aus: Path | None = None
         try:
+            # P3 (2026-12-07): zwischen dem Tausch von ``.git`` und dem Eigentuemerwechsel
+            # konnte ein Prozess des Dienstkontos (Desktop, Sandbox) ``.git`` gegen ein
+            # eigenes tauschen – root machte es root-eigen und fuehrte git darin aus. Erst
+            # die Wurzel sperren und die Prozesse beenden, DANN tauschen, danach messen.
+            wurzel_sperren()
+            dienstprozesse_beenden()
+            # Soll = der Klon bzw. die neue venv, gemessen VOR dem Verschieben (die Baustelle
+            # liegt auf dem Dateisystem des Codes, ``rename`` behaelt die Inode).
+            git_soll, venv_soll = _kennung(klon / ".git"), _kennung(venv_neu)
             _umlegen(PROJECT_ROOT / ".git", vorher / "git")
             _umlegen(klon / ".git", PROJECT_ROOT / ".git")
             _umlegen(PROJECT_ROOT / "venv", vorher / "venv")
             _umlegen(venv_neu, PROJECT_ROOT / "venv")
+            if git_soll[0] != os.lstat(PROJECT_ROOT).st_dev:
+                # Ueber Dateisystemgrenzen kopiert: neue Inode, gemessen nach der Kopie
+                git_soll, venv_soll = _kennung(PROJECT_ROOT / ".git"), _kennung(PROJECT_ROOT / "venv")
             eigner_setzen()
+            if _kennung(PROJECT_ROOT / ".git") != git_soll or _kennung(PROJECT_ROOT / "venv") != venv_soll:
+                raise Fehler(".git oder venv wurde während der Umstellung ausgetauscht")
             # AB HIER kann der Dienstbenutzer im Code nichts mehr vertauschen
             if lokal:
                 _git("read-tree", "HEAD")

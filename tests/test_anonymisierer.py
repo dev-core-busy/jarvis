@@ -757,6 +757,55 @@ finally:
     else:
         os.environ["OMP_THREAD_LIMIT"] = _vorher_env
 
+print("\n── Laufzeit der Erkennungsmuster (Befund Mythos 5.2, P4, 2026-12-07) ──")
+import time  # noqa: E402
+# Alte Fassung: 10.000 x "a" = 0,5 s, 40.000 = 7,6 s, "Ab-" x 10.000 = 7,5 s.
+# Rechenzeit, nicht Wanduhr; quadratisch waeren es bei 80.000 Zeichen Minuten.
+_N = 80_000
+_GEMEIN = {"a": "a" * _N, "Ab-": "Ab-" * (_N // 3), "a.": "a." * (_N // 2), "a-": "a-" * (_N // 2),
+           "Ab ": "Ab " * (_N // 3), "a://": "a://" * (_N // 4), 'token="': 'token="' * (_N // 7),
+           "1.": "1." * (_N // 2)}
+for _name, _t in _GEMEIN.items():
+    _t0 = time.process_time()
+    R.finden(_t)
+    _d = time.process_time() - _t0
+    check(_d < 2, f"finden {_name!r} x {len(_t)}: {_d:.2f} s", f"{_d:.2f}")
+# Viele Treffer: die Ueberlappungspruefung war je Treffer gegen ALLE belegten.
+_viel = [R.Treffer(i * 3, i * 3 + 2, "EMAIL") for i in range(30_000)]
+_t0 = time.process_time()
+_b = R.bereinigen(_viel + [R.Treffer(1, 2, "EMAIL")])
+_d = time.process_time() - _t0
+check(_d < 2 and len(_b) == 30_000 and [t.start for t in _b] == sorted(t.start for t in _b),
+      f"bereinigen mit 30.000 Treffern: {_d:.2f} s, sortiert, ueberlappender verworfen", (_d, len(_b)))
+_b = R.bereinigen([R.Treffer(10, 20, "EMAIL"), R.Treffer(0, 11, "IBAN"), R.Treffer(19, 30, "IBAN"),
+                   R.Treffer(20, 25, "EMAIL"), R.Treffer(15, 16, "GEHEIMNIS"), R.Treffer(12, 18, "EMAIL")])
+# (12, 18): links frei, nur der RECHTE Nachbar (15, 16) schliesst ihn aus.
+check([(t.start, t.ende, t.art) for t in _b] == [(0, 11, "IBAN"), (15, 16, "GEHEIMNIS"), (19, 30, "IBAN")],
+      "bereinigen: Geheimnis vor Laenge, Nachbarn links UND rechts geprueft", _b)
+# Die Muster finden weiter, was sie finden sollen – auch am Rand eines Laufs.
+for _text, _art, _soll in (
+        ("Bitte an Max.Muster@beispiel.de schreiben", "EMAIL", "Max.Muster@beispiel.de"),
+        ("siehe (a.b-c@x.beispiel.de)", "EMAIL", "a.b-c@x.beispiel.de"),
+        ("Verbindung https://app:Geh31m!@host.beispiel.de/x", "GEHEIMNIS", "Geh31m!"),
+        ("Adresse: Hauptstraße 5, 12345 Musterstadt", "ADRESSE", "Hauptstraße 5, 12345 Musterstadt"),
+        ("wohnt Am Alten-Weg-Rand Lindenweg 12", "ADRESSE", None),
+        ("Konrad-Adenauer-allee 4", "ADRESSE", "Konrad-Adenauer-allee 4"),
+        ("Post an müller.max@beispiel.de", "EMAIL", "müller.max@beispiel.de"),
+        ("1http://u:Geh31m@h", "GEHEIMNIS", "Geh31m")):
+    _f = [_text[t.start:t.ende] for t in R.finden(_text) if t.art == _art]
+    check((_soll in _f) if _soll else bool(_f), f"{_art} gefunden: {_text!r}", _f)
+_quelle = (ROOT / "backend" / "anonymisierer.py").read_text(encoding="utf-8")
+_baum = ast.parse(_quelle)
+_erk = [n for n in ast.walk(_baum) if isinstance(n, ast.AsyncFunctionDef) and n.name == "erkennen"]
+_direkt = [n for n in ast.walk(_erk[0]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+           and n.func.attr == "finden"] if _erk else [None]
+_im_thread = [n for n in ast.walk(_erk[0]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "to_thread" and isinstance(n.args[0], ast.Lambda)
+              and any(isinstance(k, ast.Call) and getattr(k.func, "attr", "") == "finden"
+                      for k in ast.walk(n.args[0]))] if _erk else []
+check(bool(_erk) and len(_direkt) == 1 and len(_im_thread) == 1,
+      "erkennen: regeln.finden laeuft nur im Thread, nicht auf der Ereignisschleife", (len(_direkt), len(_im_thread)))
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nErgebnis: {OK} OK, {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

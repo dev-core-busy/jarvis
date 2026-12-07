@@ -67,6 +67,11 @@ PROBEN = [
      '        ziel = _zielpfad(st["gruppen"], e, eid)\n        if filter_.eintrag_saeubern(e):\n            erg["bereinigt"] += 1\n            _entwurf_schreiben(eid, e)\n'),
     ("Schranke: Entwurf bleibt alt", LA, TL, '            erg["bereinigt"] += 1\n            _entwurf_schreiben(eid, e)\n', '            erg["bereinigt"] += 1\n'),
     ("Lauf verschweigt die Bereinigung", LA, TL, '    if sch["bereinigt"]:\n', "    if False:\n"),
+    # P4 (2026-12-07): lineare Muster
+    ("Mail: Beginn an jedem Wortanfang", FI, TF, r'_MAIL_RE = re.compile(r"(?<![\w.+-])[\w.+-]+@',
+     r'_MAIL_RE = re.compile(r"\b[\w.+-]+@'),
+    ("Kennwort-Vorsatz: Beginn an jedem Wortanfang", FI, TF, r"(?:(?<![\w-])[A-Za-zäöüÄÖÜ-]*(?i:passwort",
+     r"(?:\b[A-Za-zäöüÄÖÜ-]*(?i:passwort"),
     ("Analysen fehlen in der Zahl", LA, TL, '    sch["bereinigt"] += zeiten.bereinigt\n', ""),
 ]
 

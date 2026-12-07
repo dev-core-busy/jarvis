@@ -124,5 +124,17 @@ check("jeder Ersatz ist selbst kein Treffer (sonst schriebe jeder Lauf alle Date
       f.saeubern(eins) == (eins, {}), f.saeubern(eins))
 check("Leeres und Fremdtypen werfen nicht", f.saeubern(None) == ("", {}) and f.eintrag_saeubern({}) == {})
 
+import time  # noqa: E402
+# P4 (2026-12-07): ``_MAIL_RE`` und der Kennwort-Vorsatz liefen quadratisch
+# (6.000 Zeichen "a-" = 0,5 s). Rechenzeit; quadratisch waeren es bei 80.000 Minuten.
+for name, t in {"a-": "a-" * 40_000, "a.": "a." * 40_000, "Ab-": "Ab-" * 26_000,
+                "1.": "1." * 40_000}.items():
+    t0 = time.process_time()
+    f.saeubern(t)
+    d = time.process_time() - t0
+    check(f"saeubern {name!r} x {len(t)}: {d:.2f} s", d < 2, f"{d:.2f}")
+treffer("mail", "Bitte an max.muster@klinik-x.de, danke", ["max.muster@klinik-x.de"])
+treffer("kennwort", "Das Admin-Passwort: Abc#1234 gilt", ["Abc#1234"], ["Admin-Passwort"])
+
 print(f"\nErgebnis: {OK}/{OK + FAIL}")
 sys.exit(1 if FAIL else 0)

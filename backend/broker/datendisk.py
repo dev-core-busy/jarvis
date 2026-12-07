@@ -51,7 +51,6 @@ import hashlib
 import hmac
 import json
 import os
-import pwd
 import re
 import secrets
 import shutil
@@ -665,17 +664,9 @@ def aktive_dienste(ziele: list[str]) -> list[str]:
 
 
 def _dienstprozesse_beenden() -> None:
-    """Desktop-Sitzung und Reste des Dienstkontos und der Sandbox-Konten halten sonst Dateien offen."""
-    konto = cs.dienstkonto()
-    cs._befehl(["loginctl", "terminate-user", konto.pw_name], still=True, timeout=60)
-    uids = [konto.pw_uid] + [p.pw_uid for p in pwd.getpwall() if p.pw_name.startswith("jarvis_sandbox")]
-    liste = ",".join(map(str, uids))
-    for _ in range(20):
-        if cs._befehl(["pgrep", "-U", liste], still=True).returncode != 0:
-            return
-        time.sleep(0.5)
-    cs._befehl(["pkill", "-KILL", "-U", liste], still=True)
-    time.sleep(1)
+    """Desktop-Sitzung und Reste des Dienstkontos und der Sandbox-Konten halten sonst Dateien offen.
+    Eine Fassung fuer beide (seit 2026-12-07 braucht der Code-Schutz sie auch)."""
+    cs.dienstprozesse_beenden()
 
 
 def _frei(geraet: str) -> bool:

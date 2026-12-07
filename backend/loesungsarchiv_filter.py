@@ -157,7 +157,9 @@ MAIL = "(E-Mail-Adresse entfernt)"
 TELEFON = "(Telefonnummer entfernt)"
 KUNDENNUMMER = "(Kundennummer entfernt)"
 
-_MAIL_RE = re.compile(r"\b[\w.+-]+@(?P<dom>[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,})\b")
+# Beginnt nur am Anfang eines Laufs (P4, wie ``anonym_regeln._EMAIL``): mit ``\\b``
+# begann ein Versuch an jedem Wortanfang von "a.a.a…" und las bis ans Ende.
+_MAIL_RE = re.compile(r"(?<![\w.+-])[\w.+-]+@(?P<dom>[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,})\b")
 _BEISPIEL_DOMAENE = re.compile(r"(?i)(?:^|[.-])(?:example|beispiel|domain[a-z0-9]?|domäne|muster|firma|test|localhost)(?:[.-]|$)")
 # Platzhalter ("Nummer@fax.x") und systemd-Einheiten ("tomcat@dc.service").
 _KEINE_MAIL = re.compile(r"(?i)^(?:benutzer(?:name)?|user(?:name)?|name|nummer|vorname\.nachname)@|\.(?:service|socket|timer|target|mount)$")
@@ -283,7 +285,9 @@ KENNWORT = "(Kennwort entfernt)"
 
 # ⚠ "PIN" nur gross und als ganzes Wort: ohne das traf es "MapPINg" und "NOPASSWD"
 # (ECHT gemessen, alle Treffer des Beispiel-Musters waren so entstanden).
-_KW_WORT = (r"(?:\b[A-Za-zäöüÄÖÜ-]*(?i:passwort|kennwort)(?:s|es)?\b|\b(?i:password|passphrase)\b|\bPIN\b)")
+# Der Vorsatz ("Admin-Passwort") beginnt nur am Anfang eines Laufs (P4): mit ``\\b``
+# las jeder Wortanfang in "a-a-a…" bis ans Ende (6.000 Zeichen = 0,5 s).
+_KW_WORT = (r"(?:(?<![\w-])[A-Za-zäöüÄÖÜ-]*(?i:passwort|kennwort)(?:s|es)?\b|\b(?i:password|passphrase)\b|\bPIN\b)")
 # Zugewiesener Wert: "Passwort: xyz", "Kennwort lautet 'xyz'", "password=xyz".
 _KW_WERT_RE = re.compile(
     r"(?P<vor>" + _KW_WORT + r"[\"'“”]?\s*(?:ist|lautet|=|:|auf)\s*)"

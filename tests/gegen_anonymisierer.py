@@ -118,6 +118,24 @@ PROBEN = [
      "                el.checked = !wert;\n", "", "js"),
     ("Admin: Code nicht bereinigt", "frontend/js/anonymisierer_admin.js",
      "            code = String(code).replace(/\\D/g, '');\n", "", "js"),
+    # P4 (2026-12-07): lineare Erkennungsmuster, Suche aus der Ereignisschleife
+    ("Strasse: Wortzahl ungedeckelt", "backend/anonym_regeln.py",
+     'r"(?:[\\s\\-]" + _STR_WORT + r"){0,4}"', 'r"(?:[\\s\\-]" + _STR_WORT + r")*"', "py"),
+    ("E-Mail: Beginn an jedem Wortanfang", "backend/anonym_regeln.py",
+     '_EMAIL = re.compile(r"(?<![\\w.%+\\-])[\\w.%+\\-]+@', '_EMAIL = re.compile(r"\\b[\\w.%+\\-]+@', "py"),
+    ("E-Mail: nur ASCII vor dem @", "backend/anonym_regeln.py",
+     '_EMAIL = re.compile(r"(?<![\\w.%+\\-])[\\w.%+\\-]+@', '_EMAIL = re.compile(r"(?<![\\w.%+\\-])[A-Za-z0-9._%+\\-]+@', "py"),
+    ("Adresse mit Kennwort: Schema ungedeckelt", "backend/anonym_regeln.py",
+     "[a-z][a-z0-9+.\\-]{0,31}://", "[a-z][a-z0-9+.\\-]*://", "py"),
+    ("bereinigen vergleicht mit allen", "backend/anonym_regeln.py",
+     "        i = bisect.bisect_right(anfaenge, t.start)\n",
+     "        if any(t.start < b.ende and b.start < t.ende for b in belegt):\n            continue\n"
+     "        i = bisect.bisect_right(anfaenge, t.start)\n", "py"),
+    ("bereinigen prueft den rechten Nachbarn nicht", "backend/anonym_regeln.py",
+     "        if i < len(belegt) and belegt[i].start < t.ende:\n", "        if False:\n", "py"),
+    ("Regelsuche auf der Ereignisschleife", "backend/anonymisierer.py",
+     "    funde = await asyncio.to_thread(lambda: {t: regeln.finden(t, kats) for t in neu})\n",
+     "    funde = {t: regeln.finden(t, kats) for t in neu}\n", "py"),
 ]
 
 KOPIEREN = ["backend", "frontend", "skills/anonymisierer", "tests/lib",

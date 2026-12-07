@@ -441,7 +441,9 @@ async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
             neu.append(t)
     if not neu:
         return tresor.cache
-    funde = {t: regeln.finden(t, kats) for t in neu}
+    # Nicht auf der Ereignisschleife (P4): die Muster sind linear, der Auftragstext
+    # aber ungedeckelt, und jede Folgenachricht prueft den Verlauf erneut.
+    funde = await asyncio.to_thread(lambda: {t: regeln.finden(t, kats) for t in neu})
 
     if "person" in kats:
         try:

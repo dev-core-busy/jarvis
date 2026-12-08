@@ -967,12 +967,32 @@ def aide_weicht_ab(befunde: list, aide: dict | None, jetzt: float | None = None)
 
 # ── Lesen (Dienst, fuer die Anzeige) ─────────────────────────────────────────
 
-def lesen(pfad: Path = ZUSTAND_DATEI, jetzt: float | None = None) -> dict:
+def _systemstart(stat_pfad: Path = Path("/proc/stat")) -> float | None:
+    """Startzeit des Systems (``btime``, Sekunden seit 1970) – None, wenn unbekannt."""
+    try:
+        for zeile in stat_pfad.read_text(encoding="ascii").splitlines():
+            teile = zeile.split()
+            if len(teile) == 2 and teile[0] == "btime" and teile[1].isdigit():
+                return float(teile[1])
+    except (OSError, UnicodeDecodeError):
+        pass
+    return None
+
+
+def lesen(pfad: Path = ZUSTAND_DATEI, jetzt: float | None = None, start: float | None = None) -> dict:
     """Fuer die Oberflaeche: Stufe, Befunde, Alter. Ohne Datei heisst es
     "nicht eingerichtet" (kein Alarm – auf einem System ohne B13 waere ein
     Dauerhinweis Laerm); eine VERALTETE Datei ist eine Warnung, denn dann steht
-    der Waechter und die Anzeige zeigte sonst einen alten guten Stand."""
+    der Waechter und die Anzeige zeigte sonst einen alten guten Stand.
+
+    Stammt der letzte Lauf von VOR dem Systemstart (der Timer laeuft erst
+    ``OnBootSec`` nach dem Start), traegt jeder Befund ``vor_neustart`` und die
+    Antwort ``vor_neustart: True``: die Befunde bleiben sichtbar, die Anzeige
+    kennzeichnet sie als Stand vor dem Neustart (ISO-Testserver 2026-12-08: eine
+    laengst behobene Warnung stand nach dem Neustart drei Minuten als aktuell da).
+    ``start`` = Startzeit des Systems, ohne Angabe aus ``/proc/stat``."""
     jetzt = time.time() if jetzt is None else jetzt
+    start = _systemstart() if start is None else start
     if not pfad.exists():
         return {"ok": True, "eingerichtet": False, "stufe": "ok", "befunde": []}
     z = _lesen_roh(pfad)
@@ -982,7 +1002,15 @@ def lesen(pfad: Path = ZUSTAND_DATEI, jetzt: float | None = None) -> dict:
     alter = max(0.0, jetzt - float(z.get("zeit", 0)))
     befunde = [{k: b.get(k) for k in ("id", "art", "stufe", "text", "werte", "seit")}
                for b in z.get("befunde") or []]
-    if alter > VERALTET_S:
+    vor_neustart = start is not None and float(z.get("zeit", 0)) < start
+    if vor_neustart:
+        for b in befunde:
+            b["vor_neustart"] = True
+    # Nach einem Neustart ist ein alter Zustand kein stehender Waechter, solange sein
+    # erster Lauf noch nicht faellig sein konnte (sonst hiesse jede laengere Abschaltung
+    # beim Hochfahren "Ueberwachung laeuft nicht"). Danach gilt die Frist wie sonst.
+    veraltet = alter > VERALTET_S and not (vor_neustart and jetzt - start <= VERALTET_S)
+    if veraltet:
         befunde.insert(0, dict(_befund("veraltet", "veraltet", "warnung",
                                        "Die Ueberwachung laeuft nicht: letzter Lauf vor %d Minuten" % (alter // 60),
                                        minuten=int(alter // 60)), seit=z.get("zeit")))
@@ -998,7 +1026,8 @@ def lesen(pfad: Path = ZUSTAND_DATEI, jetzt: float | None = None) -> dict:
             except (TypeError, ValueError):
                 continue
     return {"ok": True, "eingerichtet": True, "stufe": stufe, "zeit": z.get("zeit"),
-            "alter_s": int(alter), "veraltet": alter > VERALTET_S, "takt_s": z.get("takt_s", TAKT_S),
+            "alter_s": int(alter), "veraltet": veraltet, "takt_s": z.get("takt_s", TAKT_S),
+            "vor_neustart": vor_neustart,
             "befunde": befunde, "quittiert": quittiert,
             "aide_ki": str(z.get("aide_ki") or "")[:16]}
 

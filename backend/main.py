@@ -11150,6 +11150,7 @@ def _admin_badge_messen(user: str) -> dict:
                              "user": str(v.get("user") or "")}
                             for v in (ssh_werte.get("verlauf") or [])[:10] if isinstance(v, dict)],
                 "verlauf_gesamt": int(ssh_werte.get("verlauf_gesamt") or 0),
+                "vor_neustart": ssh_befund.get("vor_neustart") is True,
             })
         # Dann die uebrigen Befunde der Serverueberwachung. Text und Werte
         # gehen roh mit: die Oberflaeche setzt sie in die Vorlage ihrer
@@ -11163,6 +11164,8 @@ def _admin_badge_messen(user: str) -> dict:
                 "titel": str(b.get("text") or ""),
                 "werte": werte if isinstance(werte, dict) else {},
                 "ts": int(b.get("seit") or 0),
+                # Letzter Lauf vor dem Systemstart: die Zeile sagt es dazu.
+                "vor_neustart": b.get("vor_neustart") is True,
             })
         for e in offen:
             posten.append({

@@ -256,6 +256,14 @@
         });
     }
 
+    /* Letzter Lauf der Serverueberwachung liegt vor dem Systemstart (ihr Timer
+     * laeuft erst Minuten nach dem Hochfahren): der Befund bleibt stehen, die
+     * Zeile sagt, dass er noch vom alten Stand ist. Leer, wenn aktuell. */
+    function vorNeustart(it) {
+        return it && it.vor_neustart === true
+            ? T('ue.vor_neustart', 'Stand vor dem Neustart, wird gleich neu geprüft') : '';
+    }
+
     /* Zeile eines Befunds der Serverueberwachung. Mit Ziel ein Knopf, sonst ein
      * stiller Eintrag – ein Knopf ohne Wirkung waere die Meldung vom 2026-11-22
      * ("ein Klick hat keine Wirkung") noch einmal. Alles maskiert: Texte und
@@ -269,7 +277,7 @@
             + '<span class="jv-gear-tip-k ' + (alarm ? 'blocked' : 'root') + '">' + esc(marke) + '</span>'
             + '<span class="jv-gear-tip-t">' + (esc(ueText(it)) || '–') + '</span>'
             + '</div>'
-            + '<div class="jv-gear-tip-sub">' + esc([T('ue.titel', 'Serverüberwachung'), seit]
+            + '<div class="jv-gear-tip-sub">' + esc([T('ue.titel', 'Serverüberwachung'), seit, vorNeustart(it)]
                 .filter(Boolean).join(' · ')) + '</div>';
         if (ziel) {
             return '<button type="button" class="jv-gear-tip-row" data-ue="' + esc(it.ue_art)
@@ -359,7 +367,7 @@
         var sub = it.ip ? T('security.gear_ssh_sub', 'zuletzt von {ip}').replace('{ip}', String(it.ip)) : '';
         if (sub.indexOf('security.') === 0) sub = String(it.ip || '');
         if (it.user) sub += ' (' + it.user + ')';
-        var unten = [esc(sub), it.ts ? zeitpunkt(it.ts) : ''].filter(Boolean).join(' · ');
+        var unten = [esc(sub), it.ts ? zeitpunkt(it.ts) : '', esc(vorNeustart(it))].filter(Boolean).join(' · ');
         var verlauf = Array.isArray(it.verlauf) ? it.verlauf : [];
         return '<button type="button" class="jv-gear-tip-row" data-ssh="1" aria-expanded="'
             + (_sshOffen ? 'true' : 'false') + '">'

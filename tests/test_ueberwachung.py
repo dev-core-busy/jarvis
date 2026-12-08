@@ -65,6 +65,9 @@ for name in ("auswerten", "ssh_fehlversuche", "nft_zeilen", "lesen", "schreiben"
 
 KONF = dict(ue.VORGABE)
 JETZT = 1_800_000_000.0
+# Systemstart der Proben: fest einen Tag VOR JETZT – ohne Angabe nimmt lesen() den
+# echten Start, und der laege irgendwann nach JETZT (feste Zeit = Zeitbombe).
+START = JETZT - 86400
 
 
 def eingabe(**kw):
@@ -493,7 +496,7 @@ try:
         pruefe(n1["stufe"] == "warnung" and nz["stufe"] == "ok",
                "nur SSH-Warnung: Stufe danach ok (%s -> %s)" % (n1["stufe"], nz["stufe"]))
         gemeldet.clear()
-        rl = ue.lesen(qd, jetzt=JETZT + 120)
+        rl = ue.lesen(qd, jetzt=JETZT + 120, start=START)
         pruefe((rl.get("quittiert") or {}).get("ssh", {}).get("wer") == "ad_min_"
                and set(rl["quittiert"]["ssh"]) == {"zeit", "wer", "anzahl"},
                "lesen liefert die letzte Ruecksetzung (nur Zeit, Konto, Anzahl)")
@@ -671,21 +674,55 @@ try:
     # ── 8. Lesen fuer die Oberflaeche ─────────────────────────────────────────
     print("[8] Lesen")
     zd = tmp / "zustand.json"
-    r0 = ue.lesen(zd, jetzt=JETZT)
+    r0 = ue.lesen(zd, jetzt=JETZT, start=START)
     pruefe(r0["eingerichtet"] is False and r0["stufe"] == "ok", "ohne Datei: nicht eingerichtet, kein Alarm")
     ue.schreiben(a1, zd)
-    r1 = ue.lesen(zd, jetzt=JETZT + 60)
+    r1 = ue.lesen(zd, jetzt=JETZT + 60, start=START)
     pruefe(r1["stufe"] == "alarm" and not r1["veraltet"] and r1["befunde"][0]["id"] == "dienst:jarvis.service",
            "frischer Zustand: Stufe und Befunde der Datei")
     pruefe("ssh_gezaehlt" not in r1 and "cursor" not in r1 and "gemeldet" not in r1["befunde"][0],
            "Oberflaeche bekommt keine Interna (Cursor, Zaehlschluessel)")
     ue.schreiben(leer, zd)
-    r2 = ue.lesen(zd, jetzt=JETZT + ue.VERALTET_S + 60)
+    r2 = ue.lesen(zd, jetzt=JETZT + ue.VERALTET_S + 60, start=START)
     pruefe(r2["stufe"] == "warnung" and r2["veraltet"] and r2["befunde"][0]["id"] == "veraltet",
            "stehengebliebener Waechter (Zustand aelter als VERALTET_S): Warnung, nicht 'alles gut'")
     pruefe(ue.VERALTET_S <= 3 * ue.TAKT_S + 60, "VERALTET_S liegt bei hoechstens drei Takten")
     zd.write_text("kaputt", encoding="utf-8")
-    pruefe(ue.lesen(zd, jetzt=JETZT)["stufe"] == "warnung", "unlesbarer Zustand: Warnung")
+    pruefe(ue.lesen(zd, jetzt=JETZT, start=START)["stufe"] == "warnung", "unlesbarer Zustand: Warnung")
+
+    # ── 8b. Zustand von vor dem Systemstart (ISO-Testserver 2026-12-08) ──────
+    print("[8b] Stand vor dem Neustart")
+    ue.schreiben(a1, zd)                       # letzter Lauf: JETZT, ein Alarm
+    zeit_a1 = json.loads(zd.read_text(encoding="utf-8"))["zeit"]
+    pruefe(zeit_a1 == JETZT, "Positivkontrolle: Zustand traegt den Laufzeitpunkt JETZT")
+    rv = ue.lesen(zd, jetzt=JETZT + 120, start=JETZT + 60)
+    pruefe(rv["vor_neustart"] is True and rv["befunde"]
+           and all(b.get("vor_neustart") is True for b in rv["befunde"]),
+           "Lauf vor dem Start: Antwort und JEDER Befund tragen vor_neustart")
+    pruefe(rv["stufe"] == "alarm" and rv["befunde"][0]["id"] == "dienst:jarvis.service",
+           "Lauf vor dem Start: Befunde bleiben sichtbar, Stufe unveraendert (gekennzeichnet, nicht versteckt)")
+    rn = ue.lesen(zd, jetzt=JETZT + 120, start=JETZT - 60)
+    pruefe(rn["vor_neustart"] is False and not any("vor_neustart" in b for b in rn["befunde"]),
+           "Lauf nach dem Start: keine Kennzeichnung")
+    rg = ue.lesen(zd, jetzt=JETZT + 120, start=JETZT)
+    pruefe(rg["vor_neustart"] is False, "Lauf genau beim Start: gilt als aktuell (nur echt AELTER zaehlt)")
+    # Lange abgeschaltet: der alte Stand ist Stunden alt, der erste Lauf nach dem
+    # Start aber noch nicht faellig – das ist kein stehender Waechter.
+    s_lang = JETZT + 3600
+    rl1 = ue.lesen(zd, jetzt=s_lang + 120, start=s_lang)
+    pruefe(not rl1["veraltet"] and not any(b["id"] == "veraltet" for b in rl1["befunde"]),
+           "nach langer Abschaltung, kurz nach dem Start: KEIN 'Ueberwachung laeuft nicht'")
+    rl2 = ue.lesen(zd, jetzt=s_lang + ue.VERALTET_S + 60, start=s_lang)
+    pruefe(rl2["veraltet"] and rl2["befunde"][0]["id"] == "veraltet" and rl2["stufe"] == "alarm",
+           "seit dem Start laenger als VERALTET_S kein Lauf: Waechter steht, Warnung wie sonst")
+    st = tmp / "stat"
+    st.write_text("cpu  1 2 3\nbtime 1796717000\nprocesses 9\n", encoding="ascii")
+    pruefe(ue._systemstart(st) == 1796717000.0, "Systemstart aus btime gelesen")
+    st.write_text("cpu  1 2 3\n", encoding="ascii")
+    pruefe(ue._systemstart(st) is None and ue._systemstart(tmp / "fehlt") is None,
+           "ohne btime / ohne Datei: unbekannt (None), kein Wurf")
+    pruefe(isinstance(ue.lesen(zd, jetzt=JETZT + 60).get("vor_neustart"), bool),
+           "ohne start-Angabe: echter Systemstart, Antwort traegt vor_neustart als bool")
 
     # ── 9. Schreiben ─────────────────────────────────────────────────────────
     print("[9] Schreiben")

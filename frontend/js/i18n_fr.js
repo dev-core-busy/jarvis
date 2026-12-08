@@ -4764,6 +4764,7 @@ _I18N.fr = {
     "load.err_net": "Le serveur est injoignable.",
     "ue.titel": "Surveillance du serveur",
     "ue.seit": "depuis {t}",
+    "ue.vor_neustart": "État d'avant le redémarrage, nouvelle vérification sous peu",
     "ue.warnung": "Avertissement",
     "ue.alarm": "Alarme",
     "ue.art_dienst_aus": "Le service « {unit} » est activé mais ne s'exécute pas ({zustand}).",

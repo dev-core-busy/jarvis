@@ -93,7 +93,7 @@ with tempfile.TemporaryDirectory() as d:
     pf = os.path.join(d, "z.json")
     with open(pf, "w") as fh:
         json.dump({"zeit": J - 3 * 3600, "befunde": []}, fh)
-    bf += [b for b in u.lesen(__import__("pathlib").Path(pf), jetzt=J)["befunde"]]
+    bf += [b for b in u.lesen(__import__("pathlib").Path(pf), jetzt=J, start=J - 86400)["befunde"]]
 bf.append({"id": "aide", "art": "aide_offen", "stufe": "warnung", "text": "AIDE: 742 nicht erklaert",
            "werte": {"anzahl": 742}, "seit": J - 60})
 arten = sorted({b["art"] for b in bf})
@@ -115,7 +115,11 @@ ns = {"security_guard": types.SimpleNamespace(list_blocked=lambda: []), "_displa
       "_ADMIN_BADGE_ITEMS_MAX": 1000, "_ADMIN_BADGE_TIMEOUT": 3.0}
 exec(code, ns)
 badge = ns["_admin_badge_messen"]("jarvis")
-print(json.dumps({"befunde": befunde, "arten": arten, "badge": badge}))
+# Dieselben Befunde als Stand von VOR dem Systemstart (lesen() setzt vor_neustart je Befund)
+alt_bf = [dict(b, vor_neustart=True) for b in befunde]
+ue.lesen = lambda: {"ok": True, "eingerichtet": True, "vor_neustart": True, "befunde": alt_bf}
+badge_alt = ns["_admin_badge_messen"]("jarvis")
+print(json.dumps({"befunde": befunde, "arten": arten, "badge": badge, "badge_alt": badge_alt}))
 `;
 let ERZ;
 try {
@@ -124,6 +128,7 @@ try {
 if (ERZ.fehler) abbruch(ERZ.fehler);
 const ALLE = ERZ.befunde;
 const BADGE = ERZ.badge;
+const BADGE_ALT = ERZ.badge_alt;
 // Arten aus auswerten(): fehlt eine, ist der MESSAUFBAU unvollstaendig (Exit 2).
 const ERWARTETE_ARTEN = ['platte_gesperrt', 'dienst_aus', 'units_failed', 'platz', 'platz_fehler', 'zert_ablauf', 'zert_fehler',
                          'ssh_fehl', 'out_dienst', 'out_fremd', 'out_sandbox', 'fwd_drop', 'in_drop', 'konf_fehler',
@@ -320,6 +325,27 @@ const ANTW = (stufe, befunde) => ({ ok: true, eingerichtet: true, stufe, zeit: 1
         pruefe(z && !p.d.getElementById('boese') && /<img src=x id=boese>/.test(z.textContent),
                'Servertext ohne Vorlage erscheint als TEXT, nicht als Markup', z && z.innerHTML.slice(0, 160));
         p.w.close();
+    }
+    {   // Stand von vor dem Neustart (ISO-Testserver 2026-12-08): jede Zeile sagt es dazu
+        const posten = (BADGE_ALT && BADGE_ALT.items) || [];
+        pruefe(posten.length === (BADGE.items || []).length && posten.length > 0
+               && posten.filter(i => i.art === 'ue' || i.art === 'ssh').every(i => i.vor_neustart === true)
+               && (BADGE.items || []).every(i => i.vor_neustart !== true),
+               'main.py gibt vor_neustart je Posten weiter (ue + ssh), sonst nie',
+               JSON.stringify(posten.map(i => [i.art, i.vor_neustart])));
+        for (const [name, bdg, soll] of [['vor dem Neustart', BADGE_ALT, true], ['aktuell', BADGE, false]]) {
+            const p = await seite({ admin: true, badge: bdg });
+            const el = hover(p.w, p.d);
+            const subs = el ? [...el.querySelectorAll('.jv-gear-tip-row[data-ue] .jv-gear-tip-sub, .jv-gear-tip-row[data-ssh] .jv-gear-tip-sub')]
+                .map(x => x.textContent) : [];
+            const mit = subs.filter(t => /Stand vor dem Neustart/.test(t));
+            pruefe(subs.length > 1 && subs.length === AM_ZAHNRAD.length + 1, name + ': Zeilen der Ueberwachung und SSH gefunden (Messaufbau)',
+                   subs.length + '/' + (AM_ZAHNRAD.length + 1));
+            pruefe(soll ? mit.length === subs.length : mit.length === 0,
+                   name + (soll ? ': JEDE Zeile nennt "Stand vor dem Neustart"' : ': keine Zeile nennt es'),
+                   mit.length + '/' + subs.length);
+            p.w.close();
+        }
     }
     {   // nur Warnungen: Warnfarbe
         const nurW = JSON.parse(JSON.stringify(BADGE));

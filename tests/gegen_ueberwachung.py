@@ -104,7 +104,7 @@ PROBEN = [
     ("Journal: kein BEHOBEN", "ue",
      'if bid not in neu_ids and a.get("stufe") in ("warnung", "alarm"):', "if False:", 1),
     ("Journal: auch Hinweise", "ue", 'if b["stufe"] in ("warnung", "alarm"):', "if True:", 1),
-    ("Lesen: veralteter Zustand gilt als gut", "ue", "    if alter > VERALTET_S:", "    if False:", 1),
+    ("Lesen: veralteter Zustand gilt als gut", "ue", "    if veraltet:", "    if False:", 1),
     ("Lesen: Interna an die Oberflaeche", "ue",
      'befunde = [{k: b.get(k) for k in ("id", "art", "stufe", "text", "werte", "seit")}\n               for b in z.get("befunde") or []]',
      'befunde = list(z.get("befunde") or [])', 1),

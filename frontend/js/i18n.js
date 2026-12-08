@@ -4799,6 +4799,7 @@ const _I18N = {
         // ── Serverueberwachung (Haertung B13, an der CPU-Anzeige, nur Administratoren) ──
         'ue.titel': 'Serverüberwachung',
         'ue.seit': 'seit {t}',
+        'ue.vor_neustart': 'Stand vor dem Neustart, wird gleich neu geprüft',
         'ue.warnung': 'Warnung',
         'ue.alarm': 'Alarm',
         'ue.art_dienst_aus': 'Der Dienst „{unit}“ ist eingeschaltet, läuft aber nicht ({zustand}).',
@@ -11961,6 +11962,7 @@ const _I18N = {
         // ── Serverueberwachung (Haertung B13, an der CPU-Anzeige, nur Administratoren) ──
         'ue.titel': 'Server monitoring',
         'ue.seit': 'since {t}',
+        'ue.vor_neustart': 'From before the restart, will be rechecked shortly',
         'ue.warnung': 'Warning',
         'ue.alarm': 'Alarm',
         'ue.art_dienst_aus': 'The service “{unit}” is enabled but not running ({zustand}).',

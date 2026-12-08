@@ -4765,6 +4765,7 @@ _I18N.nl = {
     "load.err_net": "De server is niet bereikbaar.",
     "ue.titel": "Servermonitoring",
     "ue.seit": "sinds {t}",
+    "ue.vor_neustart": "Stand van vóór de herstart, wordt zo opnieuw gecontroleerd",
     "ue.warnung": "Waarschuwing",
     "ue.alarm": "Alarm",
     "ue.art_dienst_aus": "De dienst ‘{unit}’ is ingeschakeld maar draait niet ({zustand}).",

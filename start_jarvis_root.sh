@@ -366,7 +366,11 @@ _vnc_upgrade_watcher() {
             _vnc_start :0
             sleep 2
             if pgrep -x x11vnc >/dev/null; then
-                pkill -x Xvfb 2>/dev/null   # leeres Fallback-Display aufraeumen
+                # NUR das eigene Fallback-Display :10. Auf der ISO ist auch der
+                # X-Server von lightdm ein Xvfb (:0) – "pkill -x Xvfb" beendete ihn
+                # mit, die Desktop-Sitzung starb 6 s nach dem Autologin und blieb als
+                # session-N.scope "failed" stehen (Testsystem 2026-12-08).
+                pkill -f '^Xvfb :10( |$)' 2>/dev/null
                 echo "[VNC-Watcher] x11vnc auf :0 umgezogen."
                 exit 0
             fi

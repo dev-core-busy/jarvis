@@ -1910,7 +1910,8 @@ app.add_middleware(_rumpf_deckel.RumpfDeckel)
 # registriert und damit die AEUSSERSTE Schicht: abgewiesen wird, bevor irgendeine
 # andere Middleware oder Route die Anfrage sieht (sie fasst keinen Rumpf an).
 from backend import host_pruefung as _host_pruefung
-_host_pruefung.einstellungen_quelle(config.get_setting, _SERVER_ZERTIFIKAT)
+_host_pruefung.einstellungen_quelle(config.get_setting, _SERVER_ZERTIFIKAT,
+                                    port=config.SERVER_PORT)
 app.add_middleware(_host_pruefung.HostPruefung)
 
 
@@ -6182,7 +6183,7 @@ async def _addin_postfach_verknuepfen(request: Request, addin_token, username: s
         return False
     try:
         from backend import addin as _addin_mod, addin_sso as _sso  # noqa: PLC0415
-        _basis = _addin_mod.sso_basis(request, _host_pruefung.erlaubt)
+        _basis = _addin_mod.sso_basis(request, _host_pruefung.eigene_adresse)
         if not _basis:
             raise ValueError("Servername der Anfrage ist dem Server nicht bekannt "
                              "(und keine addin_base_url gesetzt)")
@@ -6765,9 +6766,15 @@ def _oidc_office_ursprung(request: Request) -> str:
     Fertigseite, eingeloest mit dem PKCE-Verifier des Angreifers. Jetzt
     dieselbe Regel wie fuer das Exchange-SSO (``addin.sso_basis``): feste
     Add-in-Basis, sonst nur ein Name aus der Namensliste der Host-Pruefung
-    (unabhaengig von deren Modus), nie ein nur lokal gueltiger."""
+    (unabhaengig von deren Modus), nie ein nur lokal gueltiger.
+
+    NACHTRAG N1 (2026-12-08, "nur teilweise behoben"): die Namensliste der
+    Host-Pruefung enthielt auch die Hosts aus ``cors_origins`` und sah den Port
+    nicht an – ``Host: <cors-host>`` oder ``Host: <eigener-name>:8443`` ergab
+    einen gueltigen Ursprung. Jetzt ``_host_pruefung.eigene_adresse``: nur
+    Namen dieses Servers, nur sein eigener Port."""
     from backend import addin as _addin_mod
-    return _oidc_ursprung_adresse(_addin_mod.sso_basis(request, _host_pruefung.erlaubt))
+    return _oidc_ursprung_adresse(_addin_mod.sso_basis(request, _host_pruefung.eigene_adresse))
 
 
 def _oidc_office_ursprung_zulaessig(ursprung: str) -> bool:
@@ -6781,7 +6788,7 @@ def _oidc_office_ursprung_zulaessig(ursprung: str) -> bool:
     if _addin_mod._feste_basis():
         return ursprung == _oidc_ursprung_adresse(_addin_mod.basis_url(None))
     try:
-        erlaubt = bool(_host_pruefung.erlaubt(urlsplit(ursprung).netloc))
+        erlaubt = bool(_host_pruefung.eigene_adresse(urlsplit(ursprung).netloc))
     except Exception:  # noqa: BLE001
         return False
     return erlaubt and not _addin_mod.ist_lokale_basis(ursprung)
@@ -18928,7 +18935,7 @@ async def _addin_sso_ablauf(request: Request):
     from backend import addin as _addin_mod, addin_sso as _sso
     # Erwartete Zieladresse NIE ungeprueft aus dem Host-Kopf (Befund 2026-11-29,
     # siehe addin.sso_basis): sonst passte das Token eines fremden Add-ins.
-    _basis = _addin_mod.sso_basis(request, _host_pruefung.erlaubt)
+    _basis = _addin_mod.sso_basis(request, _host_pruefung.eigene_adresse)
     if not _basis:
         print("[Add-in] SSO abgewiesen (%s): Servername %r ist dem Server nicht "
               "bekannt und keine addin_base_url gesetzt"

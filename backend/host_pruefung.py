@@ -35,6 +35,18 @@ Anfrage mit dem Schliesscode 1008 vor dem Annehmen. Jeder fremde Name wird
 hoechstens einmal je Stunde ins Journal geschrieben (der Wert kommt vom
 Absender – gekuerzt und mit repr).
 
+EIGENE ADRESSE (``eigene_adresse``, Befund Mythos 5.2 N1, Nachtrag 2026-12-08):
+die Namensliste oben beantwortet "darf eine Anfrage unter diesem Namen
+ankommen?" und enthaelt deshalb auch die Hosts aus ``cors_origins`` – das sind
+per Definition FREMDE Ursprungsadressen, die den Server aufrufen duerfen. Wer
+dagegen eine Adresse braucht, unter der DIESER Server Seiten ausliefert
+(Rueckkehr der Office-Add-ins, ``aud`` des Exchange-Tokens), fragt
+``eigene_adresse``: Namen ohne ``cors_origins`` und ohne Loopback, und nur der
+eigene Port (kein Port, 443 oder ``SERVER_PORT``). Vorher galt dort jeder Name
+der Liste mit jedem Port – ein Host aus ``cors_origins`` oder ein anderer
+Dienst auf demselben Rechner (``:8443``) bekam einen gueltig signierten
+Ursprung und damit den Einmal-Code.
+
 Die Liste wird hoechstens alle ``TTL_S`` Sekunden neu gebaut:
 ``config.get_setting`` liest und entschluesselt settings.json bei jedem Aufruf,
 und die Middleware laeuft vor JEDER Anfrage.
@@ -59,21 +71,28 @@ MELDE_MAX = 200
 LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 # settings.json: Adressen, deren Host erlaubt ist
 URL_SCHLUESSEL = ("cors_origins", "addin_base_url", "oidc_redirect_uri")
+# davon die Adressen DIESES Servers – ``cors_origins`` nennt fremde Ursprungsadressen
+EIGENE_URL_SCHLUESSEL = ("addin_base_url", "oidc_redirect_uri")
 LISTEN_SCHLUESSEL = "erlaubte_hostnamen"
+HTTPS_PORT = 443
 
 _get_setting = None
 _zert_pfad: Path | None = None
+_server_port: int | None = None
 _sperre = threading.Lock()
-_stand: tuple[float, str, frozenset] | None = None    # (zeit, modus_wirksam, namen)
+# (zeit, modus_wirksam, namen, eigene_namen)
+_stand: tuple[float, str, frozenset, frozenset] | None = None
 _gemeldet: dict[str, float] = {}
 
 
-def einstellungen_quelle(fn, zertifikat: Path | None = None) -> None:
-    """``main`` reicht ``config.get_setting`` und das Server-Zertifikat herein
-    (das Modul importiert ``backend.config`` nie selbst)."""
-    global _get_setting, _zert_pfad, _stand
+def einstellungen_quelle(fn, zertifikat: Path | None = None, port: int | None = None) -> None:
+    """``main`` reicht ``config.get_setting``, das Server-Zertifikat und den
+    HTTPS-Port des Dienstes herein (das Modul importiert ``backend.config`` nie
+    selbst)."""
+    global _get_setting, _zert_pfad, _server_port, _stand
     _get_setting = fn
     _zert_pfad = zertifikat
+    _server_port = port if isinstance(port, int) and 0 < port < 65536 else None
     with _sperre:
         _stand = None
         _gemeldet.clear()
@@ -117,6 +136,26 @@ def host_normal(roh) -> str:
         except ValueError:
             return ""
     return h.rstrip(".")
+
+
+def host_port(roh) -> tuple[str, int | None] | None:
+    """(Name, Port) eines Host-Kopfs; Port ``None``, wenn keiner angegeben ist.
+    ``None`` fuer Unbrauchbares (auch ein Port ausserhalb 1..65535)."""
+    h = str(roh or "").strip()
+    name = host_normal(h)
+    if not name:
+        return None
+    port_text = ""
+    if h.startswith("["):
+        rest = h[h.find("]") + 1:]
+        port_text = rest[1:] if rest.startswith(":") else ""
+    elif h.count(":") == 1:
+        port_text = h.split(":", 1)[1]
+    if not port_text:
+        return name, None
+    if not port_text.isdigit() or not 0 < int(port_text) < 65536:
+        return None
+    return name, int(port_text)
 
 
 def _host_aus_url(url) -> str:
@@ -198,40 +237,76 @@ def modus() -> str:
     return w if w in MODI else VORGABE
 
 
-def _bauen() -> tuple[str, frozenset]:
+def _bauen() -> tuple[str, frozenset, frozenset]:
     m = modus()
     selbst, zert_namen = zertifikat_lesen(_zert_pfad)
     if m == "auto":
         # Nur ein nachweislich CA-signiertes Zertifikat legt die Namen fest –
         # unlesbar heisst: melden (niemand wird ausgesperrt).
         m = "erzwingen" if selbst is False else "melden"
-    namen = set(LOOPBACK) | zert_namen | _eigene_namen()
+    eigene = zert_namen | _eigene_namen()
+    for schluessel in EIGENE_URL_SCHLUESSEL:
+        for u in _liste(_einst(schluessel, "")):
+            eigene.add(_host_aus_url(u))
+    for n in _liste(_einst(LISTEN_SCHLUESSEL, "")):
+        eigene.add(host_normal(n))
+    namen = set(LOOPBACK) | eigene
     for schluessel in URL_SCHLUESSEL:
         for u in _liste(_einst(schluessel, "")):
             namen.add(_host_aus_url(u))
-    for n in _liste(_einst(LISTEN_SCHLUESSEL, "")):
-        namen.add(host_normal(n))
     namen.discard("")
-    return m, frozenset(namen)
+    eigene = eigene - LOOPBACK - {""}
+    return m, frozenset(namen), frozenset(eigene)
 
 
-def stand(jetzt: float | None = None) -> tuple[str, frozenset]:
-    """(wirksamer Modus, erlaubte Namen) – gemerkt fuer ``TTL_S`` Sekunden."""
+def _stand_voll(jetzt: float | None = None) -> tuple[str, frozenset, frozenset]:
     global _stand
     t = time.monotonic() if jetzt is None else jetzt
     with _sperre:
         if _stand and t - _stand[0] < TTL_S:
-            return _stand[1], _stand[2]
-    m, namen = _bauen()
+            return _stand[1], _stand[2], _stand[3]
+    m, namen, eigene = _bauen()
     with _sperre:
-        _stand = (t, m, namen)
+        _stand = (t, m, namen, eigene)
+    return m, namen, eigene
+
+
+def stand(jetzt: float | None = None) -> tuple[str, frozenset]:
+    """(wirksamer Modus, erlaubte Namen) – gemerkt fuer ``TTL_S`` Sekunden."""
+    m, namen, _ = _stand_voll(jetzt)
     return m, namen
 
 
 def erlaubt(host_kopf) -> bool:
+    """Darf eine Anfrage unter diesem Namen ankommen? (Port egal, auch
+    ``cors_origins`` und Loopback.) Fuer eine Adresse, an die der Server etwas
+    schickt oder gegen die er prueft, gilt ``eigene_adresse``."""
     _, namen = stand()
     h = host_normal(host_kopf)
     return bool(h) and h in namen
+
+
+def eigene_ports() -> frozenset:
+    """Ports, unter denen DIESER Server HTTPS ausliefert."""
+    return frozenset(p for p in (HTTPS_PORT, _server_port) if p)
+
+
+def eigene_adresse(host_kopf) -> bool:
+    """Ist ``host_kopf`` (``name[:port]``) eine Adresse DIESES Servers?
+
+    Name aus Zertifikat, Rechnernamen/-adressen, ``addin_base_url``,
+    ``oidc_redirect_uri`` oder ``erlaubte_hostnamen`` – NICHT aus
+    ``cors_origins`` (fremde Ursprungsadressen) und nicht Loopback; Port fehlt
+    oder ist einer der eigenen (``eigene_ports``). Unabhaengig vom Modus der
+    Host-Pruefung (Befund Mythos 5.2 N1)."""
+    hp = host_port(host_kopf)
+    if hp is None:
+        return False
+    name, port = hp
+    if port is not None and port not in eigene_ports():
+        return False
+    _, _, eigene = _stand_voll()
+    return name in eigene
 
 
 def _melden(host_kopf, client: str, modus_wirksam: str) -> None:

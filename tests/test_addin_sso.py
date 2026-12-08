@@ -396,8 +396,8 @@ pruefe("basis_url" not in _hz, "Hilfe baut die Zieladresse nicht per basis_url(r
 _hsb = [n for n in ast.walk(_hf) if isinstance(n, ast.Call)
         and isinstance(n.func, ast.Attribute) and n.func.attr == "sso_basis"]
 pruefe(bool(_hsb) and len(_hsb[0].args) == 2 and isinstance(_hsb[0].args[1], ast.Attribute)
-       and _hsb[0].args[1].attr == "erlaubt",
-       "Hilfe: sso_basis bekommt die Namensliste der Host-Pruefung (erlaubt)")
+       and _hsb[0].args[1].attr == "eigene_adresse",
+       "Hilfe: sso_basis bekommt die eigenen Adressen der Host-Pruefung (eigene_adresse, N1)")
 # Ein Fehlschlag darf die Anmeldung NICHT kippen: alles in try/except.
 _try = [n for n in ast.walk(_hf) if isinstance(n, ast.Try)]
 pruefe(any(any(isinstance(m, ast.Attribute) and m.attr == "verknuepfe" for m in ast.walk(t))
@@ -553,8 +553,8 @@ pruefe(_z.get("sso_basis", _NIE) < _z.get("pruefe_token", -1),
 _sb = [n for n in ast.walk(_ab) if isinstance(n, ast.Call)
        and isinstance(n.func, ast.Attribute) and n.func.attr == "sso_basis"]
 pruefe(bool(_sb) and len(_sb[0].args) == 2 and isinstance(_sb[0].args[1], ast.Attribute)
-       and _sb[0].args[1].attr == "erlaubt",
-       "sso_basis bekommt die Namensliste der Host-Pruefung (erlaubt), unabhaengig vom Modus")
+       and _sb[0].args[1].attr == "eigene_adresse",
+       "sso_basis bekommt die eigenen Adressen der Host-Pruefung (eigene_adresse), unabhaengig vom Modus")
 pruefe(_z.get("pruefe_token", _NIE) < _z.get("einloesen", _NIE) < _z.get("benutzer_fuer", -1),
        "Token wird nach der Pruefung und VOR der Verknuepfung verbraucht")
 pruefe("_ad_freigabe_dienstkonto" in _z and "_konto_sperre_antwort" in _z,

@@ -175,7 +175,7 @@ def _feste_basis() -> str:
     return fest
 
 
-def sso_basis(request, host_erlaubt) -> str:
+def sso_basis(request, eigene_adresse) -> str:
     """Basis-URL, gegen die das ``aud`` eines Exchange-Tokens geprueft wird.
 
     Leer heisst: KEIN SSO (fail-closed).
@@ -187,10 +187,15 @@ def sso_basis(request, host_erlaubt) -> str:
     (``https://fremd.example/addin/taskpane.html``) im Outlook des Opfers
     geholt hat, passte dann mit ``Host: fremd.example`` und wurde angenommen.
 
-    Jetzt: feste Basis → die gilt. Sonst nur, wenn der Host-Kopf ein Name ist,
-    den der Server von sich kennt (``host_erlaubt``, die Namensliste aus
-    ``host_pruefung`` – UNABHAENGIG von deren Modus) und kein Name, unter dem
-    nur der Server selbst erreichbar ist (``localhost`` …).
+    Jetzt: feste Basis → die gilt. Sonst nur, wenn der Host-Kopf eine Adresse
+    DIESES Servers ist (``eigene_adresse`` = ``host_pruefung.eigene_adresse``,
+    UNABHAENGIG vom Modus der Host-Pruefung) und kein Name, unter dem nur der
+    Server selbst erreichbar ist (``localhost`` …).
+
+    NACHTRAG 2026-12-08 (Mythos 5.2 N1): hier hing bis dahin die allgemeine
+    Namensliste der Host-Pruefung – samt der Hosts aus ``cors_origins``
+    (fremde Ursprungsadressen) und mit beliebigem Port. ``eigene_adresse``
+    kennt nur die eigenen Namen und den eigenen Port.
     """
     if _feste_basis():
         return basis_url(None)
@@ -203,7 +208,7 @@ def sso_basis(request, host_erlaubt) -> str:
     if not host:
         return ""
     try:
-        if not host_erlaubt(host):
+        if not eigene_adresse(host):
             return ""
     except Exception:  # noqa: BLE001
         return ""

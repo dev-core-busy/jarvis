@@ -726,9 +726,9 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
         "_user_sessions": types.SimpleNamespace(record_login=lambda *a, **k: None,
                                                 record_logout=lambda *a, **k: None),
         "AuthStateUnlesbar": AuthStateUnlesbar,
-        # Namensliste der Host-Pruefung (Befund N1): nur diese Namen gehoeren dem Server.
-        "_host_pruefung": types.SimpleNamespace(
-            erlaubt=lambda h: str(h or "").lower().rsplit(":", 1)[0] in SERVER_NAMEN),
+        # Die ECHTE Host-Pruefung (Befund N1 samt Nachtrag 2026-12-08): eigene
+        # Namen, ein Host aus cors_origins und der eigene Port – Einstellungen unten.
+        "_host_pruefung": _HP_ECHT,
         "_OIDC_COOKIE_VORGANG": "__Host-jarvis_oidc",
         "_OIDC_COOKIE_SCHEIN": "__Host-jarvis_oidc_schein",
         "_OIDC_COOKIE_APP_FREIGABE": "__Host-jarvis_app_ok",
@@ -791,6 +791,11 @@ def _ns(einst, *, freigabe="ja", gesperrt=None, lizenz=True, auth_state=None,
 # Namen, die der Server von sich kennt (Attrappe der Host-Pruefung), und das
 # ECHTE addin-Modul mit steuerbarer fester Basis (statt backend.config).
 SERVER_NAMEN = {"jarvis.beispiel.de", "192.0.2.30", "localhost", "127.0.0.1"}
+CORS_HOST = "cors.beispiel.de"     # steht in cors_origins: FREMDE Ursprungsadresse
+from backend import host_pruefung as _HP_ECHT  # noqa: E402
+_HP_EINST = {"erlaubte_hostnamen": ",".join(sorted(SERVER_NAMEN)),
+             "cors_origins": "https://%s, https://%s:9443" % (CORS_HOST, CORS_HOST)}
+_HP_ECHT.einstellungen_quelle(lambda k, d=None: _HP_EINST.get(k, d), None, port=443)
 from backend import addin as _addin_echt  # noqa: E402
 _ADDIN_FEST = {"basis": ""}
 _addin_echt._feste_basis = lambda: _ADDIN_FEST["basis"]
@@ -1404,6 +1409,38 @@ _rq_alt = _Req(query=dict(_app_q("outlook"), ursprung="https://jarvis.beispiel.d
 _rq_alt.base_url = "https://192.0.2.30/"
 pruefe(ns["_oidc_app_ursprung"](_rq_alt) == "https://192.0.2.30",
        "N1: Signatur im alten Format (vor der Korrektur) gilt nicht mehr")
+# ── N1-Nachtrag (2026-12-08): "ohne addin_base_url gilt weiter jeder Name der
+# Host-Liste samt cors_origins und jeder Port" ──
+# Messaufbau: der cors-Host kommt als ANFRAGE durch (sonst waere die Probe
+# trivial wahr – er waere schon an der allgemeinen Liste gescheitert).
+if not _HP_ECHT.erlaubt(CORS_HOST) or not _HP_ECHT.erlaubt("jarvis.beispiel.de:8443"):
+    print("ABBRUCH: Messaufbau – cors-Host/fremder Port stehen nicht in der Host-Liste",
+          file=sys.stderr)
+    sys.exit(2)
+for _h in (CORS_HOST, CORS_HOST + ":9443"):
+    pruefe(ns["_oidc_app_ursprung"](_boese_req(_app_q("outlook"), host=_h)) == "",
+           "N1-Nachtrag: Host aus cors_origins (%s) -> kein Ursprung" % _h)
+for _h in ("jarvis.beispiel.de:8443", "jarvis.beispiel.de:6080", "192.0.2.30:3389"):
+    pruefe(ns["_oidc_app_ursprung"](_boese_req(_app_q("outlook"), host=_h)) == "",
+           "N1-Nachtrag: eigener Name mit fremdem Port (%s) -> kein Ursprung" % _h)
+pruefe(ns["_oidc_app_ursprung"](_boese_req(_app_q("outlook"), host="jarvis.beispiel.de:443"))
+       == "https://jarvis.beispiel.de",
+       "N1-Nachtrag: eigener Name mit Port 443 bleibt (Ursprung ohne Port)")
+_u_c = ns["_oidc_start_umleitung"](_boese_req(_app_q("outlook"), host=CORS_HOST),
+                                   "https://192.0.2.30/cb")
+_uq_c = parse_qs(urlparse(_u_c or "").query)
+pruefe_d(_u_c is not None and "ursprung" not in _uq_c and "usig" not in _uq_c,
+         "N1-Nachtrag: Umleitung unter cors-Host signiert KEINEN Ursprung", str(_uq_c))
+for _urs in ("https://" + CORS_HOST, "https://jarvis.beispiel.de:8443"):
+    _rq_n = _Req(query=dict(_app_q("outlook"), ursprung=_urs, usig=ns["_oidc_ursprung_sig"](_urs)),
+                 headers={"host": "192.0.2.30"})
+    _rq_n.base_url = "https://192.0.2.30/"
+    pruefe(ns["_oidc_app_ursprung"](_rq_n) == "https://192.0.2.30",
+           "N1-Nachtrag: gueltig signierter Ursprung %s -> abgewiesen" % _urs)
+_p_c, _g_c = ns["_oidc_app_parameter"](_boese_req(_app_q("excel"), host=CORS_HOST))
+pruefe(_p_c is None and "nicht erlaubt" in _g_c,
+       "N1-Nachtrag: Office-Anmeldung unter cors-Host -> abgewiesen")
+
 # Feste Add-in-Basis: sie gilt, der Host-Kopf spielt keine Rolle.
 _ADDIN_FEST["basis"] = "https://addin.beispiel.de"
 try:

@@ -19,7 +19,9 @@ ZWEI WEGE, eine Antwort (``eintrag()``):
   /run/systemd/sessions traegt "Do not parse"). Eine ``systemd-run``-Einheit
   (``run-p<PID>-i<N>.service``, z. B. deploy/als_dienst.sh) traegt die PID des
   aufrufenden systemd-run im Namen; solange er laeuft, wird EINE Ebene weit
-  dessen Herkunft genommen. Erst danach die Umgebung (``SSH_CONNECTION``) – die
+  dessen Herkunft genommen. Dienst, Sitzung und systemd-run gelten nur am
+  VOLLEN cgroup-Pfad (Befund Mythos 5.2, N8) – der letzte Pfadteil ist frei
+  waehlbar und dient nur der Anzeige. Erst danach die Umgebung (``SSH_CONNECTION``) – die
   ist eine ANGABE des Prozesses und wird als solche gekennzeichnet
   (``beleg="umgebung"`` statt ``"logind"``).
 
@@ -52,8 +54,17 @@ _CACHE_MAX = 256
 # Pfadteil (Befund Mythos 5.2, N8). Gleiche Konstante in broker/meta.py.
 DIENST_CGROUP = "/system.slice/jarvis.service"
 
-_SITZUNG = re.compile(r"^session-([A-Za-z0-9]+)\.scope$")
-_SYSTEMD_RUN = re.compile(r"^run-p(\d+)-i\d+\.service$")
+# Sitzung und systemd-run ebenso am VOLLEN Pfad (Befund Mythos 5.2, N8, zweiter
+# Teil): der User-Manager jedes Kontos legt Einheiten mit frei gewaehltem Namen
+# an (``systemd-run --user --scope --unit=session-172``) – sie liegen unter
+# ``/user.slice/user-<uid>.slice/user@<uid>.service/…/session-172.scope`` und
+# haetten am letzten Pfadteil die Gegenstelle der FREMDEN Sitzung 172 geerbt
+# (z. B. die SSH-Anmeldung des Administrators). Echte Anmeldesitzungen legt nur
+# logind an, und zwar genau unter ``/user.slice/user-<uid>.slice/``; echte
+# ``systemd-run``-Einheiten nur der System-Manager unter ``/system.slice/``.
+_SITZUNG = re.compile(r"^/user\.slice/user-(\d+)\.slice/session-([A-Za-z0-9]+)\.scope$")
+_SYSTEMD_RUN = re.compile(r"^/system\.slice/run-p(\d+)-i\d+\.service$")
+_MANAGER = re.compile(r"^/user\.slice/user-\d+\.slice/(user@\d+\.service)/")
 _ERLAUBT = re.compile(r"[^A-Za-z0-9._:@()\-/]")
 
 _lock = threading.Lock()
@@ -97,6 +108,11 @@ def _einheit(pid: int) -> str:
     return _cgroup_pfad(pid).rsplit("/", 1)[-1]
 
 
+def _startzahl(pid: int) -> int | None:
+    s = _startzeit(pid)
+    return int(s) if s.isdigit() else None
+
+
 def _uid(pid: int) -> str:
     for z in _lesen(pid, "status").splitlines():
         if z.startswith("Uid:"):
@@ -137,15 +153,21 @@ def _umgebung_ssh(pid: int, eigen: bool) -> str:
 
 
 def _ermitteln(pid: int, eigen: bool, tiefe: int = 0) -> dict:
-    h: dict = {"weg": "prozess", "pid": pid, "uid": _wert(_uid(pid)), "einheit": _wert(_einheit(pid))}
-    einheit = h["einheit"]
-    if _cgroup_pfad(pid) == DIENST_CGROUP:
+    pfad = _cgroup_pfad(pid)
+    h: dict = {"weg": "prozess", "pid": pid, "uid": _wert(_uid(pid)),
+               "einheit": _wert(pfad.rsplit("/", 1)[-1])}
+    if pfad == DIENST_CGROUP:
         h["weg"] = "dienst"
         return h
-    m = _SITZUNG.match(einheit)
+    mg = _MANAGER.match(pfad)
+    if mg:
+        # Einheit des User-Managers: der Name ist frei gewaehlt – die Anzeige
+        # sagt dazu, wessen Manager sie angelegt hat.
+        h["manager"] = _wert(mg.group(1))
+    m = _SITZUNG.match(pfad)
     if m:
-        lg = _logind(m.group(1))
-        h["sitzung"] = _wert(m.group(1))
+        lg = _logind(m.group(2))
+        h["sitzung"] = _wert(m.group(2))
         if lg.get("Service"):
             h["sitzung_dienst"] = _wert(lg["Service"])
         if lg.get("Name"):
@@ -154,10 +176,15 @@ def _ermitteln(pid: int, eigen: bool, tiefe: int = 0) -> dict:
             h["ip"] = _wert(lg["RemoteHost"])
             h["beleg"] = "logind"
             return h
-    m = _SYSTEMD_RUN.match(einheit)
+    m = _SYSTEMD_RUN.match(pfad)
     if m and tiefe == 0:
         aufrufer = int(m.group(1))
-        if _lesen(aufrufer, "comm").strip() == "systemd-run":
+        # Der aufrufende systemd-run startete VOR der Einheit; eine spaeter
+        # gestartete PID gleicher Nummer ist ein anderer Prozess (Name per
+        # prctl frei waehlbar), dessen Herkunft hier nichts belegt.
+        s_auf, s_ich = _startzahl(aufrufer), _startzahl(pid)
+        frueher = s_auf is not None and s_ich is not None and s_auf <= s_ich
+        if frueher and _lesen(aufrufer, "comm").strip() == "systemd-run":
             oben = _ermitteln(aufrufer, False, tiefe + 1)
             h["aufrufer"] = {k: v for k, v in oben.items() if k != "aufrufer"}
             if oben.get("ip"):
@@ -194,7 +221,8 @@ def kurz(h: dict) -> str:
     in den Werten (greppbar, und keine Felder einschleusbar)."""
     teile = []
     if h.get("einheit"):
-        teile.append("einheit=" + _wert(h["einheit"]))
+        teile.append("einheit=" + (_wert(h["manager"]) + "/" if h.get("manager") else "")
+                     + _wert(h["einheit"]))
     if h.get("sitzung_dienst"):
         teile.append("sitzung=" + _wert(h["sitzung_dienst"]) + ":" + _wert(h.get("sitzung_konto", "")))
     if h.get("ip"):

@@ -134,6 +134,16 @@ try:
     h = H.prozess(105)
     pruefe(h.get("weg") != "dienst" and h.get("einheit") == "jarvis.service",
            "Benutzer-Einheit 'jarvis.service' gilt NICHT als Dienst (Einheit wird angezeigt)")
+    # Befund Mythos 5.2, N8 (zweiter Teil): der User-Manager legt eine Einheit
+    # mit dem Namen einer FREMDEN Sitzung an (systemd-run --user --scope --unit=session-172)
+    frisch()
+    proc(106, "0::/user.slice/user-1001.slice/user@1001.service/app.slice/session-172.scope\n")
+    h = H.prozess(106)
+    pruefe(not h.get("ip") and not h.get("sitzung") and lg_aufrufe() == 0,
+           "Benutzer-Einheit 'session-172.scope': keine fremde Gegenstelle, kein loginctl (%s)" % h.get("ip"))
+    t = H.kurz(h)
+    pruefe("einheit=user@1001.service/session-172.scope" in t,
+           "Anzeige nennt den User-Manager vor dem frei gewaehlten Namen (%s)" % t)
     frisch()
     proc(103, "0::/user.slice/user-1001.slice/session-9.scope\n")
     h = H.prozess(103)
@@ -152,6 +162,20 @@ try:
     proc(204, "0::/system.slice/run-p203-i5001.service\n")
     h = H.prozess(204)
     pruefe(not h.get("ip"), "systemd-run-PID inzwischen ein anderer Prozess: nicht uebernommen")
+    # N8: Benutzer-Einheit mit dem Namen einer systemd-run-Einheit (PID eines
+    # echten systemd-run aus der Admin-Sitzung im Namen)
+    frisch()
+    proc(205, "0::/user.slice/user-1001.slice/user@1001.service/app.slice/run-p201-i5002.service\n")
+    h = H.prozess(205)
+    pruefe(not h.get("ip") and not h.get("aufrufer") and lg_aufrufe() == 0,
+           "Benutzer-Einheit 'run-p201-…': Herkunft des fremden systemd-run NICHT geerbt")
+    # PID wiederverwendet: ein spaeter gestarteter Prozess heisst 'systemd-run'
+    frisch()
+    proc(206, "0::/user.slice/user-0.slice/session-172.scope\n", comm="systemd-run", uid=0, start=9000)
+    proc(207, "0::/system.slice/run-p206-i5003.service\n", start=8000)
+    h = H.prozess(207)
+    pruefe(not h.get("ip") and not h.get("aufrufer"),
+           "systemd-run-PID nach der Einheit gestartet (wiederverwendet): nicht uebernommen")
     # Umgebung: nur als ANGABE, nach logind
     frisch()
     proc(301, "0::/user.slice/user-0.slice/session-999.scope\n",

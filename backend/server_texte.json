@@ -2762,6 +2762,12 @@
    "nl": "Onverklaarde AIDE-wijzigingen na controle als nieuwe stand overnemen (kenmerk {w1})"
   },
   {
+   "de": "Einen nicht erklaerten AIDE-Eintrag nach Durchsicht uebernehmen (Kennung {w1}, Eintrag {w2})",
+   "en": "Accept one unexplained AIDE entry after review (ID {w1}, entry {w2})",
+   "fr": "Adopter une entrée AIDE non expliquée après examen (identifiant {w1}, entrée {w2})",
+   "nl": "Eén onverklaarde AIDE-vermelding na controle overnemen (kenmerk {w1}, vermelding {w2})"
+  },
+  {
    "de": "KI-Pruefung der offenen AIDE-Eintraege eintragen (Kennung {w1}; erledigt nur Unkritisches)",
    "en": "Record the AI review of open AIDE entries (ID {w1}; settles only uncritical ones)",
    "fr": "Enregistrer la vérification par IA des entrées AIDE ouvertes (identifiant {w1} ; ne règle que le non-critique)",

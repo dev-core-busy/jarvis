@@ -86,10 +86,13 @@ PYTHON = os.environ.get("JARVIS_ABH_PYTHON", sys.executable)
 OSV_URL = os.environ.get("JARVIS_ABH_OSV", "https://api.osv.dev/v1/querybatch")
 OSV_VULN_URL = os.environ.get("JARVIS_ABH_OSV_VULN", "https://api.osv.dev/v1/vulns/")
 NIE_HEBEN = {"torch", "pip", "setuptools", "wheel"}
-# Kernpakete fuer den Import-Test nach einer Aenderung (Importname)
+# Kernpakete fuer den Import-Test nach einer Aenderung (Importname). Jeder Name muss
+# aus requirements.lock kommen (tests/test_import_test_lock.py): aiohttp stand hier noch,
+# nachdem es am 2026-12-06 aus der Lock gefallen war – jede FRISCH gebaute venv
+# (Code-Schutz, ISO-Server) scheiterte daran, alte venvs hatten es noch liegen.
 IMPORT_TEST = ("fastapi", "starlette", "uvicorn", "httpx", "requests", "cryptography",
                "mcp", "ldap3", "pyotp", "pdfplumber", "docx", "openpyxl", "pptx",
-               "faiss", "sentence_transformers", "numpy", "jwt", "aiohttp", "urllib3")
+               "faiss", "sentence_transformers", "numpy", "jwt", "urllib3")
 
 _sperre = threading.Lock()
 

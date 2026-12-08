@@ -414,11 +414,7 @@
             + '<div class="jv-load-sub">' + esc(T('load.since_boot', 'Seit Systemstart'))
             + ': ↓ ' + esc(bytes(net.rx_gesamt)) + ' · ↑ ' + esc(bytes(net.tx_gesamt)) + '</div>');
 
-        var parts = (pl.partitionen || []).map(function (p) {
-            return '<div class="jv-load-part"><div class="jv-load-part-h"><span class="jv-load-mono">'
-                + esc(p.mount) + '</span><span>' + esc(bytes(p.belegt)) + ' / ' + esc(bytes(p.gesamt))
-                + ' · ' + esc(prozent(p.prozent)) + '</span></div>' + balken(p.prozent, true) + '</div>';
-        }).join('');
+        var parts = plattenHtml(pl);
         var tDisk = kachel(T('load.disk', 'Festplatte'),
             io.lesen_rate == null ? '–' : rate((io.lesen_rate || 0) + (io.schreiben_rate || 0)),
             verlauf([{ werte: v.rd, klasse: 's1', name: T('load.read', 'Lesen') },
@@ -490,6 +486,68 @@
             var h = body.querySelector('th[data-sort="' + fokus + '"]');
             if (h) h.focus();
         }
+    }
+
+    /** Eine Zeile je Dateisystem: Einhaengepunkt, Geraet, Belegung. */
+    function teilZeile(p) {
+        return '<div class="jv-load-part"><div class="jv-load-part-h"><span class="jv-load-mono">'
+            + esc(p.mount) + (p.geraet ? ' <span class="jv-load-geraet">' + esc(p.geraet) + '</span>' : '')
+            + '</span><span>' + esc(bytes(p.belegt)) + ' / ' + esc(bytes(p.gesamt))
+            + ' · ' + esc(prozent(p.prozent)) + '</span></div>' + balken(p.prozent, true) + '</div>';
+    }
+
+    /** Dateisysteme nach Laufwerk geordnet. Jedes Laufwerk steht mit Name,
+     *  Modell, Groesse und eigener Lese-/Schreibrate als Kopf da – auch eines
+     *  ohne eingehaengtes Dateisystem, sonst liesse sich die Zahl der Platten
+     *  nicht ablesen. Liegt ein Dateisystem auf mehreren Platten (LVM, RAID),
+     *  steht es unter einem gemeinsamen Kopf „sda + sdb“; ohne bekanntes
+     *  Laufwerk unter „Sonstige“. Ohne Laufwerksangabe (alter Server) bleibt
+     *  die flache Liste. */
+    function plattenHtml(pl) {
+        var teile = pl.partitionen || [];
+        var lw = pl.laufwerke;
+        if (!lw || !lw.length) return teile.map(teilZeile).join('');
+        var gruppen = {}, folge = [];
+        lw.forEach(function (l) { gruppen[l.name] = []; folge.push(l.name); });
+        var mehrfach = {}, mehrFolge = [], sonst = [];
+        teile.forEach(function (p) {
+            var n = p.laufwerke || [];
+            if (n.length === 1 && gruppen[n[0]]) gruppen[n[0]].push(p);
+            else if (n.length > 1) {
+                var k = n.join(' + ');
+                if (!mehrfach[k]) { mehrfach[k] = []; mehrFolge.push(k); }
+                mehrfach[k].push(p);
+            } else sonst.push(p);
+        });
+        var summe = lw.reduce(function (a, l) { return a + (Number(l.groesse) || 0); }, 0);
+        var html = '<div class="jv-load-sub">' + esc((lw.length === 1 ? T('load.disks_one', '1 Laufwerk')
+            : T('load.disks_n', '{n} Laufwerke').replace('{n}', String(lw.length)))
+            + ' · ' + bytes(summe)) + '</div>';
+        lw.forEach(function (l) {
+            var io = (l.lesen_rate == null) ? ''
+                : '<span class="jv-load-dev-io" title="' + esc(T('load.read', 'Lesen') + ' / ' + T('load.write', 'Schreiben'))
+                  + '">↓ ' + esc(rate(l.lesen_rate)) + ' · ↑ ' + esc(rate(l.schreiben_rate)) + '</span>';
+            html += '<div class="jv-load-dev"><div class="jv-load-dev-h"><span class="jv-load-dev-name">'
+                + '<b class="jv-load-mono">' + esc(l.name) + '</b>'
+                + (l.modell ? ' <span>' + esc(l.modell) + '</span>' : '')
+                + '</span><b>' + esc(bytes(l.groesse)) + '</b></div>'
+                + (io ? '<div class="jv-load-dev-sub">' + io + '</div>' : '')
+                + (gruppen[l.name].length ? gruppen[l.name].map(teilZeile).join('')
+                    : '<div class="jv-load-dev-leer">' + esc(T('load.disk_unmounted', 'Kein eingehängtes Dateisystem')) + '</div>')
+                + '</div>';
+        });
+        mehrFolge.forEach(function (k) {
+            html += '<div class="jv-load-dev"><div class="jv-load-dev-h"><span class="jv-load-dev-name">'
+                + '<b class="jv-load-mono">' + esc(k) + '</b> <span>'
+                + esc(T('load.disk_spanning', 'über mehrere Laufwerke')) + '</span></span></div>'
+                + mehrfach[k].map(teilZeile).join('') + '</div>';
+        });
+        if (sonst.length) {
+            html += '<div class="jv-load-dev"><div class="jv-load-dev-h"><span class="jv-load-dev-name"><span>'
+                + esc(T('load.disk_other', 'Laufwerk nicht ermittelbar')) + '</span></span></div>'
+                + sonst.map(teilZeile).join('') + '</div>';
+        }
+        return html;
     }
 
     function umsortieren(sp) {

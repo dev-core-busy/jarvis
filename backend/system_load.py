@@ -28,7 +28,8 @@ import os
 import socket
 import time
 from datetime import datetime
-from typing import Any, Dict, List
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 import psutil
 
@@ -47,6 +48,14 @@ _FS_AUS = {"tmpfs", "devtmpfs", "squashfs", "overlay", "proc", "sysfs",
            "cgroup", "cgroup2", "devpts", "mqueue", "debugfs", "tracefs",
            "securityfs", "pstore", "bpf", "autofs", "configfs", "fusectl",
            "hugetlbfs", "ramfs", "efivarfs", "binfmt_misc", "nsfs"}
+
+# Wurzel des sysfs – im Waechter auf einen nachgebauten Baum umgelenkt.
+SYS = Path("/sys")
+
+# Blockgeraete, die keine Laufwerke sind: Schleifen-/RAM-Geraete, CD/DVD,
+# Diskette, Netzwerk-Blockgeraete. dm-*/md* (LVM, LUKS, RAID) fallen ueber
+# ihre `slaves` bzw. das fehlende `device` heraus, nicht ueber den Namen.
+_KEIN_LAUFWERK = ("loop", "ram", "zram", "sr", "fd", "nbd")
 
 
 def _prozesse_vorher() -> Dict[int, psutil.Process]:
@@ -101,7 +110,8 @@ def _prozess_zeile(p: psutil.Process, kerne: int) -> Dict[str, Any] | None:
 
 
 def _platten() -> List[Dict[str, Any]]:
-    """Ein Eintrag je DATEISYSTEM, nicht je Einhaengepunkt.
+    """Ein Eintrag je DATEISYSTEM, nicht je Einhaengepunkt – samt den
+    Laufwerken darunter (`laufwerke`), damit die Anzeige nach Platten ordnen kann.
 
     Der Dienst laeuft mit systemd-Haertung (ReadWritePaths/ProtectSystem):
     /home, /home/jarvis, /media, /mnt, /opt/jarvis, /root, /var/tmp ... sind
@@ -131,9 +141,114 @@ def _platten() -> List[Dict[str, Any]]:
         except (PermissionError, OSError):
             continue
         je_geraet[geraet] = {"mount": part.mountpoint, "fstype": part.fstype,
+                             "geraet": Path(part.device).name,
+                             "laufwerke": _laufwerke_von(geraet, part.device),
                              "gesamt": u.total, "belegt": u.used, "frei": u.free,
                              "prozent": u.percent}
     return sorted(je_geraet.values(), key=lambda p: p["mount"])
+
+
+def _lies(pfad: Path) -> str:
+    try:
+        return pfad.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def _sys_knoten(st_dev: int, device: str) -> Optional[Path]:
+    """Der sysfs-Knoten des Blockgeraets, auf dem ein Dateisystem liegt.
+
+    Zuerst ueber die Geraetenummer (`/sys/dev/block/MAJ:MIN`) – das traegt auch
+    dann, wenn der Dienst `/dev` nicht sieht (PrivateDevices). btrfs meldet eine
+    ANONYME Geraetenummer (Major 0), dort hilft nur der Name aus der
+    Einhaengetabelle; `/dev/mapper/x` ist ein Verweis auf `/dev/dm-N`.
+    """
+    try:
+        p = SYS / "dev" / "block" / f"{os.major(st_dev)}:{os.minor(st_dev)}"
+        if p.exists():
+            return p.resolve()
+    except (OSError, ValueError, OverflowError):
+        pass
+    if device.startswith("/dev/"):
+        try:
+            q = SYS / "class" / "block" / Path(device).resolve().name
+            if q.exists():
+                return q.resolve()
+        except OSError:
+            pass
+    return None
+
+
+def _wurzeln(knoten: Path, tiefe: int = 0) -> List[str]:
+    """Die Laufwerke unter einem Blockgeraet, in sysfs-Reihenfolge.
+
+    Partition -> das Laufwerk darueber (Elternordner im sysfs). LVM, LUKS und
+    RAID (dm-*, md*) -> ueber `slaves` bis hinunter zu den Laufwerken; ein
+    Datentraeger ueber zwei Platten nennt beide. Die Tiefe ist gedeckelt, ein
+    verdrehter Baum darf die Messung nicht festhalten.
+    """
+    if tiefe > 8:
+        return []
+    if (knoten / "partition").exists():
+        return [knoten.parent.name]
+    unter_ordner = knoten / "slaves"
+    try:
+        unter = sorted(unter_ordner.iterdir()) if unter_ordner.is_dir() else []
+    except OSError:
+        unter = []
+    if not unter:
+        return [knoten.name]
+    aus: List[str] = []
+    for u in unter:
+        for w in _wurzeln(u.resolve(), tiefe + 1):
+            if w not in aus:
+                aus.append(w)
+    return aus
+
+
+def _laufwerke_von(st_dev: int, device: str) -> List[str]:
+    """Namen der Laufwerke (sda, nvme0n1 …), auf denen ein Dateisystem liegt.
+
+    Leer heisst UNBEKANNT (kein Blockgeraet gefunden) – nie geraten.
+    """
+    knoten = _sys_knoten(st_dev, device)
+    return _wurzeln(knoten) if knoten is not None else []
+
+
+def _laufwerke() -> List[Dict[str, Any]]:
+    """Alle Laufwerke des Systems, auch die ohne eingehaengtes Dateisystem.
+
+    Eine Platte ohne Dateisystem (frisch eingebaut, nur Auslagerung) gehoert in
+    die Antwort auf "wie viele Platten hat das System" – deshalb aus
+    `/sys/block` und nicht aus der Einhaengetabelle.
+    """
+    aus: List[Dict[str, Any]] = []
+    try:
+        eintraege = sorted((SYS / "block").iterdir())
+    except OSError:
+        return aus
+    for d in eintraege:
+        name = d.name
+        if name.startswith(_KEIN_LAUFWERK):
+            continue
+        try:
+            if (d / "slaves").is_dir() and any((d / "slaves").iterdir()):
+                continue
+        except OSError:
+            continue
+        if not (d / "device").exists():
+            continue
+        try:
+            sektoren = int(_lies(d / "size") or 0)
+        except ValueError:
+            sektoren = 0
+        if sektoren <= 0:
+            continue
+        # `size` zaehlt im sysfs immer in 512-Byte-Einheiten, unabhaengig von
+        # der Sektorgroesse des Geraets.
+        aus.append({"name": name, "modell": _lies(d / "device" / "model"),
+                    "groesse": sektoren * 512})
+    return aus
 
 
 def bericht(anzahl: int = ANZAHL, fenster: float = FENSTER_S) -> Dict[str, Any]:
@@ -149,6 +264,10 @@ def bericht(anzahl: int = ANZAHL, fenster: float = FENSTER_S) -> Dict[str, Any]:
         disk0 = psutil.disk_io_counters()
     except Exception:
         disk0 = None
+    try:
+        je_lw0 = psutil.disk_io_counters(perdisk=True) or {}
+    except Exception:
+        je_lw0 = {}
     t0 = time.monotonic()
 
     time.sleep(fenster)
@@ -161,6 +280,10 @@ def bericht(anzahl: int = ANZAHL, fenster: float = FENSTER_S) -> Dict[str, Any]:
         disk1 = psutil.disk_io_counters()
     except Exception:
         disk1 = None
+    try:
+        je_lw1 = psutil.disk_io_counters(perdisk=True) or {}
+    except Exception:
+        je_lw1 = {}
     dt = max(1e-3, time.monotonic() - t0)
 
     zeilen = []
@@ -193,6 +316,15 @@ def bericht(anzahl: int = ANZAHL, fenster: float = FENSTER_S) -> Dict[str, Any]:
     else:
         io = {"lesen_rate": None, "schreiben_rate": None}
 
+    laufwerke = _laufwerke()
+    for lw in laufwerke:
+        a, b = je_lw0.get(lw["name"]), je_lw1.get(lw["name"])
+        if a is not None and b is not None:
+            lw["lesen_rate"] = max(0.0, (b.read_bytes - a.read_bytes) / dt)
+            lw["schreiben_rate"] = max(0.0, (b.write_bytes - a.write_bytes) / dt)
+        else:
+            lw["lesen_rate"] = lw["schreiben_rate"] = None
+
     return {
         "erzeugt_am": datetime.now().astimezone().isoformat(timespec="seconds"),
         "host": socket.gethostname(),
@@ -210,7 +342,7 @@ def bericht(anzahl: int = ANZAHL, fenster: float = FENSTER_S) -> Dict[str, Any]:
             "swap_prozent": swap.percent,
         },
         "netz": netz,
-        "platte": {"io": io, "partitionen": _platten()},
+        "platte": {"io": io, "partitionen": _platten(), "laufwerke": laufwerke},
         "prozesse_gesamt": len(zeilen),
         "prozesse": zeilen[:max(1, int(anzahl))],
     }

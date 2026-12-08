@@ -126,11 +126,18 @@ system_load.psutil = types.SimpleNamespace(
     disk_usage=lambda mp: _Nutz(100, 24 * _GERAET[mp], 100 - 24 * _GERAET[mp],
                                 24.0 * _GERAET[mp]))
 system_load.os = types.SimpleNamespace(
-    stat=lambda mp: types.SimpleNamespace(st_dev=_GERAET[mp]))
+    stat=lambda mp: types.SimpleNamespace(st_dev=_GERAET[mp]),
+    major=os.major, minor=os.minor)
+import tempfile
+_leer_sys = Path(tempfile.mkdtemp(prefix="sysload_leer_"))
+_echt_sys = system_load.SYS
+system_load.SYS = _leer_sys
 try:
     platten = system_load._platten()
 finally:
     system_load.psutil, system_load.os = _echt_ps, _echt_os
+    system_load.SYS = _echt_sys
+    _leer_sys.rmdir()
 mounts = [p.get("mount") for p in platten]
 if not mounts:
     abbruch("Attrappe liefert gar keine Platte – Messung nicht deutbar")
@@ -139,6 +146,118 @@ check("je Geraet genau ein Eintrag (/, /boot, /daten)",
 check("Bind-Mounts von / erscheinen nicht", not ({"/home", "/var/tmp",
       "/opt/jarvis"} & set(mounts)), mounts)
 check("Netzlaufwerk bleibt draussen", "/mnt/rag/share_0" not in mounts, mounts)
+check("ohne sysfs-Eintrag ist das Laufwerk UNBEKANNT (leer), nicht geraten",
+      all(p.get("laufwerke") == [] for p in platten), [p.get("laufwerke") for p in platten])
+
+abschnitt("3c. Laufwerke: Zuordnung durch Partition, LUKS+LVM und RAID")
+# Ein nachgebauter sysfs-Baum mit der ECHTEN Form: /sys/block/X und
+# /sys/dev/block/MAJ:MIN sind Verweise in /sys/devices, Partitionen liegen als
+# Unterordner ihres Laufwerks mit einer Datei `partition`, dm-/md-Geraete
+# fuehren ihre Unterlage unter `slaves`. Anlass: das Popup zeigte nur
+# Einhaengepunkte, wie viele Platten ein System hat, war nicht abzulesen.
+import shutil
+_sys = Path(tempfile.mkdtemp(prefix="sysload_sys_"))
+_pci = _sys / "devices" / "pci0000:00" / "block"
+_virt = _sys / "devices" / "virtual" / "block"
+for d in (_sys / "block", _sys / "dev" / "block", _sys / "class" / "block"):
+    d.mkdir(parents=True)
+
+
+def _verweis(von, ziel):
+    von.symlink_to(os.path.relpath(ziel, von.parent))
+
+
+def _platte(name, sektoren, modell, teile=(), basis=_pci, physisch=True):
+    d = basis / name
+    d.mkdir(parents=True)
+    (d / "size").write_text(f"{sektoren}\n")
+    if physisch:
+        (d / "device").mkdir()
+        (d / "device" / "model").write_text(modell + "   \n")
+    _verweis(_sys / "block" / name, d)
+    _verweis(_sys / "class" / "block" / name, d)
+    for t in teile:
+        (d / t).mkdir()
+        (d / t / "partition").write_text("1\n")
+        _verweis(_sys / "class" / "block" / t, d / t)
+    return d
+
+
+def _nummer(maj, mi, ziel):
+    _verweis(_sys / "dev" / "block" / f"{maj}:{mi}", ziel)
+
+
+def _slaves(d, *unter):
+    (d / "slaves").mkdir()
+    for u in unter:
+        _verweis(d / "slaves" / u.name, u)
+
+
+GIB100 = 100 * 1024 ** 3 // 512
+try:
+    sda = _platte("sda", GIB100, "Virtual disk", ("sda1",))
+    sdb = _platte("sdb", GIB100, "Virtual disk", ("sdb1",))
+    sdc = _platte("sdc", GIB100 // 2, "Daten", ("sdc1",))
+    sdd = _platte("sdd", GIB100 // 2, "Daten", ("sdd1",))
+    sde = _platte("sde", GIB100 // 4, "Leer")
+    _platte("sr0", 2097152, "VMware Virtual IDE CDROM Drive")
+    _platte("loop0", 1000, "", physisch=False)
+    _platte("sdf", 0, "Kartenleser")
+    # ZFS-Volume: virtuell, ohne `slaves` und ohne `device` – kein Laufwerk
+    _platte("zd0", GIB100, "", basis=_virt, physisch=False)
+    dm0 = _platte("dm-0", GIB100, "", basis=_virt, physisch=False)  # LUKS auf sdb1
+    _slaves(dm0, sdb / "sdb1")
+    dm1 = _platte("dm-1", GIB100, "", basis=_virt, physisch=False)  # LVM auf dm-0
+    _slaves(dm1, dm0)
+    md0 = _platte("md0", GIB100, "", basis=_virt, physisch=False)   # RAID1 sdc1+sdd1
+    _slaves(md0, sdc / "sdc1", sdd / "sdd1")
+    _nummer(8, 1, sda / "sda1")
+    _nummer(253, 1, dm1)
+    _nummer(9, 0, md0)
+
+    system_load.SYS = _sys
+    try:
+        lw = system_load._laufwerke()
+        von = system_load._laufwerke_von
+        z_part = von(os.makedev(8, 1), "/dev/sda1")
+        z_lvm = von(os.makedev(253, 1), "/dev/mapper/vg-var")
+        z_raid = von(os.makedev(9, 0), "/dev/md0")
+        # btrfs: anonyme Geraetenummer, nur der Name aus der Einhaengetabelle traegt
+        z_btrfs = von(os.makedev(0, 45), "/dev/sda1")
+        z_unbek = von(os.makedev(0, 46), "/dev/gibtsnicht9")
+    finally:
+        system_load.SYS = _echt_sys
+finally:
+    shutil.rmtree(_sys, ignore_errors=True)
+
+namen = [l.get("name") for l in lw]
+if not namen:
+    abbruch("nachgebauter sysfs liefert gar kein Laufwerk – Messung nicht deutbar")
+check("Laufwerke: sda, sdb, sdc, sdd, sde (auch die Platte OHNE Dateisystem)",
+      namen == ["sda", "sdb", "sdc", "sdd", "sde"], namen)
+check("CD-Laufwerk, Schleifengeraet, leerer Kartenleser und dm/md zaehlen nicht",
+      not ({"sr0", "loop0", "sdf", "dm-0", "dm-1", "md0"} & set(namen)), namen)
+check("virtuelles Blockgeraet ohne Unterlage (ZFS-Volume zd0) zaehlt nicht",
+      "zd0" not in namen, namen)
+check("Groesse in Bytes (512-Byte-Einheiten des sysfs)",
+      bool(lw) and lw[0].get("groesse") == 100 * 1024 ** 3, lw[:1])
+check("Modell ohne Fuellzeichen", bool(lw) and lw[0].get("modell") == "Virtual disk", lw[:1])
+check("Partition -> ihr Laufwerk", z_part == ["sda"], z_part)
+check("LVM auf LUKS auf Partition -> das Laufwerk darunter", z_lvm == ["sdb"], z_lvm)
+check("RAID ueber zwei Platten -> beide", z_raid == ["sdc", "sdd"], z_raid)
+check("btrfs (anonyme Geraetenummer) -> ueber den Geraetenamen", z_btrfs == ["sda"], z_btrfs)
+check("nicht auffindbar -> leer, nicht geraten", z_unbek == [], z_unbek)
+
+abschnitt("3d. Der echte Bericht nennt die Laufwerke")
+lw_echt = pl.get("laufwerke")
+check("Bericht traegt eine Laufwerksliste", isinstance(lw_echt, list) and len(lw_echt) >= 1, lw_echt)
+check("jedes Laufwerk mit Name, Groesse und Raten",
+      all({"name", "groesse", "lesen_rate", "schreiben_rate"} <= set(l) for l in (lw_echt or [])))
+bekannt = {l.get("name") for l in (lw_echt or [])}
+check("das Dateisystem von / liegt auf einem gemeldeten Laufwerk",
+      any(p.get("mount") == "/" and set(p.get("laufwerke") or []) & bekannt
+          for p in pl.get("partitionen") or []),
+      [(p.get("mount"), p.get("laufwerke")) for p in pl.get("partitionen") or []])
 
 # ── 4. Endpunkt am Syntaxbaum ────────────────────────────────────────────
 abschnitt("4. Endpunkt: Admin + to_thread")

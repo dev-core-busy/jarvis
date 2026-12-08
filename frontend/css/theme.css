@@ -1452,6 +1452,17 @@ button.jv-pkg-cve { cursor: pointer; }
 .jv-load-part { margin-top: 6px; }
 .jv-load-part-h { display: flex; justify-content: space-between; gap: 8px; font-size: .72rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .jv-load-mono { font-family: var(--font-mono, monospace); }
+.jv-load-geraet { color: var(--text-secondary); opacity: .75; font-size: .68rem; white-space: nowrap; }
+/* Belegung rechts bricht nie um; links weicht der Einhaengepunkt in die zweite Zeile aus. */
+.jv-load-part-h > span:first-child { min-width: 0; }
+.jv-load-part-h > span:last-child { flex: none; white-space: nowrap; }
+/* Ein Kasten je Laufwerk – so ist die Zahl der Platten auf einen Blick zu sehen. */
+.jv-load-dev { margin-top: 8px; padding: 6px 8px 7px; border: 1px solid var(--border); border-radius: 8px; }
+.jv-load-dev-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: .76rem; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.jv-load-dev-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jv-load-dev-name span { color: var(--text-secondary); }
+.jv-load-dev-sub, .jv-load-dev-leer { font-size: .7rem; color: var(--text-secondary); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.jv-load-dev-leer { font-style: italic; margin-top: 4px; }
 
 .jv-load-top-h { font-size: .86rem; font-weight: 700; margin: 2px 0 6px; }
 .jv-load-tab td { vertical-align: middle; }

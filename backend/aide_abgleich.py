@@ -1806,8 +1806,13 @@ def _audit_erklaert(art: str, pfad: str, k: dict) -> str | None:
 
 # Einheiten, die eines unserer Skripte schreibt (ausgang.sh, firewall.sh). Vorher
 # war jedes Ein- und Ausschalten des Ausgangsfilters ein Eintrag.
-_EINHEIT = re.compile(r"^/etc/systemd/system/(?:(?P<ziel>[A-Za-z0-9@._-]+)\.wants/)?(?P<name>jarvis-[a-z0-9-]+\.(?:service|timer))$")
+_EINHEIT = re.compile(r"^/etc/systemd/system/(?:(?P<ziel>[A-Za-z0-9@._-]+)\.wants/)?"
+                      r"(?P<name>(?:jarvis-[a-z0-9-]+|ausgangsfilter)\.(?:service|timer))$")
 SKRIPT_ORDNER = "deploy/security/"
+# Umbenannte Einheiten: alter Name -> neuer. Das Skript entfernt die alte, bevor es
+# die neue schreibt (ausgang.sh _alten_namen_abloesen) – erklaert ist das Entfernen
+# nur, wenn die neue genau eine signierte Vorlage ist.
+_UMBENANNT = {"jarvis-ausgang-namen.service": "ausgangsfilter.service"}
 
 
 def _einheiten_vorlagen(k: dict) -> set:
@@ -1830,15 +1835,32 @@ def _einheiten_vorlagen(k: dict) -> set:
     return texte
 
 
-def _einheit_erklaert(art: str, typ: str, pfad: str, k: dict) -> str | None:
-    m = _EINHEIT.match(pfad)
-    if not m or art == "entfernt":
-        return None
-    datei = "/etc/systemd/system/" + m.group("name")
+def _einheit_vorlage(datei: str, k: dict) -> str | None:
+    """Text der Einheit, wenn sie root gehoert und genau eine signierte Vorlage ist."""
     if not _root_ablage(datei):
         return None
     text = _klein_lesen(_p(datei), 1 << 16)
-    if not text or text not in _einheiten_vorlagen(k):
+    return text if text and text in _einheiten_vorlagen(k) else None
+
+
+def _einheit_erklaert(art: str, typ: str, pfad: str, k: dict) -> str | None:
+    m = _EINHEIT.match(pfad)
+    if not m:
+        return None
+    if art == "entfernt":
+        nach = _UMBENANNT.get(m.group("name"))
+        if not nach or os.path.lexists(_p(pfad)):
+            return None
+        text = _einheit_vorlage("/etc/systemd/system/" + nach, k)
+        if not text:
+            return None
+        if not m.group("ziel"):
+            return "Einheit umbenannt in %s (signiertes Skript)" % nach if typ == "f" else None
+        return "Startverweis der umbenannten Einheit %s" % nach if typ == "l" and \
+            re.search(r"(?m)^WantedBy=%s$" % re.escape(m.group("ziel")), text) else None
+    datei = "/etc/systemd/system/" + m.group("name")
+    text = _einheit_vorlage(datei, k)
+    if not text:
         return None
     if not m.group("ziel"):
         return "Einheit aus signiertem Skript" if typ == "f" else None

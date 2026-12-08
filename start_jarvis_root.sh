@@ -777,6 +777,29 @@ if [ "${JARVIS_EGRESS_AUTOFIX:-1}" != "0" ] && command -v nft >/dev/null 2>&1; t
     ) &
 fi
 
+# 6k. Dienst fuer die Namen des Ausgangsfilters umbenennen (2026-12-08)
+#
+# jarvis-ausgang-namen.service heisst jetzt ausgangsfilter.service. Die Einheit
+# schreibt ausgang.sh nur beim "Speichern und anwenden" – ein Fix, der nur per
+# Knopf wirkt, erreicht keinen Server: der alte Dienst liefe weiter, Oberflaeche
+# und Ueberwachung fragten nach dem neuen und meldeten ihn als aus. Der Broker
+# startet beim Update neu, weil sich backend/broker/ausgang.py aendert – hier
+# wird umgestellt, und zwar NUR, wenn die alte Einheit da ist (sonst nichts).
+# Beide duerfen nie zugleich laufen (eine Warteschlange, ein Leser): ausgang.sh
+# haelt den alten an, bevor es den neuen startet. Aus der root-eigenen Kopie,
+# im Hintergrund, fail-open mit Meldung. Abschaltbar mit JARVIS_AUSGANG_UMBENENNEN=0.
+if [ "${JARVIS_AUSGANG_UMBENENNEN:-1}" != "0" ] && [ -e /etc/systemd/system/jarvis-ausgang-namen.service ] \
+        && [ -f "$CODE_DIR/deploy/security/ausgang.sh" ]; then
+    (
+        AUSGABE="$(bash "$CODE_DIR/deploy/security/ausgang.sh" --umbenennen 2>&1)"
+        RC=$?
+        printf '%s\n' "$AUSGABE" | tail -4 | sed 's/^/[Ausgangsfilter] /'
+        if [ "$RC" -ne 0 ]; then
+            echo "[Ausgangsfilter] WARNUNG: Umstellung auf ausgangsfilter.service gescheitert (rc=$RC) – Freigaben mit Namen greifen erst nach 'Speichern und anwenden' (KI & System -> Ausgangsfilter). Von Hand: bash $CODE_DIR/deploy/security/ausgang.sh --umbenennen" >&2
+        fi
+    ) &
+fi
+
 # 7. Root-Broker starten (Vordergrund-Prozess dieses Dienstes)
 echo "Starte Root-Broker (Code: $CODE_DIR, Daten: $JARVIS_DIR)..."
 export JARVIS_BROKER_GROUP="${JARVIS_BROKER_GROUP:-jarvis}"

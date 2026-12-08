@@ -51,7 +51,7 @@ SKRIPT = CODE_ROOT / "deploy" / "security" / "ausgang.sh"
 KONF = Path(os.environ.get("JARVIS_AUSGANG_CONF", "/etc/jarvis/ausgang.conf"))
 ABLAGE = Path(os.environ.get("JARVIS_AUSGANG_ABLAGE", "/etc/jarvis/ausgang.nft"))
 UNIT = "jarvis-ausgang.service"
-NAMEN_UNIT = "jarvis-ausgang-namen.service"
+NAMEN_UNIT = "ausgangsfilter.service"
 TABELLE = "jarvis_ausgang"
 # Groesse einer Konfiguration: eine Zeile je Freigabe, real ~20 Zeilen
 MAX_ZEICHEN = 20000

@@ -28,6 +28,9 @@ Zusagen:
       Adressen des geladenen Satzes; der Dienst dafuer wird eingerichtet, beim
       Speichern nur benachrichtigt (nicht neu gestartet) und beim Ausschalten entfernt.
       Beim Laden kommen bekannte Adressen mit, gespeichert wird der Satz ohne sie.
+  [5c] Umbenennen (2026-12-08): ``ausgang.sh --umbenennen`` haelt den Dienst unter dem
+      alten Namen an und entfernt ihn, BEVOR der neue startet; eingerichtet wird der
+      neue nur, wenn der Filter gespeichert ist; ohne alte Einheit passiert nichts.
   [6] AIDE: beide Dateien stehen im Register ``eigene_dateien.PFADE`` (sonst
       ist jede Bearbeitung in der Oberflaeche ein Befund).
 
@@ -105,10 +108,15 @@ printf 'systemctl %s\\n' "$*" >> "{LOG}"
 case "$1" in
   is-enabled) [ -f "{SK}/units/jarvis-ausgang.service" ] && {{ echo enabled; exit 0; }}; echo not-found; exit 1;;
   daemon-reload) if [ -f "{SK}/units/jarvis-ausgang.service" ]; then touch "{SK}/unit_bekannt"; else rm -f "{SK}/unit_bekannt"; fi;;
-  is-active) [ "$2" = jarvis-ausgang-namen.service ] || [ "$3" = jarvis-ausgang-namen.service ] || exit 0
+  is-active) [ "$2" = ausgangsfilter.service ] || [ "$3" = ausgangsfilter.service ] || exit 0
              [ -f "{SK}/namen_aktiv" ] && {{ [ "$2" = --quiet ] || echo active; exit 0; }}; [ "$2" = --quiet ] || echo inactive; exit 3;;
-  restart) [ "$2" = jarvis-ausgang-namen.service ] && [ -f "{SK}/units/$2" ] && touch "{SK}/namen_aktiv";;
-  disable) [ "$3" = jarvis-ausgang-namen.service ] && rm -f "{SK}/namen_aktiv";;
+  restart) if [ "$2" = ausgangsfilter.service ] && [ -f "{SK}/units/$2" ]; then
+               touch "{SK}/namen_aktiv"
+               # Warteschlange schon vom alten Dienst belegt
+               [ -f "{SK}/alt_aktiv" ] && touch "{SK}/doppelt"
+           fi;;
+  disable) [ "$3" = ausgangsfilter.service ] && rm -f "{SK}/namen_aktiv"
+           [ "$3" = jarvis-ausgang-namen.service ] && rm -f "{SK}/alt_aktiv";;
   start) [ -f "{SK}/start_kaputt" ] && exit 1
          [ "$2" = jarvis-ausgang.service ] && [ -f "{SK}/unit_bekannt" ] && [ -f "{SK}/etc/ausgang.nft" ] || exit 5
          touch "{SK}/unit_aktiv";;
@@ -406,7 +414,7 @@ check("ohne Datei: nicht eingerichtet, Vorgabe-Zeitraum", st.get("konfiguration"
 
 print("[5b] Namen")
 from backend import ausgang_namen as an  # noqa: E402
-NU = SK / "units" / "jarvis-ausgang-namen.service"
+NU = SK / "units" / "ausgangsfilter.service"
 jz = time.time()
 g = an.Gedaechtnis()
 g.merken("203.0.113.5", "alt.beispiel.de", 60, jz - 50)
@@ -418,7 +426,7 @@ MIT = GUT + "erlaube root tcp 443 *.Beispiel.de,192.0.2.9\n"
 LOG.write_text("")
 r = ag.speichern(MIT)
 check("Speichern mit Namen: ok, Dienst eingerichtet und gestartet", r.get("ok") is True and NU.is_file() and (SK / "namen_aktiv").is_file()
-      and "enable jarvis-ausgang-namen.service" in log(), (r, log()))
+      and "enable ausgangsfilter.service" in log(), (r, log()))
 satz = (SK / "geladen_satz").read_text()
 check("bekannte Adressen des Namens kommen beim Laden mit, fremde nicht",
       f"add element inet jarvis_ausgang {an.menge_zu('*.beispiel.de')} {{ 203.0.113.5 timeout" in satz and "203.0.113.6" not in satz, satz[-400:])
@@ -428,7 +436,7 @@ check("keine Reste neben der Konfiguration", sorted(p.name for p in KONF.parent.
 LOG.write_text("")
 r = ag.speichern(MIT)
 check("erneutes Speichern: laufender Dienst wird benachrichtigt, nicht neu gestartet",
-      r.get("ok") is True and "kill --kill-whom=main --signal=HUP jarvis-ausgang-namen.service" in log() and "restart" not in log(), log())
+      r.get("ok") is True and "kill --kill-whom=main --signal=HUP ausgangsfilter.service" in log() and "restart" not in log(), log())
 (SK / "nft_json").write_text(json.dumps({"nftables": [{"metainfo": {}}, {"set": {"name": an.menge_zu("*.beispiel.de"), "elem": [
     {"elem": {"val": "203.0.113.7", "timeout": 60}}, {"elem": {"val": "203.0.113.5", "timeout": 60}}]}}, {"set": {"name": "n_fremd"}}]}))
 st = ag.status()
@@ -443,8 +451,57 @@ check("Mengen nicht lesbar: Status steht trotzdem", ag.status().get("aufgeloest"
 check("Dienst steht: gemeldet", ag.status().get("namen_dienst") is False)
 LOG.write_text("")
 ag.entfernen()
-check("Ausschalten nimmt den Dienst mit", "disable --now jarvis-ausgang-namen.service" in log() and not NU.exists(), log())
+check("Ausschalten nimmt den Dienst mit", "disable --now ausgangsfilter.service" in log() and not NU.exists(), log())
 KONF.unlink()
+
+print("[5c] Umbenennen: jarvis-ausgang-namen.service -> ausgangsfilter.service (2026-12-08)")
+ALT = SK / "units" / "jarvis-ausgang-namen.service"
+
+
+def umbenennen():
+    LOG.write_text("")
+    return subprocess.run(["bash", str(ag.SKRIPT), "--umbenennen"], capture_output=True, text=True, timeout=60)
+
+
+for f in (NU, ALT, ABLAGE, SK / "namen_aktiv", SK / "alt_aktiv", SK / "doppelt"):
+    f.unlink(missing_ok=True)
+r = umbenennen()
+check("ohne alte Einheit: nichts umzustellen, kein Dienst angefasst",
+      r.returncode == 0 and "nichts umzustellen" in r.stdout and "systemctl" not in log() and not NU.exists(), (r.stdout, r.stderr, log()))
+ALT.write_text("[Unit]\nDescription=alt\n")
+(SK / "alt_aktiv").touch()
+r = umbenennen()
+check("alte Einheit, Filter nicht eingerichtet: alte angehalten und entfernt, keine neue",
+      r.returncode == 0 and not ALT.exists() and not (SK / "alt_aktiv").exists() and not NU.exists()
+      and "disable --now jarvis-ausgang-namen.service" in log() and "ausgangsfilter.service" not in log(), (r.stdout, r.stderr, log()))
+ag.speichern(MIT)
+for f in (NU, SK / "namen_aktiv", SK / "doppelt"):
+    f.unlink(missing_ok=True)
+ALT.write_text("[Unit]\nDescription=alt\n")
+(SK / "alt_aktiv").touch()
+r = umbenennen()
+check("alte Einheit laeuft, Filter eingerichtet: alte weg, neue eingerichtet und gestartet",
+      r.returncode == 0 and not ALT.exists() and NU.is_file() and (SK / "namen_aktiv").is_file()
+      and "enable ausgangsfilter.service" in log(), (r.stdout, r.stderr, log()))
+check("nie beide zugleich: die alte ist angehalten, bevor die neue startet", not (SK / "doppelt").exists(), log())
+check("die neue Einheit ist die Vorlage des Skripts (dieselbe wie beim Speichern)",
+      "ExecStart=/usr/bin/python3 -I /usr/local/lib/jarvis-broker/backend/ausgang_namen.py --dienst" in NU.read_text(), NU.read_text())
+# Speichern nach einem Update ohne Broker-Neustart: derselbe Uebergang
+for f in (NU, SK / "namen_aktiv", SK / "doppelt"):
+    f.unlink(missing_ok=True)
+ALT.write_text("[Unit]\nDescription=alt\n")
+(SK / "alt_aktiv").touch()
+LOG.write_text("")
+r = ag.speichern(MIT)
+check("Speichern loest eine alte Einheit ebenfalls ab, vor dem Start der neuen",
+      r.get("ok") is True and not ALT.exists() and not (SK / "alt_aktiv").exists() and NU.is_file()
+      and not (SK / "doppelt").exists(), (r, log()))
+ALT.write_text("[Unit]\nDescription=alt\n")
+(SK / "alt_aktiv").touch()
+ag.entfernen()
+check("Ausschalten nimmt auch eine liegengebliebene alte Einheit mit",
+      not ALT.exists() and not NU.exists() and not (SK / "alt_aktiv").exists(), log())
+KONF.unlink(missing_ok=True)
 
 print("[6] AIDE-Register")
 check("ausgang.conf und ausgang.nft stehen in eigene_dateien.PFADE",
@@ -460,6 +517,8 @@ aide._baum_fuer = lambda p, k: ({REL: aide._git_blob(ziel)}, "")
 ag.speichern(GUT)
 check("die Einheit fuer die Namen ist genau die Vorlage im Skript (sonst meldet AIDE jedes Einschalten)",
       NU.is_file() and NU.read_text() in aide._einheiten_vorlagen({"baum": {}}), NU.read_text() if NU.is_file() else "fehlt")
+check("AIDE kennt den Namen der Einheit und ihres Startverweises",
+      all(aide._EINHEIT.match("/etc/systemd/system/" + v + NU.name) for v in ("", "multi-user.target.wants/")))
 
 shutil.rmtree(SK, ignore_errors=True)
 print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL")

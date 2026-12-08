@@ -44,7 +44,7 @@
 #               sonst gaebe ein Muster Namen frei, die jeder registrieren kann.
 #
 # NAMEN: nftables kennt nur Adressen. Je Name entsteht eine Menge (n_<kennung>), die
-# jarvis-ausgang-namen.service (backend/ausgang_namen.py) aus den DNS-Antworten
+# ausgangsfilter.service (backend/ausgang_namen.py) aus den DNS-Antworten
 # fuellt, bevor sie beim Programm ankommen. Dafuer gibt die Kette "dns" Antworten an
 # die Warteschlange 4711 – mit "bypass": ohne den Dienst gehen sie ungelesen durch.
 #
@@ -53,6 +53,7 @@
 #   ausgang.sh --pruefen    Zustand melden, nichts aendern
 #   ausgang.sh --anwenden   pruefen (nft -c), laden, speichern, Boot-Unit an
 #   ausgang.sh --entfernen  Tabelle, gespeicherten Satz und Unit entfernen
+#   ausgang.sh --umbenennen Dienst fuer die Namen unter altem Namen abloesen (Broker-Start)
 #
 # Die Tabelle stoert die anderen nicht: bei nft hat jede Tabelle eigene Ketten,
 # ein Paket muss alle Hooks passieren. `jarvis_egress` bleibt unberuehrt.
@@ -64,7 +65,10 @@ KONF="${JARVIS_AUSGANG_CONF:-/etc/jarvis/ausgang.conf}"
 ABLAGE="${JARVIS_AUSGANG_ABLAGE:-/etc/jarvis/ausgang.nft}"
 UNIT_DIR="${JARVIS_UNIT_DIR:-/etc/systemd/system}"
 UNIT="jarvis-ausgang.service"
-NAMEN_UNIT="jarvis-ausgang-namen.service"
+NAMEN_UNIT="ausgangsfilter.service"
+# Bis 2026-12-08 hiess der Dienst so. Beide duerfen nie zugleich laufen: nur einer
+# bekommt die Warteschlange, der andere startet im Kreis neu.
+NAMEN_UNIT_ALT="jarvis-ausgang-namen.service"
 # Fest die root-eigene Kopie, auch beim Aufruf aus einem anderen Baum: was die Unit
 # startet, darf der Dienstbenutzer nicht aendern koennen
 NAMEN_PROG="/usr/local/lib/jarvis-broker/backend/ausgang_namen.py"
@@ -326,11 +330,38 @@ _einheit() {
     printf '%s\n' "$neu" > "$ziel"
 }
 
+# Den Dienst unter dem alten Namen anhalten und entfernen. Exit 0, wenn es ihn gab.
+# Er muss VOR dem Start des neuen weg sein: die Warteschlange bindet nur einer.
+_alten_namen_abloesen() {
+    [[ -e "$UNIT_DIR/$NAMEN_UNIT_ALT" ]] || return 1
+    systemctl disable --now "$NAMEN_UNIT_ALT" >/dev/null 2>&1 || true
+    rm -f "$UNIT_DIR/$NAMEN_UNIT_ALT"
+    systemctl daemon-reload
+    systemctl reset-failed "$NAMEN_UNIT_ALT" >/dev/null 2>&1 || true
+}
+
+# Umstellung beim Broker-Start (start_jarvis_root.sh 6k): ein Update bringt den neuen
+# Namen, eingerichtet war der alte. Laeuft der Filter (Satz gespeichert), uebernimmt
+# der neue Dienst sofort – sonst gingen Freigaben mit Namen bis zum naechsten
+# "Speichern und anwenden" verloren. Ohne alte Einheit: nichts zu tun.
+umbenennen() {
+    _ist_root
+    _alten_namen_abloesen || { echo "nichts umzustellen"; return 0; }
+    if [[ -f "$ABLAGE" ]]; then
+        _namen_dienst >/dev/null 2>&1 \
+            || fehler "$NAMEN_UNIT liess sich nicht starten (systemctl status $NAMEN_UNIT)"
+        echo "$NAMEN_UNIT_ALT abgeloest, $NAMEN_UNIT laeuft."
+    else
+        echo "$NAMEN_UNIT_ALT entfernt (Ausgangsfilter nicht eingerichtet)."
+    fi
+}
+
 # Der Dienst fuer die Namen. Nur was er braucht: das Recht auf den Paketfilter,
 # die root-eigenen Dateien lesen, sein Verzeichnis unter /run.
 # RuntimeDirectoryPreserve: ein Neustart vergisst keine bekannten Adressen.
 _namen_dienst() {
     local geaendert=0
+    _alten_namen_abloesen
     # "<<NAMENTEXT" muss am Zeilenende stehen: so findet der AIDE-Abgleich die Vorlage
     if _einheit "$NAMEN_UNIT" <<NAMENTEXT
 [Unit]
@@ -448,8 +479,10 @@ entfernen() {
     _ist_root
     nft delete table inet "$TABELLE" 2>/dev/null || true
     systemctl disable "$UNIT" >/dev/null 2>&1 || true
+    # Einzeln: fehlt eine der Einheiten, bricht ein gemeinsamer Aufruf fuer beide ab
     systemctl disable --now "$NAMEN_UNIT" >/dev/null 2>&1 || true
-    rm -f "$UNIT_DIR/$UNIT" "$UNIT_DIR/$NAMEN_UNIT" "$ABLAGE"
+    systemctl disable --now "$NAMEN_UNIT_ALT" >/dev/null 2>&1 || true
+    rm -f "$UNIT_DIR/$UNIT" "$UNIT_DIR/$NAMEN_UNIT" "$UNIT_DIR/$NAMEN_UNIT_ALT" "$ABLAGE"
     systemctl daemon-reload
     if nft list table inet "$TABELLE" >/dev/null 2>&1; then
         fehler "Tabelle inet $TABELLE ist noch da"
@@ -462,5 +495,6 @@ case "${1:-}" in
     --pruefen)   pruefen ;;
     --anwenden)  anwenden ;;
     --entfernen) entfernen ;;
-    *) echo "Aufruf: $0 --zeigen | --pruefen | --anwenden | --entfernen" >&2; exit 2 ;;
+    --umbenennen) umbenennen ;;
+    *) echo "Aufruf: $0 --zeigen | --pruefen | --anwenden | --entfernen | --umbenennen" >&2; exit 2 ;;
 esac

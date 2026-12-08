@@ -1862,6 +1862,14 @@ try:
     HA_M = importlib.import_module("backend.hand_aenderung")
     if str(HA_M._p("/x")) != str(W) + "/x":
         abbruch("hand_aenderung benutzt die Sandkasten-Wurzel nicht")
+    # Der Dienst des Ausgangsfilters heisst seit 2026-12-08 ausgangsfilter.service (ohne jarvis-)
+    pruefe(all(HA_M.IMMER_MELDEN.search(p_) for p_ in (
+        "/etc/systemd/system/ausgangsfilter.service",
+        "/etc/systemd/system/multi-user.target.wants/ausgangsfilter.service",
+        "/etc/systemd/system/jarvis-ausgang.service")),
+        "Einheiten des Ausgangsfilters (auch unter neuem Namen) gehen immer zur Kenntnis")
+    pruefe(not HA_M.IMMER_MELDEN.search("/etc/systemd/system/ausgangsfilterx.service"),
+           "aehnlicher Name ohne Trenner: nicht erfasst")
 
     def hand(*pfade, befehl, grund="Testeingriff im Waechter"):
         """Das Werkzeug wirklich ausfuehren (eigener Prozess, wie auf dem Server)."""
@@ -2091,6 +2099,42 @@ try:
     (W / EL.lstrip("/")).unlink()
     os.symlink("/tmp/jarvis-probe.service", W / EL.lstrip("/"))
     pruefe(e14(EINHEIT % "/etc/jarvis/probe.nft")[1] is None, "Startverweis auf eine andere Datei: nicht erklaert")
+    # Umbenannte Einheit (2026-12-08): ausgangsfilter.service loest jarvis-ausgang-namen.service ab
+    NEUE = "/etc/systemd/system/ausgangsfilter.service"
+    NEUL = "/etc/systemd/system/sysinit.target.wants/ausgangsfilter.service"
+    ALTE = "/etc/systemd/system/jarvis-ausgang-namen.service"
+    ALTL = "/etc/systemd/system/sysinit.target.wants/jarvis-ausgang-namen.service"
+    WEG_F, WEG_L = "f------------------", "l------------------"
+
+    def nachfolger(text, modus=0o644):
+        schreibe(NEUE, text, modus)
+        k14.clear()
+        k14.update(kontext())
+
+    nachfolger(EINHEIT % "/etc/jarvis/probe.nft")
+    os.symlink(NEUE, W / NEUL.lstrip("/"))
+    pruefe(g14("neu", NEU_F, NEUE) is not None and g14("neu", "l++++++++++++++++++", NEUL) is not None,
+           "Einheit ausgangsfilter.service (ohne jarvis-) und ihr Startverweis aus signiertem Skript: erklaert")
+    pruefe(g14("entfernt", WEG_F, ALTE) is not None and g14("entfernt", WEG_L, ALTL) is not None,
+           "alte Einheit und ihr Startverweis entfernt, Nachfolger ist signierte Vorlage: erklaert")
+    pruefe(g14("entfernt", WEG_L, "/etc/systemd/system/multi-user.target.wants/jarvis-ausgang-namen.service") is None,
+           "Startverweis eines Ziels, das der Nachfolger nicht nennt (WantedBy): nicht erklaert")
+    pruefe(g14("entfernt", WEG_F, "/etc/systemd/system/jarvis-ausgang.service") is None,
+           "eine andere Jarvis-Einheit entfernt: nicht erklaert")
+    pruefe(g14("entfernt", WEG_L, ALTE) is None, "Art passt nicht (Verweis statt Datei): nicht erklaert")
+    schreibe(ALTE, "[Unit]\n")
+    pruefe(g14("entfernt", WEG_F, ALTE) is None, "alte Einheit liegt noch da: nicht erklaert")
+    (W / ALTE.lstrip("/")).unlink()
+    nachfolger(EINHEIT % "/tmp/boese.nft")
+    pruefe(g14("entfernt", WEG_F, ALTE) is None and g14("entfernt", WEG_L, ALTL) is None,
+           "Nachfolger ist keine signierte Vorlage: Entfernen nicht erklaert")
+    nachfolger(EINHEIT % "/etc/jarvis/probe.nft", 0o666)
+    pruefe(g14("entfernt", WEG_F, ALTE) is None, "Nachfolger fuer andere beschreibbar: nicht erklaert")
+    (W / NEUE.lstrip("/")).unlink()
+    k14.clear()
+    k14.update(kontext())
+    pruefe(g14("entfernt", WEG_F, ALTE) is None, "ohne Nachfolger: nicht erklaert")
+    (W / NEUL.lstrip("/")).unlink()
     # Leere Ablage, die der Code-Schutz anlegt
     from backend import code_schutz as CS14
     AB = next((a_ for a_ in CS14.AUSNAHMEN if a_.endswith(".json")), "")

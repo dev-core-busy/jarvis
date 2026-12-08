@@ -12,7 +12,8 @@ B. Kommandozeile `konsole-sperren`: Merker nur bei bestaetigter Sperre (AST).
 C. Block 3b in start_jarvis_root.sh AUSGEFUEHRT (bash, Attrappen): ruft die
    Sperre ohne Merker, nicht mit Merker, nicht abgeschaltet, im Hintergrund,
    vor dem exec des Brokers; Merkerpfad = Konstante in Python.
-D. Desktop-Werkzeuge des Agenten entsperren VOR der ersten Aktion (AST), und
+D. Desktop-Werkzeuge des Agenten entsperren VOR der ersten Aktion (AST; davor nur
+   reine Argumentpruefungen mit fruehem Abbruch), und
    desktop_bereit() ruft die Broker-Op unlock_screen fuer `jarvis` (ausgefuehrt).
 E. Nach dem Desktop-Zugriff wieder sperren (Meldung 2026-12-02: das × im
    VNC-Fenster liess die Konsole offen): der ×-Knopf trennt die Verbindung
@@ -232,6 +233,9 @@ def _await_bereit(stmt):
             and stmt.value.value.func.id == "desktop_bereit")
 
 
+# Pruefungen ohne Wirkung (Argumente lesen, None bei Fehler) – backend/tools/screenshot.py
+REINE_PRUEFUNGEN = {"dateiname_pruefen", "bereich_pruefen"}
+
 for datei, klasse in (("backend/tools/desktop.py", "DesktopTool"),
                       ("backend/tools/screenshot.py", "ScreenshotTool"),
                       ("backend/tools/screenshot.py", "WaitForChangeTool")):
@@ -246,9 +250,21 @@ for datei, klasse in (("backend/tools/desktop.py", "DesktopTool"),
     rumpf = [s for s in ex.body
              if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))
              and not isinstance(s, (ast.Import, ast.ImportFrom))]
-    check(f"{klasse}.execute: erste Anweisung ist 'await desktop_bereit()'",
-          bool(rumpf) and _await_bereit(rumpf[0]),
-          ast.unparse(rumpf[0])[:80] if rumpf else "leer")
+    # Seit 2026-12-07 (Mythos P14) prueft der Screenshot seine Argumente VOR dem
+    # Entsperren – ein ungueltiger Aufruf soll den Desktop gar nicht erst oeffnen.
+    # Die Zusage ist also nicht "erste Zeile", sondern: das Entsperren steht im
+    # Rumpf selbst (in keinem Zweig) und davor geschieht nichts mit Wirkung –
+    # kein await, kein Methodenaufruf, nur reine Pruefungen mit fruehem Abbruch.
+    stelle = next((i for i, s in enumerate(rumpf) if _await_bereit(s)), None)
+    davor = rumpf[:stelle] if stelle is not None else []
+    wirkung = [ast.unparse(n)[:60] for s in davor for n in ast.walk(s)
+               if isinstance(n, ast.Await) or (isinstance(n, ast.Call) and not (
+                   isinstance(n.func, ast.Name) and n.func.id in REINE_PRUEFUNGEN))
+               or not isinstance(s, (ast.Assign, ast.If, ast.Return))]
+    check(f"{klasse}.execute: 'await desktop_bereit()' im Rumpf, nicht in einem Zweig",
+          stelle is not None, ast.unparse(rumpf[0])[:80] if rumpf else "leer")
+    check(f"{klasse}.execute: vor dem Entsperren nur reine Pruefungen",
+          stelle is not None and not wirkung, wirkung[:3])
 
 # desktop_bereit ausgefuehrt mit Attrappe des Broker-Clients
 aufrufe = []

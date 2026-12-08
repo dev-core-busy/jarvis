@@ -28,7 +28,7 @@ Gemerkt wird ausserdem, welche Namen zu einer Adresse gefragt wurden (``MERKDATE
 unter /run, nur root, weg nach einem Neustart): die Oberflaeche zeigt sie in der Liste
 "Verbindungen ohne Freigabe". Nur Name und Adresse, nie wer gefragt hat.
 
-Aufruf:  --dienst              laeuft als jarvis-ausgang-namen.service
+Aufruf:  --dienst              laeuft als ausgangsfilter.service
          --elemente <satz>     nft-Zeilen fuer die Mengen dieses Regelsatzes, damit
                                Neuladen keine bekannten Namen vergisst
 

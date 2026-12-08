@@ -266,7 +266,7 @@ PROBEN = [
      "if False:", 1),
     ("alter Stand nicht aufgehoben", "shutil.copyfile(alt, _p(DB_VORHER))", "pass", 1),
     ("Sicherung wieder unter /var/lib/aide", 'DB_VORHER = ZUSTAND_DIR + "/aide.db.vorher"', 'DB_VORHER = "/var/lib/aide/aide.db.vorher"', 1),
-    ("Backslash im Namen entfernt", 'wer = re.sub(r"[^\\w.@\\\\-]"', 'wer = re.sub(r"[^\\w.@-]"', 1),
+    ("Backslash im Namen entfernt", 'return re.sub(r"[^\\w.@\\\\-]"', 'return re.sub(r"[^\\w.@-]"', 1),
     ("grub-Kopie ohne Inhaltsvergleich",
      'if quelle and quelle in dp["md5"] and _md5_datei(_p(pfad)) == dp["md5"][quelle][0]:',
      'if quelle and quelle in dp["md5"]:', 1),
@@ -435,6 +435,20 @@ PROBEN = [
     ("Meta-Vermerk auch fuer Shell-Ops", 'if eigene_dateien is None or not op.startswith("broker."):',
      "if eigene_dateien is None:", 1, "daemon"),
     ("Meta-Ops ohne Vermerk", "        eigene_dateien.stand_vermerken(vorher)", "        pass", 1, "daemon"),
+    # Einzeluebernahme (2026-12-08)
+    ("Einzeln: Dateizustand nicht gemessen", ' \\\n        and ang.get("zustand") == _ha().zustand(o.get("pfad", ""))', "", 1),
+    ("Einzeln: abgleichen kennt das Register nicht", '            ang = angenommen.get(o["id"])', "            ang = None", 1),
+    ("Einzeln: Register ueberlebt die Uebernahme",
+     '    # Der neue Vergleichsstand enthaelt die einzeln uebernommenen Eintraege selbst\n    _angenommen_schreiben({})\n', "", 1),
+    ("Einzeln: waehrend die KI wartet",
+     '        if (z.get("ki") or {}).get("stand") == "wartet":\n            return {"ok": False, "fehler": "Die KI-Pruefung',
+     '        if False:\n            return {"ok": False, "fehler": "Die KI-Pruefung', 1),
+    ("Einzeln: letzter ohne Standuebernahme", 'fehler = _stand_uebernehmen(z, wer) if ganz else ""', 'fehler = ""', 1),
+    ("Einzeln: zaehlt weiter fuer die Mail", 'z["abdruecke"] = [a for a in z.get("abdruecke") or [] if a != eintrag]', "pass", 1),
+    ("Einzeln: Eintrag bleibt offen", '        z["offen"] = [x for x in z["offen"] if x is not o]\n', "", 1),
+    ("Einzeln: ohne Pruefung des Abgleichs",
+     "        abgelehnt = _offen_pruefen(z, kennung)\n        if abgelehnt:\n            return abgelehnt\n        # Die KI-Pruefung",
+     "        # Die KI-Pruefung", 1),
 ]
 
 

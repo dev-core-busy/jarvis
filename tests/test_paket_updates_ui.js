@@ -13,6 +13,9 @@
  *      Kennung, die der Server geliefert hat; der Klick schickt sie.
  *      AIDE uebernommen: kein Knopf.
  *   4. Pfade aus dem Bericht bleiben TEXT (eingeschleustes HTML wirkt nicht).
+ *   4a. Offene Eintraege als Tabelle Datei | Aenderung | Einschaetzung der KI,
+ *      je Zeile EIN Knopf mit dem Abdruck GENAU dieser Zeile; der Klick schickt
+ *      Kennung + Abdruck (2026-12-08).
  *   5. Ein Ladefehler bleibt als Meldung stehen, "Alle einspielen" ist dann aus.
  *
  * Lauf:  timeout 60 node tests/test_paket_updates_ui.js
@@ -107,8 +110,9 @@ function antwort(aide) {
 const AIDE_OFFEN = { eingerichtet: true, laeuft: '', naechste_pruefung: 1795574191, db: true,
     zustand: { zustand: 'offen', zeit: 1795484000, offen_anzahl: 2, kennung: KENNUNG,
                erklaert: { Paket: 120, 'Verzeichnisinhalt': 8 }, quelle: '94acc89dfbce',
-               offen: [{ art: 'geaendert', attrs: 'f >b... mc..H.. .', pfad: '/usr/bin/<img src=x onerror="window.__xss=1">', warum: 'Inhalt weicht von Paket foo ab' },
-                       { art: 'neu', attrs: 'f+++', pfad: '/usr/local/bin/fremd', warum: 'gehoert keinem Paket' }] } };
+               offen: [{ art: 'geaendert', attrs: 'f >b... mc..H.. .', pfad: '/usr/bin/<img src=x onerror="window.__xss=1">', warum: 'Inhalt weicht von Paket foo ab', id: '00000000000000a1' },
+                       { art: 'neu', attrs: 'f+++', pfad: '/usr/local/bin/fremd', warum: 'gehoert keinem Paket', id: '00000000000000b2',
+                         ki: 'Fremdes Programm, passt zu keinem Vorgang' }] } };
 const AIDE_GUT = { eingerichtet: true, laeuft: '', db: true,
     zustand: { zustand: 'uebernommen', zeit: 1795484000, offen_anzahl: 0, uebernommen_von: 'automatisch', erklaert: { Paket: 3 } } };
 
@@ -187,6 +191,48 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms || 80));
     const ueRuf = rufe.find((r) => r.pfad === '/api/security/aide/uebernehmen');
     pruefe(ueRuf && JSON.parse(ueRuf.rumpf || '{}').kennung === KENNUNG, 'Klick schickt die gesehene Kennung', ueRuf && ueRuf.rumpf);
 
+    abschnitt('4a. Tabelle und Einzeluebernahme');
+    const tab = al.querySelector('table');
+    const kopf = tab ? Array.from(tab.querySelectorAll('thead th')).map((th) => th.textContent.trim()) : [];
+    pruefe(kopf.join('|') === 'Datei|Änderung|Einschätzung der KI', 'Tabelle mit genau drei Spalten: Datei | Änderung | Einschätzung der KI', kopf.join('|'));
+    const zeilen = tab ? Array.from(tab.querySelectorAll('tbody tr')) : [];
+    pruefe(zeilen.length === AIDE_OFFEN.zustand.offen.length, 'eine Zeile je offenem Eintrag', String(zeilen.length));
+    AIDE_OFFEN.zustand.offen.forEach((e, i) => {
+        const z = zeilen[i], td = z ? Array.from(z.children) : [];
+        pruefe(td.length === 3, 'Zeile ' + (i + 1) + ': drei Zellen', String(td.length));
+        pruefe(!!td[0] && td[0].textContent === e.pfad, 'Zeile ' + (i + 1) + ': Spalte 1 ist der Pfad', td[0] && td[0].textContent);
+        pruefe(!!td[1] && td[1].textContent.indexOf(e.warum) >= 0 && td[1].textContent.indexOf(e.art === 'neu' ? 'neu' : 'geändert') === 0,
+               'Zeile ' + (i + 1) + ': Spalte 2 nennt Art und Grund', td[1] && td[1].textContent);
+        pruefe(!!td[2] && td[2].textContent.indexOf(e.ki || 'keine Einschätzung') >= 0,
+               'Zeile ' + (i + 1) + ': Spalte 3 nennt die KI-Einschätzung (oder dass es keine gibt)', td[2] && td[2].textContent);
+        const kn = z ? z.querySelectorAll('button[data-aide-eintrag]') : [];
+        pruefe(kn.length === 1 && kn[0].getAttribute('data-aide-eintrag') === e.id && /Übernehmen/.test(kn[0].textContent),
+               'Zeile ' + (i + 1) + ': genau EIN Knopf "Übernehmen" mit dem Abdruck dieser Zeile');
+    });
+    let gefragt = '';
+    w.confirm = (txt) => { gefragt = txt; return false; };
+    zeilen[1] && zeilen[1].querySelector('button[data-aide-eintrag]').click();
+    await warte();
+    pruefe(/\/usr\/local\/bin\/fremd/.test(gefragt), 'Rückfrage nennt den Pfad der Zeile', gefragt);
+    pruefe(!rufe.some((r) => r.pfad === '/api/security/aide/eintrag-uebernehmen'), 'Rückfrage abgelehnt: kein Aufruf');
+    w.confirm = () => true;
+    zeilen[1] && zeilen[1].querySelector('button[data-aide-eintrag]').click();
+    await warte();
+    const einzelRufe = rufe.filter((r) => r.pfad === '/api/security/aide/eintrag-uebernehmen');
+    const er = einzelRufe.length ? JSON.parse(einzelRufe[0].rumpf || '{}') : {};
+    pruefe(einzelRufe.length === 1 && einzelRufe[0].methode === 'POST' && er.kennung === KENNUNG && er.eintrag === '00000000000000b2',
+           'Klick schickt POST mit Kennung und dem Abdruck GENAU dieser Zeile', einzelRufe.map((r) => r.rumpf).join(' '));
+    // Alter Zustand ohne Abdruck: keine Zeile darf einen Knopf ohne Ziel tragen
+    const OHNE_ID = JSON.parse(JSON.stringify(AIDE_OFFEN));
+    OHNE_ID.zustand.offen.forEach((e) => { delete e.id; });
+    Object.assign(OHNE_ID.zustand, { angenommen: [{ pfad: '/usr/bin/<s>vorhin</s>', art: 'neu', wer: 'pruefer', zeit: 1795484000 }] });
+    w.SecurityIncidents.renderAide(OHNE_ID);
+    const al2 = d.getElementById('sec-aide-liste');
+    pruefe(al2.querySelectorAll('tbody tr').length === 2 && !al2.querySelector('button[data-aide-eintrag]'),
+           'Eintraege ohne Abdruck: Zeilen ja, Knopf nein');
+    pruefe(/Einzeln übernommen \(1\)/.test(al2.textContent) && /\/usr\/bin\/<s>vorhin<\/s>/.test(al2.textContent) && !al2.querySelector('s'),
+           'einzeln uebernommene stehen eingeklappt unter "Einzeln übernommen", als Text');
+
     abschnitt('3a. Wechsel offen -> uebernommen im SELBEN Dokument (Weg nach dem Klick)');
     w.SecurityIncidents.renderAide(AIDE_GUT);
     pruefe(d.getElementById('sec-aide-uebernehmen').style.display === 'none',
@@ -216,7 +262,9 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms || 80));
                      heikle_pfade: ['/etc/fstab'], pfade: ['/srv/a', '/srv/b'] }] });
     KI_FERTIG.zustand.offen[1].ki = 'Programm <s>ohne</s> Beleg';
     w.SecurityIncidents.renderAide(KI_FERTIG);
-    pruefe(/KI: Programm <s>ohne<\/s> Beleg/.test(kli.textContent), 'Einschaetzung steht am offenen Eintrag');
+    const kiZelle = (kli.querySelectorAll('tbody tr')[1] || { children: [] }).children[2];
+    pruefe(!!kiZelle && /Programm <s>ohne<\/s> Beleg/.test(kiZelle.textContent) && !kiZelle.querySelector('s'),
+           'Einschaetzung steht am offenen Eintrag, in der KI-Spalte, als Text', kiZelle && kiZelle.innerHTML.slice(0, 120));
     const det = Array.from(kli.querySelectorAll('details'));
     pruefe(det.length === 2 && det.every((x) => !x.open), 'Erledigtes steht eingeklappt darunter', String(det.length));
     pruefe(/Vermerkte Eingriffe \(1\)/.test(kli.textContent) && /Umzug <u>D4<\/u>/.test(kli.textContent) && /\/etc\/fstab/.test(kli.textContent)

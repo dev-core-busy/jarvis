@@ -11982,6 +11982,35 @@ async def security_aide_uebernehmen(request: Request, user: str = Depends(requir
     return JSONResponse(res, status_code=200 if res.get("ok") else 409)
 
 
+@app.post("/api/security/aide/eintrag-uebernehmen")
+async def security_aide_eintrag_uebernehmen(request: Request, user: str = Depends(require_local_auth)):
+    """Uebernimmt EINEN nicht erklaerten AIDE-Eintrag nach Durchsicht (Admin, root).
+
+    Rumpf ``{"kennung": "<16 Hex>", "eintrag": "<16 Hex>"}`` – Kennung des
+    Abgleichs und Abdruck der gesehenen Zeile. War es der letzte offene Eintrag,
+    wird der ganze Stand uebernommen. Wer und welcher Pfad stehen im
+    Sicherheitsprotokoll.
+    """
+    from backend import broker_client
+    try:
+        rumpf = await request.json()
+    except Exception:  # noqa: BLE001
+        rumpf = {}
+    rumpf = rumpf if isinstance(rumpf, dict) else {}
+    kennung = str(rumpf.get("kennung") or "")[:32]
+    eintrag = str(rumpf.get("eintrag") or "")[:32]
+    bres = await broker_client.call("aide_eintrag_uebernehmen",
+                                    {"kennung": kennung, "eintrag": eintrag, "wer": _display_name(user)},
+                                    user=user, timeout=120)
+    if not bres.get("ok"):
+        return JSONResponse({"ok": False, "error": bres.get("error") or bres.get("stderr")}, status_code=502)
+    res = bres.get("result") or {}
+    pfad = next((a.get("pfad") for a in reversed((res.get("zustand") or {}).get("angenommen") or [])
+                 if isinstance(a, dict)), None) if res.get("ok") else None
+    _sprot_angaben(kennung=kennung, eintrag=eintrag, pfad=pfad, stand_uebernommen=res.get("stand_uebernommen"))
+    return JSONResponse(res, status_code=200 if res.get("ok") else 409)
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 #  Root-Broker – auditierbare Freigabeliste fuer Root-Operationen
 # ═══════════════════════════════════════════════════════════════════════════

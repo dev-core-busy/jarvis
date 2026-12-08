@@ -636,6 +636,18 @@ def _op_aide_uebernehmen(args, stream):
             "stdout": "", "stderr": ""}
 
 
+def _op_aide_eintrag_uebernehmen(args, stream):
+    """Einen EINZELNEN offenen AIDE-Eintrag nach Durchsicht uebernehmen
+    (``aide_abgleich.eintrag_uebernehmen``). Eigene Op statt eines Arguments an
+    ``aide_uebernehmen``: ein alter Broker nahme das Argument klaglos an, ignorierte
+    es und uebernaehme ALLES."""
+    from backend import aide_abgleich
+    return {"ok": True, "rc": 0,
+            "result": aide_abgleich.eintrag_uebernehmen(str(args.get("kennung") or ""), str(args.get("eintrag") or ""),
+                                                       str(args.get("wer") or "")),
+            "stdout": "", "stderr": ""}
+
+
 def _op_aide_ki_urteil(args, stream):
     """Urteile der KI-Pruefung zu einem wartenden Abgleich. Was sie erledigen
     duerfen, entscheidet ``aide_ki.darf_freigeben`` hier als root."""
@@ -1739,6 +1751,12 @@ _REGISTRY = {
         _op_aide_uebernehmen, lambda a: "aide_uebernehmen",
         lambda a: "Nicht erklaerte AIDE-Aenderungen nach Durchsicht als neuen Stand uebernehmen "
                   "(Kennung %s)" % str(a.get("kennung") or "")[:16],
+        True, (),
+    ),
+    "aide_eintrag_uebernehmen": (
+        _op_aide_eintrag_uebernehmen, lambda a: "aide_eintrag_uebernehmen",
+        lambda a: "Einen nicht erklaerten AIDE-Eintrag nach Durchsicht uebernehmen (Kennung %s, Eintrag %s)"
+                  % (str(a.get("kennung") or "")[:16], str(a.get("eintrag") or "")[:16]),
         True, (),
     ),
     "aide_ki_urteil": (

@@ -152,6 +152,9 @@ GEMELDET = ZUSTAND_DIR + "/gemeldet.json"
 KI_NAME = "KI-Prüfung"   # steht als "uebernommen von" in der Oberflaeche
 # Urteile der KI-Pruefung je Abdruck, bis zur naechsten Uebernahme
 KI_URTEILE = ZUSTAND_DIR + "/ki.json"
+# Einzeln uebernommene Eintraege: Abdruck -> Zustand der Datei beim Uebernehmen
+ANGENOMMEN = ZUSTAND_DIR + "/angenommen.json"
+ANGENOMMEN_MAX = 5000
 # Kontenstand zum geprueften Bericht; wird bei der Uebernahme Teil der Basis
 KONTEN_KANDIDAT = ZUSTAND_DIR + "/konten.kandidat.json"
 KONTEN_DATEIEN = ("/etc/passwd", "/etc/group", "/etc/shadow", "/etc/gshadow")
@@ -2415,6 +2418,7 @@ def abgleichen() -> dict:
         z["kopie"] = kb.get("info") or ("nicht verwendet: " + str(kb.get("grund", "")))
     k["aimouse_quelle_signiert"] = _aimouse_quelle_signiert(b["eintraege"], k)
     offen, z["vermerkt"], z["ki_frei"], urteile = [], [], [], _ki_urteile_lesen()
+    z["angenommen"], angenommen = [], _angenommen_lesen()
     for e in b["eintraege"]:
         grund = einteilen(e, k)
         if grund is None:
@@ -2424,6 +2428,13 @@ def abgleichen() -> dict:
                 z["erklaert"]["vermerkter Eingriff"] = z["erklaert"].get("vermerkter Eingriff", 0) + 1
                 continue
             o = dict(e, warum=warum_offen(e, k), id=_abdruck(e, k["sha256"]))
+            ang = angenommen.get(o["id"])
+            if ang:
+                if _angenommen_gilt(o, ang):
+                    z["angenommen"].append(_angenommen_anzeige(o, ang))
+                    z["erklaert"]["einzeln übernommen"] = z["erklaert"].get("einzeln übernommen", 0) + 1
+                    continue
+                o["warum"] = "nach der Einzelübernahme erneut verändert – " + o["warum"]
             if _arbeitsstand(e, k):
                 o["arbeitsstand"] = True
                 o["warum"] = "Arbeitsstand, noch nicht eingecheckt (Entwicklungsserver) – " + o["warum"]
@@ -2469,6 +2480,7 @@ def abgleichen() -> dict:
     basis_schreiben(basis_zur_pruefung(k["dpkg"], b["start"], k.get("basis")), b["start"], konten)
     z["zustand"], z["uebernommen_von"], z["uebernommen_zeit"] = "uebernommen", "automatisch", _jetzt()
     _ki_urteile_schreiben({})
+    _angenommen_schreiben({})
     return z
 
 
@@ -2629,6 +2641,8 @@ def _stand_uebernehmen(z: dict, wer: str) -> str:
     basis_schreiben(basis_zur_pruefung(dpkg_laden(), start, basis_lesen()), start, _konten_kandidat_lesen())
     z["zustand"], z["uebernommen_von"], z["uebernommen_zeit"] = "uebernommen", wer, _jetzt()
     _ki_urteile_schreiben({})
+    # Der neue Vergleichsstand enthaelt die einzeln uebernommenen Eintraege selbst
+    _angenommen_schreiben({})
     return ""
 
 
@@ -2839,6 +2853,21 @@ def mail_melden(z: dict) -> dict | None:
         return None
 
 
+def _wer(wer) -> str:
+    """Anzeigename wie im Sicherheitsprotokoll, ohne Fremdzeichen."""
+    return re.sub(r"[^\w.@\\-]", "", str(wer or ""))[:80] or "unbekannt"
+
+
+def _offen_pruefen(z: dict, kennung: str) -> dict | None:
+    """Abweisung, wenn ``z`` nicht der offene Abgleich mit der gesehenen Kennung ist."""
+    if z.get("zustand") != "offen":
+        return {"ok": False, "fehler": "Kein offener Abgleich", "zustand": z}
+    if z.get("kennung") != kennung:
+        return {"ok": False, "fehler": "Inzwischen liegt ein neuerer Bericht vor – bitte neu laden",
+                "zustand": z}
+    return None
+
+
 def uebernehmen(kennung: str, wer: str) -> dict:
     """Ein Administrator uebernimmt einen OFFENEN Abgleich nach Durchsicht.
 
@@ -2848,14 +2877,12 @@ def uebernehmen(kennung: str, wer: str) -> dict:
         return {"ok": False, "fehler": "Ungueltige Kennung"}
     # Anzeigename wie im Sicherheitsprotokoll, auch in der Domaenenform
     # "domaene\\name" (der Backslash fiel bis 24.11.2026 dem Filter zum Opfer)
-    wer = re.sub(r"[^\w.@\\-]", "", str(wer or ""))[:80] or "unbekannt"
+    wer = _wer(wer)
     with _sperre():
         z = zustand_lesen()
-        if z.get("zustand") != "offen":
-            return {"ok": False, "fehler": "Kein offener Abgleich", "zustand": z}
-        if z.get("kennung") != kennung:
-            return {"ok": False, "fehler": "Inzwischen liegt ein neuerer Bericht vor – bitte neu laden",
-                    "zustand": z}
+        abgelehnt = _offen_pruefen(z, kennung)
+        if abgelehnt:
+            return abgelehnt
         fehler = _stand_uebernehmen(z, wer)
         if fehler:
             return {"ok": False, "fehler": fehler, "zustand": z}
@@ -2866,6 +2893,99 @@ def uebernehmen(kennung: str, wer: str) -> dict:
     _protokoll("AIDE-Abgleich: %d nicht erklaerte Aenderung(en) von %s uebernommen (Kennung %s)"
                % (z.get("offen_anzahl", 0), wer, kennung))
     return {"ok": True, "zustand": z}
+
+
+# ── Einzeluebernahme (seit 2026-12-08) ───────────────────────────────────────
+# WARUM: "Nach Durchsicht uebernehmen" gilt fuer ALLE offenen Eintraege – wer
+# vier von fuenf zuordnen kann, konnte bisher nur alles oder nichts. AIDE kennt
+# keinen Teil-Vergleichsstand (aide.db wird als Ganzes getauscht). Deshalb merkt
+# sich eine Einzeluebernahme den Eintrag samt dem GEMESSENEN Zustand der Datei
+# (Art, Inhalt, Rechte, Eigentuemer). Die naechsten Abgleiche gegen denselben
+# alten Stand erklaeren ihn damit – aber nur, solange die Datei genau so bleibt:
+# der Abdruck allein traegt bei Rechte-/Eigentuemerwechseln keine Werte, ein
+# spaeteres 4755 haette sonst das uebernommene 664 geerbt. Ist nichts mehr
+# offen, wird der ganze Stand uebernommen und das Register geleert.
+
+def _angenommen_lesen() -> dict:
+    try:
+        d = json.loads(_p(ANGENOMMEN).read_text(encoding="utf-8"))
+        return {a: u for a, u in d.items() if isinstance(u, dict)} if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _angenommen_schreiben(d: dict) -> None:
+    ziel = _p(ANGENOMMEN)
+    if not d:
+        ziel.unlink(missing_ok=True)
+        return
+    ziel.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = ziel.with_name(ziel.name + ".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, ziel)
+
+
+def _angenommen_gilt(o: dict, ang: dict) -> bool:
+    """Traegt die Einzeluebernahme ``ang`` den Eintrag ``o`` noch?"""
+    return ang.get("pfad") == o.get("pfad") and ang.get("art") == o.get("art") \
+        and ang.get("zustand") == _ha().zustand(o.get("pfad", ""))
+
+
+def _angenommen_anzeige(o: dict, ang: dict) -> dict:
+    return {"pfad": o.get("pfad", ""), "art": o.get("art", ""), "warum": o.get("warum", ""),
+            "wer": str(ang.get("wer") or "?"), "zeit": ang.get("zeit")}
+
+
+def eintrag_uebernehmen(kennung: str, eintrag: str, wer: str) -> dict:
+    """Einen EINZELNEN offenen Eintrag nach Durchsicht uebernehmen.
+
+    ``kennung`` ist die des Abgleichs, ``eintrag`` der Abdruck (``id``) der
+    Zeile, die der Administrator gesehen hat. War es der letzte offene, wird
+    der ganze Stand uebernommen."""
+    if not isinstance(kennung, str) or not re.fullmatch(r"[0-9a-f]{16}", kennung):
+        return {"ok": False, "fehler": "Ungueltige Kennung"}
+    if not isinstance(eintrag, str) or not re.fullmatch(r"[0-9a-f]{16}", eintrag):
+        return {"ok": False, "fehler": "Ungueltiger Eintrag"}
+    wer = _wer(wer)
+    with _sperre():
+        z = zustand_lesen()
+        abgelehnt = _offen_pruefen(z, kennung)
+        if abgelehnt:
+            return abgelehnt
+        # Die KI-Pruefung schreibt ihre Urteile in dieselbe Liste
+        if (z.get("ki") or {}).get("stand") == "wartet":
+            return {"ok": False, "fehler": "Die KI-Pruefung sieht die Liste noch durch – bitte spaeter", "zustand": z}
+        o = next((x for x in z.get("offen") or [] if isinstance(x, dict) and x.get("id") == eintrag), None)
+        if o is None:
+            return {"ok": False, "fehler": "Eintrag nicht (mehr) offen – bitte neu laden", "zustand": z}
+        jetzt = _jetzt()
+        reg = _angenommen_lesen()
+        reg[eintrag] = {"pfad": o.get("pfad", ""), "art": o.get("art", ""),
+                        "zustand": _ha().zustand(o.get("pfad", "")), "wer": wer, "zeit": jetzt, "kennung": kennung}
+        if len(reg) > ANGENOMMEN_MAX:
+            return {"ok": False, "fehler": "Zu viele Einzeluebernahmen – bitte den ganzen Stand uebernehmen",
+                    "zustand": z}
+        _angenommen_schreiben(reg)
+        z["offen"] = [x for x in z["offen"] if x is not o]
+        z["offen_anzahl"] = max(0, int(z.get("offen_anzahl") or 0) - 1)
+        if o.get("arbeitsstand"):
+            z["arbeitsstand"] = max(0, int(z.get("arbeitsstand") or 0) - 1)
+        z["abdruecke"] = [a for a in z.get("abdruecke") or [] if a != eintrag]
+        z.setdefault("angenommen", []).append(_angenommen_anzeige(o, reg[eintrag]))
+        erk = z.setdefault("erklaert", {})
+        erk["einzeln übernommen"] = erk.get("einzeln übernommen", 0) + 1
+        ganz = z["offen_anzahl"] == 0
+        fehler = _stand_uebernehmen(z, wer) if ganz else ""
+        _zustand_schreiben(z)
+        if ganz and not fehler:
+            _gemeldet_schreiben(None)
+    _protokoll("AIDE-Abgleich: Eintrag %s (%s, %s) von %s einzeln uebernommen (Kennung %s)%s"
+               % (o.get("pfad", "?"), o.get("art", "?"), o.get("warum", ""), wer, kennung,
+                  " – letzter offener, Stand uebernommen" if ganz and not fehler else ""))
+    if fehler:
+        return {"ok": False, "fehler": fehler, "zustand": z}
+    return {"ok": True, "zustand": z, "stand_uebernommen": ganz}
 
 
 def _systemctl(*args: str, timeout: int = 30) -> tuple[int, str]:

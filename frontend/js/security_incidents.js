@@ -176,6 +176,12 @@
             if (aidePr) aidePr.addEventListener('click', function () { Mgr.aidePruefen(); });
             var aideUe = $('sec-aide-uebernehmen');
             if (aideUe) aideUe.addEventListener('click', function () { Mgr.aideUebernehmen(); });
+            // Einzeluebernahme: die Zeilen entstehen bei jedem Laden neu, also am Behaelter
+            var aideListe = $('sec-aide-liste');
+            if (aideListe) aideListe.addEventListener('click', function (ev) {
+                var b = ev.target && ev.target.closest ? ev.target.closest('button[data-aide-eintrag]') : null;
+                if (b && !b.disabled) Mgr.aideEintragUebernehmen(b.getAttribute('data-aide-eintrag'), b);
+            });
             // Sicherheitsluecken-Pruefung: Vorgaben speichern
             var cveSave = $('cve-speichern');
             if (cveSave) cveSave.addEventListener('click', function () { Mgr.saveCve(); });
@@ -1497,22 +1503,57 @@
             }
             box.innerHTML = h;
             if (liste && z.zustand === 'offen' && (z.offen || []).length && (z.ki || {}).stand !== 'wartet') {
-                var art = { neu: T('security.aide_art_neu', 'neu'), entfernt: T('security.aide_art_entfernt', 'entfernt'),
-                    geaendert: T('security.aide_art_geaendert', 'geändert') };
-                var l = '<div class="sec-scrollbox" style="max-height:260px;font-size:0.74rem;line-height:1.6;margin-top:6px;">';
-                z.offen.forEach(function (e) {
-                    l += '<div><code>' + esc(e.pfad) + '</code> <span style="color:var(--text-muted);">'
-                        + esc(art[e.art] || e.art) + ' · ' + esc(e.warum || '') + '</span>'
-                        + (e.ki ? '<div style="padding-left:12px;">' + esc(T('security.aide_ki_sagt', 'KI: {text}').replace('{text}', e.ki)) + '</div>' : '')
-                        + '</div>';
-                });
-                if ((z.offen_anzahl || 0) > z.offen.length) {
-                    l += '<div style="color:var(--text-muted);">' + esc(T('security.aide_weitere', '… und {n} weitere')
-                        .replace('{n}', z.offen_anzahl - z.offen.length)) + '</div>';
-                }
-                liste.innerHTML = l + '</div>';
+                liste.innerHTML = Mgr._aideTabelle(z);
             }
             if (liste) liste.innerHTML += Mgr._aideErledigt(z);
+        },
+
+        // Offene Eintraege als Tabelle: Datei | Aenderung | Einschaetzung der KI,
+        // je Zeile ein Knopf fuer die Einzeluebernahme (2026-12-08; vorher eine
+        // Fliesstextliste, in der Pfad, Grund und KI-Text ineinanderliefen).
+        _aideTabelle: function (z) {
+            var art = { neu: T('security.aide_art_neu', 'neu'), entfernt: T('security.aide_art_entfernt', 'entfernt'),
+                geaendert: T('security.aide_art_geaendert', 'geändert') };
+            var h = '<div class="sec-scrollbox sec-aide-box"><table class="audit-table sec-aide-tab"><thead><tr>'
+                + '<th>' + esc(T('security.aide_sp_datei', 'Datei')) + '</th>'
+                + '<th>' + esc(T('security.aide_sp_aenderung', 'Änderung')) + '</th>'
+                + '<th>' + esc(T('security.aide_sp_ki', 'Einschätzung der KI')) + '</th>'
+                + '</tr></thead><tbody>';
+            z.offen.forEach(function (e) {
+                h += '<tr><td class="sec-aide-pfad"><code>' + esc(e.pfad) + '</code></td>'
+                    + '<td><span class="sec-aide-art">' + esc(art[e.art] || e.art) + '</span>'
+                    + (e.warum ? '<div class="sec-aide-warum">' + esc(e.warum) + '</div>' : '') + '</td>'
+                    + '<td><div class="sec-aide-ki-zelle"><span class="sec-aide-ki">'
+                    + (e.ki ? esc(e.ki) : '<span class="sec-aide-leer">' + esc(T('security.aide_ki_keine', 'keine Einschätzung')) + '</span>')
+                    + '</span>'
+                    + (e.id ? '<button type="button" class="sec-btn small" data-aide-eintrag="' + esc(e.id) + '" title="'
+                        + esc(T('security.aide_einzeln_tip', 'Nur diese Änderung als erklärt übernehmen')) + '">'
+                        + esc(T('security.aide_einzeln', 'Übernehmen')) + '</button>' : '')
+                    + '</div></td></tr>';
+            });
+            h += '</tbody></table></div>';
+            if ((z.offen_anzahl || 0) > z.offen.length) {
+                h += '<div style="color:var(--text-muted);font-size:0.74rem;">' + esc(T('security.aide_weitere', '… und {n} weitere')
+                    .replace('{n}', z.offen_anzahl - z.offen.length)) + '</div>';
+            }
+            return h;
+        },
+
+        aideEintragUebernehmen: function (eintrag, knopf) {
+            var z = (((Mgr._updStand || {}).aide || {}).zustand) || {};
+            var e = (z.offen || []).filter(function (x) { return x && x.id === eintrag; })[0];
+            if (!e) return;
+            var letzte = (z.offen_anzahl || 0) <= 1;
+            var frage = T('security.aide_einzeln_confirm', 'Diese Änderung als erklärt übernehmen?\n\n{pfad}\n\n'
+                + 'Sie gilt danach als erklärt, solange die Datei unverändert bleibt. Ihr Name steht im Sicherheitsprotokoll.')
+                .replace('{pfad}', e.pfad || '')
+                + (letzte ? '\n\n' + T('security.aide_einzeln_letzte',
+                    'Das ist die letzte offene Änderung: danach wird der neue Vergleichsstand übernommen.') : '');
+            if (!window.confirm(frage)) return;
+            if (knopf) knopf.disabled = true;
+            Mgr._postJson('/api/security/aide/eintrag-uebernehmen', { kennung: z.kennung || '', eintrag: eintrag }, 'sec-aide-result',
+                T('security.aide_einzeln_ok', 'Änderung übernommen.'), T('security.aide_ue_fail', 'Nicht übernommen'),
+                function () { Mgr.loadUpdates(); });
         },
 
         // Was ohne Zutun erledigt ist: vermerkte Eingriffe und Freigaben der
@@ -1533,8 +1574,13 @@
             var frei = (z.ki_frei || []).map(function (e) {
                 return '<div><code>' + esc(e.pfad) + '</code> <span style="color:var(--text-muted);">' + esc(e.ki || '') + '</span></div>';
             });
+            var einzeln = (z.angenommen || []).map(function (e) {
+                return '<div><code>' + esc(e.pfad) + '</code> <span style="color:var(--text-muted);">' + esc(e.wer || '')
+                    + (typeof e.zeit === 'number' ? ' · ' + esc(fmtTs(e.zeit)) : '') + '</span></div>';
+            });
             return block(T('security.aide_vermerkt', 'Vermerkte Eingriffe ({n}) – erledigt').replace('{n}', vermerkt.length), vermerkt)
-                + block(T('security.aide_ki_frei', 'Von der KI-Prüfung erledigt ({n})').replace('{n}', frei.length), frei);
+                + block(T('security.aide_ki_frei', 'Von der KI-Prüfung erledigt ({n})').replace('{n}', frei.length), frei)
+                + block(T('security.aide_einzeln_erledigt', 'Einzeln übernommen ({n})').replace('{n}', einzeln.length), einzeln);
         },
 
         // Ergebnis eines Aufrufs mit JSON-Rumpf direkt unter seinem Knopf

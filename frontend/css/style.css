@@ -5590,6 +5590,22 @@ body.light .kb-cl-spanne { color: #5b6678; }
 .sec-btn.danger { border-color: rgba(var(--danger-rgb), 0.5); color: var(--danger); }
 .sec-btn.danger:hover:not(:disabled) { color: var(--danger); background: rgba(var(--danger-rgb), 0.12); border-color: var(--danger); }
 .sec-btn.small { font-size: 0.74rem; padding: 3px 10px; }
+/* Integritaetspruefung (security_incidents.js _aideTabelle): offene Eintraege als
+   Tabelle Datei | Aenderung | Einschaetzung der KI, Knopf je Zeile. Die Zellen
+   stehen oben buendig – Grund und KI-Text sind unterschiedlich lang. Lange Pfade
+   brechen um, statt die Tabelle breiter als den Abschnitt zu machen. */
+.sec-aide-box { max-height: 360px; margin-top: 6px; overflow-x: auto; }
+.sec-aide-tab { font-size: 0.76rem; table-layout: fixed; }
+.sec-aide-tab th:nth-child(1) { width: 34%; }
+.sec-aide-tab th:nth-child(2) { width: 28%; }
+.sec-aide-tab td { vertical-align: top; line-height: 1.45; }
+.sec-aide-tab .sec-aide-pfad code { overflow-wrap: anywhere; word-break: break-all; }
+.sec-aide-art { font-weight: 600; }
+.sec-aide-warum { color: var(--text-secondary); overflow-wrap: anywhere; }
+.sec-aide-ki-zelle { display: flex; align-items: flex-start; gap: 8px; }
+.sec-aide-ki { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.sec-aide-leer { color: var(--text-muted); font-style: italic; }
+.sec-aide-ki-zelle .sec-btn { flex: 0 0 auto; }
 
 /* Fernzugang (SSH), Sicherheit-Reiter – fernzugang.js. Zustand steht immer
    auch als TEXT da, die Farbe ist nur Zusatz. */

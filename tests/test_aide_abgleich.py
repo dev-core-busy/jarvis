@@ -657,6 +657,73 @@ try:
            % A.zustand_lesen().get("uebernommen_von"))
     pruefe(not A.uebernehmen(z["kennung"], "pruefer")["ok"], "ein zweites Mal: abgelehnt (kein offener Abgleich mehr)")
 
+    # ── 4a. Einzeluebernahme (2026-12-08) ────────────────────────────────────
+    # Je Zeile uebernehmen: der Eintrag gilt danach als erklaert, solange die Datei
+    # GENAU so bleibt (gemessener Zustand, nicht nur der Abdruck des Berichts).
+    print("[4a] Einzeluebernahme")
+    Z1, Z2 = "/usr/bin/einzeln1", "/usr/bin/einzeln2"
+    schreibe(Z1, b"eins", 0o755)
+    schreibe(Z2, b"zwei", 0o755)
+    schreibe("/var/lib/aide/aide.db", b"ALTER STAND", 0o600)
+    E4a = sauber + [("neu", "f++++++++++++++++++", Z1), ("neu", "f++++++++++++++++++", Z2)]
+    setze_bericht(E4a)
+    neuer_stand(b"NEUER STAND 4A")
+    A._angenommen_schreiben({})
+
+    def offene(zz):
+        return {o["pfad"]: o for o in zz.get("offen") or []}
+
+    z4a = A.abgleichen()
+    # Die KI-Pruefung ist im Sandkasten an und wartet: hier hat sie geantwortet
+    z4a["ki"] = {}
+    A._zustand_schreiben(z4a)
+    o4a = offene(z4a)
+    # Positivkontrolle: beide stehen offen und tragen einen Abdruck – sonst misst der Abschnitt nichts
+    if set(o4a) != {Z1, Z2} or not all(o.get("id") for o in o4a.values()):
+        abbruch("Positivkontrolle 4a: zwei offene Eintraege mit Abdruck erwartet (%s)" % sorted(o4a))
+    id1, id2 = o4a[Z1]["id"], o4a[Z2]["id"]
+    pruefe(not A.eintrag_uebernehmen(z4a["kennung"], "kein-hex", "pruefer")["ok"], "ungueltiger Eintrag: abgelehnt")
+    pruefe(not A.eintrag_uebernehmen("0" * 16, id1, "pruefer")["ok"], "fremde Kennung: abgelehnt")
+    pruefe(not A.eintrag_uebernehmen(z4a["kennung"], "f" * 16, "pruefer")["ok"], "Eintrag, der nicht offen steht: abgelehnt")
+    r4a = A.eintrag_uebernehmen(z4a["kennung"], id1, "FIRMA\\pruef.er<>;")
+    zs = A.zustand_lesen()
+    pruefe(r4a["ok"] and r4a.get("stand_uebernommen") is False, "erster Eintrag einzeln uebernommen (%s)" % r4a.get("fehler", ""))
+    pruefe(zs.get("zustand") == "offen" and zs.get("offen_anzahl") == 1 and set(offene(zs)) == {Z2},
+           "danach offen: nur noch der zweite (%s)" % sorted(offene(zs)))
+    pruefe(lies("/var/lib/aide/aide.db") == b"ALTER STAND", "ein Eintrag uebernommen: aide.db UNVERAENDERT")
+    pruefe(id1 not in (zs.get("abdruecke") or []), "uebernommener Eintrag zaehlt nicht mehr fuer die Mail")
+    pruefe([a.get("wer") for a in zs.get("angenommen") or []] == ["FIRMA\\pruef.er"],
+           "Liste der einzeln uebernommenen nennt den Namen, Fremdzeichen weg")
+    pruefe(not A.eintrag_uebernehmen(z4a["kennung"], id1, "pruefer")["ok"], "derselbe Eintrag ein zweites Mal: abgelehnt")
+    # Naechster Abgleich gegen denselben alten Stand: erklaert
+    z4b_ = A.abgleichen()
+    pruefe(set(offene(z4b_)) == {Z2} and (z4b_.get("erklaert") or {}).get("einzeln übernommen") == 1,
+           "naechster Abgleich: der uebernommene Eintrag ist erklaert (%s)" % sorted(offene(z4b_)))
+    # Datei danach veraendert: wieder offen, mit Hinweis
+    schreibe(Z1, b"anders", 0o755)
+    z4c_ = offene(A.abgleichen())
+    pruefe(Z1 in z4c_ and z4c_[Z1]["warum"].startswith("nach der Einzelübernahme erneut verändert"),
+           "Inhalt danach geaendert: wieder offen, mit Hinweis")
+    schreibe(Z1, b"eins", 0o755)
+    pruefe(Z1 not in offene(A.abgleichen()), "Inhalt zurueck: wieder erklaert")
+    # Der Abdruck traegt keine Rechte-WERTE – gemessen wird trotzdem
+    os.chmod(W / Z1.lstrip("/"), 0o4755)
+    pruefe(Z1 in offene(A.abgleichen()), "nur die Rechte danach geaendert (s-Bit): wieder offen")
+    os.chmod(W / Z1.lstrip("/"), 0o755)
+    # Waehrend die KI-Pruefung wartet, nimmt die Liste keine Einzeluebernahme an
+    zk = A.zustand_lesen()
+    zk["ki"] = {"stand": "wartet", "bis": JETZT + 600, "n": 1}
+    A._zustand_schreiben(zk)
+    pruefe(not A.eintrag_uebernehmen(zk["kennung"], id2, "pruefer")["ok"], "KI-Pruefung wartet: abgelehnt")
+    zk["ki"] = {}
+    A._zustand_schreiben(zk)
+    # Der letzte offene: ganzer Stand uebernommen, Register leer
+    r4l = A.eintrag_uebernehmen(zk["kennung"], id2, "pruefer")
+    pruefe(r4l["ok"] and r4l.get("stand_uebernommen") is True, "letzter offener Eintrag: Stand uebernommen (%s)" % r4l.get("fehler", ""))
+    pruefe(lies("/var/lib/aide/aide.db") == b"NEUER STAND 4A" and A.zustand_lesen().get("zustand") == "uebernommen",
+           "aide.db ist der gepruefte neue Stand, Zustand 'uebernommen'")
+    pruefe(not (W / A.ANGENOMMEN.lstrip("/")).exists(), "nach der Uebernahme ist das Register leer")
+
     # ── 4b. apt NACH der Pruefung, vor der Uebernahme (ECHT 01.12.2026) ──────
     # Pruefung 02:41, libreoffice-Update 06:34, Uebernahme 07:08: die Basis trug
     # den neuen Paketstand mit dem Zeitpunkt der Pruefung, 140 mit dem Update

@@ -25,8 +25,14 @@ trifft, schriebe jede Nacht alle Dateien neu.
 nicht, ebenso Kundennamen ohne Einrichtungswort davor. Er senkt das Risiko, er
 ersetzt keine Freigabe.
 
-Nur Standardbibliothek, keine Ein-/Ausgabe, kein Protokoll: die Funde sind
-gerade das, was nirgends stehen soll. Gemeldet werden nur Arten und Anzahlen.
+Nur Standardbibliothek (plus ``anonym_regeln``, selbst nur Standardbibliothek),
+keine Ein-/Ausgabe, kein Protokoll: die Funde sind gerade das, was nirgends
+stehen soll. Gemeldet werden nur Arten und Anzahlen. Hinterlegte Kennwoerter
+(``dlp.treffer``) kommen als Parameter ``geheim`` herein – der Aufrufer liest sie.
+
+SEIT 2026-12-09 zusaetzlich: Platzhalter des Anonymisierers («PERSON_1» ->
+"N. N."), Geheimnisse nach den Mustern von Anonymisierer/DLP, Kennnummern mit
+Pruefziffer (IBAN, Steuer-ID …), Anschriften und Geburtsdaten.
 """
 from __future__ import annotations
 
@@ -303,7 +309,9 @@ def _sieht_geheim_aus(wert: str) -> bool:
     """Ein Kennwort mischt Buchstaben mit Ziffern oder Sonderzeichen – ein Wort
     ("falsch", "abgelaufen") oder ein Platzhalter ("<Kennwort>") tut das nicht."""
     w = wert.strip("\"'„“”‚‘’`.")
-    if len(w) < 4 or re.fullmatch(r"[<\[{(].*[>\]})]|[*xX•.]+", w):
+    # Auch ein offener Anfang ist ein Platzhalter: "[Kennwort entfernt]" der DLP
+    # (Jira liefert Tickets schon geschwaerzt) zerfiel sonst in "[Kennwort" + Rest.
+    if len(w) < 4 or re.match(r"[<\[{(«]", w) or re.fullmatch(r"[*xX•.]+", w):
         return False
     if re.search(r"[\\/]|\.(?:cnf|conf|ini|txt|xml|exe|cfg|sql|sh)$|^-{1,2}\w", w):
         return False                      # Pfad, Datei, Schalter
@@ -326,20 +334,142 @@ def _kennwoerter(text: str) -> tuple[str, int]:
     return _KW_BEISPIEL_RE.sub(ersetzen, text), n
 
 
+# ── Anonymisierer: Platzhalter, Geheimnisse, Kennnummern (seit 2026-12-09) ──
+# Betreiber 2026-12-09: "beim Lösungsarchiv ist aktuell keine Anonymisierung
+# vorgeschaltet, d.h. es koennten Geheimnisse in die Auswertung und damit in das
+# Wissensarchiv gelangen". Seitdem maskiert ``loesungsarchiv`` den Ticketinhalt
+# VOR dem Modell mit dem Anonymisierer (EINWEG, kein Rueckweg) – das Modell
+# antwortet dann mit Platzhaltern wie «PERSON_1». Hier werden sie zu neutralen
+# Begriffen, und dieselben Regeln wie im Anonymisierer und in der DLP laufen
+# zusaetzlich ueber jeden Text (auch ueber den Altbestand in der Schranke).
+
+ADRESSE = "(Anschrift entfernt)"
+GEBURTSDATUM = "(Geburtsdatum entfernt)"
+KENNNUMMER = "(Kennnummer entfernt)"
+
+# Platzhalter-Art -> neutraler Begriff. Die Arten stammen aus ``anonym_regeln.KATEGORIE``.
+NEUTRAL = {"PERSON": PERSON, "EMAIL": MAIL, "TELEFON": TELEFON, "ADRESSE": ADRESSE,
+           "GEBURTSDATUM": GEBURTSDATUM, "GEHEIMNIS": KENNWORT}
+_FINANZ_ARTEN = ("IBAN", "BIC", "KREDITKARTE", "STEUER_ID", "SV_NUMMER", "KV_NUMMER", "AUSWEIS")
+for _a in _FINANZ_ARTEN:
+    NEUTRAL[_a] = KENNNUMMER
+# Art -> Zaehlname in den Funden (wie die uebrigen Arten dieses Filters).
+_FUND = {"PERSON": "person", "EMAIL": "mail", "TELEFON": "telefon", "ADRESSE": "anschrift",
+         "GEBURTSDATUM": "geburtsdatum", "GEHEIMNIS": "kennwort",
+         **{a: "kennnummer" for a in _FINANZ_ARTEN}}
+_ARTEN_RE = "|".join(sorted(NEUTRAL, key=len, reverse=True))
+# ⚠ STRENG nur mit «»: ein nacktes "EMAIL_2" kann im Altbestand ein Feldname
+# einer Konfiguration sein. Direkt nach dem Modell (``locker``) zaehlt auch die
+# Form ohne Klammern – das Modell laesst sie gelegentlich weg.
+_PLATZHALTER_STRENG = re.compile(r"«\s*(" + _ARTEN_RE + r")_\d{1,4}\s*»")
+_PLATZHALTER_LOCKER = re.compile(r"(?:«\s*)?\b(" + _ARTEN_RE + r")_\d{1,4}\b(?:\s*»)?")
+
+
+def platzhalter_ersetzen(text: str, locker: bool = False) -> tuple[str, dict]:
+    """Platzhalter des Anonymisierers -> neutrale Begriffe. NIE zurueck zum
+    Original: das Archiv ist fuer alle Leser der Wissensgruppe sichtbar."""
+    funde: dict[str, int] = {}
+
+    def ersetzen(m: re.Match) -> str:
+        art = m.group(1)
+        funde[_FUND[art]] = funde.get(_FUND[art], 0) + 1
+        if NEUTRAL[art].endswith(".") and m.string[m.end():m.end() + 1] == ".":
+            return NEUTRAL[art][:-1]       # "«PERSON_1»." -> "N. N.", nicht "N. N.."
+        return NEUTRAL[art]
+    rx = _PLATZHALTER_LOCKER if locker else _PLATZHALTER_STRENG
+    return rx.sub(ersetzen, str(text or "")), funde
+
+
+# Unsere eigenen Ersatzbegriffe: ein Treffer darin ist keiner (Stillstand).
+MARKEN = (PERSON, MAIL, TELEFON, KUNDENNUMMER, SERVER, IP, KENNWORT, ADRESSE,
+          GEBURTSDATUM, KENNNUMMER, "[Kennwort entfernt]")
+_WERT_PLATZHALTER = re.compile(r"^[(\[<«{$%]|^(?:\*+|•+|x{3,}|\.{3,}|…)$")
+
+
+def _in_marke(text: str, a: int, e: int) -> bool:
+    """Ueberlappt [a, e) eine eigene Marke? Gesucht ab dem ersten Anfang, der
+    noch in den Bereich reichen kann."""
+    for marke in MARKEN:
+        i = text.find(marke, max(0, a - len(marke) + 1))
+        if 0 <= i < e:
+            return True
+    return False
+
+
+# Eine Anschrift nur mit eindeutigem Strassenwort oder Postleitzahl: "Abholpfad 2"
+# oder "Speicherweg 1" sind in Tickets Begriffe der Software, keine Anschrift.
+_ANSCHRIFT_SICHER = re.compile(r"(?i)stra(?:ß|ss)e|str\.|gasse|allee|chaussee|\b\d{5}\b")
+
+
+def bereiche_ersetzen(text: str, bereiche) -> tuple[str, dict]:
+    """``bereiche``: (start, ende, art) mit einer Art aus ``NEUTRAL`` (sonst gilt
+    sie als Geheimnis). Ueberlappungen: der fruehere/laengere Bereich gewinnt.
+    Bereiche, die in einer eigenen Marke liegen, zaehlen nicht."""
+    funde: dict[str, int] = {}
+    teile, pos = [], 0
+    for a, e, art in sorted(bereiche, key=lambda b: (b[0], -(b[1] - b[0]))):
+        if a < pos or e <= a or _in_marke(text, a, e):
+            continue
+        art = art if art in NEUTRAL else "GEHEIMNIS"
+        teile += [text[pos:a], NEUTRAL[art]]
+        funde[_FUND[art]] = funde.get(_FUND[art], 0) + 1
+        pos = e
+    if not funde:
+        return text, {}
+    teile.append(text[pos:])
+    return "".join(teile), funde
+
+
+def _geheimer_wert(wert: str) -> bool:
+    w = wert.strip()
+    if _WERT_PLATZHALTER.match(w):
+        return False
+    if w.startswith("-----BEGIN") or (len(w) >= 20 and not re.search(r"[\s\\/]", w)):
+        return True                        # Schluessel, Token: lang und ohne Pfadzeichen
+    return _sieht_geheim_aus(w)
+
+
+def _regeltreffer(text: str, geheim=None) -> list:
+    """Geheimnisse (``geheim``: ``dlp.treffer`` – Muster UND hinterlegte Werte;
+    ohne: nur die Muster aus ``anonym_regeln``), Kennnummern mit Pruefziffer,
+    Anschriften und Geburtsdaten. E-Mail und Telefon bleiben bei den
+    abgestimmten Mustern oben (Funktionsadressen, Abrechnungsziffern)."""
+    from backend import anonym_regeln as regeln
+    raus = []
+    # Ein hinterlegter Wert zaehlt immer; ein Muster-Treffer nur, wenn der Wert
+    # wie ein Kennwort aussieht – "Passwort ist falsch" ist eine Fehlermeldung.
+    if geheim is not None:
+        bereiche = list(geheim(text))
+    else:
+        bereiche = [(t.start, t.ende, "muster") for t in regeln.finden(text, ("geheimnis",))]
+    for a, e, art in bereiche:
+        if art == "hinterlegt" or _geheimer_wert(text[a:e]):
+            raus.append((a, e, "GEHEIMNIS"))
+    for t in regeln.finden(text, ("finanz", "kontakt")):
+        if t.art == "ADRESSE" and not _ANSCHRIFT_SICHER.search(text[t.start:t.ende]):
+            continue
+        if t.art in _FINANZ_ARTEN or t.art in ("ADRESSE", "GEBURTSDATUM"):
+            raus.append((t.start, t.ende, t.art))
+    return raus
+
+
 # ── Zusammen ────────────────────────────────────────────────────────────────
 
-def saeubern(text: str, namen: list[tuple[str, str]] | None = None) -> tuple[str, dict]:
-    """(bereinigter Text, {Art: Anzahl}). ``namen`` aus ``namen_aus``.
+def saeubern(text: str, namen: list[tuple[str, str]] | None = None,
+             geheim=None, locker: bool = False) -> tuple[str, dict]:
+    """(bereinigter Text, {Art: Anzahl}). ``namen`` aus ``namen_aus``,
+    ``geheim`` = ``dlp.treffer`` (hinterlegte Kennwoerter), ``locker`` = auch
+    Platzhalter ohne «» (nur direkt nach dem Modell).
 
-    Reihenfolge: Kennwoerter zuerst – ein Kennwort mit ``@`` saehe sonst wie
-    eine E-Mail-Adresse aus und bliebe halb stehen.
+    Reihenfolge: Platzhalter und Kennwoerter zuerst – ein Kennwort mit ``@``
+    saehe sonst wie eine E-Mail-Adresse aus und bliebe halb stehen.
 
     Wiederholt bis zum Stillstand: ein Treffer kann den naechsten verdecken
     ("Prof. A zu Prof. B"), und der zweite Aufruf aenderte dann erneut etwas."""
     s = str(text or "")
     funde: dict[str, int] = {}
     for _ in range(DURCHGAENGE):
-        neu = _ein_durchgang(s, namen, funde)
+        neu = _ein_durchgang(s, namen, funde, geheim, locker)
         if neu == s:
             break
         s = neu
@@ -349,12 +479,20 @@ def saeubern(text: str, namen: list[tuple[str, str]] | None = None) -> tuple[str
 DURCHGAENGE = 6
 
 
-def _ein_durchgang(s: str, namen: list[tuple[str, str]] | None, funde: dict) -> str:
+def _ein_durchgang(s: str, namen: list[tuple[str, str]] | None, funde: dict,
+                   geheim=None, locker: bool = False) -> str:
 
     def zaehlen(art: str, erg: tuple[str, int]) -> str:
         if erg[1]:
             funde[art] = funde.get(art, 0) + erg[1]
         return erg[0]
+
+    def mehrere(erg: tuple[str, dict]) -> str:
+        for art, n in erg[1].items():
+            funde[art] = funde.get(art, 0) + n
+        return erg[0]
+    s = mehrere(platzhalter_ersetzen(s, locker))
+    s = mehrere(bereiche_ersetzen(s, _regeltreffer(s, geheim)))
     s = zaehlen("kennwort", _kennwoerter(s))
     s = zaehlen("mail", _mails(s))
     s = zaehlen("telefon", _telefon(s))
@@ -367,7 +505,8 @@ def _ein_durchgang(s: str, namen: list[tuple[str, str]] | None, funde: dict) -> 
     return zaehlen("einrichtung", _einrichtungen(s))
 
 
-def eintrag_saeubern(e: dict, namen: list[tuple[str, str]] | None = None) -> dict:
+def eintrag_saeubern(e: dict, namen: list[tuple[str, str]] | None = None,
+                     geheim=None, locker: bool = False) -> dict:
     """Titel, Problem, Loesung und Schlagworte in place bereinigen.
 
     Rueckgabe: {Art: Anzahl}, leer = nichts gefunden und nichts geaendert. Ein
@@ -378,7 +517,7 @@ def eintrag_saeubern(e: dict, namen: list[tuple[str, str]] | None = None) -> dic
         for k, v in f.items():
             funde[k] = funde.get(k, 0) + v
     for feld in ("titel", "problem", "loesung"):
-        neu, f = saeubern(e.get(feld), namen)
+        neu, f = saeubern(e.get(feld), namen, geheim, locker)
         if f:
             e[feld] = neu
             dazu(f)
@@ -386,7 +525,7 @@ def eintrag_saeubern(e: dict, namen: list[tuple[str, str]] | None = None) -> dic
     if isinstance(worte, list):
         bleibt = []
         for w in worte:
-            _, f = saeubern(w, namen)
+            _, f = saeubern(w, namen, geheim, locker)
             if f:
                 dazu(f)
             else:

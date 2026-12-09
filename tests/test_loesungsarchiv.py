@@ -160,6 +160,26 @@ sys.modules["backend.wissensgraph_extraktion"] = wgx
 import backend.loesungsarchiv as la  # noqa: E402
 
 la._wurzel = lambda: SAND / "data" / "loesungsarchiv"   # type: ignore[assignment]
+
+# Namenserkennung (Presidio im Hilfsprozess) als Attrappe mit der ECHTEN Antwortform
+# von ``op: pii`` ({"treffer": [[{start, end}, …] je Text]}). Sie erkennt nur die Namen
+# aus HELFER_NAMEN – so ist jeder Treffer im Waechter einer bestimmten Stelle zuzuordnen.
+import backend.anonymisierer as _an  # noqa: E402
+HELFER_NAMEN = ["Gundula Schreiber", "Ottokar Wiesel", "Ordner"]
+class HelferAttrappe:
+    aus = False
+    anfragen: list = []
+    async def anfrage(self, req, frist=None):
+        HelferAttrappe.anfragen.append(req)
+        if HelferAttrappe.aus:
+            raise RuntimeError("Hilfsprozess nicht gestartet")
+        raus = []
+        for t in req["texte"]:
+            raus.append([{"start": m.start(), "end": m.end(), "art": "PERSON"}
+                         for n in HELFER_NAMEN for m in re.finditer(re.escape(n), t)])
+        return {"treffer": raus}
+_an._helfer = lambda: HelferAttrappe()   # type: ignore[assignment]
+
 for nm, p in [("private Ablage", la._wurzel()), ("Wissensordner", ORDNER)]:
     if SAND not in Path(p).parents:
         print(f"  \033[31m✗\033[0m Sandkasten greift NICHT fuer {nm} ({p}) – Abbruch")
@@ -1928,6 +1948,209 @@ check("der Entwurf ist nachgezogen",
 _r24b = la.schranke(_s24, _c24)
 check("⚠ der naechste Lauf schreibt nichts neu", not any(_r24b.values()), _r24b)
 check("unter der Schwelle wird nichts veroeffentlicht", _s24["eintraege"]["bbbbbbbbbb02"]["rag_datei"] == "")
+
+
+
+# ── 25. Anonymisierer VOR dem Modell, Nachlauf fuer den Bestand (2026-12-09) ──
+# Betreiber: "beim Lösungsarchiv ist aktuell keine Anonymisierung vorgeschaltet,
+# d.h. es koennten Geheimnisse in die Auswertung und damit in das Wissensarchiv
+# gelangen". Gemessen wird, was das MODELL zu sehen bekommt, was im STAND landet
+# und dass der Altbestand ohne neue Auswertung nachgezogen wird.
+print("\n\033[1m25. Anonymisierung vor dem Modell und Nachlauf für den Bestand\033[0m")
+from backend import dlp as _dlp  # noqa: E402
+GEHEIM25 = "Xy7#qwer12"
+IBAN25 = "DE89 3704 0044 0532 0130 00"
+# "Schreiber" allein im TITEL: erkannt wird der volle Name erst in der Beschreibung –
+# nur der zweite Durchgang ersetzt ihn auch im frueheren Feld.
+_t25 = {**_ticket(f"{BEREICH}-9925", "Anmeldung am Laborportal scheitert (Schreiber)",
+                  f"Brunhilde Testhausen meldet: Kennwort: {GEHEIM25} wird abgelehnt. "
+                  f"Erstattung an {IBAN25}. Rueckfrage bei Gundula Schreiber.",
+                  "Testhausen bestaetigt: Konto entsperrt, support@hersteller-x.de informiert, "
+                  "Ziffer 01763/01767 korrigiert"),
+        "melder": "Testhausen, Brunhilde"}
+_vor25 = json.dumps(_t25, sort_keys=True)
+_m25, _l25 = asyncio.run(la.ticket_maskieren(_t25))
+_mt25 = json.dumps(_m25, ensure_ascii=False)
+check("Positivkontrolle: der Inhalt ist noch da", "Konto entsperrt" in _mt25 and "Laborportal" in _mt25, _mt25)
+check("⚠ Kennwort und IBAN erreichen das Modell nicht", GEHEIM25 not in _mt25 and "0532 0130" not in _mt25, _mt25)
+check("⚠ Namen aus dem Ticket – auch der Nachname allein im Kommentar",
+      "Brunhilde" not in _mt25 and "Testhausen" not in _mt25, _mt25)
+check("Namen laut Namenserkennung ebenso", "Gundula" not in _mt25 and "Schreiber" not in _mt25, _mt25)
+check("es stehen Platzhalter an ihrer Stelle", "«GEHEIMNIS_" in _mt25 and "«PERSON_" in _mt25
+      and "«IBAN_" in _mt25, _mt25)
+check("Funktionsadresse und Abrechnungsziffer bleiben (sie sind die Lösung)",
+      "support@hersteller-x.de" in _mt25 and "01763/01767" in _mt25, _mt25)
+check("das Original bleibt unverändert (Link, Namensliste)", json.dumps(_t25, sort_keys=True) == _vor25)
+check("keine Lücke gemeldet", _l25 == set(), _l25)
+HelferAttrappe.aus = True
+try:
+    _m25b, _l25b = asyncio.run(la.ticket_maskieren(_t25))
+finally:
+    HelferAttrappe.aus = False
+_mt25b = json.dumps(_m25b, ensure_ascii=False)
+check("⚠ ohne Namenserkennung: Lücke gemeldet, Regeln und Ticketnamen greifen trotzdem",
+      "namen" in _l25b and GEHEIM25 not in _mt25b and "Testhausen" not in _mt25b, (_l25b, _mt25b))
+
+
+class ProviderPlatzhalter(ProviderAttrappe):
+    """Antwortet wie ein Modell, das die Platzhalter des Auftrags uebernimmt."""
+    async def generate_response(self, *, model, system_prompt, contents, tools=None,
+                                reasoning_effort=None, **kw):
+        text = contents[0].parts[0].text
+        if "Ticket: " + f"{BEREICH}-9925" not in text:
+            return await super().generate_response(model=model, system_prompt=system_prompt,
+                                                   contents=contents, tools=tools,
+                                                   reasoning_effort=reasoning_effort, **kw)
+        self.aufrufe.append({"text": text, "tools": tools})
+        ph = re.findall(r"«[A-Z_]+_\d+»", text)
+        return _Antwort(json.dumps({"relevant": True, "titel": "Anmeldung am Laborportal scheitert",
+                                    "problem": "Konto gesperrt, gemeldet von " + " und ".join(ph),
+                                    "loesung": "1. Konto entsperren (PERSON_1 informieren)",
+                                    "schlagworte": ["Portal", ph[0] if ph else "x"]}))
+
+
+TICKETS[f"{BEREICH}-9925"] = _t25
+_vor25e = la.einstellungen()
+_p25 = ProviderPlatzhalter()
+try:
+    la.einstellungen_speichern({**_vor25e, "je_lauf": 50}, cron_manager=CronAttrappe())
+    with redirect_stdout(io.StringIO()):
+        _e25 = lauf(JiraAttrappe([f"{BEREICH}-9925"]), _p25)
+    _prompts = [a["text"] for a in _p25.aufrufe if f"{BEREICH}-9925" in a["text"]]
+    check("Positivkontrolle: das Modell wurde für das Ticket gefragt", len(_prompts) == 1, len(_prompts))
+    check("⚠ der Auftrag an das Modell trägt weder Kennwort noch IBAN noch Namen",
+          all(GEHEIM25 not in x and "0532 0130" not in x and "Testhausen" not in x and "Schreiber" not in x
+              for x in _prompts), _prompts[:1])
+    check("der Auftrag erklärt die Platzhalter", any("«PERSON_1»" in x and "errate keine" in x for x in _prompts))
+    _st25 = json.loads((la._wurzel() / "stand.json").read_text(encoding="utf-8"))
+    _id25 = (_st25["verarbeitet"].get(f"{BEREICH}-9925") or {}).get("eintrag") or ""
+    _en25 = _st25["eintraege"].get(_id25) or {}
+    _j25 = json.dumps(_en25, ensure_ascii=False)
+    check("Positivkontrolle: Eintrag angelegt", "Laborportal" in _j25, _e25.get("grund"))
+    check("⚠ EINWEG: Platzhalter werden zu neutralen Begriffen, nie zum Original",
+          "«" not in _j25 and "PERSON_1" not in _j25 and "N. N." in _j25 and "(Kennwort entfernt)" in _j25
+          and "(Kennnummer entfernt)" in _j25 and "Testhausen" not in _j25 and GEHEIM25 not in _j25, _j25)
+    check("ein Schlagwort aus einem Platzhalter fällt weg", _en25.get("schlagworte") == ["Portal"],
+          _en25.get("schlagworte"))
+    check("neuer Eintrag trägt die Datenschutz-Marke", _en25.get("datenschutz") == la.DATENSCHUTZ_STAND, _en25)
+finally:
+    la.einstellungen_speichern(_vor25e, cron_manager=CronAttrappe())
+
+# Fail-closed: scheitert das Maskieren, geht das Ticket NICHT unmaskiert hinaus.
+_orig_mask = la.ticket_maskieren
+async def _mask_kaputt(t):
+    raise RuntimeError("Maskieren gescheitert")
+la.ticket_maskieren = _mask_kaputt
+_p25c = ProviderAttrappe()
+try:
+    _e25c = wirft(asyncio.run, la.ticket_analysieren(f"{BEREICH}-9925", _p25c, "m", laden))
+finally:
+    la.ticket_maskieren = _orig_mask
+check("⚠ Maskieren gescheitert: Fehler statt unmaskiertem Aufruf",
+      isinstance(_e25c, RuntimeError) and not _p25c.aufrufe, (_e25c, len(_p25c.aufrufe)))
+
+# Nachlauf fuer den Bestand: Eintraege OHNE Marke, wie sie vor dem 2026-12-09 entstanden.
+HINTERLEGT25 = "HausKennwort-2026-xyz"
+_dlp.bekannt(HINTERLEGT25)
+def _alt25(problem, loesung, n=3, worte=("Portal",)):
+    return {"titel": "Portal sperrt", "problem": problem, "loesung": loesung, "schlagworte": list(worte),
+            "zaehler": n, "tickets": [{"key": f"{BEREICH}-{i}", "link": "", "geloest": ""} for i in range(n)],
+            "rag_datei": ""}
+_s25 = {"eintraege": {
+    "cccccccccc01": _alt25("Gundula Schreiber meldet Sperre im Ordner Befunde",
+                           f"1. Mit {HINTERLEGT25} anmelden\n2. Erstattung an {IBAN25}",
+                           worte=("Portal", "Gundula Schreiber")),
+    "cccccccccc02": _alt25("Sperre nach Update", "1. Dienst neu starten"),
+    "cccccccccc03": {**_alt25("schon geprüft Gundula Schreiber", "x"), "datenschutz": la.DATENSCHUTZ_STAND}}}
+_vorher_sich = set(la._wurzel().glob("stand.vor-datenschutz-*.json"))
+HelferAttrappe.aus = True
+try:
+    _d25a = asyncio.run(la.bestand_schuetzen(_s25))
+finally:
+    HelferAttrappe.aus = False
+check("⚠ ohne Namenserkennung bleibt die Marke ungesetzt (nächster Lauf versucht es erneut)",
+      "namen" in _d25a["luecken"] and not _s25["eintraege"]["cccccccccc01"].get("datenschutz"), _d25a)
+_d25 = asyncio.run(la.bestand_schuetzen(_s25))
+_a25 = _s25["eintraege"]["cccccccccc01"]
+_ja25 = json.dumps(_a25, ensure_ascii=False)
+check("Positivkontrolle: der Nachlauf hat geprüft", _d25["geprueft"] == 2 and _d25["offen"] == 0, _d25)
+check("⚠ Name, hinterlegtes Kennwort und IBAN sind aus dem Bestand entfernt",
+      "Gundula" not in _ja25 and HINTERLEGT25 not in _ja25 and "0532 0130" not in _ja25, _ja25)
+check("ein EINZELNES großes Wort ist kein Name (\"Ordner\" bleibt)", "Ordner Befunde" in _a25["problem"],
+      _a25["problem"])
+check("Schlagwort mit Namen fällt weg", _a25["schlagworte"] == ["Portal"], _a25["schlagworte"])
+check("unveränderter Eintrag bleibt inhaltsgleich, beide tragen die Marke",
+      _s25["eintraege"]["cccccccccc02"]["problem"] == "Sperre nach Update"
+      and all(e.get("datenschutz") == la.DATENSCHUTZ_STAND for e in _s25["eintraege"].values()))
+check("ein schon markierter Eintrag wird nicht erneut angefasst",
+      "Gundula" in _s25["eintraege"]["cccccccccc03"]["problem"])
+_ep25 = la._entwurf_pfad("cccccccccc01")
+check("der Entwurf ist nachgezogen",
+      _ep25.is_file() and "Gundula" not in _ep25.read_text(encoding="utf-8"))
+_neu_sich = set(la._wurzel().glob("stand.vor-datenschutz-*.json")) - _vorher_sich
+check("vor der ersten Änderung wurde der Stand gesichert",
+      _d25["bereinigt"] == 1 and _d25["sicherung"] and len(_neu_sich) == 1, (_d25, _neu_sich))
+_d25b = asyncio.run(la.bestand_schuetzen(_s25))
+check("⚠ zweiter Aufruf: nichts mehr offen, nichts geprüft", _d25b["geprueft"] == 0 and not _d25b["sicherung"],
+      _d25b)
+
+# Reihenfolge und Zeitdeckel: veroeffentlichte Eintraege zuerst, der Rest im naechsten Lauf.
+_s25r = {"eintraege": {"cccccccccc11": _alt25("Sperre A", "1. a", n=5),
+                       "cccccccccc12": {**_alt25("Sperre B", "1. b", n=2), "rag_datei": "x/y.md"},
+                       "cccccccccc13": _alt25("Sperre C", "1. c", n=9)}}
+_dk, _ja = la.NACHLAUF_DECKEL_S, la.NACHLAUF_JE_AUFRUF
+la.NACHLAUF_DECKEL_S, la.NACHLAUF_JE_AUFRUF = 0, 1
+try:
+    _d25r = asyncio.run(la.bestand_schuetzen(_s25r))
+finally:
+    la.NACHLAUF_DECKEL_S, la.NACHLAUF_JE_AUFRUF = _dk, _ja
+_mk = {k: bool(v.get("datenschutz")) for k, v in _s25r["eintraege"].items()}
+check("⚠ Zeitdeckel: nach dem ersten Schritt ist Schluss, der Rest bleibt offen",
+      _d25r["geprueft"] == 1 and _d25r["offen"] == 2, _d25r)
+check("⚠ der veröffentlichte Eintrag kommt zuerst (vor höherem Zähler)",
+      _mk == {"cccccccccc11": False, "cccccccccc12": True, "cccccccccc13": False}, _mk)
+
+# Die Schranke selbst kennt die hinterlegten Kennwoerter (DLP) – auch fuer Eintraege,
+# deren Marke schon gesetzt ist (spaeter hinterlegtes Kennwort).
+_s25s = {"eintraege": {"cccccccccc05": {**_alt25("P", f"1. Mit {HINTERLEGT25} anmelden"),
+                                        "datenschutz": la.DATENSCHUTZ_STAND}}}
+_r25s = la.schranke(_s25s, _c24)
+_f25s = la._abs(_s25s["eintraege"]["cccccccccc05"]["rag_datei"])
+check("⚠ Schranke: hinterlegtes Kennwort erreicht die Wissensdatenbank nicht",
+      _f25s.is_file() and HINTERLEGT25 not in _f25s.read_text(encoding="utf-8") and _r25s["bereinigt"] == 1,
+      _r25s)
+
+# Im echten Lauf: ein schon VEROEFFENTLICHTER Alteintrag wird ohne neue Auswertung
+# nachgezogen – Datei, Index-Anstoss und Bericht.
+_vor25l = la.einstellungen()
+try:
+    la.einstellungen_speichern({**_vor25l, "schwelle": 3, "je_lauf": 50}, cron_manager=CronAttrappe())
+    _cfg25 = la.einstellungen()
+    with la._STAND_SPERRE:
+        _sx = la._stand_laden()
+        # Die Proben oben sichern ihren Wegwerf-Stand ueber ``_sichern`` auf die Platte –
+        # hier zaehlt nur der eine Alteintrag, alle anderen gelten als geprueft.
+        for _e in _sx["eintraege"].values():
+            _e["datenschutz"] = la.DATENSCHUTZ_STAND
+        _alt = _alt25("Ottokar Wiesel meldet Portal gesperrt", f"1. Mit {HINTERLEGT25} anmelden")
+        _sx["eintraege"]["cccccccccc09"] = _alt
+        la._stand_speichern(_sx)
+    _p25l = ProviderAttrappe()
+    with redirect_stdout(io.StringIO()) as _aus25:
+        _e25l = lauf(JiraAttrappe([]), _p25l)
+    _sx = json.loads((la._wurzel() / "stand.json").read_text(encoding="utf-8"))
+    _ex = _sx["eintraege"].get("cccccccccc09") or {}
+    _fx = la._abs(_ex.get("rag_datei")) if _ex.get("rag_datei") else None
+    _ix = _fx.read_text(encoding="utf-8") if _fx and _fx.is_file() else ""
+    check("Positivkontrolle: Alteintrag ist veröffentlicht", "Portal" in _ix, (_ex, _e25l.get("grund")))
+    check("⚠ veröffentlichte Datei ohne Namen und ohne hinterlegtes Kennwort",
+          "Ottokar" not in _ix and "Wiesel" not in _ix and HINTERLEGT25 not in _ix, _ix)
+    check("kein Modellaufruf dafür (keine neue Auswertung)", not _p25l.aufrufe, len(_p25l.aufrufe))
+    check("der Bericht nennt den Nachlauf, nie den Fund",
+          "Datenschutz-Nachlauf Bestand: 1 geprüft, 1 bereinigt" in _e25l["grund"]
+          and "Wiesel" not in json.dumps(_e25l, ensure_ascii=False), _e25l["grund"])
+finally:
+    la.einstellungen_speichern(_vor25l, cron_manager=CronAttrappe())
 
 
 print(f"\n\033[1mErgebnis: {OK}/{OK + FAIL}\033[0m")

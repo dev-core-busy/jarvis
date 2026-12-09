@@ -166,6 +166,9 @@ ENGSTELLEN = [
     ("backend/file_watcher.py", "_do_email"),
     ("skills/telegram/main.py", "send_message"),
     ("skills/telegram/main.py", "_on_message"),
+    # Dauerhafte Ablagen aus Modell-Auszuegen von Fremdtext (2026-12-09)
+    ("backend/learning.py", "_sanitize_learned"),
+    ("backend/loesungsarchiv.py", "_geheim"),
 ]
 # Beide WebSocket-Endpunkte haengen die Schwaerzung ein
 WS_ENDPUNKTE = ("websocket_endpoint", "userchat_ws")

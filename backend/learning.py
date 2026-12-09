@@ -323,14 +323,35 @@ def bereits_gelernt(task: str) -> Path | None:
 
 
 def _sanitize_learned(facts_text: str) -> str:
-    """Entfernt sicherheits-/rechte-bezogene Zeilen aus den zu lernenden Fakten."""
+    """Entfernt sicherheits-/rechte-bezogene Zeilen aus den zu lernenden Fakten
+    und schwaerzt Geheimnisse und Kennnummern.
+
+    ⚠ DATENSCHUTZ (seit 2026-12-09, gleicher Anlass wie beim Loesungsarchiv):
+    die Fakten zieht ein Modell aus WERKZEUGERGEBNISSEN – Jira-Tickets, Mails,
+    Konfigurationsdateien. Eine Lernnotiz laeuft nie ab und wird spaeteren
+    Laeufen anderer Benutzer mitgegeben; ein Kennwort darin waere ein dauerhaftes
+    Leck. Geschwaerzt wird ueber die DLP (Muster UND hinterlegte Kennwoerter)
+    plus Kennnummern mit Pruefziffer (IBAN, Steuer-ID …). Namen bleiben: die
+    Notizen sind Verfahrenswissen ("Ansprechpartner fuer X ist …") und tragen
+    ohnehin ihre Herkunft. Gilt auch fuer die Verdichtung (``knowledge_compactor``)."""
+    from backend import dlp
     kept = []
     for line in (facts_text or "").splitlines():
         if line.strip() and _LEARN_DENY.search(line):
             _log.info(f"Lern-Filter: sicherheitsrelevante Zeile verworfen: {line.strip()[:100]}")
             continue
         kept.append(line)
-    return "\n".join(kept).strip()
+    text = dlp.text("\n".join(kept).strip(), kanal="lernen")
+    return _kennnummern_weg(text)
+
+
+def _kennnummern_weg(text: str) -> str:
+    """Kennnummern mit Pruefziffer (Kategorie ``finanz`` der Anonymisierer-Regeln)."""
+    from backend import anonym_regeln
+    treffer = anonym_regeln.finden(text, ("finanz",))
+    for t in sorted(treffer, key=lambda x: -x.start):
+        text = text[:t.start] + "[Kennnummer entfernt]" + text[t.ende:]
+    return text
 
 
 def _should_learn(conv_messages: list[dict]) -> bool:

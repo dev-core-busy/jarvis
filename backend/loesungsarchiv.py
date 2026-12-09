@@ -23,6 +23,17 @@ ENTSCHEIDUNGEN DES BETREIBERS (2026-11-01), hier als Code:
   Datei. Weil ein Auftrag kein Riegel ist, geht jeder Text zusaetzlich durch
   ``loesungsarchiv_filter`` (seit 2026-12-02): nach der Analyse und noch einmal
   in der Schranke, also vor jedem Veroeffentlichen und auch fuer Altbestand.
+* **Anonymisierer VOR dem Modell (seit 2026-12-09, Betreiber: "keine
+  Anonymisierung vorgeschaltet, d.h. es koennten Geheimnisse in die Auswertung
+  und damit in das Wissensarchiv gelangen").** ``ticket_maskieren`` ersetzt im
+  Ticket Geheimnisse, Namen, Kennnummern und Anschriften durch Platzhalter –
+  IMMER, unabhaengig von Schalter, Pflicht und Geltung des Anonymisierers
+  (dessen Einstellungen fuer Erkennung und Ausnahmen gelten). EINWEG: die
+  Platzhalter der Antwort werden NIE zurueckuebersetzt, sondern zu neutralen
+  Begriffen ("N. N."); was das Modell nicht sieht, kann es nicht ins Archiv
+  schreiben. Der Altbestand bekommt einmalig denselben Schutz nachgeholt
+  (``bestand_schuetzen``, Marke ``datenschutz`` je Eintrag) – ohne neue
+  Auswertung der Tickets.
 * **Sichtbarkeit ueber Wissensgruppen.** Die veroeffentlichte Datei liegt im
   Speicherordner der gewaehlten Gruppe(n) und bekommt sie als Zuordnung –
   derselbe Weg wie beim Confluence-Abgleich.
@@ -523,6 +534,8 @@ def auftrag_analyse(ticket_block: str) -> str:
         "- Allgemein formulieren: KEINE Personennamen, Firmennamen, Kundennummern, "
         "E-Mail-Adressen, Telefonnummern, IP-Adressen, Hostnamen oder Kennwörter. "
         "Ersetze sie durch neutrale Begriffe (\"der Kunde\", \"der Server\").\n"
+        "- Angaben in «», z. B. «PERSON_1» oder «GEHEIMNIS_2», wurden aus Datenschutzgründen "
+        "entfernt. Übernimm sie unverändert oder lass sie weg; errate keine echten Werte.\n"
         "- Nur was im Ticket steht. Nichts erfinden. Ist keine technische Lösung "
         "erkennbar (Duplikat, zurückgezogen, reine Rückfrage, organisatorisch), "
         "setze \"relevant\" auf false.\n"
@@ -786,6 +799,182 @@ async def _modell(provider, modell: str, auftrag: str) -> str:
                   f"{warten} s: {str(e)[:160]}", flush=True)
             await asyncio.sleep(warten)
     raise AssertionError("unerreichbar")  # pragma: no cover
+
+
+# ── Datenschutz vor dem Modell (seit 2026-12-09) ────────────────────────────
+
+# Version des nachgeholten Schutzes je Eintrag (Feld ``datenschutz``). Wer die
+# Erkennung im Altbestand wirksam erweitert, zaehlt hoch – dann prueft der
+# naechste Lauf den Bestand erneut, ohne ein Ticket neu auszuwerten.
+DATENSCHUTZ_STAND = 1
+# E-Mail und Telefon maskiert der Anonymisierer zu breit fuer Tickets: Funktions-
+# adressen ("support@hersteller") und Abrechnungsziffern ("01763/01767") SIND oft
+# die Loesung. Beide bleiben beim abgestimmten Filter, der die Antwort prueft.
+DURCHLASSEN = frozenset({"EMAIL", "TELEFON"})
+# Eintraege je Aufruf der Namenserkennung im Nachlauf (Frist des Hilfsprozesses
+# gilt je Aufruf; ein Eintrag sind bis zu ~15 Texte mit Schlagworten).
+NACHLAUF_JE_AUFRUF = 8
+# Zeitdeckel des Nachlaufs je Lauf. ECHT 2026-12-09: 53.631 Eintraege mit 38 Mio.
+# Zeichen. Auf DEV gemessen schafft die Namenserkennung das in einer Viertelstunde
+# bis halben Stunde; der Deckel ist das Netz fuer einen langsameren Server – der
+# Nachlauf darf die neuen Tickets nicht Nacht fuer Nacht verdraengen. Der Rest
+# folgt im naechsten Lauf (Marke je Eintrag); veroeffentlichte Eintraege zuerst.
+NACHLAUF_DECKEL_S = 2 * 3600
+
+
+LUECKEN_TEXT = {"namen": "Namenserkennung nicht verfügbar", "gliner": "GLiNER nicht verfügbar",
+                "llm": "interner Nachprüfer ausgefallen", "llm_kein_internes": "kein internes Modell",
+                "llm_antwort": "Antwort des Nachprüfers unlesbar"}
+
+
+def _geheim():
+    """``dlp.treffer`` (Muster UND hinterlegte Kennwoerter) oder ``None``."""
+    try:
+        from backend import dlp
+    except Exception:  # noqa: BLE001 – dann gelten die Muster des Filters allein
+        return None
+    return lambda text: dlp.treffer(text)
+
+
+def _anonym_cfg(**aenderung) -> dict:
+    """Einstellungen des Anonymisierers – Erkennungsstufen, Ausnahmen, GLiNER –,
+    aber ALLE Kategorien und unabhaengig von Schalter und Geltung: der Auftrag
+    hier ist kein Chat, und die Wissensgruppe liest jeder ihrer Mitglieder."""
+    from backend import anonymisierer as an
+    cfg = dict(an.einstellungen())
+    cfg["kategorien"] = list(an.regeln.KATEGORIEN)
+    cfg.update(aenderung)
+    return cfg
+
+
+async def ticket_maskieren(t: dict) -> tuple[dict, set]:
+    """Das Ticket fuer das Modell: (maskierte Kopie, ausgefallene Stufen).
+
+    Die Namen von Melder, Bearbeiter und Kommentarschreibern stehen VORAB im
+    Vault – sie werden damit auch dort ersetzt, wo die Namenserkennung sie nicht
+    faende ("Schulz hat zurueckgerufen"). Ein zweiter Durchgang setzt die Namen,
+    die erst spaeter im Ticket erkannt wurden, auch in den frueheren Feldern ein."""
+    from backend import anonymisierer as an
+    from backend import loesungsarchiv_filter as filter_
+    cfg = _anonym_cfg()
+    tresor = an.Tresor()
+    for vor, nach in filter_.namen_aus([t.get("melder"), t.get("bearbeiter"),
+                                        *(k.get("autor") for k in t.get("kommentare") or [])]):
+        tresor.platzhalter(f"{vor} {nach}", "PERSON")
+    gesammelt: list = []
+    an._baum(t, lambda x: gesammelt.append(x) or x)
+    await an.erkennen(gesammelt, cfg, tresor)
+
+    def ersetzen(x: str) -> str:
+        treffer = [h for h in tresor.cache.get(an._schluessel(x), []) if h.art not in DURCHLASSEN]
+        return tresor.maskieren(x, treffer)
+    maskiert = an._baum(t, ersetzen)
+    maskiert = an._baum(maskiert, lambda x: tresor.maskieren(x, []))
+    return maskiert, set(tresor.luecken)
+
+
+def _plausibler_name(wert: str) -> bool:
+    """Im NACHLAUF zaehlt ein Namenstreffer nur als Vor- UND Nachname (zwei oder
+    drei Namenswoerter). Der Bestand ist von einem Modell geschrieben, deutsche
+    Hauptwoerter sind gross – ein einzelnes Wort ("Ordner", "Befund") als Person
+    zu ersetzen, zerstoerte Loesungen, die sich nicht neu auswerten lassen.
+    Namen nach Anrede/Titel erfasst der Filter ohnehin."""
+    from backend import loesungsarchiv_filter as filter_
+    worte = [w for w in re.split(r"\s+", wert.strip()) if w]
+    return (2 <= len(worte) <= 3 and all(re.fullmatch(filter_._NAME, w) for w in worte)
+            and not any(w in filter_._KEIN_NAME or w in filter_._KEIN_HAUS for w in worte))
+
+
+async def _namen_erkennen(texte: list[str]) -> tuple[dict, set]:
+    """Text -> [(start, ende, "PERSON")] laut Anonymisierer (Anrede-Regel,
+    Presidio, ggf. GLiNER). Der interne LLM-Nachpruefer bleibt im Nachlauf aus:
+    ein Modellaufruf je Text waeren zehntausende."""
+    from backend import anonymisierer as an
+    tresor = an.Tresor()
+    cache = await an.erkennen(texte, _anonym_cfg(kategorien=["person"], llm_nachpruefung=False),
+                              tresor)
+    raus = {}
+    for x in texte:
+        raus[x] = [(h.start, h.ende, "PERSON") for h in cache.get(an._schluessel(x), [])
+                   if h.art == "PERSON" and _plausibler_name(x[h.start:h.ende])]
+    return raus, set(tresor.luecken)
+
+
+def _felder(e: dict) -> list[str]:
+    worte = [w for w in (e.get("schlagworte") or []) if isinstance(w, str)]
+    return [str(e.get(f) or "") for f in ("titel", "problem", "loesung")] + worte
+
+
+async def bestand_schuetzen(stand: dict, erkennen=None) -> dict:
+    """Den Altbestand einmalig nachschuetzen (in place): Namen laut
+    Anonymisierer, danach der volle Filter samt hinterlegter Kennwoerter – fuer
+    ALLE Eintraege, auch die Entwuerfe unter dem Schwellwert. Veroeffentlichte
+    Dateien zieht die folgende Schranke nach (sie vergleicht den Inhalt) und
+    stoesst damit den EINEN Indizierweg an: Index und Wissensgraph folgen, ohne
+    dass ein Ticket neu ausgewertet wird.
+
+    ⚠ FAELLT DIE NAMENSERKENNUNG AUS, BLEIBT DIE MARKE UNGESETZT: der naechste
+    Lauf versucht es erneut. Ein Eintrag gilt erst als geschuetzt, wenn alle
+    Stufen gelaufen sind – sonst stuende "erledigt" an einem halben Schutz.
+
+    Vor der ersten Aenderung wird ``stand.json`` gesichert
+    (``stand.vor-datenschutz-*.json``, privat wie der Stand selbst)."""
+    from backend import loesungsarchiv_filter as filter_
+    erkennen = erkennen or _namen_erkennen
+    offen = [eid for eid, e in stand["eintraege"].items()
+             if int(e.get("datenschutz") or 0) < DATENSCHUTZ_STAND]
+    # Was jeder Leser der Wissensgruppe sieht, zuerst; danach, was der Schwelle am naechsten ist.
+    offen.sort(key=lambda eid: (not stand["eintraege"][eid].get("rag_datei"),
+                                -int(stand["eintraege"][eid].get("zaehler") or 0)))
+    erg = {"geprueft": 0, "bereinigt": 0, "offen": len(offen), "luecken": [], "sicherung": ""}
+    if not offen:
+        return erg
+    geheim = _geheim()
+    beginn = time.monotonic()
+    for i in range(0, len(offen), NACHLAUF_JE_AUFRUF):
+        if _stopp_angefordert or (erg["geprueft"] and time.monotonic() - beginn > NACHLAUF_DECKEL_S):
+            break
+        teil = [eid for eid in offen[i:i + NACHLAUF_JE_AUFRUF] if eid in stand["eintraege"]]
+        texte = list(dict.fromkeys(x for eid in teil for x in _felder(stand["eintraege"][eid]) if x))
+        namen, luecken = await erkennen(texte)
+        if luecken:
+            erg["luecken"] = sorted(set(erg["luecken"]) | set(luecken))
+            if "namen" in luecken:
+                break
+        aenderung = False
+        for eid in teil:
+            e = stand["eintraege"][eid]
+            vorher = repr([e.get(k) for k in ("titel", "problem", "loesung", "schlagworte")])
+            for feld in ("titel", "problem", "loesung"):
+                if e.get(feld):
+                    e[feld] = filter_.bereiche_ersetzen(str(e[feld]), namen.get(str(e[feld]), []))[0]
+            worte = e.get("schlagworte")
+            if isinstance(worte, list):
+                e["schlagworte"] = [w for w in worte if not (isinstance(w, str) and namen.get(w))]
+            filter_.eintrag_saeubern(e, geheim=geheim)
+            e["datenschutz"] = DATENSCHUTZ_STAND
+            erg["geprueft"] += 1
+            if repr([e.get(k) for k in ("titel", "problem", "loesung", "schlagworte")]) != vorher:
+                if not erg["sicherung"]:
+                    erg["sicherung"] = await asyncio.to_thread(_stand_sichern, "vor-datenschutz")
+                await asyncio.to_thread(_entwurf_schreiben, eid, e)
+                erg["bereinigt"] += 1
+            aenderung = True
+        if aenderung:
+            await _sichern(stand)
+        _lauf_info["datenschutz"] = f"{erg['geprueft']}/{len(offen)}"
+    erg["offen"] = len(offen) - erg["geprueft"]
+    return erg
+
+
+def _stand_sichern(art: str) -> str:
+    """Kopie von ``stand.json`` neben dem Stand; Rueckgabe: Dateiname ("" ohne Stand)."""
+    quelle = _wurzel() / "stand.json"
+    if not quelle.is_file():
+        return ""
+    ziel = quelle.with_name(f"stand.{art}-{time.strftime('%Y%m%d-%H%M%S')}.json")
+    shutil.copy2(quelle, ziel)
+    return ziel.name
 
 
 # ── Aehnlichkeit ────────────────────────────────────────────────────────────
@@ -1120,6 +1309,7 @@ def schranke(stand: dict, st: dict) -> dict:
     from backend import knowledge_groups as kg
     from backend import loesungsarchiv_filter as filter_
     erg = {"veroeffentlicht": 0, "aktualisiert": 0, "entfernt": 0, "bereinigt": 0}
+    geheim = _geheim()
     for eid, e in stand["eintraege"].items():
         alt = str(e.get("rag_datei") or "")
         if int(e.get("zaehler") or 0) < int(st["schwelle"]) or not st["gruppen"]:
@@ -1128,7 +1318,7 @@ def schranke(stand: dict, st: dict) -> dict:
                 e["rag_datei"] = ""
                 erg["entfernt"] += 1
             continue
-        if filter_.eintrag_saeubern(e):
+        if filter_.eintrag_saeubern(e, geheim=geheim):
             erg["bereinigt"] += 1
             _entwurf_schreiben(eid, e)
         ziel = _zielpfad(st["gruppen"], e, eid)
@@ -1228,6 +1418,7 @@ class Zeiten:
         self.prompts = 0
         self.versuche = 0
         self.bereinigt = 0       # Analysen, aus denen der Filter etwas entfernt hat
+        self.luecken: set = set()  # ausgefallene Erkennungsstufen des Anonymisierers
 
     def plus(self, schritt: str, sekunden: float) -> None:
         self.summe[schritt] = self.summe.get(schritt, 0.0) + max(0.0, sekunden)
@@ -1270,7 +1461,12 @@ async def ticket_analysieren(key: str, provider, modell: str, laden=None,
     t1 = time.monotonic()
     z.plus("jira", t1 - t0)
     kennung = secrets.token_hex(4)
-    auftrag = auftrag_analyse(jira_assist._ticket_text(t, kennung))
+    # ⚠ Das Modell sieht NUR die maskierte Fassung; ``t`` selbst bleibt fuer
+    # Link und Namensliste unveraendert. Scheitert das Maskieren, wirft es –
+    # das Ticket bleibt offen, es geht nie unmaskiert hinaus.
+    t_modell, luecken = await ticket_maskieren(t)
+    z.luecken |= luecken
+    auftrag = auftrag_analyse(jira_assist._ticket_text(t_modell, kennung))
     z.prompt_zeichen += len(auftrag)
     z.prompts += 1
     analyse = None
@@ -1297,7 +1493,7 @@ async def ticket_analysieren(key: str, provider, modell: str, laden=None,
         from backend import loesungsarchiv_filter as filter_
         namen = filter_.namen_aus([t.get("melder"), t.get("bearbeiter"),
                                    *(k.get("autor") for k in t.get("kommentare") or [])])
-        if filter_.eintrag_saeubern(analyse, namen):
+        if filter_.eintrag_saeubern(analyse, namen, _geheim(), locker=True):
             z.bereinigt += 1
     return t, analyse
 
@@ -1365,13 +1561,14 @@ async def ticket_einordnen(key: str, geloest: str, t: dict, analyse: dict,
         eid = alt_id
         e = eintraege[eid]
         e.update({k: analyse[k] for k in ("titel", "problem", "loesung", "schlagworte")})
-        e.update({"zaehler": 1, "tickets": [ref], "aktualisiert": jetzt})
+        e.update({"zaehler": 1, "tickets": [ref], "aktualisiert": jetzt,
+                  "datenschutz": DATENSCHUTZ_STAND})
         art = "neu"
     else:
         eid = _neue_id(eintraege)
         e = {**{k: analyse[k] for k in ("titel", "problem", "loesung", "schlagworte")},
              "zaehler": 1, "tickets": [ref], "angelegt": jetzt, "aktualisiert": jetzt,
-             "rag_datei": ""}
+             "rag_datei": "", "datenschutz": DATENSCHUTZ_STAND}
         eintraege[eid] = e
         art = "neu"
     _entwurf_schreiben(eid, e)
@@ -1521,6 +1718,15 @@ async def _lauf(client, provider, laden, index_und_graph) -> dict:
     # "5 → 3" gestartet wurde, brach beim Update nach 405 Tickets ab; rund 40
     # Entwuerfe mit Zaehler >= 3 blieben draussen. Vorab kostet die Schranke
     # keinen Modellaufruf, und geaenderte Schwelle/Gruppen wirken beim Start.
+    # ⚠ DATENSCHUTZ DES ALTBESTANDS VOR DER SCHRANKE (seit 2026-12-09): was der
+    # Nachlauf bereinigt, veroeffentlicht die Schranke gleich danach – Index und
+    # Graph folgen ueber den einen Indizierweg. Einmalig je Eintrag (Marke).
+    ds = await bestand_schuetzen(stand)
+    if ds["geprueft"] or ds["luecken"]:
+        print(f"[Lösungsarchiv] Datenschutz-Nachlauf: {ds['geprueft']} geprüft, "
+              f"{ds['bereinigt']} bereinigt, {ds['offen']} offen"
+              + (f", Lücken: {', '.join(ds['luecken'])}" if ds["luecken"] else "")
+              + (f", Sicherung {ds['sicherung']}" if ds["sicherung"] else ""), flush=True)
     sch0 = await asyncio.to_thread(schranke, stand, st)
     idx0 = ""
     if sch0["veroeffentlicht"] or sch0["aktualisiert"] or sch0["entfernt"]:
@@ -1674,6 +1880,17 @@ async def _lauf(client, provider, laden, index_und_graph) -> dict:
     sch["bereinigt"] += zeiten.bereinigt
     if sch["bereinigt"]:
         grund += f" · Datenschutz-Filter: {sch['bereinigt']} Text(e) bereinigt"
+    if ds["geprueft"]:
+        grund += (f" · Datenschutz-Nachlauf Bestand: {ds['geprueft']} geprüft, "
+                  f"{ds['bereinigt']} bereinigt")
+        if ds["offen"]:
+            grund += f", {ds['offen']} folgen"
+    luecken = sorted(set(ds["luecken"]) | zeiten.luecken)
+    if luecken:
+        # Ehrlich nennen, welche Erkennungsstufe fehlte (wie der Anonymisierer):
+        # die Regeln liefen trotzdem, Namen ohne Anrede aber womoeglich nicht.
+        grund += " · Anonymisierung eingeschränkt: " + ", ".join(
+            LUECKEN_TEXT.get(x, x) for x in luecken)
     if rest:
         grund += f" · {rest} Ticket(s) folgen im nächsten Lauf"
     if idx:
@@ -1683,6 +1900,7 @@ async def _lauf(client, provider, laden, index_und_graph) -> dict:
         grund += " · " + zeile
     grund += f" · Jira-Suche {suche_s:.1f} s".replace(".", ",")
     erg = {"ok": zahl["fehler"] == 0, "grund": grund, **zahl, **sch,
+           "datenschutz": ds, "anonym_luecken": luecken,
            "offen": rest, "fehler_beispiele": fehler, "fehler_arten": arten,
            "server_aus": server_aus,
            "beendet": bool(_stopp_angefordert),

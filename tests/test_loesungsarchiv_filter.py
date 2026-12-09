@@ -136,5 +136,39 @@ for name, t in {"a-": "a-" * 40_000, "a.": "a." * 40_000, "Ab-": "Ab-" * 26_000,
 treffer("mail", "Bitte an max.muster@klinik-x.de, danke", ["max.muster@klinik-x.de"])
 treffer("kennwort", "Das Admin-Passwort: Abc#1234 gilt", ["Abc#1234"], ["Admin-Passwort"])
 
+
+print("8. Anonymisierer-Platzhalter, Geheimnisse, Kennnummern (2026-12-09)")
+_p, _f = f.saeubern("Kunde «PERSON_1» meldet «GEHEIMNIS_2» und «IBAN_1».")
+check("Platzhalter -> neutrale Begriffe (EINWEG)",
+      _p == "Kunde N. N. meldet (Kennwort entfernt) und (Kennnummer entfernt)."
+      and _f == {"person": 1, "kennwort": 1, "kennnummer": 1}, (_p, _f))
+_p, _f = f.saeubern("Kunde «PERSON_1».")
+check("kein doppelter Punkt hinter N. N.", _p == "Kunde N. N.", _p)
+_p, _ = f.saeubern("PERSON_3 hat EMAIL_1 geschrieben", locker=True)
+check("direkt nach dem Modell auch ohne «»", _p == "N. N. hat (E-Mail-Adresse entfernt) geschrieben", _p)
+frei("Konfig EMAIL_2 setzen")            # streng: ein nackter Name kann ein Feld sein
+treffer("kennnummer", "Erstattung an DE89 3704 0044 0532 0130 00 veranlasst", ["0532 0130"], ["veranlasst"])
+treffer("kennwort", "Token: ghp_abcdefghijklmnopqrstuvwxyz0123456789AB", ["ghp_abc"])
+treffer("anschrift", "Lieferung an Musterstraße 12, 12345 Musterstadt", ["Musterstraße 12"])
+treffer("geburtsdatum", "Patient geb. 01.02.1980 nicht gefunden", ["1980"])
+for t in ("Abholpfad 2 prüfen", "Speicherweg 1 einstellen", "Kennwort: [Kennwort entfernt]",
+          "Passwort: (Kennwort entfernt)", "token = os.environ"):
+    frei(t)
+_hinterlegt = "sommerwindabend"          # ohne Ziffer/Zeichen: die Muster allein ließen ihn stehen
+def _geheim(text):
+    i = text.find(_hinterlegt)
+    return [(i, i + len(_hinterlegt), "hinterlegt")] if i >= 0 else []
+_p, _f = f.saeubern(f"Anmelden mit {_hinterlegt} am Portal", geheim=_geheim)
+check("⚠ hinterlegtes Kennwort (DLP) wird immer ersetzt",
+      _hinterlegt not in _p and _f.get("kennwort") == 1 and "am Portal" in _p, (_p, _f))
+check("Positivkontrolle: ohne DLP bleibt es (die Muster erkennen es nicht)",
+      f.saeubern(f"Anmelden mit {_hinterlegt} am Portal")[0].count(_hinterlegt) == 1)
+_p, _f = f.bereiche_ersetzen("Frau N. N. kam", [(5, 10, "PERSON")])
+check("ein Treffer in einer eigenen Marke zählt nicht (sonst jeder Lauf 'bereinigt')",
+      _p == "Frau N. N. kam" and _f == {}, (_p, _f))
+_e8 = {"titel": "x", "problem": "«PERSON_1» ruft an", "loesung": "1. a", "schlagworte": ["«PERSON_1»", "LDT"]}
+check("Eintrag: Schlagwort aus einem Platzhalter fällt weg",
+      f.eintrag_saeubern(_e8) and _e8["schlagworte"] == ["LDT"] and _e8["problem"] == "N. N. ruft an", _e8)
+
 print(f"\nErgebnis: {OK}/{OK + FAIL}")
 sys.exit(1 if FAIL else 0)

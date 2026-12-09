@@ -12420,6 +12420,20 @@ async def broker_ausgang_ki_analyse(request: Request, user: str = Depends(requir
     return JSONResponse(erg, status_code=200 if erg.get("ok") else 502)
 
 
+@app.post("/api/broker/ausgang/ki-auswahl")
+async def broker_ausgang_ki_auswahl(request: Request, user: str = Depends(require_local_auth)):
+    """Teilauswahl der KI-Vorschlaege (Admin): Body ``{nr: [1, 3]}``. Baut den Text
+    aus den angehakten Vorschlaegen der LETZTEN Analyse dieses Benutzers und laesst
+    ihn vom Skript pruefen. Schreibt nichts – uebernommen wird in der Tabelle."""
+    from backend import ausgang_ki
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001 - kaputter Rumpf = keine Auswahl
+        body = {}
+    erg = await ausgang_ki.auswahl(user, (body or {}).get("nr") if isinstance(body, dict) else None)
+    return JSONResponse(erg, status_code=200 if erg.get("ok") else 409)
+
+
 @app.get("/api/broker/grub/status")
 async def broker_grub_status(request: Request, user: str = Depends(require_local_auth)):
     """GRUB-Kennwort (Haertung D6): verfuegbar, eingerichtet, geschuetzt, Hinweise.

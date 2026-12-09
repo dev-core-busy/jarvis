@@ -24,6 +24,9 @@ Drei Teile, in dieser Reihenfolge:
 
 Gespeichert wird hier NIE. Die Oberflaeche uebernimmt den Vorschlag in die
 Tabelle; angewandt wird wie immer mit Freigabe-Code (``broker.ausgang``).
+Je Vorschlag gibt es dort ein Kaestchen (2026-12-09): eine TEILAUSWAHL baut
+``auswahl()`` aus der zuletzt gerechneten Analyse des Benutzers (Speicher des
+Dienstes, nie Text vom Browser) und laesst sie als Ganzes vom Skript pruefen.
 
 Eine Modellantwort ist hier ein VORSCHLAG, keine Messung – deshalb einmal
 gefragt (anders als ``aide_ki``, dessen Urteil etwas freigibt). Was gemessen
@@ -48,6 +51,10 @@ MAX_ZEILE = 300
 AKTIONEN = ("entfernen", "ersetzen", "hinzufuegen")
 RISIKEN = ("niedrig", "mittel", "hoch")
 SPRACHEN = {"de": "Deutsch", "en": "English", "fr": "Français", "nl": "Nederlands"}
+# Letzte Analyse je Benutzer: Grundlage einer Teilauswahl. Nur im Speicher –
+# nach einem Neustart muss neu analysiert werden (``analyse_fehlt``)
+_LETZTE: dict[str, tuple[float, str, list[dict]]] = {}
+AUSWAHL_FRIST = 12 * 3600
 
 _ZEILE = re.compile(r"^(erlaube|blockiere) (\S+) (tcp|udp|udp/tcp|tcp/udp|icmp) (\S+) (\S+)$")
 
@@ -558,7 +565,26 @@ async def analyse(user: str, sprache: str = "de") -> dict:
                 v.update(gueltig=False, fehler="skript", meldung=meldung)
     neu_text = text_bauen(text, vorschlaege)
     erg["vorschlaege"] = vorschlaege
+    _LETZTE[user] = (time.time(), text, [dict(v) for v in vorschlaege])
     if any(v["gueltig"] for v in vorschlaege):
         ok, meldung = await _pruefen(neu_text, user)
         erg.update(neu_text=neu_text, neu_gueltig=ok, neu_fehler="" if ok else meldung)
     return erg
+
+
+async def auswahl(user: str, nummern) -> dict:
+    """Text aus den ANGEHAKTEN gueltigen Vorschlaegen der letzten Analyse dieses
+    Benutzers, als Ganzes vom Skript geprueft. Der Browser schickt nur Nummern –
+    Grundlage und Zeilen kommen aus dem Speicher des Dienstes. Schreibt nichts."""
+    eintrag = _LETZTE.get(user)
+    if not eintrag or time.time() - eintrag[0] > AUSWAHL_FRIST:
+        return {"ok": False, "fehler": "analyse_fehlt"}
+    _, basis, vorschlaege = eintrag
+    gewaehlt = {n for n in (nummern if isinstance(nummern, list) else []) if type(n) is int}
+    teil = [v for v in vorschlaege if v.get("gueltig") and v.get("nr") in gewaehlt]
+    if not teil:
+        return {"ok": False, "fehler": "keine_auswahl"}
+    text_neu = text_bauen(basis, teil)
+    ok, meldung = await _pruefen(text_neu, user)
+    return {"ok": True, "nr": sorted(v["nr"] for v in teil), "neu_text": text_neu,
+            "neu_gueltig": ok, "neu_fehler": "" if ok else meldung}

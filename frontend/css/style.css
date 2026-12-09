@@ -5710,6 +5710,7 @@ body.light .kb-cl-spanne { color: #5b6678; }
 /* Regeln brechen an jeder Stelle um, sonst schieben lange Adresslisten die Begruendung aus dem Bild */
 .af-ki .af-tabelle code { white-space: normal; overflow-wrap: anywhere; }
 .af-ki-regel { min-width: 190px; }
+.af-ki-wahl-sp { width: 1%; text-align: center; white-space: nowrap; }
 
 /* Zustände */
 .kb-loading {

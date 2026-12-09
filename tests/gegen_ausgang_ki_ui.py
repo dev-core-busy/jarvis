@@ -41,7 +41,7 @@ VERFAELSCHUNGEN = [
      "            this._ergebnis('ok', T('af.ki.uebernommen'",
      "            fetch('/api/broker/ausgang', { method: 'POST', body: '{}' });\n            this._ergebnis('ok', T('af.ki.uebernommen'"),
     ("Uebernehmen ohne Rueckfrage bei eigenen Eingaben", "if (bearbeitet && !window.confirm(", "if (false && !window.confirm("),
-    ("Uebernehmen trotz ungueltigem Gesamttext", "if (!d || d.neu_gueltig !== true || !d.neu_text", "if (!d || !d.neu_text"),
+    ("Uebernehmen trotz ungueltigem Gesamttext", "if (d.neu_gueltig !== true || !d.neu_text) {", "if (!d.neu_text) {"),
     ("verworfene Vorschlaege nicht ausgegraut", "(v.gueltig ? '' : ' class=\"af-ruht\"')", "''"),
     ("Risiko ohne Stufe", "'<span class=\"af-ki-risiko af-ki-' + esc(v.risiko)", "'<span class=\"af-ki-risiko af-ki-'"),
     ("Befunde verschwinden bei Modellfehler", "var bef = d.befunde || [];", "var bef = d.ki_fehler ? [] : (d.befunde || []);"),
@@ -50,6 +50,21 @@ VERFAELSCHUNGEN = [
     ("unter einer Stunde wieder seit 0 Stunden", "? ((d.laufzeit_stunden || 0) < 1", "? (false"),
     ("Begruendung ohne Spaltenklasse", "<td class=\"af-ki-grund\">' + esc(v.grund)", "<td>' + esc(v.grund)"),
     ("Grund des Skripts fehlt", "(v.meldung ? ' – ' + v.meldung : '')", "''"),
+    ("Kaestchen auch fuer verworfene Vorschlaege",
+     "                    var wahl = v.gueltig\n", "                    var wahl = true\n"),
+    ("Kaestchen nicht vorbelegt", "(self._kiWahl[v.nr] ? ' checked' : '')", "''"),
+    ("Auswahl wird ignoriert", "filter(function (v) { return v.gueltig && self._kiWahl[v.nr]; })",
+     "filter(function (v) { return v.gueltig; })"),
+    ("Teilauswahl schickt den Text mit", "body: JSON.stringify({ nr: nr })",
+     "body: JSON.stringify({ nr: nr, text: d.neu_text })"),
+    ("Teilauswahl ohne Urteil des Servers uebernommen", "if (a.neu_gueltig !== true || !a.neu_text) {", "if (!a.neu_text) {"),
+    ("Teilauswahl nimmt den Gesamttext", "return self._kiEinsetzen(a.neu_text);", "return self._kiEinsetzen(d.neu_text);"),
+    ("Knopf bei leerer Auswahl frei", "if (k) k.disabled = !!this._kiUebernimmt || !this._kiGewaehlt().length;",
+     "if (k) k.disabled = !!this._kiUebernimmt;"),
+    ("Auswahl geht beim Neuzeichnen verloren",
+     "            box.innerHTML = h;\n            box.style.display = '';\n            this._kiKnopfStand();\n",
+     "            box.innerHTML = h;\n            box.style.display = '';\n            this._kiKnopfStand();\n"
+     "            box.querySelectorAll('input.af-ki-wahl').forEach(function (c) { c.checked = true; });\n"),
 ]
 
 

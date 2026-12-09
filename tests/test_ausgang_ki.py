@@ -26,7 +26,13 @@ Zusagen:
       vom Skript abgelehnte faellt heraus), danach das Ganze; der Broker wird nur
       mit ``aktion=pruefen`` gerufen – gespeichert wird NIE. Ohne internes Modell
       stehen die Befunde trotzdem da.
-  [8] Endpunkt in main.py: Admin (``require_local_auth``), ruft ``analyse``.
+  [8] Endpunkte in main.py: Admin (``require_local_auth``), rufen ``analyse`` bzw.
+      ``auswahl`` und nie selbst den Broker.
+  [9] Teilauswahl (``auswahl``, Kaestchen je Vorschlag): Grundlage ist die LETZTE
+      Analyse DIESES Benutzers im Speicher (fremder Benutzer, abgelaufene Frist ->
+      ``analyse_fehlt``); nur gueltige Vorschlaege mit ganzzahliger Nummer zaehlen;
+      der Text entsteht wie beim Ganzen (``text_bauen``) aus GENAU der Auswahl und
+      geht als Ganzes durchs Skript (nur ``pruefen``), sein Urteil steht in der Antwort.
 
   [0] Positivkontrolle: Skript liefert einen Satz, nft im Namensraum laedt ihn.
 
@@ -392,6 +398,7 @@ except Exception:  # noqa: BLE001 - dann Attrappe in der echten Form
     sys.modules["google.genai"], sys.modules["google.genai.types"] = g, gt
 
 AUFRUFE = []
+PRUEF = {"nein": False}
 MODELL = {"antwort": "", "fehler": None, "gesehen": []}
 ABGELEHNT = "erlaube jarvis tcp 8443 dienst.beispiel.de"
 
@@ -403,6 +410,8 @@ async def call(op, args=None, *, user="", timeout=30, stream_cb=None):
     if op == "broker.ausgang":
         if args.get("aktion") != "pruefen":
             return {"ok": True}
+        if PRUEF["nein"]:
+            return {"ok": False, "meldung": "Zeile 3: doppelt"}
         if ABGELEHNT in args.get("text", ""):
             return {"ok": False, "meldung": "Zeile 2: Benutzer unbekannt"}
         return {"ok": True}
@@ -492,6 +501,53 @@ argumente = [ast.unparse(a) for c in ops for a in c.args[1:2]]
 check("Broker-Aufrufe im Modul: nur Status und pruefen",
       all(("'pruefen'" in a) or ("stunden" in a) for a in argumente), str(argumente))
 
+# ── [9] Teilauswahl ────────────────────────────────────────────────────────
+print("[9] Teilauswahl: Nummern, Grundlage aus dem Speicher, als Ganzes geprueft")
+MODELL.update(fehler=None, gesehen=[], antwort=json.dumps({"bewertung": "Zu breit.", "vorschlaege": [
+    {"aktion": "entfernen", "zeile": 4, "grund": "ungenutzt"},
+    {"aktion": "hinzufuegen", "neu": ABGELEHNT, "grund": "Verwurf"},
+    {"aktion": "hinzufuegen", "neu": "blockiere jarvis tcp 8443 198.51.100.7", "grund": "gewollt"}]}))
+erg = asyncio.run(ki.analyse("admin", "de"))
+vs = erg.get("vorschlaege") or []
+nr_weg = next((v["nr"] for v in vs if v["aktion"] == "entfernen" and v["gueltig"]), None)
+nr_block = next((v["nr"] for v in vs if v["neu"].startswith("blockiere") and v["gueltig"]), None)
+nr_verworfen = next((v["nr"] for v in vs if v["neu"] == ABGELEHNT and not v["gueltig"]), None)
+alt_weg = next((v["alt"] for v in vs if v["nr"] == nr_weg), "")
+check("Positivkontrolle: zwei gueltige, ein verworfener Vorschlag, Gesamttext gueltig",
+      None not in (nr_weg, nr_block, nr_verworfen) and alt_weg and erg.get("neu_gueltig") is True, str(vs)[:300])
+# Die _apt-Zeile steht in TEXT zweimal (Zeile 4 und 7) – gezaehlt wird, nicht gesucht
+zahl = lambda t: (t or "").splitlines().count(alt_weg)  # noqa: E731
+check("Positivkontrolle: Gesamttext ohne die entfernte Zeile", zahl(erg.get("neu_text")) == zahl(TEXT) - 1,
+      f"{zahl(erg.get('neu_text'))} gegen {zahl(TEXT)}")
+AUFRUFE.clear()
+a = asyncio.run(ki.auswahl("admin", [nr_block]))
+erwartet = ki.text_bauen(str(status().get("text") or ""), [v for v in vs if v["nr"] == nr_block])
+check("Teilauswahl: Text aus GENAU dieser Auswahl (wie text_bauen)", a.get("ok") and a.get("neu_text") == erwartet,
+      str(a)[:300])
+check("nicht gewaehlte Entfernung bleibt stehen, gewaehlte Zeile ist drin",
+      zahl(a.get("neu_text")) == zahl(TEXT) and "blockiere jarvis tcp 8443 198.51.100.7" in a.get("neu_text", ""))
+pr = [x for o, x in AUFRUFE if o == "broker.ausgang"]
+check("als Ganzes genau einmal geprueft, nur aktion=pruefen",
+      len(pr) == 1 and pr[0].get("aktion") == "pruefen" and pr[0].get("text") == a.get("neu_text"), str(pr)[:200])
+check("Urteil des Skripts in der Antwort", a.get("neu_gueltig") is True and a.get("nr") == [nr_block])
+PRUEF["nein"] = True
+a = asyncio.run(ki.auswahl("admin", [nr_weg]))
+PRUEF["nein"] = False
+check("vom Skript abgelehnte Teilauswahl: ungueltig mit Grund",
+      a.get("ok") and a.get("neu_gueltig") is False and "doppelt" in a.get("neu_fehler", ""), str(a)[:200])
+check("verworfener Vorschlag laesst sich nicht waehlen",
+      asyncio.run(ki.auswahl("admin", [nr_verworfen])).get("fehler") == "keine_auswahl")
+check("nur ganze Zahlen zaehlen (Text, Kommazahl, Wahrheitswert nicht)",
+      asyncio.run(ki.auswahl("admin", [str(nr_block), float(nr_block), True])).get("fehler") == "keine_auswahl")
+check("keine Liste -> keine Auswahl", asyncio.run(ki.auswahl("admin", {"nr": nr_block})).get("fehler") == "keine_auswahl")
+check("fremder Benutzer: Analyse eines anderen zaehlt nicht",
+      asyncio.run(ki.auswahl("anderer", [nr_block])).get("fehler") == "analyse_fehlt")
+_eintrag = ki._LETZTE["admin"]
+ki._LETZTE["admin"] = (_eintrag[0] - ki.AUSWAHL_FRIST - 1,) + tuple(_eintrag[1:])
+check("abgelaufene Analyse zaehlt nicht", asyncio.run(ki.auswahl("admin", [nr_block])).get("fehler") == "analyse_fehlt")
+ki._LETZTE["admin"] = _eintrag
+check("Positivkontrolle: mit frischer Analyse wieder gueltig", asyncio.run(ki.auswahl("admin", [nr_block])).get("ok") is True)
+
 # ── [8] Endpunkt ───────────────────────────────────────────────────────────
 print("[8] Endpunkt in main.py")
 mbaum = ast.parse(MAIN.read_text())
@@ -506,6 +562,19 @@ if fn is not None:
     aufrufe = [ast.unparse(c.func) for c in ast.walk(fn) if isinstance(c, ast.Call)]
     check("ruft ausgang_ki.analyse", "ausgang_ki.analyse" in aufrufe, str(aufrufe))
     check("ruft den Broker nicht selbst", not any("broker_client" in a for a in aufrufe), str(aufrufe))
+fn2 = next((n for n in mbaum.body if isinstance(n, ast.AsyncFunctionDef) and any(
+    isinstance(d, ast.Call) and getattr(d.func, "attr", "") == "post" and d.args
+    and isinstance(d.args[0], ast.Constant) and d.args[0].value == "/api/broker/ausgang/ki-auswahl"
+    for d in n.decorator_list)), None)
+check("Positivkontrolle: POST /api/broker/ausgang/ki-auswahl vorhanden", fn2 is not None)
+if fn2 is not None:
+    deps = [ast.unparse(d) for d in fn2.args.defaults]
+    check("Teilauswahl nur Admin (require_local_auth)", any("Depends(require_local_auth)" == d for d in deps), str(deps))
+    aufrufe = [ast.unparse(c.func) for c in ast.walk(fn2) if isinstance(c, ast.Call)]
+    check("ruft ausgang_ki.auswahl mit dem Benutzer der Sitzung", any(
+        isinstance(c, ast.Call) and ast.unparse(c.func) == "ausgang_ki.auswahl" and c.args
+        and ast.unparse(c.args[0]) == "user" for c in ast.walk(fn2)), str(aufrufe))
+    check("Teilauswahl ruft den Broker nicht selbst", not any("broker_client" in a for a in aufrufe), str(aufrufe))
 
 print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

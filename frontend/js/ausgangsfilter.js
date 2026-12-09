@@ -351,6 +351,13 @@
             if (ki) ki.addEventListener('click', function (e) {
                 if (e.target.closest('#af-ki-uebernehmen')) self.kiUebernehmen();
             });
+            // Kaestchen je Vorschlag: Auswahl merken (ueberlebt den Sprachwechsel)
+            if (ki) ki.addEventListener('change', function (e) {
+                var cb = e.target.closest('input.af-ki-wahl');
+                if (!cb) return;
+                self._kiWahl[cb.getAttribute('data-af-ki-nr')] = cb.checked;
+                self._kiKnopfStand();
+            });
             // Beide Tabellen gehen ueber denselben Stand (Stellen in _stand.zeilen)
             TABELLEN.forEach(function (tb) {
                 var tab = $(tb.id);
@@ -834,7 +841,10 @@
         // Befunde rechnet der Server ohne Modell; Bewertung und Vorschlaege kommen
         // von einem INTERNEN Modell, jede Zeile vom Skript geprueft. Gespeichert
         // wird hier nie: "In die Tabelle uebernehmen" ersetzt nur die Bearbeitung,
-        // angewandt wird wie immer mit Freigabe-Code.
+        // angewandt wird wie immer mit Freigabe-Code. Je gueltigem Vorschlag ein
+        // Kaestchen (vorbelegt an); eine Teilauswahl baut und prueft der Server.
+        _kiWahl: {},
+
         kiAnalyse: function () {
             var self = this, knopf = $('af-ki-start'), box = $('af-ki-ergebnis');
             // Bewusst doppelt zum gesperrten Knopf: ein Aufruf aus dem Code geht an ihm vorbei
@@ -849,6 +859,8 @@
                 .catch(function () { return { ok: false, fehler: 'netz' }; })
                 .then(function (d) {
                     self._ki = d;
+                    self._kiWahl = {};
+                    ((d && d.vorschlaege) || []).forEach(function (v) { if (v.gueltig) self._kiWahl[v.nr] = true; });
                     self._kiZeigen(d);
                     self._kiLaeuft = false;
                     if (knopf) knopf.disabled = false;
@@ -903,42 +915,106 @@
                 if (!vs.length) h += '<div class="kb-hint" style="margin:0;">' + esc(T('af.ki.keine_vorschlaege', 'Das Modell schlägt keine Änderung vor.')) + '</div>';
             }
             if (vs.length) {
-                h += '<div class="af-box"><table class="audit-table af-tabelle"><thead><tr><th>' + esc(T('af.ki.sp_aktion', 'Änderung')) + '</th><th>'
+                h += '<div class="af-box"><table class="audit-table af-tabelle"><thead><tr><th class="af-ki-wahl-sp">' + esc(T('af.ki.sp_wahl', 'Übernehmen'))
+                    + '</th><th>' + esc(T('af.ki.sp_aktion', 'Änderung')) + '</th><th>'
                     + esc(T('af.ki.sp_zeile', 'Zeile')) + '</th><th>' + esc(T('af.ki.sp_vorher', 'Bisher')) + '</th><th>' + esc(T('af.ki.sp_nachher', 'Neu'))
                     + '</th><th>' + esc(T('af.ki.sp_risiko', 'Risiko')) + '</th><th>' + esc(T('af.ki.sp_grund', 'Begründung')) + '</th></tr></thead><tbody>';
                 vs.forEach(function (v) {
                     var risiko = v.gueltig
                         ? '<span class="af-ki-risiko af-ki-' + esc(v.risiko) + '">' + esc(T('af.ki.r_' + v.risiko, v.risiko)) + '</span>'
                         : esc(T('af.ki.verworfen', 'verworfen')) + ': ' + esc(T('af.ki.v_' + v.fehler, v.fehler) + (v.meldung ? ' – ' + v.meldung : ''));
-                    h += '<tr' + (v.gueltig ? '' : ' class="af-ruht"') + '><td>' + esc(T('af.ki.a_' + v.aktion, v.aktion)) + '</td><td>'
+                    // Nur ein gueltiger Vorschlag ist waehlbar – ein verworfener hat kein Kaestchen
+                    var wahl = v.gueltig
+                        ? '<input type="checkbox" class="af-ki-wahl" data-af-ki-nr="' + esc(v.nr) + '"' + (self._kiWahl[v.nr] ? ' checked' : '')
+                            + ' title="' + esc(T('af.ki.wahl_titel', 'Diesen Vorschlag in die Tabelle übernehmen')) + '"'
+                            + ' aria-label="' + esc(T('af.ki.wahl_titel', 'Diesen Vorschlag in die Tabelle übernehmen')) + '">'
+                        : '';
+                    h += '<tr' + (v.gueltig ? '' : ' class="af-ruht"') + '><td class="af-ki-wahl-sp">' + wahl + '</td><td>' + esc(T('af.ki.a_' + v.aktion, v.aktion)) + '</td><td>'
                         + esc(v.zeile == null ? '–' : v.zeile) + '</td><td class="af-ki-regel">' + (v.alt ? '<code>' + esc(v.alt) + '</code>' : '–') + '</td><td class="af-ki-regel">'
                         + (v.neu ? '<code>' + esc(v.neu) + '</code>' : '–') + '</td><td>' + risiko + '</td><td class="af-ki-grund">' + esc(v.grund) + '</td></tr>';
                 });
                 h += '</tbody></table></div>';
             }
-            if (d.neu_gueltig === true) {
+            // Alle zusammen ungueltig: Hinweis, aber der Knopf bleibt – eine Teilauswahl
+            // kann gueltig sein (prueft der Server beim Uebernehmen)
+            if (d.neu_gueltig === false) {
+                h += '<div class="sec-ssh-result fehler" style="margin-top:8px;">' + esc(T('af.ki.neu_ungueltig', 'Alle Vorschläge zusammen ergeben keine gültige Konfiguration – einzelne abwählen und dann übernehmen.'))
+                    + (d.neu_fehler ? ' (' + esc(d.neu_fehler) + ')' : '') + '</div>';
+            }
+            if (vs.some(function (v) { return v.gueltig; })) {
                 h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">'
                     + '<button type="button" id="af-ki-uebernehmen" class="sec-btn">' + esc(T('af.ki.uebernehmen', 'In die Tabelle übernehmen')) + '</button>'
-                    + '<span class="kb-hint" style="margin:0;">' + esc(T('af.ki.uebernehmen_hinweis', 'Übernimmt alle gültigen Vorschläge in die Tabelle – gespeichert wird erst mit „Speichern und anwenden“.')) + '</span></div>';
-            } else if (d.neu_gueltig === false) {
-                h += '<div class="sec-ssh-result fehler" style="margin-top:8px;">' + esc(T('af.ki.neu_ungueltig', 'Zusammen ergeben die Vorschläge keine gültige Konfiguration – nichts zum Übernehmen.'))
-                    + (d.neu_fehler ? ' (' + esc(d.neu_fehler) + ')' : '') + '</div>';
+                    + '<span class="kb-hint" style="margin:0;">' + esc(T('af.ki.uebernehmen_hinweis', 'Übernimmt die angehakten Vorschläge in die Tabelle – gespeichert wird erst mit „Speichern und anwenden“.')) + '</span></div>';
             }
             h += '<div id="af-ki-result" class="sec-ssh-result" style="display:none;margin-top:6px;"></div>';
             box.innerHTML = h;
             box.style.display = '';
+            this._kiKnopfStand();
         },
 
+        // Nummern der angehakten GUELTIGEN Vorschlaege, in der Folge der Liste
+        _kiGewaehlt: function () {
+            var self = this;
+            return ((this._ki && this._ki.vorschlaege) || []).filter(function (v) { return v.gueltig && self._kiWahl[v.nr]; })
+                .map(function (v) { return v.nr; });
+        },
+
+        _kiKnopfStand: function () {
+            var k = $('af-ki-uebernehmen');
+            if (k) k.disabled = !!this._kiUebernimmt || !this._kiGewaehlt().length;
+        },
+
+        // Alle gueltigen angehakt: der schon gepruefte Gesamttext der Analyse, ohne
+        // Server. Teilauswahl: der Server baut den Text aus SEINER letzten Analyse
+        // und laesst ihn pruefen (der Browser schickt nur Nummern). Gespeichert wird nie.
         kiUebernehmen: function () {
-            var d = this._ki;
-            if (!d || d.neu_gueltig !== true || !d.neu_text || !this._stand) return false;
+            var self = this, d = this._ki;
+            if (!d || !d.ok || !this._stand || this._kiUebernimmt) return Promise.resolve(false);
+            var gueltige = (d.vorschlaege || []).filter(function (v) { return v.gueltig; });
+            var nr = this._kiGewaehlt();
+            if (!nr.length) return Promise.resolve(false);
+            if (nr.length === gueltige.length) {
+                if (d.neu_gueltig !== true || !d.neu_text) {
+                    this._ergebnis('fehler', T('af.ki.neu_ungueltig', 'Alle Vorschläge zusammen ergeben keine gültige Konfiguration – einzelne abwählen und dann übernehmen.')
+                        + (d.neu_fehler ? ' (' + d.neu_fehler + ')' : ''), 'af-ki-result');
+                    return Promise.resolve(false);
+                }
+                return Promise.resolve(this._kiEinsetzen(d.neu_text));
+            }
+            this._kiUebernimmt = true;
+            this._kiKnopfStand();
+            this._ergebnis('laeuft', T('af.ki.auswahl_laeuft', 'Die Auswahl wird geprüft …'), 'af-ki-result');
+            return fetch('/api/broker/ausgang/ki-auswahl', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+                                                            body: JSON.stringify({ nr: nr }) })
+                .then(function (r) { return r.json().catch(function () { return { ok: false, fehler: 'antwort' }; }); })
+                .catch(function () { return { ok: false, fehler: 'netz' }; })
+                .then(function (a) {
+                    self._kiUebernimmt = false;
+                    self._kiKnopfStand();
+                    if (!a || !a.ok) {
+                        self._ergebnis('fehler', T('af.ki.f_' + ((a && a.fehler) || 'antwort'), T('af.ki.f_antwort', 'Der Server hat keine lesbare Antwort geliefert.')), 'af-ki-result');
+                        return false;
+                    }
+                    if (a.neu_gueltig !== true || !a.neu_text) {
+                        self._ergebnis('fehler', T('af.ki.auswahl_ungueltig', 'Die ausgewählten Vorschläge ergeben zusammen keine gültige Konfiguration.')
+                            + (a.neu_fehler ? ' (' + a.neu_fehler + ')' : ''), 'af-ki-result');
+                        return false;
+                    }
+                    return self._kiEinsetzen(a.neu_text);
+                });
+        },
+
+        _kiEinsetzen: function (text) {
             // Ungespeicherte Eingaben in der Tabelle gingen verloren – vorher fragen
             this._ausTabelle();
             var bearbeitet = this._daten && zusammensetzen(this._stand) !== (function (t) {
                 var z = zerlegen(t); z.zeilen = zusammenfassen(z.zeilen); return zusammensetzen(z);
             })(this._daten.text);
-            if (bearbeitet && !window.confirm(T('af.ki.frage_ersetzen', 'Die Tabelle enthält ungespeicherte Änderungen. Durch den Vorschlag ersetzen?'))) return false;
-            var z = zerlegen(d.neu_text);
+            if (bearbeitet && !window.confirm(T('af.ki.frage_ersetzen', 'Die Tabelle enthält ungespeicherte Änderungen. Durch den Vorschlag ersetzen?'))) {
+                this._ergebnis('ok', '', 'af-ki-result');
+                return false;
+            }
+            var z = zerlegen(text);
             z.zeilen = zusammenfassen(z.zeilen);
             this._stand = z;
             var m = $('af-modus');

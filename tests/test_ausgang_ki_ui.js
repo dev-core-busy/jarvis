@@ -13,11 +13,16 @@
  *      und gesperrter Knopf; kein zweiter Aufruf bei Doppelklick.
  *   2. Ergebnis: Befunde mit Zeile und Text, Vorschlaege mit Risiko (Klasse je Stufe),
  *      verworfene ausgegraut mit Grund; Modelltext ist TEXT (kein Markup).
- *   3. Uebernehmen: nur bei gueltigem Gesamttext; ersetzt die Tabelle, ruft den Server
- *      NICHT (gespeichert wird nur mit Freigabe-Code); ungespeicherte Eingaben ->
- *      Rueckfrage, Abbruch laesst die Tabelle stehen.
+ *   3. Uebernehmen (alle angehakt): nur bei gueltigem Gesamttext; ersetzt die Tabelle,
+ *      ruft den Server NICHT (gespeichert wird nur mit Freigabe-Code); ungespeicherte
+ *      Eingaben -> Rueckfrage, Abbruch laesst die Tabelle stehen.
+ *  3b. Kaestchen je Vorschlag (seit 2026-12-09): nur gueltige haben eines, vorbelegt an;
+ *      eine Teilauswahl schickt NUR die Nummern an /api/broker/ausgang/ki-auswahl und
+ *      uebernimmt den dort geprueften Text; ungueltige Teilauswahl / fehlende Analyse
+ *      -> Meldung, Tabelle bleibt; nichts angehakt -> Knopf gesperrt, kein Aufruf;
+ *      die Auswahl ueberlebt den Sprachwechsel.
  *   4. Fehler: ohne internes Modell Meldung UND Befunde; ohne Status nur die Meldung;
- *      ungueltiger Gesamttext ohne Uebernehmen-Knopf.
+ *      ungueltiger Gesamttext: Meldung, Uebernehmen aller greift nicht.
  *   5. Zaehler unbekannt: eigener Hinweis statt Laufzeit.
  */
 'use strict';
@@ -40,6 +45,8 @@ const warte = (ms) => new Promise(r => setTimeout(r, ms || 0));
 
 const KONF = 'MODUS=sperre\nerlaube alle udp 53 192.0.2.53\nerlaube _apt tcp 443 *\nerlaube root tcp 22 *\n';
 const NEU = 'MODUS=sperre\nerlaube alle udp 53 192.0.2.53\nerlaube root tcp 22 *\nerlaube jarvis tcp 8443 dienst.beispiel.de\n';
+// Teilauswahl nur Nr. 2: die _apt-Zeile bleibt, die neue kommt dazu
+const NEU_TEIL = 'MODUS=sperre\nerlaube alle udp 53 192.0.2.53\nerlaube _apt tcp 443 *\nerlaube root tcp 22 *\nerlaube jarvis tcp 8443 dienst.beispiel.de\n';
 function stand() {
     return { ok: true, konfiguration: true, text: KONF, gueltig: true, fehler: '', unit: 'enabled', stunden: 24,
              protokoll_lesbar: true, skript: true, geladen: true, policy: 'drop', modus: 'sperre', freigaben: [{}, {}, {}],
@@ -61,7 +68,7 @@ function analyse(teil) {
 
 const AUS = ausschnitt(lies('settings.html'), ['ausgangsfilter'], {});
 
-async function seite(antwort, langsam) {
+async function seite(antwort, langsam, auswahlAntwort) {
     const dom = new JSDOM(AUS.html, { url: 'https://localhost/settings', runScripts: 'outside-only' });
     const w = dom.window;
     w.matchMedia = w.matchMedia || function () {
@@ -75,8 +82,12 @@ async function seite(antwort, langsam) {
     const ctl = { loese: null };
     const attrappe = function (url, opt) {
         const pfad = String(url).split('?')[0];
-        aufrufe.push({ pfad, methode: (opt && opt.method) || 'GET' });
+        aufrufe.push({ pfad, methode: (opt && opt.method) || 'GET', body: opt && opt.body });
         if (pfad === '/api/broker/ausgang/status') return Promise.resolve({ ok: true, json: () => Promise.resolve(stand()) });
+        if (pfad === '/api/broker/ausgang/ki-auswahl') {
+            const a = auswahlAntwort || { ok: true, nr: [2], neu_text: NEU_TEIL, neu_gueltig: true, neu_fehler: '' };
+            return Promise.resolve({ ok: !!a.ok, json: () => Promise.resolve(a) });
+        }
         if (pfad === '/api/broker/ausgang/ki-analyse') {
             const r = { ok: true, json: () => Promise.resolve(antwort) };
             if (langsam) return new Promise(res => { ctl.loese = () => res(r); });
@@ -120,7 +131,8 @@ const zeilenText = (w) => w.Ausgangsfilter._rechnen.zusammensetzen(w.Ausgangsfil
     ['antwort', 'netz'].forEach(f => sch.add('af.ki.f_' + f));   // nur im Browser entstehende Kennungen
     // v_ entsteht nur fuer Kennungen eines Vorschlags; die Analysefehler sind keine
     const VORSCHLAG = new Set(['format', 'schon_vorhanden', 'zeile_unbekannt', 'zeile_doppelt', 'skript']);
-    const ANALYSE = new Set(['status_fehlt', 'keine_konfiguration', 'kein_internes_modell', 'modell_zeit', 'modell_antwort', 'modell_fehler', 'antwort', 'netz']);
+    const ANALYSE = new Set(['status_fehlt', 'keine_konfiguration', 'kein_internes_modell', 'modell_zeit', 'modell_antwort', 'modell_fehler', 'antwort', 'netz',
+                             'analyse_fehlt', 'keine_auswahl']);
     const liste = [...sch].filter(k => !(k.startsWith('af.ki.v_') && !VORSCHLAG.has(k.slice(8)))
                                     && !(k.startsWith('af.ki.f_') && !ANALYSE.has(k.slice(8))));
     check('Positivkontrolle: Befundarten, Risiken und Aktionen aus dem Server gelesen',
@@ -166,6 +178,12 @@ const zeilenText = (w) => w.Ausgangsfilter._rechnen.zusammensetzen(w.Ausgangsfil
           && vz[2].textContent.indexOf('vom Filter abgelehnt') >= 0 && vz[2].textContent.indexOf('Benutzer unbekannt') >= 0,
           vz[2] && vz[2].textContent);
     check('Uebernehmen-Knopf vorhanden', !!s.w.document.getElementById('af-ki-uebernehmen'));
+    const cbs = (tr) => tr.querySelectorAll('input[type=checkbox].af-ki-wahl');
+    check('je gueltigem Vorschlag ein Kaestchen, vorbelegt angehakt, mit Nummer',
+          vz.length === 3 && cbs(vz[0]).length === 1 && cbs(vz[0])[0].checked && cbs(vz[0])[0].getAttribute('data-af-ki-nr') === '1'
+          && cbs(vz[1]).length === 1 && cbs(vz[1])[0].checked && cbs(vz[1])[0].getAttribute('data-af-ki-nr') === '2');
+    check('verworfener Vorschlag ohne Kaestchen', vz.length === 3 && cbs(vz[2]).length === 0);
+    check('Kaestchen mit Beschriftung fuer Vorlesegeraete', vz.length === 3 && (cbs(vz[0])[0].getAttribute('aria-label') || '').length > 5);
 
     console.log('\n── 3. Uebernehmen');
     const vorher = s.aufrufe.length;
@@ -195,6 +213,55 @@ const zeilenText = (w) => w.Ausgangsfilter._rechnen.zusammensetzen(w.Ausgangsfil
     check('Ja ersetzt sie', zeilenText(s.w).indexOf('8443') >= 0 && zeilenText(s.w).indexOf('postfix tcp 25') < 0);
     s.w.close();
 
+    console.log('\n── 3b. Kaestchen: Teilauswahl');
+    s = await seite(analyse());
+    await s.w.Ausgangsfilter.kiAnalyse();
+    const k1 = () => box(s.w).querySelector('input.af-ki-wahl[data-af-ki-nr="1"]');
+    const k2 = () => box(s.w).querySelector('input.af-ki-wahl[data-af-ki-nr="2"]');
+    const knopf = () => s.w.document.getElementById('af-ki-uebernehmen');
+    k1().click();
+    check('Positivkontrolle: Abhaken wirkt', k1().checked === false && k2().checked === true);
+    // Sprachwechsel baut die Ansicht neu – die Auswahl bleibt
+    s.w.Ausgangsfilter._kiZeigen(s.w.Ausgangsfilter._ki);
+    check('Auswahl ueberlebt das Neuzeichnen', k1().checked === false && k2().checked === true);
+    let n0 = s.aufrufe.length;
+    knopf().click();
+    await warte(10);
+    let neu = s.aufrufe.slice(n0).filter(a => a.pfad === '/api/broker/ausgang/ki-auswahl');
+    let rumpf = {};
+    try { rumpf = JSON.parse((neu[0] && neu[0].body) || '{}'); } catch (e) { rumpf = {}; }
+    check('Teilauswahl: genau ein POST an ki-auswahl', neu.length === 1 && neu[0].methode === 'POST', JSON.stringify(s.aufrufe.slice(n0)));
+    check('Rumpf traegt NUR die angehakten Nummern (kein Text)', JSON.stringify(rumpf) === JSON.stringify({ nr: [2] }), JSON.stringify(rumpf));
+    check('kein anderer Aufruf (nichts gespeichert)', s.aufrufe.slice(n0).every(a => a.pfad === '/api/broker/ausgang/ki-auswahl'));
+    check('Tabelle traegt den Text des Servers: _apt bleibt, neue Zeile dabei',
+          zeilenText(s.w).indexOf('erlaube _apt tcp 443 *') >= 0 && zeilenText(s.w).indexOf('8443 dienst.beispiel.de') >= 0, zeilenText(s.w));
+    check('Hinweis: noch nicht gespeichert', box(s.w).textContent.indexOf('noch nicht gespeichert') >= 0);
+    k2().click();
+    check('nichts angehakt: Knopf gesperrt', knopf().disabled === true);
+    n0 = s.aufrufe.length;
+    const r0 = await s.w.Ausgangsfilter.kiUebernehmen();
+    check('nichts angehakt: Aufruf greift nicht, kein Server', r0 === false && s.aufrufe.length === n0);
+    k2().click();
+    check('wieder angehakt: Knopf frei', knopf().disabled === false);
+    s.w.close();
+
+    s = await seite(analyse(), false, { ok: true, nr: [2], neu_text: NEU_TEIL, neu_gueltig: false, neu_fehler: 'Zeile 5: doppelt' });
+    await s.w.Ausgangsfilter.kiAnalyse();
+    k1().click();
+    let r1 = await s.w.Ausgangsfilter.kiUebernehmen();
+    check('ungueltige Teilauswahl: Meldung mit Grund, Tabelle bleibt',
+          r1 === false && box(s.w).textContent.indexOf('ausgewählten Vorschläge') >= 0 && box(s.w).textContent.indexOf('Zeile 5: doppelt') >= 0
+          && zeilenText(s.w).indexOf('8443') < 0, box(s.w).textContent.slice(-200));
+    s.w.close();
+    s = await seite(analyse(), false, { ok: false, fehler: 'analyse_fehlt' });
+    await s.w.Ausgangsfilter.kiAnalyse();
+    k1().click();
+    r1 = await s.w.Ausgangsfilter.kiUebernehmen();
+    check('Analyse dem Server unbekannt: Meldung, Tabelle bleibt',
+          r1 === false && box(s.w).textContent.indexOf('neu analysieren') >= 0 && zeilenText(s.w).indexOf('8443') < 0);
+    check('danach Knopf wieder frei', knopf().disabled === false);
+    s.w.close();
+
     console.log('\n── 4. Fehler');
     s = await seite(analyse({ ki_fehler: 'kein_internes_modell', bewertung: '', vorschlaege: [], neu_text: '', neu_gueltig: null }));
     await s.w.Ausgangsfilter.kiAnalyse();
@@ -210,10 +277,12 @@ const zeilenText = (w) => w.Ausgangsfilter._rechnen.zusammensetzen(w.Ausgangsfil
     s = await seite(analyse({ neu_gueltig: false, neu_fehler: 'Zeile 4: kaputt' }));
     await s.w.Ausgangsfilter.kiAnalyse();
     tt = box(s.w).textContent;
-    check('ungueltiger Gesamttext: Meldung mit Grund, kein Knopf',
-          tt.indexOf('keine gültige Konfiguration') >= 0 && tt.indexOf('Zeile 4: kaputt') >= 0 && !s.w.document.getElementById('af-ki-uebernehmen'));
-    check('Uebernehmen per Aufruf greift dann auch nicht', s.w.Ausgangsfilter.kiUebernehmen() === false
-          && zeilenText(s.w).indexOf('8443') < 0);
+    check('ungueltiger Gesamttext: Meldung mit Grund, Knopf bleibt fuer eine Teilauswahl',
+          tt.indexOf('keine gültige Konfiguration') >= 0 && tt.indexOf('Zeile 4: kaputt') >= 0 && !!s.w.document.getElementById('af-ki-uebernehmen'));
+    let n4 = s.aufrufe.length;
+    const r4 = await s.w.Ausgangsfilter.kiUebernehmen();
+    check('alle angehakt: Uebernehmen greift nicht, kein Server', r4 === false && zeilenText(s.w).indexOf('8443') < 0
+          && s.aufrufe.length === n4);
     s.w.close();
 
     console.log('\n── 5. Zaehler unbekannt');

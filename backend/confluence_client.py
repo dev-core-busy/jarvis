@@ -112,6 +112,11 @@ class ConfluenceClient:
         if not self.configured:
             raise ConfluenceError(0, "Confluence ist nicht konfiguriert (URL/Token fehlen).")
         url = self.base + path
+        if (method or "").upper() != "GET" and json is not None:
+            # Data Loss Protection (backend/dlp.py): kein Kennwort erreicht Confluence.
+            # Anhaenge (files) sind Bilder des Destillats, kein Lesetext.
+            from backend import dlp
+            json, _n = dlp.baum(json, "confluence")
         r = requests.request(
             method, url, params=params or {}, json=json,
             headers=self._headers(headers),

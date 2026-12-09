@@ -233,6 +233,11 @@ class JiraClient:
         if not self.configured:
             raise JiraError(0, "Jira ist nicht konfiguriert (URL/Token fehlen).")
         url = self.base + path
+        if (method or "").upper() != "GET" and json is not None:
+            # Data Loss Protection (backend/dlp.py): kein Kennwort erreicht Jira –
+            # auch nicht ueber einen Weg ohne Agent (Erweiterung, Endpunkt).
+            from backend import dlp
+            json, _n = dlp.baum(json, "jira")
         r = requests.request(method, url, params=params or {}, json=json,
                              headers=self._headers(headers), timeout=20)
         if r.status_code >= 400:

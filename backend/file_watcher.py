@@ -337,6 +337,9 @@ class WatcherManager:
             return "Webhook: keine URL"
         import httpx
         payload = {"text": body, **{k: v for k, v in context.items() if not k.startswith('_')}}
+        # Data Loss Protection (backend/dlp.py): kein Kennwort an ein Webhook-Ziel
+        from backend import dlp
+        payload, _n = dlp.baum(payload, "webhook")
         if not tls_pruefen:
             from urllib.parse import urlsplit
             from backend import sicherheits_log
@@ -356,6 +359,8 @@ class WatcherManager:
         if not to:
             return "E-Mail: kein Empfänger angegeben"
         subject = subject or "Jarvis Trigger"
+        from backend import dlp  # Data Loss Protection
+        subject, body = dlp.text(subject, "mail"), dlp.text(body or "", "mail")
 
         def _send():
             import base64

@@ -3030,6 +3030,12 @@
    "en": "The sign-in can only be confirmed on the confirmation page.",
    "fr": "La connexion ne peut être confirmée que sur la page de confirmation.",
    "nl": "De aanmelding kan alleen op de bevestigingspagina worden bevestigd."
+  },
+  {
+   "de": "Antwort zurückgehalten (Data Loss Protection).",
+   "en": "Response withheld (data loss protection).",
+   "fr": "Réponse retenue (protection contre la fuite de données).",
+   "nl": "Antwoord tegengehouden (bescherming tegen datalekken)."
   }
  ]
 }

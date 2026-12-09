@@ -139,6 +139,16 @@ def verschluesseln(klartext: str) -> str:
     return _fernet().encrypt(klartext.encode("utf-8")).decode("ascii")
 
 
+def _dlp_bekannt(klar: str) -> None:
+    """Klartext bei backend.dlp anmelden (nur im Speicher); ein Fehler dort
+    darf das Entschluesseln nicht verhindern."""
+    try:
+        from backend import dlp
+        dlp.bekannt(klar)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def entschluesseln(gespeichert: str) -> str:
     """Gibt bei einem unlesbaren Wert einen LEEREN String zurueck.
 
@@ -149,7 +159,9 @@ def entschluesseln(gespeichert: str) -> str:
     if not gespeichert:
         return ""
     try:
-        return _fernet().decrypt(gespeichert.encode("ascii")).decode("utf-8")
+        klar = _fernet().decrypt(gespeichert.encode("ascii")).decode("utf-8")
+        _dlp_bekannt(klar)  # DLP: hinterlegtes Kennwort nie anzeigen/hinausgeben
+        return klar
     except VemasKontoFehler:
         raise
     except Exception:  # noqa: BLE001

@@ -333,6 +333,51 @@ async def _sprache_setzen(request: Request, call_next):
         _sprache.zuruecksetzen(token)
 
 
+# ─── Data Loss Protection fuer HTTP-Antworten (backend/dlp.py) ─────────────
+# Jede JSON-Antwort unter /api/ geht ohne Kennwoerter hinaus (Chat-Verlauf,
+# Mails, Jira-Treffer, Antworten der Add-ins und der Agent-API …) – ausser den
+# Wegen in ``dlp.AUSNAHMEN_HTTP``. Eine Positivliste waere beim naechsten
+# Endpunkt unvollstaendig; deshalb gilt es fuer alle, mit benannten Ausnahmen.
+from backend import dlp as _dlp_http
+
+
+@app.middleware("http")
+async def _dlp_antworten(request: Request, call_next):
+    response = await call_next(request)
+    pfad = _routing_pfad(request)
+    if (not _dlp_http.http_pfad_pruefen(pfad)
+            or not response.headers.get("content-type", "").lower().startswith("application/json")
+            or response.headers.get("content-encoding")):
+        return response
+    laenge = response.headers.get("content-length")
+    if laenge and laenge.isdigit() and int(laenge) > _dlp_http.ANTWORT_MAX:
+        return response
+    teile, menge, quelle = [], 0, response.body_iterator.__aiter__()
+    async for teil in quelle:
+        teil = teil if isinstance(teil, bytes) else teil.encode("utf-8")
+        teile.append(teil)
+        menge += len(teil)
+        if menge > _dlp_http.ANTWORT_MAX:
+            async def _rest(anfang=teile, rest=quelle):
+                for t_ in anfang:
+                    yield t_
+                async for t_ in rest:
+                    yield t_
+            return StreamingResponse(_rest(), status_code=response.status_code,
+                                     headers=dict(response.headers.items()), media_type=response.media_type)
+    roh = b"".join(teile)
+    try:
+        neu = _dlp_http.antwort(roh, pfad)
+    except Exception as e:  # noqa: BLE001 - eine kaputte Schwaerzung darf nichts ungeprueft durchlassen
+        print(f"[DLP] Antwort {pfad} nicht pruefbar: {e}", flush=True)
+        neu = json.dumps({"error": "Antwort zurückgehalten (Data Loss Protection)."}).encode("utf-8")
+    inhalt = roh if neu is None else neu
+    kopf = [(k, v) for k, v in response.raw_headers if k.lower() != b"content-length"]
+    antwort_neu = Response(content=inhalt, status_code=response.status_code, background=response.background)
+    antwort_neu.raw_headers = kopf + [(b"content-length", str(len(inhalt)).encode())]
+    return antwort_neu
+
+
 @app.middleware("http")
 async def no_cache_static(request: Request, call_next):
     """/static/: langer Cache nur unter passender Inhalts-Kennung, sonst
@@ -5806,6 +5851,7 @@ async def _uc_waechter(ws: WebSocket, token_str: str) -> None:
 async def userchat_ws(ws: WebSocket):
     """WebSocket-Endpoint für den User-zu-User-Chat."""
     await ws.accept()
+    _dlp_ws_einhaengen(ws)
     username: str | None = None
     waechter: asyncio.Task | None = None
     try:
@@ -33644,6 +33690,10 @@ def _wa_bridge_request(path: str, method: str = "GET", data: dict = None) -> dic
     try:
         from backend import wa_bruecke as _wab
         url = f"{WA_BRIDGE}{path}"
+        if data and (method or "").upper() != "GET":
+            # Data Loss Protection (backend/dlp.py): kein Kennwort per WhatsApp
+            from backend import dlp as _dlp
+            data, _n = _dlp.baum(data, "whatsapp")
         if data:
             req = urllib.request.Request(
                 url,
@@ -33979,6 +34029,33 @@ async def _run_wa_task(task_text: str, sender: str, source_info: str, auto_reply
 from backend import ws_vorab as _ws_vorab  # noqa: E402
 
 
+def _dlp_ws_einhaengen(ws) -> None:
+    """Data Loss Protection (backend/dlp.py) an DIESER Verbindung: jede Nachricht an
+    einen Browser – Antwort, Status, Werkzeugergebnis, Verlauf, Direktnachricht –
+    geht geschwaerzt hinaus. Ersetzt die Methoden der Instanz statt einer Huelle:
+    ``id(ws)`` ist hier ueberall Schluessel und bleibt so gleich. Desktop-Clients
+    (Windows/Android) bekommen Steuerbefehle; ein Kennwort, das der Agent dort in
+    eine Anmeldemaske tippt, darf nicht zur Marke werden – sie sind ausgenommen."""
+    from backend import dlp as _dlp
+    roh_json, roh_text = ws.send_json, ws.send_text
+
+    def _browser() -> bool:
+        return _ws_client_types.get(id(ws), "browser") not in ("windows_desktop", "android")
+
+    async def send_json(data, mode: str = "text"):
+        if _browser():
+            data, _n = _dlp.baum(data, "chat")
+        return await roh_json(data, mode)
+
+    async def send_text(data: str):
+        if _browser():
+            data, _n = _dlp.baum(data, "chat")
+        return await roh_text(data)
+
+    ws.send_json = send_json
+    ws.send_text = send_text
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
     """Haupt-WebSocket für Agent-Steuerung und Status-Updates.
@@ -33991,6 +34068,7 @@ async def websocket_endpoint(ws: WebSocket):
         return
     _ws_vorab.vorbereiten(ws)
     await ws.accept()
+    _dlp_ws_einhaengen(ws)
     session_id = str(id(ws))
     active_sessions[session_id] = ws
     _active_ws.add(ws)

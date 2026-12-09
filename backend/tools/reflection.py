@@ -117,9 +117,10 @@ def _try_notify_whatsapp(message: str):
                 # Bis 2026-10-18 "/api/send" – den Pfad kennt die Bridge nicht,
                 # und der Fehler verschwand im except: KEINE dieser Meldungen
                 # kam je an (Code-Review).
+                from backend import dlp
                 requests.post(
                     f"{BRIDGE_URL}/send",
-                    json={"to": number, "message": message},
+                    json={"to": number, "message": dlp.text(message, "whatsapp")},
                     headers=_wa_bruecke.kopf(),
                     timeout=3,
                 )

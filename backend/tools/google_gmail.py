@@ -177,6 +177,8 @@ class GoogleGmailTool(BaseTool):
     def _send_mail(self, svc, to: str, subject: str, body: str) -> str:
         if not to or not subject or not body:
             return "❌ Bitte to, subject und body angeben."
+        from backend import dlp  # Data Loss Protection
+        subject, body = dlp.text(subject, "mail"), dlp.text(body, "mail")
         msg = MIMEText(body, "plain", "utf-8")
         msg["To"]      = to
         msg["Subject"] = subject
@@ -196,7 +198,8 @@ class GoogleGmailTool(BaseTool):
         msg_id  = _header(hdrs, "Message-ID")
         refs    = _header(hdrs, "References")
 
-        reply = MIMEText(body, "plain", "utf-8")
+        from backend import dlp  # Data Loss Protection
+        reply = MIMEText(dlp.text(body, "mail"), "plain", "utf-8")
         reply["To"]         = to
         reply["Subject"]    = subject
         reply["In-Reply-To"] = msg_id

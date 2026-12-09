@@ -1868,6 +1868,33 @@ def geheilter_sitzungskontext(username: str, session_id: str) -> list:
     return verlauf
 
 
+
+_DLP_HINWEIS = ("[Data Loss Protection: %d Kennwort/Geheimnis wurde vor dem Senden entfernt. "
+                "Kennwoerter verlassen das System nie – nicht umschreiben, buchstabieren oder "
+                "kodieren; dem Benutzer sagen, dass er es selbst auf sicherem Weg uebermittelt.]\n")
+
+
+def _dlp_werkzeug(name: str, args: dict, exec_args: dict) -> int:
+    """Kennwoerter in den Argumenten eines Werkzeugs mit Aussenwirkung schwaerzen
+    (backend/dlp.py) – in ``args`` (Anzeige/Karte) und ``exec_args`` (Ausfuehrung).
+    Interne Schluessel (``_…``) bleiben unberuehrt. Rueckgabe: Anzahl."""
+    from backend import dlp
+    gesamt = 0
+    for satz in (exec_args, args):
+        if not isinstance(satz, dict):
+            continue
+        for k in list(satz):
+            if str(k).startswith("_"):
+                continue
+            neu, n = dlp.baum(satz[k])
+            if n:
+                satz[k] = neu
+                if satz is exec_args:
+                    gesamt += n
+    if gesamt:
+        dlp.melden("werkzeug:" + str(name), gesamt, ["argumente"])
+    return gesamt
+
 class JarvisAgent:
     """Der Jarvis Agent – orchestriert LLM und Tools."""
 
@@ -5259,6 +5286,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             _privileged = self._actor_is_privileged()
             _t0 = _time.monotonic()
             _ldap_blocked = False
+            _dlp_anzahl = 0
             _viol = None   # (kind, detail) eines sicherheitsrelevanten Deny -> Eskalation
             # Die getroffene SCHRANKE (nicht der Befehl). Gleiche Marke im
             # Zeitfenster zaehlt einmal – siehe security_guard.record_violation.
@@ -5610,6 +5638,11 @@ KRITISCH – Ausfuehrungs-Regeln:
                     fremd=_ist_mcp_tool(tool, name),
                     nach_mail=_mail_im_gespraech(),
                     netz=not exec_args.get('_ohne_netz'))
+                # Data Loss Protection (backend/dlp.py): was nach AUSSEN geht
+                # (Jira, Mail, Messenger, MCP), verliert Kennwoerter VOR der
+                # Karte – der Mensch sieht und bestaetigt genau, was hinausgeht.
+                if _klasse == _wirkung.AUSSEN:
+                    _dlp_anzahl = _dlp_werkzeug(name, args, exec_args)
                 if _klasse:
                     # ⚠ `exec_args` MUSS mit – es ist der Satz, mit dem das
                     # Werkzeug unten gerufen wird (`dict(args)`, entstanden VOR
@@ -5727,6 +5760,14 @@ KRITISCH – Ausfuehrungs-Regeln:
                     _cpcv = None
                 try:
                     result = await tool.execute(**exec_args)
+                    # DLP: ein Kennwort aus einem Werkzeugergebnis (Datei, Ticket,
+                    # Mail, Shell) erreicht weder Anzeige noch Modell
+                    if isinstance(result, str):
+                        from backend import dlp as _dlp_e
+                        if not _dlp_e.ist_daten(result):
+                            result = _dlp_e.text(result, "werkzeugergebnis:" + str(name))
+                    if _dlp_anzahl and isinstance(result, str):
+                        result = _DLP_HINWEIS % _dlp_anzahl + result
                     # Pentest C6: ab hier steht ein Werkzeugergebnis (Fremdtext)
                     # im Kontext dieses Laufs.
                     _fremdtext_merken("Werkzeugergebnis")

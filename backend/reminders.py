@@ -208,7 +208,8 @@ def _send_whatsapp(to: str, message: str) -> str:
     Ein synchroner HTTP-Aufruf im Event-Loop friert den ganzen Dienst ein
     (siehe CLAUDE.md, WhatsApp-Integration).
     """
-    from backend import wa_bruecke as _wa_bruecke
+    from backend import dlp, wa_bruecke as _wa_bruecke
+    message = dlp.text(message, "whatsapp")  # Data Loss Protection
     try:
         data = json.dumps({"to": to, "message": message}).encode("utf-8")
         req = urllib.request.Request(

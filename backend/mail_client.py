@@ -1720,6 +1720,36 @@ _OPERATIONEN = ("test", "ordner_liste", "liste", "lesen", "senden", "antworten",
                 "signatur_lesen", "adressen_suchen", "suchen", "verlauf")
 
 
+
+# Anhaenge, die als Lesetext geschwaerzt werden; alles andere geht unveraendert
+# (ein Office-Dokument laesst sich hier nicht sicher umschreiben).
+_DLP_TEXTENDUNGEN = (".txt", ".csv", ".md", ".json", ".log", ".ini", ".conf", ".cfg",
+                     ".yaml", ".yml", ".xml", ".env", ".properties", ".sh", ".ps1", ".py")
+
+
+def _dlp_mail(a, b, anhaenge):
+    """Data Loss Protection (backend/dlp.py) fuer jeden Sendeweg: Betreff/Text/HTML
+    und Text-Anhaenge ohne Kennwoerter."""
+    from backend import dlp
+    a, n1 = dlp.schwaerzen(a or "") if isinstance(a, str) else (a, 0)
+    b, n2 = dlp.schwaerzen(b or "") if isinstance(b, str) else (b, 0)
+    n = n1 + n2
+    if anhaenge:
+        neu = []
+        for name, inhalt in anhaenge:
+            if isinstance(inhalt, (bytes, bytearray)) and str(name).lower().endswith(_DLP_TEXTENDUNGEN):
+                try:
+                    t, m = dlp.schwaerzen(bytes(inhalt).decode("utf-8"))
+                    if m:
+                        inhalt, n = t.encode("utf-8"), n + m
+                except UnicodeDecodeError:
+                    pass
+            neu.append((name, inhalt))
+        anhaenge = neu
+    if n:
+        dlp.melden("mail", n, ["inhalt"])
+    return a, b, anhaenge
+
 class MailClient:
     """Ein Postfach, zwei moegliche Wege dorthin.
 
@@ -1825,15 +1855,34 @@ class MailClient:
                anhaenge=None) -> str:
         """``anhaenge``: ``[(dateiname, inhalt), …]`` – aufgeloest und geprueft
         von ``backend.mail_anhang``, hier nur noch Bytes."""
+        betreff, text, anhaenge = _dlp_mail(betreff, text, anhaenge)
         return self._ruf("senden", an, betreff, text, cc=cc, entwurf=entwurf,
                          anhaenge=anhaenge)
 
     def antworten(self, msg_id: str, text: str, allen: bool = False,
                   entwurf: bool = False, html: str = "") -> str:
+        text, html, _a = _dlp_mail(text, html, None)
         return self._ruf("antworten", msg_id, text, allen=allen, entwurf=entwurf,
                          html=html)
 
     def weiterleiten(self, msg_id: str, an, text: str = "", entwurf: bool = False) -> str:
+        # Data Loss Protection: die Originalnachricht geht serverseitig mit und
+        # laesst sich nicht schwaerzen – traegt sie ein Kennwort, unterbleibt es.
+        from backend import dlp
+        text, _h, _a = _dlp_mail(text, "", None)
+        try:
+            original = self.lesen(msg_id)
+        except Exception:  # noqa: BLE001 - nicht pruefbar = nicht weiterleiten
+            original = None
+        if original is None:
+            raise MailFehler("Weiterleiten verweigert: die Nachricht lässt sich vorher nicht auf "
+                             "Kennwörter prüfen (Data Loss Protection).", "eingabe")
+        inhalt = " ".join(str(getattr(original, f, "") or "") for f in ("betreff", "text", "html"))
+        if dlp.enthaelt(inhalt):
+            dlp.melden("mail:weiterleiten", 1, ["verweigert"])
+            raise MailFehler("Weiterleiten verweigert: die Nachricht enthält ein Kennwort oder "
+                             "Geheimnis (Data Loss Protection). Bitte eine neue Nachricht ohne "
+                             "das Kennwort schreiben.", "eingabe")
         return self._ruf("weiterleiten", msg_id, an, text=text, entwurf=entwurf)
 
     def signatur_lesen(self) -> dict:

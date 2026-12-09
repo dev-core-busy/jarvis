@@ -55,6 +55,9 @@ class WhatsAppSendTool(BaseTool):
         if not to or not message:
             return "Fehler: 'to' und 'message' sind Pflichtfelder."
 
+        # Data Loss Protection (backend/dlp.py): kein Kennwort per WhatsApp
+        from backend import dlp
+        message = dlp.text(message, "whatsapp")
         try:
             data = json.dumps({"to": to, "message": message}).encode("utf-8")
             req = urllib.request.Request(

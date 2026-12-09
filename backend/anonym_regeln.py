@@ -147,7 +147,7 @@ _GEHEIM_PRAEFIX = re.compile(
 )
 # Schluessel=Wert: maskiert wird nur der WERT (Gruppe "w").
 _GEHEIM_SCHLUESSEL = re.compile(
-    r"(?i)\b(?:passwor[dt]|kennwort|passwd|pwd|pass|passphrase|secret|geheimnis|"
+    r"(?i)\b(?:passwor[dt]|kennwort|passwd|pwd|pw|pass|passphrase|secret|geheimnis|"
     r"client[_-]?secret|api[_-]?key|apikey|access[_-]?key|auth[_-]?token|token|"
     r"private[_-]?key|pin)\b"
     r"[\"']?\s*(?:[:=]|=>|\bist\b|\blautet\b)\s*"

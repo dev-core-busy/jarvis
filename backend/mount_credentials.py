@@ -74,6 +74,16 @@ def verschluesseln(klartext: str) -> str:
     return _fernet().encrypt(str(klartext).encode("utf-8")).decode("ascii")
 
 
+def _dlp_bekannt(klar: str) -> None:
+    """Klartext bei backend.dlp anmelden (nur im Speicher); ein Fehler dort
+    darf das Entschluesseln nicht verhindern."""
+    try:
+        from backend import dlp
+        dlp.bekannt(klar)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def entschluesseln(gespeichert: str) -> str:
     """Kennwort zurueckholen. Bei ungueltigem Wert: sprechender Fehler.
 
@@ -84,7 +94,9 @@ def entschluesseln(gespeichert: str) -> str:
     if not gespeichert:
         return ""
     try:
-        return _fernet().decrypt(str(gespeichert).encode("ascii")).decode("utf-8")
+        klar = _fernet().decrypt(str(gespeichert).encode("ascii")).decode("utf-8")
+        _dlp_bekannt(klar)  # DLP: hinterlegtes Kennwort nie anzeigen/hinausgeben
+        return klar
     except MountKennwortFehler:
         raise
     except Exception as e:  # noqa: BLE001

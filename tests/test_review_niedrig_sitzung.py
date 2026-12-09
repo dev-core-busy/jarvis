@@ -301,6 +301,7 @@ ns5 = {"asyncio": asyncio, "time": time, "uuid": __import__("uuid"), "WebSocket"
        "_uc_send": _send, "_uc_send_to_user": _an_user,
        "_uc_broadcast_presence": (lambda: asyncio.sleep(0)),
        "_uc_attachment_max_b64": lambda: 10 ** 6, "_uc_conv_key": lambda a, b: a + "__" + b,
+       "_dlp_ws_einhaengen": lambda ws: None,  # DLP misst tests/test_dlp.py
        "_uc_history_max": lambda: 100, "_uc_save_history": lambda: None, "_UC_PRUEF_S": 30,
        # BSI H4: userchat_ws loest das Token ueber _token_aufloesen auf – das ECHTE
        # Modul, keine Attrappe (ein Klartext-Token geht unveraendert durch)

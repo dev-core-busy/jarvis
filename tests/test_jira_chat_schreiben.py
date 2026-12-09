@@ -117,6 +117,11 @@ _paket.__path__ = []
 _paket.jira_accounts = KONTEN
 sys.modules["backend"] = _paket
 sys.modules["backend.jira_accounts"] = KONTEN
+# DLP (backend/dlp.py) misst tests/test_dlp.py – hier reicht der Durchgang ohne Fund
+_dlp = types.ModuleType("backend.dlp")
+_dlp.baum = lambda obj, kanal="": (obj, 0)
+_paket.dlp = _dlp
+sys.modules["backend.dlp"] = _dlp
 
 # Die Werte der echten Konstanten gegen die Attrappe stellen – laufen sie
 # auseinander, misst Abschnitt 2 eine Welt, die es nicht gibt.

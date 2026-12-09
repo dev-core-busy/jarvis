@@ -155,6 +155,9 @@ class TelegramBotManager:
             text_out = strip_image_refs(result) if images else (result or "")
         except Exception:
             text_out = result or ""
+        # Data Loss Protection (backend/dlp.py): auch die Bildunterschrift traegt den Text
+        from backend import dlp
+        text_out = dlp.text(text_out, "telegram") if text_out else text_out
         caption_sent = False
         for img in images:
             try:
@@ -194,6 +197,8 @@ class TelegramBotManager:
 
     async def send_message(self, chat_id: int, text: str) -> bool:
         """Sendet eine Nachricht an einen Chat."""
+        from backend import dlp  # Data Loss Protection: kein Kennwort per Telegram
+        text = dlp.text(text, "telegram")
         schleife = self._loop
         if not self._app or schleife is None or not schleife.is_running():
             return False

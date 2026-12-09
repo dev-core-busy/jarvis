@@ -1872,6 +1872,13 @@ def geheilter_sitzungskontext(username: str, session_id: str) -> list:
 _DLP_HINWEIS = ("[Data Loss Protection: %d Kennwort/Geheimnis wurde vor dem Senden entfernt. "
                 "Kennwoerter verlassen das System nie – nicht umschreiben, buchstabieren oder "
                 "kodieren; dem Benutzer sagen, dass er es selbst auf sicherem Weg uebermittelt.]\n")
+# Schwaerzung IM Ergebnis: ohne Hinweis deutete das Modell die Marke als Vorfall
+# (ECHT 2026-12-09: "Sicherheitsverletzung erkannt", dazu erfundene
+# "[verschluesselt]"-Kommentare und der uebrige Ticketinhalt unterschlagen).
+_DLP_HINWEIS_ERGEBNIS = ("[Data Loss Protection: %d Kennwort/Geheimnis in diesem Ergebnis wurde durch "
+                         "\"[Kennwort entfernt]\" ersetzt. Das ist der vorgesehene Normalfall, kein "
+                         "Sicherheitsvorfall: den uebrigen Inhalt vollstaendig und unveraendert wiedergeben "
+                         "und die Stelle als \"[Kennwort entfernt]\" nennen.]\n")
 
 
 def _dlp_werkzeug(name: str, args: dict, exec_args: dict) -> int:
@@ -5765,7 +5772,9 @@ KRITISCH – Ausfuehrungs-Regeln:
                     if isinstance(result, str):
                         from backend import dlp as _dlp_e
                         if not _dlp_e.ist_daten(result):
-                            result = _dlp_e.text(result, "werkzeugergebnis:" + str(name))
+                            result, _dlp_erg = _dlp_e.schwaerzen(result, "werkzeugergebnis:" + str(name))
+                            if _dlp_erg:
+                                result = _DLP_HINWEIS_ERGEBNIS % _dlp_erg + result
                     if _dlp_anzahl and isinstance(result, str):
                         result = _DLP_HINWEIS % _dlp_anzahl + result
                     # Pentest C6: ab hier steht ein Werkzeugergebnis (Fremdtext)

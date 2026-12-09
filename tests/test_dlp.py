@@ -133,6 +133,41 @@ pruefe(len(gemeldet) == 1 and gemeldet[0][1].get("kanal") == "jira" and gemeldet
        "Sicherheitsprotokoll nennt Kanal und Anzahl")
 pruefe("Sommer2026" not in repr(gemeldet), "der Wert steht nirgends im Protokoll")
 
+print("[A5] Form: freies Kennwort ohne Stichwort, nirgends hinterlegt")
+dlp._zuruecksetzen_fuer_test()
+# Vorfall ECHT 2026-12-09: das Modell erzeugte ein Kennwort und schrieb es als
+# einzigen Inhalt in einen Jira-Kommentar – kein Stichwort, kein hinterlegter Wert.
+# (Synthetischer Wert gleicher Gestalt, nicht der echte.)
+VORFALL = "7qW#3nJ$8kM!zT"
+for roh in (VORFALL, "- Bert Beispiel (2026-12-09 17:27): " + VORFALL,
+            "Das zufällige Kennwort `" + VORFALL + "` wurde hinzugefügt.", "(" + VORFALL + ")",
+            "neu: Gast2026#! ab morgen", "Xy7#qwer12"):
+    t, n = dlp.schwaerzen(roh)
+    pruefe(n == 1 and M in t and VORFALL not in t and "Gast2026" not in t and "Xy7#" not in t,
+           "kennwortartig geschwaerzt: %r -> %r" % (roh[:50], t[:60]))
+t, n = dlp.schwaerzen("Der Satz endet. " + VORFALL + ". Weiter geht es.")
+pruefe(n == 1 and t == "Der Satz endet. " + M + ". Weiter geht es.",
+       "Satzzeichen am Rand bleiben stehen, nur das Wort wird ersetzt (%r)" % t)
+# Fehlalarm-Formen, gemessen auf echten Chatverlaeufen/Werkzeugergebnissen (ECHT,
+# 126 Mio. Zeichen) und im Repo – je eine Form, die die Regel ausdruecklich traegt
+for roh in ("Ticket#2026082896000152", "SessionValidator#invoke:76", "GWC_IT_Ticket#00147846",
+            "4;27283;Verden;#54614;KIM", "GOTemplates&#44", "Punkt&nbsp;1",
+            "GO3001_*.dll=MB3001_*.dll", "0668480***Histologische", "HL7-Standard?",
+            "PKCS#12-Datei", "Daten!A1:E200", "translateY(-25%)", "user@Host1:~$",
+            "bert.beispiel@Firma2.de", "https://x.beispiel.de/A1b#Abc", "?pageId=12345",
+            "dotnet-sdk-$SDK_SOLL-x64", "!20261023-1103_Screenshot", "r.log.includes('A!B2')",
+            "Version 2.4.1 vom 09.12.2026", "Ab#12345"[:7], "a1b2c3d4e5f6a7b8c9d0",
+            # ohne Sonderzeichen: Bezeichner, Kennungen, base64-Stuecke – die Pflicht
+            # zum Kennwort-Sonderzeichen ist die Grenze zum gewoehnlichen Wort
+            "Sommer2026Gruen", "Kw49Bericht2026", "aGVsbG8Xd29ybGQ1", "SAP4HanaUpgrade"):
+    pruefe(dlp.schwaerzen(roh)[1] == 0, "keine Kennwortform: %s" % roh)
+pruefe(dlp.schwaerzen("Kennwort: " + M)[1] == 0, "eine schon geschwaerzte Stelle ist kein neuer Treffer")
+gemeldet.clear()
+dlp._zuruecksetzen_fuer_test()
+dlp.schwaerzen(VORFALL, "jira")
+pruefe(len(gemeldet) == 1 and gemeldet[0][1].get("arten") == ["form"] and VORFALL not in repr(gemeldet),
+       "Protokoll nennt die Art 'form', nie den Wert")
+
 # ── Teil B: Engstellen ───────────────────────────────────────────────────────
 print("[B] Engstellen rufen dlp")
 # (Datei, Funktion) – die Funktion muss im Rumpf dlp.<etwas>( aufrufen
@@ -203,16 +238,28 @@ for datei, funk in ENGSTELLEN:
                and n.name == funk] if bereich is not None else []
     pruefe(len(treffer) >= 1 and all(ruft_dlp(n) for n in treffer), "%s:%s ruft dlp" % (datei, funk))
 
-# Das Werkzeugergebnis selbst: result = _dlp_e.text(result, …) in _execute_tool
+# Das Werkzeugergebnis selbst: result, <anzahl> = _dlp_e.schwaerzen(result, …) in
+# _execute_tool (seit 2026-12-09 mit Anzahl – sie traegt den Hinweis an das Modell, [C6])
 _agb = ast.parse((ROOT / "backend/agent.py").read_text(encoding="utf-8"))
 _et = [n for n in ast.walk(_agb) if isinstance(n, ast.AsyncFunctionDef) and n.name == "_execute_tool"]
+
+
+def _result_ziel(k) -> bool:
+    if len(k.targets) != 1:
+        return False
+    z = k.targets[0]
+    if isinstance(z, ast.Tuple) and z.elts:
+        z = z.elts[0]
+    return isinstance(z, ast.Name) and z.id == "result"
+
+
 pruefe(bool(_et) and any(
-    isinstance(k, ast.Assign) and any(isinstance(z, ast.Name) and z.id == "result" for z in k.targets)
+    isinstance(k, ast.Assign) and _result_ziel(k)
     and isinstance(k.value, ast.Call) and isinstance(k.value.func, ast.Attribute)
-    and k.value.func.attr == "text" and isinstance(k.value.func.value, ast.Name)
+    and k.value.func.attr == "schwaerzen" and isinstance(k.value.func.value, ast.Name)
     and k.value.func.value.id == "_dlp_e" and k.value.args and isinstance(k.value.args[0], ast.Name)
     and k.value.args[0].id == "result" for k in ast.walk(_et[0])),
-    "_execute_tool schwaerzt das Werkzeugergebnis (result = _dlp_e.text(result, …))")
+    "_execute_tool schwaerzt das Werkzeugergebnis (result, n = _dlp_e.schwaerzen(result, …))")
 _main_baum = ast.parse((ROOT / "backend/main.py").read_text(encoding="utf-8"))
 for name in WS_ENDPUNKTE:
     f = [n for n in ast.walk(_main_baum) if isinstance(n, ast.AsyncFunctionDef) and n.name == name]
@@ -364,6 +411,44 @@ _exec = dict(_args, _broker_user="bert")
 _n = _ns2["_dlp_werkzeug"]("email_senden", _args, _exec)
 pruefe(_n == 1 and "Sommer2026" not in repr(_args) and "Sommer2026" not in repr(_exec)
        and _exec["_broker_user"] == "bert", "Karte und Ausfuehrung bekommen dieselben geschwaerzten Argumente")
+
+_args = {"key": "PRJA-6", "body": VORFALL}
+_exec = dict(_args)
+_n = _ns2["_dlp_werkzeug"]("jira_add_comment", _args, _exec)
+pruefe(_n == 1 and VORFALL not in repr(_args) and VORFALL not in repr(_exec) and _exec["body"] == M,
+       "Vorfall: Kommentar, der nur aus einem Kennwort besteht, geht als Marke hinaus")
+
+print("[C6] Werkzeugergebnis: Schwaerzung wird dem Modell sachlich angesagt")
+# Ohne Hinweis las das Modell die Marke als Vorfall ("Sicherheitsverletzung erkannt")
+# und unterschlug den Rest. Regel am AST: auf schwaerzen(...) eines Ergebnisses folgt
+# ein if ueber genau dessen Anzahl, das _DLP_HINWEIS_ERGEBNIS voranstellt.
+_hinweis = [n for n in _ag.body if isinstance(n, ast.Assign)
+            and any(isinstance(z, ast.Name) and z.id == "_DLP_HINWEIS_ERGEBNIS" for z in n.targets)]
+_htext = ast.literal_eval(_hinweis[0].value) if _hinweis else ""
+pruefe("%d" in _htext and M in _htext and "kein" in _htext.lower(),
+       "_DLP_HINWEIS_ERGEBNIS nennt Anzahl, Marke und 'kein Sicherheitsvorfall'")
+_gefunden = False
+for _f in ast.walk(_ag):
+    if not isinstance(_f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        continue
+    for _blk in ast.walk(_f):
+        _rumpf = getattr(_blk, "body", None)
+        if not isinstance(_rumpf, list):
+            continue
+        for _i, _st in enumerate(_rumpf[:-1]):
+            if not (isinstance(_st, ast.Assign) and isinstance(_st.value, ast.Call)
+                    and isinstance(_st.value.func, ast.Attribute) and _st.value.func.attr == "schwaerzen"
+                    and len(_st.targets) == 1 and isinstance(_st.targets[0], ast.Tuple)
+                    and len(_st.targets[0].elts) == 2 and isinstance(_st.targets[0].elts[1], ast.Name)
+                    and any(isinstance(a, ast.Name) and a.id == "result" for a in _st.value.args)):
+                continue
+            _anz = _st.targets[0].elts[1].id
+            _nx = _rumpf[_i + 1]
+            if (isinstance(_nx, ast.If) and isinstance(_nx.test, ast.Name) and _nx.test.id == _anz
+                    and any(isinstance(x, ast.Name) and x.id == "_DLP_HINWEIS_ERGEBNIS"
+                            for b in _nx.body for x in ast.walk(b))):
+                _gefunden = True
+pruefe(_gefunden, "agent.py: Ergebnis-Schwaerzung zaehlt und stellt bei Treffern den Hinweis voran")
 
 print("ERGEBNIS: %d OK, %d FAIL" % (OK, FAIL))
 sys.exit(1 if FAIL else 0)

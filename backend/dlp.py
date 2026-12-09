@@ -22,6 +22,22 @@ WAS ALS GEHEIMNIS GILT
    ``password=…``, ``Bearer …``, ``scheme://benutzer:KENNWORT@host``.
    Platzhalter in Code (``password = os.environ[...]``, ``${PASS}``, ``<kennwort>``)
    gelten nicht als Wert (``_platzhalter``).
+3. **Form** (``_form_treffer``, seit 2026-12-09): ein freies Kennwort OHNE
+   Stichwort davor, das nirgends hinterlegt ist – das, was ein Benutzer oder das
+   Modell selbst erzeugt ("schreibe ein zufaelliges Kennwort in das Ticket").
+   ANLASS ECHT 2026-12-09: genau so ging ein frei erzeugtes Kennwort im Klartext als
+   Jira-Kommentar hinaus, und keine Engstelle hat es bemerkt – weder Muster
+   noch hinterlegte Werte greifen ohne Stichwort. Ein Wort gilt als
+   kennwortartig, wenn es 8–64 Zeichen lang ist, Klein-, Grossbuchstaben,
+   Ziffer UND ein typisches Kennwort-Sonderzeichen (``!#$&*?^~§@``) traegt und
+   keine Form hat, die anderes bedeutet (Adresse, Pfad, Code, Tabellenbezug,
+   ``Ticket#123``, ``Klasse#methode:12``, CSV-Zeile, HTML-Entitaet …).
+   Gemessen auf ECHT (126 Mio. Zeichen Chatverlaeufe mit Werkzeugergebnissen
+   + Wissensbasis): 45 Treffer, fast alle absichtlich verfremdete Leetspeak-
+   Woerter aus Testgespraechen, dazu echte Kennwoerter; im Repo ausserhalb
+   von ``tests/`` ein einziger. GRENZE: ein Kennwort ohne Sonderzeichen oder
+   ohne Grossbuchstaben ("sommer2026") ist von einem gewoehnlichen Wort nicht zu
+   unterscheiden und faellt nur mit Stichwort oder als hinterlegter Wert auf.
 
 WIE ES WIRKT
 ============
@@ -70,6 +86,56 @@ _PLATZHALTER = re.compile(
 
 
 _URL_TOKEN = re.compile(r"[?&](?:token|dl|key|schluessel)=$", re.I)
+
+# ── Form: kennwortartige Woerter ohne Stichwort (Punkt 3 oben) ────────────────
+FORM_MIN, FORM_MAX = 8, 64
+_FORM_SONDER = frozenset("!#$&*?^~§@")
+_FORM_WORT = re.compile(r"\S+")
+# Satz- und Auszeichnungszeichen am Rand gehoeren nicht zum Wort ("`x`", "(x)", "x." "x?")
+_FORM_RAND = "`'\"«»“”„‚‘’()[],;.:*_~?"
+# Zeichen, die im Wort auf Code, Pfad, Auszeichnung oder Tabelle deuten
+_FORM_FREMD = frozenset("/\\{}<>()[]'\"`|;")
+_FORM_ANDERES = re.compile(
+    r"![$]?[A-Z]{1,3}[$]?\d"            # Tabellenbezug: Daten!A1, Tabelle1!$B$2
+    r"|%[0-9A-Fa-f]{2}|\d%"              # URL-Kodierung, Prozentangabe
+    r"|&\w+;|&#\d+"                      # HTML-Entitaet
+    r"|[A-Za-z_]\w*="                    # schluessel=wert (Abfrage, Mount-Optionen)
+    r"|\.[A-Za-z]{2,}"                   # Dateiendung, Domain, Attributzugriff
+    r"|\$[A-Z_]{2,}|\$\{|\$\d+$"         # Shell-Variable
+    r"|\*\*")                            # Markdown-Fettdruck, Maske ***
+_FORM_VERWEIS = re.compile(r"^[A-Za-z_][\w$]*#(?:\d+|[a-z]\w*:\d+)$")   # Ticket#123, Klasse#methode:12
+_FORM_MAIL = re.compile(r"^[^@\s]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+_FORM_PROMPT = re.compile(r"^[\w.-]+@[\w.-]+:")                          # benutzer@host:~$
+_FORM_SILBE = re.compile(r"^[A-ZÄÖÜ]?[a-zäöüß]{4,}$")
+
+
+def _kennwortartig(w: str) -> bool:
+    """Traegt das (vom Rand befreite) Wort die Form eines Kennworts?"""
+    if not (FORM_MIN <= len(w) <= FORM_MAX) or w.startswith(("^", "!")):
+        return False
+    if not (any(c.islower() for c in w) and any(c.isupper() for c in w)
+            and any(c.isdigit() for c in w) and any(c in _FORM_SONDER for c in w)):
+        return False
+    if any(c in _FORM_FREMD for c in w) or "://" in w:
+        return False
+    if _FORM_ANDERES.search(w) or _FORM_VERWEIS.match(w) or _FORM_MAIL.match(w) or _FORM_PROMPT.match(w):
+        return False
+    # Bindestrich-Zusammensetzung mit einem gewoehnlichen Wort ("PKCS#12-Datei")
+    if "-" in w and any(_FORM_SILBE.match(t) for t in w.split("-")):
+        return False
+    return True
+
+
+def _form_treffer(text: str):
+    """Bereiche (start, ende) kennwortartiger Woerter."""
+    for m in _FORM_WORT.finditer(text):
+        a, e = m.start(), m.end()
+        while a < e and text[a] in _FORM_RAND:
+            a += 1
+        while e > a and text[e - 1] in _FORM_RAND:
+            e -= 1
+        if e - a >= FORM_MIN and _kennwortartig(text[a:e]):
+            yield a, e
 
 
 def bekannt(wert) -> None:
@@ -154,6 +220,8 @@ def treffer(text: str) -> list[tuple[int, int, str]]:
         if _URL_TOKEN.search(text[max(0, t.start - 12):t.start]):
             continue
         roh.append((t.start, t.ende, "muster"))
+    for a, e in _form_treffer(text):
+        roh.append((a, e, "form"))
     roh.sort(key=lambda b: (b[0], -(b[1] - b[0])))
     aus: list[tuple[int, int, str]] = []
     for a, e, art in roh:

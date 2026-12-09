@@ -98,7 +98,7 @@ for n in ast.walk(baum):
         importe.add(n.module.split(".")[0])
 # Einzige Ausnahme: das Mailmodul daneben (backend/mail_meldung.py) – es muss
 # dann SELBST nur die Standardbibliothek benutzen, sonst waere die Ausnahme ein Loch.
-NACHBAR = {"backend", "mail_meldung"}
+NACHBAR = {"backend", "mail_meldung", "probe_vermerk"}
 fremd = importe - set(sys.stdlib_module_names) - {"__future__"} - NACHBAR
 # Neben dem Pruefling – in der Gegenprobe ist das eine Kopie OHNE Nachbarn; dann
 # das Repo-Modul (bis 2026-11-25 brach dort der Basislauf mit FileNotFoundError ab).
@@ -113,6 +113,17 @@ for n in ast.walk(_mm):
     elif isinstance(n, ast.ImportFrom) and n.module:
         _mm_importe.add(n.module.split(".")[0])
 fremd |= {"mail_meldung:" + m for m in _mm_importe - set(sys.stdlib_module_names) - {"__future__"}}
+_PV = MOD.parent / "probe_vermerk.py"
+if not _PV.is_file():
+    _PV = ROOT / "backend" / "probe_vermerk.py"
+_pv_importe = set()
+for n in ast.walk(ast.parse(_PV.read_text(encoding="utf-8"))):
+    if isinstance(n, ast.Import):
+        _pv_importe |= {a.name.split(".")[0] for a in n.names}
+    elif isinstance(n, ast.ImportFrom) and n.module:
+        _pv_importe.add(n.module.split(".")[0])
+# herkunft: Nachbar in der Broker-Kopie, nur im try fuer den Urheber
+fremd |= {"probe_vermerk:" + m for m in _pv_importe - set(sys.stdlib_module_names) - {"__future__", "herkunft"}}
 pruefe(not fremd, "nur Standardbibliothek (laeuft als root mit System-Python aus der Broker-Kopie)%s"
        % (" – fremd: %s" % sorted(fremd) if fremd else ""))
 leer, _ = ue.auswerten(eingabe(), {}, KONF, JETZT)
@@ -215,6 +226,32 @@ for stand, wort in ((False, "entfernt/Protokollmodus"), (None, "unbekannt")):
                "Filter-Zustand %s: Verwuerfe bleiben (nichts verschluckt) (%s)" % (wort, ids(s2)))
 s3, _ = ue.auswerten(eingabe(kern=j(*[AUS % ("frei", 0, 0)] * 2), ausgang_sperre=False), s1, KONF, JETZT + 300)
 pruefe(ids(s3).get("aus_frei") == "info", "Protokollmodus: Aufzeichnungen bleiben als Hinweis (%s)" % ids(s3))
+
+# Vermerkte Proben (backend/probe_vermerk.py, ECHT 09.12.2026: eine Messung als
+# nobody stand als "Verbindungen ohne Freigabe verworfen" da, ohne Urheber)
+PROBE = [{"id": "p1", "beginn": JETZT - 70, "ende": JETZT - 50, "uids": [65534],
+          "grund": "Messung Ausgangsfilter D1", "wer": "admin ssh 192.0.2.1"}]
+s0, _ = ue.auswerten(eingabe(kern=j(AUS % ("drop", 65534, 65534))), {}, KONF, JETZT)
+pruefe(ids(s0) == {"aus_drop": "warnung"}, "Positivkontrolle: ohne Vermerk ist nobody eine Warnung (%s)" % ids(s0))
+s, _ = ue.auswerten(eingabe(kern=j(AUS % ("drop", 65534, 65534)), proben=PROBE), {}, KONF, JETZT)
+_pb = next((b for b in s["befunde"] if b["id"] == "probe"), {})
+pruefe(ids(s) == {"probe": "info"} and s["stufe"] == "info",
+       "vermerkte Probe: Hinweis statt Warnung (%s)" % ids(s))
+pruefe("Messung Ausgangsfilter D1 (admin ssh 192.0.2.1)" in (_pb.get("werte") or {}).get("gruende", [])
+       and "198.51.100.7:8443" in (_pb.get("werte") or {}).get("ziele", []),
+       "Hinweis nennt Grund, Urheber und Ziel")
+s, _ = ue.auswerten(eingabe(kern=j(AUS % ("drop", 65534, 65534), t=JETZT - 30), proben=PROBE), {}, KONF, JETZT)
+pruefe(ids(s) == {"aus_drop": "warnung"}, "nach Ende + Nachlauf zaehlt der Vermerk nicht mehr (%s)" % ids(s))
+s, _ = ue.auswerten(eingabe(kern=j(AUS % ("drop", 4242, 4242)), proben=PROBE), {}, KONF, JETZT)
+pruefe(ids(s) == {"aus_drop": "warnung"}, "andere UID im Probefenster bleibt eine Warnung (%s)" % ids(s))
+_pd = [dict(PROBE[0], uids=[1001])]
+s, _ = ue.auswerten(eingabe(kern=j(AUS % ("drop", 1001, 1001)), proben=_pd), {}, KONF, JETZT)
+pruefe(ids(s) == {"aus_dienst": "alarm"}, "Dienstbenutzer bleibt ALARM, auch wenn vermerkt (%s)" % ids(s))
+s, _ = ue.auswerten(eingabe(kern=j(OUT % (65534, 65534)), proben=PROBE), {}, KONF, JETZT)
+pruefe(ids(s) == {"probe": "info"}, "nft-out-drop derselben Probe ebenso (%s)" % ids(s))
+_po = [dict(PROBE[0], ende=None, beginn=JETZT - 3600)]
+s, _ = ue.auswerten(eingabe(kern=j(AUS % ("drop", 65534, 65534)), proben=_po), {}, KONF, JETZT)
+pruefe(ids(s) == {"aus_drop": "warnung"}, "Probe ohne Ende gilt hoechstens MAX_DAUER_S (%s)" % ids(s))
 
 # Woher weiss die Ueberwachung, ob gesperrt wird? Aus dem GESPEICHERTEN Satz –
 # die Unit laeuft mit PrivateNetwork=yes und saehe per nft nie eine Tabelle

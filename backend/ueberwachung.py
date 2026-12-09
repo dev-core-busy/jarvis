@@ -21,6 +21,10 @@ WAS GEPRUEFT WIRD (alle 5 Minuten, jarvis-ueberwachung.timer, als root)
   (Sperrmodus) vom Dienstbenutzer ist ein ALARM – eine Funktion faellt aus,
   weil ihr eine Freigabe fehlt; von anderen Benutzern eine Warnung.
   ``nft-aus-frei`` (Protokollmodus, nichts verworfen) ist ein Hinweis.
+* Vermerkte Proben (``backend/probe_vermerk.py``): ein Verwurf (aus_drop,
+  out_fremd) einer UID, die root VORHER mit Grund als Probe vermerkt hat, ist
+  ein Hinweis „vermerkte Probe“ mit Grund und Urheber statt einer Warnung.
+  Dienstbenutzer und Sandbox nie.
 
 EREIGNISSE BLEIBEN 24 STUNDEN SICHTBAR
 --------------------------------------
@@ -338,6 +342,11 @@ def sammeln(konf: dict, vorher: dict) -> dict:
         eing["aide_eingerichtet"] = None
     eing["aide"] = _lesen_roh(AIDE_ZUSTAND) or None
     eing["platte_gesperrt"] = _platte_gesperrt()
+    # Vermerkte Proben (backend/probe_vermerk.py): nur ein root-eigenes Register zaehlt
+    try:
+        eing["proben"] = _probe_modul().lesen()
+    except Exception:  # noqa: BLE001 - ohne Register bleibt jeder Verwurf, was er ist
+        eing["proben"] = []
     return eing
 
 
@@ -504,6 +513,7 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
 
     uid_dienst = eing.get("uid_dienst")
     sandbox = {str(u) for u in eing.get("uid_sandbox") or []}
+    proben = eing.get("proben") or []
     zaehl: dict = {}
     for z in nft_zeilen(eing.get("kern") or []):
         if z["richtung"] == "out":
@@ -516,6 +526,14 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
             art = "aus_frei"
         else:
             art = z["richtung"] + "_drop"
+        # Vermerkte Probe (ECHT 09.12.2026: "wer ist nobody, war das ein Angriff?"):
+        # gewollt abgewiesen, Grund und Urheber stehen dabei. Nie fuer den Dienst
+        # (aus_dienst/out_dienst bleiben ein Ausfall) und nie fuer die Sandbox.
+        probe = None
+        if art in ("aus_drop", "out_fremd") and proben and z["zeit"]:
+            probe = _probe_modul().zutreffend(proben, z["uid"], z["zeit"])
+            if probe:
+                art = "probe"
         # Nach einer Ruecksetzung gelesen, aber davor verworfen: gehoert zum
         # zurueckgesetzten Stand. Das Ereignis traegt die Zeit des LAUFS – ohne
         # diese Pruefung kaeme die Warnung bis zu TAKT_S spaeter wieder.
@@ -528,6 +546,11 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
             e["ziele"].append(ziel)
         if z["uid"] and z["uid"] not in e["uids"]:
             e["uids"].append(z["uid"])
+        if probe:
+            g = "%s (%s)" % (probe.get("grund", ""), probe.get("wer", ""))
+            e.setdefault("gruende", [])
+            if g not in e["gruende"] and len(e["gruende"]) < 5:
+                e["gruende"].append(g)
     ereignisse.extend(zaehl.values())
     # Sperrt der Ausgangsfilter nicht mehr (entfernt oder Protokollmodus), sind
     # seine Verwuerfe Vergangenheit: nichts wird mehr abgewiesen. Sonst blieb
@@ -580,6 +603,19 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
             text = satz % n
         befunde.append(_befund(art, art, stufe, text, anzahl=n, ziele=ziele, uids=uids,
                                zuletzt=es[-1]["zeit"]))
+    n, es = summe("probe")
+    if n:
+        ziele = sorted({z for e in es for z in e.get("ziele", [])})[:10]
+        gruende = []
+        for e in es:
+            for g in e.get("gruende", []):
+                if g not in gruende:
+                    gruende.append(g)
+        befunde.append(_befund("probe", "probe", "info",
+                               "Vermerkte Probe, gewollt abgewiesen: %d Pakete in 24 h, Ziele %s – %s"
+                               % (n, ", ".join(ziele), "; ".join(gruende[:5])),
+                               anzahl=n, ziele=ziele, uids=sorted({u for e in es for u in e.get("uids", [])}),
+                               gruende=gruende[:5], zuletzt=es[-1]["zeit"]))
     n, es = summe("in_drop")
     if n:
         spitze = max(e["anzahl"] for e in es)
@@ -705,6 +741,16 @@ def melden(meldungen: list[tuple[str, str]]) -> None:
     for stufe, text in meldungen:
         syslog.syslog(prio.get(stufe, syslog.LOG_INFO), text)
     syslog.closelog()
+
+
+def _probe_modul():
+    """probe_vermerk liegt neben dieser Datei (wie mail_meldung)."""
+    try:
+        from backend import probe_vermerk  # type: ignore
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import probe_vermerk  # type: ignore
+    return probe_vermerk
 
 
 def _mail_modul():

@@ -4788,6 +4788,7 @@ _I18N.fr = {
     "ue.art_aus_dienst": "Le filtre sortant a rejeté des connexions de {marke} lui-même – il manque une règle à une fonction : {anzahl} paquets en 24 heures, cibles {ziele}.",
     "ue.art_aus_drop": "Le filtre sortant a rejeté des connexions sans règle : {anzahl} paquets en 24 heures, cibles {ziele}.",
     "ue.art_aus_frei": "Connexions sans règle (seulement enregistrées, rien de bloqué) : {anzahl} en 24 heures, cibles {ziele}.",
+    "ue.art_probe": "Test consigné par un administrateur, rejeté volontairement : {anzahl} paquets en 24 heures, cibles {ziele} – {gruende}.",
     "ue.art_out_sandbox": "La sandbox a tenté d'atteindre Internet et a été bloquée : {anzahl} paquets en 24 heures.",
     "ue.art_fwd_drop": "{anzahl} paquets transférés rejetés en 24 heures.",
     "ue.art_in_drop": "{anzahl} connexions entrantes refusées en 24 heures.",

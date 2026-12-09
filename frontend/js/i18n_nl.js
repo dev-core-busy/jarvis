@@ -4789,6 +4789,7 @@ _I18N.nl = {
     "ue.art_aus_dienst": "Het uitgaande filter heeft verbindingen van {marke} zelf geweigerd – een functie mist een regel: {anzahl} pakketten in 24 uur, bestemmingen {ziele}.",
     "ue.art_aus_drop": "Het uitgaande filter heeft verbindingen zonder regel geweigerd: {anzahl} pakketten in 24 uur, bestemmingen {ziele}.",
     "ue.art_aus_frei": "Verbindingen zonder regel (alleen vastgelegd, niets geblokkeerd): {anzahl} in 24 uur, bestemmingen {ziele}.",
+    "ue.art_probe": "Door een beheerder vastgelegde test, bewust geweigerd: {anzahl} pakketten in 24 uur, bestemmingen {ziele} – {gruende}.",
     "ue.art_out_sandbox": "De sandbox probeerde het internet te bereiken en is geblokkeerd: {anzahl} pakketten in 24 uur.",
     "ue.art_fwd_drop": "{anzahl} doorgestuurde pakketten verworpen in 24 uur.",
     "ue.art_in_drop": "{anzahl} geweigerde inkomende verbindingen in 24 uur.",

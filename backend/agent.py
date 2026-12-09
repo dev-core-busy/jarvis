@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import contextlib
+import copy
 import contextvars
 import hashlib
 import json
@@ -3888,7 +3889,7 @@ KRITISCH – Ausfuehrungs-Regeln:
 
             llm_span = tracer.start_span("llm:initial", kind="llm", parent_id=self.agent_id)
             llm_span.attributes["model"] = self.current_model
-            _stopped, response = await self._await_or_stop(self.provider.generate_response(
+            _stopped, response = await self._await_or_stop(self._llm_schritt(ws,
                 model=self.current_model,
                 system_prompt=system_prompt,
                 contents=[*chat_history, _user_msg],
@@ -4257,7 +4258,7 @@ KRITISCH – Ausfuehrungs-Regeln:
 
                 llm_span = tracer.start_span(f"llm:step_{steps+1}", kind="llm", parent_id=self.agent_id)
                 llm_span.attributes["model"] = self.current_model
-                _stopped, response = await self._await_or_stop(self.provider.generate_response(
+                _stopped, response = await self._await_or_stop(self._llm_schritt(ws,
                     model=self.current_model,
                     system_prompt=system_prompt,
                     contents=chat_history,
@@ -4850,7 +4851,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             # trotzdem erst nach 82 s). Betrifft alle headless-Kanaele
             # (Avatar-Abbrechen, WhatsApp/Telegram/Cron ueber stop_all).
             _stopped, response = await self._await_or_stop(
-                self.provider.generate_response(
+                self._llm_schritt(None,
                     model=self.current_model,
                     system_prompt=system_prompt,
                     contents=[
@@ -4983,7 +4984,7 @@ KRITISCH – Ausfuehrungs-Regeln:
                 _mcp_block = _mcp_neu
 
                 _stopped, response = await self._await_or_stop(
-                    self.provider.generate_response(
+                    self._llm_schritt(None,
                         model=self.current_model,
                         system_prompt=system_prompt,
                         contents=[
@@ -6512,6 +6513,75 @@ KRITISCH – Ausfuehrungs-Regeln:
 
         # Fallback: nur letzte Einträge behalten
         return _mit_notiz(keep)
+
+    async def _llm_schritt(self, ws, **kw):
+        """Ein Modellaufruf der Agentenschleife – mit EINEM Neuversuch nach einer
+        Denkschleife.
+
+        ⚠ WARUM (ECHT 2026-12-09, Qwen3.6 ueber LiteLLM): nach drei Werkzeugen
+        dachte das Modell 116 s lang 32.768 Token (= max_tokens) und lieferte
+        weder Text noch Werkzeugaufruf. Uebrig blieb ``HINWEIS_UNVOLLSTAENDIG``,
+        und der Agent nahm diesen Hinweis als Antwort ("✅ Aufgabe
+        abgeschlossen") – die Mail wurde nie verschickt, der Benutzer sollte es
+        "nochmal versuchen". Kein Einzelfall: Reasoning-Modelle verrennen sich
+        so regelmaessig.
+
+        Abgeschnitten OHNE Werkzeugaufruf heisst: das Modell hat sich noch fuer
+        nichts entschieden. Derselbe Schritt wird deshalb einmal OHNE Denken
+        wiederholt (``reasoning_effort="off"``; bei OpenAI-kompatiblen Servern
+        zusaetzlich ``denken_aus`` – vLLM mit Qwen3-Vorlage uebergeht die Stufe
+        sonst, siehe ``OpenAICompatibleProvider._apply_reasoning``). Gleicher
+        Verlauf, gleiche Werkzeuge: der Lauf geht dort weiter, wo er stand.
+        Bleibt der Neuversuch leer oder scheitert er, bleibt die erste Antwort
+        samt Hinweis – es gibt genau EINEN Neuversuch, keine Schleife.
+
+        Eine KOPIE des Providers traegt ``denken_aus``: das Attribut am geteilten
+        Objekt zu setzen und zurueckzunehmen, liesse einen gleichzeitigen Aufruf
+        mit abgeschaltetem Denken laufen.
+        """
+        response = await self.provider.generate_response(**kw)
+        try:
+            if (not response or _llm_abbruch_grund(response) != "laengenlimit"
+                    or any(p.function_call for p in (response.parts or []))):
+                return response
+        except Exception:  # noqa: BLE001
+            return response
+        _log("Antwort am Laengenlimit ohne Werkzeugaufruf (Denkschleife) – "
+             "Neuversuch ohne Denken")
+        if ws is not None:
+            try:
+                await self._send_status(
+                    ws, "⚠️ Das Modell hat sich in Überlegungen verfangen – "
+                        "frage ohne langes Nachdenken erneut …")
+            except Exception:  # noqa: BLE001
+                pass
+        prov = copy.copy(self.provider)
+        if hasattr(prov, "denken_aus"):
+            prov.denken_aus = True
+        try:
+            neu = await prov.generate_response(**{**kw, "reasoning_effort": "off"})
+        except Exception as e:  # noqa: BLE001
+            _log(f"Neuversuch ohne Denken fehlgeschlagen: {e}")
+            return response
+        # Verbrauch BEIDER Aufrufe zaehlen – der erste hat die Token gekostet.
+        try:
+            u1, u2 = response.usage or {}, (neu.usage if neu else None) or {}
+            if neu is not None and (u1 or u2):
+                neu.usage = {k: (u1.get(k, 0) or 0) + (u2.get(k, 0) or 0)
+                             for k in ("input_tokens", "output_tokens")}
+        except Exception:  # noqa: BLE001
+            pass
+        # Nur ein LEERER Neuversuch wird verworfen. Ist auch er abgeschnitten,
+        # bringt er entweder wieder nur den Hinweis (gleichwertig) oder echten
+        # Text bis zum Limit – der ist mehr wert als der Hinweis.
+        if not neu or not neu.parts:
+            _log("Neuversuch ohne Denken blieb leer – erste Antwort bleibt")
+            if neu is not None and neu.usage:
+                response.usage = neu.usage
+            return response
+        _log("Neuversuch ohne Denken: "
+             + ("Werkzeugaufruf" if any(p.function_call for p in neu.parts) else "Text"))
+        return neu
 
     async def _await_or_stop(self, coro):
         """Wartet auf ``coro``, bricht die Wartung aber SOFORT ab, sobald stop()

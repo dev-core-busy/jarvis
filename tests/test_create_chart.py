@@ -363,9 +363,22 @@ agent_src = (Path(__file__).resolve().parent.parent / "backend" / "agent.py").re
 pruefe("CreateChartTool" in agent_src, "Werkzeug wird registriert")
 pruefe('name == "create_chart"' in agent_src and "authorize_fs" in agent_src,
        "Dispatch prueft die Datei-Freigabe fuer source.file")
-i_chart = agent_src.find('elif name == "create_chart"')
-i_auth = agent_src.find("authorize_fs", i_chart)
-pruefe(0 < i_chart < i_auth < i_chart + 1200,
+# Am Syntaxbaum, nicht ueber ein Textfenster: bis 2026-12-09 suchte die Pruefung
+# das ERSTE `elif name == "create_chart"` der Datei und `authorize_fs` in 1200
+# Zeichen danach – ein gleich lautender Zweig in einer anderen Funktion
+# (`_lauf_pfade_umleiten`) liess sie fehlschlagen, ohne dass sich am Dispatch
+# etwas geaendert hatte. Gemessen wird jetzt: in `_execute_tool` gibt es einen
+# create_chart-Zweig, und IN seinem Rumpf wird `authorize_fs` gerufen.
+import ast as _ast  # noqa: E402
+_exe = next((n for n in _ast.walk(_ast.parse(agent_src))
+             if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))
+             and n.name == "_execute_tool"), None)
+_zweige = [n for n in _ast.walk(_exe) if isinstance(n, _ast.If)
+           and _ast.unparse(n.test) == "name == 'create_chart'"] if _exe else []
+_mit_freigabe = [z for z in _zweige if any(
+    isinstance(c, _ast.Call) and getattr(c.func, "attr", getattr(c.func, "id", "")) == "authorize_fs"
+    for b in z.body for c in _ast.walk(b))]
+pruefe(bool(_exe) and len(_zweige) >= 1 and len(_mit_freigabe) == len(_zweige),
        "die Freigabepruefung steht im create_chart-Zweig (nicht irgendwo sonst)")
 pruefe("_expand_charts" in agent_src, "Anzeigetext loest die Marker auf")
 pruefe("strip_markers" in agent_src, "headless-Kanaele entfernen die Marker")

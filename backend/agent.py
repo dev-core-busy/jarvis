@@ -3115,14 +3115,22 @@ KRITISCH – Ausfuehrungs-Regeln:
         """
         try:
             from backend import lauf_tmp as _lt
-            if not _lt.aktueller_lauf():
+            lauf = _lt.aktueller_lauf()
+            if not lauf:
                 return
+            umgelenkt = []
+
+            def um(wert):
+                neu_ = _lt.aufloesen(str(wert))
+                if neu_ != str(wert):
+                    umgelenkt.append(neu_)
+                return neu_
+
             if name == "filesystem":
                 for feld in ("path", "target"):
                     if exec_args.get(feld):
-                        exec_args[feld] = _lt.aufloesen(str(exec_args[feld]))
-                return
-            if name == "create_chart":
+                        exec_args[feld] = um(exec_args[feld])
+            elif name == "create_chart":
                 quelle = exec_args.get("source")
                 if isinstance(quelle, dict):
                     # Flache Kopie: exec_args ist eine Kopie von args, das
@@ -3131,12 +3139,21 @@ KRITISCH – Ausfuehrungs-Regeln:
                     quelle = dict(quelle)
                     for feld in ("file", "path"):
                         if quelle.get(feld):
-                            quelle[feld] = _lt.aufloesen(str(quelle[feld]))
+                            quelle[feld] = um(quelle[feld])
                     exec_args["source"] = quelle
-                return
-            for feld in (getattr(tool, "pfad_parameter", None) or ()):
-                if exec_args.get(feld):
-                    exec_args[feld] = _lt.aufloesen(str(exec_args[feld]))
+            else:
+                for feld in (getattr(tool, "pfad_parameter", None) or ()):
+                    if exec_args.get(feld):
+                        exec_args[feld] = um(exec_args[feld])
+            # Im Lauf ist ``/tmp`` IMMER da – das Arbeitsverzeichnis dahinter erst,
+            # wenn jemand es anlegt (erster Shell-Befehl, erstes ``write``).
+            # ⚠ WARUM (ECHT 2026-12-09): ``office_to_pdf`` (ohne Shell), danach
+            # ``filesystem list /tmp`` -> "Verzeichnis nicht gefunden:
+            # /tmp/jarvis-arbeit/<kennung>". Das Modell sah einen Fehler und einen
+            # Host-Pfad, den es nie genannt hatte. Angelegt wird VOR
+            # ``_pfade_festlegen``, damit die Freigabe den echten Ordner sieht.
+            if umgelenkt and not lauf.verzeichnis.is_dir():
+                _lt.eigenes_verzeichnis_anlegen()
         except Exception as e:  # noqa: BLE001
             _log(f"Pfad-Umleitung fuer {name} nicht moeglich: {e}")
 

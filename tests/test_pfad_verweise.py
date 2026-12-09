@@ -186,6 +186,15 @@ check(True, "Positivkontrolle: eigene Datei lesbar")
 check(dispatch(action="write", path=T + "/neu/x.txt", content="abc").startswith("✅")
       and (EIGEN / "neu" / "x.txt").read_text() == "abc", "eigene Datei schreibbar")
 check("echt.txt" in dispatch(action="list", path=T), "eigenes /tmp auflistbar")
+# ECHT 2026-12-09: ohne vorherigen Shell-Befehl gab es das Arbeitsverzeichnis
+# noch nicht, `list /tmp` meldete "Verzeichnis nicht gefunden: <Host-Pfad>".
+BEISEITE = SK / "eigen_beiseite"
+os.rename(EIGEN, BEISEITE)
+r = dispatch(action="list", path=T)
+check(r.startswith("(Verzeichnis ist leer") and EIGEN.is_dir(),
+      "/tmp vor dem ersten Shell-Befehl: leer statt 'nicht gefunden'", r)
+shutil.rmtree(EIGEN)
+os.rename(BEISEITE, EIGEN)
 r = dispatch(action="read", path=T + "/v_datei")
 check("GEHEIM" not in r and r.startswith("GESPERRT"), "Verweis auf Dienstdatei: nicht lesbar", r)
 r = dispatch(action="write", path=T + "/v_datei", content="X")

@@ -203,6 +203,68 @@ def _aufgeloest(freigaben: list[dict]) -> dict:
     return aus
 
 
+_ZEILE_KOMMENTAR = re.compile(r"\bz(\d{1,4})$")
+
+
+def nutzung_lesen(liste: list) -> dict:
+    """{Zeile der Datei: {verbindungen, bytes, regeln}} aus ``nft -j`` der Kette out.
+
+    Jede Freigabe/Blockade traegt seit 2026-12-09 einen Zaehler und im Kommentar
+    "<benutzer> z<nr>" (``ausgang.sh``). Die Freigaben stehen HINTER
+    "established", gezaehlt werden also neue Verbindungen. Regeln ohne Marke
+    (Satz von vor der Umstellung) fehlen – leeres Ergebnis heisst dann "unbekannt",
+    nicht "ungenutzt"."""
+    aus: dict = {}
+    for o in liste or []:
+        r = o.get("rule") if isinstance(o, dict) else None
+        if not isinstance(r, dict):
+            continue
+        m = _ZEILE_KOMMENTAR.search(str(r.get("comment") or ""))
+        if not m:
+            continue
+        z = next((a["counter"] for a in r.get("expr") or [] if isinstance(a, dict) and isinstance(a.get("counter"), dict)), None)
+        if z is None:
+            continue
+        e = aus.setdefault(int(m.group(1)), {"verbindungen": 0, "bytes": 0, "regeln": 0})
+        e["verbindungen"] += int(z.get("packets") or 0)
+        e["bytes"] += int(z.get("bytes") or 0)
+        e["regeln"] += 1
+    return aus
+
+
+def _zaehler_seit() -> float:
+    """Seit wann zaehlen die Zaehler: letztes Anwenden (Ablage) bzw. Systemstart."""
+    t = 0.0
+    try:
+        t = ABLAGE.stat().st_mtime
+    except OSError:
+        pass
+    try:
+        for z in Path("/proc/stat").read_text().splitlines():
+            if z.startswith("btime "):
+                t = max(t, float(z.split()[1]))
+    except (OSError, ValueError, IndexError):
+        pass
+    return t
+
+
+def _nutzung() -> dict:
+    try:
+        r = _lauf(["nft", "-j", "list", "chain", "inet", TABELLE, "out"], timeout=20)
+        liste = json.loads(r.stdout)["nftables"] if r.returncode == 0 else []
+    except Exception:  # noqa: BLE001
+        return {"nutzung": {}, "zaehler_seit": 0.0, "zaehler_zur_konf": False}
+    # Die Zeilennummern gehoeren zu dem Text, aus dem der geladene Satz entstand.
+    # Wurde die Konfiguration danach geaendert, ohne anzuwenden, zeigen sie auf
+    # andere Zeilen – dann keine Zuordnung (leer), statt einer falschen.
+    try:
+        passt = ABLAGE.stat().st_mtime >= KONF.stat().st_mtime
+    except OSError:
+        passt = False
+    nutzung = {str(k): v for k, v in nutzung_lesen(liste).items()} if passt else {}
+    return {"nutzung": nutzung, "zaehler_seit": _zaehler_seit(), "zaehler_zur_konf": passt}
+
+
 def status(stunden=STUNDEN_VORGABE, seit=None) -> dict:
     try:
         stunden = max(1, min(MAX_STUNDEN, int(stunden)))
@@ -243,6 +305,7 @@ def status(stunden=STUNDEN_VORGABE, seit=None) -> dict:
     erg.update(freigaben_lesen(text))
     erg["aufgeloest"] = _aufgeloest(erg["freigaben"])
     erg.update(_geladen())
+    erg.update(_nutzung())
     return erg
 
 

@@ -196,7 +196,7 @@ _regel() {
 # keiner.
 _laden() {
     [[ -f "$KONF" ]] || fehler "Konfiguration fehlt: $KONF (Vorlage: deploy/security/ausgang.conf.beispiel)"
-    local zeile nr=0 wort benutzer proto ports ziele rest wer was name urteil
+    local zeile nr=0 wort benutzer proto ports ziele rest wer was name urteil notiz
     while IFS= read -r zeile || [[ -n "$zeile" ]]; do
         nr=$((nr + 1))
         zeile="${zeile%%#*}"
@@ -234,16 +234,23 @@ _laden() {
         elif [[ "$ports" == "-" ]]; then was="meta l4proto $proto"
         else was="$proto dport { ${ports//,/, } }"; fi
         # Eine Freigabe laesst durch; eine Blockade verwirft gezaehlt (der Zaehler
-        # zeigt in `nft list`, dass sie greift – eine Protokollzeile gibt es nicht)
-        if [[ "$wort" == "erlaube" ]]; then urteil="accept"; else urteil="counter drop"; fi
+        # zeigt in `nft list`, dass sie greift – eine Protokollzeile gibt es nicht).
+        # Seit 2026-12-09 zaehlt auch jede Freigabe: sie steht HINTER "established",
+        # zaehlt also neue Verbindungen. Ohne Zaehler liess sich nicht sagen, ob eine
+        # Freigabe noch gebraucht wird (ECHT 09.12.: zwei ungenutzte nur aus der
+        # Konfiguration erschlossen). Der Kommentar traegt die Zeile der Datei
+        # ("<benutzer> z<nr>"), damit backend/broker/ausgang.py die Zaehler der
+        # Freigabe zuordnet – eine Zeile kann mehrere Regeln ergeben (Namen).
+        if [[ "$wort" == "erlaube" ]]; then urteil="counter accept"; else urteil="counter drop"; fi
+        notiz="$benutzer z$nr"
         if [[ "$ziele" == "*" ]]; then
-            _regel "$wort" "$wer$was $urteil comment \"$benutzer\""
+            _regel "$wort" "$wer$was $urteil comment \"$notiz\""
         elif [[ -n "$ZIEL_IP" ]]; then
-            _regel "$wort" "${wer}ip daddr { $ZIEL_IP } $was $urteil comment \"$benutzer\""
+            _regel "$wort" "${wer}ip daddr { $ZIEL_IP } $was $urteil comment \"$notiz\""
         fi
         for name in ${ZIEL_NAMEN[@]+"${ZIEL_NAMEN[@]}"}; do
             [[ " ${MENGEN[*]-} " == *" $name "* ]] || MENGEN+=("$name")
-            _regel "$wort" "${wer}ip daddr @$(_menge "$name") $was $urteil comment \"$benutzer\""
+            _regel "$wort" "${wer}ip daddr @$(_menge "$name") $was $urteil comment \"$notiz\""
         done
     done < "$KONF"
 }

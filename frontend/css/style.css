@@ -5696,6 +5696,20 @@ body.light .kb-cl-spanne { color: #5b6678; }
 .af-sort { text-transform: inherit; letter-spacing: inherit; }
 /* Ruhender Kopf: dass man ihn anklicken kann, sieht man ihm sonst nicht an */
 .af-ruht { opacity: 0.55; }
+/* KI-Analyse: Risiko als umrandete Marke – die Farbe traegt nur den Rand, die
+   Schrift bleibt in der Textfarbe (Signalfarben als Schrift halten den Kontrast nicht) */
+.af-ki { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.af-ki-text { font-size: 0.85rem; white-space: pre-wrap; color: var(--text-primary); }
+.af-ki-risiko { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 2px solid var(--border);
+    color: var(--text-primary); font-size: 0.75rem; white-space: nowrap; }
+.af-ki-niedrig { border-color: var(--success); }
+.af-ki-mittel { border-color: var(--warning); }
+.af-ki-hoch { border-color: var(--danger); font-weight: 600; }
+/* Die Begruendung ist der laengste Text der Zeile – ohne Mindestbreite wird sie zur Wortsaeule */
+.af-ki-grund { min-width: 220px; width: 34%; }
+/* Regeln brechen an jeder Stelle um, sonst schieben lange Adresslisten die Begruendung aus dem Bild */
+.af-ki .af-tabelle code { white-space: normal; overflow-wrap: anywhere; }
+.af-ki-regel { min-width: 190px; }
 
 /* Zustände */
 .kb-loading {

@@ -12407,6 +12407,19 @@ async def broker_ausgang(request: Request, user: str = Depends(require_local_aut
                         status_code=200 if res.get("ok") else 409)
 
 
+@app.post("/api/broker/ausgang/ki-analyse")
+async def broker_ausgang_ki_analyse(request: Request, user: str = Depends(require_local_auth)):
+    """KI-Analyse des Ausgangsfilters mit Optimierungsvorschlag (Admin,
+    ``backend/ausgang_ki.py``): Befunde ohne Modell, Bewertung und Zeilenvorschlaege
+    eines INTERNEN Modells, jede neue Zeile und das Ergebnis vom Skript geprueft.
+    Schreibt nichts – uebernommen wird in der Oberflaeche, angewandt mit
+    Freigabe-Code. Fehler kommen als Kennung (``fehler``/``ki_fehler``)."""
+    from backend import ausgang_ki
+    sprache = str(request.cookies.get("jarvis_lang") or "de")[:2]
+    erg = await ausgang_ki.analyse(user, sprache if sprache in ausgang_ki.SPRACHEN else "de")
+    return JSONResponse(erg, status_code=200 if erg.get("ok") else 502)
+
+
 @app.get("/api/broker/grub/status")
 async def broker_grub_status(request: Request, user: str = Depends(require_local_auth)):
     """GRUB-Kennwort (Haertung D6): verfuegbar, eingerichtet, geschuetzt, Hinweise.

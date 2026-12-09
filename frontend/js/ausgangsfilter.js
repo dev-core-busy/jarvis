@@ -346,6 +346,11 @@
             an('af-neu-laden', function () { self.laden(); });
             an('af-warnung-weg', function () { self.warnungZuruecksetzen(); });
             an('af-leeren', function () { self.listeLeeren(); });
+            an('af-ki-start', function () { self.kiAnalyse(); });
+            var ki = $('af-ki-ergebnis');
+            if (ki) ki.addEventListener('click', function (e) {
+                if (e.target.closest('#af-ki-uebernehmen')) self.kiUebernehmen();
+            });
             // Beide Tabellen gehen ueber denselben Stand (Stellen in _stand.zeilen)
             TABELLEN.forEach(function (tb) {
                 var tab = $(tb.id);
@@ -825,6 +830,125 @@
             this._namenZeigen();
         },
 
+        // ── KI-Analyse (2026-12-09, backend/ausgang_ki.py) ───────────────────
+        // Befunde rechnet der Server ohne Modell; Bewertung und Vorschlaege kommen
+        // von einem INTERNEN Modell, jede Zeile vom Skript geprueft. Gespeichert
+        // wird hier nie: "In die Tabelle uebernehmen" ersetzt nur die Bearbeitung,
+        // angewandt wird wie immer mit Freigabe-Code.
+        kiAnalyse: function () {
+            var self = this, knopf = $('af-ki-start'), box = $('af-ki-ergebnis');
+            // Bewusst doppelt zum gesperrten Knopf: ein Aufruf aus dem Code geht an ihm vorbei
+            if (!box || this._kiLaeuft) return Promise.resolve();
+            this._kiLaeuft = true;
+            if (knopf) knopf.disabled = true;
+            box.style.display = '';
+            box.innerHTML = '<div class="kb-hint" style="margin:0;"><span class="jv-pkg-spin"></span> '
+                + esc(T('af.ki.laeuft', 'Die Freigaben werden analysiert … das interne Modell braucht dafür einige Minuten.')) + '</div>';
+            return fetch('/api/broker/ausgang/ki-analyse', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: '{}' })
+                .then(function (r) { return r.json().catch(function () { return { ok: false, fehler: 'antwort' }; }); })
+                .catch(function () { return { ok: false, fehler: 'netz' }; })
+                .then(function (d) {
+                    self._ki = d;
+                    self._kiZeigen(d);
+                    self._kiLaeuft = false;
+                    if (knopf) knopf.disabled = false;
+                    return d;
+                });
+        },
+
+        _kiText: function (art, wert, fallback) {
+            return esc(T('af.ki.' + art, fallback)).replace('{wert}', esc(wert == null ? '' : wert));
+        },
+
+        _kiZeigen: function (d) {
+            var box = $('af-ki-ergebnis');
+            if (!box || !d) return;
+            var self = this, h = '';
+            if (!d.ok) {
+                box.innerHTML = '<div class="sec-ssh-result fehler">'
+                    + esc(T('af.ki.f_' + (d.fehler || 'status_fehlt'), T('af.ki.f_status_fehlt', 'Der Zustand des Filters ließ sich nicht abfragen.'))) + '</div>';
+                return;
+            }
+            // Nutzung: ohne Zaehler ist "ungenutzt" nicht entscheidbar – das steht oben
+            // Unter einer Stunde stuende "seit 0 Stunden" da (DEV 09.12.)
+            h += '<div class="kb-hint" style="margin:0 0 6px;">' + (d.zaehler_zur_konf
+                ? ((d.laufzeit_stunden || 0) < 1
+                    ? esc(T('af.ki.zaehlt_kurz', 'Nutzung je Freigabe gezählt seit weniger als einer Stunde – eine 0 sagt noch nichts.'))
+                    : esc(T('af.ki.zaehlt', 'Nutzung je Freigabe gezählt seit {h} Stunden.').replace('{h}', Math.round(d.laufzeit_stunden))))
+                : esc(T('af.ki.zaehlt_nicht', 'Wie oft eine Freigabe benutzt wird, ist noch unbekannt – der Filter zählt mit, sobald er einmal gespeichert und angewendet wurde.'))) + '</div>';
+            if (d.bewertung) {
+                h += '<div style="font-size:0.82rem;font-weight:600;margin:6px 0 4px;">' + esc(T('af.ki.bewertung', 'Einschätzung'))
+                    + (d.modell ? ' <span class="af-unter">(' + esc(d.modell) + ')</span>' : '') + '</div>'
+                    + '<div class="af-ki-text">' + esc(d.bewertung) + '</div>';
+            }
+            var bef = d.befunde || [];
+            h += '<div style="font-size:0.82rem;font-weight:600;margin:10px 0 4px;">' + esc(T('af.ki.befunde', 'Befunde')) + '</div>';
+            if (!bef.length) h += '<div class="kb-hint" style="margin:0;">' + esc(T('af.ki.keine_befunde', 'Keine Auffälligkeiten.')) + '</div>';
+            else {
+                h += '<div class="af-box"><table class="audit-table af-tabelle"><thead><tr><th>' + esc(T('af.ki.sp_zeile', 'Zeile')) + '</th><th>'
+                    + esc(T('af.ki.sp_regel', 'Regel')) + '</th><th>' + esc(T('af.ki.sp_befund', 'Befund')) + '</th></tr></thead><tbody>';
+                bef.forEach(function (b) {
+                    h += '<tr><td>' + esc(b.zeile == null ? '–' : b.zeile) + '</td><td><code>' + esc(b.text) + '</code></td><td>'
+                        + self._kiText('b_' + b.art, b.wert, b.art) + '</td></tr>';
+                });
+                h += '</tbody></table></div>';
+            }
+            if (d.ki_fehler) {
+                h += '<div class="sec-ssh-result fehler" style="margin-top:8px;">' + esc(T('af.ki.f_' + d.ki_fehler, T('af.ki.f_modell_fehler', 'Das Modell hat nicht geantwortet – die Befunde oben gelten trotzdem.')))
+                    + (d.ki_detail ? ' (' + esc(d.ki_detail) + ')' : '') + '</div>';
+            }
+            var vs = d.vorschlaege || [];
+            if (!d.ki_fehler) {
+                h += '<div style="font-size:0.82rem;font-weight:600;margin:10px 0 4px;">' + esc(T('af.ki.vorschlaege', 'Vorschläge')) + '</div>';
+                if (!vs.length) h += '<div class="kb-hint" style="margin:0;">' + esc(T('af.ki.keine_vorschlaege', 'Das Modell schlägt keine Änderung vor.')) + '</div>';
+            }
+            if (vs.length) {
+                h += '<div class="af-box"><table class="audit-table af-tabelle"><thead><tr><th>' + esc(T('af.ki.sp_aktion', 'Änderung')) + '</th><th>'
+                    + esc(T('af.ki.sp_zeile', 'Zeile')) + '</th><th>' + esc(T('af.ki.sp_vorher', 'Bisher')) + '</th><th>' + esc(T('af.ki.sp_nachher', 'Neu'))
+                    + '</th><th>' + esc(T('af.ki.sp_risiko', 'Risiko')) + '</th><th>' + esc(T('af.ki.sp_grund', 'Begründung')) + '</th></tr></thead><tbody>';
+                vs.forEach(function (v) {
+                    var risiko = v.gueltig
+                        ? '<span class="af-ki-risiko af-ki-' + esc(v.risiko) + '">' + esc(T('af.ki.r_' + v.risiko, v.risiko)) + '</span>'
+                        : esc(T('af.ki.verworfen', 'verworfen')) + ': ' + esc(T('af.ki.v_' + v.fehler, v.fehler) + (v.meldung ? ' – ' + v.meldung : ''));
+                    h += '<tr' + (v.gueltig ? '' : ' class="af-ruht"') + '><td>' + esc(T('af.ki.a_' + v.aktion, v.aktion)) + '</td><td>'
+                        + esc(v.zeile == null ? '–' : v.zeile) + '</td><td class="af-ki-regel">' + (v.alt ? '<code>' + esc(v.alt) + '</code>' : '–') + '</td><td class="af-ki-regel">'
+                        + (v.neu ? '<code>' + esc(v.neu) + '</code>' : '–') + '</td><td>' + risiko + '</td><td class="af-ki-grund">' + esc(v.grund) + '</td></tr>';
+                });
+                h += '</tbody></table></div>';
+            }
+            if (d.neu_gueltig === true) {
+                h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">'
+                    + '<button type="button" id="af-ki-uebernehmen" class="sec-btn">' + esc(T('af.ki.uebernehmen', 'In die Tabelle übernehmen')) + '</button>'
+                    + '<span class="kb-hint" style="margin:0;">' + esc(T('af.ki.uebernehmen_hinweis', 'Übernimmt alle gültigen Vorschläge in die Tabelle – gespeichert wird erst mit „Speichern und anwenden“.')) + '</span></div>';
+            } else if (d.neu_gueltig === false) {
+                h += '<div class="sec-ssh-result fehler" style="margin-top:8px;">' + esc(T('af.ki.neu_ungueltig', 'Zusammen ergeben die Vorschläge keine gültige Konfiguration – nichts zum Übernehmen.'))
+                    + (d.neu_fehler ? ' (' + esc(d.neu_fehler) + ')' : '') + '</div>';
+            }
+            h += '<div id="af-ki-result" class="sec-ssh-result" style="display:none;margin-top:6px;"></div>';
+            box.innerHTML = h;
+            box.style.display = '';
+        },
+
+        kiUebernehmen: function () {
+            var d = this._ki;
+            if (!d || d.neu_gueltig !== true || !d.neu_text || !this._stand) return false;
+            // Ungespeicherte Eingaben in der Tabelle gingen verloren – vorher fragen
+            this._ausTabelle();
+            var bearbeitet = this._daten && zusammensetzen(this._stand) !== (function (t) {
+                var z = zerlegen(t); z.zeilen = zusammenfassen(z.zeilen); return zusammensetzen(z);
+            })(this._daten.text);
+            if (bearbeitet && !window.confirm(T('af.ki.frage_ersetzen', 'Die Tabelle enthält ungespeicherte Änderungen. Durch den Vorschlag ersetzen?'))) return false;
+            var z = zerlegen(d.neu_text);
+            z.zeilen = zusammenfassen(z.zeilen);
+            this._stand = z;
+            var m = $('af-modus');
+            if (m) m.value = z.modus === 'sperre' ? 'sperre' : 'protokoll';
+            this._tabelle();
+            this._trefferZeigen(this._daten);
+            this._ergebnis('ok', T('af.ki.uebernommen', 'Vorschlag in die Tabelle übernommen – noch nicht gespeichert. Prüfen, dann „Speichern und anwenden“.'), 'af-ki-result');
+            return true;
+        },
+
         _ergebnis: function (art, text, id) {
             var el = $(id || 'af-result');
             if (!el) return;
@@ -940,6 +1064,7 @@
             Af._tabelle();
             Af._trefferZeigen(Af._daten);
             Af._geleertZeigen(Af._daten);
+            if (Af._ki && !Af._kiLaeuft) Af._kiZeigen(Af._ki);
         }
     });
 })();

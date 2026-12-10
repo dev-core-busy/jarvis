@@ -281,6 +281,178 @@ function klick(w, el, was) {
           text.includes('alles gut') && !text.includes('Kein Eingriff nötig') && !text.includes('Fehlern gezeigt'));
     state.letzter = null;
 
+    // ════════════════════════════════════════════════════════════════════
+    section('9. Mehrere Konfigurationen (2026-12-10)');
+    // Eigene Attrappe mit der Antwortform von main.jira_loesungsarchiv_lesen
+    // (+ la.zustand): konfig, konfigurationen, belegt. Routen ueber den PFAD,
+    // die Konfiguration kommt aus ``?konfig=``.
+    const k = {
+        calls: [], confirm: true,
+        konf: {
+            standard: { name: '', aktiv: true, bereiche: ['PRJA'], start: '2026-09-01', schwelle: 5, je_lauf: 300,
+                        cron: '30 2 * * *', gruppen: ['g1'] },
+            abcd1234: { name: 'Team B', aktiv: false, bereiche: ['PRJB'], start: '2026-09-01', schwelle: 2, je_lauf: 300,
+                        cron: '0 3 * * *', gruppen: ['g2'] },
+        },
+        wartet: {},
+    };
+    const nameVon = (id) => k.konf[id].name || 'Lösungsarchiv';
+    function kFetch(url, opts) {
+        const voll = String(url);
+        const u = voll.split('?')[0];
+        const q = new URLSearchParams(voll.split('?')[1] || '');
+        const method = (opts && opts.method) || 'GET';
+        let body = null;
+        try { body = opts && opts.body ? JSON.parse(opts.body) : null; } catch (e) { body = null; }
+        k.calls.push({ method, url: u, voll, body });
+        const j = (data) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(data),
+                                              text: () => Promise.resolve('') });
+        if (u === '/api/jira/admin/loesungsarchiv/bereiche') return j({ ok: true, bereiche: JIRA });
+        if (u === '/api/jira/admin/loesungsarchiv' && method === 'GET') {
+            const kid = k.konf[q.get('konfig')] ? q.get('konfig') : 'standard';
+            const belegt = {};
+            Object.keys(k.konf).forEach((x) => { if (x !== kid) k.konf[x].bereiche.forEach((b) => { belegt[b] = nameVon(x); }); });
+            return j({ ok: true, konfig: kid, einstellungen: k.konf[kid], gruppen: state.gruppen,
+                       konfigurationen: Object.keys(k.konf).map((x) => ({ id: x, name: k.konf[x].name, aktiv: k.konf[x].aktiv,
+                                                                          bereiche: k.konf[x].bereiche, laeuft: false,
+                                                                          wartet: !!k.wartet[x] })),
+                       belegt, tickets_verarbeitet: 0, eintraege: 0, veroeffentlicht: 0, letzter_lauf: null,
+                       naechster_lauf: null, laeuft: null, wartet: k.wartet[kid] || null, ablage: null });
+        }
+        if (u === '/api/jira/admin/loesungsarchiv' && method === 'POST') {
+            k.konf[body.konfig] = Object.assign({}, k.konf[body.konfig], body);
+            return j({ ok: true, einstellungen: k.konf[body.konfig] });
+        }
+        if (u === '/api/jira/admin/loesungsarchiv/konfig' && method === 'POST') {
+            k.konf.ffff0001 = { name: body.name, aktiv: false, bereiche: [], start: '', schwelle: 10, je_lauf: 300,
+                                cron: '30 2 * * *', gruppen: [] };
+            return j({ ok: true, id: 'ffff0001', einstellungen: k.konf.ffff0001 });
+        }
+        if (u.indexOf('/api/jira/admin/loesungsarchiv/konfig/') === 0 && method === 'DELETE') {
+            delete k.konf[decodeURIComponent(u.split('/').pop())];
+            return j({ ok: true, entfernt: 4, papierkorb: 'x' });
+        }
+        if (u === '/api/jira/admin/loesungsarchiv/start') return j({ ok: true, started: true, wartet: true });
+        if (u === '/api/jira/admin/loesungsarchiv/stopp') return j({ ok: true, stopp: true });
+        return j({ ok: true, global: [], eigene: [] });
+    }
+    const dom9 = makeDom(state);
+    const w9 = dom9.window, d9 = dom9.window.document;
+    w9.fetch = kFetch;
+    w9.confirm = () => { k.confirmGefragt = true; return k.confirm; };
+    w9.JiraManager.onShow();
+    await sleep(200);
+    const knoepfe = () => Array.from(d9.querySelectorAll('#jlarch-konfig-liste [data-larch-konfig]'));
+    const knopf = (id) => knoepfe().find((b) => b.getAttribute('data-larch-konfig') === id) || null;
+    check('(Positivkontrolle) Konfigurationsliste gezeichnet', knoepfe().length === 2,
+          String(knoepfe().length));
+    if (knoepfe().length !== 2) { console.log('Konfigurationsliste fehlt – NICHT PRUEFBAR'); process.exit(2); }
+    check('erste Konfiguration gewaehlt und ohne Namen "Lösungsarchiv" genannt',
+          knopf('standard').getAttribute('aria-pressed') === 'true' && /Lösungsarchiv/.test(knopf('standard').textContent),
+          knopf('standard').textContent);
+    check('Liste nennt Zustand und Bereiche', /ausgeschaltet · PRJB/.test(knopf('abcd1234').textContent),
+          knopf('abcd1234').textContent);
+    check('die erste hat keinen Loesch-Knopf', d9.getElementById('jlarch-konfig-del').style.display === 'none');
+    const vB = vorschlag(d9, 'jlarch-bereiche-vorschlaege', 'PRJB');
+    check('⚠ Bereich einer anderen Konfiguration ist gesperrt und nennt sie',
+          !!vB && vB.disabled && /gehört zu „Team B“/.test(vB.textContent), vB && vB.outerHTML);
+    klick(w9, vB, 'gesperrter Vorschlag PRJB');
+    check('⚠ ein Klick darauf uebernimmt ihn nicht', chips(d9, 'jlarch-bereiche-liste').join(',') === 'PRJA',
+          chips(d9, 'jlarch-bereiche-liste'));
+    d9.getElementById('jlarch-bereich-neu').value = 'PRJB';
+    klick(w9, d9.getElementById('jlarch-bereich-add'), 'Hinzufuegen');
+    const fe = d9.getElementById('jlarch-bereich-fehler');
+    check('⚠ eingetippt: abgewiesen mit Grund', chips(d9, 'jlarch-bereiche-liste').join(',') === 'PRJA'
+          && fe.style.display !== 'none' && /Team B/.test(fe.textContent), fe.textContent);
+
+    // Wechsel
+    k.calls.length = 0;
+    klick(w9, knopf('abcd1234'), 'Konfiguration Team B');
+    await sleep(150);
+    const gk = k.calls.find((c) => c.method === 'GET' && c.url === '/api/jira/admin/loesungsarchiv');
+    check('⚠ Wechsel laedt die gewaehlte Konfiguration (?konfig=)', !!gk && /konfig=abcd1234/.test(gk.voll), gk && gk.voll);
+    check('Formular zeigt ihre Einstellungen', d9.getElementById('jlarch-name').value === 'Team B'
+          && chips(d9, 'jlarch-bereiche-liste').join(',') === 'PRJB' && d9.getElementById('jlarch-schwelle').value === '2'
+          && d9.getElementById('jlarch-aktiv').checked === false,
+          [d9.getElementById('jlarch-name').value, chips(d9, 'jlarch-bereiche-liste')].join('|'));
+    check('ihr Knopf ist gewaehlt, Loeschen sichtbar',
+          knopf('abcd1234').getAttribute('aria-pressed') === 'true' && d9.getElementById('jlarch-konfig-del').style.display === '');
+    check('jetzt ist PRJA gesperrt (gehoert zur ersten)', !!vorschlag(d9, 'jlarch-bereiche-vorschlaege', 'PRJA')
+          && vorschlag(d9, 'jlarch-bereiche-vorschlaege', 'PRJA').disabled);
+
+    // Speichern, Start, Stopp tragen die Konfiguration
+    d9.getElementById('jlarch-name').value = 'Team Bravo';
+    d9.getElementById('jlarch-name').dispatchEvent(new w9.Event('input', { bubbles: true }));
+    check('geaenderter Name gilt als ungespeichert', d9.getElementById('jlarch-ungespeichert').style.display === '');
+    k.calls.length = 0;
+    await w9.JiraManager.saveArchiv();
+    const ps = k.calls.find((c) => c.method === 'POST' && c.url === '/api/jira/admin/loesungsarchiv');
+    check('⚠ Speichern schickt Konfiguration und Namen', !!ps && ps.body.konfig === 'abcd1234' && ps.body.name === 'Team Bravo'
+          && JSON.stringify(ps.body.bereiche) === '["PRJB"]', ps && JSON.stringify(ps.body));
+    k.calls.length = 0;
+    await w9.JiraManager.runArchiv();
+    const rs = k.calls.find((c) => c.url === '/api/jira/admin/loesungsarchiv/start');
+    check('⚠ Start nennt die Konfiguration', !!rs && /konfig=abcd1234/.test(rs.voll), rs && rs.voll);
+    check('eingereiht: Meldung sagt es', /Eingereiht/.test(d9.getElementById('jlarch-status').textContent),
+          d9.getElementById('jlarch-status').textContent);
+
+    // wartet
+    k.wartet.abcd1234 = { auf: 'Lösungsarchiv' };
+    await w9.JiraManager.loadArchiv();
+    const zt9 = d9.getElementById('jlarch-zustand');
+    check('⚠ wartender Lauf: drehender Kreis und auf wen', !!zt9.querySelector('.jv-pkg-spin')
+          && /wartet, bis „Lösungsarchiv“ fertig ist/.test(zt9.textContent), zt9.textContent.slice(0, 160));
+    const st9 = d9.getElementById('jlarch-stop');
+    check('wartend: Start gesperrt, Absagen angeboten', d9.getElementById('jlarch-run').disabled
+          && st9.style.display === '' && /absagen/.test(st9.textContent), st9.textContent);
+    k.calls.length = 0;
+    await w9.JiraManager.stopArchiv();
+    const ss = k.calls.find((c) => c.url === '/api/jira/admin/loesungsarchiv/stopp');
+    check('⚠ Absagen nennt die Konfiguration, Meldung passt', !!ss && /konfig=abcd1234/.test(ss.voll)
+          && /abgesagt/.test(d9.getElementById('jlarch-status').textContent), ss && ss.voll);
+    delete k.wartet.abcd1234;
+    clearTimeout(w9.JiraManager._archivTimer);
+
+    // ungespeicherte Aenderung + Wechsel
+    await w9.JiraManager.loadArchiv();
+    klick(w9, vorschlag(d9, 'jlarch-gruppen-vorschlaege', 'g3'), 'Gruppe g3');
+    k.confirm = false; k.confirmGefragt = false;
+    klick(w9, knopf('standard'), 'Konfiguration standard');
+    await sleep(100);
+    check('⚠ ungespeichert: Rueckfrage, und bei Nein bleibt die Auswahl',
+          k.confirmGefragt && w9.JiraManager._larchKonfig === 'abcd1234'
+          && chips(d9, 'jlarch-gruppen-liste').indexOf('Leitung') >= 0);
+    k.confirm = true;
+
+    // neue Konfiguration
+    k.calls.length = 0;
+    d9.getElementById('jlarch-konfig-name-neu').value = '';
+    await w9.JiraManager.neueKonfig();
+    check('ohne Namen: kein Abruf, Hinweis', !k.calls.some((c) => c.url === '/api/jira/admin/loesungsarchiv/konfig'));
+    d9.getElementById('jlarch-konfig-name-neu').value = 'Team C';
+    await w9.JiraManager.neueKonfig();
+    const pn = k.calls.find((c) => c.method === 'POST' && c.url === '/api/jira/admin/loesungsarchiv/konfig');
+    check('⚠ Neue Konfiguration: Anlegen mit Namen, danach gewaehlt',
+          !!pn && pn.body.name === 'Team C' && w9.JiraManager._larchKonfig === 'ffff0001'
+          && knopf('ffff0001') && knopf('ffff0001').getAttribute('aria-pressed') === 'true'
+          && d9.getElementById('jlarch-name').value === 'Team C', pn && JSON.stringify(pn.body));
+
+    // loeschen
+    k.calls.length = 0;
+    k.confirm = false;
+    await w9.JiraManager.loescheKonfig();
+    check('Loeschen fragt nach; bei Nein kein Abruf', !k.calls.some((c) => c.method === 'DELETE'));
+    k.confirm = true;
+    await w9.JiraManager.loescheKonfig();
+    const pd = k.calls.find((c) => c.method === 'DELETE');
+    check('⚠ Loeschen trifft die gewaehlte und kehrt zur ersten zurueck',
+          !!pd && pd.url === '/api/jira/admin/loesungsarchiv/konfig/ffff0001' && w9.JiraManager._larchKonfig === 'standard'
+          && !knopf('ffff0001') && /4 Lösungen/.test(d9.getElementById('jlarch-status').textContent), pd && pd.url);
+    check('Loesch-Knopf traegt den Muelleimer', !!d9.querySelector('#jlarch-konfig-del .jv-ico-trash'));
+    w9.JiraManager.loescheKonfig();
+    check('die erste wird nie geloescht', !k.calls.some((c) => c.url === '/api/jira/admin/loesungsarchiv/konfig/standard'));
+    w9.close();
+
     console.log('\n\x1b[1mErgebnis: ' + ok + '/' + (ok + fail) + '\x1b[0m');
     w.close();
     process.exit(fail ? 1 : 0);

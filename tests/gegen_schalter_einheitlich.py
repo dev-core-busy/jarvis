@@ -53,7 +53,7 @@ PROBEN = [
     ("Inline-Groesse am Kaestchen kehrt zurueck", "html",
      'id="sec-guard-llm" />', 'id="sec-guard-llm" style="width:16px;height:16px;" />', 1),
     ("Schalter ohne Beschriftungstext", "html",
-     'data-i18n="jlarch.aktiv">Lösungsarchiv einschalten</span>', 'data-i18n="jlarch.aktiv"></span>', 1),
+     'data-i18n="jlarch.aktiv">Diese Konfiguration einschalten</span>', 'data-i18n="jlarch.aktiv"></span>', 1),
     ("Ausnahme verweist auf ein Kaestchen, das es nicht mehr gibt", "html",
      'id="sup-cf-personal"', 'id="sup-cf-persoenlich-neu"', 1),
     ("zweiter Schalter im Broker-Container", "html",

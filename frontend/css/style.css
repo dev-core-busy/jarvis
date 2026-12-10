@@ -5662,6 +5662,10 @@ body.light .kb-cl-spanne { color: #5b6678; }
     color: var(--text-primary); cursor: pointer; text-align: left; font: inherit; }
 .sec-ssh-vorschlag:hover:not(:disabled) { border-style: solid; border-color: var(--accent); background: rgba(var(--fg-rgb), 0.04); }
 .sec-ssh-vorschlag:disabled { cursor: default; opacity: 0.6; }
+/* Loesungsarchiv: gewaehlte Konfiguration (jira.js _archivKonfigZeigen). Durchgezogener
+   Rahmen in Akzentfarbe statt gestrichelt – dazu traegt der Knopf aria-pressed. */
+.jlarch-konfig-knopf[aria-pressed="true"] { border-style: solid; border-color: var(--accent); background: rgba(var(--fg-rgb), 0.06); }
+.jlarch-konfig-knopf[aria-pressed="true"] .sec-ssh-vs-netz { font-weight: 600; }
 .sec-ssh-vs-netz { font-family: monospace; font-size: 0.8rem; font-weight: 600; word-break: break-all; }
 .sec-ssh-vs-hinweis { font-size: 0.72rem; color: var(--text-secondary); }
 .sec-ssh-neu { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }

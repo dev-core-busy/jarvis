@@ -38,10 +38,14 @@ def main() -> int:
     arg = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     arg.add_argument("--anwenden", action="store_true",
                      help="wirklich schreiben (sonst nur zaehlen)")
-    anwenden = arg.parse_args().anwenden
+    arg.add_argument("--konfig", default="standard",
+                     help="Kennung der Konfiguration (Vorgabe: die erste, 'standard')")
+    argumente = arg.parse_args()
+    anwenden = argumente.anwenden
 
     from backend import loesungsarchiv as la
     try:
+        la._konfig.set(la.konfig_pruefen(argumente.konfig))
         erg = la.bestand_heilen(anwenden=anwenden)
     except la.LaufAktiv as e:
         print(f"ABBRUCH: {e}")
@@ -63,7 +67,7 @@ def main() -> int:
             print(f"Hinweis: Sperrdatei nicht nutzbar ({e}), --anwenden wuerde abbrechen.")
         return 0
     if erg["sicherung"]:
-        print(f"Sicherung: {la._wurzel() / erg['sicherung']}")
+        print(f"Sicherung: {la._ort() / erg['sicherung']}")
         print("Die Dateien in der Wissensdatenbank und der Index folgen im naechsten Lauf.")
     return 0
 

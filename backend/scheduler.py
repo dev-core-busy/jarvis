@@ -373,8 +373,12 @@ class CronManager:
                 # Ohne Agent (backend/loesungsarchiv.py): Modellaufrufe nur mit
                 # tools=[], der Ticketverlauf ist Fremdtext. Laeuft im
                 # Dienst-Loop, weil der Provider-Client daran haengt.
+                # Welche Konfiguration (seit 2026-12-10): steht im payload; ein
+                # Auftrag von vorher hat keinen und meint die erste.
                 from backend import loesungsarchiv
-                erg = await loesungsarchiv.lauf(ausloeser=ausloeser)
+                erg = await loesungsarchiv.lauf(
+                    ausloeser=ausloeser,
+                    konfig_id=str((job.get("payload") or {}).get("konfig") or loesungsarchiv.STANDARD))
                 result = str(erg.get("grund") or "")
                 # Der Lauf kennt seinen Ausgang selbst (ok = keine Fehler) –
                 # dieselbe Aussage wie "Letzter Lauf" im Loesungsarchiv. Ohne

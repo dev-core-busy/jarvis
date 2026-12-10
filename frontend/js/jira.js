@@ -122,6 +122,20 @@
             var lx = $('jlarch-stop'); if (lx) lx.addEventListener('click', this.stopArchiv.bind(this));
             var lb = $('jlarch-bereiche-laden');
             if (lb) lb.addEventListener('click', function () { Manager.loadArchivBereiche(); });
+            // Konfigurationen (seit 2026-12-10): Auswahl, Anlegen, Loeschen, Name.
+            var kl = $('jlarch-konfig-liste');
+            if (kl) kl.addEventListener('click', function (ev) {
+                var k = ev.target && ev.target.closest ? ev.target.closest('[data-larch-konfig]') : null;
+                if (k) Manager.waehleKonfig(k.getAttribute('data-larch-konfig'));
+            });
+            var kn = $('jlarch-konfig-neu'); if (kn) kn.addEventListener('click', function () { Manager.neueKonfig(); });
+            var knf = $('jlarch-konfig-name-neu');
+            if (knf) knf.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') { e.preventDefault(); Manager.neueKonfig(); }
+            });
+            var kd = $('jlarch-konfig-del'); if (kd) kd.addEventListener('click', function () { Manager.loescheKonfig(); });
+            var nm = $('jlarch-name');
+            if (nm) nm.addEventListener('input', function () { Manager._archivAuswahlZeigen(); });
             // Auswahllisten wie "Erlaubte Netze fuer SSH": EIN Zuhoerer je Container
             // (die Knoepfe entstehen beim Zeichnen neu).
             ['jlarch-bereiche-liste', 'jlarch-bereiche-vorschlaege',
@@ -933,9 +947,108 @@
            Bereich auch ohne Jira-Abruf (sonst stuende nach einem Jira-Ausfall
            ein leeres Feld da, und Speichern wuerde den Bereich loeschen). */
         _archivTimer: null,
+        // Gewaehlte Konfiguration (seit 2026-12-10). Jeder Abruf nennt sie –
+        // ohne ``konfig`` meint der Server die erste.
+        _larchKonfig: 'standard',
+        _larchKonfigs: [],
+        _larchBelegt: {},
+
+        _larchUrl: function (pfad) {
+            return pfad + '?konfig=' + encodeURIComponent(this._larchKonfig || 'standard');
+        },
+
+        _konfigName: function (k) {
+            return (k && k.name) || (k && k.id === 'standard'
+                ? t('jlarch.konfig_standard', 'Lösungsarchiv') : (k && k.id) || '');
+        },
+
+        _archivKonfigZeigen: function () {
+            var self = this;
+            var box = $('jlarch-konfig-liste'); if (!box) return;
+            box.innerHTML = this._larchKonfigs.map(function (k) {
+                var gewaehlt = k.id === self._larchKonfig;
+                var zust = k.laeuft ? t('jlarch.konfig_laeuft', 'Lauf aktiv')
+                    : k.wartet ? t('jlarch.konfig_wartet', 'wartet')
+                    : k.aktiv ? t('jlarch.konfig_an', 'eingeschaltet') : t('jlarch.konfig_aus', 'ausgeschaltet');
+                var bb = (k.bereiche || []).join(', ');
+                return '<button type="button" class="sec-ssh-vorschlag jlarch-konfig-knopf" data-larch-konfig="' + esc(k.id)
+                    + '" aria-pressed="' + (gewaehlt ? 'true' : 'false') + '">'
+                    + '<span class="sec-ssh-vs-netz">' + esc(self._konfigName(k)) + '</span>'
+                    + '<span class="sec-ssh-vs-hinweis">' + esc(zust + (bb ? ' · ' + bb : '')) + '</span></button>';
+            }).join('');
+            var del = $('jlarch-konfig-del');
+            if (del) {
+                del.style.display = this._larchKonfig !== 'standard' ? '' : 'none';
+                var ico = del.querySelector('.jlarch-konfig-del-ico');
+                if (ico && !ico.innerHTML && window.JarvisIcons) ico.innerHTML = window.JarvisIcons.trash();
+            }
+        },
+
+        waehleKonfig: function (id) {
+            if (!id || id === this._larchKonfig) return Promise.resolve();
+            // Ungespeicherte Auswahl nicht still verwerfen (Register: eine Arbeit,
+            // die beim Umschalten verschwindet, sieht wie ein Fehler aus).
+            if (this._archivGeaendert() && !window.confirm(t('jlarch.konfig_verwerfen',
+                'Die Änderungen an dieser Konfiguration sind noch nicht gespeichert. Trotzdem wechseln?'))) {
+                return Promise.resolve();
+            }
+            this._larchKonfig = id;
+            this._larchGespeichert = null;   // die neue Konfiguration fuellt das Formular
+            setStatus('jlarch-status', '');
+            // Suche und Fehlermeldung gehoerten zur vorigen Konfiguration.
+            var such = $('jlarch-bereich-neu'); if (such) such.value = '';
+            this._archivFehler('');
+            return this.loadArchiv();
+        },
+
+        neueKonfig: function () {
+            var feld = $('jlarch-konfig-name-neu');
+            var name = ((feld || {}).value || '').trim();
+            if (!name) {
+                setStatus('jlarch-konfig-status', t('jlarch.konfig_name_fehlt', 'Bitte einen Namen eingeben.'), 'error');
+                return Promise.resolve();
+            }
+            setStatus('jlarch-konfig-status', t('jlarch.konfig_lege_an', 'Lege an…'));
+            return fetch('/api/jira/admin/loesungsarchiv/konfig', {
+                method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({ name: name })
+            }).then(function (r) { return r.json(); })
+              .then(function (d) {
+                    if (!d || d.ok === false) throw new Error((d && (d.error || d.detail)) || 'Fehler');
+                    if (feld) feld.value = '';
+                    setStatus('jlarch-konfig-status', t('jlarch.konfig_angelegt',
+                        '✓ Angelegt – jetzt Bereiche und Wissensgruppen wählen und speichern.'), 'ok');
+                    Manager._larchGespeichert = null;
+                    Manager._larchKonfig = d.id;
+                    return Manager.loadArchiv();
+              })
+              .catch(function (e) { setStatus('jlarch-konfig-status', e.message, 'error'); });
+        },
+
+        loescheKonfig: function () {
+            var id = this._larchKonfig;
+            if (!id || id === 'standard') return Promise.resolve();
+            var k = this._larchKonfigs.filter(function (x) { return x.id === id; })[0] || { id: id };
+            if (!window.confirm(t('jlarch.konfig_del_frage',
+                'Konfiguration „{n}“ löschen? Ihre Lösungen werden aus der Wissensdatenbank entfernt, ihr Zeitplan entfällt. Der ausgewertete Bestand wird in den Papierkorb der privaten Ablage verschoben.',
+                { n: this._konfigName(k) }))) return Promise.resolve();
+            setStatus('jlarch-status', t('jlarch.konfig_loesche', 'Lösche…'));
+            return fetch('/api/jira/admin/loesungsarchiv/konfig/' + encodeURIComponent(id), {
+                method: 'DELETE', headers: authHeaders()
+            }).then(function (r) { return r.json(); })
+              .then(function (d) {
+                    if (!d || d.ok === false) throw new Error((d && (d.error || d.detail)) || 'Fehler');
+                    setStatus('jlarch-status', t('jlarch.konfig_geloescht', '✓ Gelöscht – {n} Lösungen aus der Wissensdatenbank entfernt.',
+                        { n: d.entfernt || 0 }), 'ok');
+                    Manager._larchKonfig = 'standard';
+                    Manager._larchGespeichert = null;
+                    return Manager.loadArchiv();
+              })
+              .catch(function (e) { setStatus('jlarch-status', e.message, 'error'); });
+        },
 
         loadArchiv: function () {
-            return fetch('/api/jira/admin/loesungsarchiv', { headers: authHeaders() })
+            return fetch(this._larchUrl('/api/jira/admin/loesungsarchiv'), { headers: authHeaders() })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     if (!d || d.ok === false) throw new Error((d && d.error) || 'Fehler');
@@ -946,6 +1059,11 @@
 
         _archivZeichnen: function (d) {
             var st = d.einstellungen || {};
+            // Der Server nennt, welche Konfiguration er geliefert hat – massgeblich.
+            if (d.konfig) this._larchKonfig = d.konfig;
+            this._larchKonfigs = d.konfigurationen || [];
+            this._larchBelegt = d.belegt || {};
+            this._archivKonfigZeigen();
             if ($('jlarch-aktiv')) $('jlarch-aktiv').checked = st.aktiv === true;
             if ($('jlarch-start')) $('jlarch-start').value = st.start || '';
             if ($('jlarch-schwelle')) $('jlarch-schwelle').value = st.schwelle != null ? st.schwelle : 10;
@@ -954,10 +1072,11 @@
             // Gewaehlt wird in Arbeitskopien; gespeichert erst mit "Speichern".
             // Ein Nachladen waehrend eines Laufs (alle 5 s) darf eine noch nicht
             // gespeicherte Auswahl NICHT ueberschreiben.
-            var gespeichert = { b: (st.bereiche || []).slice(), g: (st.gruppen || []).slice() };
+            var gespeichert = { b: (st.bereiche || []).slice(), g: (st.gruppen || []).slice(), n: st.name || '' };
             if (!this._larchGespeichert || !this._archivGeaendert()) {
                 this._larchBereiche = gespeichert.b.slice();
                 this._larchGruppen = gespeichert.g.slice();
+                if ($('jlarch-name')) $('jlarch-name').value = gespeichert.n;
             }
             this._larchGespeichert = gespeichert;
             this._larchGruppenListe = d.gruppen || [];
@@ -975,7 +1094,8 @@
             var g = this._larchGespeichert;
             if (!g) return false;
             return this._larchBereiche.join(' ') !== g.b.join(' ')
-                || this._larchGruppen.slice().sort().join(' ') !== g.g.slice().sort().join(' ');
+                || this._larchGruppen.slice().sort().join(' ') !== g.g.slice().sort().join(' ')
+                || (($('jlarch-name') || {}).value || '').trim() !== (g.n || '');
         },
 
         _chip: function (text, art, wert, titel) {
@@ -986,8 +1106,9 @@
                 + (window.JarvisIcons ? window.JarvisIcons.trash() : '') + '</button></span>';
         },
 
-        _vorschlag: function (art, wert, label, hinweis) {
-            return '<button type="button" class="sec-ssh-vorschlag" data-larch-dazu="' + esc(art) + '" data-wert="' + esc(wert) + '">'
+        _vorschlag: function (art, wert, label, hinweis, gesperrt) {
+            return '<button type="button" class="sec-ssh-vorschlag" data-larch-dazu="' + esc(art) + '" data-wert="' + esc(wert) + '"'
+                + (gesperrt ? ' disabled' : '') + '>'
                 + '<span class="sec-ssh-vs-netz">+ ' + esc(label) + '</span>'
                 + (hinweis ? '<span class="sec-ssh-vs-hinweis">' + esc(hinweis) + '</span>' : '') + '</button>';
         },
@@ -1016,7 +1137,12 @@
                 });
                 var zeigen = frei.slice(0, this.LARCH_VS_MAX);
                 var html = zeigen.map(function (b) {
-                    return self._vorschlag('bereich', b.key, b.key, b.name && b.name !== b.key ? b.name : '');
+                    // Ein Bereich gehoert zu genau EINER Konfiguration – der einer
+                    // anderen steht da, ist aber nicht waehlbar, und sagt, wo er steht.
+                    var wem = self._larchBelegt[b.key];
+                    var hinweis = b.name && b.name !== b.key ? b.name : '';
+                    if (wem) hinweis = (hinweis ? hinweis + ' · ' : '') + t('jlarch.belegt', 'gehört zu „{n}“', { n: wem });
+                    return self._vorschlag('bereich', b.key, b.key, hinweis, !!wem);
                 }).join('');
                 if (frei.length > zeigen.length) {
                     html += '<span class="sec-ssh-leer">' + esc(t('jlarch.vs_mehr', '… und {n} weitere – zum Eingrenzen oben suchen.',
@@ -1052,7 +1178,8 @@
 
         _archivAuswahlKlick: function (ev) {
             var b = ev.target && ev.target.closest ? ev.target.closest('[data-larch-weg],[data-larch-dazu]') : null;
-            if (!b) return;
+            // Gesperrt = Bereich einer anderen Konfiguration; nicht uebernehmen.
+            if (!b || b.disabled) return;
             var wert = b.getAttribute('data-wert') || '';
             var art = b.getAttribute('data-larch-weg') || b.getAttribute('data-larch-dazu');
             var liste = art === 'bereich' ? this._larchBereiche : this._larchGruppen;
@@ -1086,6 +1213,11 @@
             });
             var key = genau.length ? gross : passend.length === 1 ? passend[0].key
                 : (!alle.length && /^[A-Z][A-Z0-9_]{0,30}$/.test(gross)) ? gross : '';
+            if (key && this._larchBelegt[key]) {
+                this._archivFehler(t('jlarch.belegt_fehler', '„{s}“ gehört schon zur Konfiguration „{n}“ – ein Bereich kann nur in einer stehen.',
+                    { s: key, n: this._larchBelegt[key] }));
+                return;
+            }
             if (!key) {
                 this._archivFehler(passend.length > 1
                     ? t('jlarch.mehrdeutig', '„{s}“ passt auf {n} Bereiche – bitte unten anklicken oder genauer suchen.', { s: roh, n: passend.length })
@@ -1155,11 +1287,21 @@
             }
             // "Jetzt auswerten" und "Lauf beenden" folgen dem Zustand: waehrend
             // eines Laufs gibt es nichts zu starten, ohne Lauf nichts zu beenden.
+            if (d.wartet) {
+                // Laeufe mehrerer Konfigurationen gehen nacheinander: dieser ist
+                // eingereiht. Ebenfalls mit Kreis – es ist ein laufender Vorgang.
+                teile.push('<div><span class="jv-pkg-spin" aria-hidden="true"></span><b>' + esc(d.wartet.auf
+                    ? t('jlarch.wartet_auf', 'Lauf wartet, bis „{n}“ fertig ist', { n: d.wartet.auf })
+                    : t('jlarch.wartet', 'Lauf wartet auf seinen Start')) + '</b></div>');
+            }
             var kr = $('jlarch-run'), ks = $('jlarch-stop');
-            if (kr) kr.disabled = !!d.laeuft;
+            this._larchWartet = !!(d.wartet && !d.laeuft);
+            if (kr) kr.disabled = !!(d.laeuft || d.wartet);
             if (ks) {
-                ks.style.display = d.laeuft ? '' : 'none';
+                ks.style.display = d.laeuft || d.wartet ? '' : 'none';
                 ks.disabled = !!(d.laeuft && d.laeuft.stopp);
+                ks.textContent = d.wartet && !d.laeuft ? t('jlarch.stop_warten', 'Wartenden Lauf absagen')
+                    : t('jlarch.stop', 'Lauf beenden');
             }
             // Die Zeile steht IMMER da – auch ohne Lauf und waehrend eines
             // Laufs (dann der vorige). Fehlte sie, sahen lauter Nullen nach
@@ -1193,7 +1335,7 @@
             var aus = !((d.einstellungen || {}).aktiv === true);
             teile.push('<div>' + esc(t('jlarch.naechster', 'Nächster Lauf:')) + ' '
                 + esc(d.naechster_lauf && !aus ? zeit(d.naechster_lauf)
-                    : aus ? t('jlarch.ausgeschaltet', 'keiner – das Lösungsarchiv ist ausgeschaltet')
+                    : aus ? t('jlarch.ausgeschaltet', 'keiner – diese Konfiguration ist ausgeschaltet')
                     : t('jlarch.nicht_geplant', 'nicht geplant')) + '</div>');
             if (d.lesefehler) teile.push('<div style="color:var(--danger);">' + esc(d.lesefehler) + '</div>');
             // Wo die Dateien liegen: Zwischenablage (privat, nicht durchsuchbar)
@@ -1227,14 +1369,19 @@
             }
             el.innerHTML = teile.join('');
             // Waehrend eines Laufs nachziehen; danach endet das Nachfragen.
+            // Auch solange eine ANDERE Konfiguration laeuft oder wartet: deren
+            // Zustand steht in der Auswahlliste oben.
             clearTimeout(this._archivTimer);
-            if (d.laeuft) this._archivTimer = setTimeout(function () { Manager.loadArchiv(); }, 5000);
+            var irgendwo = d.laeuft || d.wartet || (d.konfigurationen || []).some(function (k) { return k.laeuft || k.wartet; });
+            if (irgendwo) this._archivTimer = setTimeout(function () { Manager.loadArchiv(); }, 5000);
         },
 
         _archivFormular: function () {
             var sw = parseInt(($('jlarch-schwelle') || {}).value, 10);
             var jl = parseInt(($('jlarch-je-lauf') || {}).value, 10);
             return {
+                konfig: this._larchKonfig || 'standard',
+                name: (($('jlarch-name') || {}).value || '').trim(),
                 aktiv: !!($('jlarch-aktiv') && $('jlarch-aktiv').checked),
                 bereiche: this._larchBereiche.slice(),
                 start: ($('jlarch-start') || {}).value || '',
@@ -1263,12 +1410,14 @@
 
         runArchiv: function () {
             setStatus('jlarch-status', t('jlarch.starte', 'Starte Auswertung…'));
-            return fetch('/api/jira/admin/loesungsarchiv/start', {
+            return fetch(this._larchUrl('/api/jira/admin/loesungsarchiv/start'), {
                 method: 'POST', headers: authHeaders()
             }).then(function (r) { return r.json(); })
               .then(function (d) {
                     if (!d || d.ok === false) throw new Error((d && (d.error || d.detail)) || 'Fehler');
-                    setStatus('jlarch-status', t('jlarch.gestartet', '✓ Auswertung läuft im Hintergrund.'), 'ok');
+                    setStatus('jlarch-status', d.wartet
+                        ? t('jlarch.gestartet_wartet', '✓ Eingereiht – der Lauf beginnt, sobald der laufende einer anderen Konfiguration fertig ist.')
+                        : t('jlarch.gestartet', '✓ Auswertung läuft im Hintergrund.'), 'ok');
                     setTimeout(function () { Manager.loadArchiv(); }, 1500);
               })
               .catch(function (e) { setStatus('jlarch-status', e.message, 'error'); });
@@ -1280,12 +1429,14 @@
             var knopf = $('jlarch-stop');
             if (knopf) knopf.disabled = true;
             setStatus('jlarch-status', t('jlarch.stoppe', 'Beende den Lauf…'));
-            return fetch('/api/jira/admin/loesungsarchiv/stopp', {
+            return fetch(this._larchUrl('/api/jira/admin/loesungsarchiv/stopp'), {
                 method: 'POST', headers: authHeaders()
             }).then(function (r) { return r.json(); })
               .then(function (d) {
                     if (!d || d.ok === false) throw new Error((d && (d.error || d.detail)) || 'Fehler');
-                    setStatus('jlarch-status', t('jlarch.gestoppt', '✓ Der Lauf endet nach dem aktuellen Ticket.'), 'ok');
+                    setStatus('jlarch-status', Manager._larchWartet
+                        ? t('jlarch.abgesagt', '✓ Der wartende Lauf ist abgesagt.')
+                        : t('jlarch.gestoppt', '✓ Der Lauf endet nach dem aktuellen Ticket.'), 'ok');
                     return Manager.loadArchiv();
               })
               .catch(function (e) {

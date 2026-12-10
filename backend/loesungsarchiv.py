@@ -103,6 +103,8 @@ import shutil
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime
 from pathlib import Path
 
@@ -154,18 +156,33 @@ _stopp_angefordert = False       # "Lauf beenden" – wirkt nach dem laufenden T
 _lauf_task = None                # Aufgabe des letzten Laufs, fuer ``beim_beenden`` –
                                  # bleibt danach stehen; ob sie laeuft, sagt done()
 BEENDEN_DECKEL = 10              # Sekunden; deutlich unter TimeoutStopSec des Dienstes
+# Mehrere Konfigurationen (seit 2026-12-10) laufen NACHEINANDER: der Modellserver
+# soll nie doppelt belastet werden, und Lauf-Zustand, Stopp-Marke und Fortschritt
+# oben bleiben damit eindeutig. Wer startet, waehrend eine andere laeuft, reiht
+# sich ein (FIFO) und wartet in ``_einreihen``.
+_lauf_konfig = ""                # Konfiguration des aktiven Laufs
+_warteschlange: list[str] = []   # wartende Konfigurationen, die erste ist dran
+_wartende: dict = {}             # Konfiguration -> wartende Aufgabe (fuer beim_beenden)
+_abgesagt: set = set()           # wartende Laeufe, die "Lauf beenden" abgesagt hat
+WARTEN_TAKT = 1.0                # Sekunden zwischen zwei Blicken auf die Schlange
 
 
-def anhalten() -> bool:
+def anhalten(konfig_id: str | None = None) -> bool:
     """Den laufenden Lauf nach dem aktuellen Ticket beenden (Knopf "Lauf
     beenden", seit 2026-11-02). Rueckgabe: ob ein Lauf aktiv war.
+
+    Mit ``konfig_id`` nur den Lauf DIESER Konfiguration; wartet sie noch in der
+    Schlange, wird ihr Lauf abgesagt, bevor er beginnt.
 
     ⚠ KOOPERATIV, NICHT ``task.cancel()``: ein Abbruch liefe an der Schranke am
     Ende vorbei (nichts kaeme in die Wissensdatenbank) und wuerfe den gerade
     bezahlten Modellaufruf weg. So endet der Lauf regulaer – Schranke, Index,
     "letzter Lauf" und Cron-Protokoll wie bei einem vollstaendigen Lauf."""
     global _stopp_angefordert
-    if not _lauf_aktiv:
+    if konfig_id is not None and konfig_id in _warteschlange:
+        _abgesagt.add(konfig_id)
+        return True
+    if not _lauf_aktiv or (konfig_id is not None and konfig_id != _lauf_konfig):
         return False
     _stopp_angefordert = True
     _lauf_info["stopp"] = True
@@ -187,13 +204,94 @@ def _wurzel() -> Path:
     return Path(__file__).resolve().parent.parent / "data" / "loesungsarchiv"
 
 
-def _ordner_anlegen() -> Path:
-    w = _wurzel()
-    (w / "entwuerfe").mkdir(parents=True, exist_ok=True)
+# ── Konfigurationen (seit 2026-12-10) ───────────────────────────────────────
+# Betreiber: "Weitere Konfigurationen ermoeglichen, in denen separate Jira-
+# Projekte und separate Wissensgruppen konfiguriert werden koennen (auch
+# Schwellwerte usw.)". Entscheidungen dazu:
+#   * GETRENNTER BESTAND je Konfiguration – eigene Eintraege, Zaehler,
+#     Entwuerfe, Vektoren und Sperre. Gleiche Probleme werden nur innerhalb
+#     einer Konfiguration zusammengezaehlt.
+#   * Ein Jira-Bereich gehoert zu GENAU EINER Konfiguration
+#     (``einstellungen_pruefen``) – sonst ginge jedes Ticket doppelt durchs
+#     Modell und laege doppelt in der Wissensdatenbank.
+#   * Name und Ein/Aus je Konfiguration; Laeufe NACHEINANDER (``lauf``).
+#
+# Die bisherige Konfiguration heisst ``STANDARD`` und behaelt ihren Ort
+# (``_wurzel()`` selbst) und ihren Auftrag ``AUFTRAG_ID`` – nichts wird
+# umgezogen, ein Update aendert am Bestand nichts. Weitere liegen unter
+# ``_wurzel()/konfig/<kennung>``. Welche gilt, sagt die ContextVar
+# ``_konfig``: alle Ablage-Funktionen lesen sie ueber ``_ort()``, ein Lauf
+# setzt sie fuer seine Aufgabe (``asyncio.to_thread`` und ``ensure_future``
+# nehmen den Kontext mit).
+
+STANDARD = "standard"
+_KID_RE = re.compile(r"^[a-f0-9]{8}$")
+MAX_KONFIGS = 20
+MAX_NAME = 60
+KONFIG_ORDNER = "konfig"
+PAPIERKORB = "papierkorb"
+_konfig: ContextVar[str] = ContextVar("loesungsarchiv_konfig", default=STANDARD)
+# Pruefen UND Schreiben der Einstellungen unter einer Sperre: zwei gleichzeitige
+# Speichervorgaenge koennten sonst denselben Bereich zwei Konfigurationen geben.
+_KONFIG_SPERRE = threading.RLock()
+
+
+def _ort(kid: str | None = None) -> Path:
+    """Ordner einer Konfiguration (Vorgabe: die gerade geltende)."""
+    k = kid or _konfig.get()
+    return _wurzel() if k == STANDARD else _wurzel() / KONFIG_ORDNER / k
+
+
+def konfig_pruefen(kid) -> str:
+    """Kennung einer VORHANDENEN Konfiguration oder ``ArchivFehler``."""
+    k = str(kid or STANDARD).strip()
+    if k == STANDARD:
+        return k
+    if not _KID_RE.match(k) or not (_ort(k) / "einstellungen.json").is_file():
+        raise ArchivFehler("Unbekannte Konfiguration des Lösungsarchivs.")
+    return k
+
+
+@contextmanager
+def konfig(kid):
+    """Fuer die Dauer des Blocks gilt diese Konfiguration."""
+    tok = _konfig.set(konfig_pruefen(kid))
     try:
-        os.chmod(w, 0o750)
-    except Exception:  # noqa: BLE001
-        pass
+        yield _konfig.get()
+    finally:
+        _konfig.reset(tok)
+
+
+def auftrag_id(kid: str | None = None) -> str:
+    """Kennung des Cron-Auftrags einer Konfiguration."""
+    k = kid or _konfig.get()
+    return AUFTRAG_ID if k == STANDARD else f"{AUFTRAG_ID}-{k}"
+
+
+def konfig_ids() -> list[str]:
+    """Alle Konfigurationen: ``STANDARD`` zuerst, dann nach Anlegezeit."""
+    ordner = _wurzel() / KONFIG_ORDNER
+    weitere = []
+    if ordner.is_dir():
+        for p in ordner.iterdir():
+            if _KID_RE.match(p.name) and (p / "einstellungen.json").is_file():
+                try:
+                    angelegt = float(json.loads((p / "einstellungen.json").read_text(
+                        encoding="utf-8")).get("angelegt") or 0)
+                except Exception:  # noqa: BLE001 – Reihenfolge ist Anzeige, kein Grund zu kippen
+                    angelegt = 0.0
+                weitere.append((angelegt, p.name))
+    return [STANDARD] + [k for _, k in sorted(weitere)]
+
+
+def _ordner_anlegen() -> Path:
+    w = _ort()
+    (w / "entwuerfe").mkdir(parents=True, exist_ok=True)
+    for p in {_wurzel(), w.parent, w}:
+        try:
+            os.chmod(p, 0o750)
+        except Exception:  # noqa: BLE001
+            pass
     return w
 
 
@@ -225,6 +323,7 @@ def _json_schreiben(p: Path, d: dict) -> None:
 # ── Einstellungen ───────────────────────────────────────────────────────────
 
 VORGABEN = {
+    "name": "",                  # Anzeigename der Konfiguration (seit 2026-12-10)
     "aktiv": False,
     "bereiche": [],              # Jira-Projektschluessel, einer oder mehrere
     "start": "",                 # JJJJ-MM-TT; ab diesem Loesungsdatum
@@ -239,7 +338,7 @@ MAX_BEREICHE = 50
 
 
 def einstellungen() -> dict:
-    d = _json_lesen(_wurzel() / "einstellungen.json", {})
+    d = _json_lesen(_ort() / "einstellungen.json", {})
     st = dict(VORGABEN)
     st.update({k: d[k] for k in VORGABEN if k in d})
     # Altbestand (bis 2026-11-02 genau EIN Bereich unter "bereich"): beim
@@ -247,7 +346,46 @@ def einstellungen() -> dict:
     if not d.get("bereiche") and str(d.get("bereich") or "").strip():
         st["bereiche"] = [str(d["bereich"]).strip().upper()]
     st["bereiche"] = [str(b) for b in (st.get("bereiche") or []) if _BEREICH_RE.match(str(b))]
+    st["name"] = _zeile(st.get("name"), MAX_NAME)
     return st
+
+
+def anzeigename(kid: str | None = None) -> str:
+    """Name fuer Auftrag und Meldungen; ohne Namen heisst ``STANDARD``
+    "Lösungsarchiv" (wie bisher), eine weitere ihre Kennung."""
+    k = kid or _konfig.get()
+    try:
+        with konfig(k):
+            n = einstellungen()["name"]
+    except ArchivFehler:
+        n = ""
+    return n or ("Lösungsarchiv" if k == STANDARD else k)
+
+
+def _andere_konfigs() -> list[tuple[str, dict]]:
+    """(Kennung, Einstellungen) aller ANDEREN Konfigurationen. Eine unlesbare
+    zaehlt mit leeren Bereichen – sie darf das Speichern der uebrigen nicht
+    blockieren, ihre Bereiche sind dann aber auch nicht geschuetzt."""
+    eigen = _konfig.get()
+    raus = []
+    for k in konfig_ids():
+        if k == eigen:
+            continue
+        try:
+            with konfig(k):
+                raus.append((k, einstellungen()))
+        except ArchivFehler:
+            raus.append((k, dict(VORGABEN)))
+    return raus
+
+
+def belegte_bereiche() -> dict[str, str]:
+    """Bereich -> Name der ANDEREN Konfiguration, zu der er gehoert."""
+    raus: dict[str, str] = {}
+    for k, st in _andere_konfigs():
+        for b in st["bereiche"]:
+            raus.setdefault(b, st["name"] or ("Lösungsarchiv" if k == STANDARD else k))
+    return raus
 
 
 def _je_lauf(st: dict) -> int:
@@ -267,6 +405,16 @@ def einstellungen_pruefen(neu: dict) -> dict:
     st = dict(VORGABEN)
     st["aktiv"] = neu.get("aktiv") is True
 
+    name = _zeile(neu.get("name"), 10 * MAX_NAME)
+    if len(name) > MAX_NAME:
+        raise ArchivFehler(f"Der Name darf höchstens {MAX_NAME} Zeichen lang sein.")
+    andere = _andere_konfigs()
+    if _konfig.get() != STANDARD and not name:
+        raise ArchivFehler("Die Konfiguration braucht einen Namen.")
+    if name and any(name.casefold() == a["name"].casefold() for _, a in andere):
+        raise ArchivFehler(f"Eine Konfiguration mit dem Namen „{name}“ gibt es schon.")
+    st["name"] = name
+
     roh = neu.get("bereiche")
     if roh is None and "bereich" in neu:          # Client einer aelteren Fassung
         roh = [neu.get("bereich")] if str(neu.get("bereich") or "").strip() else []
@@ -283,6 +431,15 @@ def einstellungen_pruefen(neu: dict) -> dict:
             bereiche_.append(b)
     if len(bereiche_) > MAX_BEREICHE:
         raise ArchivFehler(f"Höchstens {MAX_BEREICHE} Jira-Bereiche.")
+    # Ein Bereich gehoert zu GENAU EINER Konfiguration (Betreiber 2026-12-10) –
+    # auch zu einer ausgeschalteten: sonst gingen seine Tickets beim Einschalten
+    # doppelt durchs Modell und laegen doppelt in der Wissensdatenbank.
+    for k, a in andere:
+        doppelt = [b for b in bereiche_ if b in a["bereiche"]]
+        if doppelt:
+            wem = a["name"] or ("Lösungsarchiv" if k == STANDARD else k)
+            raise ArchivFehler(f"Jira-Bereich {', '.join(doppelt)} gehört schon zur "
+                               f"Konfiguration „{wem}“ – ein Bereich kann nur in einer stehen.")
     st["bereiche"] = bereiche_
 
     start = str(neu.get("start") or "").strip()
@@ -336,33 +493,126 @@ def einstellungen_pruefen(neu: dict) -> dict:
     return st
 
 
-def einstellungen_speichern(neu: dict, cron_manager=None) -> dict:
-    """Pruefen, speichern, Auftrag nachziehen. Rueckgabe: gespeicherter Stand."""
-    st = einstellungen_pruefen(neu)
+def einstellungen_speichern(neu: dict, cron_manager=None, konfig_id=None) -> dict:
+    """Pruefen, speichern, Auftrag nachziehen. Rueckgabe: gespeicherter Stand.
+    ``konfig_id`` waehlt die Konfiguration (Vorgabe: die geltende)."""
+    if konfig_id is not None:
+        with konfig(konfig_id):
+            return einstellungen_speichern(neu, cron_manager)
     if cron_manager is None:
         from backend.scheduler import cron_manager as _cm
         cron_manager = _cm
-    # ⚠ ERST den Auftrag, DANN die Datei: scheitert der Auftrag (Bestand
-    # unlesbar), steht nicht "eingeschaltet" auf der Platte, waehrend nichts
-    # laeuft – dieselbe Reihenfolge-Lehre wie scheduler.update_job.
-    _auftrag_abgleichen(st, cron_manager)
-    with _STAND_SPERRE:
-        _json_schreiben(_wurzel() / "einstellungen.json", st)
+    # Pruefen und Schreiben unter EINER Sperre: die Pruefung liest die Bereiche
+    # der anderen Konfigurationen, ein paralleles Speichern daneben saehe sie alt.
+    with _KONFIG_SPERRE:
+        alt = einstellungen()
+        st = einstellungen_pruefen(neu)
+        # ``angelegt`` steht nicht in VORGABEN, ``einstellungen()`` gibt es also nicht
+        # heraus – roh lesen, sonst rueckte jede gespeicherte Konfiguration in der
+        # Liste ans Ende (``konfig_ids`` sortiert danach).
+        roh = _json_lesen(_ort() / "einstellungen.json", {})
+        st["angelegt"] = roh.get("angelegt") or time.time()
+        # ⚠ ERST den Auftrag, DANN die Datei: scheitert der Auftrag (Bestand
+        # unlesbar), steht nicht "eingeschaltet" auf der Platte, waehrend nichts
+        # laeuft – dieselbe Reihenfolge-Lehre wie scheduler.update_job.
+        _auftrag_abgleichen(st, cron_manager, umbenannt=st["name"] != alt["name"])
+        with _STAND_SPERRE:
+            _json_schreiben(_ort() / "einstellungen.json", st)
     return st
 
 
-def _auftrag_abgleichen(st: dict, cm) -> None:
-    job = cm.get_job(AUFTRAG_ID)
+def _auftrag_label(st: dict) -> str:
+    if _konfig.get() == STANDARD and not st.get("name"):
+        return AUFTRAG_LABEL
+    return f"Lösungsarchiv: {st.get('name') or _konfig.get()}"
+
+
+def _auftrag_abgleichen(st: dict, cm, umbenannt: bool = False) -> None:
+    aid = auftrag_id()
+    job = cm.get_job(aid)
     if job is None:
         if not st["aktiv"]:
             return
-        cm.add_job(label=AUFTRAG_LABEL, cron=st["cron"],
+        cm.add_job(label=_auftrag_label(st), cron=st["cron"],
                    task="Geschlossene Jira-Tickets ins Lösungsarchiv übernehmen "
                         "(ohne Agent, Einstellungen → Jira → Lösungsarchiv).",
-                   enabled=True, job_id=AUFTRAG_ID, created_via="loesungsarchiv",
-                   kind="loesungsarchiv")
+                   enabled=True, job_id=aid, created_via="loesungsarchiv",
+                   kind="loesungsarchiv", payload={"konfig": _konfig.get()})
         return
-    cm.update_job(AUFTRAG_ID, cron=st["cron"], enabled=st["aktiv"])
+    felder = {"cron": st["cron"], "enabled": st["aktiv"]}
+    if umbenannt:
+        # Nur bei geaendertem Namen: eine im Cron-Reiter vergebene Bezeichnung
+        # soll ein gewoehnliches Speichern nicht ueberschreiben.
+        felder["label"] = _auftrag_label(st)
+    cm.update_job(aid, **felder)
+
+
+# ── Konfigurationen anlegen und loeschen ────────────────────────────────────
+
+def konfig_anlegen(name: str) -> dict:
+    """Neue, ausgeschaltete Konfiguration mit Vorgaben. Rueckgabe: {id, einstellungen}."""
+    with _KONFIG_SPERRE:
+        if len(konfig_ids()) >= MAX_KONFIGS:
+            raise ArchivFehler(f"Höchstens {MAX_KONFIGS} Konfigurationen.")
+        for _ in range(100):
+            kid = secrets.token_hex(4)
+            if not _ort(kid).exists():
+                break
+        else:
+            # Gedeckelt: eine Endlosschleife haelt den Dienst-Thread fest.
+            raise ArchivFehler("Keine freie Kennung für eine neue Konfiguration gefunden.")
+        tok = _konfig.set(kid)
+        try:
+            st = einstellungen_pruefen({"name": name})
+            st["angelegt"] = time.time()
+            _json_schreiben(_ort() / "einstellungen.json", st)
+        finally:
+            _konfig.reset(tok)
+    return {"id": kid, "einstellungen": st}
+
+
+def konfig_loeschen(kid: str, cron_manager=None) -> dict:
+    """Eine WEITERE Konfiguration entfernen: ihre Dateien verlassen die
+    Wissensdatenbank, ihr Auftrag verschwindet, ihre private Ablage wandert in
+    den Papierkorb (``_wurzel()/papierkorb``) – der Bestand hat Modellaufrufe
+    gekostet und ist so von Hand wiederherstellbar.
+
+    Rueckgabe: {entfernt (Dateien aus der Wissensdatenbank), papierkorb}. Der
+    Aufrufer stoesst danach den Index an (``_index_und_graph``), wenn
+    ``entfernt`` > 0 – das Aufraeumen erledigt der Index-Abgleich."""
+    if str(kid or "") == STANDARD:
+        raise ArchivFehler("Die erste Konfiguration lässt sich nicht löschen – nur ausschalten.")
+    k = konfig_pruefen(kid)
+    if (_lauf_aktiv and _lauf_konfig == k) or k in _warteschlange:
+        raise LaufAktiv("Für diese Konfiguration läuft oder wartet gerade ein Lauf.")
+    if cron_manager is None:
+        from backend.scheduler import cron_manager as _cm
+        cron_manager = _cm
+    with _KONFIG_SPERRE, konfig(k):
+        sperre = _sperre_nehmen()
+        if sperre is None:
+            raise LaufAktiv("Für diese Konfiguration läuft gerade ein Lauf.")
+        try:
+            with _STAND_SPERRE:
+                stand = _stand_laden()
+            entfernt = 0
+            for e in stand["eintraege"].values():
+                if e.get("rag_datei"):
+                    _datei_weg(str(e["rag_datei"]))
+                    entfernt += 1
+            if cron_manager.get_job(auftrag_id()):
+                cron_manager.delete_job(auftrag_id())
+            korb = _wurzel() / PAPIERKORB
+            korb.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(korb, 0o750)
+            except Exception:  # noqa: BLE001
+                pass
+            ziel = korb / f"{k}-{time.strftime('%Y%m%d-%H%M%S')}"
+            os.replace(_ort(), ziel)
+        finally:
+            _sperre_frei(sperre)
+    return {"entfernt": entfernt, "papierkorb": _rel(ziel)}
 
 
 # ── Stand ───────────────────────────────────────────────────────────────────
@@ -385,7 +635,7 @@ def _sperre_nehmen() -> int | None:
     bliebe nach einem ``kill -9`` liegen. ``os.open`` setzt ``O_CLOEXEC``, gestartete
     Unterprozesse halten sie also nicht fest."""
     _ordner_anlegen()
-    fd = os.open(_wurzel() / _SPERRDATEI, os.O_CREAT | os.O_RDWR, 0o640)
+    fd = os.open(_ort() / _SPERRDATEI, os.O_CREAT | os.O_RDWR, 0o640)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -411,14 +661,14 @@ def sperre_belegt() -> bool:
 
 
 def _stand_laden() -> dict:
-    d = _json_lesen(_wurzel() / "stand.json", {"version": 1})
+    d = _json_lesen(_ort() / "stand.json", {"version": 1})
     d.setdefault("verarbeitet", {})   # Ticket-Key -> {eintrag, wann}
     d.setdefault("eintraege", {})     # Eintrag-ID -> {...}
     return d
 
 
 def _stand_speichern(d: dict) -> None:
-    _json_schreiben(_wurzel() / "stand.json", d)
+    _json_schreiben(_ort() / "stand.json", d)
 
 
 def _stand_gesperrt_speichern(d: dict) -> None:
@@ -506,7 +756,7 @@ def markdown(e: dict) -> str:
 def _entwurf_pfad(eid: str) -> Path:
     if not _ID_RE.match(eid or ""):
         raise ArchivFehler("Ungültige Eintrags-Kennung")
-    return _wurzel() / "entwuerfe" / f"{eid}.md"
+    return _ort() / "entwuerfe" / f"{eid}.md"
 
 
 def _entwurf_schreiben(eid: str, e: dict) -> None:
@@ -969,7 +1219,7 @@ async def bestand_schuetzen(stand: dict, erkennen=None) -> dict:
 
 def _stand_sichern(art: str) -> str:
     """Kopie von ``stand.json`` neben dem Stand; Rueckgabe: Dateiname ("" ohne Stand)."""
-    quelle = _wurzel() / "stand.json"
+    quelle = _ort() / "stand.json"
     if not quelle.is_file():
         return ""
     ziel = quelle.with_name(f"stand.{art}-{time.strftime('%Y%m%d-%H%M%S')}.json")
@@ -1577,13 +1827,51 @@ async def ticket_einordnen(key: str, geloest: str, t: dict, analyse: dict,
 
 
 async def lauf(ausloeser: str = "zeitplan", client=None, provider=None,
-               laden=None, index_und_graph=None) -> dict:
-    """Ein Durchgang. Rueckgabe immer ein dict mit ``grund`` (Klartext) – ein
-    Lauf, der still scheitert, waere von "nichts zu tun" nicht zu unterscheiden.
+               laden=None, index_und_graph=None, konfig_id: str = STANDARD) -> dict:
+    """Ein Durchgang fuer EINE Konfiguration. Rueckgabe immer ein dict mit
+    ``grund`` (Klartext) – ein Lauf, der still scheitert, waere von "nichts zu
+    tun" nicht zu unterscheiden.
 
     Laeuft im Dienst-Loop (asyncio): der geteilte httpx-Client der Provider
-    haengt daran. Jira, Platte und Embedding gehen ueber ``to_thread``."""
-    global _lauf_aktiv, _lauf_info, _lauf_task, _stopp_angefordert
+    haengt daran. Jira, Platte und Embedding gehen ueber ``to_thread``.
+    Laeuft gerade eine ANDERE Konfiguration, wartet dieser Lauf, bis er dran ist."""
+    try:
+        kid = konfig_pruefen(konfig_id)
+    except ArchivFehler as e:
+        return {"ok": False, "grund": f"Fehler: {e}"}
+    if (_lauf_aktiv and _lauf_konfig == kid) or kid in _warteschlange:
+        return {"ok": False, "grund": "Ein Lauf ist bereits aktiv."}
+    if _lauf_aktiv or _warteschlange:
+        if not await _einreihen(kid):
+            return {"ok": True, "grund": "Abgesagt, bevor der Lauf begann – er wartete "
+                                         "auf den Lauf einer anderen Konfiguration."}
+    tok = _konfig.set(kid)
+    try:
+        return await _lauf_gesperrt(kid, ausloeser, client, provider, laden, index_und_graph)
+    finally:
+        _konfig.reset(tok)
+
+
+async def _einreihen(kid: str) -> bool:
+    """Warten, bis kein Lauf aktiv ist und ``kid`` vorn in der Schlange steht.
+    ``False``: abgesagt ("Lauf beenden" waehrend des Wartens). Ein Abbruch
+    (Dienst beendet) wird weitergeworfen – der Scheduler protokolliert ihn."""
+    _warteschlange.append(kid)
+    _wartende[kid] = asyncio.current_task()
+    try:
+        while _lauf_aktiv or _warteschlange[0] != kid:
+            if kid in _abgesagt:
+                return False
+            await asyncio.sleep(WARTEN_TAKT)
+        return kid not in _abgesagt
+    finally:
+        _warteschlange.remove(kid)
+        _wartende.pop(kid, None)
+        _abgesagt.discard(kid)
+
+
+async def _lauf_gesperrt(kid, ausloeser, client, provider, laden, index_und_graph) -> dict:
+    global _lauf_aktiv, _lauf_info, _lauf_task, _stopp_angefordert, _lauf_konfig
     if _lauf_aktiv:
         return {"ok": False, "grund": "Ein Lauf ist bereits aktiv."}
     try:
@@ -1600,8 +1888,10 @@ async def lauf(ausloeser: str = "zeitplan", client=None, provider=None,
         # ausgefallener Nachtlauf darf dort nicht als erfolgreich stehen.
         return {"ok": False, "grund": "Fehler: Der Bestand wird gerade geheilt – Lauf nicht gestartet."}
     _lauf_aktiv = True
+    _lauf_konfig = kid
     _lauf_task = asyncio.current_task()
-    _lauf_info = {"seit": time.time(), "ausloeser": ausloeser, "fertig": 0, "gesamt": 0}
+    _lauf_info = {"seit": time.time(), "ausloeser": ausloeser, "fertig": 0, "gesamt": 0,
+                  "konfig": kid}
     try:
         return await _lauf(client, provider, laden, index_und_graph)
     except asyncio.CancelledError as e:
@@ -1624,6 +1914,7 @@ async def lauf(ausloeser: str = "zeitplan", client=None, provider=None,
         return erg
     finally:
         _lauf_aktiv = False
+        _lauf_konfig = ""
         _lauf_info = {}
         # EINE Stelle setzt zurueck: ``anhalten`` setzt nur bei aktivem Lauf,
         # eine Marke kann also nicht in den naechsten Lauf hinueberreichen.
@@ -1644,11 +1935,14 @@ async def beim_beenden(deckel: float = BEENDEN_DECKEL) -> bool:
     Abgebrochen wird die Aufgabe, in der der Lauf steckt – so bleibt der Weg ueber
     Scheduler und Protokoll derselbe. Der Deckel haelt das Beenden nicht fest:
     systemd beendet den Dienst nach ``TimeoutStopSec`` sonst hart."""
-    aufgabe = _lauf_task
-    if aufgabe is None or aufgabe.done():
+    # Wartende Laeufe anderer Konfigurationen mit: sonst stuende ihr Auftrag
+    # nach dem Neustart ohne Protokolleintrag da (derselbe Grund wie oben).
+    aufgaben = {a for a in (_lauf_task, *_wartende.values()) if a is not None and not a.done()}
+    if not aufgaben:
         return False
-    aufgabe.cancel()
-    await asyncio.wait({aufgabe}, timeout=deckel)
+    for a in aufgaben:
+        a.cancel()
+    await asyncio.wait(aufgaben, timeout=deckel)
     return True
 
 
@@ -1760,7 +2054,7 @@ async def _lauf(client, provider, laden, index_und_graph) -> dict:
             provider = await asyncio.to_thread(_provider)
         prov, modell = provider
         vektoren = await asyncio.to_thread(
-            _VektorCache, _kodieren, _wurzel() / VEKTOR_DATEI, _modellname())
+            _VektorCache, _kodieren, _ort() / VEKTOR_DATEI, _modellname())
         if vektoren.verworfen:
             print(f"[Lösungsarchiv] gespeicherte Vektoren verworfen: {vektoren.verworfen}", flush=True)
         # ⚠ PIPELINE (2026-11-04): bis zu ``PARALLEL`` Analysen laufen voraus,
@@ -2003,7 +2297,7 @@ def bestand_heilen(anwenden: bool = False) -> dict:
             erg = loesungen_heilen(stand)
             erg["sicherung"] = ""
             if anwenden and erg["geheilt"]:
-                quelle = _wurzel() / "stand.json"
+                quelle = _ort() / "stand.json"
                 sicherung = quelle.with_name(f"stand.vor-heilung-{time.strftime('%Y%m%d-%H%M%S')}.json")
                 shutil.copy2(quelle, sicherung)
                 # Erst die Entwuerfe, dann der Stand: bricht es dazwischen ab, findet
@@ -2020,16 +2314,38 @@ def bestand_heilen(anwenden: bool = False) -> dict:
 
 # ── Anzeige ─────────────────────────────────────────────────────────────────
 
-def zustand() -> dict:
-    """Fuer den Container: Einstellungen, Kennzahlen, letzter Lauf, Fortschritt."""
+def konfigurationen() -> list[dict]:
+    """Auswahlliste fuer den Container: je Konfiguration Name, Ein/Aus,
+    Bereiche und ob ihr Lauf gerade laeuft oder wartet."""
+    raus = []
+    for k in konfig_ids():
+        try:
+            with konfig(k):
+                st = einstellungen()
+        except ArchivFehler:
+            st = dict(VORGABEN)
+        raus.append({"id": k, "name": st["name"], "aktiv": st["aktiv"],
+                     "bereiche": list(st["bereiche"]),
+                     "laeuft": bool(_lauf_aktiv and _lauf_konfig == k),
+                     "wartet": k in _warteschlange})
+    return raus
+
+
+def zustand(konfig_id: str | None = None) -> dict:
+    """Fuer den Container: Einstellungen, Kennzahlen, letzter Lauf, Fortschritt
+    der gewaehlten Konfiguration, dazu die Liste aller Konfigurationen."""
+    if konfig_id is not None:
+        with konfig(konfig_id):
+            return zustand()
+    kid = _konfig.get()
     st = einstellungen()
     try:
         from backend.scheduler import cron_manager
-        job = cron_manager.get_job(AUFTRAG_ID)
+        job = cron_manager.get_job(auftrag_id())
         if job and job.get("cron"):
             # Im Cron-Reiter geaendert? Dann gilt der Auftrag, nicht die Datei.
             st["cron"] = job["cron"]
-        naechst = cron_manager.naechster_lauf(AUFTRAG_ID) if job else None
+        naechst = cron_manager.naechster_lauf(auftrag_id()) if job else None
     except Exception:  # noqa: BLE001
         naechst = None
     try:
@@ -2053,13 +2369,19 @@ def zustand() -> dict:
         pass
     top = sorted(stand["eintraege"].items(), key=lambda kv: -int(kv[1].get("zaehler") or 0))[:15]
     return {
+        "konfig": kid,
+        "konfigurationen": konfigurationen(),
+        "belegt": belegte_bereiche(),
         "einstellungen": st,
         "tickets_verarbeitet": len(stand["verarbeitet"]),
         "eintraege": len(stand["eintraege"]),
         "veroeffentlicht": sum(1 for e in ee if e.get("rag_datei")),
         "letzter_lauf": stand.get("letzter_lauf") or None,
         "naechster_lauf": naechst,
-        "laeuft": dict(_lauf_info) if _lauf_aktiv else None,
+        "laeuft": dict(_lauf_info) if _lauf_aktiv and _lauf_konfig == kid else None,
+        # Wartet dieser Lauf, nennt die Anzeige, auf wen.
+        "wartet": ({"auf": anzeigename(_lauf_konfig) if _lauf_aktiv else ""}
+                   if kid in _warteschlange else None),
         "wissensgraph_aktiv": graph,
         "wissensgraph_deckt": graph_deckt,
         "lesefehler": lesefehler,
@@ -2075,7 +2397,7 @@ def _ablage(stand: dict, st: dict) -> dict:
     auf der Platte steht (nicht der Stand), sonst saehe eine geloeschte oder
     nie geschriebene Datei wie vorhanden aus. Wirft nie: ein fehlender
     Wissensordner ist eine Aussage, kein Fehler der Uebersicht."""
-    ent = _wurzel() / "entwuerfe"
+    ent = _ort() / "entwuerfe"
     try:
         n_ent = sum(1 for f in ent.glob("*.md") if f.is_file()) if ent.is_dir() else 0
     except OSError:
@@ -2100,6 +2422,6 @@ def _ablage(stand: dict, st: dict) -> dict:
             ziel = _rel(_target_dir_for_groups(st["gruppen"]) / "loesungsarchiv")
         except Exception:  # noqa: BLE001
             ziel = ""
-    return {"privat": _rel(_wurzel()), "entwuerfe": n_ent,
+    return {"privat": _rel(_ort()), "entwuerfe": n_ent,
             "veroeffentlicht": [{"ordner": o, "dateien": n} for o, n in sorted(ordner.items())],
             "ziel": ziel}

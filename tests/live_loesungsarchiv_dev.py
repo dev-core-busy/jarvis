@@ -73,6 +73,13 @@ def auftrag():
     return st, ({k: j.get(k) for k in ("cron", "enabled", "kind")} if j else None)
 
 
+def auftrag_von(kid):
+    """Auftrag einer weiteren Konfiguration (Kennung ``loesungsarchiv-<kid>``) oder None."""
+    _, d = ruf("/api/cron")
+    jobs = d if isinstance(d, list) else (d.get("jobs") or [])
+    return next((j.get("id") for j in jobs if j.get("id") == "loesungsarchiv-" + kid), None)
+
+
 # ── Positivkontrolle ───────────────────────────────────────────────────────
 st, vor = ruf(P)
 print("1. Lesen")
@@ -121,6 +128,44 @@ st, nach = ruf(P)
 check("Einstellungen gleich", nach.get("einstellungen") == vor.get("einstellungen"),
       (vor.get("einstellungen"), nach.get("einstellungen")))
 check("Auftrag gleich", auftrag()[1] == auf_vor, (auf_vor, auftrag()[1]))
+
+print("6. Weitere Konfiguration (2026-12-10)")
+# ⚠ WAS DIESER TEIL VERAENDERT: er legt eine AUSGESCHALTETE Konfiguration an
+# (ohne Auftrag, ohne Lauf) und loescht sie am Ende wieder; ihr leerer Ordner
+# bleibt im Papierkorb der privaten Ablage liegen.
+import time as _t                                                  # noqa: E402
+_name = "Live-Probe %d" % int(_t.time())
+st, k = ruf(P + "/konfig", "POST", {"name": _name})
+check("Anlegen 200 mit Kennung", st == 200 and bool(k.get("id")), (st, k))
+kid = k.get("id") or ""
+try:
+    if kid:
+        st, z = ruf(P + "?konfig=" + kid)
+        check("GET ?konfig= liefert DIESE Konfiguration", st == 200 and z.get("konfig") == kid
+              and (z.get("einstellungen") or {}).get("name") == _name, (st, z.get("konfig")))
+        check("Liste nennt beide", [x.get("id") for x in z.get("konfigurationen") or []][:1] == ["standard"]
+              and kid in [x.get("id") for x in z.get("konfigurationen") or []], z.get("konfigurationen"))
+        bb = (vor.get("einstellungen") or {}).get("bereiche") or []
+        if bb:
+            st, d = ruf(P, "POST", {**dict(z["einstellungen"]), "konfig": kid, "bereiche": bb[:1]})
+            check("Bereich der ersten in der neuen -> 400 mit Grund", st == 400 and "gehört schon" in str(d.get("error")),
+                  (st, d))
+        else:
+            print("  (erste Konfiguration hat keinen Bereich – Ueberschneidung hier nicht pruefbar)")
+        st, d = ruf(P + "/start?konfig=" + kid, "POST")
+        check("Start einer ausgeschalteten -> 400", st == 400, (st, d))
+        check("kein Auftrag fuer die ausgeschaltete", auftrag_von(kid) is None, auftrag_von(kid))
+        st, nach = ruf(P)
+        check("die erste ist unveraendert", nach.get("einstellungen") == vor.get("einstellungen"))
+finally:
+    if kid:
+        st, d = ruf(P + "/konfig/" + kid, "DELETE")
+        check("Loeschen 200", st == 200 and d.get("ok"), (st, d))
+        st, z = ruf(P)
+        check("danach nicht mehr in der Liste", kid not in [x.get("id") for x in z.get("konfigurationen") or []])
+st, d = ruf(P + "/konfig/standard", "DELETE")
+check("die erste laesst sich nicht loeschen (400 mit Grund)", st == 400 and bool(d.get("error")), (st, d))
+check("Auftrag der ersten unveraendert", auftrag()[1] == auf_vor, (auf_vor, auftrag()[1]))
 
 print("\nErgebnis: %d OK, %d FAIL" % (_ok, _fail))
 sys.exit(0 if _fail == 0 else 1)

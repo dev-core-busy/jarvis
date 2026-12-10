@@ -188,7 +188,7 @@ check("alle Pfade zeigen in den Sandkasten", True)
 
 
 class CronAttrappe:
-    """Echte Signatur von CronManager.add_job/update_job/get_job."""
+    """Echte Signatur von CronManager.add_job/update_job/get_job/delete_job."""
     def __init__(self):
         self.jobs: dict = {}
     def get_job(self, job_id):
@@ -198,8 +198,13 @@ class CronAttrappe:
                 payload=None, aussenwirkung=False):
         self.jobs[job_id] = {"id": job_id, "label": label, "cron": cron, "task": task,
                              "enabled": enabled, "kind": kind, "owner": owner,
-                             "owner_privileged": owner_privileged}
+                             "owner_privileged": owner_privileged,
+                             "payload": dict(payload or {})}
         return self.jobs[job_id]
+    def delete_job(self, job_id):
+        if job_id not in self.jobs:
+            raise ValueError(f"Job {job_id} nicht gefunden")
+        del self.jobs[job_id]
     def update_job(self, job_id, **fields):
         self.jobs[job_id].update({k: v for k, v in fields.items()
                                   if k in ("cron", "enabled", "label", "task")})
@@ -2334,6 +2339,262 @@ try:
           and "Wiesel" not in json.dumps(_e25l, ensure_ascii=False), _e25l["grund"])
 finally:
     la.einstellungen_speichern(_vor25l, cron_manager=CronAttrappe())
+
+
+# ════════════════════════════════════════════════════════════════════════════
+section("26. Mehrere Konfigurationen (Betreiber 2026-12-10)")
+# Der ganze Abschnitt in EINER Funktion: wirft eine Sabotage mitten darin, zaehlt das
+# als FAIL mit Grund (unten) statt als Absturz ohne Bilanzzeile.
+def _abschnitt26():
+    global _freigabe
+    # Zusagen: getrennter Bestand je Konfiguration, ein Bereich gehoert zu genau
+    # einer, Name und Ein/Aus je Konfiguration, eigener Auftrag, Laeufe NACHEINANDER.
+    _st0 = la.einstellungen()
+    check("Positivkontrolle: zu Beginn gibt es nur die erste Konfiguration",
+          la.konfig_ids() == [la.STANDARD], la.konfig_ids())
+    check("Positivkontrolle: die erste ist eingeschaltet und hat Bereich PRJA",
+          _st0["aktiv"] is True and "PRJA" in _st0["bereiche"], _st0)
+    for _i in range(1, 4):
+        TICKETS[f"PRJB-{_i}"] = _ticket(f"PRJB-{_i}", "Drucker druckt nicht",
+                                        "Druckerwarteschlange haengt nach Update",
+                                        "Druckerspooler neu gestartet, Warteschlange geleert – geloest")
+    for _i in (20, 21):
+        TICKETS[f"PRJA-{_i}"] = _ticket(f"PRJA-{_i}", "Scanner sendet nicht",
+                                        "Scan an E-Mail kommt nicht an", "SMTP-Ziel im Scanner korrigiert")
+
+    _e26 = wirft(la.konfig_anlegen, "")
+    check("neue Konfiguration ohne Namen abgewiesen", isinstance(_e26, la.ArchivFehler) and "Namen" in str(_e26), _e26)
+    _k = la.konfig_anlegen("Team B")
+    KB = _k["id"]
+    check("neue Konfiguration hat eine Kennung und ist ausgeschaltet",
+          bool(la._KID_RE.match(KB)) and _k["einstellungen"]["aktiv"] is False, _k)
+    check("eigener Ordner unter konfig/", la._ort(KB) == la._wurzel() / "konfig" / KB
+          and (la._ort(KB) / "einstellungen.json").is_file(), la._ort(KB))
+    check("die erste bleibt an ihrem Ort (kein Umzug des Bestands)", la._ort(la.STANDARD) == la._wurzel())
+    check("Liste: erste zuerst, dann die neue", la.konfig_ids() == [la.STANDARD, KB], la.konfig_ids())
+    _e26 = wirft(la.konfig_anlegen, "team b")
+    check("gleicher Name (ohne Gross/Klein) abgewiesen", isinstance(_e26, la.ArchivFehler), _e26)
+    check("unbekannte Kennung abgewiesen", isinstance(wirft(la.konfig_pruefen, "abcdef12"), la.ArchivFehler)
+          and isinstance(wirft(la.konfig_pruefen, "../x"), la.ArchivFehler))
+
+    _cm26 = CronAttrappe()
+    _gutB = {"aktiv": True, "name": "Team B", "bereiche": ["PRJB"], "start": START, "schwelle": 2,
+             "cron": "0 3 * * *", "gruppen": ["vertrieb"]}
+    _e26 = wirft(la.einstellungen_speichern, {**_gutB, "bereiche": ["PRJB", "PRJA"]}, _cm26, KB)
+    check("⚠ Bereich der ersten Konfiguration in der zweiten abgewiesen (mit Name des Besitzers)",
+          isinstance(_e26, la.ArchivFehler) and "PRJA" in str(_e26) and "Lösungsarchiv" in str(_e26), _e26)
+    check("abgewiesen heisst: nichts gespeichert, kein Auftrag",
+          not _cm26.jobs and la.zustand(KB)["einstellungen"]["bereiche"] == [], _cm26.jobs)
+    _k2 = la.konfig_anlegen("Team Z")["id"]
+    time.sleep(0.01)
+    la.einstellungen_speichern(_gutB, _cm26, KB)
+    check("⚠ Speichern aendert die Reihenfolge nicht (Anlegezeit bleibt)",
+          la.konfig_ids() == [la.STANDARD, KB, _k2], la.konfig_ids())
+    la.konfig_loeschen(_k2, _cm26)
+    _jb = _cm26.get_job(la.auftrag_id(KB)) or {}
+    check("eigener Auftrag je Konfiguration (Kennung, Art, payload)",
+          la.auftrag_id(KB) != la.AUFTRAG_ID and _jb.get("kind") == "loesungsarchiv"
+          and _jb.get("payload") == {"konfig": KB} and _jb.get("cron") == "0 3 * * *", _jb)
+    check("Auftrag traegt den Namen", "Team B" in str(_jb.get("label")), _jb)
+    check("die erste Konfiguration ist unberuehrt", la.einstellungen() == _st0 and la.AUFTRAG_ID not in _cm26.jobs)
+    _e26 = wirft(la.einstellungen_speichern, {**_st0, "bereiche": _st0["bereiche"] + ["PRJB"]}, CronAttrappe())
+    check("⚠ und umgekehrt: Bereich der zweiten in der ersten abgewiesen",
+          isinstance(_e26, la.ArchivFehler) and "Team B" in str(_e26), _e26)
+    la.einstellungen_speichern({**_gutB, "aktiv": False}, _cm26, KB)
+    _e26 = wirft(la.einstellungen_speichern, {**_st0, "bereiche": _st0["bereiche"] + ["PRJB"]}, CronAttrappe())
+    check("⚠ auch eine AUSGESCHALTETE Konfiguration hält ihren Bereich", isinstance(_e26, la.ArchivFehler), _e26)
+    check("ausschalten je Konfiguration: nur ihr Auftrag ruht",
+          _cm26.get_job(la.auftrag_id(KB))["enabled"] is False and la.einstellungen()["aktiv"] is True)
+    la.einstellungen_speichern({**_gutB, "name": "Team Bravo"}, _cm26, KB)
+    check("umbenennen zieht die Auftragsbezeichnung nach", "Team Bravo" in _cm26.get_job(la.auftrag_id(KB))["label"])
+    _e26 = wirft(la.einstellungen_speichern, {**_st0, "name": "team bravo"}, CronAttrappe())
+    check("die erste darf keinen schon vergebenen Namen bekommen", isinstance(_e26, la.ArchivFehler), _e26)
+
+    # ── getrennter Bestand ──
+    # Dasselbe Problem steht in der ERSTEN schon (Zaehler 5): bei gemeinsamem Bestand
+    # fiele ein Ticket der zweiten in diesen Eintrag.
+    with la._STAND_SPERRE:
+        _sx = la._stand_laden()
+        _sx["eintraege"]["dddddddddd01"] = {
+            "titel": "Drucker druckt nicht", "problem": "Druckerwarteschlange haengt nach Update",
+            "loesung": "1. Druckerspooler neu gestartet", "schlagworte": ["Druck"], "zaehler": 5,
+            "tickets": [{"key": f"PRJA-{90 + i}", "link": "", "geloest": ""} for i in range(5)],
+            "angelegt": time.time(), "aktualisiert": time.time(), "rag_datei": "",
+            "datenschutz": la.DATENSCHUTZ_STAND}
+        la._stand_speichern(_sx)
+    _stand_std = (la._wurzel() / "stand.json").read_bytes()
+    _drucker_std = next((e for e in json.loads(_stand_std)["eintraege"].values()
+                         if e.get("titel") == "Drucker druckt nicht"), None)
+    check("Positivkontrolle: die erste kennt das Drucker-Problem schon", _drucker_std is not None,
+          sorted({e.get("titel") for e in json.loads(_stand_std)["eintraege"].values()}))
+    _jB = JiraAttrappe(["PRJB-1", "PRJB-2"])
+    _pB = ProviderAttrappe()
+    with redirect_stdout(io.StringIO()):
+        _eB = asyncio.run(la.lauf(ausloeser="test", client=_jB, provider=(_pB, "testmodell"),
+                                  laden=laden, konfig_id=KB))
+    _sB = json.loads((la._ort(KB) / "stand.json").read_text(encoding="utf-8"))
+    check("Lauf der zweiten Konfiguration ok", _eB.get("ok") is True, _eB.get("grund"))
+    check("JQL fragt NUR die Bereiche der zweiten", _jB.jqls and all('"PRJB"' in q and "PRJA" not in q for q in _jB.jqls),
+          _jB.jqls)
+    check("⚠ ihr Stand liegt in IHREM Ordner", set(_sB["verarbeitet"]) == {"PRJB-1", "PRJB-2"}, list(_sB["verarbeitet"]))
+    check("⚠ der Stand der ersten ist byte-gleich", (la._wurzel() / "stand.json").read_bytes() == _stand_std)
+    _dB = [e for e in _sB["eintraege"].values() if e.get("titel") == "Drucker druckt nicht"]
+    check("⚠ gleiches Problem wird NUR innerhalb gezaehlt (eigener Eintrag, Zaehler 2)",
+          len(_dB) == 1 and _dB[0]["zaehler"] == 2, _dB)
+    check("Entwuerfe in ihrer eigenen Ablage", len(list((la._ort(KB) / "entwuerfe").glob("*.md"))) == len(_sB["eintraege"]))
+    _fB = _dB[0].get("rag_datei") if _dB else ""
+    check("ab ihrer Schwelle veroeffentlicht, sichtbar fuer IHRE Wissensgruppe",
+          bool(_fB) and la._abs(_fB).is_file() and ZUORDNUNG.get(_fB) == ["vertrieb"], (_fB, ZUORDNUNG.get(_fB)))
+    _zB = la.zustand(KB)
+    check("Uebersicht je Konfiguration", _zB["konfig"] == KB and _zB["tickets_verarbeitet"] == 2
+          and _zB["ablage"]["privat"] == la._rel(la._ort(KB)), (_zB["konfig"], _zB["tickets_verarbeitet"]))
+    check("Uebersicht nennt alle Konfigurationen und belegte Bereiche",
+          [k["id"] for k in _zB["konfigurationen"]] == [la.STANDARD, KB] and _zB["belegt"].get("PRJA") == "Lösungsarchiv"
+          and "PRJB" not in _zB["belegt"], (_zB["konfigurationen"], _zB["belegt"]))
+    check("letzter Lauf steht bei der zweiten, nicht bei der ersten",
+          "letzter_lauf" in _sB and la.zustand()["letzter_lauf"] != _sB["letzter_lauf"])
+
+    # ── nacheinander ──
+    _takt = la.WARTEN_TAKT
+    la.WARTEN_TAKT = 0.01
+    _ereig: list = []
+    async def _laden_a(key, user=""):
+        _ereig.append(("A", key))
+        await asyncio.sleep(0.05)
+        return dict(TICKETS[key])
+    async def _zwei():
+        pa, pb = ProviderAttrappe(), ProviderAttrappe()
+        ta = asyncio.ensure_future(la.lauf(ausloeser="test", client=JiraAttrappe(["PRJA-20", "PRJA-21"]),
+                                           provider=(pa, "testmodell"), laden=_laden_a))
+        async def _laden_b(key, user=""):
+            _ereig.append(("B", key, ta.done()))
+            return dict(TICKETS[key])
+        await asyncio.sleep(0.01)
+        tb = asyncio.ensure_future(la.lauf(ausloeser="test", client=JiraAttrappe(["PRJB-3"]),
+                                           provider=(pb, "testmodell"), laden=_laden_b, konfig_id=KB))
+        await asyncio.sleep(0.03)
+        zwischen = {"b_wartet": la.zustand(KB)["wartet"], "b_laeuft": la.zustand(KB)["laeuft"],
+                    "a_laeuft": bool(la.zustand()["laeuft"]),
+                    "doppelt": await la.lauf(ausloeser="test", konfig_id=KB)}
+        # Frist: eine Sabotage soll als FAIL erscheinen, nicht als haengender Waechter.
+        erg = await asyncio.wait_for(asyncio.gather(ta, tb, return_exceptions=True), 20)
+        return erg[0] if isinstance(erg[0], dict) else {}, erg[1] if isinstance(erg[1], dict) else {}, zwischen
+    with redirect_stdout(io.StringIO()):
+        _ea, _eb, _zw = asyncio.run(_zwei())
+    la.WARTEN_TAKT = _takt
+    check("Positivkontrolle: beide Laeufe haben Tickets geladen",
+          any(x[0] == "A" for x in _ereig) and any(x[0] == "B" for x in _ereig), _ereig)
+    check("⚠ waehrend die erste laeuft, WARTET die zweite (und nennt, auf wen)",
+          _zw["a_laeuft"] and _zw["b_laeuft"] is None and (_zw["b_wartet"] or {}).get("auf") == "Lösungsarchiv", _zw)
+    check("⚠ die zweite beginnt erst, wenn die erste fertig ist",
+          all(x[2] for x in _ereig if x[0] == "B"), _ereig)
+    check("ein zweiter Start derselben wartenden Konfiguration wird abgewiesen",
+          _zw["doppelt"].get("ok") is False and "bereits aktiv" in _zw["doppelt"].get("grund", ""), _zw["doppelt"])
+    check("beide Laeufe ok", _ea.get("ok") and _eb.get("ok"), (_ea.get("grund"), _eb.get("grund")))
+    check("Schlange danach leer", not la._warteschlange and not la._wartende and not la._lauf_aktiv)
+
+    # ── wartenden Lauf absagen ──
+    la.WARTEN_TAKT = 0.01
+    _freigabe = None
+    async def _absagen():
+        global _freigabe
+        _freigabe = asyncio.Event()
+        async def _laden_haengt(key, user=""):
+            await _freigabe.wait()
+            return dict(TICKETS[key])
+        geladen_b = []
+        async def _laden_b(key, user=""):
+            geladen_b.append(key)
+            return dict(TICKETS[key])
+        TICKETS["PRJA-22"] = TICKETS["PRJA-20"]
+        ta = asyncio.ensure_future(la.lauf(ausloeser="test", client=JiraAttrappe(["PRJA-22"]),
+                                           provider=(ProviderAttrappe(), "testmodell"), laden=_laden_haengt))
+        await asyncio.sleep(0.01)
+        tb = asyncio.ensure_future(la.lauf(ausloeser="test", client=JiraAttrappe(["PRJB-3"]),
+                                           provider=(ProviderAttrappe(), "testmodell"), laden=_laden_b, konfig_id=KB))
+        await asyncio.sleep(0.03)
+        falsch = la.anhalten("abcdef12")
+        ok = la.anhalten(KB)
+        try:
+            eb = await asyncio.wait_for(asyncio.shield(tb), 5)
+        except asyncio.TimeoutError:
+            eb = {"grund": "Frist: wartender Lauf nicht abgesagt"}
+        a_weiter = not ta.done() and not la._stopp_angefordert
+        _freigabe.set()
+        await asyncio.wait_for(asyncio.gather(ta, tb, return_exceptions=True), 20)
+        return falsch, ok, eb, geladen_b, a_weiter
+    with redirect_stdout(io.StringIO()):
+        _af, _ao, _aeb, _agb, _aweiter = asyncio.run(_absagen())
+    la.WARTEN_TAKT = _takt
+    check("anhalten einer fremden Kennung tut nichts", _af is False)
+    check("⚠ anhalten der WARTENDEN sagt ihren Lauf ab, bevor er beginnt",
+          _ao is True and "Abgesagt" in _aeb.get("grund", "") and not _agb, (_aeb, _agb))
+    check("⚠ der laufende Lauf der anderen bleibt davon unberuehrt", _aweiter)
+
+    # ── beim Beenden auch die Wartenden abbrechen ──
+    la.WARTEN_TAKT = 0.01
+    async def _beenden():
+        haengt = asyncio.Event()
+        async def _laden_haengt(key, user=""):
+            await haengt.wait()
+            return dict(TICKETS[key])
+        TICKETS["PRJA-23"] = TICKETS["PRJA-20"]
+        ta = asyncio.ensure_future(la.lauf(ausloeser="test", client=JiraAttrappe(["PRJA-23"]),
+                                           provider=(ProviderAttrappe(), "testmodell"), laden=_laden_haengt))
+        await asyncio.sleep(0.01)
+        tb = asyncio.ensure_future(la.lauf(ausloeser="test", client=JiraAttrappe(["PRJB-3"]),
+                                           provider=(ProviderAttrappe(), "testmodell"), laden=laden, konfig_id=KB))
+        await asyncio.sleep(0.03)
+        war = await la.beim_beenden(deckel=2)
+        fertig = [ta.done(), tb.done()]
+        # Was nicht abgebrochen wurde, haengt: freigeben bzw. selbst abbrechen, damit
+        # die Sabotage als FAIL endet und nicht als haengender Waechter.
+        haengt.set()
+        for t in (ta, tb):
+            if not t.done():
+                t.cancel()
+        erg = await asyncio.gather(ta, tb, return_exceptions=True)
+        return war, [f and isinstance(x, asyncio.CancelledError) for f, x in zip(fertig, erg)]
+    with redirect_stdout(io.StringIO()):
+        _bw, _bc = asyncio.run(_beenden())
+    la.WARTEN_TAKT = _takt
+    check("⚠ beim Beenden werden laufender UND wartender Lauf abgebrochen", _bw is True and _bc == [True, True], _bc)
+    check("danach ist nichts mehr eingereiht", not la._warteschlange and not la._lauf_aktiv)
+
+    # ── Scheduler gibt die Konfiguration weiter ──
+    _kw = [kw for s in (rumpf.body if rumpf else []) for c in ast.walk(s)
+           if isinstance(c, ast.Call) and ast.unparse(c.func) == "loesungsarchiv.lauf" for kw in c.keywords
+           if kw.arg == "konfig_id"]
+    check("⚠ Scheduler reicht die Konfiguration aus dem payload an den Lauf",
+          len(_kw) == 1 and "payload" in ast.unparse(_kw[0].value) and "'konfig'" in ast.unparse(_kw[0].value),
+          [ast.unparse(k.value) for k in _kw])
+
+    # ── loeschen ──
+    _e26 = wirft(la.konfig_loeschen, la.STANDARD, _cm26)
+    check("die erste laesst sich nicht loeschen", isinstance(_e26, la.ArchivFehler) and la._wurzel().is_dir(), _e26)
+    check("Positivkontrolle: Datei der zweiten liegt in der Wissensdatenbank", la._abs(_fB).is_file())
+    _stand_std = (la._wurzel() / "stand.json").read_bytes()
+    _lB = la.konfig_loeschen(KB, _cm26)
+    check("⚠ loeschen nimmt ihre Loesungen aus der Wissensdatenbank",
+          _lB["entfernt"] >= 1 and not la._abs(_fB).exists() and _fB not in ZUORDNUNG, _lB)
+    check("loeschen entfernt ihren Auftrag", la.auftrag_id(KB) not in _cm26.jobs, _cm26.jobs)
+    _korb = list((la._wurzel() / "papierkorb").glob(f"{KB}-*"))
+    check("ihr Bestand liegt im Papierkorb (wiederherstellbar)",
+          len(_korb) == 1 and (_korb[0] / "stand.json").is_file() and not la._ort(KB).exists(), _korb)
+    check("die Konfiguration ist weg, die erste unberuehrt",
+          la.konfig_ids() == [la.STANDARD] and (la._wurzel() / "stand.json").read_bytes() == _stand_std)
+    check("ein Lauf einer geloeschten Konfiguration scheitert mit Grund (kein stiller Erfolg)",
+          asyncio.run(la.lauf(ausloeser="test", konfig_id=KB)).get("grund", "").startswith("Fehler:"))
+
+
+
+_takt26 = la.WARTEN_TAKT
+try:
+    _abschnitt26()
+except Exception as _e26x:  # noqa: BLE001
+    check("Abschnitt 26 lief durch (kein Wurf)", False, f"{type(_e26x).__name__}: {_e26x}")
+finally:
+    la.WARTEN_TAKT = _takt26
 
 
 print(f"\n\033[1mErgebnis: {OK}/{OK + FAIL}\033[0m")

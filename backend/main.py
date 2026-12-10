@@ -23559,17 +23559,21 @@ async def jira_admin_areas(request: Request, user: str = Depends(require_local_a
 # und legt einen zeitgesteuerten Auftrag an.
 
 @app.get("/api/jira/admin/loesungsarchiv")
-async def jira_loesungsarchiv_lesen(user: str = Depends(require_local_auth)):
+async def jira_loesungsarchiv_lesen(konfig: str = "standard",
+                                    user: str = Depends(require_local_auth)):
     """Einstellungen, Kennzahlen, letzter/naechster Lauf und die Wissensgruppen
     zur Auswahl. Rein lesend – fragt Jira NICHT (das Pulldown holt die Bereiche
-    getrennt, ein toter Jira-Server soll den Container nicht leer lassen)."""
+    getrennt, ein toter Jira-Server soll den Container nicht leer lassen).
+    ``konfig`` waehlt die Konfiguration (seit 2026-12-10, Vorgabe die erste)."""
     from backend import loesungsarchiv as la  # noqa: PLC0415
     from backend import knowledge_groups as kg  # noqa: PLC0415
     try:
-        d = await asyncio.to_thread(la.zustand)
+        d = await asyncio.to_thread(la.zustand, konfig)
         gruppen = [{"id": g.get("id"), "name": g.get("name") or g.get("id")}
                    for g in sorted(kg.load().get("groups", []),
                                    key=lambda g: g.get("order", 0))]
+    except la.ArchivFehler as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
     return JSONResponse({"ok": True, **d, "gruppen": gruppen})
@@ -23599,8 +23603,10 @@ async def jira_loesungsarchiv_speichern(request: Request,
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+    body = body or {}
     try:
-        st = await asyncio.to_thread(la.einstellungen_speichern, body or {})
+        st = await asyncio.to_thread(la.einstellungen_speichern, body, None,
+                                     str(body.get("konfig") or la.STANDARD))
     except ValueError as e:      # ArchivFehler und JobsUnlesbar
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     except Exception as e:  # noqa: BLE001
@@ -23609,36 +23615,91 @@ async def jira_loesungsarchiv_speichern(request: Request,
 
 
 @app.post("/api/jira/admin/loesungsarchiv/start")
-async def jira_loesungsarchiv_start(user: str = Depends(require_local_auth)):
+async def jira_loesungsarchiv_start(konfig: str = "standard",
+                                    user: str = Depends(require_local_auth)):
     """Einen Lauf sofort anstossen – im Dienst-Loop als Task (der Provider-
-    Client haengt daran), die Antwort wartet NICHT auf das Ende."""
+    Client haengt daran), die Antwort wartet NICHT auf das Ende. Laeuft gerade
+    eine andere Konfiguration, wartet der Lauf, bis sie fertig ist (``wartet``)."""
     from backend import loesungsarchiv as la  # noqa: PLC0415
-    if la.zustand().get("laeuft"):
+    try:
+        z = await asyncio.to_thread(la.zustand, konfig)
+    except la.ArchivFehler as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    kid = z["konfig"]
+    if z.get("laeuft") or z.get("wartet"):
         return JSONResponse({"ok": False, "error": "Ein Lauf ist bereits aktiv."},
                             status_code=409)
-    if not la.einstellungen().get("aktiv"):
+    if not (z.get("einstellungen") or {}).get("aktiv"):
         return JSONResponse({"ok": False, "error": "Das Lösungsarchiv ist ausgeschaltet."},
                             status_code=400)
+    wartet = any(k.get("laeuft") or k.get("wartet") for k in z.get("konfigurationen") or [])
     # Ueber den Auftrag, wenn es ihn gibt: dann steht der Lauf im Cron-Protokoll
     # wie jeder andere (backend/cron_log.py).
     from backend.scheduler import cron_manager as _cm  # noqa: PLC0415
-    if _cm.get_job(la.AUFTRAG_ID):
-        asyncio.create_task(_cm.run_now(la.AUFTRAG_ID, von=_display_name(user)))
+    aid = la.auftrag_id(kid)
+    if _cm.get_job(aid):
+        asyncio.create_task(_cm.run_now(aid, von=_display_name(user)))
     else:
-        asyncio.create_task(la.lauf(ausloeser="manuell"))
-    return JSONResponse({"ok": True, "started": True})
+        asyncio.create_task(la.lauf(ausloeser="manuell", konfig_id=kid))
+    return JSONResponse({"ok": True, "started": True, "wartet": wartet})
 
 
 @app.post("/api/jira/admin/loesungsarchiv/stopp")
-async def jira_loesungsarchiv_stopp(user: str = Depends(require_local_auth)):
-    """Den laufenden Lauf nach dem aktuellen Ticket beenden. Kooperativ
-    (``loesungsarchiv.anhalten``): Schranke, Index und Protokoll laufen wie
-    bei einem vollstaendigen Lauf – kein harter Abbruch."""
+async def jira_loesungsarchiv_stopp(konfig: str = "standard",
+                                    user: str = Depends(require_local_auth)):
+    """Den laufenden Lauf der Konfiguration nach dem aktuellen Ticket beenden
+    bzw. ihren wartenden Lauf absagen. Kooperativ (``loesungsarchiv.anhalten``):
+    Schranke, Index und Protokoll laufen wie bei einem vollstaendigen Lauf –
+    kein harter Abbruch."""
     from backend import loesungsarchiv as la  # noqa: PLC0415
-    if not la.anhalten():
+    if not la.anhalten(str(konfig or la.STANDARD)):
         return JSONResponse({"ok": False, "error": "Es läuft gerade keine Auswertung."},
                             status_code=409)
     return JSONResponse({"ok": True, "stopp": True})
+
+
+@app.post("/api/jira/admin/loesungsarchiv/konfig")
+async def jira_loesungsarchiv_konfig_neu(request: Request,
+                                         user: str = Depends(require_local_auth)):
+    """Eine weitere Konfiguration anlegen (ausgeschaltet, Vorgaben) – mit
+    eigenen Bereichen, Wissensgruppen, Schwellwert, Zeitplan und eigenem Bestand."""
+    from backend import loesungsarchiv as la  # noqa: PLC0415
+    try:
+        body = await _json_objekt(request)
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+    try:
+        neu = await asyncio.to_thread(la.konfig_anlegen, str((body or {}).get("name") or ""))
+    except la.ArchivFehler as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    return JSONResponse({"ok": True, **neu})
+
+
+@app.delete("/api/jira/admin/loesungsarchiv/konfig/{konfig}")
+async def jira_loesungsarchiv_konfig_loeschen(konfig: str,
+                                              user: str = Depends(require_local_auth)):
+    """Eine weitere Konfiguration loeschen: ihre Loesungen verlassen die
+    Wissensdatenbank, ihr Auftrag verschwindet, ihr Bestand geht in den
+    Papierkorb der privaten Ablage. Die erste laesst sich nur ausschalten."""
+    from backend import loesungsarchiv as la  # noqa: PLC0415
+    try:
+        erg = await asyncio.to_thread(la.konfig_loeschen, konfig)
+    except la.LaufAktiv as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=409)
+    except la.ArchivFehler as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    if erg.get("entfernt"):
+        # Den EINEN Indizierweg anstossen: er raeumt die verwaisten Eintraege
+        # aus Index und Wissensgraph. Ein Fehler hier kippt das Loeschen nicht.
+        try:
+            await asyncio.to_thread(la._index_und_graph)
+        except Exception as e:  # noqa: BLE001
+            print(f"[Lösungsarchiv] Index nach dem Löschen nicht angestoßen: {e}", flush=True)
+    return JSONResponse({"ok": True, **erg})
 
 
 # ── Dienstzugaenge (backend/dienst_zugang.py, Betreiber 2026-11-17) ─────────

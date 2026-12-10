@@ -117,9 +117,15 @@ PROBEN = [
      "        if erledigt_grund != \"nicht_zustellbar\":\n", "        if False:\n"),
     ("Anfrage bleibt nach Ende offen", WI,
      "        _offen.pop(kennung, None)\n", "        pass\n"),
+    # Seit 2026-11-20 traegt die Zeile zwei Riegel (`… is True and not
+    # _ws_nur_schluessel(ws)`) – je Haelfte eine Probe. Der alte Anker endete
+    # nach `is True` und traf danach nicht mehr ("???" statt Biss).
     ("App gilt als dialogfaehig", MA,
-     "        _kann_bestaetigen = msg.get(\"bestaetigung\") is True\n",
-     "        _kann_bestaetigen = True\n"),
+     "        _kann_bestaetigen = msg.get(\"bestaetigung\") is True and not _ws_nur_schluessel(ws)\n",
+     "        _kann_bestaetigen = not _ws_nur_schluessel(ws)\n"),
+    ("Programmschluessel-Verbindung bekommt eine Karte", MA,
+     "        _kann_bestaetigen = msg.get(\"bestaetigung\") is True and not _ws_nur_schluessel(ws)\n",
+     "        _kann_bestaetigen = msg.get(\"bestaetigung\") is True\n"),
     ("Antwort-Benutzer aus der Nachricht", MA,
      "        _wirkung.antwort(str(msg.get(\"id\") or \"\"), _ws_usernames.get(id(ws), \"\"),\n",
      "        _wirkung.antwort(str(msg.get(\"id\") or \"\"), str(msg.get(\"user\") or \"\"),\n"),

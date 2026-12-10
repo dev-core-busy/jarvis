@@ -1199,6 +1199,79 @@ check("der naechste Lauf macht mit den uebrigen weiter (Marke wirkt nicht nach)"
       sorted(_analysiert(p8f2)) == sorted(set(NEU8F) - set(fertig8f)), _analysiert(p8f2))
 for k in NEU8F:
     TICKETS.pop(k, None); client.keys.remove(k)
+
+# b) Fertig AUSSER der Reihe: nach "beenden" haengt ein vorderes Ticket, die
+#    dahinter sind schon fertig. ⚠ Bis 2026-12-10 hoerte der Lauf am ersten
+#    unfertigen auf und verwarf die fertigen dahinter (bezahlt, im naechsten Lauf
+#    ein zweites Mal durchs Modell). Seit der Maskierung vor dem Modell werden die
+#    Analysen nicht mehr in Listenreihenfolge fertig – 8f wackelte damit (2 von 5
+#    mit verwuerfelter Reihenfolge). Hier ist die Lage HERGESTELLT, nicht erhofft.
+NEU8F3 = [f"{BEREICH}-{70 + i}" for i in range(la.PARALLEL + 2)]
+for i, k in enumerate(NEU8F3):
+    TICKETS[k] = _ticket(k, f"Drucker Stau {i} Papier", f"Drucker zieht schief {i}", f"Walze {i} getauscht")
+    client.keys.append(k)
+_haengt8f3 = NEU8F3[1]
+
+
+class ProviderBeendetEinerHaengt(ProviderAttrappe):
+    """Erste Analyse drueckt "beenden"; die Analyse von ``_haengt8f3`` haengt
+    30 s. Die Analyse des KOPF-Tickets wartet, bis die uebrigen im Fenster
+    fertig sind und das haengende beim Modell steht – sonst entschiede der
+    Zufall, ob sie beim Einordnen schon fertig sind (ein noch ladendes Ticket
+    bricht der Lauf zu Recht ab)."""
+    def __init__(self, fenster):
+        super().__init__(); self.gedrueckt = None; self.haengt_an = False
+        self.warte_auf = set(fenster[1:]) - {_haengt8f3}
+        self.bereit = asyncio.Event()
+    def _pruefen(self):
+        if self.haengt_an and not self.warte_auf:
+            self.bereit.set()
+    async def generate_response(self, **kw):
+        text = kw["contents"][0].parts[0].text
+        if "AUFGABE: Ziehe" not in text:
+            return await super().generate_response(**kw)
+        if self.gedrueckt is None:
+            self.gedrueckt = la.anhalten()
+        key = (re.search(r"Ticket: (\S+)", text) or [None, ""])[1]
+        if key == NEU8F3[0]:
+            try:
+                await asyncio.wait_for(self.bereit.wait(), 10)
+            except asyncio.TimeoutError:
+                pass                     # die Positivkontrollen melden es
+        elif key == _haengt8f3:
+            # ``aufrufe`` traegt erst ``super()`` ein – das erreicht der
+            # abgebrochene Aufruf nie; deshalb hier eine eigene Marke.
+            self.haengt_an = True
+            self._pruefen()
+            await asyncio.sleep(30)
+        antwort = await super().generate_response(**kw)
+        self.warte_auf.discard(key)
+        self._pruefen()
+        return antwort
+
+
+p8f3 = ProviderBeendetEinerHaengt(NEU8F3[:la.PARALLEL])
+_t8f3 = time.monotonic()
+erg8f3 = lauf(client, p8f3)
+_dauer8f3 = time.monotonic() - _t8f3
+s8f3 = _stand()
+fertig8f3 = [k for k in NEU8F3 if k in s8f3["verarbeitet"]]
+_fenster8f3 = NEU8F3[:la.PARALLEL]
+check("[ausser der Reihe] (Positivkontrolle) 'beenden' traf einen aktiven Lauf", p8f3.gedrueckt is True,
+      p8f3.gedrueckt)
+check("[ausser der Reihe] (Positivkontrolle) das haengende Ticket war im Fenster und angefangen",
+      _haengt8f3 in _fenster8f3 and p8f3.haengt_an, (_fenster8f3, p8f3.haengt_an))
+check("[ausser der Reihe] (Positivkontrolle) die uebrigen im Fenster waren vor dem Kopf fertig",
+      p8f3.bereit.is_set(), sorted(p8f3.warte_auf))
+check("[ausser der Reihe] ⚠ fertige Analysen HINTER dem haengenden werden eingeordnet",
+      fertig8f3 == [k for k in _fenster8f3 if k != _haengt8f3], fertig8f3)
+check("[ausser der Reihe] das haengende wird abgebrochen, nicht abgewartet", _dauer8f3 < 10,
+      round(_dauer8f3, 1))
+check("[ausser der Reihe] das haengende und die nie angefangenen bleiben offen",
+      erg8f3.get("offen") == len(NEU8F3) - len(fertig8f3), (erg8f3.get("offen"), fertig8f3))
+lauf(client, ProviderAttrappe())
+for k in NEU8F3:
+    TICKETS.pop(k, None); client.keys.remove(k)
 la.einstellungen_speichern({**_vor_8f, "schwelle": 3}, cron_manager=CronAttrappe())
 
 
@@ -1268,6 +1341,7 @@ class ProviderBeendetHaengt(ProviderAttrappe):
         super().__init__(); self.kopf_titel = kopf_titel
         self.reihenfolge: list = []          # Analyse-Aufrufe: Kopf ja/nein
         self.anderer_da = asyncio.Event()
+        self.kopf_da = asyncio.Event()
     async def generate_response(self, **kw):
         text = kw["contents"][0].parts[0].text
         if "AUFGABE: Ziehe" not in text:
@@ -1276,14 +1350,17 @@ class ProviderBeendetHaengt(ProviderAttrappe):
         self.reihenfolge.append(kopf)
         if kopf:
             la.anhalten()
+            self.kopf_da.set()
             return await super().generate_response(**kw)
         self.anderer_da.set()
         await asyncio.sleep(30)
         return await super().generate_response(**kw)
 
 
-# Beide Reihenfolgen ausdruecklich: der Kopf kommt zuerst beim Modell an (lokal
-# die Regel) – oder ein anderes Ticket ist schneller (so in der CI gesehen).
+# Beide Reihenfolgen ausdruecklich und HERGESTELLT, keine davon dem Zufall
+# ueberlassen: der Kopf kommt zuerst beim Modell an – oder ein anderes Ticket ist
+# schneller. ⚠ "Kopf zuerst" ist nur lokal von selbst die Regel; in der CI kam auch
+# in diesem Fall ein anderes Ticket zuerst an (2026-12-10, [False, True, …]).
 for _fall8g2, _basis8g2, _kopf_spaet in [("Kopf zuerst", 80, False),
                                         ("anderes Ticket zuerst", 90, True)]:
     NEU8G2 = [f"{BEREICH}-{_basis8g2 + i}" for i in range(la.PARALLEL + 2)]
@@ -1292,15 +1369,20 @@ for _fall8g2, _basis8g2, _kopf_spaet in [("Kopf zuerst", 80, False),
                              f"Tastatur {i} getauscht")
         client.keys.append(k)
     p8g2 = ProviderBeendetHaengt(f"Tastatur Defekt {_basis8g2} Taste")
-    if _kopf_spaet:
-        async def _warten_auf_anderen(p=p8g2):
-            # Kopf erst laden, wenn ein anderes Ticket schon beim Modell ist;
-            # der Deckel haelt den Waechter am Leben, falls es nie kommt.
+    def _warten_auf(ereignis):
+        # Ticket erst laden, wenn das Ereignis eingetreten ist; der Deckel haelt
+        # den Waechter am Leben, falls es nie kommt (dann meldet die Kontrolle).
+        async def warten():
             try:
-                await asyncio.wait_for(p.anderer_da.wait(), 10)
+                await asyncio.wait_for(ereignis.wait(), 10)
             except asyncio.TimeoutError:
                 pass
-        LADEN_WARTET[NEU8G2[0]] = _warten_auf_anderen
+        return warten
+    if _kopf_spaet:
+        LADEN_WARTET[NEU8G2[0]] = _warten_auf(p8g2.anderer_da)
+    else:
+        for k in NEU8G2[1:]:
+            LADEN_WARTET[k] = _warten_auf(p8g2.kopf_da)
     _t8g2 = time.monotonic()
     erg8g2 = lauf(client, p8g2)
     _dauer8g2 = time.monotonic() - _t8g2
@@ -1321,6 +1403,62 @@ for _fall8g2, _basis8g2, _kopf_spaet in [("Kopf zuerst", 80, False),
     for k in NEU8G2:
         TICKETS.pop(k, None); client.keys.remove(k)
 la.einstellungen_speichern(_vor_8g, cron_manager=CronAttrappe())
+
+# b2) Abbruch VON AUSSEN (Dienst-Neustart, ``beim_beenden``) raeumt auch die
+#     VORAUSLAUFENDEN Analysen ab, nicht nur die, auf die der Lauf gerade wartet
+#     (die bricht schon das ``await`` ab). Seit "beenden" unfertige Analysen in der
+#     Schleife selbst abbricht, haengt das allein am Aufraeumen im ``finally`` –
+#     die Gegenprobe dazu war ohne diesen Fall stumm (2026-12-10).
+NEU8G3 = [f"{BEREICH}-{100 + i}" for i in range(la.PARALLEL)]
+for i, k in enumerate(NEU8G3):
+    TICKETS[k] = _ticket(k, f"Monitor Flackern {i} Bild", f"Monitor flackert {i}", f"Kabel {i} getauscht")
+    client.keys.append(k)
+
+
+class ProviderAlleHaengen(ProviderAttrappe):
+    """Jede Analyse haengt 30 s und zaehlt, ob sie abgebrochen wurde."""
+    def __init__(self):
+        super().__init__(); self.laufen = 0; self.abgebrochen = 0
+    async def generate_response(self, **kw):
+        if "AUFGABE: Ziehe" in kw["contents"][0].parts[0].text:
+            self.laufen += 1
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                self.abgebrochen += 1
+                raise
+        return await super().generate_response(**kw)
+
+
+async def _abbruch_aussen():
+    p = ProviderAlleHaengen()
+    task = asyncio.ensure_future(la.lauf(ausloeser="test", client=client,
+                                         provider=(p, "testmodell"), laden=laden))
+    for _ in range(1000):                    # auf einen ZUSTAND warten: alle im Fenster beim Modell
+        await asyncio.sleep(0.01)
+        if p.laufen >= la.PARALLEL:
+            break
+    t0 = time.monotonic()
+    ja = await asyncio.wait_for(la.beim_beenden(), 15)
+    dauer = time.monotonic() - t0
+    # Gemessen IM selben Loop, bevor ``asyncio.run`` beim Schliessen ohnehin alles
+    # abbricht – sonst waere die Zusage trivial wahr.
+    return ja, p.laufen, p.abgebrochen, dauer, task.done()
+
+
+_ja8g3, _laufen8g3, _abbr8g3, _dauer8g3, _fertig8g3 = asyncio.run(_abbruch_aussen())
+check("[Abbruch von aussen] (Positivkontrolle) alle Analysen im Fenster liefen",
+      _laufen8g3 == la.PARALLEL, (_laufen8g3, la.PARALLEL))
+check("[Abbruch von aussen] (Positivkontrolle) beim_beenden traf einen laufenden Lauf",
+      _ja8g3 is True, _ja8g3)
+check("[Abbruch von aussen] der Lauf ist danach beendet", _fertig8g3, _fertig8g3)
+check("[Abbruch von aussen] ⚠ JEDE laufende Analyse wird abgebrochen, auch die vorauslaufenden",
+      _abbr8g3 == _laufen8g3, (_abbr8g3, _laufen8g3))
+check("[Abbruch von aussen] innerhalb des Deckels beendet", _dauer8g3 < la.BEENDEN_DECKEL,
+      round(_dauer8g3, 2))
+lauf(client, ProviderAttrappe())
+for k in NEU8G3:
+    TICKETS.pop(k, None); client.keys.remove(k)
 
 # c) Denken aus – am ECHTEN ``_provider`` mit gestelltem ``backend.llm``
 class _OAI:            # steht fuer OpenAICompatibleProvider

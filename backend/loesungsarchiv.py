@@ -1769,6 +1769,7 @@ async def _lauf(client, provider, laden, index_und_graph) -> dict:
         # ein Abbruch treffen hoechstens ``PARALLEL`` gerade laufende Analysen
         # – deren Tickets bleiben offen und kommen im naechsten Lauf wieder.
         vorlauf: deque = deque()
+        abgebrochen: list = []          # nach "beenden" uebersprungene, noch laufende Analysen
         quelle = iter(neu)
 
         def nachlegen() -> None:
@@ -1784,11 +1785,20 @@ async def _lauf(client, provider, laden, index_und_graph) -> dict:
             while vorlauf:
                 t, analyse_fertig = vorlauf[0]
                 # "Lauf beenden": nichts Neues mehr anfangen (``nachlegen``
-                # prueft die Marke), aber eine FERTIGE Analyse noch einordnen –
+                # prueft die Marke), aber JEDE fertige Analyse noch einordnen –
                 # sie ist bezahlt, verworfen kaeme dasselbe Ticket naechstes Mal
-                # ein zweites Mal durchs Modell.
+                # ein zweites Mal durchs Modell. Eine noch laufende wird
+                # abgebrochen (Ticket bleibt offen), die dahinter werden weiter
+                # angesehen.
+                # ⚠ NICHT ``break`` am ersten unfertigen Ticket (bis 2026-12-10):
+                # seit vor dem Modell maskiert wird, werden die Analysen nicht mehr
+                # in Listenreihenfolge fertig – ein ``break`` verwarf die fertigen
+                # dahinter (Waechter 8f, mit verwuerfelter Reihenfolge 2 von 5).
                 if (_stopp_angefordert or server_aus) and not analyse_fertig.done():
-                    break
+                    vorlauf.popleft()
+                    analyse_fertig.cancel()
+                    abgebrochen.append(analyse_fertig)
+                    continue
                 vorlauf.popleft()
                 ausgewertet += 1
                 try:
@@ -1838,7 +1848,7 @@ async def _lauf(client, provider, laden, index_und_graph) -> dict:
             # sonst liefen ihre Modellaufrufe ohne Abnehmer weiter.
             for _, f in vorlauf:
                 f.cancel()
-            await asyncio.gather(*(f for _, f in vorlauf), return_exceptions=True)
+            await asyncio.gather(*(f for _, f in vorlauf), *abgebrochen, return_exceptions=True)
             await _vektoren_sichern(vektoren, stand)
     wanduhr = time.monotonic() - t_lauf
 

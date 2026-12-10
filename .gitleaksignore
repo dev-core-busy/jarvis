@@ -110,3 +110,12 @@ tests/test_zugriffs_log.py:generic-api-key:250
 # Client-Schluessel (Kopf eines EC-PKCS8-Blocks + "SONDE") fuer den UI-Waechter
 # der Paketquelle - kein gueltiger Schluessel. Regel private-key, lokal nachgerechnet.
 tests/test_paketquelle_ui.js:private-key:39
+# 2026-12-10, Commit 01c58f04 (DLP fuer Kennwoerter): erfundene Sondenwerte im
+# Waechter test_dlp.py - ein Stub-LLM-Schluessel in den Test-Einstellungen, ein
+# client_secret in einer Erkennungsprobe und ein Abruf-Token in einer Probe-URL
+# ("bleibt stehen"). Der Waechter MUSS genau solche Werte tragen, um das
+# Schwaerzen zu messen. CI ab diesem Commit "leaks found: 3"; Fundstellen lokal
+# nachgerechnet (Regel + Entropie 4.45 / 3.58 / 3.58), nicht mit gitleaks selbst.
+tests/test_dlp.py:generic-api-key:45
+tests/test_dlp.py:generic-api-key:95
+tests/test_dlp.py:generic-api-key:268

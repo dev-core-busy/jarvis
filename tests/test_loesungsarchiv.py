@@ -252,8 +252,13 @@ class JiraAttrappe:
 
 
 GELADEN: list = []
+LADEN_WARTET: dict = {}      # Key -> Coroutine-Fabrik, auf die ``laden`` vorher wartet (8g b)
+
+
 async def laden(key, user=""):
     GELADEN.append((key, user))
+    if key in LADEN_WARTET:
+        await LADEN_WARTET[key]()
     return dict(TICKETS[key])
 
 
@@ -1247,38 +1252,74 @@ for k in NEU8G:
     TICKETS.pop(k, None); client.keys.remove(k)
 
 # b) "beenden" bricht LAUFENDE Analysen ab, statt auf sie zu warten
-NEU8G2 = [f"{BEREICH}-{80 + i}" for i in range(la.PARALLEL + 2)]
-for i, k in enumerate(NEU8G2):
-    TICKETS[k] = _ticket(k, f"Tastatur Defekt {i} Taste", f"Taste klemmt {i}", f"Tastatur {i} getauscht")
-    client.keys.append(k)
-
-
 class ProviderBeendetHaengt(ProviderAttrappe):
-    """Erster Aufruf drueckt "beenden" und kommt zurueck, jeder weitere
-    haengt 30 s – ein Lauf, der auf sie wartet, faellt an der Dauer auf."""
-    def __init__(self):
-        super().__init__(); self.erster = True
+    """Die Analyse des KOPF-Tickets drueckt "beenden" und kommt zurueck, jede
+    andere Analyse haengt 30 s – ein Lauf, der auf sie wartet, faellt an der
+    Dauer auf. Vergleichsaufrufe (Einordnen) antworten sofort.
+
+    ⚠ NICHT "der erste Aufruf drueckt beenden" (bis 2026-12-10): seit vor dem
+    Modell maskiert wird (``to_thread``), ist nicht mehr festgelegt, welches der
+    vorauslaufenden Tickets zuerst beim Modell ankommt. In der CI kam ein anderes
+    als der Kopf zuerst – der Lauf wartete dann (wie vorgesehen) auf das laufende
+    Kopf-Ticket, ordnete die inzwischen fertigen ein, und deren Vergleichsaufrufe
+    hingen hier je 30 s: 120 s, vier Tickets eingeordnet. Gemessen wurde also die
+    Reihenfolge, nicht der Abbruch."""
+    def __init__(self, kopf_titel: str):
+        super().__init__(); self.kopf_titel = kopf_titel
+        self.reihenfolge: list = []          # Analyse-Aufrufe: Kopf ja/nein
+        self.anderer_da = asyncio.Event()
     async def generate_response(self, **kw):
-        if self.erster:
-            self.erster = False
+        text = kw["contents"][0].parts[0].text
+        if "AUFGABE: Ziehe" not in text:
+            return await super().generate_response(**kw)
+        kopf = self.kopf_titel in text
+        self.reihenfolge.append(kopf)
+        if kopf:
             la.anhalten()
             return await super().generate_response(**kw)
+        self.anderer_da.set()
         await asyncio.sleep(30)
         return await super().generate_response(**kw)
 
 
-_t8g2 = time.monotonic()
-erg8g2 = lauf(client, ProviderBeendetHaengt())
-_dauer8g2 = time.monotonic() - _t8g2
-s8g2 = _stand()
-_fertig8g2 = [k for k in NEU8G2 if k in s8g2["verarbeitet"]]
-check("(Positivkontrolle) der Lauf wurde beendet", erg8g2.get("beendet") is True, erg8g2.get("grund"))
-check("⚠ laufende Analysen werden abgebrochen, nicht abgewartet", _dauer8g2 < 10, round(_dauer8g2, 1))
-check("das fertige Ticket ist eingeordnet, die haengenden bleiben offen",
-      len(_fertig8g2) == 1 and erg8g2.get("offen") == len(NEU8G2) - 1, (_fertig8g2, erg8g2.get("offen")))
-lauf(client, ProviderAttrappe())
-for k in NEU8G2:
-    TICKETS.pop(k, None); client.keys.remove(k)
+# Beide Reihenfolgen ausdruecklich: der Kopf kommt zuerst beim Modell an (lokal
+# die Regel) – oder ein anderes Ticket ist schneller (so in der CI gesehen).
+for _fall8g2, _basis8g2, _kopf_spaet in [("Kopf zuerst", 80, False),
+                                        ("anderes Ticket zuerst", 90, True)]:
+    NEU8G2 = [f"{BEREICH}-{_basis8g2 + i}" for i in range(la.PARALLEL + 2)]
+    for i, k in enumerate(NEU8G2):
+        TICKETS[k] = _ticket(k, f"Tastatur Defekt {_basis8g2 + i} Taste", f"Taste klemmt {i}",
+                             f"Tastatur {i} getauscht")
+        client.keys.append(k)
+    p8g2 = ProviderBeendetHaengt(f"Tastatur Defekt {_basis8g2} Taste")
+    if _kopf_spaet:
+        async def _warten_auf_anderen(p=p8g2):
+            # Kopf erst laden, wenn ein anderes Ticket schon beim Modell ist;
+            # der Deckel haelt den Waechter am Leben, falls es nie kommt.
+            try:
+                await asyncio.wait_for(p.anderer_da.wait(), 10)
+            except asyncio.TimeoutError:
+                pass
+        LADEN_WARTET[NEU8G2[0]] = _warten_auf_anderen
+    _t8g2 = time.monotonic()
+    erg8g2 = lauf(client, p8g2)
+    _dauer8g2 = time.monotonic() - _t8g2
+    LADEN_WARTET.clear()
+    s8g2 = _stand()
+    _fertig8g2 = [k for k in NEU8G2 if k in s8g2["verarbeitet"]]
+    _zuerst = p8g2.reihenfolge[0] if p8g2.reihenfolge else None
+    check(f"[{_fall8g2}] (Positivkontrolle) Reihenfolge wie gewollt hergestellt",
+          _zuerst is (not _kopf_spaet), p8g2.reihenfolge)
+    check(f"[{_fall8g2}] (Positivkontrolle) der Lauf wurde beendet",
+          erg8g2.get("beendet") is True, erg8g2.get("grund"))
+    check(f"[{_fall8g2}] ⚠ laufende Analysen werden abgebrochen, nicht abgewartet",
+          _dauer8g2 < 10, round(_dauer8g2, 1))
+    check(f"[{_fall8g2}] das fertige Ticket ist eingeordnet, die haengenden bleiben offen",
+          _fertig8g2 == NEU8G2[:1] and erg8g2.get("offen") == len(NEU8G2) - 1,
+          (_fertig8g2, erg8g2.get("offen")))
+    lauf(client, ProviderAttrappe())
+    for k in NEU8G2:
+        TICKETS.pop(k, None); client.keys.remove(k)
 la.einstellungen_speichern(_vor_8g, cron_manager=CronAttrappe())
 
 # c) Denken aus – am ECHTEN ``_provider`` mit gestelltem ``backend.llm``

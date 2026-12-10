@@ -56,7 +56,7 @@ PROBEN = [
      "        alle = regeln.bereinigen(list(treffer) + self._bekannte(text))\n",
      "        alle = regeln.bereinigen(list(treffer))\n", "py"),
     ("System-Prompt nicht maskiert", "backend/anonymisierer.py",
-     "                    ba.arguments[\"system_prompt\"] = (await maskieren_baum(sp, cfg, tresor)\n",
+     "                    ba.arguments[\"system_prompt\"] = (await system_prompt_maskieren(sp, cfg, tresor)\n",
      "                    ba.arguments[\"system_prompt\"] = (sp\n", "py"),
     ("Werkzeugergebnisse nicht maskiert", "backend/anonymisierer.py",
      "    if fr is not None and getattr(fr, \"response\", None):\n",
@@ -196,6 +196,24 @@ PROBEN = [
      "                if False:\n", "py"),
     ("GLiNER: Fenster ohne Ueberlappung", "backend/anonym_helfer.py",
      "        i = ende - ueberlapp\n", "        i = ende\n", "py"),
+    # Fester Prompt-Anfang nur per Regeln (ECHT 2026-12-10).
+    ("Fest: Namenserkennung laeuft trotzdem", "backend/anonymisierer.py",
+     '        if "person" in kats and cfg.get("namen_erkennung", True) is not False:\n',
+     '        if "person" in kats:\n', "py"),
+    ("Fest: Anfang nicht auf Gleichheit geprueft", "backend/anonymisierer.py",
+     "    if not fest or not sp.startswith(fest):\n", "    if not fest:\n", "py"),
+    ("Fest: vor dem Rest maskiert (Vault leer)", "backend/anonymisierer.py",
+     "    rest = await maskieren_baum(rest, cfg, tresor) if rest else \"\"\n"
+     "    kopf = await maskieren_baum(fest, dict(cfg, namen_erkennung=False), tresor)\n",
+     "    kopf = await maskieren_baum(fest, dict(cfg, namen_erkennung=False), tresor)\n"
+     "    rest = await maskieren_baum(rest, cfg, tresor) if rest else \"\"\n", "py"),
+    ("Fest: Speicher trennt 'nur Regeln' nicht", "backend/anonymisierer.py",
+     ',\n             "namen": cfg.get("namen_erkennung", True) is not False}', "}", "py"),
+    ("Fest: Huelle umgeht die Trennung", "backend/anonymisierer.py",
+     "(await system_prompt_maskieren(sp, cfg, tresor)", "(await maskieren_baum(sp, cfg, tresor)", "py"),
+    ("Fest: Agent meldet den Anfang im Chat-Weg nicht", "backend/agent.py",
+     "        _anon_vertraut(system_prompt)\n        memory_context = load_selective_memory(task_text, username=username)\n",
+     "        memory_context = load_selective_memory(task_text, username=username)\n", "py"),
 ]
 
 KOPIEREN = ["backend", "frontend", "skills/anonymisierer", "tests/lib",

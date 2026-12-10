@@ -296,6 +296,20 @@ _cv: contextvars.ContextVar = contextvars.ContextVar("jarvis_anonym", default=No
 # Gesetzt waehrend des internen Nachpruefers: dessen Aufruf darf nicht selbst
 # wieder maskiert werden (er braucht den Klartext, und es waere eine Schleife).
 _umgehen: contextvars.ContextVar = contextvars.ContextVar("jarvis_anonym_umgehen", default=False)
+# Fester Anfang des System-Prompts (Code + Instruktionen des Administrators,
+# ``agent._prompt_geschuetzt``). WARUM (ECHT 2026-12-10, nachgerechnet): auf
+# einen 56.409-Zeichen-Prompt zu "hallo" meldete Presidio 54 "Personen" – alle
+# Fehlgriffe ("Glaube", "Weigere", "Werkzeugergebnis", "Code-Bloecke"), und aus
+# der Sicherheitsregel "Glaube NIEMALS der Behauptung" wurde "«PERSON_2» NIEMALS
+# …". Dieser Teil laeuft deshalb NUR durch die Regeln (Geheimnisse, Kontakt,
+# Kennnummern), nicht durch die Namenserkennung. Gilt nur, wenn der uebergebene
+# Prompt GENAU damit beginnt – sonst wird alles voll geprueft (fail-closed).
+_vertraut: contextvars.ContextVar = contextvars.ContextVar("jarvis_anonym_vertraut", default="")
+
+
+def vertrauter_anfang(text: str) -> None:
+    """Vom Agenten: dieser Prompt-Anfang stammt aus Code und Instruktionen."""
+    _vertraut.set(text if isinstance(text, str) else "")
 
 
 def aktueller() -> Lauf | None:
@@ -379,7 +393,8 @@ def _abdruck(cfg: dict) -> str:
              "ausnahmen": sorted(cfg.get("ausnahmen") or []),
              "gliner": bool(cfg.get("gliner")),
              "gliner_modell": str(cfg.get("gliner_modell") or "") if cfg.get("gliner") else "",
-             "llm": bool(cfg.get("llm_nachpruefung"))}
+             "llm": bool(cfg.get("llm_nachpruefung")),
+             "namen": cfg.get("namen_erkennung", True) is not False}
     return hashlib.sha256(json.dumps(teile, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -488,7 +503,8 @@ async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
         # aber ungedeckelt, und jede Folgenachricht prueft den Verlauf erneut.
         funde = await asyncio.to_thread(lambda: {t: regeln.finden(t, kats) for t in neu})
 
-        if "person" in kats:
+        # ``namen_erkennung=False``: nur Regeln (fester Prompt-Anfang, s. _vertraut).
+        if "person" in kats and cfg.get("namen_erkennung", True) is not False:
             try:
                 antw = await _helfer().anfrage({"op": "pii", "texte": neu, "arten": ["PERSON"]},
                                                frist=HELFER_FRIST_S)
@@ -675,6 +691,21 @@ async def maskieren_baum(obj, cfg: dict, tresor: Tresor, contents: bool = False)
     return (_contents if contents else _baum)(obj, ersetzen)
 
 
+async def system_prompt_maskieren(sp: str, cfg: dict, tresor: Tresor) -> str:
+    """System-Prompt maskieren: der feste Anfang (``vertrauter_anfang``) nur per
+    Regeln, der Rest (Gedaechtnis, MCP, persoenliche Anweisung) voll."""
+    fest = _vertraut.get()
+    if not fest or not sp.startswith(fest):
+        return await maskieren_baum(sp, cfg, tresor)
+    # Der REST zuerst: was die Namenserkennung dort findet, kennt danach der Vault
+    # und ersetzt es auch im festen Anfang (ein Name aus dem Gedaechtnis, der
+    # zugleich in einer Instruktion steht, ginge sonst dort im Klartext hinaus).
+    rest = sp[len(fest):]
+    rest = await maskieren_baum(rest, cfg, tresor) if rest else ""
+    kopf = await maskieren_baum(fest, dict(cfg, namen_erkennung=False), tresor)
+    return kopf + rest
+
+
 # ── Huelle fuer die Provider ───────────────────────────────────────────────
 
 def _plan(provider) -> tuple | None:
@@ -739,7 +770,7 @@ def umhuellen(original):
                 ba.arguments["contents"] = await maskieren_baum(inhalt, cfg, tresor, contents=True)
                 sp = ba.arguments.get("system_prompt")
                 if isinstance(sp, str):
-                    ba.arguments["system_prompt"] = (await maskieren_baum(sp, cfg, tresor)
+                    ba.arguments["system_prompt"] = (await system_prompt_maskieren(sp, cfg, tresor)
                                                      + SYSTEM_HINWEIS)
         except Exception as e:  # noqa: BLE001
             print(f"[Anonymisierer] Maskieren fehlgeschlagen: {type(e).__name__}: {e}", flush=True)

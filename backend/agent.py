@@ -1343,6 +1343,18 @@ _SHELL_DEV_SINKS = frozenset({
 })
 
 
+def _anon_vertraut(prompt: str) -> None:
+    """Dem Anonymisierer den festen Prompt-Anfang (Code + Instruktionen) nennen:
+    er laeuft dort nur durch die Regeln, nicht durch die Namenserkennung
+    (ECHT 2026-12-10: 54 Fehlgriffe wie "Glaube"/"Werkzeugergebnis" in "hallo")."""
+    try:
+        from backend import anonymisierer as _an  # noqa: PLC0415
+        _an.vertrauter_anfang(prompt)
+    except Exception as e:  # noqa: BLE001
+        # Ohne Angabe prueft der Anonymisierer den ganzen Prompt voll – sicher, nur langsamer.
+        print(f"[Anonymisierer] fester Prompt-Anfang nicht gemeldet: {type(e).__name__}: {e}", flush=True)
+
+
 def _shell_write_targets(cmd: str) -> tuple[list[str], int]:
     """Wie _shell_redirect_writes(), aber ohne Geraete-Senken (siehe _SHELL_DEV_SINKS).
 
@@ -3755,6 +3767,7 @@ KRITISCH – Ausfuehrungs-Regeln:
         # persoenliche Anweisung folgen erst danach – sie gehoeren dem Benutzer,
         # und "was weisst du ueber mich?" ist keine Ausspaehung.
         self._prompt_geschuetzt = system_prompt
+        _anon_vertraut(system_prompt)
         memory_context = load_selective_memory(task_text, username=username)
         if memory_context:
             system_prompt += gedaechtnis_block(memory_context)
@@ -4808,6 +4821,7 @@ KRITISCH – Ausfuehrungs-Regeln:
         if instructions:
             system_prompt += f"\n\n{instructions}"
         self._prompt_geschuetzt = system_prompt  # Pentest F-02, wie in run_task
+        _anon_vertraut(system_prompt)
         memory_context = load_selective_memory(task_text, username=getattr(self, '_current_username', ''))
         if memory_context:
             # Dieselbe Rahmung wie im Chat. Bis 2026-10-12 stand das Gedaechtnis

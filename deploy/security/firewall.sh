@@ -41,6 +41,21 @@
 # wer per Tailnet administriert, nimmt 100.64.0.0/10 mit auf. Bevor ein Filter
 # mit SSH_NETZE gesetzt wird, prueft das Skript, ob die EIGENE Sitzung
 # ($SSH_CONNECTION) darin liegt – sonst Abbruch (ERZWINGEN=1 uebergeht das).
+#
+# DIENSTPORTS 80/443 NUR AUS BENANNTEN NETZEN (Haertungsliste Punkte 47, 59, 120,
+# seit 2026-12-10): in /etc/jarvis/broker.conf
+#   DIENST_NETZE="192.0.2.0/24 198.51.100.0/24"
+#   DIENST_NETZE_MODUS=mitschreiben|sperren
+# Leer/fehlend = 80 und 443 aus allen Netzen (wie bisher). Die Netze aus SSH_NETZE
+# gehoeren immer dazu – wer per SSH administriert, erreicht auch die Oberflaeche.
+# "mitschreiben" (Vorgabe) laesst jede Quelle weiter herein und protokolliert die
+# NICHT genannten mit "nft-dienst-fremd: " (gedrosselt) – so zeigt sich vor dem
+# Sperren, wer sonst noch kommt (VPN, Standorte, Webhooks). Erst "sperren" verwirft.
+#   --dienst-netze-test "<netze>" <modus> [sek]   wie --ssh-netze-test, eigener Timer
+#   --dienst-netze-bestaetigen / --dienst-rueckfall
+# Vor "sperren" prueft das Skript die Adresse der Web-Sitzung, die den Test
+# ausloest ($JARVIS_EIGENE_ADRESSE, vom Broker gesetzt) – liegt sie nicht in der
+# Freigabe, Abbruch: die Oberflaeche ist der Weg, die Sperre zurueckzunehmen.
 # ─────────────────────────────────────────────────────────────────────────────
 set -uo pipefail
 
@@ -81,6 +96,9 @@ FW_ETC="${JARVIS_FW_ETC:-/etc/jarvis}"
 FW_UNIT_DIR="${JARVIS_UNIT_DIR:-/etc/systemd/system}"
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 RUECKFALL_DATEI="${JARVIS_FW_RUECKFALL:-/etc/jarvis/ssh-netze.rueckfall}"
+DIENST_RUECKFALL="${JARVIS_FW_DIENST_RUECKFALL:-/etc/jarvis/dienst-netze.rueckfall}"
+# Die Ports des Dienstes – nur sie werden nach Quellnetz begrenzt
+DIENST_PORTE=(80 443)
 
 # Protokoll verworfener Pakete (Haertung B11). Die Praefixe sind die Suchmarken
 # fuer die Ueberwachung (B13) – auf BEIDEN Wegen dieselben, auch auf dem
@@ -89,6 +107,10 @@ RUECKFALL_DATEI="${JARVIS_FW_RUECKFALL:-/etc/jarvis/ssh-netze.rueckfall}"
 FW_LOG_RATE="5/minute"
 FW_LOG_PREFIX_IN="nft-in-drop: "
 FW_LOG_PREFIX_FWD="nft-fwd-drop: "
+# Mitschreiben fremder Quellen an 80/443 (DIENST_NETZE_MODUS=mitschreiben). Eigenes
+# Praefix: es ist kein Verwurf und darf die Ueberwachung nicht als solcher zaehlen.
+FW_LOG_PREFIX_DIENST="nft-dienst-fremd: "
+FW_DIENST_RATE="10/minute"
 
 # ── SSH_NETZE (BSI M7) ───────────────────────────────────────────────────────
 BROKER_CONF="${JARVIS_BROKER_CONF:-/etc/jarvis/broker.conf}"
@@ -112,18 +134,22 @@ fi
 
 SSH_NETZE_V4=()
 SSH_NETZE_V6=()
-# Liest SSH_NETZE und sortiert nach Familie. Ein ungueltiger Eintrag bricht ab –
-# ein still verworfenes Netz hiesse: Port 22 enger als gewollt (Aussperren).
-_ssh_netze_laden() {
-    local roh zeile
+DIENST_NETZE_V4=()
+DIENST_NETZE_V6=()
+# Liest eine Netzliste (SSH_NETZE, DIENST_NETZE) und sortiert nach Familie. Ein
+# ungueltiger Eintrag bricht ab – ein still verworfenes Netz hiesse: Port enger
+# als gewollt (Aussperren).
+_netze_aus_konf() {
+    local schluessel="$1" roh zeile
+    local -n _v4="$2" _v6="$3"
     [ -f "$BROKER_CONF" ] || return 0
-    roh="$(sed -n 's/^[[:space:]]*SSH_NETZE[[:space:]]*=[[:space:]]*//p' "$BROKER_CONF" | tail -1 | tr -d '"'"'")"
+    roh="$(sed -n "s/^[[:space:]]*${schluessel}[[:space:]]*=[[:space:]]*//p" "$BROKER_CONF" | tail -1 | tr -d '"'"'")"
     [ -n "${roh// /}" ] || return 0
     while read -r zeile; do
         case "$zeile" in
-            4\ *) SSH_NETZE_V4+=("${zeile#4 }") ;;
-            6\ *) SSH_NETZE_V6+=("${zeile#6 }") ;;
-            *)    echo "SSH_NETZE ungueltig: $zeile" >&2; exit 1 ;;
+            4\ *) _v4+=("${zeile#4 }") ;;
+            6\ *) _v6+=("${zeile#6 }") ;;
+            *)    echo "$schluessel ungueltig: $zeile" >&2; exit 1 ;;
         esac
     done < <(python3 -c '
 import ipaddress, sys
@@ -135,6 +161,7 @@ for t in sys.argv[1:]:
     print(f"{n.version} {n}")
 ' $roh)
 }
+_ssh_netze_laden() { _netze_aus_konf SSH_NETZE SSH_NETZE_V4 SSH_NETZE_V6; }
 _ssh_netze_laden
 if (( ${#SSH_NETZE_V4[@]} + ${#SSH_NETZE_V6[@]} > 0 )); then
     # 22 aus der allgemeinen Liste nehmen – er bekommt eigene Regeln je Netz
@@ -145,6 +172,59 @@ if (( ${#SSH_NETZE_V4[@]} + ${#SSH_NETZE_V6[@]} > 0 )); then
 else
     SSH_BEGRENZT=0
 fi
+
+# ── DIENST_NETZE (80/443 nur aus benannten Netzen) ───────────────────────────
+_netze_aus_konf DIENST_NETZE DIENST_NETZE_V4 DIENST_NETZE_V6
+DIENST_MODUS="$(sed -n 's/^[[:space:]]*DIENST_NETZE_MODUS[[:space:]]*=[[:space:]]*//p' "$BROKER_CONF" 2>/dev/null \
+                | tail -1 | tr -d '"'"'" | tr -d '[:space:]')"
+# Alles ausser "sperren" heisst mitschreiben: ein Tippfehler darf nicht sperren
+[ "$DIENST_MODUS" = "sperren" ] || DIENST_MODUS="mitschreiben"
+DIENST_FREI_V4=()
+DIENST_FREI_V6=()
+if (( ${#DIENST_NETZE_V4[@]} + ${#DIENST_NETZE_V6[@]} > 0 )); then
+    DIENST_BEGRENZT=1
+    # Freigegeben: die Dienst-Netze UND die SSH-Netze (Administratoren), ohne Doppel
+    _n=""
+    for _n in "${DIENST_NETZE_V4[@]}" "${SSH_NETZE_V4[@]}"; do
+        [[ " ${DIENST_FREI_V4[*]} " == *" $_n "* ]] || DIENST_FREI_V4+=("$_n")
+    done
+    for _n in "${DIENST_NETZE_V6[@]}" "${SSH_NETZE_V6[@]}"; do
+        [[ " ${DIENST_FREI_V6[*]} " == *" $_n "* ]] || DIENST_FREI_V6+=("$_n")
+    done
+    # 80/443 aus der allgemeinen Liste nehmen – sie bekommen eigene Regeln
+    _rest=()
+    for _p in "${TCP_OFFEN[@]}"; do
+        [[ " ${DIENST_PORTE[*]} " == *" $_p "* ]] || _rest+=("$_p")
+    done
+    TCP_OFFEN=("${_rest[@]}")
+else
+    DIENST_BEGRENZT=0
+fi
+
+# Sperren nur, wenn die Web-Sitzung, die es ausloest, danach noch hereinkommt –
+# sonst ist der Weg zum Zuruecknehmen zu. Nur fuer "sperren"; Konsole (keine
+# Adresse) und Loopback pruefen nichts.
+_dienst_sitzung_pruefen() {
+    [ "$DIENST_BEGRENZT" = "1" ] && [ "$DIENST_MODUS" = "sperren" ] || return 0
+    local client="${JARVIS_EIGENE_ADRESSE:-}"
+    [ -n "$client" ] || return 0
+    if python3 -c '
+import ipaddress, sys
+ip = ipaddress.ip_address(sys.argv[1])
+if ip.is_loopback or getattr(ip, "ipv4_mapped", None) and ip.ipv4_mapped.is_loopback:
+    sys.exit(0)
+ip = getattr(ip, "ipv4_mapped", None) or ip
+sys.exit(0 if any(ip in ipaddress.ip_network(n, strict=False) for n in sys.argv[2:]) else 1)
+' "$client" "${DIENST_FREI_V4[@]}" "${DIENST_FREI_V6[@]}" 2>/dev/null; then
+        return 0
+    fi
+    if [ "${ERZWINGEN:-0}" = "1" ]; then
+        echo "WARNUNG (ERZWINGEN=1): eigene Web-Sitzung $client liegt nicht in DIENST_NETZE." >&2
+        return 0
+    fi
+    echo "ABBRUCH: eigene Web-Sitzung $client liegt nicht in den freigegebenen Netzen – die Oberfläche wäre danach gesperrt." >&2
+    exit 3
+}
 
 # Liegt die laufende SSH-Sitzung in SSH_NETZE? Sonst sperrt sich der Aufrufer
 # mit dem naechsten Verbindungsaufbau aus (die laufende haelt ESTABLISHED).
@@ -212,6 +292,11 @@ status() {
     else
         echo "── SSH (Port 22) aus allen Netzen (SSH_NETZE in $BROKER_CONF leer – BSI M7)"
     fi
+    if [ "$DIENST_BEGRENZT" = "1" ]; then
+        echo "── Dienst (80/443) frei fuer: ${DIENST_FREI_V4[*]} ${DIENST_FREI_V6[*]} – Modus: $DIENST_MODUS"
+    else
+        echo "── Dienst (80/443) aus allen Netzen (DIENST_NETZE leer)"
+    fi
     if ! _hat_iptables; then
         echo "── nftables: Tabelle jarvis_fw ──────────────────────────"
         nft list table inet jarvis_fw 2>/dev/null | grep -E 'policy|dport|accept' | sed 's/^/  /' \
@@ -265,7 +350,7 @@ _nft_regeln_text() {
     local p
     for p in "${TCP_OFFEN[@]}"; do ports+="$p, "; done
     ports="${ports%, }"
-    local ssh_regeln="" nl=$'\n'
+    local ssh_regeln="" dienst_regeln="" offen_regel="" nl=$'\n'
     if (( ${#SSH_NETZE_V4[@]} )); then
         local v4; v4="$(IFS=,; echo "${SSH_NETZE_V4[*]}")"
         ssh_regeln+="${nl}        ip saddr { ${v4//,/, } } tcp dport 22 ct state new accept"
@@ -273,6 +358,27 @@ _nft_regeln_text() {
     if (( ${#SSH_NETZE_V6[@]} )); then
         local v6; v6="$(IFS=,; echo "${SSH_NETZE_V6[*]}")"
         ssh_regeln+="${nl}        ip6 saddr { ${v6//,/, } } tcp dport 22 ct state new accept"
+    fi
+    # Ohne uebrige offene Ports (22 und 80/443 je eigen geregelt) keine leere Menge –
+    # "tcp dport { }" lehnt nft ab
+    [ -n "$ports" ] && offen_regel="${nl}        tcp dport { $ports } ct state new accept"
+    if [ "$DIENST_BEGRENZT" = "1" ]; then
+        local dp; dp="$(IFS=,; echo "${DIENST_PORTE[*]}")"; dp="${dp//,/, }"
+        if (( ${#DIENST_FREI_V4[@]} )); then
+            local d4; d4="$(IFS=,; echo "${DIENST_FREI_V4[*]}")"
+            dienst_regeln+="${nl}        ip saddr { ${d4//,/, } } tcp dport { $dp } ct state new accept"
+        fi
+        if (( ${#DIENST_FREI_V6[@]} )); then
+            local d6; d6="$(IFS=,; echo "${DIENST_FREI_V6[*]}")"
+            dienst_regeln+="${nl}        ip6 saddr { ${d6//,/, } } tcp dport { $dp } ct state new accept"
+        fi
+        # Mitschreiben: fremde Quelle protokollieren und TROTZDEM annehmen. Beim
+        # Sperren fehlen beide Zeilen – das Paket faellt an der Policy (und an der
+        # Protokollzeile darunter, wie jeder andere Verwurf).
+        if [ "$DIENST_MODUS" = "mitschreiben" ]; then
+            dienst_regeln+="${nl}        tcp dport { $dp } ct state new limit rate $FW_DIENST_RATE log prefix \"$FW_LOG_PREFIX_DIENST\""
+            dienst_regeln+="${nl}        tcp dport { $dp } ct state new accept"
+        fi
     fi
     # `nft -f` mit einer Tabellendefinition HAENGT AN, es ersetzt nicht: ein
     # zweiter Lauf (erst --test, dann --anwenden) verdoppelte jede Regel. Auf ECHT
@@ -301,8 +407,7 @@ table inet jarvis_fw {
         iif lo accept
         ct state established,related accept
         ip protocol icmp accept
-        ip6 nexthdr ipv6-icmp accept
-        tcp dport { $ports } ct state new accept$ssh_regeln
+        ip6 nexthdr ipv6-icmp accept$offen_regel$ssh_regeln$dienst_regeln
         meta pkttype host limit rate $FW_LOG_RATE log prefix "$FW_LOG_PREFIX_IN"
     }
     chain forward {
@@ -377,6 +482,25 @@ regeln_setzen() {
             for netz in "${SSH_NETZE_V6[@]}"; do
                 "$ipt" -A JARVIS-IN -p tcp -s "$netz" --dport 22 -m conntrack --ctstate NEW -j ACCEPT
             done
+        fi
+        # 4b2) 80/443 nur aus DIENST_NETZE + SSH_NETZE; mitschreiben = fremde
+        #      Quelle protokollieren und trotzdem annehmen
+        if [ "$DIENST_BEGRENZT" = "1" ]; then
+            local dports; dports="$(IFS=,; echo "${DIENST_PORTE[*]}")"
+            if [[ "$ipt" == "iptables" ]]; then
+                for netz in "${DIENST_FREI_V4[@]}"; do
+                    "$ipt" -A JARVIS-IN -p tcp -s "$netz" -m multiport --dports "$dports" -m conntrack --ctstate NEW -j ACCEPT
+                done
+            else
+                for netz in "${DIENST_FREI_V6[@]}"; do
+                    "$ipt" -A JARVIS-IN -p tcp -s "$netz" -m multiport --dports "$dports" -m conntrack --ctstate NEW -j ACCEPT
+                done
+            fi
+            if [ "$DIENST_MODUS" = "mitschreiben" ]; then
+                "$ipt" -A JARVIS-IN -p tcp -m multiport --dports "$dports" -m conntrack --ctstate NEW \
+                    -m limit --limit "${FW_DIENST_RATE/minute/min}" -j LOG --log-prefix "$FW_LOG_PREFIX_DIENST"
+                "$ipt" -A JARVIS-IN -p tcp -m multiport --dports "$dports" -m conntrack --ctstate NEW -j ACCEPT
+            fi
         fi
         # 4c) Verworfenes protokollieren (B11) – als LETZTE Regel der Kette:
         #     was hier ankommt, faellt nach dem Ruecksprung an der Policy DROP.
@@ -547,6 +671,63 @@ case "${1:---status}" in
             echo "SSH-Netze zurueckgesetzt."
         fi
         ;;
+    --dienst-netze-test)
+        # Wie --ssh-netze-test, eigene Rueckfall-Datei und eigener Timer: beide
+        # Tests duerfen nebeneinander laufen, keiner setzt den anderen zurueck.
+        _ist_root
+        _fw_eingerichtet || { echo "ABBRUCH: Paketfilter nicht eingerichtet – erst an der Konsole: bash $SELF --test / --anwenden" >&2; exit 7; }
+        NEU="$(_netze_normieren "${2:-}")" || exit 1
+        case "${3:-}" in
+            mitschreiben|sperren) MODUS="$3" ;;
+            *) echo "ABBRUCH: Modus muss mitschreiben oder sperren sein." >&2; exit 1 ;;
+        esac
+        SEK="${4:-300}"
+        case "$SEK" in ''|*[!0-9]*) SEK=300 ;; esac
+        if [ ! -f "$DIENST_RUECKFALL" ]; then
+            mkdir -p "$(dirname "$DIENST_RUECKFALL")"
+            # Zeile 1 die alten Netze, Zeile 2 der alte Modus (je leer, wenn nicht gesetzt)
+            ALT_N="$(sed -n 's/^[[:space:]]*DIENST_NETZE[[:space:]]*=[[:space:]]*//p' "$BROKER_CONF" 2>/dev/null | tail -1 | tr -d '"'"'")"
+            ALT_M="$(sed -n 's/^[[:space:]]*DIENST_NETZE_MODUS[[:space:]]*=[[:space:]]*//p' "$BROKER_CONF" 2>/dev/null | tail -1 | tr -d '"'"'")"
+            printf '%s\n%s\n' "$ALT_N" "$ALT_M" > "$DIENST_RUECKFALL"
+        fi
+        _konf_setzen DIENST_NETZE "\"$NEU\""
+        _konf_setzen DIENST_NETZE_MODUS "$MODUS"
+        # Eigene Sitzungen (SSH und Web) gegen die neue Konfiguration – ueber
+        # --zeigen, damit es dieselbe Pruefung ist
+        if ! bash "$SELF" --zeigen >/dev/null; then
+            bash "$SELF" --dienst-rueckfall >/dev/null 2>&1
+            exit 3
+        fi
+        systemctl stop fw-dienst-rueckfall.timer >/dev/null 2>&1
+        systemctl reset-failed fw-dienst-rueckfall.service fw-dienst-rueckfall.timer >/dev/null 2>&1
+        if ! systemd-run --on-active="$SEK" --unit=fw-dienst-rueckfall \
+                --description="Dienst-Netze Rueckfall" /bin/bash "$SELF" --dienst-rueckfall >/dev/null 2>&1; then
+            echo "ABBRUCH: Rueckfall-Timer konnte nicht gesetzt werden – nichts geaendert." >&2
+            bash "$SELF" --dienst-rueckfall >/dev/null 2>&1
+            exit 6
+        fi
+        bash "$SELF" --setzen || { bash "$SELF" --dienst-rueckfall; exit 1; }
+        echo "Dienst-Netze im Test: ${NEU:-alle} ($MODUS) – Rueckfall in ${SEK}s"
+        ;;
+    --dienst-netze-bestaetigen)
+        _ist_root
+        [ -f "$DIENST_RUECKFALL" ] || { echo "ABBRUCH: kein laufender Test." >&2; exit 8; }
+        systemctl stop fw-dienst-rueckfall.timer >/dev/null 2>&1
+        rm -f "$DIENST_RUECKFALL"
+        bash "$SELF" --anwenden
+        ;;
+    --dienst-rueckfall)
+        _ist_root
+        systemctl stop fw-dienst-rueckfall.timer >/dev/null 2>&1
+        if [ -f "$DIENST_RUECKFALL" ]; then
+            _konf_setzen DIENST_NETZE "\"$(sed -n 1p "$DIENST_RUECKFALL")\""
+            ALT_MODUS="$(sed -n 2p "$DIENST_RUECKFALL")"
+            _konf_setzen DIENST_NETZE_MODUS "${ALT_MODUS:-mitschreiben}"
+            rm -f "$DIENST_RUECKFALL"
+            bash "$SELF" --setzen
+            echo "Dienst-Netze zurueckgesetzt."
+        fi
+        ;;
     --rdp)
         # RDP erlauben/verbieten (Schalter in der Oberflaeche, fernzugang.rdp).
         # Kein Rueckfall-Timer wie bei SSH: 3389 zu oeffnen oder zu schliessen
@@ -588,11 +769,13 @@ case "${1:---status}" in
     --zeigen)
         # Trockenlauf: was --test/--anwenden setzen wuerde (nft-Form), ohne root
         _ssh_sitzung_pruefen
+        _dienst_sitzung_pruefen
         _nft_regeln_text
         ;;
     --test)
         _ist_root
         _ssh_sitzung_pruefen
+        _dienst_sitzung_pruefen
         SEK="${2:-300}"
         # Laeuft schon ein Test, haelt SEIN Timer den Stand von VOR dem ersten
         # Test. Ein zweiter Test wuerde ihn ersetzen (systemd-run scheitert an
@@ -643,6 +826,7 @@ case "${1:---status}" in
     --anwenden)
         _ist_root
         _ssh_sitzung_pruefen
+        _dienst_sitzung_pruefen
         sichern >/dev/null
         systemctl stop fw-rollback.timer 2>/dev/null || true
         # Frueher lief ein Fehlschlag weiter: gespeichert wurden dann die ALTEN
@@ -658,7 +842,7 @@ case "${1:---status}" in
         status
         ;;
     *)
-        echo "Aufruf: $0 [--status|--zeigen|--test [sekunden]|--anwenden|--ssh-netze-test <netze> [sek]|--ssh-netze-bestaetigen|--rueckfall|--rdp an|aus]"
+        echo "Aufruf: $0 [--status|--zeigen|--test [sekunden]|--anwenden|--ssh-netze-test <netze> [sek]|--ssh-netze-bestaetigen|--rueckfall|--dienst-netze-test <netze> <mitschreiben|sperren> [sek]|--dienst-netze-bestaetigen|--dienst-rueckfall|--rdp an|aus]"
         exit 1
         ;;
 esac

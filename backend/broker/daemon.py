@@ -22,6 +22,7 @@ Meta-Operationen (Admin-UI), Regeln in backend/broker/meta.py:
 - broker.ssh_protokoll  – SSH-Anmeldungen lesen {tage, art}; auditiert (fernzugang.ssh_protokoll)
 - broker.ssh_haertung   – {aktion, root_modus, nachweis}; Regeln in fernzugang.py
 - broker.ssh_netze      – {aktion, netze, nachweis}
+- broker.dienst_netze   – {aktion, netze, modus, eigene, nachweis} (80/443 je Quellnetz)
 - broker.ssh_schluessel – {aktion: hinzufuegen|entfernen, konto, schluessel|fingerabdruck, nachweis}
 - broker.ssh_fehl_zuruecksetzen – {nachweis}: SSH-Fehlanmeldungen der Serverueberwachung
                           zuruecksetzen (Zahnrad), immer mit Freigabe-Code

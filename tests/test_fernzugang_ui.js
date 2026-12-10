@@ -19,6 +19,10 @@
  *      mit Fingerabdruck (gegen das ECHTE ssh-keygen gerechnet), Rueckfrage
  *      und Code vor jedem POST, privater/mehrzeiliger Schluessel ohne POST,
  *      Muelleimer je Schluessel; keine Handbefehle mehr in der Anleitung.
+ *  12. Dienst-Netze 80/443 (seit 2026-12-10): Feld und Wirkung aus dem Stand,
+ *      fremde Quellen als Knopf (abgedeckte gesperrt), Warnungen nur beim
+ *      Sperren, POST mit genau aktion/netze/modus/nachweis – die eigene Adresse
+ *      setzt der SERVER, nie die Seite.
  */
 'use strict';
 const fs = require('fs');
@@ -328,9 +332,10 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     const js = lies('js/fernzugang.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     const ziele = js.match(/['"]\/api\/[^'"]+['"]/g) || [];
     // Seit 2026-11-17 zusaetzlich der RDP-Schalter (window.RdpSchalter, Abschnitt 10),
-    // seit 2026-11-29 die Fehlanmeldungen (Zustand der Ueberwachung + Zuruecksetzen, Abschnitt 11)
-    check('fernzugang.js ruft nur ssh/(status|haertung|netze|schluessel|fehlversuche-zuruecksetzen), rdp(/status) und den Ueberwachungszustand',
-          ziele.length > 0 && ziele.every(z => /\/api\/(broker\/(ssh\/(status|haertung|netze|schluessel|fehlversuche-zuruecksetzen)|rdp(\/status)?)|system\/ueberwachung)['"]/.test(z)), ziele.join(' '));
+    // seit 2026-11-29 die Fehlanmeldungen (Zustand der Ueberwachung + Zuruecksetzen, Abschnitt 11),
+    // seit 2026-12-10 die Dienst-Netze (Abschnitt 12)
+    check('fernzugang.js ruft nur ssh/(status|haertung|netze|schluessel|fehlversuche-zuruecksetzen), dienst/netze, rdp(/status) und den Ueberwachungszustand',
+          ziele.length > 0 && ziele.every(z => /\/api\/(broker\/(ssh\/(status|haertung|netze|schluessel|fehlversuche-zuruecksetzen)|dienst\/netze|rdp(\/status)?)|system\/ueberwachung)['"]/.test(z)), ziele.join(' '));
 
     // Testschluessel: ECHTES ed25519-Paar, Fingerabdruck vom ECHTEN ssh-keygen
     const cp = require('child_process'), os = require('os'), nc = require('crypto');
@@ -587,6 +592,95 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     await warte(20);
     check('abgewiesener Code: Klartext, Badge unberuehrt', /Freigabe-Code ist falsch/.test(text(s.w, 'sec-ssh-fehl-result')) && badgeNeu === 0,
           text(s.w, 'sec-ssh-fehl-result'));
+    s.w.close();
+
+    console.log('\n── 12. Dienst-Netze (Ports 80/443)');
+    const DN = '/api/broker/dienst/netze';
+    const dStand = (teil) => stand(Object.assign({
+        netze: '192.0.2.0/24', deine_adresse: '203.0.113.7',
+        dienst_netze: '198.51.100.0/24', dienst_modus: 'mitschreiben',
+        dienst_fremd: [
+            { netz: '203.0.113.0/24', anzahl: 5, zuletzt: 1765360000 },
+            { netz: '192.0.2.0/24', anzahl: 2, zuletzt: 1765350000 },
+        ],
+        test: { haertung: { laeuft: false, rest_s: null }, netze: { laeuft: false, rest_s: null },
+                dienst: { laeuft: false, rest_s: null } },
+    }, teil || {}));
+    s = await seite(stand());
+    check('Positivkontrolle: Block im Markup (Feld, Wirkung, Liste, Knopf)',
+          ['sec-dienst-netze', 'sec-dienst-modus', 'sec-dienst-fremd', 'sec-dienst-test', 'sec-dienst-result']
+              .every(id => !!s.w.document.getElementById(id)));
+    check('ohne Liste: Status "Weboberfläche erreichbar – aus allen Netzen"',
+          /Weboberfläche erreichbar\s*aus allen Netzen/.test(text(s.w, 'sec-ssh-status')), text(s.w, 'sec-ssh-status'));
+    check('…Hinweis: solange wird nichts mitgeschrieben', /nichts mitgeschrieben/.test(text(s.w, 'sec-dienst-fremd')),
+          text(s.w, 'sec-dienst-fremd'));
+    s.w.close();
+
+    s = await seite(dStand());
+    let D2 = s.w.document;
+    check('Feld und Wirkung aus dem Stand', D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24'
+          && D2.getElementById('sec-dienst-modus').value === 'mitschreiben');
+    check('Status: mitschreiben ist ausdruecklich "aus allen Netzen"',
+          /Weboberfläche erreichbar\s*aus allen Netzen – fremde Zugriffe werden mitgeschrieben/.test(text(s.w, 'sec-ssh-status')));
+    const fk = (n) => D2.querySelector('#sec-dienst-fremd [data-dienst-dazu="' + n + '"]');
+    check('fremde Quelle als Knopf mit Anzahl', !!fk('203.0.113.0/24') && !fk('203.0.113.0/24').disabled
+          && /5 Zugriffe/.test(fk('203.0.113.0/24').textContent), text(s.w, 'sec-dienst-fremd'));
+    check('…Quelle in den SSH-Netzen gilt als enthalten (gesperrt)', !!fk('192.0.2.0/24') && fk('192.0.2.0/24').disabled);
+    check('mitschreiben: keine Warnung vor dem Sperren', !sichtbar(s.w, 'sec-dienst-warnung'));
+    fk('203.0.113.0/24').click();
+    check('Klick fuegt das Netz ins Feld', D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24 203.0.113.0/24',
+          D2.getElementById('sec-dienst-netze').value);
+    check('…danach enthalten und "noch nicht übernommen"', fk('203.0.113.0/24').disabled
+          && /Noch nicht übernommen/.test(text(s.w, 'sec-dienst-warnung')));
+    s.w.close();
+
+    // Sperren: Warnungen fuer die eigene Adresse und fremde Quellen
+    s = await seite(dStand());
+    D2 = s.w.document;
+    D2.getElementById('sec-dienst-modus').value = 'sperren';
+    D2.getElementById('sec-dienst-modus').dispatchEvent(new s.w.Event('change'));
+    const dw = text(s.w, 'sec-dienst-warnung');
+    check('sperren: Warnung nennt die eigene Adresse', /203\.0\.113\.7.*ausgesperrt/.test(dw), dw);
+    check('…und die Zahl der fremden Netze ausserhalb (1, die SSH-Quelle zaehlt nicht)', /Aus 1 Netzen/.test(dw), dw);
+    s.w.__confirm = false;
+    D2.getElementById('sec-dienst-test').click();
+    await warte(10);
+    check('Rueckfrage abgelehnt -> kein POST', !s.aufrufe.some(a => a.pfad === DN));
+    s.w.__confirm = true; s.w.__prompt = null;
+    D2.getElementById('sec-dienst-test').click();
+    await warte(10);
+    check('Code-Abfrage abgebrochen -> kein POST', !s.aufrufe.some(a => a.pfad === DN));
+    s.w.__prompt = '123456';
+    D2.getElementById('sec-dienst-test').click();
+    await warte(20);
+    const pd = s.aufrufe.find(a => a.pfad === DN);
+    check('POST mit genau aktion/netze/modus/nachweis (keine eigene Adresse von der Seite)',
+          pd && pd.methode === 'POST' && pd.body.aktion === 'test' && pd.body.netze === '198.51.100.0/24'
+          && pd.body.modus === 'sperren' && pd.body.nachweis === '123456'
+          && Object.keys(pd.body).sort().join(',') === 'aktion,modus,nachweis,netze', pd && JSON.stringify(pd.body));
+    s.w.close();
+
+    // eigene Adresse in den SSH-Netzen: keine Aussperr-Warnung
+    s = await seite(dStand({ deine_adresse: '192.0.2.9', dienst_fremd: [] }));
+    s.w.document.getElementById('sec-dienst-modus').value = 'sperren';
+    s.w.document.getElementById('sec-dienst-modus').dispatchEvent(new s.w.Event('change'));
+    check('eigene Adresse ueber SSH-Netze abgedeckt: keine Aussperr-Warnung',
+          !/ausgesperrt/.test(text(s.w, 'sec-dienst-warnung')), text(s.w, 'sec-dienst-warnung'));
+    s.w.close();
+
+    s = await seite(dStand({ test: { haertung: { laeuft: false }, netze: { laeuft: false }, dienst: { laeuft: true, rest_s: 240 } } }));
+    check('Test laeuft: Bestaetigen + Zuruecknehmen sichtbar, Uebernehmen nicht',
+          sichtbar(s.w, 'sec-dienst-ok') && sichtbar(s.w, 'sec-dienst-weg') && !sichtbar(s.w, 'sec-dienst-test'));
+    check('…Restfrist an der Zeile', /4:0\d|3:5\d/.test(text(s.w, 'sec-dienst-frist')), text(s.w, 'sec-dienst-frist'));
+    s.w.__prompt = null;
+    s.w.document.getElementById('sec-dienst-weg').click();
+    await warte(20);
+    const pw = s.aufrufe.find(a => a.pfad === DN);
+    check('Zuruecknehmen ohne Code', pw && pw.body.aktion === 'verwerfen' && !('nachweis' in pw.body), pw && JSON.stringify(pw.body));
+    s.w.close();
+
+    s = await seite(dStand({ firewall_eingerichtet: false }));
+    check('Paketfilter fehlt: Uebernehmen gesperrt', s.w.document.getElementById('sec-dienst-test').disabled === true);
     s.w.close();
 
     fertig();

@@ -54,7 +54,12 @@ PFADE = ("/etc/jarvis/broker.conf", "/etc/jarvis/broker-policy.json", "/etc/jarv
          "/etc/grub.d/01_jarvis_kennwort", "/boot/grub/grub.cfg",
          # Paketquelle / zentraler Spiegel (backend/broker/paketquelle.py)
          "/etc/apt/sources.list", "/etc/apt/apt.conf.d/60jarvis-spiegel",
-         "/etc/apt/apt.conf.d/53jarvis-spiegel-unattended")
+         "/etc/apt/apt.conf.d/53jarvis-spiegel-unattended",
+         # Paketfilter (firewall.sh ueber die Ops broker.ssh_netze / broker.dienst_netze):
+         # gespeicherter Satz (nft bzw. iptables) und die Rueckfall-Dateien eines
+         # laufenden Tests (seit 2026-12-10 – vorher meldete AIDE ein Bestaetigen)
+         "/etc/jarvis/firewall.nft", "/etc/jarvis/firewall-v4.rules", "/etc/jarvis/firewall-v6.rules",
+         "/etc/jarvis/ssh-netze.rueckfall", "/etc/jarvis/dienst-netze.rueckfall")
 # Verzeichnisse, deren DATEIEN (eine Ebene, keine Unterordner) wie PFADE gelten: die
 # Paketquelle schaltet Quellen ab, deren Namen sie nicht kennt (mirror.list,
 # veeam.list …), und legt Sicherungen unter frei gewaehlten Namen an.

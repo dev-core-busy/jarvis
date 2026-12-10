@@ -4,8 +4,8 @@ Die REGELN stehen nicht hier, sondern in den Skripten, die auch die Konsole
 benutzt – eine zweite Fassung liefe auseinander:
 
 * ``deploy/security/ssh_haertung.sh``  – Drop-in, Aussperr-Schutz, Rueckfall-Timer
-* ``deploy/security/firewall.sh``      – SSH_NETZE, Rueckfall auf den letzten
-                                         bestaetigten Wert
+* ``deploy/security/firewall.sh``      – SSH_NETZE und DIENST_NETZE (80/443),
+                                         Rueckfall auf den letzten bestaetigten Wert
 
 Dieses Modul ruft sie aus der ROOT-EIGENEN Kopie (``CODE_ROOT``, Befund K1) und
 liefert den Zustand als JSON. Jede Aenderung laeuft in ZWEI Schritten:
@@ -60,10 +60,15 @@ from backend.broker import CODE_ROOT
 SKRIPTE = CODE_ROOT / "deploy" / "security"
 BROKER_CONF = Path(os.environ.get("JARVIS_BROKER_CONF", "/etc/jarvis/broker.conf"))
 RUECKFALL_NETZE = Path(os.environ.get("JARVIS_FW_RUECKFALL", "/etc/jarvis/ssh-netze.rueckfall"))
+RUECKFALL_DIENST = Path(os.environ.get("JARVIS_FW_DIENST_RUECKFALL", "/etc/jarvis/dienst-netze.rueckfall"))
 # Fristende je Test (nur zur Anzeige; massgeblich ist der systemd-Timer)
 FRIST_DATEI = Path(os.environ.get("JARVIS_SSH_FRIST", "/run/jarvis-ssh-frist.json"))
 FRIST_S = 300
-TIMER = {"haertung": "ssh-rollback.timer", "netze": "fw-ssh-rueckfall.timer"}
+TIMER = {"haertung": "ssh-rollback.timer", "netze": "fw-ssh-rueckfall.timer",
+         "dienst": "fw-dienst-rueckfall.timer"}
+# Praefix der mitgeschriebenen fremden Quellen an 80/443 (firewall.sh)
+DIENST_PRAEFIX = "nft-dienst-fremd: "
+DIENST_MODI = ("mitschreiben", "sperren")
 
 # sshd -T: was die Oberflaeche zeigt
 _SSHD_FELDER = ("passwordauthentication", "kbdinteractiveauthentication",
@@ -71,8 +76,9 @@ _SSHD_FELDER = ("passwordauthentication", "kbdinteractiveauthentication",
 _ROOT_MODI = {"nein": "no", "schluessel": "prohibit-password"}
 
 
-def _lauf(befehl: list[str], timeout: int = 60) -> subprocess.CompletedProcess:
+def _lauf(befehl: list[str], timeout: int = 60, umgebung: dict | None = None) -> subprocess.CompletedProcess:
     umg = dict(os.environ, LC_ALL="C", LANG="C", JARVIS_BROKER_CONF=str(BROKER_CONF))
+    umg.update(umgebung or {})
     return subprocess.run(befehl, capture_output=True, text=True, timeout=timeout, env=umg)
 
 
@@ -327,6 +333,8 @@ def status() -> dict:
         laeuft = _timer_aktiv(timer)
         if art == "netze":
             laeuft = laeuft or RUECKFALL_NETZE.is_file()
+        if art == "dienst":
+            laeuft = laeuft or RUECKFALL_DIENST.is_file()
         bis = fristen.get(art) if laeuft else None
         tests[art] = {"laeuft": laeuft,
                       "rest_s": max(0, int(bis - jetzt)) if bis else None}
@@ -341,6 +349,9 @@ def status() -> dict:
         "haertung": konf.get("SSH_HAERTUNG", ""),
         "root_modus": root_modus,
         "netze": konf.get("SSH_NETZE", ""),
+        "dienst_netze": konf.get("DIENST_NETZE", ""),
+        "dienst_modus": "sperren" if konf.get("DIENST_NETZE_MODUS") == "sperren" else "mitschreiben",
+        "dienst_fremd": dienst_fremd(),
         "konten": konten,
         "zugang_moeglich": {m: any(k["anzahl"] > 0 and (k["art"] != "root" or m == "schluessel")
                                    for k in konten) for m in _ROOT_MODI},
@@ -443,6 +454,99 @@ def netze(aktion: str, liste: str = "") -> dict:
             return {"ok": False, "meldung": "Kein laufender Test."}
         r = _lauf(skript + ["--rueckfall"], timeout=120)
         _frist_setzen("netze", None)
+        return _antwort(r)
+    return {"ok": False, "meldung": f"Unbekannte Aktion: {aktion}"}
+
+
+# ── Dienstports 80/443 nur aus benannten Netzen (seit 2026-12-10) ───────────
+# Regeln in firewall.sh (DIENST_NETZE, DIENST_NETZE_MODUS). Hier: Test mit Frist
+# wie bei den SSH-Netzen und die Auswertung der mitgeschriebenen fremden Quellen.
+
+_SRC = re.compile(r"\bSRC=([0-9A-Fa-f.:]+)")
+
+
+def _quellnetz(adresse: str) -> str | None:
+    """Adresse -> /24 (IPv4) bzw. /64 (IPv6): die Groesse, in der der Netze-Helfer
+    vorschlaegt. Dynamische Adressen wechseln innerhalb davon."""
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(adresse)
+    except ValueError:
+        return None
+    a = getattr(a, "ipv4_mapped", None) or a
+    if a.is_loopback:
+        return None
+    return str(ipaddress.ip_network(f"{a}/{24 if a.version == 4 else 64}", strict=False))
+
+
+def dienst_fremd(tage: int = 7, hoechstens: int = 50) -> list[dict]:
+    """Mitgeschriebene Quellen an 80/443, die NICHT in der Freigabe stehen (Kernel-
+    Journal, Praefix DIENST_PRAEFIX), je Netz mit Anzahl und letztem Zeitpunkt.
+    Die Zeilen sind gedrosselt (10/min) – die Anzahl ist ein Mass fuer die
+    Haeufigkeit, keine Zaehlung jeder Verbindung. Fehler = leere Liste."""
+    try:
+        r = _lauf(["journalctl", "-k", "--no-pager", "-o", "short-unix", "--since", f"-{int(tage)} days",
+                   "--grep", DIENST_PRAEFIX.strip(), "-n", "20000"], timeout=30)
+    except Exception:  # noqa: BLE001
+        return []
+    netze: dict[str, dict] = {}
+    for zeile in r.stdout.splitlines():
+        if DIENST_PRAEFIX not in zeile:
+            continue
+        m = _SRC.search(zeile)
+        netz = _quellnetz(m.group(1)) if m else None
+        if not netz:
+            continue
+        try:
+            ts = float(zeile.split(None, 1)[0])
+        except (ValueError, IndexError):
+            ts = 0.0
+        e = netze.setdefault(netz, {"netz": netz, "anzahl": 0, "zuletzt": 0.0})
+        e["anzahl"] += 1
+        e["zuletzt"] = max(e["zuletzt"], ts)
+    return sorted(netze.values(), key=lambda e: (-e["anzahl"], e["netz"]))[:hoechstens]
+
+
+def _eigene_adresse(text: str) -> str:
+    """Adresse der Web-Sitzung fuer den Aussperr-Schutz – nur eine gueltige IP."""
+    import ipaddress
+    try:
+        return str(ipaddress.ip_address(str(text or "").strip()))
+    except ValueError:
+        return ""
+
+
+def dienst_netze(aktion: str, liste: str = "", modus: str = "", eigene: str = "") -> dict:
+    """aktion: test | bestaetigen | verwerfen. ``liste`` leer = 80/443 aus allen
+    Netzen. ``modus``: mitschreiben | sperren. ``eigene``: Adresse der Web-Sitzung,
+    die den Test ausloest – liegt sie beim Sperren nicht in der Freigabe, bricht
+    das Skript ab (rc 3)."""
+    skript = ["bash", str(SKRIPTE / "firewall.sh")]
+    laeuft = RUECKFALL_DIENST.is_file()
+    umg = {"JARVIS_EIGENE_ADRESSE": _eigene_adresse(eigene)}
+    if aktion == "test":
+        liste = str(liste or "")[:2000]
+        if not _NETZ_ZEICHEN.match(liste):
+            return {"ok": False, "meldung": "Nur IP-Adressen und Netze (z. B. 192.0.2.0/24) erlaubt."}
+        if modus not in DIENST_MODI:
+            return {"ok": False, "meldung": "Modus muss mitschreiben oder sperren sein."}
+        r = _lauf(skript + ["--dienst-netze-test", liste, modus, str(FRIST_S)], timeout=120, umgebung=umg)
+        if r.returncode == 0:
+            _frist_setzen("dienst", time.time() + FRIST_S)
+        return _antwort(r)
+    if aktion == "bestaetigen":
+        if not laeuft:
+            return {"ok": False, "meldung": "Kein laufender Test – die Frist ist abgelaufen "
+                                            "oder er wurde verworfen."}
+        r = _lauf(skript + ["--dienst-netze-bestaetigen"], timeout=120, umgebung=umg)
+        if r.returncode == 0:
+            _frist_setzen("dienst", None)
+        return _antwort(r)
+    if aktion == "verwerfen":
+        if not laeuft:
+            return {"ok": False, "meldung": "Kein laufender Test."}
+        r = _lauf(skript + ["--dienst-rueckfall"], timeout=120)
+        _frist_setzen("dienst", None)
         return _antwort(r)
     return {"ok": False, "meldung": f"Unbekannte Aktion: {aktion}"}
 

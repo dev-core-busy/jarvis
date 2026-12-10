@@ -17,7 +17,9 @@ Rueckfall auf den URSPRUENGLICHEN Wert, Bestaetigen (persistiert), Abweisung
 boeser Eingaben, Aussperr-Schutz, eigene Sitzung ausserhalb der Netze,
 Freigabe-Code (fehlt/falsch/gueltig, verwerfen ohne Code), Audit, die drei
 API-Endpunkte samt Admin-Pflicht (AST) und dass der Broker die Meta-Ops nicht
-im Event-Loop ausfuehrt.
+im Event-Loop ausfuehrt. Abschnitt 9 (seit 2026-12-10): Dienstports 80/443 nur aus
+benannten Netzen – Mitschreiben/Sperren, Aussperr-Schutz ueber die Adresse der
+Web-Sitzung, Rueckfall, Code, Auswertung der mitgeschriebenen Quellen.
 
 ``backend.config`` wird nicht importiert. Exit 0 = gruen, 1 = FAIL, 2 = konnte nicht laufen.
 """
@@ -165,6 +167,7 @@ os.environ.update({
     "PATH": PFAD,
     "JARVIS_BROKER_CONF": str(KONF),
     "JARVIS_FW_RUECKFALL": str(SK / "etc" / "ssh-netze.rueckfall"),
+    "JARVIS_FW_DIENST_RUECKFALL": str(SK / "etc" / "dienst-netze.rueckfall"),
     "JARVIS_SSH_FRIST": str(SK / "frist.json"),
     "JARVIS_SSH_TEST": "1",
     "JARVIS_SSHD_CONFIG": str(SK / "sshd_config"),
@@ -191,6 +194,7 @@ RUECK = SK / "etc" / "ssh-netze.rueckfall"
 
 # Sandkasten-Waechter: kein Pfad darf ins echte System zeigen
 for name, p in (("BROKER_CONF", fz.BROKER_CONF), ("RUECKFALL", fz.RUECKFALL_NETZE),
+                ("RUECKFALL_DIENST", fz.RUECKFALL_DIENST),
                 ("FRIST", fz.FRIST_DATEI), ("FREIGABE", freigabe.SCHLUESSEL)):
     if not str(p).startswith(str(SK)):
         abbruch(f"{name} zeigt aus dem Sandkasten: {p}")
@@ -716,6 +720,7 @@ def admin_pflicht(f: ast.AsyncFunctionDef) -> bool:
 
 for meth, pfad in (("get", "/api/broker/ssh/status"), ("post", "/api/broker/ssh/haertung"),
                    ("post", "/api/broker/ssh/netze"), ("post", "/api/broker/ssh/schluessel"),
+                   ("post", "/api/broker/dienst/netze"),
                    ("post", "/api/broker/ssh/fehlversuche-zuruecksetzen"),
                    ("get", "/api/broker/rdp/status"), ("post", "/api/broker/rdp")):
     f = routen.get((meth, pfad))
@@ -725,6 +730,19 @@ gesetzt = f is not None and any(
     isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Subscript)
     and getattr(n.targets[0].slice, "value", None) == "deine_adresse" for n in ast.walk(f))
 check("Status-Endpunkt liefert die Adresse der Web-Sitzung (deine_adresse)", gesetzt)
+# Dienst-Netze: die eigene Adresse setzt der SERVER (zusatz aus request.client),
+# der Rumpf darf sie nicht liefern – sonst waere der Aussperr-Schutz abschaltbar
+f = routen.get(("post", "/api/broker/dienst/netze"))
+_aufruf = [n for n in ast.walk(f) if isinstance(n, ast.Call)
+           and getattr(n.func, "id", "") == "_broker_ssh_aktion"] if f else []
+_felder = [ast.literal_eval(n.args[3]) for n in _aufruf if len(n.args) > 3 and isinstance(n.args[3], ast.Tuple)]
+_zusatz = [k for n in _aufruf for k in n.keywords if k.arg == "zusatz"]
+check("Dienst-Netze: Op broker.dienst_netze, Felder aus dem Rumpf nur netze/modus",
+      len(_aufruf) == 1 and isinstance(_aufruf[0].args[2], ast.Constant)
+      and _aufruf[0].args[2].value == "broker.dienst_netze" and _felder == [("netze", "modus")], ast.dump(f)[:300] if f else None)
+check("…eigene Adresse aus request.client (zusatz), nicht aus dem Rumpf",
+      len(_zusatz) == 1 and "request.client" in ast.unparse(_zusatz[0].value)
+      and "eigene" in ast.unparse(_zusatz[0].value))
 f = routen.get(("post", "/api/broker/ssh/fehlversuche-zuruecksetzen"))
 _ops = [n.args[0].value for n in ast.walk(f) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "call"
         and n.args and isinstance(n.args[0], ast.Constant)] if f else []
@@ -880,6 +898,158 @@ check("Audit: aus", any(a.get("key") == "broker.rdp:aus" and a.get("decision") =
                         for a in audit))
 st = meta.behandeln("broker.rdp_status", {})
 check("broker.rdp_status ohne Code", st.get("ok") is True and "erlaubt" in st, st)
+
+# ════════════════════════════════════════════════════════════════════════════
+abschnitt("9. Dienstports 80/443 nur aus benannten Netzen (seit 2026-12-10)")
+RUECK_D = SK / "etc" / "dienst-netze.rueckfall"
+TM_D = TIMER / "fw-dienst-rueckfall.timer"
+KONF.write_text('QUELLE=github\nSSH_NETZE="192.0.2.0/24"\n')
+(SK / "fw_eingerichtet").unlink(missing_ok=True)
+(SK / "etc" / "firewall.nft").unlink(missing_ok=True)
+log_leeren()
+r = fz.dienst_netze("test", "198.51.100.0/24; reboot", "mitschreiben")
+check("Steuerzeichen abgewiesen, Skript nicht aufgerufen", not r["ok"] and log() == "" and konf("DIENST_NETZE") is None, r)
+r = fz.dienst_netze("test", "198.51.100.0/24", "offen")
+check("unbekannte Wirkung abgewiesen, Skript nicht aufgerufen", not r["ok"] and log() == "", r)
+r = fz.dienst_netze("test", "198.51.100.0/24", "mitschreiben")
+check("Paketfilter nicht eingerichtet -> rc 7, nichts geschrieben",
+      not r["ok"] and r.get("rc") == 7 and konf("DIENST_NETZE") is None and not RUECK_D.exists(), r)
+(SK / "fw_eingerichtet").write_text("1")
+r = fz.dienst_netze("test", "999.1.1.1/8", "mitschreiben")
+check("ungueltiges Netz abgewiesen, nichts geaendert", not r["ok"] and konf("DIENST_NETZE") is None and not RUECK_D.exists(), r)
+
+log_leeren()
+r = fz.dienst_netze("test", "198.51.100.0/24 203.0.113.7", "mitschreiben", eigene="203.0.113.99")
+check("mitschreiben: ok, auch fuer eine fremde Web-Sitzung (sie kommt weiter herein)", r["ok"], r)
+check("…Netze normiert, Wirkung gesetzt",
+      konf("DIENST_NETZE") == "198.51.100.0/24 203.0.113.7/32" and konf("DIENST_NETZE_MODUS") == "mitschreiben",
+      (konf("DIENST_NETZE"), konf("DIENST_NETZE_MODUS")))
+check("…Rueckfall-Datei haelt den ALTEN Stand (leer, leer)", RUECK_D.is_file() and RUECK_D.read_text() == "\n\n",
+      RUECK_D.read_text() if RUECK_D.exists() else "")
+check("…eigener Timer mit --dienst-rueckfall, SSH-Timer unberuehrt",
+      TM_D.is_file() and "--dienst-rueckfall" in TM_D.read_text() and "--on-active=300" in TM_D.read_text()
+      and not (TIMER / "fw-ssh-rueckfall.timer").exists())
+regeln = nft_regeln()
+check("Regeln: 80/443 aus Dienst- UND SSH-Netzen angenommen",
+      re.search(r"ip saddr \{ 198\.51\.100\.0/24, 203\.0\.113\.7/32, 192\.0\.2\.0/24 \} tcp dport \{ 80, 443 \} ct state new accept", regeln)
+      is not None, regeln)
+check("…fremde Quellen gedrosselt protokolliert (eigenes Praefix) und angenommen",
+      re.search(r"tcp dport \{ 80, 443 \} ct state new limit rate \S+ log prefix \"nft-dienst-fremd: \"\n\s*tcp dport \{ 80, 443 \} ct state new accept", regeln)
+      is not None, regeln)
+check("…22 bleibt auf die SSH-Netze begrenzt", re.search(r"ip saddr \{ 192\.0\.2\.0/24 \} tcp dport 22 ", regeln) is not None)
+check("…NICHT persistiert", not (SK / "etc" / "firewall.nft").exists())
+st = fz.status()
+check("Status: Netze, Wirkung, Test laeuft mit Restfrist",
+      st["dienst_netze"] == "198.51.100.0/24 203.0.113.7/32" and st["dienst_modus"] == "mitschreiben"
+      and st["test"]["dienst"]["laeuft"] and (st["test"]["dienst"]["rest_s"] or 0) > 250, (st.get("dienst_netze"), st["test"].get("dienst")))
+
+# Sperren: Aussperr-Schutz ueber die Adresse der Web-Sitzung
+log_leeren()
+r = fz.dienst_netze("test", "198.51.100.0/24", "sperren", eigene="203.0.113.99")
+# Der Rueckfall laedt den bestaetigten Satz neu – geladen werden darf also nur einer,
+# in dem 80/443 aus allen Netzen offen sind, nie der abgewiesene
+check("sperren mit eigener Adresse ausserhalb -> rc 3, der abgewiesene Satz wurde NIE geladen",
+      not r["ok"] and r.get("rc") == 3
+      and all("198.51.100.0/24" not in t for t in re.findall(r"nft -f -\n(.*?)\n--ende--", log(), re.S))
+      and {"80", "443"} <= allgemein(nft_regeln()), (r, nft_regeln()))
+check("…Stand auf das zuletzt BESTAETIGTE zurueck (leer), Rueckfall-Datei weg",
+      (konf("DIENST_NETZE") or "") == "" and not RUECK_D.exists(), (konf("DIENST_NETZE"), RUECK_D.exists()))
+r = fz.dienst_netze("test", "198.51.100.0/24", "sperren", eigene="192.0.2.50")
+check("sperren mit eigener Adresse in den SSH-Netzen: ok", r["ok"], r)
+regeln = nft_regeln()
+check("…Regeln: nur benannte Quellen, kein Protokollieren, kein allgemeines Annehmen von 80/443",
+      "ip saddr { 198.51.100.0/24, 192.0.2.0/24 } tcp dport { 80, 443 }" in regeln
+      and "nft-dienst-fremd" not in regeln
+      and re.search(r"^\s*tcp dport \{[^}]*\b443\b[^}]*\} ct state new accept", regeln, re.M) is None, regeln)
+fz.dienst_netze("verwerfen")
+r = fz.dienst_netze("test", "198.51.100.0/24", "sperren", eigene="::ffff:198.51.100.20")
+check("sperren: IPv4-gemappte Adresse der Sitzung wird erkannt", r["ok"], r)
+fz.dienst_netze("verwerfen")
+r = fz.dienst_netze("test", "198.51.100.0/24", "sperren", eigene="127.0.0.1")
+check("sperren von der Konsole/Loopback: ok", r["ok"], r)
+r = fz.dienst_netze("test", "198.51.100.0/24", "sperren", eigene="203.0.113.99; rm -rf /")
+check("Muell als eigene Adresse wird nicht durchgereicht (= keine Pruefung, wie Konsole)",
+      r["ok"], r)
+fz.dienst_netze("verwerfen")
+
+# Ablauf der Frist: GENAU den Befehl ausfuehren, den systemd-run bekommen hat
+KONF.write_text('QUELLE=github\nSSH_NETZE="192.0.2.0/24"\nDIENST_NETZE="198.51.100.0/24"\nDIENST_NETZE_MODUS=mitschreiben\n')
+fz.dienst_netze("test", "198.51.100.0/25", "sperren", eigene="192.0.2.5")
+fz.dienst_netze("test", "198.51.100.0/26", "sperren", eigene="192.0.2.5")
+check("zweiter Test: Rueckfall bleibt der URSPRUENGLICHE Stand",
+      RUECK_D.is_file() and RUECK_D.read_text() == "198.51.100.0/24\nmitschreiben\n", RUECK_D.read_text() if RUECK_D.exists() else "")
+befehl = TM_D.read_text().split() if TM_D.exists() else []
+idx = befehl.index("--dienst-rueckfall") if "--dienst-rueckfall" in befehl else -1
+log_leeren()
+if idx > 0:
+    subprocess.run(befehl[idx - 2:idx + 1], capture_output=True, text=True, timeout=60)
+check("Ablauf der Frist: Netze UND Wirkung zurueck",
+      konf("DIENST_NETZE") == "198.51.100.0/24" and konf("DIENST_NETZE_MODUS") == "mitschreiben" and not RUECK_D.exists(),
+      (konf("DIENST_NETZE"), konf("DIENST_NETZE_MODUS"), idx))
+check("…Regeln wieder mit Protokollieren", "nft-dienst-fremd" in nft_regeln())
+
+r = fz.dienst_netze("verwerfen")
+check("verwerfen ohne Test abgewiesen", not r["ok"], r)
+r = fz.dienst_netze("bestaetigen")
+check("bestaetigen ohne Test abgewiesen", not r["ok"], r)
+fz.dienst_netze("test", "198.51.100.0/24", "sperren", eigene="198.51.100.9")
+r = fz.dienst_netze("bestaetigen")
+check("bestaetigen: neuer Stand bleibt, Rueckfall weg, Timer gestoppt",
+      r["ok"] and konf("DIENST_NETZE_MODUS") == "sperren" and not RUECK_D.exists() and not TM_D.exists(), r)
+fw = (SK / "etc" / "firewall.nft")
+# Inhalt der Datei kommt aus `nft list table` (hier Attrappe) – gemessen wird, dass
+# gespeichert wurde und der zuletzt GELADENE Satz der bestaetigte ist
+check("…persistiert, geladen ist der bestaetigte Satz", fw.is_file()
+      and "ip saddr { 198.51.100.0/24, 192.0.2.0/24 } tcp dport { 80, 443 }" in nft_regeln()
+      and "nft-dienst-fremd" not in nft_regeln(), nft_regeln())
+r = fz.dienst_netze("test", "", "mitschreiben")
+check("leer = aus allen Netzen: 80/443 wieder allgemein, nichts protokolliert",
+      r["ok"] and {"80", "443"} <= allgemein(nft_regeln()) and "nft-dienst-fremd" not in nft_regeln(), (r, allgemein(nft_regeln())))
+fz.dienst_netze("verwerfen")
+
+# Ueber meta.py: Code, Audit, eigene Adresse wird durchgereicht
+r = meta.behandeln("broker.dienst_netze", {"aktion": "test", "netze": "203.0.113.0/24", "modus": "mitschreiben", "by": "admin"})
+check("meta: ohne Code abgewiesen", r.get("grund") == "nachweis_fehlt" and not RUECK_D.exists(), r)
+freigabe.ZUSTAND.unlink(missing_ok=True)
+code = freigabe._code(schluessel, int(time.time() // freigabe.SCHRITT_S))
+r = meta.behandeln("broker.dienst_netze", {"aktion": "test", "netze": "203.0.113.0/24", "modus": "sperren",
+                                            "eigene": "198.51.100.77", "by": "admin", "nachweis": code})
+check("meta: eigene Adresse wird durchgereicht (ausserhalb -> rc 3)", r.get("ok") is False and r.get("rc") == 3, r)
+freigabe.ZUSTAND.unlink(missing_ok=True)
+code = freigabe._code(schluessel, int(time.time() // freigabe.SCHRITT_S))
+r = meta.behandeln("broker.dienst_netze", {"aktion": "test", "netze": "203.0.113.0/24", "modus": "mitschreiben",
+                                            "by": "admin", "nachweis": code})
+check("meta: mit Code ok", r.get("ok") is True and RUECK_D.exists(), r)
+r = meta.behandeln("broker.dienst_netze", {"aktion": "verwerfen", "by": "admin"})
+check("meta: verwerfen ohne Code", r.get("ok") is True and not RUECK_D.exists(), r)
+audit = [json.loads(z) for z in (SK / "audit.jsonl").read_text().splitlines() if z.strip()]
+check("Audit: Test mit Netzen und Wirkung, abgewiesener Versuch",
+      any(a.get("op") == "broker.dienst_netze" and a.get("decision") == "executed"
+          and "modus=mitschreiben" in (a.get("info") or "") and "203.0.113.0/24" in (a.get("info") or "") for a in audit)
+      and any(a.get("op") == "broker.dienst_netze" and a.get("decision") == "abgewiesen" for a in audit))
+
+# Auswertung der mitgeschriebenen Quellen (Kernel-Journal, Form wie journalctl -o short-unix)
+j = SK / "journal"
+vorher_j = j.read_text() if j.exists() else None
+j.write_text(
+    "1765360000.100000 host kernel: nft-dienst-fremd: IN=ens192 OUT= SRC=203.0.113.5 DST=192.0.2.1 PROTO=TCP DPT=443\n"
+    "1765360100.200000 host kernel: nft-dienst-fremd: IN=ens192 OUT= SRC=203.0.113.200 DST=192.0.2.1 PROTO=TCP DPT=80\n"
+    "1765350000.000000 host kernel: nft-dienst-fremd: IN=ens192 OUT= SRC=2001:0db8:0001:0002::5 DST=2001:db8::1 DPT=443\n"
+    "1765360200.000000 host kernel: nft-in-drop: IN=ens192 OUT= SRC=198.51.100.9 DST=192.0.2.1 DPT=8080\n"
+    "1765360300.000000 host kernel: nft-dienst-fremd: IN=lo OUT= SRC=127.0.0.1 DST=127.0.0.1 DPT=443\n"
+    "kaputte zeile nft-dienst-fremd: SRC=kein.ip\n")
+fr = fz.dienst_fremd()
+check("Auswertung: je /24 bzw. /64 zusammengefasst, Anzahl und letzter Zeitpunkt",
+      fr[:1] == [{"netz": "203.0.113.0/24", "anzahl": 2, "zuletzt": 1765360100.2}]
+      and {"netz": "2001:db8:1:2::/64", "anzahl": 1, "zuletzt": 1765350000.0} in fr, fr)
+check("…Verwuerfe anderer Praefixe, Loopback und Muell zaehlen nicht", len(fr) == 2, fr)
+check("…liest das KERNEL-Journal mit Zeitfenster", re.search(r"journalctl -k .*--since -7 days", log()) is not None)
+if vorher_j is None:
+    j.unlink()
+else:
+    j.write_text(vorher_j)
+(BIN / "journalctl").write_text("#!/bin/sh\nexit 1\n")
+check("Journal nicht lesbar: leere Liste statt Fehler", fz.dienst_fremd() == [])
 
 shutil.rmtree(SK, ignore_errors=True)
 print("\n" + "=" * 60)

@@ -143,7 +143,7 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         policy.audit(by, op, f"{op}:{art or 'alle'}", "executed" if erg.get("ok") else "fehler",
                      info=f"tage={erg.get('tage', '')}", peer=peer)
         return erg
-    if op in ("broker.ssh_haertung", "broker.ssh_netze"):
+    if op in ("broker.ssh_haertung", "broker.ssh_netze", "broker.dienst_netze"):
         from backend.broker import fernzugang
         aktion = str(args.get("aktion", ""))
         audit_key = f"{op}:{aktion}"
@@ -155,9 +155,16 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         if op == "broker.ssh_haertung":
             erg = fernzugang.haertung(aktion, str(args.get("root_modus", "")))
             info = f"root_modus={args.get('root_modus', '')}" if aktion == "test" else ""
-        else:
+        elif op == "broker.ssh_netze":
             erg = fernzugang.netze(aktion, str(args.get("netze", "")))
             info = f"netze={str(args.get('netze', ''))[:200]}" if aktion == "test" else ""
+        else:
+            # Dienstports 80/443 (firewall.sh DIENST_NETZE); "eigene" ist die
+            # Adresse der Web-Sitzung fuer den Aussperr-Schutz
+            erg = fernzugang.dienst_netze(aktion, str(args.get("netze", "")), str(args.get("modus", "")),
+                                          str(args.get("eigene", "")))
+            info = (f"netze={str(args.get('netze', ''))[:200]} modus={str(args.get('modus', ''))[:20]}"
+                    if aktion == "test" else "")
         policy.audit(by, op, audit_key, "executed", rc=erg.get("rc"),
                      detail=str(erg.get("meldung", ""))[:200], info=info, peer=peer)
         return erg

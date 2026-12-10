@@ -12239,9 +12239,11 @@ async def broker_ssh_status(request: Request, user: str = Depends(require_local_
     return JSONResponse(res)
 
 
-async def _broker_ssh_aktion(request: Request, user: str, op: str, felder: tuple) -> JSONResponse:
-    """Gemeinsamer Weg fuer SSH-Haertung und SSH-Netze: Rumpf auf bekannte
-    Felder beschraenken, Freigabe-Code nur durchreichen (der BROKER prueft ihn)."""
+async def _broker_ssh_aktion(request: Request, user: str, op: str, felder: tuple,
+                             zusatz: dict | None = None) -> JSONResponse:
+    """Gemeinsamer Weg fuer SSH-Haertung, SSH-Netze und Dienst-Netze: Rumpf auf
+    bekannte Felder beschraenken, Freigabe-Code nur durchreichen (der BROKER
+    prueft ihn). ``zusatz`` setzt der Server selbst, nie der Rumpf."""
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
@@ -12254,6 +12256,7 @@ async def _broker_ssh_aktion(request: Request, user: str, op: str, felder: tuple
             "nachweis": str(body.get("nachweis") or "").strip()[:12]}
     for f in felder:
         args[f] = str(body.get(f) or "")[:2000]
+    args.update(zusatz or {})
     from backend import broker_client
     res = await broker_client.call(op, args, user=user, timeout=180)
     if not res.get("ok") and res.get("grund"):
@@ -12278,6 +12281,16 @@ async def broker_ssh_netze(request: Request, user: str = Depends(require_local_a
     """Port 22 nur aus Admin-Netzen (BSI M7). Body: {aktion, netze, nachweis};
     netze leer = aus allen Netzen. test -> bestaetigen, verwerfen ohne Code."""
     return await _broker_ssh_aktion(request, user, "broker.ssh_netze", ("netze",))
+
+
+@app.post("/api/broker/dienst/netze")
+async def broker_dienst_netze(request: Request, user: str = Depends(require_local_auth)):
+    """Ports 80/443 nur aus benannten Netzen (Haertungsliste 47/59/120). Body:
+    {aktion, netze, modus: mitschreiben|sperren, nachweis}; netze leer = aus allen
+    Netzen. test -> bestaetigen, verwerfen ohne Code. Die Adresse DIESER Sitzung
+    geht als Aussperr-Schutz mit: beim Sperren muss sie in der Freigabe liegen."""
+    return await _broker_ssh_aktion(request, user, "broker.dienst_netze", ("netze", "modus"),
+                                    zusatz={"eigene": request.client.host if request.client else ""})
 
 
 @app.get("/api/broker/rdp/status")

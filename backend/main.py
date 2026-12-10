@@ -12228,7 +12228,9 @@ async def broker_ssh_status(request: Request, user: str = Depends(require_local_
     SSH_NETZE, Konten mit Schluessel-Fingerabdruecken, laufende Tests mit Restfrist,
     ob der Paketfilter eingerichtet ist, Vorschlaege fuer den Netze-Helfer. Liest
     nur (Admin). ``deine_adresse``: die Adresse dieser WEB-Sitzung – oft, aber
-    nicht immer dieselbe, von der aus per SSH gearbeitet wird."""
+    nicht immer dieselbe, von der aus per SSH gearbeitet wird. ``web_anmeldungen``:
+    Adressen angemeldeter Sitzungen der letzten 7 Tage (Vorschlaege fuer die
+    Dienst-Netze, aus dem Zugriffsprotokoll)."""
     from backend import broker_client
     res = await broker_client.call("broker.ssh_status", {}, user=user, timeout=60)
     if not res.get("ok"):
@@ -12236,6 +12238,14 @@ async def broker_ssh_status(request: Request, user: str = Depends(require_local_
                             status_code=502)
     res.pop("type", None)
     res["deine_adresse"] = request.client.host if request.client else ""
+    # Vorschlaege fuer die Dienst-Netze: Anmeldungen an der Weboberflaeche
+    # (Zugriffsprotokoll, liest nur; ein Fehler kostet nur die Vorschlaege)
+    from backend import zugriffs_log
+    try:
+        res["web_anmeldungen"] = await asyncio.to_thread(zugriffs_log.web_anmeldungen)
+    except Exception as e:  # noqa: BLE001
+        print(f"[Fernzugang] Web-Anmeldungen fuer die Dienst-Netze nicht lesbar: {e}", flush=True)
+        res["web_anmeldungen"] = []
     return JSONResponse(res)
 
 

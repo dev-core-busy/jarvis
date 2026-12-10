@@ -416,10 +416,14 @@
         },
 
         // Liegt die Adresse in der eingegebenen Liste oder in den SSH-Netzen (die
-        // gehoeren immer dazu)?
-        _dienstAbgedeckt: function (netzOderIp, d) {
+        // gehoeren immer dazu)? ``nurEigene``: nur die eigene Liste – so sperren
+        // die Vorschlagsknoepfe wie beim SSH-Helfer nur, was schon IN der Liste
+        // steht (ECHT 2026-12-10: alle Vorschlaege lagen in den SSH-Netzen und
+        // waren dadurch grau und nicht anklickbar).
+        _dienstAbgedeckt: function (netzOderIp, d, nurEigene) {
             var ip = String(netzOderIp).split('/')[0];
             var n = netzNormieren(netzOderIp);
+            if (nurEigene) d = null;
             var frei = this._dienstListe().concat(String((d && d.netze) || '').split(/\s+/).filter(Boolean));
             return frei.some(function (x) {
                 var xn = netzNormieren(x);
@@ -461,6 +465,13 @@
             if (d && d.deine_adresse && ipZuZahl(d.deine_adresse)) {
                 dazu(d.deine_adresse, T('security.ssh_vs_deine', 'deine aktuelle Adresse (Weboberfläche)'));
             }
+            // Gegenstueck zu "per SSH angemeldet": Anmeldungen an der Weboberflaeche
+            ((d && d.web_anmeldungen) || []).forEach(function (a) {
+                var tag = '';
+                try { tag = new Date(a.zuletzt * 1000).toLocaleDateString(({ en: 'en-GB', fr: 'fr-FR', nl: 'nl-NL' }[window._lang] || 'de-DE')); } catch (e) { tag = ''; }
+                dazu(a.ip, T('security.dienst_vs_web', '%n× an der Weboberfläche angemeldet (%k), zuletzt %d')
+                    .replace('%n', a.anzahl).replace('%k', (a.konten || []).join(', ')).replace('%d', tag));
+            });
             if (vs.tailscale) dazu('100.64.0.0/10', T('security.ssh_vs_tailscale', 'Tailscale-Netz'));
             (vs.lokal || []).forEach(function (l) {
                 dazu(l.netz, T('security.ssh_vs_lokal', 'Netz des Servers (%s)').replace('%s', l.schnittstelle || ''));
@@ -468,11 +479,13 @@
             var vbox = $('sec-dienst-vorschlaege');
             if (vbox) {
                 vbox.innerHTML = items.length ? items.map(function (it) {
-                    var drin = self._dienstAbgedeckt(it.netz, d);
+                    var drin = self._dienstAbgedeckt(it.netz, d, true);
+                    var inSsh = !drin && self._dienstAbgedeckt(it.netz, d);
                     return '<button type="button" class="sec-ssh-vorschlag" data-dienst-dazu="' + esc(it.netz) + '"'
                         + (drin ? ' disabled' : '') + '><span class="sec-ssh-vs-netz">' + (drin ? '' : '+ ') + esc(it.netz) + '</span>'
                         + '<span class="sec-ssh-vs-hinweis">' + esc(it.hinweise.join(' · '))
-                        + (drin ? ' · ' + esc(T('security.ssh_enthalten', 'enthalten')) : '') + '</span></button>';
+                        + (drin ? ' · ' + esc(T('security.ssh_enthalten', 'enthalten')) : '')
+                        + (inSsh ? ' · ' + esc(T('security.dienst_in_ssh', 'liegt in den SSH-Netzen')) : '') + '</span></button>';
                 }).join('') : '<span class="sec-ssh-leer">' + esc(T('security.ssh_keine_vorschlaege', 'Keine Vorschläge verfügbar.')) + '</span>';
             }
             var box = $('sec-dienst-fremd');
@@ -481,7 +494,7 @@
             if (box) {
                 if (fremd.length) {
                     box.innerHTML = fremd.map(function (f) {
-                        var drin = self._dienstAbgedeckt(f.netz, d);
+                        var drin = self._dienstAbgedeckt(f.netz, d, true);
                         var tag = '';
                         try { tag = new Date(f.zuletzt * 1000).toLocaleString(({ en: 'en-GB', fr: 'fr-FR', nl: 'nl-NL' }[window._lang] || 'de-DE')); } catch (e) { tag = ''; }
                         return '<button type="button" class="sec-ssh-vorschlag" data-dienst-dazu="' + esc(f.netz) + '"'

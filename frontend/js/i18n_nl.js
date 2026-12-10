@@ -2981,6 +2981,8 @@ _I18N.nl = {
     "security.dienst_netze_desc": "Vanuit welke adressen of netwerken de webinterface bereikbaar moet zijn. Klik hieronder op een suggestie of voer een adres in; met de prullenbak verwijdert u een vermelding. De SSH-netwerken horen er altijd bij. Zonder vermelding is ze vanuit alle netwerken bereikbaar. Pas eerst „Alleen vastleggen” toe: iedereen komt dan nog binnen, en hieronder ziet u wie van buiten de lijst toegang zoekt. Schakel pas daarna over op „Blokkeren”.",
     "security.dienst_netze_leer": "Geen beperking – de webinterface is vanuit alle netwerken bereikbaar.",
     "security.dienst_chip_ssh": "toegestaan via SSH",
+    "security.dienst_vs_web": "%n× aangemeld bij de webinterface (%k), laatst %d",
+    "security.dienst_in_ssh": "binnen de SSH-netwerken",
     "security.dienst_modus_label": "Werking",
     "security.dienst_modus_mitschreiben": "Alleen vastleggen",
     "security.dienst_modus_sperren": "Blokkeren",

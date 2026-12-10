@@ -394,6 +394,47 @@ pruefe(weg == 1 and [r.get("benutzer") for r in rest] == ["b", "ohne_ts"],
        "alte Zeile weg, neue und solche ohne Zeitstempel bleiben")
 pruefe(stat.S_IMODE(os.stat(ZL.DATEI).st_mode) == 0o600, "Datei 0600")
 
+# ── 6b. Vorschlaege fuer die Dienst-Netze (seit 2026-12-10) ─────────────────
+print("[6b] web_anmeldungen")
+leeren()
+ZL._web_anm_cache.clear()
+jetzt = time.time()
+# Reihenfolge wie im echten Protokoll: aelteste zuerst (der Leser liest von hinten
+# und hoert an der ersten zu alten Zeile auf)
+for z in (
+    {"ts": int(jetzt - 9 * 86400), "benutzer": "gina", "sitzung": "s7", "ip": "192.0.2.77"},  # zu alt
+    {"ts": int(jetzt - 100), "benutzer": "anna", "sitzung": "s1", "ip": "198.51.100.7"},
+    {"ts": int(jetzt - 90), "benutzer": "anna", "sitzung": "s1", "ip": "198.51.100.7"},
+    {"ts": int(jetzt - 80), "benutzer": "DOM\\Bert", "sitzung": "s2", "ip": "198.51.100.7"},
+    {"ts": int(jetzt - 50), "benutzer": "carl", "sitzung": "s3", "ip": "::ffff:203.0.113.5"},
+    {"ts": int(jetzt - 40), "benutzer": "", "sitzung": "", "ip": "192.0.2.66"},             # ohne Anmeldung
+    {"ts": int(jetzt - 30), "benutzer": "dora", "sitzung": "s4", "ip": "127.0.0.1"},        # Loopback
+    {"ts": int(jetzt - 20), "benutzer": "erik", "sitzung": "s5", "ip": "::1"},              # Loopback v6
+    {"ts": int(jetzt - 10), "benutzer": "fred", "sitzung": "s6", "ip": "kein-ip"},          # unlesbar
+):
+    ZL.schreiben(dict(z, methode="GET", pfad="/api/x", status=200))
+wa = ZL.web_anmeldungen()
+ips = [x["ip"] for x in wa]
+pruefe(len(wa) >= 1, "Positivkontrolle: aus dem Protokoll gelesen")
+pruefe(ips == ["203.0.113.5", "198.51.100.7"], f"neueste zuerst, nur angemeldete, ohne Loopback/Unlesbares/Altes: {ips}")
+e7 = next((x for x in wa if x["ip"] == "198.51.100.7"), {})
+pruefe(e7.get("anzahl") == 2 and e7.get("konten") == ["anna", "bert"],
+       f"je Adresse Zahl der SITZUNGEN (nicht Anfragen) und Konten normiert: {e7}")
+pruefe(e7.get("zuletzt") == int(jetzt - 80), "zuletzt = juengste Anfrage der Adresse (Sekunden)")
+pruefe("203.0.113.5" in ips, "IPv4-gemappt wird als IPv4 vorgeschlagen")
+# Zwischenspeicher: binnen der Frist kein neues Lesen, danach schon
+ZL.schreiben({"ts": int(time.time()), "benutzer": "hans", "sitzung": "s8", "ip": "192.0.2.88",
+              "methode": "GET", "pfad": "/api/x", "status": 200})
+pruefe("192.0.2.88" not in [x["ip"] for x in ZL.web_anmeldungen()], "binnen einer Minute aus dem Zwischenspeicher")
+for k in list(ZL._web_anm_cache):
+    ZL._web_anm_cache[k] = (ZL._web_anm_cache[k][0] - ZL._WEB_ANM_FRIST_S - 1, ZL._web_anm_cache[k][1])
+pruefe("192.0.2.88" in [x["ip"] for x in ZL.web_anmeldungen()], "nach Ablauf der Frist neu gelesen")
+w1 = ZL.web_anmeldungen()
+w1[0]["ip"] = "verbogen"
+pruefe(ZL.web_anmeldungen()[0]["ip"] != "verbogen", "Aufrufer bekommt eine Kopie, der Zwischenspeicher bleibt heil")
+pruefe(len(ZL.web_anmeldungen(hoechstens=1)) == 1, "hoechstens wird eingehalten")
+ZL._web_anm_cache.clear()
+
 # ── 7. Verdrahtung ──────────────────────────────────────────────────────────
 print("[7] Verdrahtung")
 SRC = (REPO / "backend" / "main.py").read_text(encoding="utf-8")
@@ -449,6 +490,14 @@ ep = FN.get("protokoll_benutzerverlauf")
 pruefe(ep is not None and "require_local_auth" in ast.unparse(ep.args)
        and any("'/api/logs/benutzerverlauf'" in ast.unparse(d) for d in ep.decorator_list),
        "Endpunkt /api/logs/benutzerverlauf nur fuer Administratoren")
+
+st_fn = FN.get("broker_ssh_status")
+pruefe(st_fn is not None and any(isinstance(x, ast.Call) and ast.unparse(x.func) == "asyncio.to_thread"
+                                 and x.args and ast.unparse(x.args[0]) == "zugriffs_log.web_anmeldungen"
+                                 for x in ast.walk(st_fn))
+       and any(isinstance(x, ast.Assign) and any(ast.unparse(t) == "res['web_anmeldungen']" for t in x.targets)
+               for x in ast.walk(st_fn)),
+       "SSH-Status liefert web_anmeldungen (im Thread gelesen, nicht im Event-Loop)")
 
 LR = ast.parse((REPO / "backend" / "log_retention.py").read_text(encoding="utf-8"))
 run_all = next((n for n in LR.body if isinstance(n, ast.FunctionDef) and n.name == "run_all"), None)

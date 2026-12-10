@@ -555,6 +555,57 @@ def _zugriff_lesen(von: float, bis: float):
             yield e
 
 
+# ─── Vorschlaege fuer die Dienst-Netze (Fernzugang, seit 2026-12-10) ──────────
+# Gegenstueck zu den SSH-Anmeldungen im Netze-Helfer: von welchen Adressen sich
+# Benutzer an der Weboberflaeche angemeldet haben. Die Datei waechst je Anfrage
+# (ECHT: rund 4.500 Zeilen am Tag) – das Ergebnis gilt deshalb eine Minute.
+_WEB_ANM_FRIST_S = 60
+_web_anm_cache: dict = {}
+_web_anm_sperre = threading.Lock()
+
+
+def _ip_fuer_vorschlag(ip: str) -> str:
+    """Adresse als Vorschlag: IPv4-gemappt -> IPv4; Loopback und Unlesbares -> ''
+    (Loopback ist im Paketfilter immer frei, als Eintrag waere es nutzlos)."""
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(str(ip).split("%")[0])
+    except ValueError:
+        return ""
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    return "" if a.is_loopback or a.is_unspecified else str(a)
+
+
+def web_anmeldungen(tage: int = 7, hoechstens: int = 15) -> list[dict]:
+    """Quelladressen ANGEMELDETER Anfragen der letzten ``tage`` Tage, je Adresse
+    Zahl der Sitzungen, Konten (hoechstens fuenf) und letzte Anfrage (Sekunden),
+    neueste zuerst. Anfragen ohne Benutzer zaehlen nicht."""
+    schluessel = (int(tage), int(hoechstens))
+    jetzt = time.time()
+    with _web_anm_sperre:
+        c = _web_anm_cache.get(schluessel)
+        if c and jetzt - c[0] < _WEB_ANM_FRIST_S:
+            return [dict(x) for x in c[1]]
+    je_ip: dict = {}
+    for e in _zugriff_lesen(jetzt - tage * 86400, jetzt):
+        benutzer = str(e.get("benutzer") or "")
+        ip = _ip_fuer_vorschlag(e.get("ip") or "")
+        if not benutzer or not ip:
+            continue
+        g = je_ip.setdefault(ip, {"ip": ip, "sitzungen": set(), "konten": set(), "zuletzt": 0})
+        g["sitzungen"].add(str(e.get("sitzung") or benutzer))
+        g["konten"].add(norm(benutzer))
+        g["zuletzt"] = max(g["zuletzt"], int(e.get("ts") or 0))
+    liste = [{"ip": g["ip"], "anzahl": len(g["sitzungen"]), "konten": sorted(g["konten"])[:5],
+              "zuletzt": g["zuletzt"]} for g in je_ip.values()]
+    liste.sort(key=lambda x: x["zuletzt"], reverse=True)
+    liste = liste[:max(0, int(hoechstens))]
+    with _web_anm_sperre:
+        _web_anm_cache[schluessel] = (jetzt, liste)
+    return [dict(x) for x in liste]
+
+
 def _aus_zugriff(e: dict) -> dict:
     aend = e.get("methode") not in LESEND and not e.get("nachtrag")
     objekt = ", ".join(f"{k}={v}" for k, v in (e.get("params") or {}).items())

@@ -374,6 +374,22 @@ PROBEN = [
     ('UI: verstecktes Feld nicht gespiegelt', UI, JS,
      "            if (versteckt) versteckt.value = this._dienstNetze.join(' ');\n",
      "            if (versteckt) versteckt.value = '';\n"),
+    # Vorschlaege anklickbar wie beim SSH-Helfer (ECHT 2026-12-10)
+    ('UI: Vorschlaege gesperrt, sobald in den SSH-Netzen', UI, JS,
+     '                    var drin = self._dienstAbgedeckt(it.netz, d, true);\n',
+     '                    var drin = self._dienstAbgedeckt(it.netz, d);\n'),
+    ('UI: fremde Zugriffe gesperrt, sobald in den SSH-Netzen', UI, JS,
+     '                        var drin = self._dienstAbgedeckt(f.netz, d, true);',
+     '                        var drin = self._dienstAbgedeckt(f.netz, d);'),
+    ('UI: nurEigene wirkungslos', UI, JS,
+     '            if (nurEigene) d = null;\n',
+     ''),
+    ('UI: Web-Anmeldungen fehlen als Vorschlag', UI, JS,
+     '            ((d && d.web_anmeldungen) || []).forEach(function (a) {\n',
+     '            ([]).forEach(function (a) {\n'),
+    ('UI: Hinweis "in den SSH-Netzen" fehlt', UI, JS,
+     "                        + (inSsh ? ' · ' + esc(T('security.dienst_in_ssh'",
+     "                        + (false ? ' · ' + esc(T('security.dienst_in_ssh'"),
 ]
 
 DATEIEN = sorted({p[1] for p in PROBEN} | {"tests/test_fernzugang.py", "tests/test_fernzugang_ui.js"})

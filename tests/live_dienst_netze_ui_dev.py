@@ -222,6 +222,31 @@ def main(benutzer: str) -> int:
             check("Positivkontrolle: Abschnitt Fernzugang offen, Status geladen", True)
             vs = js("document.querySelectorAll('#sec-dienst-vorschlaege [data-dienst-dazu]').length")
             check("Vorschlaege als anklickbare Knoepfe", (vs or 0) >= 1, f"{vs} Vorschlaege")
+            # ECHT 2026-12-10: alle Vorschlaege lagen in den SSH-Netzen und waren grau.
+            # Gesperrt ist nur, was in der EIGENEN Liste steht – vor dem Hinzufuegen also keiner.
+            vz = js("""[...document.querySelectorAll('#sec-dienst-vorschlaege [data-dienst-dazu]')].map(function(b){
+                 return {n:b.getAttribute('data-dienst-dazu'), aus:b.disabled, t:b.textContent};})""") or []
+            if not vorher["netze"]:
+                check("ohne eigene Liste ist KEIN Vorschlag gesperrt (auch nicht in den SSH-Netzen)",
+                      bool(vz) and not any(v["aus"] for v in vz), str(vz))
+            web = js("fetch('/api/broker/ssh/status',{headers:{'Authorization':'Bearer '+JarvisSitzung.token()}})"
+                     ".then(r=>r.json()).then(d=>d.web_anmeldungen)")
+            check("Status liefert web_anmeldungen (Liste)", isinstance(web, list), str(web)[:200])
+            if web:
+                check("Web-Anmeldungen erscheinen als Vorschlag",
+                      any("an der Weboberfläche angemeldet" in v["t"] for v in vz), str(vz)[:300])
+            else:
+                print("  ..   keine Web-Anmeldungen ausser Loopback in 7 Tagen – Vorschlag nicht messbar")
+            frei = next((v["n"] for v in vz if not v["aus"]), None)
+            if frei:
+                vsel = '#sec-dienst-vorschlaege [data-dienst-dazu="%s"]' % frei
+                klick(vsel)
+                vpill = '#sec-dienst-netze-liste [data-dienst-weg="%s"]' % frei
+                check(f"echter Klick auf den Vorschlag {frei} legt eine Pill an, Vorschlag danach gesperrt",
+                      js("!!document.querySelector(%s)&&document.querySelector(%s).disabled"
+                         % (json.dumps(vpill), json.dumps(vsel))) is True)
+                klick(vpill)
+                check("…und ihr Muelleimer nimmt sie wieder weg", js("!document.querySelector(%s)" % json.dumps(vpill)) is True)
             if vorher["netze"]:
                 print(f"  ..   Dienst-Netze schon gesetzt ({vorher['netze']}) – Leerzustand nicht messbar")
             else:

@@ -95,6 +95,23 @@ PROBEN = [
      'limit: int = 500, _u: str = Depends(require_local_auth)):\n    """Benutzerverlauf',
      'limit: int = 500, _u: str = Depends(require_auth)):\n    """Benutzerverlauf', 1),
     ("Aufbewahrung nicht eingetragen", LR, '                     ("zugriff", _prune_zugriff),\n', "", 1),
+    # Vorschlaege fuer die Dienst-Netze (seit 2026-12-10)
+    ('Loopback als Vorschlag', ZL, '    return "" if a.is_loopback or a.is_unspecified else str(a)\n',
+     '    return str(a)\n', 1),
+    ('IPv4-gemappt bleibt gemappt', ZL, '    if getattr(a, "ipv4_mapped", None):\n        a = a.ipv4_mapped\n',
+     '', 1),
+    ('Anfragen statt Sitzungen gezaehlt', ZL, '        g["sitzungen"].add(str(e.get("sitzung") or benutzer))\n',
+     '        g["sitzungen"].add(len(g["sitzungen"]))\n', 1),
+    ('Anfragen ohne Anmeldung als Vorschlag', ZL, '        if not benutzer or not ip:\n',
+     '        if not ip:\n', 1),
+    ('Zwischenspeicher ohne Frist', ZL, '        if c and jetzt - c[0] < _WEB_ANM_FRIST_S:\n',
+     '        if c:\n', 1),
+    ('Zwischenspeicher gibt sein Original heraus', ZL, '            return [dict(x) for x in c[1]]\n',
+     '            return c[1]\n', 1),
+    ('aelteste zuerst', ZL, '    liste.sort(key=lambda x: x["zuletzt"], reverse=True)\n',
+     '    liste.sort(key=lambda x: x["zuletzt"])\n', 1),
+    ('Status liest im Event-Loop', MA, '        res["web_anmeldungen"] = await asyncio.to_thread(zugriffs_log.web_anmeldungen)\n',
+     '        res["web_anmeldungen"] = zugriffs_log.web_anmeldungen()\n', 1),
 ]
 
 

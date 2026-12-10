@@ -2980,6 +2980,8 @@ _I18N.fr = {
     "security.dienst_netze_desc": "Depuis quelles adresses ou quels réseaux l’interface web doit être joignable. Cliquez ci-dessous sur une suggestion ou saisissez une adresse ; la corbeille supprime une entrée. Les réseaux SSH en font toujours partie. Sans entrée, elle est joignable depuis tous les réseaux. Appliquez d’abord « Enregistrer seulement » : tout le monde entre encore, et vous voyez ci-dessous qui y accède depuis l’extérieur de la liste. Passez ensuite seulement à « Bloquer ».",
     "security.dienst_netze_leer": "Aucune restriction – l’interface web est joignable depuis tous les réseaux.",
     "security.dienst_chip_ssh": "autorisé via SSH",
+    "security.dienst_vs_web": "%n× connecté à l’interface web (%k), dernière fois %d",
+    "security.dienst_in_ssh": "dans les réseaux SSH",
     "security.dienst_modus_label": "Effet",
     "security.dienst_modus_mitschreiben": "Enregistrer seulement",
     "security.dienst_modus_sperren": "Bloquer",

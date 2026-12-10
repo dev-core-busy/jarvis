@@ -603,6 +603,10 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
             { netz: '203.0.113.0/24', anzahl: 5, zuletzt: 1765360000 },
             { netz: '192.0.2.0/24', anzahl: 2, zuletzt: 1765350000 },
         ],
+        web_anmeldungen: [
+            { ip: '198.51.100.20', anzahl: 3, konten: ['anna'], zuletzt: 1765360000 },
+            { ip: '192.0.2.30', anzahl: 4, konten: ['bert', 'carl'], zuletzt: 1765350000 },
+        ],
         test: { haertung: { laeuft: false, rest_s: null }, netze: { laeuft: false, rest_s: null },
                 dienst: { laeuft: false, rest_s: null } },
     }, teil || {}));
@@ -634,14 +638,29 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
           fest.length === 1 && /192\.0\.2\.0\/24/.test(fest[0].textContent) && /über SSH freigegeben/.test(fest[0].textContent)
           && !fest[0].querySelector('[data-dienst-weg]'), fest.length && fest[0].textContent);
     const vk = (n) => D2.querySelector('#sec-dienst-vorschlaege [data-dienst-dazu="' + n + '"]');
+    const klickWennV = (el) => { if (el) el.click(); };
     check('Vorschlag: eigene Adresse als Einzeladresse', !!vk('203.0.113.7/32') && !vk('203.0.113.7/32').disabled,
           text(s.w, 'sec-dienst-vorschlaege'));
+    check('Vorschlag: Anmeldung an der Weboberflaeche mit Zahl und Konten',
+          !!vk('192.0.2.30/32') && /4× an der Weboberfläche angemeldet \(bert, carl\)/.test(vk('192.0.2.30/32').textContent),
+          text(s.w, 'sec-dienst-vorschlaege'));
+    check('…liegt in den SSH-Netzen: trotzdem anklickbar, mit Hinweis',
+          !!vk('192.0.2.30/32') && !vk('192.0.2.30/32').disabled && /liegt in den SSH-Netzen/.test(vk('192.0.2.30/32').textContent));
+    check('…liegt in der eigenen Liste: gesperrt, "enthalten"',
+          !!vk('198.51.100.20/32') && vk('198.51.100.20/32').disabled && /enthalten/.test(vk('198.51.100.20/32').textContent)
+          && !/SSH-Netzen/.test(vk('198.51.100.20/32').textContent));
+    klickWennV(vk('192.0.2.30/32'));
+    check('Klick auf einen Vorschlag in den SSH-Netzen fuegt ihn hinzu',
+          D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24 192.0.2.30/32', D2.getElementById('sec-dienst-netze').value);
+    klickWennV(D2.querySelector('#sec-dienst-netze-liste [data-dienst-weg="192.0.2.30/32"]'));
     check('Status: mitschreiben ist ausdruecklich "aus allen Netzen"',
           /Weboberfläche erreichbar\s*aus allen Netzen – fremde Zugriffe werden mitgeschrieben/.test(text(s.w, 'sec-ssh-status')));
     const fk = (n) => D2.querySelector('#sec-dienst-fremd [data-dienst-dazu="' + n + '"]');
     check('fremde Quelle als Knopf mit Anzahl', !!fk('203.0.113.0/24') && !fk('203.0.113.0/24').disabled
           && /5 Zugriffe/.test(fk('203.0.113.0/24').textContent), text(s.w, 'sec-dienst-fremd'));
-    check('…Quelle in den SSH-Netzen gilt als enthalten (gesperrt)', !!fk('192.0.2.0/24') && fk('192.0.2.0/24').disabled);
+    // ECHT 2026-12-10: alle Vorschlaege lagen in den SSH-Netzen und waren grau –
+    // gesperrt wird wie beim SSH-Helfer nur, was in der EIGENEN Liste steht
+    check('…Quelle in den SSH-Netzen bleibt anklickbar', !!fk('192.0.2.0/24') && !fk('192.0.2.0/24').disabled);
     check('mitschreiben: keine Warnung vor dem Sperren', !sichtbar(s.w, 'sec-dienst-warnung'));
     // Klicks nullsicher: fehlt ein Element, soll die Pruefung FAIL melden, nicht werfen
     const klickWenn = (el) => { if (el) el.click(); };

@@ -20,6 +20,16 @@ Eine „fremde" Aenderung schreibt ein ZWEITER Prozess, so wie im Vorfall.
   S7  ``kill -9`` + spaetere fremde Aenderung → bleibt, Exit 2
   S8  eine nie gesehene Datei im Repo ist kein Gegenstand (Exit 0)
   S9  Pfade ausserhalb der Wurzel sind nicht betroffen
+  S10 Vorfall 2026-12-10: fremdes Speichern WAEHREND einer Probe – die Probe
+      wird aus dem fremden Stand genommen, keine zweite kommt dazu
+  S11 Probe und fremde Aenderung ueberschneiden sich – Datei bleibt, die Probe
+      steht als Diff in der Meldung (keine Konfliktmarken in der Datei)
+  S12 nach dem Abbruch wird auch in ANDEREN Dateien keine Probe mehr gelegt,
+      Zuruecklegen geht weiter
+  S13 dasselbe ueber ``open(…, 'w')`` (Inhalt unbekannt: verweigert, die
+      eigene Probe nimmt Regel 4 heraus)
+  S14 war der letzte eigene Schreibvorgang ein Zuruecklegen, wird nichts
+      „zurueckgenommen" (sonst kaeme die Probe wieder hinein)
   R   Regel: jeder ``tests/gegen_*.py`` schaltet den Schutz VOR seiner
       ersten Anweisung ein (AST), Ausnahmen nur benannt
 
@@ -211,6 +221,100 @@ rc, inh, aus, sb = szenario('''
     q.write_text("3")
 '''); aufraeumen.append(sb)
 pruefe("Dateien ausserhalb der Wurzel sind nicht betroffen", rc == 0, aus[-200:])
+
+# ── S10–S14: Abbruch und Ruecknahme (Vorfall 2026-12-10) ─────────────────────
+# Zwei Probenstellen und die Stelle der fremden Aenderung liegen weit genug
+# auseinander, dass ein Drei-Wege-Abgleich sie trennen kann.
+Z = ["zeile%02d\n" % i for i in range(1, 25)]
+Z[3], Z[12] = "ANKER1\n", "ANKER2\n"
+C = "".join(Z)                                    # sauberer Stand
+OP = C + "vom Betreiber gespeichert\n"            # fremde Aenderung am Ende
+
+print("── S10 fremdes Speichern waehrend einer Probe")
+rc, inh, aus, sb = szenario('''
+    s = P.read_text()
+    P.write_text(s.replace("ANKER1", "SABOTAGE1"))
+    # der Betreiber speichert seinen Editor-Puffer – der die Probe enthaelt
+    fremd(P.read_text() + "vom Betreiber gespeichert\\n")
+    P.write_text(s)                                    # Zuruecklegen: verweigert
+    s = P.read_text()                                  # naechste Probe liest NEU
+    P.write_text(s.replace("ANKER2", "SABOTAGE2"))
+    P.write_text(s)
+''', vorher=C); aufraeumen.append(sb)
+pruefe("Positivkontrolle: die Lage ist hergestellt (Verweigerung gemeldet)",
+       "NICHT geschrieben" in aus, aus[-300:])
+pruefe("die eigene Probe ist aus dem fremden Stand genommen", "SABOTAGE1" not in inh, repr(inh[-200:]))
+pruefe("… die fremde Aenderung bleibt, sonst ist alles sauber", inh == OP, repr(inh[-200:]))
+pruefe("… keine zweite Probe ist dazugekommen", "SABOTAGE2" not in inh, repr(inh[-200:]))
+pruefe("… Exit 2 und die Ruecknahme steht in der Meldung",
+       rc == 2 and "zurueckgenommen" in aus, (rc, aus[-300:]))
+
+print("── S11 Probe und fremde Aenderung ueberschneiden sich")
+rc, inh, aus, sb = szenario('''
+    s = P.read_text()
+    P.write_text(s.replace("ANKER1", "SABOTAGE1"))
+    fremd(P.read_text().replace("SABOTAGE1", "SABOTAGE1 vom Betreiber bearbeitet"))
+    P.write_text(s)
+''', vorher=C); aufraeumen.append(sb)
+pruefe("die Datei bleibt, wie der Betreiber sie gespeichert hat",
+       inh == C.replace("ANKER1", "SABOTAGE1 vom Betreiber bearbeitet"), repr(inh[:120]))
+pruefe("… ohne Konfliktmarken", "<<<<<<<" not in inh and ">>>>>>>" not in inh)
+pruefe("… und die Meldung nennt die Probe als Diff (von Hand entfernen)",
+       rc == 2 and "von Hand" in aus and "+SABOTAGE1" in aus, (rc, aus[-400:]))
+
+print("── S12 nach dem Abbruch keine Probe in anderen Dateien")
+rc, inh, aus, sb = szenario('''
+    Q = WURZEL / "d" / "b.txt"
+    t = Q.read_text()
+    Q.write_text(t.replace("ANKER", "VORHER_GELEGT"))  # Probe vor dem Abbruch
+    s = P.read_text()
+    fremd(%r)
+    P.write_text(s.replace("ANKER", "X"))              # verweigert -> Abbruch
+    Q.write_text(t)                                    # Zuruecklegen: erlaubt
+    Q.write_text(t.replace("ANKER", "NACHHER_GELEGT"))  # neue Probe: verweigert
+    print("B-STAND:", repr(Q.read_text()))
+    Q.write_text(t)
+''' % B); aufraeumen.append(sb)
+b_inh = (sb / "wurzel" / "d" / "b.txt").read_text(encoding="utf-8")
+pruefe("Positivkontrolle: Abbruch ausgeloest", "ABGEBROCHEN" in aus, aus[-300:])
+pruefe("nach dem Abbruch wird in b.txt keine Probe mehr gelegt",
+       "B-STAND:" in aus and "NACHHER_GELEGT" not in aus.split("B-STAND:", 1)[-1].split("\n", 1)[0],
+       aus[-400:])
+pruefe("… das Zuruecklegen der frueheren Probe ging durch", b_inh == A, repr(b_inh))
+
+print("── S13 dasselbe ueber open(…, 'w')")
+rc, inh, aus, sb = szenario('''
+    Q = WURZEL / "d" / "b.txt"
+    t = Q.read_text()
+    with open(Q, "w") as f:
+        f.write(t.replace("ANKER", "VORHER_GELEGT"))
+    s = P.read_text()
+    fremd(%r)
+    P.write_text(s.replace("ANKER", "X"))
+    with open(Q, "w") as f:
+        f.write(t)                                     # Zuruecklegen: erlaubt
+    with open(Q, "w") as f:
+        f.write(t.replace("ANKER", "NACHHER_GELEGT"))  # neue Probe: verweigert
+    print("B-STAND:", repr(Q.read_text()))
+    with open(Q, "w") as f:
+        f.write(t)
+''' % B); aufraeumen.append(sb)
+b_inh = (sb / "wurzel" / "d" / "b.txt").read_text(encoding="utf-8")
+pruefe("open-w: nach dem Abbruch keine neue Probe",
+       "B-STAND:" in aus and "NACHHER_GELEGT" not in aus.split("B-STAND:", 1)[-1].split("\n", 1)[0],
+       aus[-400:])
+pruefe("open-w: die fruehere Probe ist danach weg", b_inh == A, repr(b_inh))
+
+print("── S14 letzter eigener Schreibvorgang war ein Zuruecklegen")
+rc, inh, aus, sb = szenario('''
+    s = P.read_text()
+    P.write_text(s.replace("ANKER1", "SABOTAGE1"))
+    P.write_text(s)                                    # Probe 1 sauber zurueck
+    fremd(s + "vom Betreiber gespeichert\\n")
+    P.write_text(s.replace("ANKER2", "SABOTAGE2"))     # veralteter Stand: verweigert
+''', vorher=C); aufraeumen.append(sb)
+pruefe("Positivkontrolle: Verweigerung gemeldet", "NICHT geschrieben" in aus, aus[-300:])
+pruefe("die fremde Fassung bleibt unveraendert (keine Probe kommt zurueck)", inh == OP, repr(inh[-200:]))
 
 for t in aufraeumen:
     shutil.rmtree(t, ignore_errors=True)

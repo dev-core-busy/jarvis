@@ -49,6 +49,20 @@ MODUL = [
     ("open() ist nicht gehakt", "    builtins.open = _open\n", ""),
     ("os.replace ist nicht gehakt", '    os.replace = _os_replace_haken("os_replace")\n', ""),
     ("shutil.copyfile (und damit copy2) ist nicht gehakt", '    shutil.copyfile = _kopie("copyfile")\n', ""),
+    # Vorfall 2026-12-10 (gegen_bsi_n): Abbruch und Ruecknahme. Die Pruefung
+    # „Datei aenderte sich waehrend der Ruecknahme" bleibt bewusst ohne Probe –
+    # das Fenster zwischen Abgleich und Schreiben ist im Prozess nicht
+    # herstellbar, ohne den Abgleich selbst zu ersetzen.
+    ("Ruecknahme fehlt (die Probe bleibt im fremden Stand) – der Vorfall",
+     "            self._ruecknehmen(p)\n", ""),
+    ("kein Abbruch (nach einer Verweigerung werden weiter Proben gelegt)",
+     "        if not grund and self.abgebrochen and not self._zuruecklegen(p, neu_md5):",
+     "        if False:"),
+    ("Ruecknahme kehrt auch ein Zuruecklegen um (Probe kommt zurueck)",
+     "        if _md5(nachher) in sauber or _md5(vorher) not in sauber:\n            return\n",
+     ""),
+    ("Ruecknahme schreibt trotz Ueberschneidung (Konfliktmarken in der Datei)",
+     "        if r.returncode != 0:", "        if r.returncode < 0:"),
 ]
 
 

@@ -114,12 +114,15 @@ PROBEN = [
      "    schluessel = (\"%s|%s\" % (konto, \"\")\n"),
     ("Merker nur im Speicher", TS,
      "        if STORE_PATH.exists():\n", "        if False:\n"),
+    # Die Kennwortanmeldung (und das Zahnrad) pruefen ueber _totp_code_pruefen –
+    # der Anker sitzt dort, seit der Login nicht mehr selbst prueft.
     ("Login prueft wieder selbst per pyotp", MAIN,
-     "            _totp_erg = _totp_schutz.pruefen(_norm_login(username), user_state[\"totp_secret\"],\n"
-     "                                             totp_code)\n",
-     "            import pyotp\n"
-     "            _totp_erg = (_totp_schutz.OK if pyotp.TOTP(user_state[\"totp_secret\"])"
-     ".verify(totp_code, valid_window=1) else _totp_schutz.FALSCH)\n"),
+     "    erg = _totp_schutz.pruefen(_norm_login(username), secret, code)\n"
+     "    if erg != _totp_schutz.OK:\n",
+     "    import pyotp\n"
+     "    erg = (_totp_schutz.OK if pyotp.TOTP(secret).verify(code, valid_window=1)"
+     " else _totp_schutz.FALSCH)\n"
+     "    if erg != _totp_schutz.OK:\n"),
     ("Bestaetigung prueft wieder selbst per pyotp", MAIN,
      "                ok = _totp_schutz.pruefen(_norm_login(user), geheim, code) == _totp_schutz.OK\n",
      "                import pyotp\n"
@@ -132,9 +135,15 @@ PROBEN = [
      "    # Altes Kennwort prüfen\n"),
     ("2FA-Abschaltung zaehlt keinen Fehlversuch", MAIN,
      "        _kennwort_fehlversuch(request, username, \"totp_disable\")\n", ""),
+    # Dieselbe Schranke steht in drei Endpunkten gleich eingerueckt – erst die
+    # Fehlversuch-Zeile mit "totp_setup" macht den Anker eindeutig.
     ("2FA-Neueinrichtung ohne Schranke", MAIN,
      "        schranke = _kennwort_schranke(request, username)\n"
-     "        if schranke is not None:\n            return schranke\n", ""),
+     "        if schranke is not None:\n            return schranke\n"
+     "        if not await asyncio.to_thread(authenticate_linux_user, username, password):\n"
+     "            _kennwort_fehlversuch(request, username, \"totp_setup\")\n",
+     "        if not await asyncio.to_thread(authenticate_linux_user, username, password):\n"
+     "            _kennwort_fehlversuch(request, username, \"totp_setup\")\n"),
     ("Schranke ignoriert die IP-Grenze", MAIN,
      "    if not _check_rate_limit(ip):\n"
      "        return JSONResponse(\n"

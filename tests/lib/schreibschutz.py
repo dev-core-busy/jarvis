@@ -29,6 +29,24 @@ Prozess endet mit Exit 2 („konnte nicht laufen"). Bewusst kein Abbruch an
 Ort und Stelle: der Harness soll seine uebrigen Dateien noch zuruecklegen
 koennen – ein Wurf mitten im ``zurueck()`` liesse sie sabotiert liegen.
 
+Nach der ersten Verweigerung (seit 2026-12-10) gilt der Lauf als ABGEBROCHEN:
+
+3. KEINE WEITERE PROBE: in eine gesehene Datei darf nur noch eine Fassung, die
+   der Prozess frueher sauber gelesen hat (Zuruecklegen) – jede neue Fassung
+   (Sabotage) wird verweigert, auch in den uebrigen Dateien.
+4. RUECKNAHME: war der letzte eigene Schreibvorgang in die verweigerte Datei
+   eine Probe, wird genau diese Aenderung per Drei-Wege-Abgleich
+   (``git merge-file``) aus dem fremden Stand genommen – die fremde Aenderung
+   bleibt. Ueberschneiden sich beide, bleibt die Datei, wie sie ist, und die
+   Probe steht als Diff in der Meldung.
+
+WARUM (2026-12-10, ``gegen_bsi_n.py``): der Betreiber speicherte ``main.py``
+waehrend einer Probe. Regel 1 verweigerte das Zuruecklegen zu Recht – die
+Sabotage blieb damit im fremden Stand stehen. Die naechste Probe las diesen
+Stand als „saubere" Fassung, sabotierte darauf weiter und legte DIESEN Stand
+zurueck: am Ende standen sechs Sicherheits-Sabotagen (TOTP, Kennwortwechsel,
+IP-Grenze …) in ``main.py``, von Hand einzeln zurueckgenommen.
+
 Fuer ``kill -9`` fuehrt jeder Prozess ein Journal (vorher/nachher je Datei,
 VOR dem Schreiben geschrieben) unter ``~/.harness-schreibschutz/``. Der
 naechste Lauf desselben Harness kennt damit seine eigene liegengebliebene
@@ -84,6 +102,10 @@ class _Zustand:
         self.frueher = {}       # pfad -> Menge aller frueher gelesenen md5
         self.eigen = {}         # pfad -> Menge {vorher, nachher} der eigenen Schreibvorgaenge
         self.verweigert = []
+        self.abgebrochen = False
+        self.letzte = {}        # pfad -> (vorher, nachher) als Bytes, letzter eigener Schreibvorgang
+        self._vorher = {}       # pfad -> Bytes vor dem laufenden Schreibvorgang
+        self.ruecknahmen = []   # (pfad, ergebnis) der Ruecknahmen nach einer Verweigerung
         self._journal_laden()
 
     # ── Journal ─────────────────────────────────────────────────────────────
@@ -161,29 +183,117 @@ class _Zustand:
                     "neuere geschrieben (veraltete Sicherung)")
         return None
 
+    def _zuruecklegen(self, p, neu_md5):
+        """Regel 3: nach dem Abbruch nur noch frueher sauber gelesene Fassungen."""
+        if p not in self.gelesen and not self.eigen.get(p):
+            return True                     # nie gesehen: nicht unser Gegenstand
+        return neu_md5 is not None and neu_md5 in self.frueher.get(p, set())
+
     def vor_schreiben(self, p, neu_md5):
         grund = self.darf_schreiben(p, neu_md5)
+        if not grund and self.abgebrochen and not self._zuruecklegen(p, neu_md5):
+            grund = ("der Lauf ist nach einer Verweigerung abgebrochen – es wird keine "
+                     "weitere Probe gelegt, nur noch Zuruecklegen")
         if grund:
             self.verweigert.append((p, grund))
             print("\n⚠ SCHREIBSCHUTZ: %s NICHT geschrieben – %s." % (p, grund),
                   file=sys.stderr, flush=True)
             print("⚠ SCHREIBSCHUTZ: %s NICHT geschrieben – %s." % (p, grund), flush=True)
+            if not self.abgebrochen:
+                self.abgebrochen = True
+                print("⚠ SCHREIBSCHUTZ: Lauf ABGEBROCHEN – ab hier wird keine Probe mehr "
+                      "gelegt (Ergebnisse danach messen den unsabotierten Stand).", flush=True)
+            self._ruecknehmen(p)
             return False
-        vorher = self._aktuell(p)
+        try:
+            vorher = _roh_lesen(p)
+        except (FileNotFoundError, IsADirectoryError):
+            vorher = None
+        self._vorher[p] = vorher
         werte = self.eigen.setdefault(p, set())
         werte.clear()
         if vorher is not None:
-            werte.add(vorher)
+            werte.add(_md5(vorher))
         if neu_md5 is not None:
             werte.add(neu_md5)
         self._journal_schreiben()
         return True
 
     def nach_schreiben(self, p):
-        md5 = self._aktuell(p)
-        if md5 is not None:
-            self.eigen.setdefault(p, set()).add(md5)
-            self._journal_schreiben()
+        try:
+            nachher = _roh_lesen(p)
+        except (FileNotFoundError, IsADirectoryError):
+            return
+        self.eigen.setdefault(p, set()).add(_md5(nachher))
+        self._journal_schreiben()
+        vorher = self._vorher.pop(p, None)
+        if vorher is not None:
+            self.letzte[p] = (vorher, nachher)
+
+    def _ruecknehmen(self, p):
+        """Regel 4: die eigene, zuletzt gelegte Probe aus dem fremden Stand nehmen.
+
+        Nur wenn der letzte eigene Schreibvorgang eine PROBE war: vorher eine
+        sauber gelesene Fassung, nachher keine. Ohne diese Bedingung wuerde ein
+        Zuruecklegen (vorher Probe, nachher sauber) umgekehrt – die Probe kaeme
+        zurueck in die Datei."""
+        paar = self.letzte.get(p)
+        if not paar:
+            return
+        vorher, nachher = paar
+        sauber = self.frueher.get(p, set())
+        if _md5(nachher) in sauber or _md5(vorher) not in sauber:
+            return
+        self.letzte.pop(p, None)
+        try:
+            jetzt = _roh_lesen(p)
+        except (FileNotFoundError, IsADirectoryError):
+            self._ruecknahme_melden(p, None, vorher, nachher, "Datei ist weg")
+            return
+        git = shutil.which("git")
+        if not git:
+            self._ruecknahme_melden(p, None, vorher, nachher, "git fehlt")
+            return
+        import subprocess
+        import tempfile
+        with _Innen(), tempfile.TemporaryDirectory(prefix="schreibschutz-") as d:
+            namen = []
+            for name, daten in (("jetzt", jetzt), ("probe", nachher), ("sauber", vorher)):
+                q = os.path.join(d, name)
+                _roh_schreiben(q, daten)
+                namen.append(q)
+            # Basis = die eigene Probe; „ihre" Seite = fremder Stand, „unsere" = sauber:
+            # uebernommen wird genau der Schritt Probe -> sauber.
+            r = subprocess.run([git, "merge-file", "-p", "-q"] + namen,
+                               capture_output=True, timeout=60)
+        if r.returncode != 0:
+            self._ruecknahme_melden(p, None, vorher, nachher,
+                                    "Probe und fremde Aenderung ueberschneiden sich")
+            return
+        if _roh_lesen(p) != jetzt:
+            self._ruecknahme_melden(p, None, vorher, nachher,
+                                    "Datei aenderte sich waehrend der Ruecknahme")
+            return
+        _roh_schreiben(p, r.stdout)
+        # Der Stand gehoert jetzt dem Betreiber: kein eigener Rueckhalt mehr.
+        self.eigen.pop(p, None)
+        self._journal_schreiben()
+        self._ruecknahme_melden(p, r.stdout, vorher, nachher, None)
+
+    def _ruecknahme_melden(self, p, ergebnis, vorher, nachher, fehler):
+        import difflib
+        if fehler is None:
+            text = "eigene Probe zurueckgenommen, die fremde Aenderung bleibt"
+        else:
+            diff = difflib.unified_diff(
+                vorher.decode("utf-8", "replace").splitlines(),
+                nachher.decode("utf-8", "replace").splitlines(),
+                "sauber", "probe", lineterm="", n=1)
+            zeilen = list(diff)[:40]
+            text = ("Probe NICHT zurueckgenommen (%s) – von Hand entfernen:\n      %s"
+                    % (fehler, "\n      ".join(zeilen)))
+        self.ruecknahmen.append((p, text))
+        print("⚠ SCHREIBSCHUTZ: %s – %s" % (p, text), flush=True)
 
     def ende(self):
         if self.verweigert:
@@ -192,6 +302,8 @@ class _Zustand:
                   "deutbar (Exit 2). Betroffen:" % len(self.verweigert), flush=True)
             for p, grund in self.verweigert:
                 print("   %s – %s" % (p, grund), flush=True)
+            for p, text in self.ruecknahmen:
+                print("   %s – %s" % (p, text), flush=True)
             print("   Journal (fuer den naechsten Lauf): %s" % self.journal, flush=True)
             sys.stdout.flush()
             sys.stderr.flush()
@@ -327,7 +439,11 @@ def _open(file, mode="r", *a, **k):
     if not schreibend:
         _zustand.gelesen_melden(p)
         return _ORIG["open"](file, mode, *a, **k)
-    # Inhalt ist hier noch unbekannt: Regel 1 gilt, Regel 2 nicht.
+    # Inhalt ist hier noch unbekannt: Regel 1 gilt, Regel 2 nicht – und nach
+    # dem Abbruch wird verweigert (Regel 3 kennt den Inhalt nicht). Ein so
+    # verweigertes Zuruecklegen kostet nichts: Regel 4 nimmt die eigene Probe
+    # dabei heraus. Ein Puffer, der erst beim Schliessen entscheidet, war
+    # deshalb eine zweite Schranke fuer dieselbe Frage (Gegenprobe stumm).
     if not _zustand.vor_schreiben(p, None):
         return _VerworfeneDatei("b" in mode)
     with _Innen():

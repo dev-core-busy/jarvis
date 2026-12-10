@@ -395,43 +395,59 @@ pruefe(weg == 1 and [r.get("benutzer") for r in rest] == ["b", "ohne_ts"],
 pruefe(stat.S_IMODE(os.stat(ZL.DATEI).st_mode) == 0o600, "Datei 0600")
 
 # ── 6b. Vorschlaege fuer die Dienst-Netze (seit 2026-12-10) ─────────────────
+# Je IPv4-Netz /24 zusammengefasst (die Weboberflaeche benutzen alle – Einzel-
+# adressen waeren als Freigabe nutzlos), meiste Konten zuerst, kein IPv6.
 print("[6b] web_anmeldungen")
 leeren()
 ZL._web_anm_cache.clear()
 jetzt = time.time()
 # Reihenfolge wie im echten Protokoll: aelteste zuerst (der Leser liest von hinten
 # und hoert an der ersten zu alten Zeile auf)
-for z in (
+zeilen = [
     {"ts": int(jetzt - 9 * 86400), "benutzer": "gina", "sitzung": "s7", "ip": "192.0.2.77"},  # zu alt
-    {"ts": int(jetzt - 100), "benutzer": "anna", "sitzung": "s1", "ip": "198.51.100.7"},
-    {"ts": int(jetzt - 90), "benutzer": "anna", "sitzung": "s1", "ip": "198.51.100.7"},
-    {"ts": int(jetzt - 80), "benutzer": "DOM\\Bert", "sitzung": "s2", "ip": "198.51.100.7"},
-    {"ts": int(jetzt - 50), "benutzer": "carl", "sitzung": "s3", "ip": "::ffff:203.0.113.5"},
+    {"ts": int(jetzt - 200), "benutzer": "anna", "sitzung": "s1", "ip": "198.51.100.7"},
+    {"ts": int(jetzt - 190), "benutzer": "anna", "sitzung": "s1", "ip": "198.51.100.7"},
+    {"ts": int(jetzt - 180), "benutzer": "DOM\\Bert", "sitzung": "s2", "ip": "198.51.100.7"},
+    {"ts": int(jetzt - 170), "benutzer": "carl", "sitzung": "s3", "ip": "198.51.100.9"},
+]
+zeilen += [{"ts": int(jetzt - 160 + i), "benutzer": f"k{i}", "sitzung": f"k{i}", "ip": f"10.0.0.{i + 1}"}
+           for i in range(6)]
+zeilen += [
+    {"ts": int(jetzt - 60), "benutzer": "otto", "sitzung": "s10", "ip": "192.0.2.10"},
+    {"ts": int(jetzt - 50), "benutzer": "dora", "sitzung": "s4", "ip": "::ffff:203.0.113.5"},
+    {"ts": int(jetzt - 45), "benutzer": "ida", "sitzung": "s9", "ip": "2001:db8::5"},          # IPv6
     {"ts": int(jetzt - 40), "benutzer": "", "sitzung": "", "ip": "192.0.2.66"},             # ohne Anmeldung
     {"ts": int(jetzt - 30), "benutzer": "dora", "sitzung": "s4", "ip": "127.0.0.1"},        # Loopback
     {"ts": int(jetzt - 20), "benutzer": "erik", "sitzung": "s5", "ip": "::1"},              # Loopback v6
     {"ts": int(jetzt - 10), "benutzer": "fred", "sitzung": "s6", "ip": "kein-ip"},          # unlesbar
-):
+]
+for z in zeilen:
     ZL.schreiben(dict(z, methode="GET", pfad="/api/x", status=200))
 wa = ZL.web_anmeldungen()
-ips = [x["ip"] for x in wa]
+netze = [x.get("netz") for x in wa]
 pruefe(len(wa) >= 1, "Positivkontrolle: aus dem Protokoll gelesen")
-pruefe(ips == ["203.0.113.5", "198.51.100.7"], f"neueste zuerst, nur angemeldete, ohne Loopback/Unlesbares/Altes: {ips}")
-e7 = next((x for x in wa if x["ip"] == "198.51.100.7"), {})
-pruefe(e7.get("anzahl") == 2 and e7.get("konten") == ["anna", "bert"],
-       f"je Adresse Zahl der SITZUNGEN (nicht Anfragen) und Konten normiert: {e7}")
-pruefe(e7.get("zuletzt") == int(jetzt - 80), "zuletzt = juengste Anfrage der Adresse (Sekunden)")
-pruefe("203.0.113.5" in ips, "IPv4-gemappt wird als IPv4 vorgeschlagen")
+pruefe(netze == ["10.0.0.0/24", "198.51.100.0/24", "203.0.113.0/24", "192.0.2.0/24"],
+       f"je /24 zusammengefasst, meiste Konten zuerst, bei Gleichstand neueste; ohne Loopback/Unlesbares/Altes/IPv6: {netze}")
+pruefe(not any(":" in str(n) for n in netze), "kein IPv6-Netz unter den Vorschlaegen")
+e1 = next((x for x in wa if x.get("netz") == "198.51.100.0/24"), {})
+pruefe(e1.get("adressen") == 2 and e1.get("anzahl") == 3 and e1.get("konten_zahl") == 3
+       and e1.get("konten") == ["anna", "bert", "carl"],
+       f"je Netz Adressen, SITZUNGEN (nicht Anfragen) und Konten normiert: {e1}")
+pruefe(e1.get("zuletzt") == int(jetzt - 170), "zuletzt = juengste Anfrage im Netz (Sekunden)")
+e0 = next((x for x in wa if x.get("netz") == "10.0.0.0/24"), {})
+pruefe(e0.get("konten_zahl") == 6 and len(e0.get("konten") or []) == 5,
+       f"Konten hoechstens fuenf genannt, gezaehlt werden alle: {e0}")
+pruefe("203.0.113.0/24" in netze, "IPv4-gemappt wird als IPv4-Netz vorgeschlagen")
 # Zwischenspeicher: binnen der Frist kein neues Lesen, danach schon
-ZL.schreiben({"ts": int(time.time()), "benutzer": "hans", "sitzung": "s8", "ip": "192.0.2.88",
+ZL.schreiben({"ts": int(time.time()), "benutzer": "hans", "sitzung": "s8", "ip": "198.18.0.88",
               "methode": "GET", "pfad": "/api/x", "status": 200})
-pruefe("192.0.2.88" not in [x["ip"] for x in ZL.web_anmeldungen()], "binnen einer Minute aus dem Zwischenspeicher")
+pruefe("198.18.0.0/24" not in [x.get("netz") for x in ZL.web_anmeldungen()], "binnen einer Minute aus dem Zwischenspeicher")
 for k in list(ZL._web_anm_cache):
     ZL._web_anm_cache[k] = (ZL._web_anm_cache[k][0] - ZL._WEB_ANM_FRIST_S - 1, ZL._web_anm_cache[k][1])
-pruefe("192.0.2.88" in [x["ip"] for x in ZL.web_anmeldungen()], "nach Ablauf der Frist neu gelesen")
+pruefe("198.18.0.0/24" in [x.get("netz") for x in ZL.web_anmeldungen()], "nach Ablauf der Frist neu gelesen")
 w1 = ZL.web_anmeldungen()
-w1[0]["ip"] = "verbogen"
-pruefe(ZL.web_anmeldungen()[0]["ip"] != "verbogen", "Aufrufer bekommt eine Kopie, der Zwischenspeicher bleibt heil")
+w1[0]["netz"] = "verbogen"
+pruefe(ZL.web_anmeldungen()[0].get("netz") != "verbogen", "Aufrufer bekommt eine Kopie, der Zwischenspeicher bleibt heil")
 pruefe(len(ZL.web_anmeldungen(hoechstens=1)) == 1, "hoechstens wird eingehalten")
 ZL._web_anm_cache.clear()
 

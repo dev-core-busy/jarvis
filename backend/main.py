@@ -12229,8 +12229,8 @@ async def broker_ssh_status(request: Request, user: str = Depends(require_local_
     ob der Paketfilter eingerichtet ist, Vorschlaege fuer den Netze-Helfer. Liest
     nur (Admin). ``deine_adresse``: die Adresse dieser WEB-Sitzung – oft, aber
     nicht immer dieselbe, von der aus per SSH gearbeitet wird. ``web_anmeldungen``:
-    Adressen angemeldeter Sitzungen der letzten 7 Tage (Vorschlaege fuer die
-    Dienst-Netze, aus dem Zugriffsprotokoll)."""
+    IPv4-Netze (/24) angemeldeter Sitzungen der letzten 7 Tage (Vorschlaege fuer
+    die Dienst-Netze, aus dem Zugriffsprotokoll)."""
     from backend import broker_client
     res = await broker_client.call("broker.ssh_status", {}, user=user, timeout=60)
     if not res.get("ok"):

@@ -31,75 +31,49 @@
     function T(key, def) {
         return (window.t && window.t(key) !== key ? window.t(key) : null) || def;
     }
-    // ── Adressen rechnen (IPv4 und IPv6 als BigInt) ─────────────────────────
+    // ── Adressen rechnen (nur IPv4, als BigInt) ─────────────────────────────
     // Nur fuer die ANZEIGE im Helfer (enthalten? doppelt?). Massgeblich prueft
-    // und normiert der Server (firewall.sh, Python ipaddress).
+    // und normiert der Server (firewall.sh, Python ipaddress). IPv6 wird in
+    // diesem Haus nicht verwendet: es gilt hier als ungueltige Eingabe und
+    // erscheint nicht als Vorschlag (Betreiber 2026-12-10).
     function ipZuZahl(ip) {
         ip = String(ip || '').trim();
         var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
-        if (m) {
-            var t = m.slice(1).map(Number);
-            if (t.some(function (x) { return x > 255; })) return null;
-            return { v: 4, n: BigInt(((t[0] * 256 + t[1]) * 256 + t[2]) * 256 + t[3]) };
-        }
-        if (!/^[0-9a-fA-F:]+$/.test(ip) || ip.indexOf(':') < 0) return null;
-        var teile = ip.split('::');
-        if (teile.length > 2) return null;
-        var vorn = teile[0] ? teile[0].split(':') : [];
-        var hinten = teile.length === 2 && teile[1] ? teile[1].split(':') : [];
-        var fehlt = 8 - vorn.length - hinten.length;
-        if (teile.length === 1 ? fehlt !== 0 : fehlt < 1) return null;
-        var gruppen = vorn.concat(new Array(teile.length === 2 ? fehlt : 0).fill('0'), hinten);
-        if (gruppen.some(function (g) { return !/^[0-9a-fA-F]{1,4}$/.test(g); })) return null;
-        var n = BigInt(0);
-        gruppen.forEach(function (g) { n = (n << BigInt(16)) + BigInt(parseInt(g, 16)); });
-        return { v: 6, n: n };
+        if (!m) return null;
+        var t = m.slice(1).map(Number);
+        if (t.some(function (x) { return x > 255; })) return null;
+        return { v: 4, n: BigInt(((t[0] * 256 + t[1]) * 256 + t[2]) * 256 + t[3]) };
     }
-    function zahlZuIp(v, n) {
-        if (v === 4) {
-            var o = [];
-            for (var i = 0; i < 4; i++) { o.unshift(Number(n & BigInt(255))); n >>= BigInt(8); }
-            return o.join('.');
-        }
-        var g = [];
-        for (var j = 0; j < 8; j++) { g.unshift(Number(n & BigInt(65535)).toString(16)); n >>= BigInt(16); }
-        // laengste Nullfolge (>= 2 Gruppen) zu "::" kuerzen
-        var best = -1, len = 0;
-        for (var a = 0; a < 8; a++) {
-            var b = a; while (b < 8 && g[b] === '0') b++;
-            if (b - a > len && b - a >= 2) { best = a; len = b - a; }
-            a = b;
-        }
-        if (best < 0) return g.join(':');
-        return g.slice(0, best).join(':') + '::' + g.slice(best + len).join(':');
+    function zahlZuIp(n) {
+        var o = [];
+        for (var i = 0; i < 4; i++) { o.unshift(Number(n & BigInt(255))); n >>= BigInt(8); }
+        return o.join('.');
     }
     /* "adresse[/praefix]" -> {v, netz, praefix, text} oder null. Ohne Praefix
-       gilt `umfang`: einzeln (/32 bzw. /128), klein (/24 bzw. /64), gross
-       (/16 bzw. /48). Host-Bits werden genullt wie bei ipaddress(strict=False). */
+       gilt `umfang`: einzeln (/32), klein (/24), gross (/16). Host-Bits werden
+       genullt wie bei ipaddress(strict=False). */
     function netzNormieren(eingabe, umfang) {
         var roh = String(eingabe || '').trim();
         var teile = roh.split('/');
         if (teile.length > 2) return null;
         var ip = ipZuZahl(teile[0]);
         if (!ip) return null;
-        var max = ip.v === 4 ? 32 : 128;
         var p;
         if (teile.length === 2) {
-            if (!/^\d{1,3}$/.test(teile[1])) return null;
+            if (!/^\d{1,2}$/.test(teile[1])) return null;
             p = Number(teile[1]);
         } else {
-            p = { einzeln: max, klein: ip.v === 4 ? 24 : 64, gross: ip.v === 4 ? 16 : 48 }[umfang || 'einzeln'];
+            p = { einzeln: 32, klein: 24, gross: 16 }[umfang || 'einzeln'];
         }
-        if (!(p >= 0 && p <= max)) return null;
-        var maske = ((BigInt(1) << BigInt(max)) - BigInt(1)) ^ ((BigInt(1) << BigInt(max - p)) - BigInt(1));
+        if (!(p >= 0 && p <= 32)) return null;
+        var maske = ((BigInt(1) << BigInt(32)) - BigInt(1)) ^ ((BigInt(1) << BigInt(32 - p)) - BigInt(1));
         var netz = ip.n & maske;
-        return { v: ip.v, netz: netz, praefix: p, text: zahlZuIp(ip.v, netz) + '/' + p };
+        return { v: 4, netz: netz, praefix: p, text: zahlZuIp(netz) + '/' + p };
     }
     function enthaelt(netzText, ipText) {
         var n = netzNormieren(netzText), ip = ipZuZahl(ipText);
-        if (!n || !ip || n.v !== ip.v) return false;
-        var max = n.v === 4 ? 32 : 128;
-        return (ip.n >> BigInt(max - n.praefix)) === (n.netz >> BigInt(max - n.praefix));
+        if (!n || !ip) return false;
+        return (ip.n >> BigInt(32 - n.praefix)) === (n.netz >> BigInt(32 - n.praefix));
     }
     function mmss(s) {
         s = Math.max(0, Math.floor(s || 0));
@@ -407,7 +381,7 @@
             var n = netzNormieren(roh, umfang);
             var meldung = '';
             if (!roh) meldung = '';
-            else if (!n) meldung = T('security.ssh_netz_ungueltig', 'Keine gültige IPv4- oder IPv6-Adresse: %s').replace('%s', roh);
+            else if (!n) meldung = T('security.ssh_netz_ungueltig', 'Keine gültige IPv4-Adresse: %s').replace('%s', roh);
             else if (this._dienstNetze.indexOf(n.text) >= 0) meldung = T('security.ssh_netz_doppelt', 'Schon enthalten: %s').replace('%s', n.text);
             if (fehler) { fehler.textContent = meldung; fehler.style.display = meldung ? '' : 'none'; }
             if (!n || meldung) return;
@@ -453,25 +427,37 @@
                     })).join('')
                     : '<span class="sec-ssh-leer">' + esc(T('security.dienst_netze_leer', 'Keine Einschränkung – die Weboberfläche ist aus allen Netzen erreichbar.')) + '</span>';
             }
-            // Vorschlaege: eigene Adresse, Tailscale, Netze des Servers
+            // Vorschlaege wie beim SSH-Helfer, aber als NETZE: die Weboberflaeche
+            // benutzen alle Mitarbeiter, Einzeladressen waeren als Freigabe nutzlos.
+            // Eigene Adresse, Netze mit Anmeldungen (je /24), SSH-Netze, Tailscale,
+            // Netze des Servers – nur IPv4.
             var vs = (d && d.vorschlaege) || {}, items = [], gesehen = {};
-            function dazu(netz, hinweis) {
+            function dazu(netz, hinweis, istSsh) {
                 var n = netzNormieren(netz);
                 if (!n) return;
-                if (gesehen[n.text] !== undefined) { items[gesehen[n.text]].hinweise.push(hinweis); return; }
+                if (gesehen[n.text] !== undefined) {
+                    var alt = items[gesehen[n.text]];
+                    alt.hinweise.push(hinweis); alt.ssh = alt.ssh || !!istSsh; return;
+                }
                 gesehen[n.text] = items.length;
-                items.push({ netz: n.text, hinweise: [hinweis] });
+                items.push({ netz: n.text, hinweise: [hinweis], ssh: !!istSsh });
             }
             if (d && d.deine_adresse && ipZuZahl(d.deine_adresse)) {
                 dazu(d.deine_adresse, T('security.ssh_vs_deine', 'deine aktuelle Adresse (Weboberfläche)'));
             }
-            // Gegenstueck zu "per SSH angemeldet": Anmeldungen an der Weboberflaeche
-            ((d && d.web_anmeldungen) || []).forEach(function (a) {
+            var webNetze = ((d && d.web_anmeldungen) || []).filter(function (a) { return netzNormieren(a.netz); });
+            webNetze.forEach(function (a) {
                 var tag = '';
                 try { tag = new Date(a.zuletzt * 1000).toLocaleDateString(({ en: 'en-GB', fr: 'fr-FR', nl: 'nl-NL' }[window._lang] || 'de-DE')); } catch (e) { tag = ''; }
-                dazu(a.ip, T('security.dienst_vs_web', '%n× an der Weboberfläche angemeldet (%k), zuletzt %d')
-                    .replace('%n', a.anzahl).replace('%k', (a.konten || []).join(', ')).replace('%d', tag));
+                var konten = (a.konten || []).join(', ');
+                var mehr = (a.konten_zahl || 0) - (a.konten || []).length;
+                if (mehr > 0) konten += ' +' + mehr;
+                var adr = a.adressen === 1 ? T('security.dienst_adr_1', '1 Adresse')
+                    : T('security.dienst_adr_n', '%a Adressen').replace('%a', a.adressen);
+                dazu(a.netz, T('security.dienst_vs_web', '%n× aus %a an der Weboberfläche angemeldet (%k), zuletzt %d')
+                    .replace('%n', a.anzahl).replace('%a', adr).replace('%k', konten).replace('%d', tag));
             });
+            sshNetze.forEach(function (x) { dazu(x, T('security.dienst_vs_ssh', 'SSH-Netz'), true); });
             if (vs.tailscale) dazu('100.64.0.0/10', T('security.ssh_vs_tailscale', 'Tailscale-Netz'));
             (vs.lokal || []).forEach(function (l) {
                 dazu(l.netz, T('security.ssh_vs_lokal', 'Netz des Servers (%s)').replace('%s', l.schnittstelle || ''));
@@ -480,7 +466,7 @@
             if (vbox) {
                 vbox.innerHTML = items.length ? items.map(function (it) {
                     var drin = self._dienstAbgedeckt(it.netz, d, true);
-                    var inSsh = !drin && self._dienstAbgedeckt(it.netz, d);
+                    var inSsh = !drin && !it.ssh && self._dienstAbgedeckt(it.netz, d);
                     return '<button type="button" class="sec-ssh-vorschlag" data-dienst-dazu="' + esc(it.netz) + '"'
                         + (drin ? ' disabled' : '') + '><span class="sec-ssh-vs-netz">' + (drin ? '' : '+ ') + esc(it.netz) + '</span>'
                         + '<span class="sec-ssh-vs-hinweis">' + esc(it.hinweise.join(' · '))
@@ -489,7 +475,7 @@
                 }).join('') : '<span class="sec-ssh-leer">' + esc(T('security.ssh_keine_vorschlaege', 'Keine Vorschläge verfügbar.')) + '</span>';
             }
             var box = $('sec-dienst-fremd');
-            var fremd = (d && d.dienst_fremd) || [];
+            var fremd = ((d && d.dienst_fremd) || []).filter(function (f) { return netzNormieren(f.netz); });
             var modus = (($('sec-dienst-modus') || {}).value) || 'mitschreiben';
             if (box) {
                 if (fremd.length) {
@@ -525,6 +511,15 @@
                     warn.push(T('security.dienst_warn_fremd',
                         'Aus %n Netzen außerhalb der Liste wurde in den letzten 7 Tagen zugegriffen. Nach dem Sperren kommen sie nicht mehr herein.')
                         .replace('%n', offen.length));
+                }
+            }
+            if (this._dienstListe().length) {
+                var webFehlen = webNetze.filter(function (a) { return !self._dienstAbgedeckt(a.netz, d); })
+                    .map(function (a) { return a.netz; });
+                if (webFehlen.length) {
+                    warn.push(T('security.dienst_warn_web',
+                        'Nicht enthalten sind Netze, aus denen sich in den letzten 7 Tagen jemand an der Weboberfläche angemeldet hat: %s')
+                        .replace('%s', webFehlen.join(', ')));
                 }
             }
             var dGespeichert = String((d && d.dienst_netze) || '').split(/\s+/).filter(Boolean).join(' ');
@@ -613,7 +608,7 @@
             var n = netzNormieren(roh, umfang);
             var meldung = '';
             if (!roh) meldung = '';
-            else if (!n) meldung = T('security.ssh_netz_ungueltig', 'Keine gültige IPv4- oder IPv6-Adresse: %s').replace('%s', roh);
+            else if (!n) meldung = T('security.ssh_netz_ungueltig', 'Keine gültige IPv4-Adresse: %s').replace('%s', roh);
             else if (this._netze.indexOf(n.text) >= 0) meldung = T('security.ssh_netz_doppelt', 'Schon enthalten: %s').replace('%s', n.text);
             if (fehler) { fehler.textContent = meldung; fehler.style.display = meldung ? '' : 'none'; }
             if (!n || meldung) return;

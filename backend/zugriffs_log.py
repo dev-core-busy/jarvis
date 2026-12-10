@@ -556,17 +556,21 @@ def _zugriff_lesen(von: float, bis: float):
 
 
 # ─── Vorschlaege fuer die Dienst-Netze (Fernzugang, seit 2026-12-10) ──────────
-# Gegenstueck zu den SSH-Anmeldungen im Netze-Helfer: von welchen Adressen sich
-# Benutzer an der Weboberflaeche angemeldet haben. Die Datei waechst je Anfrage
-# (ECHT: rund 4.500 Zeilen am Tag) – das Ergebnis gilt deshalb eine Minute.
+# Gegenstueck zu den SSH-Anmeldungen im Netze-Helfer: aus welchen NETZEN sich
+# Benutzer an der Weboberflaeche angemeldet haben. Die Weboberflaeche benutzen
+# alle Mitarbeiter (ECHT: rund 60 Adressen je Woche) – Einzeladressen waeren als
+# Freigabe nutzlos, deshalb je IPv4-Netz /24 zusammengefasst. Nur IPv4.
+# Die Datei waechst je Anfrage (ECHT: rund 4.500 Zeilen am Tag) – das Ergebnis
+# gilt deshalb eine Minute.
 _WEB_ANM_FRIST_S = 60
+_WEB_ANM_PRAEFIX = 24
 _web_anm_cache: dict = {}
 _web_anm_sperre = threading.Lock()
 
 
 def _ip_fuer_vorschlag(ip: str) -> str:
-    """Adresse als Vorschlag: IPv4-gemappt -> IPv4; Loopback und Unlesbares -> ''
-    (Loopback ist im Paketfilter immer frei, als Eintrag waere es nutzlos)."""
+    """IPv4-Adresse als Vorschlag: IPv4-gemappt -> IPv4; IPv6, Loopback und
+    Unlesbares -> '' (Loopback ist im Paketfilter immer frei)."""
     import ipaddress
     try:
         a = ipaddress.ip_address(str(ip).split("%")[0])
@@ -574,32 +578,39 @@ def _ip_fuer_vorschlag(ip: str) -> str:
         return ""
     if getattr(a, "ipv4_mapped", None):
         a = a.ipv4_mapped
-    return "" if a.is_loopback or a.is_unspecified else str(a)
+    if a.version != 4 or a.is_loopback or a.is_unspecified:
+        return ""
+    return str(a)
 
 
-def web_anmeldungen(tage: int = 7, hoechstens: int = 15) -> list[dict]:
-    """Quelladressen ANGEMELDETER Anfragen der letzten ``tage`` Tage, je Adresse
-    Zahl der Sitzungen, Konten (hoechstens fuenf) und letzte Anfrage (Sekunden),
-    neueste zuerst. Anfragen ohne Benutzer zaehlen nicht."""
+def web_anmeldungen(tage: int = 7, hoechstens: int = 50) -> list[dict]:
+    """Netze (IPv4 /24) mit ANGEMELDETEN Anfragen der letzten ``tage`` Tage: je
+    Netz Zahl der Adressen, Sitzungen und Konten, die Konten selbst (hoechstens
+    fuenf) und die letzte Anfrage (Sekunden). Meiste Konten zuerst. Anfragen
+    ohne Benutzer zaehlen nicht."""
+    import ipaddress
     schluessel = (int(tage), int(hoechstens))
     jetzt = time.time()
     with _web_anm_sperre:
         c = _web_anm_cache.get(schluessel)
         if c and jetzt - c[0] < _WEB_ANM_FRIST_S:
             return [dict(x) for x in c[1]]
-    je_ip: dict = {}
+    je_netz: dict = {}
     for e in _zugriff_lesen(jetzt - tage * 86400, jetzt):
         benutzer = str(e.get("benutzer") or "")
         ip = _ip_fuer_vorschlag(e.get("ip") or "")
         if not benutzer or not ip:
             continue
-        g = je_ip.setdefault(ip, {"ip": ip, "sitzungen": set(), "konten": set(), "zuletzt": 0})
+        netz = str(ipaddress.ip_network(f"{ip}/{_WEB_ANM_PRAEFIX}", strict=False))
+        g = je_netz.setdefault(netz, {"adressen": set(), "sitzungen": set(), "konten": set(), "zuletzt": 0})
+        g["adressen"].add(ip)
         g["sitzungen"].add(str(e.get("sitzung") or benutzer))
         g["konten"].add(norm(benutzer))
         g["zuletzt"] = max(g["zuletzt"], int(e.get("ts") or 0))
-    liste = [{"ip": g["ip"], "anzahl": len(g["sitzungen"]), "konten": sorted(g["konten"])[:5],
-              "zuletzt": g["zuletzt"]} for g in je_ip.values()]
-    liste.sort(key=lambda x: x["zuletzt"], reverse=True)
+    liste = [{"netz": n, "adressen": len(g["adressen"]), "anzahl": len(g["sitzungen"]),
+              "konten_zahl": len(g["konten"]), "konten": sorted(g["konten"])[:5],
+              "zuletzt": g["zuletzt"]} for n, g in je_netz.items()]
+    liste.sort(key=lambda x: (x["konten_zahl"], x["zuletzt"]), reverse=True)
     liste = liste[:max(0, int(hoechstens))]
     with _web_anm_sperre:
         _web_anm_cache[schluessel] = (jetzt, liste)

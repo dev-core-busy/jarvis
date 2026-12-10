@@ -229,12 +229,25 @@ def main(benutzer: str) -> int:
             if not vorher["netze"]:
                 check("ohne eigene Liste ist KEIN Vorschlag gesperrt (auch nicht in den SSH-Netzen)",
                       bool(vz) and not any(v["aus"] for v in vz), str(vz))
-            web = js("fetch('/api/broker/ssh/status',{headers:{'Authorization':'Bearer '+JarvisSitzung.token()}})"
-                     ".then(r=>r.json()).then(d=>d.web_anmeldungen)")
+            st = js("fetch('/api/broker/ssh/status',{headers:{'Authorization':'Bearer '+JarvisSitzung.token()}})"
+                    ".then(r=>r.json()).then(d=>({web:d.web_anmeldungen,ssh:d.netze||''}))") or {}
+            web = st.get("web")
             check("Status liefert web_anmeldungen (Liste)", isinstance(web, list), str(web)[:200])
+            namen = {v["n"]: v for v in vz}
+            check("kein IPv6 unter den Vorschlaegen", not any(":" in n for n in namen), str(list(namen)))
+            check("…nur die eigene Adresse ist eine Einzeladresse (/32)",
+                  sum(1 for n in namen if n.endswith("/32")) <= 1, str(list(namen)))
+            for sn in str(st.get("ssh") or "").split():
+                check(f"SSH-Netz {sn} als anklickbarer Vorschlag",
+                      sn in namen and "SSH-Netz" in namen[sn]["t"], str(namen.get(sn)))
             if web:
-                check("Web-Anmeldungen erscheinen als Vorschlag",
-                      any("an der Weboberfläche angemeldet" in v["t"] for v in vz), str(vz)[:300])
+                check("web_anmeldungen sind IPv4-Netze /24 mit Adressen- und Kontenzahl",
+                      all(str(w.get("netz", "")).endswith("/24") and ":" not in str(w.get("netz"))
+                          and isinstance(w.get("adressen"), int) and isinstance(w.get("konten_zahl"), int) for w in web),
+                      str(web)[:300])
+                fehlt = [w["netz"] for w in web if w.get("netz") not in namen
+                         or "an der Weboberfläche angemeldet" not in namen[w["netz"]]["t"]]
+                check("jedes Netz mit Web-Anmeldungen erscheint als Vorschlag", not fehlt, str(fehlt))
             else:
                 print("  ..   keine Web-Anmeldungen ausser Loopback in 7 Tagen – Vorschlag nicht messbar")
             frei = next((v["n"] for v in vz if not v["aus"]), None)

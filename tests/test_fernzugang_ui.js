@@ -218,13 +218,13 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     check('…und als Eintrag in der Liste', /198\.51\.100\.0\/24/.test(text(s.w, 'sec-ssh-netze-liste')));
     const neu = s.w.document.getElementById('sec-ssh-netz-neu');
     neu.value = '192.0.2.0/24'; s.w.document.getElementById('sec-ssh-netz-add').click();
-    neu.value = '2001:db8::/48'; s.w.document.getElementById('sec-ssh-netz-add').click();
+    neu.value = '10.0.0.0/8'; s.w.document.getElementById('sec-ssh-netz-add').click();
     s.w.document.getElementById('sec-ssh-n-test').click();
     await warte(20);
     const pn = s.aufrufe.find(a => a.methode === 'POST');
     check('POST /api/broker/ssh/netze mit der Liste des Helfers und Code',
           pn && pn.pfad === '/api/broker/ssh/netze'
-          && pn.body.netze === '198.51.100.0/24 192.0.2.0/24 2001:db8::/48'
+          && pn.body.netze === '198.51.100.0/24 192.0.2.0/24 10.0.0.0/8'
           && pn.body.nachweis === '123456', pn && JSON.stringify(pn));
     s.w.close();
     s = await seite(stand({ firewall_eingerichtet: false }));
@@ -283,7 +283,11 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
           knopfFuer('192.0.2.44/32').disabled && !/192\.0\.2\.44/.test(text(W, 'sec-ssh-netze-warnung')));
     neuF.value = '2001:db8:0:0:0:0:0:1'; umf.value = 'gross';
     neuF.dispatchEvent(new W.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    check('IPv6 per Enter, "großes Netz" -> 2001:db8::/48', / 2001:db8::\/48$/.test(wert()), wert());
+    check('IPv6 wird abgewiesen: Meldung "Keine gültige IPv4-Adresse", kein Eintrag',
+          /Keine gültige IPv4-Adresse/.test(text(W, 'sec-ssh-netz-fehler')) && !/:/.test(wert()), text(W, 'sec-ssh-netz-fehler') + ' | ' + wert());
+    neuF.value = '10.20.30.40'; umf.value = 'gross';
+    neuF.dispatchEvent(new W.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    check('per Enter, "großes Netz" -> 10.20.0.0/16', / 10\.20\.0\.0\/16$/.test(wert()), wert());
     neuF.value = '300.1.1.1'; umf.value = 'einzeln';
     D.getElementById('sec-ssh-netz-add').click();
     check('ungueltige Adresse: Meldung, kein Eintrag',
@@ -303,7 +307,7 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
 
     // Ein Nachladen des Zustands (Aktualisieren) verwirft die angefangene Liste NICHT
     await W.Fernzugang.laden();
-    check('Aktualisieren behaelt die noch nicht übernommene Liste', / 2001:db8::\/48$/.test(wert()), wert());
+    check('Aktualisieren behaelt die noch nicht übernommene Liste', / 10\.20\.0\.0\/16$/.test(wert()), wert());
     // Nach erfolgreichem Test zeigt die Liste den Stand des Servers
     s.setzeStatus(stand({ netze: '192.0.2.0/24', deine_adresse: '203.0.113.7',
                           vorschlaege: { lokal: [], tailscale: false, anmeldungen: [] } }));
@@ -318,10 +322,10 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     const R = s.w.Fernzugang._rechnen;
     check('normieren: 10.1.2.3/8 -> 10.0.0.0/8', R.netzNormieren('10.1.2.3/8').text === '10.0.0.0/8');
     check('normieren: einzeln -> /32', R.netzNormieren('192.0.2.9').text === '192.0.2.9/32');
-    check('normieren: ::1 -> ::1/128', R.netzNormieren('::1').text === '::1/128', R.netzNormieren('::1') && R.netzNormieren('::1').text);
+    check('normieren: IPv6 gilt als ungueltig (::1, 2001:db8::/48)', !R.netzNormieren('::1') && !R.netzNormieren('2001:db8::/48'));
     check('enthaelt: Tailscale-Adresse im CGNAT-Netz', R.enthaelt('100.64.0.0/10', '100.64.12.34'));
     check('enthaelt nicht: Nachbarnetz', !R.enthaelt('192.0.2.0/24', '192.0.3.1'));
-    check('enthaelt: IPv6 im /48', R.enthaelt('2001:db8::/48', '2001:db8:0:ffff::1') && !R.enthaelt('2001:db8::/48', '2001:db9::1'));
+    check('enthaelt: IPv6 nie', !R.enthaelt('2001:db8::/48', '2001:db8:0:ffff::1') && !R.enthaelt('0.0.0.0/0', '::ffff:1.2.3.4'));
     check('ungueltig: 1.2.3, 1.2.3.4/33, a::b::c', !R.netzNormieren('1.2.3') && !R.netzNormieren('1.2.3.4/33') && !R.netzNormieren('a::b::c'));
     s.w.close();
 
@@ -602,10 +606,19 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
         dienst_fremd: [
             { netz: '203.0.113.0/24', anzahl: 5, zuletzt: 1765360000 },
             { netz: '192.0.2.0/24', anzahl: 2, zuletzt: 1765350000 },
+            { netz: '2001:db8:1::/64', anzahl: 9, zuletzt: 1765340000 },
         ],
+        vorschlaege: {
+            lokal: [{ netz: '192.0.2.128/25', schnittstelle: 'ens192' }, { netz: '2001:db8:5::/64', schnittstelle: 'ens192' }],
+            tailscale: false, anmeldungen: [],
+        },
+        // je /24 zusammengefasst (zugriffs_log.web_anmeldungen); IPv6 darf nicht erscheinen
         web_anmeldungen: [
-            { ip: '198.51.100.20', anzahl: 3, konten: ['anna'], zuletzt: 1765360000 },
-            { ip: '192.0.2.30', anzahl: 4, konten: ['bert', 'carl'], zuletzt: 1765350000 },
+            { netz: '198.51.100.0/24', adressen: 4, anzahl: 9, konten_zahl: 7,
+              konten: ['anna', 'bert', 'carl', 'dora', 'emil'], zuletzt: 1765360000 },
+            { netz: '203.0.113.0/24', adressen: 2, anzahl: 3, konten_zahl: 2, konten: ['fritz', 'gert'], zuletzt: 1765355000 },
+            { netz: '192.0.2.0/24', adressen: 1, anzahl: 4, konten_zahl: 1, konten: ['hans'], zuletzt: 1765350000 },
+            { netz: '2001:db8::/64', adressen: 1, anzahl: 1, konten_zahl: 1, konten: ['ida'], zuletzt: 1765340000 },
         ],
         test: { haertung: { laeuft: false, rest_s: null }, netze: { laeuft: false, rest_s: null },
                 dienst: { laeuft: false, rest_s: null } },
@@ -641,18 +654,32 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     const klickWennV = (el) => { if (el) el.click(); };
     check('Vorschlag: eigene Adresse als Einzeladresse', !!vk('203.0.113.7/32') && !vk('203.0.113.7/32').disabled,
           text(s.w, 'sec-dienst-vorschlaege'));
-    check('Vorschlag: Anmeldung an der Weboberflaeche mit Zahl und Konten',
-          !!vk('192.0.2.30/32') && /4× an der Weboberfläche angemeldet \(bert, carl\)/.test(vk('192.0.2.30/32').textContent),
+    check('Vorschlaege sind NETZE: Anmeldungen an der Weboberflaeche je /24 mit Adressen, Zahl und Konten',
+          !!vk('203.0.113.0/24') && !vk('203.0.113.0/24').disabled
+          && /3× aus 2 Adressen an der Weboberfläche angemeldet \(fritz, gert\)/.test(vk('203.0.113.0/24').textContent),
           text(s.w, 'sec-dienst-vorschlaege'));
-    check('…liegt in den SSH-Netzen: trotzdem anklickbar, mit Hinweis',
-          !!vk('192.0.2.30/32') && !vk('192.0.2.30/32').disabled && /liegt in den SSH-Netzen/.test(vk('192.0.2.30/32').textContent));
-    check('…liegt in der eigenen Liste: gesperrt, "enthalten"',
-          !!vk('198.51.100.20/32') && vk('198.51.100.20/32').disabled && /enthalten/.test(vk('198.51.100.20/32').textContent)
-          && !/SSH-Netzen/.test(vk('198.51.100.20/32').textContent));
-    klickWennV(vk('192.0.2.30/32'));
+    check('…mehr als fuenf Konten: "+N"; in der eigenen Liste gesperrt, "enthalten"',
+          !!vk('198.51.100.0/24') && /\(anna, bert, carl, dora, emil \+2\)/.test(vk('198.51.100.0/24').textContent)
+          && vk('198.51.100.0/24').disabled && /enthalten/.test(vk('198.51.100.0/24').textContent),
+          vk('198.51.100.0/24') && vk('198.51.100.0/24').textContent);
+    check('SSH-Netz als Vorschlag, mit den Anmeldungen desselben Netzes zusammengefasst, anklickbar',
+          !!vk('192.0.2.0/24') && !vk('192.0.2.0/24').disabled && /SSH-Netz/.test(vk('192.0.2.0/24').textContent)
+          && /4× aus 1 Adresse an der/.test(vk('192.0.2.0/24').textContent) && !/liegt in den SSH-Netzen/.test(vk('192.0.2.0/24').textContent),
+          vk('192.0.2.0/24') && vk('192.0.2.0/24').textContent);
+    check('…nur die eigene Adresse ist eine Einzeladresse (keine /32 aus Anmeldungen)',
+          D2.querySelectorAll('#sec-dienst-vorschlaege [data-dienst-dazu$="/32"]').length === 1, text(s.w, 'sec-dienst-vorschlaege'));
+    check('kein IPv6: weder unter den Vorschlaegen noch bei den fremden Zugriffen',
+          !D2.querySelector('#sec-dienst-vorschlaege [data-dienst-dazu*=":"]') && !D2.querySelector('#sec-dienst-fremd [data-dienst-dazu*=":"]')
+          && !/2001:db8/.test(text(s.w, 'sec-dienst-vorschlaege') + text(s.w, 'sec-dienst-fremd')));
+    check('Server-Netz in den SSH-Netzen: anklickbar, mit Hinweis',
+          !!vk('192.0.2.128/25') && !vk('192.0.2.128/25').disabled && /liegt in den SSH-Netzen/.test(vk('192.0.2.128/25').textContent));
+    check('Warnung wie bei SSH: Netze mit Web-Anmeldungen ausserhalb von Liste und SSH-Netzen',
+          /Nicht enthalten sind Netze, aus denen sich .* angemeldet hat: 203\.0\.113\.0\/24$/.test(text(s.w, 'sec-dienst-warnung'))
+          && !/198\.51\.100|192\.0\.2\.0/.test(text(s.w, 'sec-dienst-warnung')), text(s.w, 'sec-dienst-warnung'));
+    klickWennV(vk('192.0.2.128/25'));
     check('Klick auf einen Vorschlag in den SSH-Netzen fuegt ihn hinzu',
-          D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24 192.0.2.30/32', D2.getElementById('sec-dienst-netze').value);
-    klickWennV(D2.querySelector('#sec-dienst-netze-liste [data-dienst-weg="192.0.2.30/32"]'));
+          D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24 192.0.2.128/25', D2.getElementById('sec-dienst-netze').value);
+    klickWennV(D2.querySelector('#sec-dienst-netze-liste [data-dienst-weg="192.0.2.128/25"]'));
     check('Status: mitschreiben ist ausdruecklich "aus allen Netzen"',
           /Weboberfläche erreichbar\s*aus allen Netzen – fremde Zugriffe werden mitgeschrieben/.test(text(s.w, 'sec-ssh-status')));
     const fk = (n) => D2.querySelector('#sec-dienst-fremd [data-dienst-dazu="' + n + '"]');
@@ -661,13 +688,16 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     // ECHT 2026-12-10: alle Vorschlaege lagen in den SSH-Netzen und waren grau –
     // gesperrt wird wie beim SSH-Helfer nur, was in der EIGENEN Liste steht
     check('…Quelle in den SSH-Netzen bleibt anklickbar', !!fk('192.0.2.0/24') && !fk('192.0.2.0/24').disabled);
-    check('mitschreiben: keine Warnung vor dem Sperren', !sichtbar(s.w, 'sec-dienst-warnung'));
+    check('mitschreiben: keine Warnung vor dem Sperren (eigene Adresse, fremde Zugriffe)',
+          !/ausgesperrt|Aus \d+ Netzen/.test(text(s.w, 'sec-dienst-warnung')), text(s.w, 'sec-dienst-warnung'));
     // Klicks nullsicher: fehlt ein Element, soll die Pruefung FAIL melden, nicht werfen
     const klickWenn = (el) => { if (el) el.click(); };
     klickWenn(fk('203.0.113.0/24'));
     check('Klick fuegt das Netz in die Liste', D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24 203.0.113.0/24',
           D2.getElementById('sec-dienst-netze').value);
     check('…als Pill mit Muelleimer', !!dWeg('203.0.113.0/24'));
+    check('…die Warnung zu den Web-Anmeldungen ist damit weg', !/Nicht enthalten sind Netze/.test(text(s.w, 'sec-dienst-warnung')),
+          text(s.w, 'sec-dienst-warnung'));
     check('…danach enthalten (auch der Vorschlag der eigenen Adresse darin) und "noch nicht übernommen"',
           !!fk('203.0.113.0/24') && fk('203.0.113.0/24').disabled && !!vk('203.0.113.7/32') && vk('203.0.113.7/32').disabled
           && /Noch nicht übernommen/.test(text(s.w, 'sec-dienst-warnung')));
@@ -719,6 +749,13 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
           pd && pd.methode === 'POST' && pd.body.aktion === 'test' && pd.body.netze === '198.51.100.0/24'
           && pd.body.modus === 'sperren' && pd.body.nachweis === '123456'
           && Object.keys(pd.body).sort().join(',') === 'aktion,modus,nachweis,netze', pd && JSON.stringify(pd.body));
+    s.w.close();
+
+    // ohne eigene Liste ist nichts begrenzt: keine Warnung zu den Web-Anmeldungen
+    s = await seite(dStand({ dienst_netze: '' }));
+    check('ohne Liste: keine Warnung zu den Web-Anmeldungen', !/Nicht enthalten sind Netze/.test(text(s.w, 'sec-dienst-warnung')),
+          text(s.w, 'sec-dienst-warnung'));
+    check('…und kein Vorschlag gesperrt', !s.w.document.querySelector('#sec-dienst-vorschlaege [data-dienst-dazu][disabled]'));
     s.w.close();
 
     // eigene Adresse in den SSH-Netzen: keine Aussperr-Warnung

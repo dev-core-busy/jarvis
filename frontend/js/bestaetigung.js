@@ -232,6 +232,61 @@
         };
     }
 
+    /**
+     * Ein Inhaltsfeld (Betreff, Mailtext), das der Mensch vor dem Versand
+     * anpassen darf (Betreiberfestlegung 2026-12-10). Kein Adressbuch, keine
+     * Herkunft – das gibt es nur fuer Adressen.
+     *
+     * ⚠ Der VORSCHLAG DES MODELLS bleibt nachlesbar (wie beim Empfaenger):
+     * sobald der Wert davon abweicht, erscheint ein aufklappbarer Block mit
+     * dem Original. Vorher nicht – solange beide gleich sind, stuende derselbe
+     * Text zweimal untereinander.
+     *
+     * Der Wert geht ueber `.value` bzw. textContent ins DOM, nie ueber
+     * innerHTML (er stammt vom Modell und kann aus Fremdtext abgeleitet sein).
+     */
+    function _inhaltsfeld(name, vorgabe, mehrzeilig, beiAenderung) {
+        var box = _el('div', 'jv-best-feldbox');
+        var wert = String(vorgabe == null ? '' : vorgabe);
+        var inp;
+        if (mehrzeilig) {
+            inp = document.createElement('textarea');
+            inp.className = 'jv-best-feld jv-best-textfeld';
+            var zeilen = wert.split('\n').length;
+            inp.rows = Math.max(4, Math.min(16, zeilen + 1));
+        } else {
+            inp = document.createElement('input');
+            inp.type = 'text';
+            inp.className = 'jv-best-feld';
+        }
+        inp.value = wert;
+        inp.setAttribute('aria-label', T('bestaetigung.feld.' + name, name));
+        box.appendChild(inp);
+
+        var war = document.createElement('details');
+        war.className = 'jv-best-vorschlag-details';
+        war.hidden = true;
+        war.appendChild(_el('summary', null,
+            T('bestaetigung.vorschlag_modell', 'Vorschlag des Modells anzeigen')));
+        war.appendChild(_el('div', 'jv-best-vorschlag-text' + (mehrzeilig ? ' is-mehrzeilig' : ''),
+                            wert));
+        box.appendChild(war);
+
+        inp.addEventListener('input', function () {
+            war.hidden = String(inp.value || '').trim() === wert.trim();
+            if (typeof beiAenderung === 'function') beiAenderung('getippt');
+        });
+
+        return {
+            box: box, eingabe: inp,
+            festschreiben: function () {
+                var fest = _el('div', 'jv-best-feldfest' + (mehrzeilig ? ' is-mehrzeilig' : ''),
+                               inp.value);
+                if (box.parentNode) box.parentNode.replaceChild(fest, box);
+            }
+        };
+    }
+
     function _abschliessen(karte, grund) {
         if (!karte || karte.dataset.zustand === 'erledigt') return;
         karte.dataset.zustand = 'erledigt';
@@ -291,6 +346,12 @@
         // "Ausfuehren" eine Freigabe fuer einen Versand, den der Mail-Client
         // danach abweist – der Benutzer haette geklickt und nichts erreicht.
         var pflicht = Array.isArray(msg.pflicht) ? msg.pflicht : [];
+        // Inhaltsfelder (Betreff, Text) und ihr UNGEKUERZTER Wert. ⚠ Nicht der
+        // Wert aus `argumente` nehmen: der ist fuer die Anzeige gekuerzt und
+        // traegt dann "[gekürzt: …]" vorn – eine kleine Korrektur haette den
+        // abgeschnittenen Rest als neuen Mailtext verschickt.
+        var werte = (msg.werte && typeof msg.werte === 'object') ? msg.werte : {};
+        var mehrzeilig = Array.isArray(msg.mehrzeilig) ? msg.mehrzeilig : [];
         var felder = {};        // feldname -> { box, eingabe, festschreiben }
         var urwerte = {};       // feldname -> was das Modell vorschlug
         var hzeilen = {};       // feldname -> die Herkunfts-Zeile (falls es eine gibt)
@@ -343,7 +404,18 @@
                 var feld = String(paar[0]);
                 var wert = String(paar[1]);
                 dl.appendChild(_el('dt', null, feld));
-                if (aenderbar.indexOf(feld) >= 0) {
+                var istAenderbar = aenderbar.indexOf(feld) >= 0;
+                if (istAenderbar
+                        && Object.prototype.hasOwnProperty.call(werte, feld)) {
+                    var ddi = _el('dd', 'jv-best-dd-feld');
+                    var voll = String(werte[feld] == null ? '' : werte[feld]);
+                    var fi = _inhaltsfeld(feld, voll, mehrzeilig.indexOf(feld) >= 0,
+                                          function () { _pflichtPruefen(); });
+                    felder[feld] = fi;
+                    urwerte[feld] = voll;
+                    ddi.appendChild(fi.box);
+                    dl.appendChild(ddi);
+                } else if (istAenderbar) {
                     var dd = _el('dd', 'jv-best-dd-feld');
                     // Der Vorschlag des Modells bleibt lesbar – ein Feld, das
                     // ihn nur noch als Vorbelegung traegt, verwischt, wer was

@@ -391,19 +391,25 @@ def _einstufen(name: str, args: dict, *, tool: Any, sandbox: bool,
 # Zusage von BSI H9 ist "was du siehst, laeuft". Ein frei beschreibbarer
 # Argumentsatz wuerde daraus "was du siehst, ist ein Vorschlag, und was
 # laeuft, hat die Oberflaeche zuletzt geschickt". Zugelassen sind deshalb nur
-# die EMPFAENGER-Felder der Mail-Werkzeuge: dort ist der Fall belegt, dass das
-# Modell einen Namen statt einer Adresse einsetzt, und der Mensch ist genau
-# die Instanz, die weiss, wer gemeint ist.
+# Felder, bei denen der Mensch die Instanz ist, die es besser weiss:
+#   - die EMPFAENGER-Felder der Mail-Werkzeuge: dort ist der Fall belegt, dass
+#     das Modell einen Namen statt einer Adresse einsetzt.
+#   - `betreff`/`text` von `email_senden`/`email_entwurf` (Betreiberfestlegung
+#     2026-12-10, loest "der Mensch soll den Inhalt nicht in der Karte
+#     umschreiben" ab): wer freigibt, soll den Wortlaut vor dem Versand
+#     glaetten koennen, statt die Mail eine ganze Runde neu formulieren zu
+#     lassen. Die Zusage bleibt gewahrt, weil die Karte den VORSCHLAG des
+#     Modells weiter zeigt und das Journal nennt, DASS geaendert wurde (ohne
+#     Inhalt – der Text gehoert nicht ins Journal, siehe `_journal_wert`).
 #
 # NICHT zugelassen und mit Grund:
-#   - `betreff`/`text`: der Mensch soll den Inhalt nicht in der Karte
-#     umschreiben. Wer das will, laesst die Nachricht neu formulieren – sonst
-#     steht im Verlauf ein Text, den niemand erzeugt hat.
 #   - `email_antworten`: dort gibt es kein Empfaengerfeld, der Empfaenger ist
 #     der Absender des Originals. Ein Feld anzubieten, das der Aufruf nicht
 #     hat, waere eine Zusage ohne Wirkung.
 #   - `email_loeschen`/`email_verschieben`: eine Kennung oder ein Ordner ist
 #     keine Angabe, die ein Mensch sinnvoll frei tippt.
+#   - `anhaenge`: ein Dateipfad, den man frei tippt, waere ein Weg an Dateien
+#     vorbei an der Auswahl des Chats.
 #
 # `email_entwurf` bekommt eine Karte nur, wenn im Gespraech eine Mail gelesen
 # wurde (``NACH_MAIL``, seit 2026-12-03) – sonst verlaesst ein Entwurf das Haus
@@ -411,10 +417,19 @@ def _einstufen(name: str, args: dict, *, tool: Any, sandbox: bool,
 # Empfaenger ist zulaessig. Die Regel dazu steht in `tests/test_email_rules.py`
 # Abschnitt 12c.
 AENDERBAR: dict[str, tuple] = {
-    "email_senden": ("an", "cc"),
-    "email_entwurf": ("an", "cc"),
+    "email_senden": ("an", "cc", "betreff", "text"),
+    "email_entwurf": ("an", "cc", "betreff", "text"),
     "email_weiterleiten": ("an",),
 }
+
+# Adressfelder: nur fuer sie gibt es Adressbuch und Herkunft. Ein Betreff, den
+# `adressbuch.ist_aufgeloest` pruefte, kaeme als "NICHT im Adressbuch
+# geprueft" in die Karte – eine Warnung ueber etwas, das keine Adresse ist.
+ADRESSFELDER = frozenset({"an", "cc"})
+
+# Mehrzeilige Felder: Zeilenumbrueche bleiben (ein Mailtext ohne Absaetze waere
+# eine Verstuemmelung), die Karte zeigt ein Textfeld statt einer Zeile.
+TEXTFELDER = frozenset({"text"})
 
 # ⚠ FELDER, DIE DIE MASKE IMMER ANBIETET – auch wenn das Modell sie nicht
 # gesetzt hat, und die vor dem Ausfuehren GEFUELLT sein muessen.
@@ -444,8 +459,47 @@ def pflichtfelder(name: str) -> list:
             if f in AENDERBAR.get(str(name or ""), ())]
 
 # Obergrenze fuer einen uebernommenen Wert. Eine Empfaengerliste wird lang
-# (mehrere Adressen mit Komma), ein Fliesstext hat hier nichts zu suchen.
+# (mehrere Adressen mit Komma); fuer einzeilige Felder reicht das.
 AENDERBAR_MAX = 2000
+# Mehrzeilige Felder (Mailtext) duerfen laenger sein. ⚠ Die Karte bekommt den
+# Wert dieser Felder UNGEKUERZT (`werte` in der Anfrage) – sonst stuende im
+# Eingabefeld die auf `_ANZEIGE_MAX` gekuerzte Anzeige, und eine kleine
+# Korrektur schickte den abgeschnittenen Rest als neuen Mailtext los.
+AENDERBAR_TEXT_MAX = 100_000
+
+
+def _normalisieren(feld: str, wert) -> str:
+    """Getippten Wert in die Form bringen, in der er ausgefuehrt wird."""
+    roh = str("" if wert is None else wert)
+    if feld in TEXTFELDER:
+        # Absaetze bleiben; nur Zeilenenden vereinheitlichen und den Rand
+        # beschneiden (die Karte vergleicht ebenfalls ohne Rand).
+        return roh.replace("\r\n", "\n").replace("\r", "\n").strip()[:AENDERBAR_TEXT_MAX]
+    # Zeilenumbrueche heraus: ein Empfaenger/Betreff ist eine Zeile. Das ist
+    # Hygiene an der Kopfzeile, keine Rechtegrenze – wer hier tippt, darf
+    # ohnehin an beliebige Adressen senden.
+    return " ".join(roh.split())[:AENDERBAR_MAX]
+
+
+def _journal_wert(feld: str, alt: str, neu: str) -> str:
+    """Eine Korrektur fuers Journal. Adressen im Wortlaut (Beleg, wohin die Mail
+    ging), Inhalt NIE – Betreff und Text gehoeren nicht ins Journal (Schalter
+    "sensible Daten", Protokoll nur Metadaten)."""
+    if feld in ADRESSFELDER:
+        return " | %s: '%s' → '%s'" % (feld, alt, neu)
+    return " | %s: geaendert (%d → %d Zeichen)" % (feld, len(alt), len(neu))
+
+
+def werte_felder(name: str, args: dict) -> dict:
+    """Ungekuerzte Werte der aenderbaren Inhaltsfelder fuer die Karte."""
+    raus = {}
+    for feld in aenderbare_felder(name, args):
+        if feld in ADRESSFELDER:
+            continue
+        wert = (args or {}).get(feld)
+        if isinstance(wert, str):
+            raus[feld] = wert[:AENDERBAR_TEXT_MAX]
+    return raus
 
 
 def aenderbare_felder(name: str, args: dict) -> list:
@@ -481,6 +535,8 @@ def herkunft_felder(name: str, args: dict) -> dict:
     except Exception:  # noqa: BLE001
         return raus
     for feld in aenderbare_felder(name, args):
+        if feld not in ADRESSFELDER:
+            continue
         wert = (args or {}).get(feld)
         if not str(wert or "").strip():
             continue
@@ -521,12 +577,9 @@ def uebernehmen(name: str, ziel: dict, aenderungen) -> list:
             print(f"[H9] Korrektur an '{name}' fuer Feld '{f}' VERWORFEN: "
                   "im Aufruf nicht vorhanden und kein Pflichtfeld", flush=True)
             continue
-        # Zeilenumbrueche heraus: ein Empfaenger ist eine Zeile. Das ist
-        # Hygiene an der Kopfzeile, keine Rechtegrenze – wer hier tippt, darf
-        # ohnehin an beliebige Adressen senden.
-        neu = " ".join(str("" if wert is None else wert).split())[:AENDERBAR_MAX]
+        neu = _normalisieren(f, wert)
         alt = str(ziel.get(f) or "")
-        if neu == alt:
+        if neu == _normalisieren(f, alt):
             continue
         ziel[f] = neu
         getan.append((f, alt, neu))
@@ -939,6 +992,9 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
             "argumente": anzeige_argumente(args),
             "aenderbar": aenderbare_felder(name, args),
             "herkunft": herkunft_felder(name, args),
+            "werte": werte_felder(name, args),
+            "mehrzeilig": [f for f in aenderbare_felder(name, args)
+                           if f in TEXTFELDER],
             "pflicht": pflichtfelder(name),
             "frist_s": FRIST_S,
             "agent_id": kanal.agent_id,
@@ -971,7 +1027,7 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
         # nachlesen koennen, an welche Adresse die Mail ging. Ins Audit kommt
         # er ebenfalls: der Dispatch protokolliert seit derselben Aenderung
         # `exec_args` statt `args` (siehe agent.py).
-        nachtrag = "".join(" | %s: '%s' → '%s'" % (f, a, n) for f, a, n in geaendert)
+        nachtrag = "".join(_journal_wert(f, a, n) for f, a, n in geaendert)
         print(f"[H9] {name} ({klasse}) fuer '{kanal.username}': "
               f"{'FREIGEGEBEN' if erlaubt else 'ABGELEHNT'}{nachtrag}", flush=True)
         if not erlaubt:

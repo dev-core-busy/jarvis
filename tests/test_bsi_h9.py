@@ -345,10 +345,14 @@ async def teil3():
     ws = WS(("anna", True), aenderungen={"an": "max.mustermann@beispiel.de"})
     erg["korr_ok"] = (await fall(W.Kanal(ws, "anna", True), args=a, exec_args=e), a, e, ws)
 
-    # Ein Feld, das NICHT in AENDERBAR steht, muss verworfen werden
-    a2 = {"an": "x@beispiel.de", "betreff": "Echt", "text": "T"}
+    # Ein Feld, das NICHT in AENDERBAR steht, muss verworfen werden. Seit
+    # 2026-12-10 sind Betreff und Text aenderbar – das Gegenbeispiel ist jetzt
+    # der Anhang (ein frei getippter Dateipfad waere ein Weg an der Auswahl
+    # des Chats vorbei).
+    a2 = {"an": "x@beispiel.de", "betreff": "Echt", "text": "T",
+          "anhaenge": "bild.png"}
     e2 = dict(a2)
-    ws = WS(("anna", True), aenderungen={"betreff": "Untergeschoben"})
+    ws = WS(("anna", True), aenderungen={"anhaenge": "/etc/shadow"})
     erg["korr_fremdes_feld"] = (await fall(W.Kanal(ws, "anna", True),
                                            args=a2, exec_args=e2), e2)
 
@@ -359,6 +363,22 @@ async def teil3():
     erg["korr_fremdes_werkzeug"] = (await fall(W.Kanal(ws, "anna", True),
                                                werkzeug="email_loeschen",
                                                args=a3, exec_args=e3), e3)
+
+    # Betreff und Text in der Karte angepasst (Betreiberfestlegung
+    # 2026-12-10). Der Text ist LAENGER als die Anzeigegrenze – die Karte muss
+    # ihn trotzdem ungekuerzt bekommen. Das Journal (stdout) wird mitgeschnitten:
+    # dort darf der Inhalt nicht stehen.
+    import contextlib as _ctx, io as _io
+    _lang = "Zeile A\n" + ("x" * (W._ANZEIGE_MAX + 50)) + "\nENDE-DES-TEXTS"
+    a5 = {"an": "x@beispiel.de", "betreff": "Alt", "text": _lang}
+    e5 = dict(a5)
+    ws = WS(("anna", True), aenderungen={
+        "betreff": "Neuer\nBetreff  GEHEIMWORT",
+        "text": "Absatz GEHEIMWORT\r\n\r\nAbsatz zwei\n"})
+    _puffer = _io.StringIO()
+    with _ctx.redirect_stdout(_puffer):
+        _r5 = await fall(W.Kanal(ws, "anna", True), args=a5, exec_args=e5)
+    erg["korr_inhalt"] = (_r5, a5, e5, ws, _puffer.getvalue(), _lang)
 
     # ABLEHNEN mit getippter Korrektur: nichts wird uebernommen
     a4 = {"an": "alt@beispiel.de"}
@@ -562,8 +582,9 @@ pruefe(_frei and e.get("an") == "max.mustermann@beispiel.de",
 pruefe(a.get("an") == "Max Mustermann",
        "der Vorschlag des Modells bleibt unveraendert (die Karte zeigt ihn)", str(a))
 anf = next((m for m in ws.nachrichten if m.get("type") == "bestaetigung_anfrage"), {})
-pruefe(anf.get("aenderbar") == ["an"],
-       "die Anfrage nennt genau die aenderbaren Felder dieses Aufrufs",
+pruefe(anf.get("aenderbar") == ["an", "betreff", "text"],
+       "die Anfrage nennt genau die aenderbaren Felder dieses Aufrufs "
+       "(cc fehlt im Aufruf, also nicht angeboten)",
        str(anf.get("aenderbar")))
 # ⚠ Dass der SERVER die Herkunft mitschickt, war ungemessen (die Gegenprobe
 # "Herkunft wird nicht mitgeschickt" blieb stumm): Abschnitt 3e prueft die
@@ -575,9 +596,37 @@ pruefe(isinstance(anf.get("herkunft"), dict) and "an" in (anf.get("herkunft") or
        "und zwar fuer das Empfaengerfeld", str(anf.get("herkunft")))
 
 r, e2 = E["korr_fremdes_feld"]
-pruefe(r is None and e2.get("betreff") == "Echt",
-       "ein Feld ausserhalb der Weissliste wird VERWORFEN", str(e2))
+pruefe(r is None and e2.get("anhaenge") == "bild.png",
+       "ein Feld ausserhalb der Weissliste (Anhang) wird VERWORFEN", str(e2))
 pruefe(e2.get("an") == "x@beispiel.de", "und der Empfaenger bleibt unberuehrt")
+
+# ── Betreff und Text in der Karte (Betreiberfestlegung 2026-12-10) ──────────
+r5, a5, e5, ws5, journal5, lang5 = E["korr_inhalt"]
+pruefe(r5 is None, "Positivkontrolle: Aufruf mit angepasstem Inhalt wird freigegeben",
+       str(r5)[:120])
+pruefe(e5.get("betreff") == "Neuer Betreff GEHEIMWORT",
+       "der angepasste Betreff wird ausgefuehrt – einzeilig", repr(e5.get("betreff")))
+pruefe(e5.get("text") == "Absatz GEHEIMWORT\n\nAbsatz zwei",
+       "der angepasste Text wird ausgefuehrt – Absaetze BLEIBEN (CRLF vereinheitlicht)",
+       repr(e5.get("text")))
+pruefe(a5.get("text") == lang5 and a5.get("betreff") == "Alt",
+       "der Vorschlag des Modells bleibt unveraendert (die Karte zeigt ihn)")
+anf5 = next((m for m in ws5.nachrichten if m.get("type") == "bestaetigung_anfrage"), {})
+_w5 = anf5.get("werte") or {}
+pruefe(_w5.get("text") == lang5,
+       "die Karte bekommt den Text UNGEKUERZT (nicht die gekuerzte Anzeige)",
+       "%s Zeichen, Anfang %r" % (len(str(_w5.get("text") or "")),
+                                  str(_w5.get("text") or "")[:30]))
+pruefe(_w5.get("betreff") == "Alt" and "an" not in _w5,
+       "werte traegt nur die Inhaltsfelder, keine Adresse", str(sorted(_w5)))
+pruefe(anf5.get("mehrzeilig") == ["text"],
+       "nur der Text ist mehrzeilig", str(anf5.get("mehrzeilig")))
+pruefe("FREIGEGEBEN" in journal5,
+       "Positivkontrolle: das Journal wurde mitgeschnitten", journal5[-200:])
+pruefe("GEHEIMWORT" not in journal5,
+       "das Journal nennt die Aenderung, aber NIE den Inhalt", journal5[-300:])
+pruefe("text: geaendert" in journal5 and "betreff: geaendert" in journal5,
+       "es nennt aber, DASS Betreff und Text geaendert wurden", journal5[-300:])
 
 r, e3 = E["korr_fremdes_werkzeug"]
 pruefe(e3.get("mail_id") == "1",
@@ -595,7 +644,7 @@ pruefe("\n" not in e5.get("an", "") and "\r" not in e5.get("an", ""),
 # keines anbieten – eine Zusage ohne Wirkung waere schlimmer als keine.
 pruefe("email_antworten" not in W.AENDERBAR,
        "email_antworten bietet kein Empfaengerfeld an (es hat keines)")
-pruefe(W.aenderbare_felder("email_senden", {"an": "x", "betreff": "b"}) == ["an"],
+pruefe(W.aenderbare_felder("email_senden", {"an": "x", "betreff": "b"}) == ["an", "betreff"],
        "nur Felder, die der Aufruf WIRKLICH hat, werden angeboten",
        str(W.aenderbare_felder("email_senden", {"an": "x", "betreff": "b"})))
 pruefe(W.aenderbare_felder("shell_execute", {"command": "ls"}) == [],
@@ -685,11 +734,13 @@ try:
     pruefe(_AB.ist_aufgeloest("x@beispiel.de, fremd@beispiel.de") is False,
            "eine einzige uebernommene Adresse macht die ganze Zeile ungeprueft")
     h = W.herkunft_felder("email_senden", {"an": "x@beispiel.de",
-                                           "cc": "fremd@beispiel.de"})
+                                           "cc": "fremd@beispiel.de",
+                                           "betreff": "Hallo", "text": "T"})
     pruefe(h.get("an") == "aufgeloest" and h.get("cc") == "uebernommen",
            "die Karte bekommt die Herkunft JE FELD", str(h))
-    pruefe("betreff" not in h,
-           "fuer nicht aenderbare Felder wird keine Herkunft behauptet", str(h))
+    pruefe("betreff" not in h and "text" not in h,
+           "fuer Inhaltsfelder wird keine Adress-Herkunft behauptet "
+           "(sonst stuende 'NICHT im Adressbuch geprueft' am Betreff)", str(h))
     # ⚠ CODE-REVIEW 2026-10-24: dieselbe Erb-Regel wie beim Riegel – ein
     # Unter-Agent oeffnet die Klammer erneut. Mit einem frischen Set waere
     # `ist_aufgeloest` dort FALSE, und die Karte haette eine im Eltern-Lauf
@@ -718,11 +769,12 @@ pruefe(W.pflichtfelder("email_entwurf") == [],
        "email_entwurf NICHT – ein Entwurf ohne Empfaenger ist zulaessig",
        str(W.pflichtfelder("email_entwurf")))
 # Die Kernzusage: das Feld wird angeboten, OBWOHL der Aufruf es nicht hat.
-pruefe(W.aenderbare_felder("email_senden", {"betreff": "B", "text": "T"}) == ["an"],
+pruefe(W.aenderbare_felder("email_senden", {"betreff": "B", "text": "T"})[:1] == ["an"],
        "ein FEHLENDER Empfaenger wird trotzdem als aenderbares Feld angeboten",
        str(W.aenderbare_felder("email_senden", {"betreff": "B", "text": "T"})))
-pruefe(W.aenderbare_felder("email_entwurf", {"betreff": "B"}) == [],
-       "beim Entwurf wird nichts erfunden, was der Aufruf nicht hat")
+pruefe(W.aenderbare_felder("email_entwurf", {"betreff": "B"}) == ["betreff"],
+       "beim Entwurf wird nichts erfunden, was der Aufruf nicht hat",
+       str(W.aenderbare_felder("email_entwurf", {"betreff": "B"})))
 
 r6, e6, ws6 = E["ohne_empfaenger"]
 pruefe(r6 is None, "Positivkontrolle: der Aufruf ohne Empfaenger wird "

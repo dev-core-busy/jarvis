@@ -1902,9 +1902,20 @@ _MIT_KARTE = tuple(n for n in _SENDER if _wi.einstufen(n, {}) in _wi.KLASSEN)
 check("email_senden" in _MIT_KARTE and "email_entwurf" not in _MIT_KARTE,
       "Positivkontrolle: email_senden bekommt eine Karte, email_entwurf nicht",
       str(_MIT_KARTE))
+# Felder, die das SCHEMA verlangt (`required`: Betreff und Text von
+# email_senden), fallen nicht darunter: das Modell kann sie gar nicht leer
+# lassen, die Gefahr "im Vertrauen auf die Maske leer gelassen" gibt es dort
+# nicht. Seit 2026-12-10 sind sie in der Karte anpassbar.
+_pflicht_schema = {(_n, _f) for _n in _SENDER
+                   for _f in (_wz[_n].parameters_schema().get("required") or [])}
+check(("email_senden", "text") in _pflicht_schema,
+      "Positivkontrolle: das Schema von email_senden verlangt den Text",
+      str(sorted(_pflicht_schema)))
 for _n in _MIT_KARTE:
     for _f in _wi.AENDERBAR.get(_n, ()):
         if _f in _wi.pflichtfelder(_n) or (_n, _f) not in _felder:
+            continue
+        if (_n, _f) in _pflicht_schema:
             continue
         _b = _felder[(_n, _f)]
         check("nicht nachtragen" in _b or "erscheint in der Versendemaske "

@@ -907,6 +907,65 @@ async function teil6() {
               a9 ? a9.title : 'kein Knopf');
         w9.close();
     }
+    // ── 6x. Betreff und Text anpassbar (Betreiberfestlegung 2026-12-10) ────
+    // Inhaltsfelder: Eingabe bzw. Textfeld OHNE Adressbuch, vorbelegt mit dem
+    // UNGEKUERZTEN Wert aus `werte` (nicht mit der gekuerzten Anzeige), der
+    // Vorschlag des Modells bleibt nach einer Aenderung nachlesbar.
+    {
+        section('6x. Betreff und Text in der Karte anpassen');
+        const wx = seite('de');
+        const bx = wx.document.getElementById('messages');
+        const gx = [];
+        const LANG = 'Hallo,\n\n' + ANGRIFF + '\n' + 'x'.repeat(4100) + '\nGruss';
+        wx.JarvisBestaetigung.anfrage({
+            id: 'ix', werkzeug: 'email_senden', klasse: 'aussen',
+            argumente: [['an', 'x@beispiel.de'], ['betreff', 'Angebot'],
+                        ['text', '[gekürzt: 4000 von 9999 Zeichen]\nHallo']],
+            aenderbar: ['an', 'betreff', 'text'],
+            werte: { betreff: 'Angebot', text: LANG },
+            mehrzeilig: ['text'], frist_s: 300
+        }, { container: bx, senden: function (o) { gx.push(o); return true; } });
+        const kx = bx.querySelector('[data-best-id="ix"]');
+        check('Positivkontrolle: Karte mit Inhaltsfeldern entsteht', !!kx);
+        const ta = kx ? kx.querySelector('textarea.jv-best-feld') : null;
+        const felderX = kx ? Array.prototype.slice.call(kx.querySelectorAll('input.jv-best-feld')) : [];
+        const betr = felderX.filter(function (e) { return e.value === 'Angebot'; })[0] || null;
+        check('der Text ist ein mehrzeiliges Textfeld', !!ta);
+        check('vorbelegt mit dem UNGEKUERZTEN Text (nicht der Anzeige)',
+              !!ta && ta.value === LANG, ta ? ta.value.slice(0, 40) : 'kein Feld');
+        check('der Betreff ist eine anpassbare Eingabe', !!betr);
+        check('Adressbuch nur am Empfaenger, nicht an Betreff/Text',
+              !!kx && kx.querySelectorAll('.jv-best-ab').length === 1,
+              kx ? String(kx.querySelectorAll('.jv-best-ab').length) : '');
+        check('kein Markup aus dem Text im DOM (XSS)',
+              !!kx && !kx.querySelector('img') && wx.__xss === undefined);
+        const det = ta ? ta.parentNode.querySelector('.jv-best-vorschlag-details') : null;
+        check('der Vorschlag ist vor einer Aenderung verborgen (kein Doppeltext)',
+              !!det && det.hidden === true);
+        await warten(wx);
+        check('Betreff ohne @ loest KEINE Adressbuch-Suche aus',
+              wx.__abrufe.length === 0, String(wx.__abrufe.length));
+
+        const NEU = 'Hallo Max,\n\nangepasst.\nGruss';
+        if (ta) {
+            ta.value = NEU;
+            ta.dispatchEvent(new wx.Event('input', { bubbles: true }));
+        }
+        check('nach der Aenderung ist der Vorschlag des Modells aufklappbar',
+              !!det && det.hidden === false
+              && (det.querySelector('.jv-best-vorschlag-text') || {}).textContent === LANG);
+        const jax = kx ? kx.querySelector('.jv-best-ja') : null;
+        if (jax) jax.click();
+        const ax = (gx[0] && gx[0].aenderungen) || {};
+        check('die Antwort traegt den angepassten Text MIT Absaetzen',
+              ax.text === NEU, JSON.stringify(ax));
+        check('der unveraenderte Betreff wird nicht als Korrektur geschickt',
+              !Object.prototype.hasOwnProperty.call(ax, 'betreff'), JSON.stringify(ax));
+        const festx = kx ? kx.querySelector('.jv-best-feldfest.is-mehrzeilig') : null;
+        check('danach steht der Text fest (nicht mehr tippbar)',
+              !!festx && festx.textContent === NEU && !kx.querySelector('textarea'));
+        wx.close();
+    }
     w6.close();
 }
 

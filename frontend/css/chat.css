@@ -2014,3 +2014,35 @@ body.light .jv-best-herkunft.is-uebernommen {
     padding: 4px 8px;
     overflow-wrap: anywhere;
 }
+/* Mehrzeiliger Inhalt (Mailtext): Absaetze bleiben sichtbar, lange Texte
+   scrollen in der Karte statt sie endlos zu strecken. */
+.jv-best-feldfest.is-mehrzeilig,
+.jv-best-vorschlag-text.is-mehrzeilig {
+    white-space: pre-wrap;
+    max-height: 320px;
+    overflow: auto;
+    font-family: inherit;
+    font-size: 13px;
+}
+.jv-best-textfeld {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    font-family: inherit;
+    line-height: 1.45;
+}
+.jv-best-vorschlag-details {
+    margin-top: 4px;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+.jv-best-vorschlag-details summary { cursor: pointer; }
+.jv-best-vorschlag-text {
+    margin-top: 4px;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-variant);
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}

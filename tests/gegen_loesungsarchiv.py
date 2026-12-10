@@ -153,7 +153,7 @@ PROBEN = [
      '"- Allgemein formulieren: KEINE Personennamen, Firmennamen, Kundennummern, "',
      '"- Allgemein formulieren. "'),
     ("Ticket ohne Entschaerfung", LA,
-     "auftrag_analyse(jira_assist._ticket_text(t, kennung))",
+     "auftrag_analyse(jira_assist._ticket_text(t_modell, kennung))",
      "auftrag_analyse(\"Ticket: %s\\n\" % key + str(t))"),
     ("Stand-Zeile wird mitverglichen (jeder Lauf indiziert)", LA,
      "if vorher is None or ohne(vorher) != ohne(inhalt):",

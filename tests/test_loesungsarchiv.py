@@ -2161,6 +2161,10 @@ check("Funktionsadresse und Abrechnungsziffer bleiben (sie sind die Lösung)",
       "support@hersteller-x.de" in _mt25 and "01763/01767" in _mt25, _mt25)
 check("das Original bleibt unverändert (Link, Namensliste)", json.dumps(_t25, sort_keys=True) == _vor25)
 check("keine Lücke gemeldet", _l25 == set(), _l25)
+# Derselbe Text wurde eben VOLL erkannt – der Speicher ueber Laeufe (seit
+# 2026-12-10) wuerde dieses Ergebnis liefern und die Namenserkennung gar nicht
+# fragen. Gemessen werden soll aber der Ausfall der Stufe.
+_an.erkennung_vergessen()
 HelferAttrappe.aus = True
 try:
     _m25b, _l25b = asyncio.run(la.ticket_maskieren(_t25))

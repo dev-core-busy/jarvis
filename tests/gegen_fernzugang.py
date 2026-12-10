@@ -406,9 +406,22 @@ PROBEN = [
     ('UI: IPv6-Eingabe wieder angenommen', UI, JS,
      '        if (!m) return null;\n',
      "        if (!m) return ip.indexOf(':') >= 0 ? { v: 4, n: BigInt(1) } : null;\n"),
-    ('UI: Hinweis "in den SSH-Netzen" fehlt', UI, JS,
-     "                        + (inSsh ? ' · ' + esc(T('security.dienst_in_ssh'",
-     "                        + (false ? ' · ' + esc(T('security.dienst_in_ssh'"),
+    ('UI: Hinweis zur Lage in den SSH-Netzen fehlt', UI, JS,
+     "                        + (inSsh ? ' · ' + esc(mitListe ? T('security.dienst_chip_ssh'",
+     "                        + (false ? ' · ' + esc(mitListe ? T('security.dienst_chip_ssh'"),
+    # Vorschlaege in den SSH-Netzen grau, solange eine eigene Liste besteht (2026-12-10 spaet)
+    ('UI: Vorschlag in den SSH-Netzen trotz Liste anklickbar', UI, JS,
+     '                    var grau = drin || (inSsh && mitListe);\n',
+     '                    var grau = drin;\n'),
+    ('UI: Vorschlag in den SSH-Netzen auch ohne Liste grau', UI, JS,
+     '                    var grau = drin || (inSsh && mitListe);\n',
+     '                    var grau = drin || inSsh;\n'),
+    ('UI: Hinweise "über SSH freigegeben"/"liegt in den SSH-Netzen" vertauscht', UI, JS,
+     "esc(mitListe ? T('security.dienst_chip_ssh'",
+     "esc(!mitListe ? T('security.dienst_chip_ssh'"),
+    ('UI: grauer Vorschlag behaelt das "+"', UI, JS,
+     "<span class=\"sec-ssh-vs-netz\">' + (grau ? '' : '+ ')",
+     "<span class=\"sec-ssh-vs-netz\">' + (drin ? '' : '+ ')"),
 ]
 
 DATEIEN = sorted({p[1] for p in PROBEN} | {"tests/test_fernzugang.py", "tests/test_fernzugang_ui.js"})

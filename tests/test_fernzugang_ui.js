@@ -671,15 +671,20 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     check('kein IPv6: weder unter den Vorschlaegen noch bei den fremden Zugriffen',
           !D2.querySelector('#sec-dienst-vorschlaege [data-dienst-dazu*=":"]') && !D2.querySelector('#sec-dienst-fremd [data-dienst-dazu*=":"]')
           && !/2001:db8/.test(text(s.w, 'sec-dienst-vorschlaege') + text(s.w, 'sec-dienst-fremd')));
-    check('Server-Netz in den SSH-Netzen: anklickbar, mit Hinweis',
-          !!vk('192.0.2.128/25') && !vk('192.0.2.128/25').disabled && /liegt in den SSH-Netzen/.test(vk('192.0.2.128/25').textContent));
+    // mit eigener Liste gelten die SSH-Netze auch fuer 80/443: was darin liegt, ist
+    // schon frei und wird grau wie "enthalten" (Betreiber 2026-12-10)
+    check('mit Liste: Netz in den SSH-Netzen grau, "über SSH freigegeben", ohne "+"',
+          !!vk('192.0.2.128/25') && vk('192.0.2.128/25').disabled && /über SSH freigegeben/.test(vk('192.0.2.128/25').textContent)
+          && !/liegt in den SSH-Netzen/.test(vk('192.0.2.128/25').textContent) && !/^\s*\+/.test(vk('192.0.2.128/25').textContent),
+          vk('192.0.2.128/25') && vk('192.0.2.128/25').textContent);
+    check('…das SSH-Netz selbst bleibt anklickbar (Uebernahme unabhaengig von SSH)',
+          !!vk('192.0.2.0/24') && !vk('192.0.2.0/24').disabled);
     check('Warnung wie bei SSH: Netze mit Web-Anmeldungen ausserhalb von Liste und SSH-Netzen',
           /Nicht enthalten sind Netze, aus denen sich .* angemeldet hat: 203\.0\.113\.0\/24$/.test(text(s.w, 'sec-dienst-warnung'))
           && !/198\.51\.100|192\.0\.2\.0/.test(text(s.w, 'sec-dienst-warnung')), text(s.w, 'sec-dienst-warnung'));
     klickWennV(vk('192.0.2.128/25'));
-    check('Klick auf einen Vorschlag in den SSH-Netzen fuegt ihn hinzu',
-          D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24 192.0.2.128/25', D2.getElementById('sec-dienst-netze').value);
-    klickWennV(D2.querySelector('#sec-dienst-netze-liste [data-dienst-weg="192.0.2.128/25"]'));
+    check('…ein Klick darauf aendert die Liste nicht',
+          D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24', D2.getElementById('sec-dienst-netze').value);
     check('Status: mitschreiben ist ausdruecklich "aus allen Netzen"',
           /Weboberfläche erreichbar\s*aus allen Netzen – fremde Zugriffe werden mitgeschrieben/.test(text(s.w, 'sec-ssh-status')));
     const fk = (n) => D2.querySelector('#sec-dienst-fremd [data-dienst-dazu="' + n + '"]');
@@ -756,6 +761,17 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     check('ohne Liste: keine Warnung zu den Web-Anmeldungen', !/Nicht enthalten sind Netze/.test(text(s.w, 'sec-dienst-warnung')),
           text(s.w, 'sec-dienst-warnung'));
     check('…und kein Vorschlag gesperrt', !s.w.document.querySelector('#sec-dienst-vorschlaege [data-dienst-dazu][disabled]'));
+    {
+        const v0 = s.w.document.querySelector('#sec-dienst-vorschlaege [data-dienst-dazu="192.0.2.128/25"]');
+        check('ohne Liste: Netz in den SSH-Netzen anklickbar, Hinweis "liegt in den SSH-Netzen"',
+              !!v0 && !v0.disabled && /liegt in den SSH-Netzen/.test(v0.textContent) && !/über SSH freigegeben/.test(v0.textContent),
+              v0 && v0.textContent);
+        if (v0) v0.click();
+        const v1 = s.w.document.querySelector('#sec-dienst-vorschlaege [data-dienst-dazu="192.0.2.128/25"]');
+        check('…Klick nimmt es auf; danach steht es in der Liste und ist "enthalten"',
+              s.w.document.getElementById('sec-dienst-netze').value === '192.0.2.128/25' && !!v1 && v1.disabled
+              && /enthalten/.test(v1.textContent), s.w.document.getElementById('sec-dienst-netze').value);
+    }
     s.w.close();
 
     // eigene Adresse in den SSH-Netzen: keine Aussperr-Warnung

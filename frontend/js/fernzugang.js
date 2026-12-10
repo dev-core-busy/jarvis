@@ -462,16 +462,24 @@
             (vs.lokal || []).forEach(function (l) {
                 dazu(l.netz, T('security.ssh_vs_lokal', 'Netz des Servers (%s)').replace('%s', l.schnittstelle || ''));
             });
+            // Netze in den SSH-Netzen sind mit einer eigenen Liste schon frei (die
+            // SSH-Netze gelten dann auch fuer 80/443) – grau wie "enthalten". Ohne
+            // Liste gilt keine Begrenzung, dann bleiben sie anklickbar (ECHT
+            // 2026-12-10: ohne Liste war sonst fast alles grau). Die SSH-Netze selbst
+            // bleiben anklickbar: so stehen sie unabhaengig von SSH in der Liste.
+            var mitListe = this._dienstListe().length > 0;
             var vbox = $('sec-dienst-vorschlaege');
             if (vbox) {
                 vbox.innerHTML = items.length ? items.map(function (it) {
                     var drin = self._dienstAbgedeckt(it.netz, d, true);
                     var inSsh = !drin && !it.ssh && self._dienstAbgedeckt(it.netz, d);
+                    var grau = drin || (inSsh && mitListe);
                     return '<button type="button" class="sec-ssh-vorschlag" data-dienst-dazu="' + esc(it.netz) + '"'
-                        + (drin ? ' disabled' : '') + '><span class="sec-ssh-vs-netz">' + (drin ? '' : '+ ') + esc(it.netz) + '</span>'
+                        + (grau ? ' disabled' : '') + '><span class="sec-ssh-vs-netz">' + (grau ? '' : '+ ') + esc(it.netz) + '</span>'
                         + '<span class="sec-ssh-vs-hinweis">' + esc(it.hinweise.join(' · '))
                         + (drin ? ' · ' + esc(T('security.ssh_enthalten', 'enthalten')) : '')
-                        + (inSsh ? ' · ' + esc(T('security.dienst_in_ssh', 'liegt in den SSH-Netzen')) : '') + '</span></button>';
+                        + (inSsh ? ' · ' + esc(mitListe ? T('security.dienst_chip_ssh', 'über SSH freigegeben')
+                            : T('security.dienst_in_ssh', 'liegt in den SSH-Netzen')) : '') + '</span></button>';
                 }).join('') : '<span class="sec-ssh-leer">' + esc(T('security.ssh_keine_vorschlaege', 'Keine Vorschläge verfügbar.')) + '</span>';
             }
             var box = $('sec-dienst-fremd');

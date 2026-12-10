@@ -543,16 +543,24 @@ _bestand = next((n for n in _ec.body if isinstance(n, ast.If)), None)
 if _bestand is None:
     abbruch("ensure_certificates hat keinen Bestands-Zweig mehr")
 # Positivkontrolle: ist das wirklich der Zweig fuer ein VORHANDENES Zertifikat?
+# Seit 2026-12-10 (Checkliste 110) haengt er nur am Zertifikat: der Schluessel
+# kann von root verwahrt sein und in certs/ fehlen.
 _bed = ast.unparse(_bestand.test)
-if "CERT_FILE" not in _bed or "KEY_FILE" not in _bed:
+if "CERT_FILE.exists()" not in _bed or "not " in _bed:
     abbruch("der erste if-Zweig ist nicht der Bestands-Zweig, sondern %r" % _bed)
-check("Positivkontrolle: Bestands-Zweig an CERT_FILE/KEY_FILE erkannt", True)
+check("Positivkontrolle: Bestands-Zweig an CERT_FILE.exists() erkannt", True)
 _rufe = [k for k in ast.walk(_bestand) if isinstance(k, ast.Call)
          and ast.unparse(k.func).endswith("zertifikat_adress_warnung")]
 check("Bestands-Zweig ruft zertifikat_adress_warnung wirklich auf",
       len(_rufe) == 1, "%d Aufrufe" % len(_rufe))
 # Und die Meldung muss den naechsten Schritt nennen, nicht nur den Zustand.
-_prints = " ".join(t for k in ast.walk(_bestand) if isinstance(k, ast.Call)
+# Gemessen im Zweig ``if grund:`` – der Bestands-Zweig traegt seit 2026-12-10
+# eine zweite Meldung mit „Abhilfe" (Schluessel fehlt), die hier sonst mitzaehlte.
+_grund_zweig = next((n for n in ast.walk(_bestand) if isinstance(n, ast.If)
+                     and ast.unparse(n.test) == "grund"), None)
+if _grund_zweig is None:
+    abbruch("Bestands-Zweig hat keinen Zweig 'if grund:' mehr")
+_prints = " ".join(t for k in ast.walk(_grund_zweig) if isinstance(k, ast.Call)
                    and ast.unparse(k.func) == "print"
                    for t in _text_konstanten(k))
 check("die Meldung nennt die Abhilfe", "Abhilfe" in _prints)

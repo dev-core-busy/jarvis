@@ -126,6 +126,66 @@ else
     entferne "$GEHEIMNIS_DROPIN"
 fi
 
+# ── TLS-Schluessel in Verwahrung von root (Haertungsliste, Checkliste 110) ──
+# Der Dienst beantwortet TLS selbst (kein Reverse Proxy, F3) und braucht den
+# Schluessel im Speicher – als Datei soll er ihn nicht halten. root nimmt einen
+# zum Zertifikat passenden certs/server.key in Verwahrung (neben dem
+# Hauptschluessel, auf ECHT also auf der Datendisk), systemd reicht ihn per
+# LoadCredential. Regeln und Begruendung: backend/broker/zert_kopie.py.
+# ⚠ REIHENFOLGE: (1) verwahren, (2) Drop-in schreiben UND systemd sofort neu
+# laden, (3) erst dann certs/server.key entfernen. Ein Dienst, der zwischen (1)
+# und (2) startet, findet die Datei in certs/ noch; einer nach (3) hat den
+# Drop-in. Entfernt vor dem Neuladen, startete er ohne beides (Vorfall-Klasse
+# M5, ECHT 2026-10-05: Broker und Backend starten beim Update gleichzeitig).
+# Unabhaengig von HAERTUNG=aus: ist der Schluessel verwahrt, braucht der Dienst
+# den Drop-in, um ueberhaupt TLS zu sprechen.
+ZERT_SKRIPT="$(dirname "${BASH_SOURCE[0]}")/../../backend/broker/zert_kopie.py"
+# AIDE-Register (backend/eigene_dateien.py): der Drop-in gehoert zu den Dateien,
+# deren Uebergaenge der Abgleich als "vom Broker geschrieben" erklaert
+ED_SKRIPT="$(dirname "${BASH_SOURCE[0]}")/../../backend/eigene_dateien.py"
+TLS_CERTS="$JARVIS_DIR/certs"
+TLS_DROPIN="$UNIT_DIR/jarvis.service.d/45-tls.conf"
+CREDENTIAL_TLS="tls-schluessel"   # = zert_kopie.CREDENTIAL, Name in start_jarvis.sh
+# Ein Testlauf fasst NIE das echte certs/ oder /etc/jarvis an.
+if [ -n "${JARVIS_HAERTUNG_TEST:-}" ]; then
+    TLS_CERTS="${JARVIS_TLS_CERTS:-}"
+    export JARVIS_TLS_SCHLUESSEL="${JARVIS_TLS_SCHLUESSEL:-$(dirname "$UNIT_DIR")/tls.key}"
+fi
+TLS_PY="/usr/bin/python3"
+[ -x "$TLS_PY" ] || TLS_PY="python3"
+if [ -f "$ZERT_SKRIPT" ] && [ -n "$TLS_CERTS" ] && [ -d "$TLS_CERTS" ]; then
+    TLS_DATEI="$("$TLS_PY" -I "$ZERT_SKRIPT" --ablage)"
+    tls_erg="$("$TLS_PY" -I "$ZERT_SKRIPT" --verwahren "$TLS_CERTS")" || tls_erg="fehler"
+    case "$tls_erg" in
+        uebernommen) echo "[TLS] Schluessel aus $TLS_CERTS in Verwahrung genommen: $TLS_DATEI" ;;
+        "passt nicht") echo "[TLS] $TLS_CERTS/server.key passt nicht zum Zertifikat – nicht uebernommen" >&2 ;;
+        fehler) echo "[TLS] Verwahrung gescheitert – der Schluessel bleibt in $TLS_CERTS" >&2 ;;
+    esac
+    if [ -n "$TLS_DATEI" ] && [ -s "$TLS_DATEI" ]; then
+        tls_vorher=$geaendert
+        geaendert=0
+        tls_sha="$("$TLS_PY" -I "$ED_SKRIPT" --sha "$TLS_DROPIN" 2>/dev/null)" || tls_sha=""
+        schreibe "$TLS_DROPIN" "# Haertungsliste Checkliste 110 – geschrieben von deploy/security/haertung_installieren.sh
+# (bei jedem Broker-Start, unabhaengig von HAERTUNG=aus). TLS-Schluessel in
+# Verwahrung von root; Regeln in backend/broker/zert_kopie.py, Auswahl in start_jarvis.sh.
+[Service]
+LoadCredential=$CREDENTIAL_TLS:$TLS_DATEI"
+        tls_neu=$geaendert
+        [ "$tls_neu" = "1" ] && "$TLS_PY" -I "$ED_SKRIPT" --vermerken "$TLS_DROPIN" "$tls_sha" >/dev/null 2>&1
+        [ "$tls_vorher" = "1" ] && geaendert=1
+        if [ "$tls_neu" = "1" ] && [ -z "${JARVIS_HAERTUNG_TEST:-}" ]; then
+            systemctl daemon-reload
+        fi
+        tls_weg="$("$TLS_PY" -I "$ZERT_SKRIPT" --aufraeumen "$TLS_CERTS")" || tls_weg="fehler"
+        [ "$tls_weg" = "entfernt" ] && echo "[TLS] $TLS_CERTS/server.key entfernt – der Dienst bekommt den Schluessel per LoadCredential"
+    else
+        tls_sha="$("$TLS_PY" -I "$ED_SKRIPT" --sha "$TLS_DROPIN" 2>/dev/null)" || tls_sha=""
+        entferne "$TLS_DROPIN"
+        [ "$tls_sha" != "-" ] && [ -n "$tls_sha" ] && \
+            "$TLS_PY" -I "$ED_SKRIPT" --vermerken "$TLS_DROPIN" "$tls_sha" >/dev/null 2>&1
+    fi
+fi
+
 modus="an"
 if [ -f "$BROKER_CONF" ] && grep -qiE '^[[:space:]]*HAERTUNG[[:space:]]*=[[:space:]]*"?aus' "$BROKER_CONF"; then
     modus="aus"
@@ -250,9 +310,22 @@ fi
 # --no-block, weil er per After= auf diesen Broker wartet.
 SYSTEMCTL="${JARVIS_SYSTEMCTL:-systemctl}"
 CRED_DATEI="${JARVIS_CRED_ROOT:-/run/credentials}/jarvis.service/geheimnis"
+nachgestartet=0
 if [ -f "$GEHEIMNIS_DROPIN" ] && { [ -z "${JARVIS_HAERTUNG_TEST:-}" ] || [ -n "${JARVIS_SYSTEMCTL:-}" ]; }; then
     if "$SYSTEMCTL" is-active --quiet jarvis.service && [ ! -e "$CRED_DATEI" ]; then
         echo "[Geheimnis] jarvis.service laeuft OHNE Hauptschluessel (gestartet vor dem Drop-in) – wird neu gestartet." >&2
+        "$SYSTEMCTL" try-restart --no-block jarvis.service || true
+        m8_nachstart=0
+        nachgestartet=1
+    fi
+fi
+# Dasselbe fuer den TLS-Schluessel: ein Dienst, der vor dem Drop-in startete,
+# haelt den Schluessel aus certs/ – den hat Schritt (3) oben gerade entfernt,
+# ein spaeterer Neustart (Restart=on-failure) faende ihn nicht mehr.
+CRED_TLS_DATEI="${JARVIS_CRED_ROOT:-/run/credentials}/jarvis.service/$CREDENTIAL_TLS"
+if [ -f "$TLS_DROPIN" ] && [ "$nachgestartet" = "0" ] && { [ -z "${JARVIS_HAERTUNG_TEST:-}" ] || [ -n "${JARVIS_SYSTEMCTL:-}" ]; }; then
+    if "$SYSTEMCTL" is-active --quiet jarvis.service && [ ! -e "$CRED_TLS_DATEI" ]; then
+        echo "[TLS] jarvis.service laeuft OHNE verwahrten TLS-Schluessel (gestartet vor dem Drop-in) – wird neu gestartet." >&2
         "$SYSTEMCTL" try-restart --no-block jarvis.service || true
         m8_nachstart=0
     fi

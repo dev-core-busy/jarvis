@@ -50,6 +50,15 @@ except Exception as e:  # noqa: BLE001
 
 SK = Path(tempfile.mkdtemp(prefix="zert_kopie_"))
 uid, gid = os.getuid(), os.getgid()
+# Sandkasten fuer die Verwahrung (Checkliste 110, seit 2026-12-10): liegt auf dem
+# Server ein verwahrter Schluessel, schreibt kopieren() an die ECHTE Ablage
+# (/etc/jarvis/tls.key) – als root haette dieser Waechter ihn durch einen
+# Testschluessel ersetzt (auf DEV gesehen: als Dienstbenutzer EACCES ohne Bilanz).
+# Die Ablage zeigt deshalb auf eine nicht vorhandene Datei im Wegwerf-Verzeichnis.
+os.environ["JARVIS_TLS_SCHLUESSEL"] = str(SK / "keine_verwahrung" / "tls.key")
+if not ZK.ablage().startswith(str(SK) + os.sep) or ZK.verwahrt():
+    shutil.rmtree(SK, ignore_errors=True)
+    abbruch("Ablage zeigt aus dem Sandkasten heraus: %s" % ZK.ablage())
 try:
     le = SK / "live" / "jarvis.beispiel.de"
     le.mkdir(parents=True)

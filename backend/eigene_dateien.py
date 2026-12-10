@@ -38,6 +38,7 @@ import fcntl
 import hashlib
 import json
 import os
+import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -59,7 +60,15 @@ PFADE = ("/etc/jarvis/broker.conf", "/etc/jarvis/broker-policy.json", "/etc/jarv
          # gespeicherter Satz (nft bzw. iptables) und die Rueckfall-Dateien eines
          # laufenden Tests (seit 2026-12-10 – vorher meldete AIDE ein Bestaetigen)
          "/etc/jarvis/firewall.nft", "/etc/jarvis/firewall-v4.rules", "/etc/jarvis/firewall-v6.rules",
-         "/etc/jarvis/ssh-netze.rueckfall", "/etc/jarvis/dienst-netze.rueckfall")
+         "/etc/jarvis/ssh-netze.rueckfall", "/etc/jarvis/dienst-netze.rueckfall",
+         # TLS-Schluessel in Verwahrung von root (backend/broker/zert_kopie.py): neben dem
+         # Hauptschluessel, auf ECHT ueber dessen Verweis auf der Datendisk
+         "/etc/jarvis/tls.key", "/srv/jarvis/schluessel/tls.key",
+         # ... und der Drop-in, der ihn per LoadCredential reicht (haertung_installieren.sh
+         # schreibt ihn und vermerkt den Uebergang ueber die Kommandozeile unten)
+         "/etc/systemd/system/jarvis.service.d/45-tls.conf",
+         # ... und das Entfernen des Schluessels aus certs/, nachdem root ihn verwahrt
+         "/opt/jarvis/certs/server.key")
 # Verzeichnisse, deren DATEIEN (eine Ebene, keine Unterordner) wie PFADE gelten: die
 # Paketquelle schaltet Quellen ab, deren Namen sie nicht kennt (mirror.list,
 # veeam.list …), und legt Sicherungen unter frei gewaehlten Namen an.
@@ -249,3 +258,29 @@ def erklaert_entfernt(pfad: str) -> bool:
         return False
     liste = [u for u in lesen().get(name, []) if isinstance(u, list) and len(u) == 3]
     return bool(liste) and liste[-1][1] is None
+
+
+def main(argv: list[str]) -> int:
+    """Kommandozeile fuer Shell-Schreiber (haertung_installieren.sh):
+
+        eigene_dateien.py --sha PFAD              Pruefsumme oder "-"
+        eigene_dateien.py --vermerken PFAD VORHER Uebergang VORHER ("-" = fehlte)
+                                                  -> jetziger Stand vermerken
+
+    Wirkt nur fuer Pfade des Registers und nur als root (bzw. mit Testwurzel);
+    sonst still ohne Wirkung, Exit 0 – ein Shell-Skript soll daran nie scheitern."""
+    # PFAD ist der Ort auf der Platte (mit Testwurzel schon davor) – ``_norm``
+    # nimmt die Wurzel selbst ab; ein zweites ``_p`` fuehrte ins Leere.
+    if len(argv) == 3 and argv[1] == "--sha":
+        print(sha(argv[2]) or "-")
+        return 0
+    if len(argv) == 4 and argv[1] == "--vermerken":
+        vorher = None if argv[3] in ("", "-") else argv[3]
+        print("vermerkt" if vermerken(argv[2], vorher, sha(argv[2])) else "nichts")
+        return 0
+    print(main.__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

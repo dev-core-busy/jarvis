@@ -249,9 +249,21 @@ fi  # IS_ROOT (Teil 2)
 # OPENSSL_CONF (BSI H6-Rest): TLS 1.3 nur mit den Suiten aus TR-02102-2 –
 # --ssl-ciphers wirkt nur bis TLS 1.2. Erklaerung: backend/tls_richtlinie.py.
 [ -r ./backend/openssl_tls.cnf ] && [ -r /etc/ssl/openssl.cnf ] && export OPENSSL_CONF="$JARVIS_DIR/backend/openssl_tls.cnf"
+# TLS-Schluessel (Haertungsliste Checkliste 110): verwahrt ihn root, kommt er per
+# LoadCredential (Drop-in 45-tls.conf aus haertung_installieren.sh). Welche
+# Datei gilt, entscheidet zert_kopie.py --waehlen: die verwahrte, ausser ein
+# neuer Schluessel in certs/ passt zum Zertifikat und sie nicht (Upload oder
+# Neuerzeugung vor der naechsten Uebernahme durch root). Scheitert die Auswahl,
+# bleibt es beim Credential – certs/server.key gibt es dann meist nicht mehr.
+TLS_SCHLUESSEL=./certs/server.key
+if [ -n "${CREDENTIALS_DIRECTORY:-}" ] && [ -s "$CREDENTIALS_DIRECTORY/tls-schluessel" ]; then
+    TLS_SCHLUESSEL="$CREDENTIALS_DIRECTORY/tls-schluessel"
+    _tls_wahl="$(./venv/bin/python -I backend/broker/zert_kopie.py --waehlen ./certs "$TLS_SCHLUESSEL")" \
+        && [ -n "$_tls_wahl" ] && TLS_SCHLUESSEL="$_tls_wahl"
+fi
 echo "Starte Backend (HTTPS)..."
 exec ./venv/bin/python -m uvicorn backend.main:app --host 0.0.0.0 --port 443 \
-    --ssl-keyfile ./certs/server.key --ssl-certfile ./certs/server.crt \
+    --ssl-keyfile "$TLS_SCHLUESSEL" --ssl-certfile ./certs/server.crt \
     --ssl-ciphers 'ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256' \
     --timeout-graceful-shutdown 5 \
     --no-server-header \

@@ -11,9 +11,13 @@ wird die WIRKUNG gemessen: in einem leeren Temp-Ordner erzeugen, dann erneut
 aufrufen und Bytes vergleichen – auch nach Adresswechsel und mit einer
 Adress-Warnung (die darf melden, aber nichts tauschen).
 
+Seit 2026-12-10 (Checkliste 110, Verwahrung durch root) gilt auch: fehlt NUR
+der Schluessel, bleibt das Zertifikat stehen – root verwahrt ihn, und im
+Moment der Uebernahme haette die alte Regel ein CA-Zertifikat ersetzt.
+
 Positivkontrolle: der erste Aufruf muss alle drei Dateien erzeugen und ein
-zweiter Erzeugungslauf (Schluessel entfernt) muss ein ANDERES Zertifikat
-liefern – sonst koennte "gleiche Bytes" auch heissen, dass openssl
+zweiter Erzeugungslauf (Zertifikat UND Schluessel entfernt) muss ein ANDERES
+Zertifikat liefern – sonst koennte "gleiche Bytes" auch heissen, dass openssl
 deterministisch waere und die Pruefung nichts unterscheidet. Fehlt sie: Exit 2.
 
 Exit 0 = gruen, 1 = FAIL, 2 = konnte nicht laufen.
@@ -105,15 +109,37 @@ try:
     check(stand(security) == erst,
           "fehlende DER-Datei wird aus dem bestehenden Zertifikat abgeleitet (gleiche Bytes)")
 
-    # Positivkontrolle: fehlt der Schluessel, MUSS neu erzeugt werden – und das
-    # Ergebnis muss sich unterscheiden, sonst misst (1)-(3) nichts.
+    # 4) Nur der Schluessel fehlt (root hat ihn verwahrt, der Drop-in wirkt in
+    #    diesem Prozess noch nicht): das Zertifikat bleibt, es wird laut gemeldet.
+    import os as _os
+    schluessel_alt = security.KEY_FILE.read_bytes()
     security.KEY_FILE.unlink()
+    _os.environ.pop("CREDENTIALS_DIRECTORY", None)
+    text = aufruf(security)
+    check(md5(security.CERT_FILE) == erst["crt"] and not security.KEY_FILE.exists(),
+          "⚠ nur der Schluessel fehlt: das Zertifikat wird NICHT ersetzt (keine Neuerzeugung)")
+    check("Schluessel fehlt" in text, "… und das wird mit Abhilfe gemeldet", text[-300:])
+    # 5) Derselbe Zustand MIT verwahrtem Schluessel: still, nichts geaendert.
+    cred = tmp / "cred"
+    cred.mkdir()
+    (cred / "tls-schluessel").write_bytes(schluessel_alt)
+    _os.environ["CREDENTIALS_DIRECTORY"] = str(cred)
+    text = aufruf(security)
+    del _os.environ["CREDENTIALS_DIRECTORY"]
+    check(md5(security.CERT_FILE) == erst["crt"] and "Schluessel fehlt" not in text,
+          "verwahrter Schluessel (Credential): Zertifikat unveraendert, keine Warnung")
+    security.KEY_FILE.write_bytes(schluessel_alt)
+
+    # Positivkontrolle: fehlen Zertifikat UND Schluessel, MUSS neu erzeugt
+    # werden – und das Ergebnis muss sich unterscheiden, sonst misst (1)-(5) nichts.
+    security.KEY_FILE.unlink()
+    security.CERT_FILE.unlink()
     aufruf(security)
     neu = stand(security)
     if not all(neu.values()) or neu["crt"] == erst["crt"]:
-        abbruch("Positivkontrolle: Neuerzeugung ohne Schluessel liefert kein neues "
+        abbruch("Positivkontrolle: Neuerzeugung ohne Zertifikat liefert kein neues "
                 "Zertifikat – die Vergleiche oben unterscheiden nichts")
-    check(True, "Positivkontrolle: ohne Schluessel entsteht ein neues Zertifikat")
+    check(True, "Positivkontrolle: ohne Zertifikat und Schluessel entsteht ein neues Zertifikat")
     check(neu["der"] != erst["der"], "DER-Fassung folgt dem neuen Zertifikat")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

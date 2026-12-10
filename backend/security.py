@@ -198,13 +198,29 @@ def zertifikat_adress_warnung():
             % (", ".join(eigene) or "keine ermittelt", ", ".join(namen)))
 
 
+def schluessel_verwahrt() -> bool:
+    """Bekommt dieser Prozess den TLS-Schluessel per LoadCredential (von root
+    verwahrt, Drop-in 45-tls.conf)? Name wie ``zert_kopie.CREDENTIAL``."""
+    d = os.environ.get("CREDENTIALS_DIRECTORY", "")
+    try:
+        return bool(d) and os.path.getsize(os.path.join(d, "tls-schluessel")) > 0
+    except OSError:
+        return False
+
+
 def ensure_certificates():
     """Generiert selbstsignierte Zertifikate, falls nicht vorhanden.
 
-    Idempotent: ein BESTEHENDES TLS-Cert (server.crt + server.key) wird NIEMALS neu
-    erzeugt – sonst bricht bei jedem Start/Update das im Browser hinterlegte Vertrauen.
+    Idempotent: ein BESTEHENDES TLS-Cert (server.crt) wird NIEMALS neu erzeugt –
+    sonst bricht bei jedem Start/Update das im Browser hinterlegte Vertrauen.
     Fehlt nur die DER-Datei (jarvis.cer), wird sie aus dem vorhandenen Cert abgeleitet.
-    Voll neu generiert wird nur, wenn server.crt ODER server.key fehlt.
+    Voll neu generiert wird nur, wenn server.crt fehlt.
+
+    Fehlt nur der Schluessel, wird NICHT mehr neu erzeugt (seit 2026-12-10): root
+    verwahrt ihn dann (backend/broker/zert_kopie.py, Checkliste 110) und der
+    Dienst bekommt ihn per LoadCredential. Startet der Dienst in dem Moment, in
+    dem root ihn schon uebernommen, der Drop-in aber noch nicht wirkt, haette die
+    alte Regel das Zertifikat der Firmen-CA durch ein selbstsigniertes ersetzt.
 
     Deckt das bestehende Zertifikat die eigene Adresse nicht mehr ab, wird das
     GEMELDET (siehe ``zertifikat_adress_warnung``) – nicht stillschweigend
@@ -214,7 +230,15 @@ def ensure_certificates():
     CERTS_DIR.mkdir(parents=True, exist_ok=True)
 
     # Bestehendes Cert beibehalten – nur fehlende DER nachziehen.
-    if CERT_FILE.exists() and KEY_FILE.exists():
+    if CERT_FILE.exists():
+        if not KEY_FILE.exists() and not schluessel_verwahrt():
+            print("⚠️  certs/server.crt ist da, der Schluessel fehlt – in certs/ und "
+                  "als verwahrter Schluessel (LoadCredential tls-schluessel). Das "
+                  "Zertifikat bleibt unveraendert.", flush=True)
+            print("    Abhilfe: Broker neu starten (richtet die Verwahrung ein) – oder "
+                  "certs/server.crt entfernen und neu starten (erzeugt ein neues "
+                  "selbstsigniertes; dabei verlieren Browser und App ihre "
+                  "Vertrauensstellung).", flush=True)
         if not CERT_DER_FILE.exists():
             try:
                 subprocess.run([
@@ -232,7 +256,7 @@ def ensure_certificates():
             print("    Folge: Namensabweichung im Browser, keine brauchbare "
                   "Umleitung von Port 80, und Office lehnt das Add-in ab.", flush=True)
             print("    Abhilfe: ein Zertifikat hinterlegen, das diese Adresse "
-                  "abdeckt - oder certs/server.crt und server.key entfernen und "
+                  "abdeckt - oder certs/server.crt (und server.key, falls dort) entfernen und "
                   "neu starten (erzeugt ein neues selbstsigniertes; dabei "
                   "verlieren Browser und App ihre Vertrauensstellung).", flush=True)
         return

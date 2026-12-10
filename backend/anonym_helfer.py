@@ -159,6 +159,19 @@ def pii(texte: list, arten: list) -> list:
 
 _gliner_modell = None
 _gliner_name = ""
+# GLiNER liest je Aufruf hoechstens ``max_len`` WOERTER (gliner_config.json, beim
+# Modell gliner_multi_pii-v1: 384) und schneidet den Rest mit einer Warnung ab.
+# WARUM (ECHT 2026-12-10, gemessen): mit den 20.000-Zeichen-Stuecken von ``pii``
+# sah GLiNER von jedem laengeren Text nur den Anfang („Sentence of length 3860 has
+# been truncated to 384“) – Namen dahinter blieben dieser Stufe verborgen, ohne
+# Luecke im Bericht. Deshalb eigene Fenster nach GLiNERs eigener Wortzerlegung
+# (``WhitespaceTokenSplitter``, 0.2.30), deutlich unter der Grenze, weil das
+# Sprachmodell darunter je Wort mehrere Teilstuecke braucht und die Labels mitzaehlen.
+GLINER_WORT_RE = re.compile(r"\w+(?:[-_]\w+)*|\S")
+GLINER_FENSTER = 256
+# Ueberlappung in Woertern: ein Name auf der Kante liegt so ganz in einem Fenster
+# (max_width des Modells: 12 Woerter je Fund).
+GLINER_UEBERLAPP = 32
 # Einziger Ort, aus dem ein GLiNER-Modell geladen wird (backend/gliner_modell.WURZEL – kein
 # Import, s. Kopf). Der Dienst legt dort nur geprueft ab (feste Revision, sha256; Mythos P17).
 GLINER_WURZEL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -196,6 +209,33 @@ def _torch_threads_begrenzen() -> None:
         torch.set_num_threads(grenze)
 
 
+def gliner_fenster(text: str, fenster: int = GLINER_FENSTER, ueberlapp: int = GLINER_UEBERLAPP):
+    """(versatz, stueck) – hoechstens ``fenster`` GLiNER-Woerter je Stueck, mit
+    ``ueberlapp`` Woertern Ueberlappung. Jedes Wort liegt in mindestens einem Stueck."""
+    fenster = max(1, int(fenster))
+    ueberlapp = max(0, min(int(ueberlapp), fenster - 1))
+    woerter = [(m.start(), m.end()) for m in GLINER_WORT_RE.finditer(text)]
+    if not woerter:
+        return
+    i = 0
+    while True:
+        ende = min(i + fenster, len(woerter))
+        a, b = woerter[i][0], woerter[ende - 1][1]
+        yield a, text[a:b]
+        if ende >= len(woerter):
+            return
+        i = ende - ueberlapp
+
+
+def _gliner_fenstergroesse() -> int:
+    """Fenster nie groesser als die Grenze des geladenen Modells."""
+    try:
+        grenze = int(getattr(getattr(_gliner_modell, "config", None), "max_len", 0) or 0)
+    except (TypeError, ValueError):
+        grenze = 0
+    return min(GLINER_FENSTER, grenze) if grenze > 0 else GLINER_FENSTER
+
+
 def gliner(texte: list, labels: list, schwelle: float, modell: str) -> list:
     """GLiNER-Namenserkennung (zuschaltbar, Apache-2.0). Das Modell wird erst
     beim ERSTEN Gebrauch geladen – wer den Schalter nie setzt, bezahlt keinen
@@ -212,16 +252,19 @@ def gliner(texte: list, labels: list, schwelle: float, modell: str) -> list:
         _gliner_modell = GLiNER.from_pretrained(modell, local_files_only=True)
         _gliner_name = modell
     labels = [str(x) for x in labels if str(x).strip()] or ["person"]
+    groesse = _gliner_fenstergroesse()
     raus = []
     for text in texte:
         text = str(text or "")
-        funde = []
-        for versatz, stueck in _stuecke(text):
-            if not stueck.strip():
-                continue
+        funde, gesehen = [], set()
+        for versatz, stueck in gliner_fenster(text, groesse):
             for e in _gliner_modell.predict_entities(stueck, labels, threshold=schwelle):
-                funde.append({"start": versatz + int(e["start"]), "end": versatz + int(e["end"]),
-                              "typ": str(e["label"]), "score": round(float(e.get("score", 0)), 3)})
+                schl = (versatz + int(e["start"]), versatz + int(e["end"]), str(e["label"]))
+                if schl in gesehen:      # derselbe Fund aus zwei Fenstern
+                    continue
+                gesehen.add(schl)
+                funde.append({"start": schl[0], "end": schl[1], "typ": schl[2],
+                              "score": round(float(e.get("score", 0)), 3)})
         raus.append(funde)
     return raus
 

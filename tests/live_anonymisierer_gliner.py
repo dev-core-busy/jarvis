@@ -24,6 +24,8 @@ Einstellungen, es wird nichts gespeichert:
       HF_HUB_OFFLINE=1, also ohne Cache und ohne Netz.
   [4] GLiNER antwortet ohne Fehler und findet einen Namen ohne Anrede; ein Hub-Name
       statt des Ordners wird abgewiesen.
+  [5] Langer Text: ein Name weit hinter der Wortgrenze des Modells (384) wird
+      gefunden – bis 2026-12-10 sah GLiNER nur den Anfang jedes Stuecks.
 
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 """
@@ -114,6 +116,26 @@ def main() -> int:
                  ((antw.get("treffer") or [[]])[0] if antw.get("ok") else [])]
         check(any(NAME in f or f in NAME and len(f) > 3 for f in funde),
               f"GLiNER findet den Namen ohne Anrede ({funde})", antw)
+
+        print("[5] langer Text: Name hinter der Wortgrenze des Modells (ECHT 2026-12-10)")
+        import re  # noqa: PLC0415
+        import time  # noqa: PLC0415
+        satz = "Der Kunde meldet seit gestern ein Problem mit dem Drucker im zweiten Stock. "
+        lang = TEXT + " " + satz * 120 + f"Rueckruf bitte an {NAME}, sie ist ab Montag erreichbar."
+        woerter = len(re.findall(r"\w+(?:[-_]\w+)*|\S", lang))
+        check(woerter > 384 * 3, f"Positivkontrolle: Text hat {woerter} Woerter (Modellgrenze 384)")
+        t0 = time.monotonic()
+        proc.stdin.write(json.dumps({"op": "gliner", "texte": [lang], "labels": ["person", "name"],
+                                     "schwelle": 0.5, "modell": str(ordner)}) + "\n")
+        proc.stdin.flush()
+        antw = json.loads(proc.stdout.readline() or "{}")
+        dauer = time.monotonic() - t0
+        starts = [int(t["start"]) for t in ((antw.get("treffer") or [[]])[0] if antw.get("ok") else [])
+                  if NAME in lang[int(t["start"]):int(t["end"])] or lang[int(t["start"]):int(t["end"])] in NAME]
+        hinten = lang.rindex(NAME)
+        check(antw.get("ok") is True and any(s <= hinten < s + len(NAME) + 1 or s >= hinten for s in starts),
+              f"Name am Ende gefunden ({len(starts)} Funde, {dauer:.1f} s auf einem Kern)", antw.get("fehler"))
+        check(len(starts) == len(set(starts)), "kein Fund doppelt (Ueberlappung)", starts)
     finally:
         try:
             proc.stdin.close()

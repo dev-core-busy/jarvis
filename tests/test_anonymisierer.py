@@ -770,12 +770,21 @@ class _GlinerAttrappe:
         cls.aufrufe.append({"model_id": model_id, "local_files_only": local_files_only})
         return cls()
 
+    # Wie das echte Modell (gliner_config.json: max_len 384): mehr WOERTER als die
+    # Grenze werden abgeschnitten – ein Name dahinter wird nicht gefunden.
+    config = types.SimpleNamespace(max_len=384)
+    gesehen_woerter: list = []
+
     def predict_entities(self, text, labels, threshold=0.5):
         grenze = int(os.environ.get("OMP_THREAD_LIMIT") or 0)
         if grenze and _torch.n > grenze:
             return []
-        i = text.find("Erika Mustermann")
-        return [] if i < 0 else [{"start": i, "end": i + 16, "label": "person", "score": 1.0}]
+        woerter = list(re.finditer(r"\w+(?:[-_]\w+)*|\S", text))
+        _GlinerAttrappe.gesehen_woerter.append(len(woerter))
+        if len(woerter) > self.config.max_len:
+            text = text[:woerter[self.config.max_len - 1].end()]
+        return [{"start": m.start(), "end": m.end(), "label": "person", "score": 1.0}
+                for m in re.finditer("Erika Mustermann", text)]
 
 
 _gl_mod = types.ModuleType("gliner")
@@ -830,6 +839,51 @@ try:
         except ValueError as _e:
             _fehl = _e
         check(_fehl is not None and not _GlinerAttrappe.aufrufe, f"abgewiesen ohne Laden: {_name}", _fehl)
+
+    print("\n── GLiNER sieht den GANZEN Text (ECHT 2026-12-10: abgeschnitten nach 384 Woertern) ──")
+    os.environ["OMP_THREAD_LIMIT"] = "1"
+    H._gliner_modell = None
+    _lang = ("Wort " * 1500) + "Erika Mustermann ruft an. " + ("noch " * 700) + "Erika Mustermann."
+    _soll = [m.start() for m in re.finditer("Erika Mustermann", _lang)]
+    # Positivkontrolle: die Attrappe schneidet WIRKLICH ab (ein Aufruf mit dem ganzen Text).
+    check(_GlinerAttrappe().predict_entities(_lang, ["person"]) == [],
+          "Positivkontrolle: Attrappe uebersieht Namen hinter Wort 384")
+    _GlinerAttrappe.gesehen_woerter.clear()
+    _r = H.gliner([_lang], ["person"], 0.5, str(_gl_ok))
+    _starts = sorted(f["start"] for f in (_r[0] if _r else []))
+    check(_starts == _soll, "beide Namen hinter der Grenze gefunden, jeder genau einmal", (_starts, _soll))
+    check(_GlinerAttrappe.gesehen_woerter and max(_GlinerAttrappe.gesehen_woerter) <= H.GLINER_FENSTER,
+          "kein Aufruf ueber der Fenstergroesse", max(_GlinerAttrappe.gesehen_woerter or [0]))
+    # Fenster folgen einer kleineren Grenze des geladenen Modells.
+    _GlinerAttrappe.config = types.SimpleNamespace(max_len=50)
+    H._gliner_modell = None
+    _GlinerAttrappe.gesehen_woerter.clear()
+    _r = H.gliner([_lang], ["person"], 0.5, str(_gl_ok))
+    check(sorted(f["start"] for f in (_r[0] if _r else [])) == _soll
+          and max(_GlinerAttrappe.gesehen_woerter or [999]) <= 50,
+          "Modellgrenze 50: Fenster <= 50 Woerter, Namen trotzdem gefunden", max(_GlinerAttrappe.gesehen_woerter or [0]))
+    _GlinerAttrappe.config = types.SimpleNamespace(max_len=384)
+    H._gliner_modell = None
+    # Zerlegung selbst: Versatz stimmt, jedes Wort liegt in einem Fenster, Ueberlappung.
+    _txt = " ".join(f"w{i}" for i in range(1000)) + " Schluss."
+    _fen = list(H.gliner_fenster(_txt, 100, 10))
+    _alle = [(m.start(), m.end()) for m in H.GLINER_WORT_RE.finditer(_txt)]
+    _gedeckt = set()
+    for _v, _st in _fen:
+        _gedeckt |= {(_v + m.start(), _v + m.end()) for m in H.GLINER_WORT_RE.finditer(_st)}
+    check(all(_txt[_v:_v + len(_st)] == _st for _v, _st in _fen), "Versatz jedes Fensters stimmt")
+    check(_gedeckt == set(_alle), "jedes Wort liegt in mindestens einem Fenster", (len(_gedeckt), len(_alle)))
+    check(all(len(H.GLINER_WORT_RE.findall(_st)) <= 100 for _, _st in _fen), "kein Fenster ueber 100 Woerter")
+    check(len(_fen) >= 2 and all(_fen[i + 1][0] < _fen[i][0] + len(_fen[i][1]) for i in range(len(_fen) - 1)),
+          "aufeinanderfolgende Fenster ueberlappen", len(_fen))
+    # Dicht gesetzte Namen: viele liegen in einer Ueberlappung und werden doppelt gesehen.
+    _dicht = " ".join("Erika Mustermann" if i % 20 == 0 else "x" for i in range(1500))
+    _soll_d = [m.start() for m in re.finditer("Erika Mustermann", _dicht)]
+    _r = H.gliner([_dicht], ["person"], 0.5, str(_gl_ok))
+    check(sorted(f["start"] for f in (_r[0] if _r else [])) == _soll_d,
+          "Fund aus zwei Fenstern steht nur einmal im Ergebnis", (len(_r[0]) if _r else 0, len(_soll_d)))
+    check(list(H.gliner_fenster("   \n  ")) == [] and list(H.gliner_fenster("")) == [],
+          "Leertext: kein Fenster, kein Modellaufruf")
 except Exception as e:  # noqa: BLE001
     sys.stdout = _vorher_out
     check(False, "GLiNER-Abschnitt lief durch", f"{type(e).__name__}: {e}")
@@ -1095,6 +1149,130 @@ async def ablauf_p17():
 
 
 asyncio.run(ablauf_p17())
+
+
+print("\n── Erkennung ueber Laeufe gemerkt (ECHT 2026-12-10: jede Nachricht pruefte den Verlauf neu) ──")
+
+
+async def ablauf_speicher():
+    skill(True, kategorien="person,kontakt")
+    cfg = A.einstellungen()
+    text = "Bitte Anna Schulz anrufen, Mail anna@beispiel.de."
+    A.erkennung_vergessen()
+    HELFER[0] = _Helfer()
+    aus1 = await A.maskieren_baum(text, cfg, A.Tresor())
+    n1 = len(HELFER[0].auftraege)
+    check(n1 == 1 and "Anna Schulz" not in aus1, "Positivkontrolle: erster Lauf fragt den Helfer, maskiert", (n1, aus1))
+    aus2 = await A.maskieren_baum(text, cfg, A.Tresor())
+    check(len(HELFER[0].auftraege) == n1, "zweiter Lauf (neuer Tresor), gleicher Text: KEIN neuer Helfer-Auftrag",
+          len(HELFER[0].auftraege))
+    check("Anna Schulz" not in aus2 and "anna@beispiel.de" not in aus2 and "«PERSON_1»" in aus2,
+          "aus dem Speicher wird genauso maskiert", aus2)
+    gemerkt = [w for w in A._ERKANNT.values()]
+    check(gemerkt and all(isinstance(w, tuple) and all(isinstance(x, R.Treffer) for x in w) for w in gemerkt),
+          "gemerkt werden nur Positionen und Arten (unveraenderlich), kein Text", gemerkt)
+    # Anderer Abdruck (Kategorien) = neue Erkennung.
+    skill(True, kategorien="person")
+    await A.maskieren_baum(text, A.einstellungen(), A.Tresor())
+    check(len(HELFER[0].auftraege) == n1 + 1, "andere Einstellungen: neu erkannt", len(HELFER[0].auftraege))
+    # Ausnahmen gehoeren zum Abdruck.
+    skill(True, kategorien="person", ausnahmen="Anna Schulz")
+    aus = await A.maskieren_baum(text, A.einstellungen(), A.Tresor())
+    check("Anna Schulz" in aus and len(HELFER[0].auftraege) == n1 + 2,
+          "neue Ausnahme greift sofort (nicht aus dem Speicher)", (aus, len(HELFER[0].auftraege)))
+
+    # Luecke wird nie gemerkt.
+    skill(True, kategorien="person")
+    A.erkennung_vergessen()
+    HELFER[0] = _Helfer(fehler=RuntimeError("Paket fehlt"))
+    tr = A.Tresor()
+    await A.maskieren_baum("Gruss an Anna Schulz.", A.einstellungen(), tr)
+    check("namen" in tr.luecken and not A._ERKANNT, "Positivkontrolle: Ausfall meldet Luecke, nichts gemerkt",
+          (tr.luecken, len(A._ERKANNT)))
+    HELFER[0] = _Helfer()
+    tr = A.Tresor()
+    aus = await A.maskieren_baum("Gruss an Anna Schulz.", A.einstellungen(), tr)
+    check(len(HELFER[0].auftraege) == 1 and "Anna Schulz" not in aus and not tr.luecken,
+          "nach dem Ausfall wird neu erkannt und gefunden", (aus, tr.luecken))
+
+    # Sensibler Lauf: weder lesen noch schreiben.
+    A.erkennung_vergessen()
+    HELFER[0] = _Helfer()
+    with sensibel.scope(True):
+        await A.maskieren_baum("Sensibel: Anna Schulz.", A.einstellungen(), A.Tresor())
+        check(not A._ERKANNT, "im sensiblen Lauf nichts gemerkt", len(A._ERKANNT))
+    await A.maskieren_baum("Offen: Anna Schulz.", A.einstellungen(), A.Tresor())
+    n = len(HELFER[0].auftraege)
+    with sensibel.scope(True):
+        await A.maskieren_baum("Offen: Anna Schulz.", A.einstellungen(), A.Tresor())
+    check(len(HELFER[0].auftraege) == n + 1, "im sensiblen Lauf nichts aus dem Speicher gelesen",
+          len(HELFER[0].auftraege) - n)
+
+    # Obergrenze.
+    A.erkennung_vergessen()
+    vorher_max = A.ERKANNT_MAX
+    A.ERKANNT_MAX = 5
+    try:
+        async def m(i):
+            await A.maskieren_baum(f"Text {i} mit Anna Schulz.", A.einstellungen(), A.Tresor())
+        for i in range(5):
+            await m(i)
+        await m(0)                       # 0 wieder benutzt -> gilt als frisch
+        for i in range(5, 9):
+            await m(i)
+        check(len(A._ERKANNT) == 5, "Speicher bleibt bei ERKANNT_MAX", len(A._ERKANNT))
+        n = len(HELFER[0].auftraege)
+        await m(0)
+        check(len(HELFER[0].auftraege) == n, "zuletzt benutzter Eintrag bleibt (verdraengt wird nach Gebrauch)",
+              len(HELFER[0].auftraege) - n)
+        await m(1)
+        check(len(HELFER[0].auftraege) == n + 1, "der am laengsten unbenutzte ist verdraengt",
+              len(HELFER[0].auftraege) - n)
+    finally:
+        A.ERKANNT_MAX = vorher_max
+
+    # Laufspeicher voll mitten im Stapel: kein Text des Stapels verliert sein Ergebnis.
+    A.erkennung_vergessen()
+    vorher_cm = A.CACHE_MAX
+    A.CACHE_MAX = 3
+    try:
+        # "Akte_Anna": der Vault findet den Namen dort NICHT wieder (Wortgrenze), nur das
+        # Erkennungsergebnis traegt ihn – genau das darf beim Leeren nicht verloren gehen.
+        alt_texte = ["Akte_Anna Schulzx eins.", "Akte_Anna Schulzx zwei."]
+        tr = A.Tresor()
+        await A.maskieren_baum(alt_texte, A.einstellungen(), tr)
+        check(not tr._bekannte(alt_texte[0]), "Positivkontrolle: der Vault allein findet den Namen hier nicht")
+        A.erkennung_vergessen()       # die beiden kennt jetzt nur noch der Laufspeicher
+        try:
+            aus = await A.maskieren_baum(alt_texte + ["Drittens Anna Schulz.", "Viertens Anna Schulz."],
+                                         A.einstellungen(), tr)
+        except KeyError as e:          # Ergebnis verloren -> fail-closed, aber ein Befund
+            aus = [f"Abbruch: Erkennungsergebnis fehlt ({e})", "Anna Schulz"]
+        check(all("Anna Schulz" not in x for x in aus), "Laufspeicher voll: alle Texte des Stapels maskiert", aus)
+    finally:
+        A.CACHE_MAX = vorher_cm
+    # Ersetzen ohne Erkennungsergebnis wirft (fail-closed), statt ungeprueft durchzulassen.
+    tr = A.Tresor()
+    alt_erk = A.erkennen
+
+    async def _ohne(texte, cfg, tresor):
+        return tresor.cache
+    A.erkennen = _ohne
+    try:
+        try:
+            await A.maskieren_baum("Anna Schulz", A.einstellungen(), tr)
+            geworfen = False
+        except KeyError:
+            geworfen = True
+        check(geworfen, "kein Erkennungsergebnis -> Abbruch statt Klartext")
+    finally:
+        A.erkennen = alt_erk
+    A.erkennung_vergessen()
+    HELFER[0] = _Helfer()
+    skill(True)
+
+
+asyncio.run(ablauf_speicher())
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nErgebnis: {OK} OK, {FAIL} FAIL")

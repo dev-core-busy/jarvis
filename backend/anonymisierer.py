@@ -59,6 +59,7 @@ Scheitert das Maskieren selbst, geht der Aufruf NICHT unmaskiert hinaus
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import contextvars
 import functools
@@ -96,6 +97,15 @@ VORGABEN = {
 # Der Verlauf wird bei JEDEM Modellaufruf erneut maskiert; ohne Cache liefe die
 # Namenserkennung fuer jeden alten Eintrag wieder.
 CACHE_MAX = 4000
+# Erkennungsergebnisse UEBER Laeufe hinweg (Texthash + Einstellungsabdruck ->
+# Treffer). WARUM (ECHT 2026-12-10, gemessen): der Tresor-Cache lebt nur einen
+# Lauf, jede neue Chat-Nachricht schickte also den GANZEN Verlauf erneut durch
+# Presidio und GLiNER – 87 GLiNER-Auftraege in 40 min, je Fenster rund 2 s auf
+# einem Kern. Gemerkt werden nur Positionen und Arten, nie der Text; im
+# sensiblen Lauf weder gelesen noch geschrieben; ein Ergebnis mit Luecke
+# (Stufe ausgefallen) wird nie gemerkt, sonst bliebe die Luecke still stehen.
+ERKANNT_MAX = 20000
+_ERKANNT: collections.OrderedDict = collections.OrderedDict()
 # Texte darunter tragen keine Angabe, die sich zu verbergen lohnt.
 MIN_LAENGE = 3
 # Zeitdeckel je Erkennungsstufe (Sekunden).
@@ -363,6 +373,21 @@ def _helfer():
     return h
 
 
+def _abdruck(cfg: dict) -> str:
+    """Alles, wovon das Erkennungsergebnis abhaengt (ausser dem Text selbst)."""
+    teile = {"kategorien": list(cfg.get("kategorien") or []),
+             "ausnahmen": sorted(cfg.get("ausnahmen") or []),
+             "gliner": bool(cfg.get("gliner")),
+             "gliner_modell": str(cfg.get("gliner_modell") or "") if cfg.get("gliner") else "",
+             "llm": bool(cfg.get("llm_nachpruefung"))}
+    return hashlib.sha256(json.dumps(teile, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def erkennung_vergessen() -> None:
+    """Gemerkte Ergebnisse verwerfen (Tests, Modellwechsel von Hand)."""
+    _ERKANNT.clear()
+
+
 def _person_treffer(text: str, funde: list) -> list:
     raus = []
     for f in funde or []:
@@ -433,68 +458,102 @@ async def _llm_namen(texte: list, tresor: Tresor) -> list:
 
 
 async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
-    """Texthash -> Treffer (bereinigt) fuer alle noch unbekannten Texte."""
+    """Texthash -> Treffer (bereinigt). Nach der Rueckkehr steht JEDER Text aus
+    ``texte`` in ``tresor.cache`` – auch wenn der Laufspeicher dafuer geleert
+    werden musste (bis 2026-12-10 leerte er sich mitten im Stapel, und schon
+    erkannte Texte desselben Stapels gingen ohne Treffer in die Ersetzung)."""
     kats = cfg["kategorien"]
-    neu = []
+    merken = not _sensibel_aktiv()
+    abdruck = _abdruck(cfg) if merken else ""
+    stapel: dict = {}            # Hash -> Treffer fuer alle Texte dieses Aufrufs
+    neu: list = []
     for t in texte:
         h = _schluessel(t)
-        if h not in tresor.cache and t not in neu:
-            neu.append(t)
-    if not neu:
-        return tresor.cache
-    # Nicht auf der Ereignisschleife (P4): die Muster sind linear, der Auftragstext
-    # aber ungedeckelt, und jede Folgenachricht prueft den Verlauf erneut.
-    funde = await asyncio.to_thread(lambda: {t: regeln.finden(t, kats) for t in neu})
+        if h in stapel:
+            continue
+        if h in tresor.cache:
+            stapel[h] = tresor.cache[h]
+            continue
+        gemerkt = _ERKANNT.get((abdruck, h)) if merken else None
+        if gemerkt is not None:
+            _ERKANNT.move_to_end((abdruck, h))
+            stapel[h] = gemerkt
+            continue
+        stapel[h] = None
+        neu.append(t)
 
-    if "person" in kats:
-        try:
-            antw = await _helfer().anfrage({"op": "pii", "texte": neu, "arten": ["PERSON"]},
-                                           frist=HELFER_FRIST_S)
-            for t, f in zip(neu, antw.get("treffer") or []):
-                funde[t] += _person_treffer(t, f)
-        except Exception as e:  # noqa: BLE001
-            tresor.luecken.add("namen")
-            print(f"[Anonymisierer] Namenserkennung nicht verfuegbar: {type(e).__name__}: "
-                  f"{str(e)[:160]}", flush=True)
-        if cfg.get("gliner"):
+    luecke = False
+    if neu:
+        # Nicht auf der Ereignisschleife (P4): die Muster sind linear, der Auftragstext
+        # aber ungedeckelt, und jede Folgenachricht prueft den Verlauf erneut.
+        funde = await asyncio.to_thread(lambda: {t: regeln.finden(t, kats) for t in neu})
+
+        if "person" in kats:
             try:
-                # Nur aus dem geprueften Katalog und erst, wenn es abgelegt ist (Mythos P17);
-                # bis dahin fehlt die Stufe und der Bericht sagt es.
-                ordner = gliner_modell.bereit(cfg.get("gliner_modell") or "")
-                if ordner is None:
-                    gliner_modell.laden_starten(cfg.get("gliner_modell") or "")
-                    z = gliner_modell.zustand(cfg.get("gliner_modell") or "")
-                    raise RuntimeError(z["fehler"] or "Modell wird geprüft abgelegt")
-                antw = await _helfer().anfrage(
-                    {"op": "gliner", "texte": neu, "labels": ["person", "name"],
-                     "schwelle": 0.5, "modell": str(ordner)},
-                    frist=GLINER_FRIST_S)
+                antw = await _helfer().anfrage({"op": "pii", "texte": neu, "arten": ["PERSON"]},
+                                               frist=HELFER_FRIST_S)
                 for t, f in zip(neu, antw.get("treffer") or []):
                     funde[t] += _person_treffer(t, f)
             except Exception as e:  # noqa: BLE001
-                tresor.luecken.add("gliner")
-                print(f"[Anonymisierer] GLiNER nicht verfuegbar: {type(e).__name__}: "
+                luecke = True
+                tresor.luecken.add("namen")
+                print(f"[Anonymisierer] Namenserkennung nicht verfuegbar: {type(e).__name__}: "
                       f"{str(e)[:160]}", flush=True)
-        if cfg.get("llm_nachpruefung"):
-            try:
-                for t, namen in zip(neu, await _llm_namen(neu, tresor)):
-                    for n in namen:
-                        n = n.strip()
-                        if len(n) < MIN_LAENGE:
-                            continue
-                        for m in re.finditer(r"(?<!\w)" + re.escape(n) + r"(?!\w)", t):
-                            funde[t] += _person_treffer(t, [{"start": m.start(), "end": m.end()}])
-            except Exception as e:  # noqa: BLE001
-                tresor.luecken.add("llm")
-                print(f"[Anonymisierer] interner Nachpruefer fehlgeschlagen: {type(e).__name__}: "
-                      f"{str(e)[:160]}", flush=True)
+            if cfg.get("gliner"):
+                try:
+                    # Nur aus dem geprueften Katalog und erst, wenn es abgelegt ist (Mythos P17);
+                    # bis dahin fehlt die Stufe und der Bericht sagt es.
+                    ordner = gliner_modell.bereit(cfg.get("gliner_modell") or "")
+                    if ordner is None:
+                        gliner_modell.laden_starten(cfg.get("gliner_modell") or "")
+                        z = gliner_modell.zustand(cfg.get("gliner_modell") or "")
+                        raise RuntimeError(z["fehler"] or "Modell wird geprüft abgelegt")
+                    antw = await _helfer().anfrage(
+                        {"op": "gliner", "texte": neu, "labels": ["person", "name"],
+                         "schwelle": 0.5, "modell": str(ordner)},
+                        frist=GLINER_FRIST_S)
+                    for t, f in zip(neu, antw.get("treffer") or []):
+                        funde[t] += _person_treffer(t, f)
+                except Exception as e:  # noqa: BLE001
+                    luecke = True
+                    tresor.luecken.add("gliner")
+                    print(f"[Anonymisierer] GLiNER nicht verfuegbar: {type(e).__name__}: "
+                          f"{str(e)[:160]}", flush=True)
+            if cfg.get("llm_nachpruefung"):
+                try:
+                    for t, namen in zip(neu, await _llm_namen(neu, tresor)):
+                        for n in namen:
+                            n = n.strip()
+                            if len(n) < MIN_LAENGE:
+                                continue
+                            for m in re.finditer(r"(?<!\w)" + re.escape(n) + r"(?!\w)", t):
+                                funde[t] += _person_treffer(t, [{"start": m.start(), "end": m.end()}])
+                except Exception as e:  # noqa: BLE001
+                    luecke = True
+                    tresor.luecken.add("llm")
+                    print(f"[Anonymisierer] interner Nachpruefer fehlgeschlagen: {type(e).__name__}: "
+                          f"{str(e)[:160]}", flush=True)
+                # Eine unlesbare Teilantwort setzt nur die Marke, ohne zu werfen.
+                if "llm_antwort" in tresor.luecken:
+                    luecke = True
 
-    ausnahmen = cfg.get("ausnahmen") or set()
-    if len(tresor.cache) + len(neu) > CACHE_MAX:
+        ausnahmen = cfg.get("ausnahmen") or set()
+        for t in neu:
+            gefiltert = [x for x in funde[t] if t[x.start:x.ende].strip().casefold() not in ausnahmen]
+            stapel[_schluessel(t)] = regeln.bereinigen(gefiltert)
+        if merken and not luecke:
+            for t in neu:
+                h = _schluessel(t)
+                # Tupel: Laufspeicher und Speicher teilen sich den Wert, keiner darf ihn aendern.
+                stapel[h] = tuple(stapel[h])
+                _ERKANNT[(abdruck, h)] = stapel[h]
+                _ERKANNT.move_to_end((abdruck, h))
+            while len(_ERKANNT) > ERKANNT_MAX:
+                _ERKANNT.popitem(last=False)
+
+    if len(tresor.cache) + len(stapel) > CACHE_MAX:
         tresor.cache.clear()
-    for t in neu:
-        gefiltert = [x for x in funde[t] if t[x.start:x.ende].strip().casefold() not in ausnahmen]
-        tresor.cache[_schluessel(t)] = regeln.bereinigen(gefiltert)
+    tresor.cache.update(stapel)
     return tresor.cache
 
 
@@ -610,7 +669,9 @@ async def maskieren_baum(obj, cfg: dict, tresor: Tresor, contents: bool = False)
     await erkennen(gesammelt, cfg, tresor)
 
     def ersetzen(s):
-        return tresor.maskieren(s, tresor.cache.get(_schluessel(s), []))
+        # Ohne Erkennungsergebnis wird NICHT ungeprueft ersetzt (fail-closed):
+        # der KeyError laesst die Huelle mit AnonymFehler abbrechen.
+        return tresor.maskieren(s, tresor.cache[_schluessel(s)])
     return (_contents if contents else _baum)(obj, ersetzen)
 
 

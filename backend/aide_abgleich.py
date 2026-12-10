@@ -1395,15 +1395,104 @@ def _ucf_erklaert(pfad: str, k: dict) -> str | None:
     return ("Konfiguration von %s (ucf-Stand)" % paket) if _md5_datei(_p(pfad)) == soll else None
 
 
-def _aa_profil_paket(name: str, k: dict) -> str | None:
-    """Paket des AppArmor-Profils ``name``, wenn es seit dem Stand angefasst
-    wurde und das Profil auf der Platte sein Paketstand ist."""
+def _aa_profil_paketstand(name: str, k: dict) -> str | None:
+    """Paket des AppArmor-Profils ``name``, wenn das Profil auf der Platte
+    sein Paketstand ist (Pruefsumme laut dpkg)."""
     profil = APPARMOR_DIR + "/" + name
     paket = k["dpkg"]["liste"].get(profil)
-    if not paket or not _paket_geaendert(k, paket):
+    if not paket:
         return None
     soll = (k["dpkg"]["conff"].get(profil) or k["dpkg"]["md5"].get(profil) or (None,))[0]
     return paket if soll and _md5_datei(_p(profil)) == soll else None
+
+
+def _aa_profil_paket(name: str, k: dict) -> str | None:
+    """Wie ``_aa_profil_paketstand``, aber nur wenn das Paket seit dem Stand
+    angefasst wurde."""
+    paket = _aa_profil_paketstand(name, k)
+    return paket if paket and _paket_geaendert(k, paket) else None
+
+
+# ── Neuer Kernel: AppArmor uebersetzt alle Profile neu (DEV 08.12.2026) ──────
+# Ein Kernel-Update (6.12.121) meldet einen anderen Satz AppArmor-Merkmale.
+# apparmor_parser legt beim naechsten Start einen NEUEN Cache-Ordner an (Name =
+# Abdruck der Merkmale) und uebersetzt JEDES Profil hinein – ohne dass sich ein
+# Paket geaendert hat. DEV: 108 "nicht erklaert" in einer Nacht, ECHT dasselbe
+# nach dem Neustart am 10.12., und so bei jedem Kernel-Update wieder.
+# Erklaert ist eine solche Datei nur im Ordner, den apparmor_parser fuer den
+# LAUFENDEN Kernel nennt, und nur wenn sie die Uebersetzung des Paket-Profils
+# IST: frisch uebersetzt (-Q laedt nichts in den Kernel, -K liest und schreibt
+# keinen Cache, -S schreibt nach stdout) und byteweise verglichen – auf DEV
+# 105 von 107 gleich, 4 s fuer alle. Zwei Profile uebersetzt apparmor_parser
+# nicht reproduzierbar (DEV: lightdm-guest-session, usr.bin.evince – zweimal
+# uebersetzt, zwei Ergebnisse). Dort gilt die Datei nur, wenn sich zwei
+# Uebersetzungen nachweislich selbst unterscheiden und ihre Groesse um
+# hoechstens 1 % von der Uebersetzung abweicht (evince: 544 von 4,2 MB).
+# GRENZE: fuer diese Profile ist der Inhalt nicht belegt, nur plausibel.
+APPARMOR_PARSER = "/usr/sbin/apparmor_parser"
+_AA_ORDNER = re.compile(r"^/var/cache/apparmor/[0-9a-f]{8}\.[0-9]+$")
+
+
+def _aa_parser(args: list[str], timeout: int = 60) -> bytes | None:
+    """stdout von apparmor_parser oder ``None`` (Fehler, Abbruch, fehlt)."""
+    try:
+        r = subprocess.run([str(_p(APPARMOR_PARSER)), *args], capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def _aa_cache_ordner(k: dict) -> str | None:
+    """Cache-Ordner des laufenden Kernels laut apparmor_parser (einmal je Abgleich)."""
+    if "aa_cache_ordner" not in k:
+        aus = _aa_parser(["--print-cache-dir"], 30)
+        t = aus.decode("utf-8", "replace").strip() if aus else ""
+        k["aa_cache_ordner"] = t if _AA_ORDNER.match(t) else None
+    return k["aa_cache_ordner"]
+
+
+def _aa_uebersetzt(pfad: str, name: str, k: dict) -> str | None:
+    """Cache-Datei im Ordner des laufenden Kernels, die die Uebersetzung des
+    Paket-Profils ist. Rechte und Alter prueft der Aufrufer."""
+    if os.path.dirname(pfad) != _aa_cache_ordner(k):
+        return None
+    paket = _aa_profil_paketstand(name, k)
+    if not paket:
+        return None
+    try:
+        ist = _p(pfad).read_bytes()
+    except OSError:
+        return None
+    profil = str(_p(APPARMOR_DIR + "/" + name))
+    a = _aa_parser(["-QK", "-S", profil])
+    if not a:
+        return None
+    if a == ist:
+        return "AppArmor-Cache des Profils aus %s (neuer Kernel, Uebersetzung nachgerechnet)" % paket
+    b = _aa_parser(["-QK", "-S", profil])
+    if not b or b == a:
+        return None
+    if abs(len(ist) - len(a)) * 100 > len(a):
+        return None
+    return "AppArmor-Cache des Profils aus %s (neuer Kernel, Uebersetzung nicht reproduzierbar, Groesse passt)" % paket
+
+
+def _aa_ordner_erklaert(art: str, typ: str, pfad: str, k: dict) -> str | None:
+    """Der neue Cache-Ordner selbst und seine Merkmalsliste ``.features`` –
+    nur im Ordner des laufenden Kernels, root-eigen, nicht fremd beschreibbar.
+    Den Inhalt von ``.features`` prueft apparmor_parser bei jedem Start gegen
+    den Kernel."""
+    ordner = _aa_cache_ordner(k) if art == "neu" and pfad.startswith("/var/cache/apparmor/") else None
+    if not ordner:
+        return None
+    e_ = _eigentuemer(pfad)
+    if e_ is None or not _root_konto(e_[0]) or not _root_gruppe(e_[1]):
+        return None
+    if typ == "d" and pfad == ordner and _root_ordner_0700(pfad):
+        return "AppArmor-Cache-Ordner des laufenden Kernels"
+    if typ == "f" and pfad == ordner + "/.features" and stat.S_ISREG(e_[2]) and not e_[2] & 0o7133:
+        return "AppArmor-Merkmalsliste des laufenden Kernels"
+    return None
 
 
 def _aa_profil_weg(name: str, k: dict) -> str | None:
@@ -1440,7 +1529,7 @@ def _apparmor_erklaert(art: str, pfad: str, k: dict) -> str | None:
         paket = _aa_profil_weg(name, k)
         return ("AppArmor-%s des mit %s entfernten Profils" % (art_text, paket)) if paket else None
     paket = _aa_profil_paket(name, k)
-    if not paket:
+    if not paket and not m_c:
         return None
     try:
         st, st_p = os.lstat(_p(pfad)), os.lstat(_p(APPARMOR_DIR + "/" + name))
@@ -1453,6 +1542,9 @@ def _apparmor_erklaert(art: str, pfad: str, k: dict) -> str | None:
             return None
     elif st.st_mode & 0o7177 or st.st_mtime < st_p.st_mtime:
         return None
+    if not paket:
+        # Kein Paket-Update: nur ein neuer Kernel erklaert den Cache
+        return _aa_uebersetzt(pfad, name, k)
     return "AppArmor-%s des Profils aus %s" % (art_text, paket)
 
 
@@ -2022,6 +2114,9 @@ def einteilen(e: dict, k: dict) -> str | None:
             ucf = _ucf_erklaert(pfad, k)
             if ucf:
                 return ucf
+    aa_o = _aa_ordner_erklaert(art, typ, pfad, k)
+    if aa_o:
+        return aa_o
     if typ == "d" and art == "neu" and pfad == DEV_ABLAGE and _root_ordner_0700(pfad):
         return "Ablage der Sicherungen von dev_reset"
     if typ == "d" and art == "neu" and _mail_verzeichnis(pfad):

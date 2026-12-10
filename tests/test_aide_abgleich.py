@@ -1713,6 +1713,120 @@ try:
     schreibe("/var/cache/apparmor/kein-hash/lo-prog", b"\x00", 0o600)
     pruefe(g9c("neu", "/var/cache/apparmor/kein-hash/lo-prog") is None,
            "AppArmor: Datei ausserhalb eines Cache-Ordners NICHT erklaert")
+    # ── 9d. Neuer Kernel: alle Profile neu uebersetzt (DEV 08.12.2026) ───────
+    # Kernel 6.12.121 -> neuer Cache-Ordner afedc4a7.0 mit 107 Dateien, kein
+    # Paket geaendert. Attrappe des Parsers wie gemessen: --print-cache-dir
+    # nennt den Ordner, -QK -S uebersetzt reproduzierbar – ausser Profile mit
+    # der Marke NICHT-REPRO (wie evince: jedes Mal ein anderes Ergebnis).
+    print("[9d] AppArmor-Cache nach Kernel-Update (ohne Paket-Update)")
+    K_ORDNER = "/var/cache/apparmor/afedc4a7.0"
+    K_CACHE = K_ORDNER + "/lo-prog"
+    PARSER_SH = ("#!/bin/sh\n"
+                 "if [ \"$1\" = --print-cache-dir ]; then echo %s; exit 0; fi\n"
+                 "if [ \"$1\" = -QK ] && [ \"$2\" = -S ] && [ -f \"$3\" ]; then\n"
+                 "  printf 'AABIN:'; cat \"$3\"\n"
+                 "  if grep -q NICHT-REPRO \"$3\"; then cat /proc/sys/kernel/random/uuid; fi\n"
+                 "  exit 0\nfi\nexit 1\n" % K_ORDNER)
+    schreibe(A.APPARMOR_PARSER, PARSER_SH, 0o755)
+
+    def uebersetzung(txt):
+        return b"AABIN:" + txt.encode()
+
+    def kk9d():
+        # frischer Kontext je Fall: der Cache-Ordner wird je Abgleich gemerkt
+        return dict(kk9c, basis=dict(BAS9C, versionen={"lo-common": "26.8", "nr-pkg": "1.0"}), dpkg_seit_basis=True)
+
+    def g9d(art, pfad, typ="f", kk=None):
+        attrs = {"neu": typ + "++++++++++++++++++", "geaendert": typ + " >b... mc..H.. ."}[art]
+        return A.einteilen({"art": art, "pfad": pfad, "attrs": attrs}, kk or kk9d())
+
+    def cache_k(inhalt, modus=0o600, pfad=K_CACHE):
+        schreibe(pfad, inhalt, modus)
+        os.utime(W / pfad.lstrip("/"), (JETZT - 7200, JETZT - 7200))
+
+    # Positivkontrolle: die Attrappe laeuft wirklich und nennt den Ordner
+    if A._aa_cache_ordner({}) != K_ORDNER or A._aa_parser(["-QK", "-S", str(W / PROF.lstrip("/"))]) != uebersetzung(PROF_TXT):
+        abbruch("Positivkontrolle 9d: Parser-Attrappe laeuft nicht – die Pruefungen waeren trivial")
+    pruefe(g9c("neu", CACHE, ku) is None, "Kernel: Ausgangslage – ohne Paket-Update vorher NICHT erklaert")
+    cache_k(uebersetzung(PROF_TXT))
+    pruefe((g9d("neu", K_CACHE) or "").startswith("AppArmor-Cache des Profils aus lo-common (neuer Kernel, Uebersetzung nachgerechnet)"),
+           "Kernel: Cache = Uebersetzung des Paket-Profils, im Ordner des laufenden Kernels erklaert (%r)" % g9d("neu", K_CACHE))
+    pruefe((g9d("geaendert", K_CACHE) or "").startswith("AppArmor-Cache"), "Kernel: neu uebersetzter Cache (geaendert) erklaert")
+    cache_k(uebersetzung(PROF_TXT) + b"untergeschoben")
+    pruefe(g9d("neu", K_CACHE) is None, "Kernel: Cache weicht von der reproduzierbaren Uebersetzung ab – NICHT erklaert")
+    cache_k(uebersetzung(PROF_TXT), pfad="/var/cache/apparmor/979b3ac6.0/lo-prog")
+    pruefe(g9d("neu", "/var/cache/apparmor/979b3ac6.0/lo-prog") is None,
+           "Kernel: Cache in einem FREMDEN Ordner (nicht der des laufenden Kernels) NICHT erklaert")
+    cache_k(uebersetzung(PROF_TXT), 0o644)
+    pruefe(g9d("neu", K_CACHE) is None, "Kernel: Cache mit Leserecht fuer andere NICHT erklaert")
+    cache_k(uebersetzung(PROF_TXT))
+    os.utime(W / K_CACHE.lstrip("/"), (JETZT - 9000, JETZT - 9000))
+    pruefe(g9d("neu", K_CACHE) is None, "Kernel: Cache AELTER als das Profil NICHT erklaert")
+    cache_k(uebersetzung(PROF_TXT))
+    schreibe(PROF, PROF_TXT + "  /** rwx,\n")
+    os.utime(W / PROF.lstrip("/"), (JETZT - 7200, JETZT - 7200))
+    cache_k(uebersetzung(PROF_TXT + "  /** rwx,\n"))
+    pruefe(g9d("neu", K_CACHE) is None, "Kernel: Profil weicht vom Paket ab – Cache NICHT erklaert, auch wenn er passt")
+    schreibe(PROF, PROF_TXT)
+    os.utime(W / PROF.lstrip("/"), (JETZT - 7200, JETZT - 7200))
+    schreibe("/etc/apparmor.d/fremd-prog", PROF_TXT)
+    os.utime(W / "etc/apparmor.d/fremd-prog", (JETZT - 7200, JETZT - 7200))
+    cache_k(uebersetzung(PROF_TXT), pfad=K_ORDNER + "/fremd-prog")
+    pruefe(g9d("neu", K_ORDNER + "/fremd-prog") is None, "Kernel: Profil ohne Paket – Cache NICHT erklaert")
+    # Nicht reproduzierbar uebersetzt (evince, lightdm-guest-session)
+    NR_TXT = PROF_TXT + "# NICHT-REPRO\n"
+    with open(W / "var/lib/dpkg/status", "a") as _f:
+        _f.write("Package: nr-pkg\nStatus: install ok installed\nVersion: 1.0\n"
+                 "Conffiles:\n /etc/apparmor.d/nr-prog %s\n\n" % md5(NR_TXT))
+    schreibe("/var/lib/dpkg/info/nr-pkg.list", "/etc/apparmor.d/nr-prog\n")
+    schreibe("/etc/apparmor.d/nr-prog", NR_TXT)
+    os.utime(W / "etc/apparmor.d/nr-prog", (JETZT - 7200, JETZT - 7200))
+    kk9c = kontext()
+    NR_CACHE = K_ORDNER + "/nr-prog"
+    if A._paket_geaendert(kk9d(), "nr-pkg") or "/etc/apparmor.d/nr-prog" not in kk9d()["dpkg"]["liste"]:
+        abbruch("Positivkontrolle 9d: nr-pkg muss Paketstand OHNE Update sein – sonst misst der Fall die alte Regel")
+    cache_k(uebersetzung(NR_TXT) + b"0" * 36 + b"\n", pfad=NR_CACHE)
+    pruefe("Uebersetzung nicht reproduzierbar" in (g9d("neu", NR_CACHE) or ""),
+           "Kernel: nicht reproduzierbare Uebersetzung mit passender Groesse erklaert (%r)" % g9d("neu", NR_CACHE))
+    cache_k(uebersetzung(NR_TXT) + b"0" * 4000, pfad=NR_CACHE)
+    pruefe(g9d("neu", NR_CACHE) is None, "Kernel: nicht reproduzierbar, Groesse weicht ueber 1 % ab – NICHT erklaert")
+    cache_k(uebersetzung(PROF_TXT)[:-1] + b"X", pfad=K_CACHE)
+    pruefe(g9d("neu", K_CACHE) is None,
+           "Kernel: reproduzierbares Profil mit gleich grossem fremdem Inhalt NICHT erklaert (kein Groessen-Durchlass)")
+    cache_k(uebersetzung(PROF_TXT))
+    # Ordner und Merkmalsliste
+    os.chmod(W / K_ORDNER.lstrip("/"), 0o700)
+    pruefe(g9d("neu", K_ORDNER, "d") == "AppArmor-Cache-Ordner des laufenden Kernels", "Kernel: neuer Cache-Ordner (0700) erklaert")
+    os.chmod(W / K_ORDNER.lstrip("/"), 0o755)
+    pruefe(g9d("neu", K_ORDNER, "d") is None, "Kernel: Cache-Ordner mit Rechten fuer andere NICHT erklaert")
+    os.chmod(W / K_ORDNER.lstrip("/"), 0o700)
+    pruefe(g9d("neu", "/var/cache/apparmor/979b3ac6.0", "d") is None, "Kernel: fremder Cache-Ordner NICHT erklaert")
+    schreibe(K_ORDNER + "/.features", "caps {mask {chown}\n}\n", 0o644)
+    pruefe(g9d("neu", K_ORDNER + "/.features") == "AppArmor-Merkmalsliste des laufenden Kernels",
+           "Kernel: .features im Ordner des laufenden Kernels erklaert")
+    os.chmod(W / (K_ORDNER + "/.features").lstrip("/"), 0o664)
+    pruefe(g9d("neu", K_ORDNER + "/.features") is None, "Kernel: .features gruppenbeschreibbar NICHT erklaert")
+    os.chmod(W / (K_ORDNER + "/.features").lstrip("/"), 0o644)
+    pruefe(g9d("geaendert", K_ORDNER + "/.features") is None, "Kernel: geaenderte .features NICHT erklaert")
+    schreibe("/var/cache/apparmor/979b3ac6.0/.features", "caps {}\n", 0o644)
+    pruefe(g9d("neu", "/var/cache/apparmor/979b3ac6.0/.features") is None, "Kernel: .features in fremdem Ordner NICHT erklaert")
+    # Parser fehlt oder scheitert: nichts erklaert (fail-closed)
+    (W / A.APPARMOR_PARSER.lstrip("/")).unlink()
+    pruefe(g9d("neu", K_CACHE) is None and g9d("neu", K_ORDNER, "d") is None,
+           "Kernel: ohne apparmor_parser weder Cache noch Ordner erklaert")
+    schreibe(A.APPARMOR_PARSER, "#!/bin/sh\necho %s\nexit 1\n" % K_ORDNER, 0o755)
+    pruefe(g9d("neu", K_CACHE) is None and g9d("neu", K_ORDNER, "d") is None,
+           "Kernel: Parser mit Fehlercode erklaert nichts")
+    (W / "var/cache/apparmor/kein-hash").mkdir(exist_ok=True)
+    os.chmod(W / "var/cache/apparmor/kein-hash", 0o700)
+    schreibe(A.APPARMOR_PARSER, "#!/bin/sh\necho /var/cache/apparmor/kein-hash\n", 0o755)
+    pruefe(g9d("neu", "/var/cache/apparmor/kein-hash", "d") is None,
+           "Kernel: Parser nennt einen Ordner ohne Merkmals-Abdruck – NICHT erklaert")
+    schreibe(A.APPARMOR_PARSER, PARSER_SH, 0o755)
+    # Mit Paket-Update bleibt die bisherige Regel (ohne Uebersetzung)
+    pruefe((g9c("neu", K_CACHE) or "") == "AppArmor-Cache des Profils aus lo-common",
+           "Kernel: mit Paket-Update weiter die bisherige Erklaerung")
+
     # Entfernt: das alte Profil verschwand mit dem Update (mv_conffile)
     ALT_LOKAL, ALT_CACHE = "/etc/apparmor.d/local/usr.lib.lo.prog", "/var/cache/apparmor/979b3ac6.0/usr.lib.lo.prog"
     pruefe((g9c("entfernt", ALT_LOKAL) or "").startswith("AppArmor-lokale Zusatzdatei des mit lo-common entfernten"),

@@ -12352,14 +12352,31 @@ async def broker_ausgang_status(request: Request, user: str = Depends(require_lo
 async def broker_ausgang_leeren(request: Request, user: str = Depends(require_local_auth)):
     """Liste "Verbindungen ohne Freigabe" leeren (Admin): merkt JETZT als Zeitpunkt,
     ab dem sie zaehlt. Das Journal bleibt unberuehrt, der Filter auch – deshalb
-    ohne Freigabe-Code (wie das Zuruecksetzen der Warnung). Protokolliert."""
-    from backend import ausgang_geleert
+    ohne Freigabe-Code (wie das Zuruecksetzen der Warnung). Protokolliert.
+
+    ⚠ Setzt auch die Warnung am Zahnrad zurueck (bis 2026-12-10 nicht): sie zaehlt
+    DIESELBEN Verwuerfe, aber selbst aus dem Journal der letzten 24 h
+    (``ueberwachung``) – nach dem Leeren stand am Zahnrad weiter, was die Liste nicht
+    mehr zeigte. Derselbe Weg wie der Knopf "Warnung zuruecksetzen"; scheitert er,
+    bleibt die Liste trotzdem geleert und ``warnung.ok`` sagt es."""
+    from backend import ausgang_geleert, broker_client
     try:
         e = await asyncio.to_thread(ausgang_geleert.leeren, user)
     except OSError as fehler:
         return JSONResponse({"ok": False, "error": str(fehler)[:200]}, status_code=500)
     _aktivitaet(user, "ausgangsfilter", "liste_geleert")
-    return JSONResponse({"ok": True, "geleert": e})
+    try:
+        res = await broker_client.call("broker.ausgang", {"aktion": "warnung_zuruecksetzen", "by": user,
+                                                          "text": "", "nachweis": ""},
+                                       user=user, timeout=60)
+    except Exception as fehler:  # noqa: BLE001 – die Liste ist geleert, nur die Warnung nicht
+        res = {"ok": False, "error": str(fehler)[:200]}
+    if res.get("ok"):
+        # Die Badge sofort neu messen statt bis zum Ablauf des gemerkten Stands
+        _admin_badge_stand["ts"] = 0.0
+    warnung = {"ok": bool(res.get("ok")),
+               "entfernt": res.get("entfernt") if isinstance(res.get("entfernt"), int) else 0}
+    return JSONResponse({"ok": True, "geleert": e, "warnung": warnung})
 
 
 @app.post("/api/broker/ausgang/namen")

@@ -804,8 +804,14 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
     console.log('\n── 7d. Liste leeren');
     {
         const LE = '/api/broker/ausgang/leeren';
+        const UEB = '/api/system/ueberwachung';
         const geleert = { ts: Math.floor(Date.now() / 1000) - 60, wer: 'admin.test' };
-        s = await seite(stand(), { [LE]: { ok: true, geleert } });
+        const mitWarnung = { ok: true, eingerichtet: true, befunde: [
+            { id: 'aus_drop', art: 'aus_drop', stufe: 'warnung', werte: { anzahl: 42 } }] };
+        const leeAntw = { [LE]: { ok: true, geleert, warnung: { ok: true, entfernt: 42 } }, [UEB]: mitWarnung };
+        s = await seite(stand(), leeAntw);
+        let badgeLe = 0;
+        s.w.JarvisSettingsBtn = { aktualisiere: () => { badgeLe++; } };
         check('Knopf "Liste leeren" sichtbar, noch kein "geleert"-Vermerk', sichtbar(s.w, 'af-leeren') && text(s.w, 'af-geleert') === '', text(s.w, 'af-geleert'));
         s.w.__confirm = false;
         klick(s.w, 'af-leeren'); await warte(15);
@@ -813,8 +819,14 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
         s.w.__confirm = true;
         const vorher = s.aufrufe.filter(a => a.pfad === '/api/broker/ausgang/status').length;
         s.setze(stand({ treffer: [], geleert }));
+        check('(Positivkontrolle) vor dem Leeren steht die Warnung', sichtbar(s.w, 'af-warnung-weg'), text(s.w, 'af-warnung'));
+        const ueVor = s.aufrufe.filter(a => a.pfad === UEB).length;
+        leeAntw[UEB] = { ok: true, eingerichtet: true, befunde: [] };   // der Server hat sie zurueckgesetzt
         klick(s.w, 'af-leeren'); await warte(20);
         const p = posts(s).filter(a => a.pfad === LE);
+        check('⚠ Zahnrad nach dem Leeren sofort nachgezogen (gemeldet 2026-12-10)', badgeLe === 1, badgeLe);
+        check('⚠ Warnungszeile neu geladen und weg', s.aufrufe.filter(a => a.pfad === UEB).length > ueVor
+            && !sichtbar(s.w, 'af-warnung-weg'), text(s.w, 'af-warnung'));
         check('bestaetigt: genau ein POST, ohne Freigabe-Code', p.length === 1 && !(p[0].body || {}).nachweis, JSON.stringify(p));
         check('danach neu geladen', s.aufrufe.filter(a => a.pfad === '/api/broker/ausgang/status').length > vorher);
         check('Erfolg am Knopf', /Liste ist geleert/.test(text(s.w, 'af-leeren-result')), text(s.w, 'af-leeren-result'));

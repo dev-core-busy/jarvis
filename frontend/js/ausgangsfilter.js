@@ -625,6 +625,10 @@
               .then(function (d) {
                   if (d && d.ok) {
                       self._ergebnis('ok', T('af.leeren_ok', 'Die Liste ist geleert.'), 'af-leeren-result');
+                      // Der Server setzt dabei auch die Warnung am Zahnrad zurueck –
+                      // das Zahnrad sofort nachziehen, nicht erst im Takt (die
+                      // Warnungszeile laedt ``laden`` ohnehin mit).
+                      self._zahnrad();
                       return self.laden();
                   }
                   self._ergebnis('fehler', self._fehlerText(d), 'af-leeren-result');

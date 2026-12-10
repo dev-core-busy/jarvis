@@ -137,7 +137,7 @@ sys.modules["backend.broker_client"] = types.SimpleNamespace(call=broker.call)
 backend.broker_client = sys.modules["backend.broker_client"]
 akt = []
 ns = {"JSONResponse": Antwort, "asyncio": asyncio, "Request": object, "Depends": lambda f: None,
-      "require_local_auth": None, "app": None,
+      "require_local_auth": None, "app": None, "_admin_badge_stand": {"ts": 123.0},
       "_aktivitaet": lambda user, bereich, aktion, objekt="", **k: akt.append((user, bereich, aktion))}
 # Ohne Dekoratoren (app ist hier keine FastAPI) – der Rumpf bleibt unveraendert
 for n in funk.values():
@@ -196,6 +196,9 @@ check("Broker nicht erreichbar: 502", r.status_code == 502, r.status_code)
 print("[3] Leeren")
 DATEI.unlink()
 akt.clear()
+broker.aufrufe.clear()
+broker.antwort = lambda a: {"ok": True, "entfernt": 7, "meldung": "7 Paket(e) zurueckgesetzt"}
+ns["_admin_badge_stand"]["ts"] = 123.0
 vor = time.time()
 r = asyncio.run(ns["broker_ausgang_leeren"](Anfrage(), user="admin.echt"))
 g = ag.lesen() or {}
@@ -203,6 +206,44 @@ check("Antwort ok mit dem gemerkten Zeitpunkt", r.status_code == 200 and r.inhal
       and r.inhalt.get("geleert") == g, r.inhalt)
 check("gemerkt: angemeldeter Admin, Zeitpunkt jetzt", g.get("wer") == "admin.echt" and vor <= g.get("ts", 0) <= time.time() + 1, g)
 check("protokolliert (Aktivitaet)", akt == [("admin.echt", "ausgangsfilter", "liste_geleert")], akt)
+# Zahnrad (gemeldet 2026-12-10): die Warnung zaehlt dieselben Verwuerfe aus dem Journal
+_w = [a for a in broker.aufrufe if a[0] == "broker.ausgang"]
+check("⚠ Warnung am Zahnrad wird zurueckgesetzt (derselbe Broker-Weg wie der Knopf)",
+      len(_w) == 1 and _w[0][1].get("aktion") == "warnung_zuruecksetzen", broker.aufrufe)
+check("… im Namen des angemeldeten Admins",
+      bool(_w) and _w[0][1].get("by") == "admin.echt" and _w[0][2] == "admin.echt", _w)
+check("… ohne Freigabe-Code und ohne Regeltext",
+      bool(_w) and not _w[0][1].get("nachweis") and not _w[0][1].get("text"), _w)
+check("⚠ Zahnrad wird sofort neu gemessen (gemerkter Stand verworfen)",
+      ns["_admin_badge_stand"]["ts"] == 0.0, ns["_admin_badge_stand"])
+check("Antwort nennt das Zuruecksetzen", r.inhalt.get("warnung") == {"ok": True, "entfernt": 7}, r.inhalt)
+
+# Broker scheitert: die Liste bleibt geleert, die Antwort sagt es, das Zahnrad bleibt
+broker.antwort = lambda a: {"ok": False, "error": "weg"}
+ns["_admin_badge_stand"]["ts"] = 123.0
+r = asyncio.run(ns["broker_ausgang_leeren"](Anfrage(), user="admin.echt"))
+check("Broker scheitert: Liste trotzdem geleert (ok), warnung.ok false",
+      r.status_code == 200 and r.inhalt.get("ok") is True and r.inhalt.get("warnung", {}).get("ok") is False,
+      r.inhalt)
+check("Broker scheitert: gemerkter Zahnrad-Stand bleibt", ns["_admin_badge_stand"]["ts"] == 123.0,
+      ns["_admin_badge_stand"])
+
+
+async def _wirft(*a, **k):
+    raise ConnectionError("Socket weg")
+_call_vor = sys.modules["backend.broker_client"].call
+sys.modules["backend.broker_client"].call = _wirft
+try:
+    try:
+        r = asyncio.run(ns["broker_ausgang_leeren"](Anfrage(), user="admin.echt"))
+        erg = (r.status_code, r.inhalt)
+    except Exception as e:  # noqa: BLE001
+        erg = ("wirft", repr(e))
+finally:
+    sys.modules["backend.broker_client"].call = _call_vor
+check("Broker wirft: kein Wurf, Liste geleert, warnung.ok false",
+      erg[0] == 200 and erg[1].get("ok") is True and erg[1].get("warnung", {}).get("ok") is False, erg)
+broker.antwort = lambda a: {"ok": True, "entfernt": 0}
 DATEI.parent.chmod(0o500)
 try:
     if os.geteuid() == 0:

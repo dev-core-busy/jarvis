@@ -146,6 +146,7 @@
         _uhr: null,
         _fristBis: { haertung: 0, netze: 0, dienst: 0 },
         _dienstGeaendert: false,   // Eingabe der Dienst-Netze angefangen, noch nicht uebernommen
+        _dienstNetze: [],          // Dienst-Netze im Helfer (normierte Texte, ohne die SSH-Netze)
 
         onShow: function () { this._bind(); this._gezeigt = true; this.laden(); },
 
@@ -167,18 +168,28 @@
             an('sec-dienst-test', function () { self.dienst('test'); });
             an('sec-dienst-ok', function () { self.dienst('bestaetigen'); });
             an('sec-dienst-weg', function () { self.dienst('verwerfen'); });
-            var dFeld = $('sec-dienst-netze'), dModus = $('sec-dienst-modus');
-            function dGeaendert() { self._dienstGeaendert = true; self._dienstZeigen(self._stand || {}); }
-            if (dFeld) dFeld.addEventListener('input', dGeaendert);
-            if (dModus) dModus.addEventListener('change', dGeaendert);
-            var dFremd = $('sec-dienst-fremd');
-            if (dFremd) dFremd.addEventListener('click', function (e) {
-                var k = e.target.closest && e.target.closest('[data-dienst-dazu]');
-                if (!k || k.disabled || !dFeld) return;
-                var liste = self._dienstListe();
-                liste.push(k.getAttribute('data-dienst-dazu'));
-                dFeld.value = liste.join(' ');
-                dGeaendert();
+            // Maus-Helfer wie bei SSH: Pills mit Muelleimer, Vorschlaege und fremde
+            // Zugriffe zum Anklicken, Eingabezeile mit Umfang (Delegation, CSP H4)
+            var dModus = $('sec-dienst-modus');
+            if (dModus) dModus.addEventListener('change', function () {
+                self._dienstGeaendert = true; self._dienstZeigen(self._stand || {});
+            });
+            an('sec-dienst-netz-add', function () { self.dienstEingabeHinzu(); });
+            var dNeu = $('sec-dienst-netz-neu');
+            if (dNeu) dNeu.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') { e.preventDefault(); self.dienstEingabeHinzu(); }
+            });
+            var dListe = $('sec-dienst-netze-liste');
+            if (dListe) dListe.addEventListener('click', function (e) {
+                var k = e.target.closest && e.target.closest('[data-dienst-weg]');
+                if (k) self.dienstWeg(k.getAttribute('data-dienst-weg'));
+            });
+            ['sec-dienst-vorschlaege', 'sec-dienst-fremd'].forEach(function (id) {
+                var box = $(id);
+                if (box) box.addEventListener('click', function (e) {
+                    var k = e.target.closest && e.target.closest('[data-dienst-dazu]');
+                    if (k && !k.disabled) self.dienstHinzu(k.getAttribute('data-dienst-dazu'));
+                });
             });
             // Maus-Helfer: Hinzufuegen per Knopf oder Enter, Entfernen und
             // Vorschlaege per Delegation (kein Inline-Handler, CSP H4)
@@ -360,8 +371,8 @@
             }
             this._netzeZeigen();
             if (!this._dienstGeaendert) {
-                var dF = $('sec-dienst-netze'), dM = $('sec-dienst-modus');
-                if (dF) dF.value = String(d.dienst_netze || '');
+                var dM = $('sec-dienst-modus');
+                this._dienstNetze = String(d.dienst_netze || '').split(/\s+/).filter(Boolean);
                 if (dM) dM.value = d.dienst_modus === 'sperren' ? 'sperren' : 'mitschreiben';
             }
             this._dienstZeigen(d);
@@ -371,7 +382,37 @@
 
         // ── Dienstports 80/443: Liste, fremde Zugriffe, Warnungen ──────────────
         _dienstListe: function () {
-            return String((($('sec-dienst-netze') || {}).value || '')).split(/[\s,]+/).filter(Boolean);
+            return this._dienstNetze.slice();
+        },
+
+        dienstHinzu: function (text) {
+            var n = netzNormieren(text);
+            if (!n) return false;
+            if (this._dienstNetze.indexOf(n.text) < 0) this._dienstNetze.push(n.text);
+            this._dienstGeaendert = true;
+            this._dienstZeigen(this._stand || {});
+            return true;
+        },
+
+        dienstWeg: function (text) {
+            this._dienstNetze = this._dienstNetze.filter(function (x) { return x !== text; });
+            this._dienstGeaendert = true;
+            this._dienstZeigen(this._stand || {});
+        },
+
+        dienstEingabeHinzu: function () {
+            var feld = $('sec-dienst-netz-neu'), umfang = ($('sec-dienst-netz-praefix') || {}).value;
+            var fehler = $('sec-dienst-netz-fehler');
+            var roh = (feld && feld.value || '').trim();
+            var n = netzNormieren(roh, umfang);
+            var meldung = '';
+            if (!roh) meldung = '';
+            else if (!n) meldung = T('security.ssh_netz_ungueltig', 'Keine gültige IPv4- oder IPv6-Adresse: %s').replace('%s', roh);
+            else if (this._dienstNetze.indexOf(n.text) >= 0) meldung = T('security.ssh_netz_doppelt', 'Schon enthalten: %s').replace('%s', n.text);
+            if (fehler) { fehler.textContent = meldung; fehler.style.display = meldung ? '' : 'none'; }
+            if (!n || meldung) return;
+            this.dienstHinzu(n.text);
+            if (feld) feld.value = '';
         },
 
         // Liegt die Adresse in der eingegebenen Liste oder in den SSH-Netzen (die
@@ -388,6 +429,52 @@
 
         _dienstZeigen: function (d) {
             var self = this;
+            var versteckt = $('sec-dienst-netze');
+            if (versteckt) versteckt.value = this._dienstNetze.join(' ');
+            // Pills: eigene Eintraege mit Muelleimer; die SSH-Netze gelten nur mit einer
+            // Liste mit (ohne Liste ist nichts begrenzt) und sind hier nicht entfernbar
+            var sshNetze = String((d && d.netze) || '').split(/\s+/).filter(Boolean);
+            var lbox = $('sec-dienst-netze-liste');
+            if (lbox) {
+                lbox.innerHTML = this._dienstNetze.length
+                    ? this._dienstNetze.map(function (x) {
+                        return '<span class="sec-ssh-chip"><code>' + esc(x) + '</code>'
+                            + '<button type="button" class="sec-ssh-chip-weg" data-dienst-weg="' + esc(x) + '" title="'
+                            + esc(T('security.ssh_entfernen', 'Entfernen')) + '" aria-label="'
+                            + esc(T('security.ssh_entfernen', 'Entfernen')) + ' ' + esc(x) + '">'
+                            + (window.JarvisIcons ? window.JarvisIcons.trash() : '') + '</button></span>';
+                    }).concat(sshNetze.filter(function (x) { return self._dienstNetze.indexOf(x) < 0; }).map(function (x) {
+                        return '<span class="sec-ssh-chip sec-ssh-chip-fest"><code>' + esc(x) + '</code>'
+                            + '<span class="sec-ssh-chip-hinweis">' + esc(T('security.dienst_chip_ssh', 'über SSH freigegeben')) + '</span></span>';
+                    })).join('')
+                    : '<span class="sec-ssh-leer">' + esc(T('security.dienst_netze_leer', 'Keine Einschränkung – die Weboberfläche ist aus allen Netzen erreichbar.')) + '</span>';
+            }
+            // Vorschlaege: eigene Adresse, Tailscale, Netze des Servers
+            var vs = (d && d.vorschlaege) || {}, items = [], gesehen = {};
+            function dazu(netz, hinweis) {
+                var n = netzNormieren(netz);
+                if (!n) return;
+                if (gesehen[n.text] !== undefined) { items[gesehen[n.text]].hinweise.push(hinweis); return; }
+                gesehen[n.text] = items.length;
+                items.push({ netz: n.text, hinweise: [hinweis] });
+            }
+            if (d && d.deine_adresse && ipZuZahl(d.deine_adresse)) {
+                dazu(d.deine_adresse, T('security.ssh_vs_deine', 'deine aktuelle Adresse (Weboberfläche)'));
+            }
+            if (vs.tailscale) dazu('100.64.0.0/10', T('security.ssh_vs_tailscale', 'Tailscale-Netz'));
+            (vs.lokal || []).forEach(function (l) {
+                dazu(l.netz, T('security.ssh_vs_lokal', 'Netz des Servers (%s)').replace('%s', l.schnittstelle || ''));
+            });
+            var vbox = $('sec-dienst-vorschlaege');
+            if (vbox) {
+                vbox.innerHTML = items.length ? items.map(function (it) {
+                    var drin = self._dienstAbgedeckt(it.netz, d);
+                    return '<button type="button" class="sec-ssh-vorschlag" data-dienst-dazu="' + esc(it.netz) + '"'
+                        + (drin ? ' disabled' : '') + '><span class="sec-ssh-vs-netz">' + (drin ? '' : '+ ') + esc(it.netz) + '</span>'
+                        + '<span class="sec-ssh-vs-hinweis">' + esc(it.hinweise.join(' · '))
+                        + (drin ? ' · ' + esc(T('security.ssh_enthalten', 'enthalten')) : '') + '</span></button>';
+                }).join('') : '<span class="sec-ssh-leer">' + esc(T('security.ssh_keine_vorschlaege', 'Keine Vorschläge verfügbar.')) + '</span>';
+            }
             var box = $('sec-dienst-fremd');
             var fremd = (d && d.dienst_fremd) || [];
             var modus = (($('sec-dienst-modus') || {}).value) || 'mitschreiben';
@@ -427,7 +514,10 @@
                         .replace('%n', offen.length));
                 }
             }
-            if (this._dienstGeaendert) warn.push(T('security.ssh_ungespeichert', 'Noch nicht übernommen – zum Ausprobieren „Übernehmen (Test, 5 Min.)“ klicken.'));
+            var dGespeichert = String((d && d.dienst_netze) || '').split(/\s+/).filter(Boolean).join(' ');
+            var mGespeichert = d && d.dienst_modus === 'sperren' ? 'sperren' : 'mitschreiben';
+            if (this._dienstNetze.join(' ') !== dGespeichert || (this._dienstNetze.length && modus !== mGespeichert))
+                warn.push(T('security.ssh_ungespeichert', 'Noch nicht übernommen – zum Ausprobieren „Übernehmen (Test, 5 Min.)“ klicken.'));
             var wbox = $('sec-dienst-warnung');
             if (wbox) {
                 wbox.innerHTML = warn.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('');

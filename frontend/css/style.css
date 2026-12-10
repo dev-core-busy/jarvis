@@ -5648,6 +5648,9 @@ body.light .kb-cl-spanne { color: #5b6678; }
     padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--text-muted); cursor: pointer; }
 .sec-ssh-chip-weg:hover { color: var(--danger); background: rgba(var(--danger-rgb), 0.12); }
 .sec-ssh-chip-weg svg { width: 14px; height: 14px; }
+/* Feste Pill (Dienst-Netze: kommt aus den SSH-Netzen, hier nicht entfernbar) */
+.sec-ssh-chip-fest { padding-right: 10px; border-style: dashed; }
+.sec-ssh-chip-hinweis { font-size: 0.72rem; color: var(--text-secondary); }
 .sec-ssh-leer { font-size: 0.8rem; color: var(--text-muted); font-style: italic; }
 .sec-ssh-hinweis { font-size: 0.78rem; margin: 6px 0; padding: 6px 10px; border-radius: 8px; color: var(--text-primary);
     border: 1px solid rgba(var(--warning-rgb), 0.5); background: rgba(var(--warning-rgb), 0.1); }

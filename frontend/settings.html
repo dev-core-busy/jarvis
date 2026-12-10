@@ -24,7 +24,7 @@
     <link rel="stylesheet" href="/static/css/update_widget.css?v=10">
     <link rel="stylesheet" href="/static/vendor/clippy/clippy.css?v=1">
     <link rel="stylesheet" href="/static/css/avatar.css?v=11">
-    <link rel="stylesheet" href="/static/css/style.css?v=260">
+    <link rel="stylesheet" href="/static/css/style.css?v=261">
     <link rel="stylesheet" href="/static/css/chat-bubbles.css?v=7">
     <!-- Feedback-Reiter. EINE Datei fuer /settings und /feedback: Tabelle,
          Sterne und Abgabe-Karte werden an beiden Orten gebraucht, zwei
@@ -7160,19 +7160,35 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
 
                                 <!-- Dienstports 80/443 nur aus benannten Netzen (Haertungsliste 47/59/120, seit 2026-12-10) -->
                                 <h4 style="margin:16px 0 6px;" data-i18n="security.dienst_netze_h">Erlaubte Netze für die Weboberfläche (Ports 80 und 443)</h4>
-                                <p class="kb-hint" data-i18n="security.dienst_netze_desc">Aus welchen Netzen die Weboberfläche erreichbar sein soll. Die Netze für SSH gehören immer dazu. Ohne Eintrag ist sie aus allen Netzen erreichbar. Zuerst „Nur mitschreiben“ übernehmen: dann kommt weiter jeder herein, und darunter erscheint, wer von außerhalb der Liste zugreift. Erst danach auf „Sperren“ umstellen.</p>
+                                <p class="kb-hint" data-i18n="security.dienst_netze_desc">Aus welchen Adressen oder Netzen die Weboberfläche erreichbar sein soll. Klicke unten auf einen Vorschlag oder trage eine Adresse ein; mit dem Mülleimer entfernst du einen Eintrag. Die Netze für SSH gehören immer dazu. Ohne Eintrag ist sie aus allen Netzen erreichbar. Zuerst „Nur mitschreiben“ übernehmen: dann kommt weiter jeder herein, und darunter erscheint, wer von außerhalb der Liste zugreift. Erst danach auf „Sperren“ umstellen.</p>
+                                <!-- Maus-Helfer wie bei SSH: Liste + Vorschlaege + fremde Zugriffe + Eingabezeile.
+                                     Der Wert fuer den Test steht im versteckten Feld sec-dienst-netze. -->
+                                <div id="sec-dienst-netze-liste" class="sec-ssh-chips"></div>
+                                <div id="sec-dienst-warnung" class="sec-ssh-hinweis" style="display:none;"></div>
+                                <div class="sec-ssh-vorschlag-kopf" data-i18n="security.ssh_vorschlaege_h">Vorschläge – zum Hinzufügen anklicken</div>
+                                <div id="sec-dienst-vorschlaege" class="sec-ssh-vorschlaege"></div>
+                                <div class="sec-ssh-vorschlag-kopf" data-i18n="security.dienst_fremd_h">Zugriffe von außerhalb der Liste (letzte 7 Tage) – zum Hinzufügen anklicken</div>
+                                <div id="sec-dienst-fremd" class="sec-ssh-vorschlaege"></div>
                                 <div class="sec-ssh-neu">
-                                    <input data-tabfill-nein="Dokumentationsadressen – nie ein echtes Netz" type="text" id="sec-dienst-netze" class="sec-ssh-feld" spellcheck="false" autocomplete="off" style="flex:1 1 320px;"
-                                           placeholder="192.0.2.0/24 198.51.100.0/24" data-i18n-placeholder="security.dienst_netze_ph"
-                                           aria-label="Netze" data-i18n-aria="security.dienst_netze_label">
-                                    <select id="sec-dienst-modus" class="sec-ssh-feld" aria-label="Wirkung" data-i18n-aria="security.dienst_modus_label">
+                                    <input data-tabfill-nein="Dokumentationsadresse – nie ein echtes Netz" type="text" id="sec-dienst-netz-neu" class="sec-ssh-feld" spellcheck="false" autocomplete="off"
+                                           placeholder="192.0.2.10" data-i18n-placeholder="security.ssh_netz_neu_ph"
+                                           aria-label="Adresse" data-i18n-aria="security.ssh_netz_neu_label">
+                                    <select id="sec-dienst-netz-praefix" class="sec-ssh-feld" aria-label="Umfang" data-i18n-aria="security.ssh_netz_umfang_label">
+                                        <option value="einzeln" data-i18n="security.ssh_umfang_einzeln">nur diese Adresse</option>
+                                        <option value="klein" data-i18n="security.ssh_umfang_klein" selected>ihr Netz (/24 bzw. /64)</option>
+                                        <option value="gross" data-i18n="security.ssh_umfang_gross">großes Netz (/16 bzw. /48)</option>
+                                    </select>
+                                    <button type="button" id="sec-dienst-netz-add" class="sec-btn" data-i18n="security.ssh_netz_add">Hinzufügen</button>
+                                </div>
+                                <div id="sec-dienst-netz-fehler" class="sec-ssh-hinweis" style="display:none;"></div>
+                                <input type="hidden" id="sec-dienst-netze">
+                                <div class="sec-ssh-neu">
+                                    <label for="sec-dienst-modus" class="kb-hint" style="margin:0;" data-i18n="security.dienst_modus_label">Wirkung</label>
+                                    <select id="sec-dienst-modus" class="sec-ssh-feld">
                                         <option value="mitschreiben" data-i18n="security.dienst_modus_mitschreiben">Nur mitschreiben</option>
                                         <option value="sperren" data-i18n="security.dienst_modus_sperren">Sperren</option>
                                     </select>
                                 </div>
-                                <div id="sec-dienst-warnung" class="sec-ssh-hinweis" style="display:none;"></div>
-                                <div class="sec-ssh-vorschlag-kopf" data-i18n="security.dienst_fremd_h">Zugriffe von außerhalb der Liste (letzte 7 Tage) – zum Hinzufügen anklicken</div>
-                                <div id="sec-dienst-fremd" class="sec-ssh-vorschlaege"></div>
                                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
                                     <button type="button" id="sec-dienst-test" class="sec-btn primary" data-i18n="security.ssh_n_test">Übernehmen (Test, 5 Min.)</button>
                                     <button type="button" id="sec-dienst-ok" class="sec-btn primary" style="display:none;" data-i18n="security.ssh_bestaetigen">Bestätigen</button>
@@ -7600,9 +7616,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=614"></script>
-    <script src="/static/js/i18n_fr.js?v=88"></script>
-    <script src="/static/js/i18n_nl.js?v=72"></script>
+    <script src="/static/js/i18n.js?v=615"></script>
+    <script src="/static/js/i18n_fr.js?v=89"></script>
+    <script src="/static/js/i18n_nl.js?v=73"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7648,7 +7664,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/branding.js?v=31"></script>
     <script src="/static/js/theme.js?v=3"></script>
     <script src="/static/js/security_incidents.js?v=59"></script>
-    <script src="/static/js/fernzugang.js?v=10"></script>
+    <script src="/static/js/fernzugang.js?v=11"></script>
     <script src="/static/js/mailversand.js?v=9"></script>
     <script src="/static/js/ausgangsfilter.js?v=20"></script>
     <script src="/static/js/grub_schutz.js?v=1"></script>

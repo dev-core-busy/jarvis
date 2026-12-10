@@ -607,9 +607,15 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
                 dienst: { laeuft: false, rest_s: null } },
     }, teil || {}));
     s = await seite(stand());
-    check('Positivkontrolle: Block im Markup (Feld, Wirkung, Liste, Knopf)',
-          ['sec-dienst-netze', 'sec-dienst-modus', 'sec-dienst-fremd', 'sec-dienst-test', 'sec-dienst-result']
-              .every(id => !!s.w.document.getElementById(id)));
+    check('Positivkontrolle: Block im Markup (Pills, Vorschlaege, Eingabe, Wirkung, Knopf)',
+          ['sec-dienst-netze-liste', 'sec-dienst-vorschlaege', 'sec-dienst-fremd', 'sec-dienst-netz-neu',
+           'sec-dienst-netz-praefix', 'sec-dienst-netz-add', 'sec-dienst-netze', 'sec-dienst-modus',
+           'sec-dienst-test', 'sec-dienst-result'].every(id => !!s.w.document.getElementById(id)));
+    check('Bauform wie bei SSH: die Liste ist KEIN Textfeld mehr (verstecktes Feld)',
+          s.w.document.getElementById('sec-dienst-netze').type === 'hidden');
+    check('ohne Liste: "Keine Einschränkung", keine SSH-Pills (ohne Liste ist nichts begrenzt)',
+          /Keine Einschränkung/.test(text(s.w, 'sec-dienst-netze-liste'))
+          && !s.w.document.querySelector('#sec-dienst-netze-liste .sec-ssh-chip'), text(s.w, 'sec-dienst-netze-liste'));
     check('ohne Liste: Status "Weboberfläche erreichbar – aus allen Netzen"',
           /Weboberfläche erreichbar\s*aus allen Netzen/.test(text(s.w, 'sec-ssh-status')), text(s.w, 'sec-ssh-status'));
     check('…Hinweis: solange wird nichts mitgeschrieben', /nichts mitgeschrieben/.test(text(s.w, 'sec-dienst-fremd')),
@@ -618,8 +624,18 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
 
     s = await seite(dStand());
     let D2 = s.w.document;
-    check('Feld und Wirkung aus dem Stand', D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24'
+    check('Liste und Wirkung aus dem Stand', D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24'
           && D2.getElementById('sec-dienst-modus').value === 'mitschreiben');
+    const dWeg = (n) => D2.querySelector('#sec-dienst-netze-liste [data-dienst-weg="' + n + '"]');
+    check('eigener Eintrag als Pill mit Muelleimer (Symbol, kein Emoji)',
+          !!dWeg('198.51.100.0/24') && !!dWeg('198.51.100.0/24').querySelector('.jv-ico-trash'));
+    const fest = D2.querySelectorAll('#sec-dienst-netze-liste .sec-ssh-chip-fest');
+    check('SSH-Netz als feste Pill OHNE Muelleimer, mit Hinweis',
+          fest.length === 1 && /192\.0\.2\.0\/24/.test(fest[0].textContent) && /über SSH freigegeben/.test(fest[0].textContent)
+          && !fest[0].querySelector('[data-dienst-weg]'), fest.length && fest[0].textContent);
+    const vk = (n) => D2.querySelector('#sec-dienst-vorschlaege [data-dienst-dazu="' + n + '"]');
+    check('Vorschlag: eigene Adresse als Einzeladresse', !!vk('203.0.113.7/32') && !vk('203.0.113.7/32').disabled,
+          text(s.w, 'sec-dienst-vorschlaege'));
     check('Status: mitschreiben ist ausdruecklich "aus allen Netzen"',
           /Weboberfläche erreichbar\s*aus allen Netzen – fremde Zugriffe werden mitgeschrieben/.test(text(s.w, 'sec-ssh-status')));
     const fk = (n) => D2.querySelector('#sec-dienst-fremd [data-dienst-dazu="' + n + '"]');
@@ -627,11 +643,37 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
           && /5 Zugriffe/.test(fk('203.0.113.0/24').textContent), text(s.w, 'sec-dienst-fremd'));
     check('…Quelle in den SSH-Netzen gilt als enthalten (gesperrt)', !!fk('192.0.2.0/24') && fk('192.0.2.0/24').disabled);
     check('mitschreiben: keine Warnung vor dem Sperren', !sichtbar(s.w, 'sec-dienst-warnung'));
-    fk('203.0.113.0/24').click();
-    check('Klick fuegt das Netz ins Feld', D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24 203.0.113.0/24',
+    // Klicks nullsicher: fehlt ein Element, soll die Pruefung FAIL melden, nicht werfen
+    const klickWenn = (el) => { if (el) el.click(); };
+    klickWenn(fk('203.0.113.0/24'));
+    check('Klick fuegt das Netz in die Liste', D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24 203.0.113.0/24',
           D2.getElementById('sec-dienst-netze').value);
-    check('…danach enthalten und "noch nicht übernommen"', fk('203.0.113.0/24').disabled
+    check('…als Pill mit Muelleimer', !!dWeg('203.0.113.0/24'));
+    check('…danach enthalten (auch der Vorschlag der eigenen Adresse darin) und "noch nicht übernommen"',
+          !!fk('203.0.113.0/24') && fk('203.0.113.0/24').disabled && !!vk('203.0.113.7/32') && vk('203.0.113.7/32').disabled
           && /Noch nicht übernommen/.test(text(s.w, 'sec-dienst-warnung')));
+    klickWenn(dWeg('203.0.113.0/24'));
+    check('Muelleimer entfernt den Eintrag', D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24' && !dWeg('203.0.113.0/24'),
+          D2.getElementById('sec-dienst-netze').value);
+    check('…wieder wie gespeichert: kein "noch nicht übernommen"', !/Noch nicht übernommen/.test(text(s.w, 'sec-dienst-warnung')),
+          text(s.w, 'sec-dienst-warnung'));
+    // Eingabezeile mit Umfang
+    const dNeu = D2.getElementById('sec-dienst-netz-neu'), dUmf = D2.getElementById('sec-dienst-netz-praefix');
+    check('Umfang vorbelegt mit "ihr Netz" (Arbeitsplaetze wechseln die Adresse)', dUmf.value === 'klein', dUmf.value);
+    dNeu.value = '198.51.100.77'; dUmf.value = 'klein';
+    D2.getElementById('sec-dienst-netz-add').click();
+    check('Eingabe schon enthalten: Fehler, Liste unveraendert',
+          /Schon enthalten: 198\.51\.100\.0\/24/.test(text(s.w, 'sec-dienst-netz-fehler'))
+          && D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24', text(s.w, 'sec-dienst-netz-fehler'));
+    dNeu.value = 'kein.netz';
+    D2.getElementById('sec-dienst-netz-add').click();
+    check('ungueltige Eingabe: Fehler, Liste unveraendert', /Keine gültige/.test(text(s.w, 'sec-dienst-netz-fehler'))
+          && D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24');
+    dNeu.value = '203.0.113.99'; dUmf.value = 'einzeln';
+    dNeu.dispatchEvent(new s.w.KeyboardEvent('keydown', { key: 'Enter' }));
+    check('Enter fuegt hinzu (Umfang "nur diese Adresse"), Feld geleert, Fehler weg',
+          D2.getElementById('sec-dienst-netze').value === '198.51.100.0/24 203.0.113.99/32' && dNeu.value === ''
+          && !sichtbar(s.w, 'sec-dienst-netz-fehler'), D2.getElementById('sec-dienst-netze').value);
     s.w.close();
 
     // Sperren: Warnungen fuer die eigene Adresse und fremde Quellen

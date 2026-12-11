@@ -360,7 +360,7 @@ const ANTW = (stufe, befunde) => ({ ok: true, eingerichtet: true, stufe, zeit: 1
     {   // Ziel von app.js: der Abschnitt existiert in settings.html
         const app = lies(path.join(ROOT, 'frontend/js/app.js'));
         const html = lies(path.join(ROOT, 'frontend/settings.html'));
-        pruefe(/pakete:\s*\{\s*hdr:\s*'prof-sect-pakete-hdr',\s*body:\s*'prof-sect-pakete-body'\s*\}/.test(app)
+        pruefe(/pakete:\s*\{\s*hdr:\s*'prof-sect-pakete-hdr',\s*body:\s*'prof-sect-pakete-body'\s*[,}]/.test(app)
                && /id="prof-sect-pakete-hdr"/.test(html) && /id="prof-sect-pakete-body"/.test(html),
                'app.js kennt den Abschnitt "pakete", und es gibt ihn in settings.html');
         // Ausgangsfilter: Container Firewall wird aufgeklappt, gesprungen wird zur Stelle darin.
@@ -370,13 +370,41 @@ const ANTW = (stufe, befunde) => ({ ok: true, eingerichtet: true, stufe, zeit: 1
         const w = dom.window, hdr = w.document.getElementById('prof-sect-fw-hdr');
         let klicks = 0, ziel = '';
         if (hdr) hdr.addEventListener('click', () => { klicks++; });
+        // Seit 2026-12-11 liegt der Ausgangsfilter in einem Unter-Container, der mitklappt
+        const afh = w.document.getElementById('prof-sub-af-hdr'), afb = w.document.getElementById('prof-sub-af-body');
+        if (afh && afb) afh.addEventListener('click', () => { afb.style.display = afb.style.display === 'none' ? '' : 'none'; });
         w.HTMLElement.prototype.scrollIntoView = function () { ziel = this.id; };
         w.requestAnimationFrame = (cb) => cb();
         if (a > 0 && b > a) w.eval('(function(){' + app.slice(a, b) + '\n_oeffneAbschnitt("ausgang");})()');
         const drin = w.document.getElementById('ausgangsfilter'), kb = w.document.getElementById('prof-sect-fw-body');
         pruefe(klicks === 1 && ziel === 'ausgangsfilter' && !!drin && !!kb && kb.contains(drin),
                'app.js klappt "Firewall" auf und springt zum Ausgangsfilter darin', klicks + '/' + ziel);
+        pruefe(!!afb && afb.contains(drin) && afb.style.display !== 'none',
+               'app.js klappt auch den Unter-Container des Ausgangsfilters auf', afb && afb.style.display);
         w.close();
+        // Integritaetspruefung (2026-12-11 eigener Unter-Container): Zahnrad-Zeile "pakete"
+        // klappt Container UND Unter-Container auf und springt zur AIDE-Gruppe. Klick-Handler
+        // wie app.js _collapseInit (Anzeige umschalten), damit der Zustand wirklich wechselt.
+        const dom2 = new JSDOM(html, { runScripts: 'outside-only' });
+        const w2 = dom2.window, d2 = w2.document;
+        let ziel2 = '';
+        ['prof-sect-pakete', 'prof-sub-aide'].forEach((k) => {
+            const h = d2.getElementById(k + '-hdr'), bd = d2.getElementById(k + '-body');
+            if (h && bd) h.addEventListener('click', () => { bd.style.display = bd.style.display === 'none' ? '' : 'none'; });
+        });
+        w2.HTMLElement.prototype.scrollIntoView = function () { ziel2 = this.id; };
+        w2.requestAnimationFrame = (cb) => cb();
+        const aide = d2.getElementById('sec-aide'), ub = d2.getElementById('prof-sub-aide-body'), pb = d2.getElementById('prof-sect-pakete-body');
+        const vorher = !!aide && !!ub && !!pb && ub.contains(aide) && pb.contains(ub) && ub.style.display === 'none';
+        pruefe(vorher, 'Integritaetspruefung liegt zugeklappt im Unter-Container von "Paket-Updates" (Messaufbau)');
+        if (a > 0 && b > a) w2.eval('(function(){' + app.slice(a, b) + '\n_oeffneAbschnitt("pakete");})()');
+        pruefe(vorher && pb.style.display !== 'none' && ub.style.display !== 'none' && ziel2 === 'sec-aide',
+               'app.js klappt "Paket-Updates" und die Integritaetspruefung darin auf und springt dorthin',
+               (pb && pb.style.display) + '/' + (ub && ub.style.display) + '/' + ziel2);
+        // Zweiter Aufruf darf den offenen Unter-Container NICHT wieder zuklappen
+        if (a > 0 && b > a) w2.eval('(function(){' + app.slice(a, b) + '\n_oeffneAbschnitt("pakete");})()');
+        pruefe(vorher && ub.style.display !== 'none', 'erneuter Sprung laesst den Unter-Container offen');
+        w2.close();
     }
 
     _bilanz = true;

@@ -54,11 +54,16 @@
     const _SETTINGS_SECTIONS = {
         broker:    { hdr: 'sec-sect-broker-hdr',    body: 'sec-sect-broker-body' },
         incidents: { hdr: 'sec-sect-incidents-hdr', body: 'sec-sect-incidents-body' },
-        pakete:    { hdr: 'prof-sect-pakete-hdr',   body: 'prof-sect-pakete-body' },
+        // Seit 2026-12-11 liegt die Integritaetspruefung in einem eigenen
+        // Unter-Container (`unter`), der mit aufgeklappt wird.
+        pakete:    { hdr: 'prof-sect-pakete-hdr',   body: 'prof-sect-pakete-body',
+                     unter: { hdr: 'prof-sub-aide-hdr', body: 'prof-sub-aide-body' }, ziel: 'sec-aide' },
         // Fernzugang (SSH): dort setzt man die SSH-Fehlanmeldungen zurueck (2026-11-29)
         ssh:       { hdr: 'sec-sect-ssh-hdr',       body: 'sec-sect-ssh-body' },
         // Ausgangsfilter: liegt IM Container Firewall – `ziel` ist die Stelle darin (2026-12-03)
-        ausgang:   { hdr: 'prof-sect-fw-hdr',       body: 'prof-sect-fw-body', ziel: 'ausgangsfilter' },
+        // (seit 2026-12-11 in seinem eigenen Unter-Container, der mit aufklappt)
+        ausgang:   { hdr: 'prof-sect-fw-hdr',       body: 'prof-sect-fw-body', ziel: 'ausgangsfilter',
+                     unter: { hdr: 'prof-sub-af-hdr', body: 'prof-sub-af-body' } },
     };
     function _oeffneAbschnitt(name) {
         const s = _SETTINGS_SECTIONS[name];
@@ -72,6 +77,12 @@
         // ein gemerkter Zustand je Container). Geklickt wird der vorhandene
         // Kopfzeilen-Handler, damit die Merkung mitgeschrieben wird.
         if (body && body.style.display === 'none') hdr.click();
+        // Unter-Container darin: dieselbe Regel (nur aufklappen, wenn zu)
+        if (s.unter) {
+            const uh = document.getElementById(s.unter.hdr);
+            const ub = document.getElementById(s.unter.body);
+            if (uh && ub && ub.style.display === 'none') uh.click();
+        }
         // Erst im naechsten Frame springen: das Aufklappen aendert die Hoehen
         // ueber dem Abschnitt, eine Messung davor zeigt auf die alte Position.
         const spaeter = window.requestAnimationFrame
@@ -731,8 +742,17 @@
                 // Automatische Sicherheitsupdates, offene Paket-Updates und
                 // Integritaetspruefung (seit 2026-11-24 eigener Container)
                 { hdr: 'prof-sect-pakete-hdr', body: 'prof-sect-pakete-body', tog: 'prof-sect-pakete-tog' },
+                // Unter-Container darin (2026-12-11), einzeln klappbar
+                { hdr: 'prof-sub-pq-hdr', body: 'prof-sub-pq-body', tog: 'prof-sub-pq-tog' },
+                { hdr: 'prof-sub-unatt-hdr', body: 'prof-sub-unatt-body', tog: 'prof-sub-unatt-tog' },
+                { hdr: 'prof-sub-upd-hdr', body: 'prof-sub-upd-body', tog: 'prof-sub-upd-tog' },
+                { hdr: 'prof-sub-aide-hdr', body: 'prof-sub-aide-body', tog: 'prof-sub-aide-tog' },
                 // Firewall: Internet-Sperre, Ausgangsfilter, RDP (seit 2026-11-28)
                 { hdr: 'prof-sect-fw-hdr', body: 'prof-sect-fw-body', tog: 'prof-sect-fw-tog' },
+                // Unter-Container darin (2026-12-11), einzeln klappbar
+                { hdr: 'prof-sub-egress-hdr', body: 'prof-sub-egress-body', tog: 'prof-sub-egress-tog' },
+                { hdr: 'prof-sub-rdp-hdr', body: 'prof-sub-rdp-body', tog: 'prof-sub-rdp-tog' },
+                { hdr: 'prof-sub-af-hdr', body: 'prof-sub-af-body', tog: 'prof-sub-af-tog' },
                 // E-Mail-Versand (mailversand.js, seit 2026-11-24)
                 { hdr: 'prof-sect-mail-hdr', body: 'prof-sect-mail-body', tog: 'prof-sect-mail-tog' },
                 { hdr: 'prof-sect-api-hdr',  body: 'prof-sect-api-body',  tog: 'prof-sect-api-tog'  },

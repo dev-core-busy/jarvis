@@ -115,7 +115,7 @@
         // ── System und Integritaet ──────────────────────────────────────
         {   // security_incidents.js renderUnattended: Schalter = enabled, vollstaendig = ok
             id: 'unattended', gruppe: 'system', bezug: 'BSI M6 · B2',
-            titel: 'Automatische Sicherheitsupdates', url: '/api/security/unattended', ziel: 'prof-sect-pakete-hdr',
+            titel: 'Automatische Sicherheitsupdates', url: '/api/security/unattended', ziel: 'prof-sub-unatt-hdr',
             werten: function (d) {
                 if (!d || d.error) return { z: 'unbekannt' };
                 if (!d.enabled) return { z: 'aus' };

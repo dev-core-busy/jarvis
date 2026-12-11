@@ -77,11 +77,29 @@ if (AUSSCHNITT.fehlend.length) bilanz(2);
     pruefe(!!titel && titel.getAttribute('data-i18n') === 'profile.section_pakete'
            && titel.textContent.trim() === 'Paket-Updates und Integrität', 'Titel "Paket-Updates und Integrität" mit i18n-Schluessel');
     const body = echt.getElementById('prof-sect-pakete-body');
-    const gruppen = body ? Array.from(body.querySelectorAll(':scope > .tuning-group h4')).map((h) => h.getAttribute('data-i18n')) : [];
+    // Seit 2026-12-11 je Gruppe ein eigener, einzeln klappbarer Unter-Container
+    // (.kb-unterabschnitt wie in den System-Einstellungen).
+    const unter = body ? Array.from(body.querySelectorAll(':scope > .kb-unterabschnitt')) : [];
+    const gruppen = unter.map((u) => { const h = u.querySelector(':scope > .kb-collapse-header h4'); return h ? h.getAttribute('data-i18n') : '?'; });
     // Seit 2026-12-07 steht die Gruppe "Paketquelle" (paketquelle.js) VOR den
     // dreien: woher die Pakete kommen, wird vor dem Einspielen festgelegt.
     pruefe(gruppen.join(',') === 'pq.titel,security.section_unattended,security.section_updates,security.section_aide',
-           'vier Gruppen in dieser Reihenfolge: Paketquelle, Sicherheitsupdates, Paket-Updates, Integritaetspruefung', gruppen.join(','));
+           'vier Unter-Container in dieser Reihenfolge: Paketquelle, Sicherheitsupdates, Paket-Updates, Integritaetspruefung', gruppen.join(','));
+    pruefe(!!body && body.querySelectorAll(':scope > .tuning-group').length === 0,
+           'keine Gruppe steht mehr lose im Container');
+    const appRoh = lies('frontend/js/app.js');
+    const inhalt = { pq: 'paketquelle', unatt: 'sec-unatt-status', upd: 'sec-upd', aide: 'sec-aide' };
+    Object.keys(inhalt).forEach((k) => {
+        const h = echt.getElementById('prof-sub-' + k + '-hdr'), b = echt.getElementById('prof-sub-' + k + '-body');
+        const el = echt.getElementById(inhalt[k]);
+        pruefe(!!h && !!b && !!el && b.contains(el) && b.style.display === 'none' && h.classList.contains('is-collapsed')
+               && unter.indexOf(h.parentElement) >= 0
+               && !b.querySelector('.tuning-group-title'),
+               'Unter-Container ' + k + ': enthaelt #' + inhalt[k] + ', startet zu, kein doppelter Titel');
+        pruefe(new RegExp("hdr:\\s*'prof-sub-" + k + "-hdr',\\s*body:\\s*'prof-sub-" + k + "-body',\\s*tog:\\s*'prof-sub-" + k + "-tog'").test(appRoh)
+               && !!echt.getElementById('prof-sub-' + k + '-tog'),
+               'Unter-Container ' + k + ' klappt (Eintrag in app.js _collapseInit)');
+    });
     const sys = echt.getElementById('prof-sect-tuning-body');
     pruefe(!!sys && !['sec-unatt-status', 'sec-upd-einspielen', 'sec-aide-status'].some((id) => sys.contains(echt.getElementById(id))),
            'nichts davon steht mehr in den System-Einstellungen');

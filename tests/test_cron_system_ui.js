@@ -70,7 +70,10 @@ function baue(opt) {
         + '<button class="settings-tab-btn" data-settings-tab="security">S</button>'
         + (o.reiter ? '<button class="settings-tab-btn" data-settings-tab="profiles">P</button>'
             + '<div id="prof-sect-pakete-hdr"></div><div id="prof-sect-pakete-body" style="display:none;">'
-            + '<div class="tuning-group" id="gruppe-unatt"><div id="sec-unatt-status"></div></div></div>' : '')
+            // seit 2026-12-11 im Unter-Container wie in settings.html
+            + '<div class="kb-unterabschnitt" id="gruppe-unatt"><div id="prof-sub-unatt-hdr"></div>'
+            + '<div id="prof-sub-unatt-body" style="display:none;">'
+            + '<div class="tuning-group"><div id="sec-unatt-status"></div></div></div></div></div>' : '')
         + '<div id="cron-tab-content"></div></body></html>',
         { url: 'https://localhost/settings', runScripts: 'outside-only' });
     const { window } = dom;
@@ -170,6 +173,10 @@ async function aufbau(opt) {
             !!schalter && !!tuning && tuning.contains(schalter) && !!echt.getElementById('prof-sect-pakete-hdr')
             && !!echt.getElementById('settings-tab-profiles') && echt.getElementById('settings-tab-profiles').contains(tuning)
             && !!echt.querySelector('.settings-tab-btn[data-settings-tab="profiles"]'));
+        const unterEcht = echt.getElementById('prof-sub-unatt-body');
+        check('settings.html: Schalter steht im Unter-Container "Automatische Sicherheitsupdates" (wie die Attrappe)',
+            !!schalter && !!unterEcht && unterEcht.contains(schalter) && !!tuning && tuning.contains(unterEcht)
+            && !!echt.getElementById('prof-sub-unatt-hdr') && unterEcht.parentElement.classList.contains('kb-unterabschnitt'));
         check('settings.html: Schalter steht NICHT im Reiter Sicherheit',
             !!schalter && !!echt.getElementById('settings-tab-security') && !echt.getElementById('settings-tab-security').contains(schalter));
         let sicherheit = 0, profile = 0, kopf = 0, gesprungen = null;
@@ -178,6 +185,9 @@ async function aufbau(opt) {
         doc.querySelector('.settings-tab-btn[data-settings-tab="profiles"]').addEventListener('click', () => profile++);
         // Kopfzeilen-Handler wie _collapseInit (app.js): schaltet um.
         hdr.addEventListener('click', () => { kopf++; body.style.display = body.style.display === 'none' ? '' : 'none'; });
+        let ukopf = 0;
+        const uhdr = doc.getElementById('prof-sub-unatt-hdr'), ubody = doc.getElementById('prof-sub-unatt-body');
+        uhdr.addEventListener('click', () => { ukopf++; ubody.style.display = ubody.style.display === 'none' ? '' : 'none'; });
         window.Element.prototype.scrollIntoView = function () { gesprungen = this; };
         const eb = () => doc.querySelector('#cron-system .cron-sys-einst-btn');
         check('Positivkontrolle: Knopf vorhanden', !!eb());
@@ -186,10 +196,12 @@ async function aufbau(opt) {
         check('oeffnet den Reiter KI & System', profile === 1, profile);
         check('⚠ oeffnet NICHT den Reiter Sicherheit', sicherheit === 0, sicherheit);
         check('klappt Paket-Updates und Integritaet auf', body.style.display !== 'none' && kopf === 1, kopf);
-        check('springt zum Schalter (seine Gruppe)', !!gesprungen && gesprungen.id === 'gruppe-unatt', gesprungen && gesprungen.id);
+        check('klappt den Unter-Container "Automatische Sicherheitsupdates" auf', ubody.style.display !== 'none' && ukopf === 1, ukopf);
+        check('springt zum Schalter (sein Unter-Container)', !!gesprungen && gesprungen.id === 'gruppe-unatt', gesprungen && gesprungen.id);
         if (eb()) eb().click();
         await sleep(40);
         check('⚠ zweiter Klick klappt den offenen Abschnitt NICHT wieder zu', body.style.display !== 'none' && kopf === 1, kopf);
+        check('⚠ zweiter Klick klappt den offenen Unter-Container NICHT wieder zu', ubody.style.display !== 'none' && ukopf === 1, ukopf);
         window.close();
         ({ window, doc } = await aufbau({ reiter: false }));
         check('ohne Reiter kein toter Knopf', !doc.querySelector('#cron-system .cron-sys-einst-btn'));

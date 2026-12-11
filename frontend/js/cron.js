@@ -720,11 +720,15 @@ window.cronManager = new (class JarvisCronManager {
         const hdr = document.getElementById('prof-sect-pakete-hdr');
         const body = document.getElementById('prof-sect-pakete-body');
         if (hdr && body && body.style.display === 'none') hdr.click();
+        // Seit 2026-12-11 liegt der Schalter in einem eigenen Unter-Container
+        const uh = document.getElementById('prof-sub-unatt-hdr');
+        const ub = document.getElementById('prof-sub-unatt-body');
+        if (uh && ub && ub.style.display === 'none') uh.click();
         // Erst im naechsten Frame springen: das Aufklappen aendert die Hoehen.
         const spaeter = window.requestAnimationFrame || (cb => setTimeout(cb, 0));
         spaeter(() => {
             try {
-                const gruppe = ziel.closest('.tuning-group') || ziel;
+                const gruppe = ziel.closest('.kb-unterabschnitt') || ziel.closest('.tuning-group') || ziel;
                 if (gruppe.scrollIntoView) gruppe.scrollIntoView({ block: 'start', behavior: 'smooth' });
             } catch (e) { /* kein Sprung – Reiter und Abschnitt stehen trotzdem richtig */ }
         });

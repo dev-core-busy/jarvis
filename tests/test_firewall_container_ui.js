@@ -89,11 +89,24 @@ pruefe(!!h3 && h3.getAttribute('data-i18n') === 'profile.section_firewall' && h3
 pruefe(!!hdr && hdr.classList.contains('kb-collapse-header') && hdr.classList.contains('is-collapsed')
        && !!echt.getElementById('prof-sect-fw-tog') && !!body && body.style.display === 'none',
        'Container startet zugeklappt (wie die Nachbarn)');
+// Seit 2026-12-11 steht jede Gruppe in einem eigenen, einzeln klappbaren
+// Unter-Container (.kb-unterabschnitt wie in den System-Einstellungen); dessen
+// Kopf traegt die Ueberschrift, die Gruppe selbst keine zweite.
+const UNTER = { 'fw-egress': ['egress', 'fw.egress_titel'], 'rdp-schalter': ['rdp', 'rdp.titel'], 'ausgangsfilter': ['af', 'af.titel'] };
+const unterReihe = body ? Array.from(body.querySelectorAll(':scope > .kb-unterabschnitt'))
+    .map((u) => { const h = u.querySelector(':scope > .kb-collapse-header'); return h ? h.id : '?'; }) : [];
+pruefe(unterReihe.join(',') === 'prof-sub-egress-hdr,prof-sub-rdp-hdr,prof-sub-af-hdr',
+       'drei Unter-Container in dieser Reihenfolge: Internet-Sperre, RDP, Ausgangsfilter', unterReihe.join(','));
+pruefe(!!body && body.querySelectorAll(':scope > .tuning-group').length === 0, 'keine Gruppe steht mehr lose im Container');
 for (const [gid, ids] of Object.entries(GRUPPEN)) {
     const g = echt.getElementById(gid);
-    pruefe(!!g && !!body && body.contains(g) && g.classList.contains('tuning-group')
-           && !!g.querySelector('h4.tuning-group-title[data-i18n]'),
-           'Gruppe #' + gid + ' steht im Container, mit eigener Ueberschrift');
+    const [k, key] = UNTER[gid];
+    const uh = echt.getElementById('prof-sub-' + k + '-hdr'), ub = echt.getElementById('prof-sub-' + k + '-body');
+    const h4 = uh ? uh.querySelector('h4') : null;
+    pruefe(!!g && !!body && !!ub && body.contains(ub) && ub.contains(g) && g.classList.contains('tuning-group')
+           && !!h4 && h4.getAttribute('data-i18n') === key && !g.querySelector('.tuning-group-title')
+           && uh.classList.contains('is-collapsed') && ub.style.display === 'none' && !!echt.getElementById('prof-sub-' + k + '-tog'),
+           'Gruppe #' + gid + ' steht zugeklappt im Unter-Container mit Ueberschrift ' + key);
     const fehlt = ids.filter((id) => !(g && g.contains(echt.getElementById(id))));
     pruefe(fehlt.length === 0, '  … mit ihren Bedienelementen', fehlt.join(', '));
 }
@@ -131,6 +144,7 @@ function laufe(n, f, eltern) {
 const istAufruf = (n, name) => n.type === 'CallExpression' && n.callee.type === 'MemberExpression'
     && !n.callee.computed && n.callee.property.name === name;
 let collapseDrin = false, collapseGefunden = false;
+const unterDrin = {};
 const unattBloecke = [], fwBloecke = [];
 laufe(ast, (n, eltern) => {
     if (n.type === 'FunctionDeclaration' && n.id && n.id.name === '_initProfilesCollapse') {
@@ -140,6 +154,9 @@ laufe(ast, (n, eltern) => {
             const w = {};
             m.properties.forEach((p) => { if (p.key && p.value && p.value.type === 'Literal') w[p.key.name] = p.value.value; });
             if (w.hdr === 'prof-sect-fw-hdr' && w.body === 'prof-sect-fw-body' && w.tog === 'prof-sect-fw-tog') collapseDrin = true;
+            ['egress', 'rdp', 'af'].forEach((k) => {
+                if (w.hdr === 'prof-sub-' + k + '-hdr' && w.body === 'prof-sub-' + k + '-body' && w.tog === 'prof-sub-' + k + '-tog') unterDrin[k] = true;
+            });
         }, []);
     }
     // Der Block, in dem ein Aufruf als Anweisung steht (naechster BlockStatement-Vorfahr)
@@ -149,6 +166,8 @@ laufe(ast, (n, eltern) => {
 }, []);
 pruefe(collapseGefunden, 'Positivkontrolle: _initProfilesCollapse gefunden');
 pruefe(collapseDrin, 'der Container klappt ueber _initProfilesCollapse (gemerkter Zustand)');
+pruefe(['egress', 'rdp', 'af'].every((k) => unterDrin[k]), 'jeder Unter-Container klappt ueber _initProfilesCollapse',
+       Object.keys(unterDrin).join(','));
 pruefe(unattBloecke.length >= 2, 'Positivkontrolle: onShowUnattended an mindestens zwei Stellen (Klick + Oeffnen)',
        String(unattBloecke.length));
 const ohne = unattBloecke.filter((b) => !b || fwBloecke.indexOf(b) < 0);
@@ -232,8 +251,8 @@ const egress = (rufe) => rufe.filter((r) => r.pfad === '/api/security/egress');
         if (!I[l][k]) leer.push(l + ':' + k);
     }));
     pruefe(leer.length === 0, 'neue Schluessel in allen vier Sprachen', leer.join(', '));
-    const gruppe = echt.getElementById('fw-egress');
-    const t4 = gruppe ? gruppe.querySelector('h4').getAttribute('data-i18n') : '';
+    const kopf4 = echt.querySelector('#prof-sub-egress-hdr h4');
+    const t4 = kopf4 ? kopf4.getAttribute('data-i18n') : '';
     pruefe(t4 === 'fw.egress_titel', 'Ueberschrift der Internet-Sperre benutzt den neuen Schluessel', t4);
     const alt = ['de', 'en', 'fr', 'nl'].filter((l) => /Tabelle oben|table above|tableau ci-dessus|tabel hierboven/
         .test(I[l]['security.eg_intro'] || ''));

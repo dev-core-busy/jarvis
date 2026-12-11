@@ -64,8 +64,12 @@ PROBEN_HTML = [
     ("Container ohne eigenen Kopf (wieder in den System-Einstellungen)",
      'id="prof-sect-pakete-hdr"', 'id="prof-sect-pakete-hdr-alt"', 1),
     ("Titel ohne i18n-Schluessel", '<h3 data-i18n="profile.section_pakete">', "<h3>", 1),
-    ("AIDE-Gruppe ohne eigene Ueberschrift", '<h4 class="tuning-group-title" data-i18n="security.section_aide">',
-     '<h4 class="tuning-group-title">', 1),
+    # Seit 2026-12-11 traegt der Unter-Container die Ueberschrift
+    ("AIDE-Gruppe ohne eigene Ueberschrift", '<h4 data-i18n="security.section_aide">', '<h4>', 1),
+    ("Unter-Container startet offen", '<div id="prof-sub-upd-body" class="kb-collapse-body" style="display:none;">',
+     '<div id="prof-sub-upd-body" class="kb-collapse-body">', 1),
+    ("Gruppe lose im Container", '<div class="kb-unterabschnitt">\n                                    <div class="kb-section-header kb-collapse-header is-collapsed" id="prof-sub-aide-hdr">',
+     '<div class="tuning-group"></div><div class="kb-unterabschnitt">\n                                    <div class="kb-section-header kb-collapse-header is-collapsed" id="prof-sub-aide-hdr">', 1),
 ]
 
 

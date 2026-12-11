@@ -47,8 +47,17 @@ PROBEN = [
      "(prof-sect-fw). IDs sec-egress-* unveraendert. -->",
      "(prof-sect-fw). IDs sec-egress-* unveraendert. -->"
      '<details class="sec-sub" data-sub="egress"><button id="sec-egress-setup"></button></details>', 1),
+    # Seit 2026-12-11 traegt der Kopf des Unter-Containers die Ueberschrift
     ("Gruppe Internet-Sperre ohne Ueberschrift", "html",
-     '<h4 class="tuning-group-title" data-i18n="fw.egress_titel">', '<h4>', 1),
+     '<h4 data-i18n="fw.egress_titel">', '<h4>', 1),
+    ("Unter-Container RDP startet offen", "html",
+     '<div id="prof-sub-rdp-body" class="kb-collapse-body" style="display:none;">',
+     '<div id="prof-sub-rdp-body" class="kb-collapse-body">', 1),
+    ("Ausgangsfilter lose im Container", "html",
+     '<div id="prof-sub-af-body" class="kb-collapse-body" style="display:none;">',
+     '<div id="prof-sub-af-body" class="kb-collapse-body" style="display:none;"></div><div>', 1),
+    ("Unter-Container Ausgangsfilter klappt nicht", "app",
+     "                { hdr: 'prof-sub-af-hdr', body: 'prof-sub-af-body', tog: 'prof-sub-af-tog' },\n", "", 1),
     ("SSH-Netze in den Firewall-Container verschoben", "html",
      '<div id="prof-sect-fw-body" class="kb-collapse-body" style="display:none;">',
      '<div id="prof-sect-fw-body" class="kb-collapse-body" style="display:none;"><div id="sec-ssh-n-test-kopie"></div>', 1),

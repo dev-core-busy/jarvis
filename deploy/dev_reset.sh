@@ -359,45 +359,6 @@ if [ "$ROOTIG" -gt 0 ]; then
     chown -R "$NUTZER":"$NUTZER" "$DIR/.git"
 fi
 
-if [ "$NEUSTART" = "1" ] && [ -n "$BROKER" ] && systemctl cat "$BROKER" >/dev/null 2>&1; then
-    # Broker VOR dem Dienst (Register: so gibt es keinen Moment, in dem das
-    # Backend neuer ist als der Broker). Danach braucht der Socket einige
-    # Sekunden – wer sofort weitermacht, sieht 502.
-    systemctl restart "$BROKER"
-    RC=$?
-    [ "$RC" -eq 0 ] || fehler "Neustart von $BROKER fehlgeschlagen (Exit $RC) – Dienst NICHT neu gestartet"
-    for _ in $(seq 1 30); do
-        systemctl is-active -q "$BROKER" && [ -S "$BROKER_SOCK" ] && break
-        sleep 2
-    done
-    B_AKTIV="$(systemctl is-active "$BROKER")"
-    meldung "$BROKER: $B_AKTIV"
-    [ "$B_AKTIV" = "active" ] || fehler "$BROKER laeuft nach dem Neustart nicht"
-    # Steht die signierte Quelle jetzt auf dem neuen Stand? Die Quelle gehoert
-    # root (kein git im Baum des Dienstbenutzers, Befund K1).
-    if [ -d "$QUELLE_DIR/.git" ]; then
-        Q="$(HOME=/root GIT_CONFIG_NOSYSTEM=1 git -C "$QUELLE_DIR" rev-parse HEAD 2>/dev/null)"
-        SOLL="$(g rev-parse HEAD)"
-        if [ -n "$Q" ] && [ "$Q" = "$SOLL" ]; then
-            meldung "Signierte Quelle (AIDE-Abgleich): ${Q:0:8} = HEAD"
-        else
-            meldung "WARNUNG: signierte Quelle steht auf ${Q:0:8} statt ${SOLL:0:8} – die naechtliche"
-            meldung "  Integritaetspruefung meldet den neuen Code als nicht erklaert. Grund im Journal:"
-            meldung "  journalctl -u $BROKER | grep Broker-Installation"
-        fi
-    fi
-fi
-
-if [ "$NEUSTART" = "1" ]; then
-    systemctl restart "$DIENST"
-    RC=$?
-    [ "$RC" -eq 0 ] || fehler "Neustart von $DIENST fehlgeschlagen (Exit $RC)"
-    sleep 5
-    AKTIV="$(systemctl is-active "$DIENST")"
-    meldung "$DIENST: $AKTIV"
-    [ "$AKTIV" = "active" ] || fehler "$DIENST laeuft nach dem Neustart nicht"
-fi
-
 fi
 
 # ── Wiederherstellen (--wiederherstellen) ─────────────────────────────────
@@ -479,6 +440,54 @@ if [ "$WIEDERHER" = "1" ]; then
         meldung "$R2 root-eigene Datei(en) in .git nach dem Auspacken - richtiggestellt."
     fi
     meldung "Abweichungen jetzt: $(g status --porcelain | grep -c . || true) (der Arbeitsstand ist zurueck)"
+fi
+
+# ── Neustart (Broker, dann Dienst) – IMMER als letzter Schritt ─────────────
+# ⚠ WARUM HIER UND NICHT IM RESET-ZWEIG (2026-12-11). Bis dahin stand der
+# Neustart direkt nach dem Reset, also VOR dem Wiederherstellen: bei
+# `--uebernehmen --wiederherstellen` liefen Broker und Dienst danach mit dem
+# Code von HEAD, waehrend auf der Platte der zurueckgelegte Arbeitsstand lag
+# (DEV, c+p d374f26d: fernzugang.py/ueberwachung.py, von Hand nachgestartet).
+# `--wiederherstellen` allein startete gar nicht neu, obwohl die Hilfe
+# `--kein-neustart` dafuer anbietet. Ein Neustart gilt dem Stand, der am Ende
+# auf der Platte liegt – also nach JEDEM Schritt, der dort schreibt.
+if [ "$NEUSTART" = "1" ] && [ -n "$BROKER" ] && systemctl cat "$BROKER" >/dev/null 2>&1; then
+    # Broker VOR dem Dienst (Register: so gibt es keinen Moment, in dem das
+    # Backend neuer ist als der Broker). Danach braucht der Socket einige
+    # Sekunden – wer sofort weitermacht, sieht 502.
+    systemctl restart "$BROKER"
+    RC=$?
+    [ "$RC" -eq 0 ] || fehler "Neustart von $BROKER fehlgeschlagen (Exit $RC) – Dienst NICHT neu gestartet"
+    for _ in $(seq 1 30); do
+        systemctl is-active -q "$BROKER" && [ -S "$BROKER_SOCK" ] && break
+        sleep 2
+    done
+    B_AKTIV="$(systemctl is-active "$BROKER")"
+    meldung "$BROKER: $B_AKTIV"
+    [ "$B_AKTIV" = "active" ] || fehler "$BROKER laeuft nach dem Neustart nicht"
+    # Steht die signierte Quelle jetzt auf dem neuen Stand? Die Quelle gehoert
+    # root (kein git im Baum des Dienstbenutzers, Befund K1).
+    if [ -d "$QUELLE_DIR/.git" ]; then
+        Q="$(HOME=/root GIT_CONFIG_NOSYSTEM=1 git -C "$QUELLE_DIR" rev-parse HEAD 2>/dev/null)"
+        SOLL="$(g rev-parse HEAD)"
+        if [ -n "$Q" ] && [ "$Q" = "$SOLL" ]; then
+            meldung "Signierte Quelle (AIDE-Abgleich): ${Q:0:8} = HEAD"
+        else
+            meldung "WARNUNG: signierte Quelle steht auf ${Q:0:8} statt ${SOLL:0:8} – die naechtliche"
+            meldung "  Integritaetspruefung meldet den neuen Code als nicht erklaert. Grund im Journal:"
+            meldung "  journalctl -u $BROKER | grep Broker-Installation"
+        fi
+    fi
+fi
+
+if [ "$NEUSTART" = "1" ]; then
+    systemctl restart "$DIENST"
+    RC=$?
+    [ "$RC" -eq 0 ] || fehler "Neustart von $DIENST fehlgeschlagen (Exit $RC)"
+    sleep 5
+    AKTIV="$(systemctl is-active "$DIENST")"
+    meldung "$DIENST: $AKTIV"
+    [ "$AKTIV" = "active" ] || fehler "$DIENST laeuft nach dem Neustart nicht"
 fi
 
 bestand

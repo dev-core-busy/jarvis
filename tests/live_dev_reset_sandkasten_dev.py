@@ -26,6 +26,10 @@ Dienstbenutzer) - nie gegen /opt/jarvis:
      die signierte Quelle (AIDE-Abgleich) auf dem neuen HEAD steht – bei einer
      alten Quelle eine WARNUNG; ohne Broker (--broker "") kein Broker-Neustart.
      systemctl ist dafuer ein Ersatz im PATH, der jeden Aufruf mitschreibt.
+  5b. Neustart als LETZTER Schritt (seit 2026-12-11): mit --wiederherstellen
+     (mit und ohne --uebernehmen) sehen Broker und Dienst beim Neustart den
+     zurueckgelegten Arbeitsstand – der Ersatz schreibt den Dateiinhalt im
+     Augenblick des Neustarts mit.
 
 Aufruf AUF DEV als root (das Skript verlangt root und eine root-eigene Kopie):
     python3 /opt/jarvis/tests/live_dev_reset_sandkasten_dev.py [--skript <pfad>]
@@ -203,9 +207,14 @@ try:
     ERSATZ = BASIS / "bin"
     ERSATZ.mkdir()
     PROTO = BASIS / "systemctl.log"
+    # PROBE_DATEI gesetzt: jeder Neustart schreibt mit, welchen Inhalt die Datei
+    # IN DIESEM AUGENBLICK hat – so laesst sich die Reihenfolge Wiederherstellen
+    # -> Neustart messen, nicht nur, dass neu gestartet wurde.
+    INHALT = BASIS / "systemctl-inhalt.log"
     (ERSATZ / "systemctl").write_text(
         "#!/bin/bash\necho \"$*\" >> %s\n"
-        "case \"$1\" in is-active) [ \"$2\" = -q ] || echo active; exit 0 ;; esac\nexit 0\n" % PROTO)
+        "[ \"$1\" = restart ] && [ -n \"${PROBE_DATEI:-}\" ] && echo \"$2 $(cat \"$PROBE_DATEI\")\" >> %s\n"
+        "case \"$1\" in is-active) [ \"$2\" = -q ] || echo active; exit 0 ;; esac\nexit 0\n" % (PROTO, INHALT))
     os.chmod(ERSATZ / "systemctl", 0o755)
     SOCK = BASIS / "broker.sock"
     so = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -224,12 +233,15 @@ try:
         print("ABBRUCH: Sandkasten-Quelle nicht angelegt")
         sys.exit(2)
 
-    def neustart_lauf(*extra):
+    def neustart_lauf(*extra, modus=("--uebernehmen",), probe=None):
         PROTO.write_text("")
+        INHALT.write_text("")
         env = dict(ENV_ABLAGE, PATH="%s:%s" % (ERSATZ, os.environ.get("PATH", "")),
                    JARVIS_BROKER_CACHE=str(QUELLE / "q"), JARVIS_BROKER_SOCK=str(SOCK))
-        r = subprocess.run([str(KOPIE), "--dir", str(BAUM), "--dienst", "probe-dienst.service",
-                            "--uebernehmen"] + list(extra), capture_output=True, text=True, env=env)
+        if probe:
+            env["PROBE_DATEI"] = str(probe)
+        r = subprocess.run([str(KOPIE), "--dir", str(BAUM), "--dienst", "probe-dienst.service"]
+                           + list(modus) + list(extra), capture_output=True, text=True, env=env)
         aus = r.stdout + r.stderr
         ARCHIVE.extend(re.findall(r"gesichert: (\S+\.tgz)", aus))
         return r.returncode, aus, [z for z in PROTO.read_text().splitlines() if z.startswith("restart")]
@@ -251,6 +263,39 @@ try:
           code == 0 and "WARNUNG: signierte Quelle steht auf" in aus and "journalctl" in aus, aus[-500:])
     code, aus, neu_st = neustart_lauf("--broker", "")
     check("--broker \"\": nur der Dienst wird neu gestartet", neu_st == ["restart probe-dienst.service"], str(neu_st))
+
+    # 5b. Neustart NACH dem Wiederherstellen (Vorfall DEV 2026-12-11, c+p d374f26d):
+    # Broker und Dienst muessen den ZURUECKGELEGTEN Stand sehen, nicht HEAD.
+    print("\n5b. Neustart nach dem Wiederherstellen")
+    ARBEIT = BAUM / "neu.txt"
+
+    def arbeitsstand():
+        ARBEIT.write_text("ARBEITSSTAND\n", encoding="utf-8")
+        os.chown(ARBEIT, pw.pw_uid, pw.pw_gid)
+
+    def gesehen():
+        return [z for z in INHALT.read_text().splitlines() if z.strip()]
+
+    soll = ["probe-broker.service ARBEITSSTAND", "probe-dienst.service ARBEITSSTAND"]
+    arbeitsstand()
+    code, aus, neu_st = neustart_lauf("--broker", "probe-broker.service",
+                                      modus=("--uebernehmen", "--wiederherstellen"), probe=ARBEIT)
+    check("5b Positivkontrolle: Reset lief und der Arbeitsstand ist zurueck",
+          code == 0 and "HEAD nachher:" in aus and "BYTE-GLEICH" in aus
+          and ARBEIT.read_text(encoding="utf-8") == "ARBEITSSTAND\n", "Exit %s\n%s" % (code, aus[-600:]))
+    check("5b --uebernehmen --wiederherstellen: je EIN Neustart, Broker vor Dienst",
+          neu_st == ["restart probe-broker.service", "restart probe-dienst.service"], str(neu_st))
+    check("⚠ 5b beide Neustarts sehen den ZURUECKGELEGTEN Stand, nicht HEAD", gesehen() == soll, str(gesehen()))
+    # --wiederherstellen allein: Baum auf HEAD, die neueste Sicherung zurueck
+    als_nutzer("git", "checkout", "-q", "--", "neu.txt", cwd=BAUM)
+    if ARBEIT.read_text(encoding="utf-8") == "ARBEITSSTAND\n":
+        print("ABBRUCH: Baum fuer 5b nicht auf HEAD zurueckgesetzt")
+        sys.exit(2)
+    code, aus, neu_st = neustart_lauf("--broker", "probe-broker.service",
+                                      modus=("--wiederherstellen",), probe=ARBEIT)
+    check("5b --wiederherstellen allein: zurueckgeholt UND danach neu gestartet",
+          code == 0 and "BYTE-GLEICH" in aus and gesehen() == soll, "Exit %s %s\n%s" % (code, gesehen(), aus[-500:]))
+    als_nutzer("git", "checkout", "-q", "--", "neu.txt", cwd=BAUM)
     so.close()
     shutil.rmtree(QUELLE, ignore_errors=True)
 

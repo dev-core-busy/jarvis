@@ -267,6 +267,16 @@ _laden() {
 # Regel OHNE Protokollzeile. Auf DEV waren das 110 von 127 Zeilen in fuenf Tagen:
 # der Kernel schliesst eine verwaiste Verbindung (ohne Benutzer) und wiederholt
 # das FIN – im Sperrmodus haette die Ueberwachung dafuer taeglich gewarnt.
+# Nachzuegler (seit 2026-12-11): ein TCP-Paket OHNE SYN, das conntrack fuer NEU
+# haelt. Mit nf_conntrack_tcp_loose=1 (Vorgabe) ist das nicht `invalid`, sondern
+# eine aufgegriffene Verbindung – der Kernel wiederholt die letzten Daten einer
+# Verbindung, deren Gegenstelle laengst weg und deren conntrack-Eintrag abgelaufen
+# ist (ECHT 11.12.: viermal ACK+PSH von Port 443 an den Client-Port, ohne Benutzer).
+# Aus so einem Paket entsteht nie eine neue Verbindung des Servers. Die Regel steht
+# HINTER Freigaben und Blockaden: eine freigegebene Verbindung, deren Eintrag
+# verloren ging, darf weiter aufgegriffen werden; nur die Protokollzeile entfaellt,
+# das Urteil (policy) bleibt dasselbe wie ohne die Regel. Bewusst OHNE Kommentar:
+# backend/broker/ausgang.py zaehlt Freigaben/Blockaden an " accept|drop comment ".
 _regeln_text() {
     local policy praefix r n
     # policy und das Urteil ueber `ct state invalid` sind je Modus dasselbe Wort
@@ -285,6 +295,7 @@ _regeln_text() {
     echo "        ct state invalid counter $policy"
     for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done
     for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done
+    echo "        ct state new tcp flags & syn == 0 counter $policy"
     echo "        limit rate $LOG_RATE log prefix \"$praefix\" flags skuid"
     echo "    }"
     # Nur Antworten auf eigene Anfragen. Auch ohne Namensfreigabe: die Oberflaeche

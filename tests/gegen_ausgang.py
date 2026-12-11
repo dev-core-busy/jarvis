@@ -28,15 +28,19 @@ VERFAELSCHUNGEN = {
     "Log-Regel vor den Freigaben": (
         '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
         '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
+        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'
         '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n',
         '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n'
         '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
-        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'),
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
+        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'),
     "Log-Regel vor den Blockaden": (
         '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
+        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'
         '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n',
         '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n'
-        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'),
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
+        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'),
     "Sperre ohne drop": ('policy="drop"; praefix="$PRAEFIX_DROP"', 'policy="accept"; praefix="$PRAEFIX_DROP"'),
     "Vorgabe sperre statt protokoll": ('MODUS="protokoll"\nREGELN=()', 'MODUS="sperre"\nREGELN=()'),
     "alle mit * erlaubt": ('[[ "$benutzer" != "alle" || "$ziele" != "*" ]] ||', 'true ||'),
@@ -76,6 +80,18 @@ VERFAELSCHUNGEN = {
     "Abbaupakete wieder im Protokoll": ('    echo "        ct state invalid counter $policy"\n', ''),
     "Abbaupakete im Sperrmodus durchgelassen": ('ct state invalid counter $policy"', 'ct state invalid counter accept"'),
     "invalid-Regel verwirft auch neue": ('ct state invalid counter $policy"', 'ct state invalid,new counter $policy"'),
+    # Nachzuegler (2026-12-11): TCP ohne SYN, das conntrack fuer neu haelt
+    "Nachzuegler wieder im Protokoll": ('    echo "        ct state new tcp flags & syn == 0 counter $policy"\n', ''),
+    "Nachzuegler im Sperrmodus durchgelassen": ('syn == 0 counter $policy"', 'syn == 0 counter accept"'),
+    "Nachzuegler-Regel trifft auch SYN": ('ct state new tcp flags & syn == 0 counter', 'ct state new counter'),
+    "Nachzuegler ungezaehlt": ('syn == 0 counter $policy"', 'syn == 0 $policy"'),
+    "Nachzuegler vor den Freigaben": (
+        '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
+        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n',
+        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'
+        '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'),
     "anhaengen statt ersetzen": ('    echo "delete table inet $TABELLE"\n', ''),
     # udp/tcp (2026-12-06)
     "udp/tcp abgewiesen": ('            tcp|udp|icmp|udp/tcp) ;;\n', '            tcp|udp|icmp) ;;\n'),

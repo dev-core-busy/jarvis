@@ -159,7 +159,7 @@ def wirkung(r):
 
 
 inhalt = [r for r in regeln if wirkung(r) and re.search(r"\bz\d+$", str(r.get("comment") or ""))]
-offen = [r for r in regeln[3:-1]]      # zwischen lo/established/invalid und Log-Regel
+offen = [r for r in regeln[3:-2]]      # zwischen lo/established/invalid und Nachzuegler/Log-Regel
 check("Positivkontrolle: Freigaben und Blockade stehen zwischen Anfang und Log-Regel", len(offen) >= 5, str(len(offen)))
 check("jede dieser Regeln traegt eine Zeilenmarke", all(re.search(r"\bz\d+$", str(r.get("comment") or "")) for r in offen),
       str([r.get("comment") for r in offen]))
@@ -171,8 +171,8 @@ check("Zeilen = Zeilen der Datei (3, 6, 7, 8)", marken == [3, 6, 7, 8], str(mark
 z6 = [r for r in inhalt if r["comment"].endswith(" z6")]
 check("Zeile mit Name UND Adresse ergibt mehrere Regeln, alle mit z6", len(z6) >= 2, str(len(z6)))
 check("Kommentar beginnt mit dem Benutzer", all(r["comment"].split()[0] == "nobody" for r in z6))
-check("lo/established/Log-Regel tragen keine Zeilenmarke",
-      not any(re.search(r"\bz\d+$", str(r.get("comment") or "")) for r in regeln[:3] + regeln[-1:]))
+check("lo/established/invalid/Nachzuegler/Log-Regel tragen keine Zeilenmarke",
+      not any(re.search(r"\bz\d+$", str(r.get("comment") or "")) for r in regeln[:3] + regeln[-2:]))
 
 # ── [2] Broker: Zuordnung der Zaehler ──────────────────────────────────────
 print("[2] Broker ordnet Zaehler der Zeile zu")

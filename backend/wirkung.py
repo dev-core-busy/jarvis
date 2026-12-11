@@ -727,7 +727,7 @@ class _Offen:
     werkzeug: str
     klasse: str
     angelegt: float = field(default=0.0)
-    # Anonymisierer: "Ausgeblendet ausführen" geklickt (nur sinnvoll, wenn die
+    # Anonymisierer: "Anonymisiert ausführen" geklickt (nur sinnvoll, wenn die
     # Karte einen Datenschutz-Hinweis trug).
     ausblenden: bool = field(default=False)
 
@@ -738,7 +738,48 @@ _offen: dict[str, _Offen] = {}
 # schreiben, und das Ziel, dessen Rueckfrage-Schalter gilt. Confluence hat kein
 # schreibendes Werkzeug (nur den Knopf "Destillat nach Confluence", geprueft im
 # Endpunkt selbst).
-ANONYM_ZIELE = {"jira_add_comment": "jira", "jira_create_issue": "jira"}
+# WARUM E-Mail (ECHT 2026-12-11): der Anonymisierer schuetzt nur den Weg zum
+# Modell, Werkzeugargumente werden demaskiert. Eine Mail an eine Gmail-Adresse
+# ging mit Name und Geburtsdatum hinaus, und die Karte bot – anders als bei
+# Jira – keinen Weg, sie anonymisiert zu senden.
+ANONYM_ZIELE = {"jira_add_comment": "jira", "jira_create_issue": "jira",
+                "email_senden": "email", "email_antworten": "email",
+                "email_weiterleiten": "email", "google_gmail": "email"}
+
+# Felder, die geprueft und anonymisiert werden; fehlt das Werkzeug hier, gelten
+# alle Argumente. Bei E-Mail NUR Betreff und Text: eine Empfaengeradresse ist
+# selbst eine erkannte Angabe – sie stuende auf jeder Karte im Hinweis, und
+# anonymisiert ginge die Mail an «EMAIL_1». Kennungen und Anhangspfade ebenso.
+ANONYM_FELDER: dict[str, tuple] = {
+    "email_senden": ("betreff", "text"),
+    "email_antworten": ("text",),
+    "email_weiterleiten": ("text",),
+    "google_gmail": ("subject", "body"),
+}
+
+
+def anonym_unveraendert(name: str, args: dict) -> list:
+    """Was beim Anonymisieren UNVERAENDERT hinausgeht und die Karte deshalb
+    nennt: ``anhaenge`` (Dateien lassen sich nicht maskieren) und
+    ``weitergeleitet`` (die Originalnachricht einer Weiterleitung)."""
+    if ANONYM_ZIELE.get(name) != "email":
+        return []
+    raus = []
+    anh = (args or {}).get("anhaenge")
+    if (isinstance(anh, (list, tuple)) and anh) or (isinstance(anh, str) and anh.strip()):
+        raus.append("anhaenge")
+    if name == "email_weiterleiten":
+        raus.append("weitergeleitet")
+    return raus
+
+
+def _anonym_teil(name: str, args: dict) -> dict:
+    """Der Teil von ``args``, den Rueckfrage und Anonymisieren betreffen."""
+    felder = ANONYM_FELDER.get(name)
+    args = args or {}
+    if felder is None:
+        return dict(args)
+    return {k: args[k] for k in felder if k in args}
 
 
 async def datenschutz_pruefen(name: str, args: dict) -> dict | None:
@@ -746,7 +787,8 @@ async def datenschutz_pruefen(name: str, args: dict) -> dict | None:
     dafuer an steht und ``args`` erkannte Angaben enthaelt – sonst ``None``.
 
     Ein Fehler der Erkennung ergibt ``None`` (die Freigabekarte erscheint
-    ohnehin; fail-closed waere hier eine Funktionssperre fuer Jira)."""
+    ohnehin; fail-closed waere hier eine Funktionssperre fuer Jira).
+    Geprueft wird nur ``_anonym_teil`` (bei E-Mail Betreff und Text)."""
     ziel = ANONYM_ZIELE.get(name)
     if not ziel:
         return None
@@ -754,7 +796,10 @@ async def datenschutz_pruefen(name: str, args: dict) -> dict | None:
         from backend import anonymisierer
         if not anonymisierer.ziel_rueckfrage(ziel):
             return None
-        arten = await anonymisierer.pruefen(args or {})
+        teil = _anonym_teil(name, args)
+        if not teil:
+            return None
+        arten = await anonymisierer.pruefen(teil)
         return arten or None
     except Exception as e:  # noqa: BLE001
         print(f"[H9] Datenschutz-Pruefung fuer {name} fehlgeschlagen: {type(e).__name__}: {e}",
@@ -762,12 +807,14 @@ async def datenschutz_pruefen(name: str, args: dict) -> dict | None:
         return None
 
 
-async def _ausblenden(exec_args: dict) -> None:
-    """Erkannte Angaben in ``exec_args`` einweg durch Platzhalter ersetzen."""
+async def _ausblenden(name: str, exec_args: dict) -> None:
+    """Erkannte Angaben in ``exec_args`` einweg durch Platzhalter ersetzen –
+    nur in den Feldern aus ``_anonym_teil``; alle anderen bleiben unberuehrt."""
     from backend import anonymisierer
-    neu = await anonymisierer.einweg(dict(exec_args))
-    exec_args.clear()
-    exec_args.update(neu)
+    teil = _anonym_teil(name, exec_args)
+    if not teil:
+        return
+    exec_args.update(await anonymisierer.einweg(teil))
 
 
 @dataclass(frozen=True)
@@ -953,7 +1000,7 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
             # Ohne Oberflaeche kann niemand gefragt werden: erkannte Angaben
             # gehen dann ausgeblendet hinaus (die vorsichtige Seite).
             if datenschutz:
-                await _ausblenden(exec_args)
+                await _ausblenden(name, exec_args)
                 print(f"[H9] {name}: Lauf ohne Oberflaeche – erkannte Angaben "
                       f"ausgeblendet ({', '.join(sorted(datenschutz))})", flush=True)
             return None
@@ -998,7 +1045,9 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
             "pflicht": pflichtfelder(name),
             "frist_s": FRIST_S,
             "agent_id": kanal.agent_id,
-            **({"datenschutz": {"arten": datenschutz}} if datenschutz else {}),
+            **({"datenschutz": {"arten": datenschutz,
+                                "unveraendert": anonym_unveraendert(name, args)}}
+               if datenschutz else {}),
         }):
             erledigt_grund = "nicht_zustellbar"
             return hinweis_nicht_zustellbar(name)
@@ -1046,7 +1095,7 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
                   f"Pflichtfeld(er) leer {fehlt} – NICHT ausgefuehrt", flush=True)
             return hinweis_pflicht_fehlt(name, fehlt)
         if datenschutz and eintrag.ausblenden:
-            await _ausblenden(exec_args)
+            await _ausblenden(name, exec_args)
             print(f"[H9] {name} fuer '{kanal.username}': erkannte Angaben auf "
                   f"Wunsch ausgeblendet ({', '.join(sorted(datenschutz))})", flush=True)
         return None

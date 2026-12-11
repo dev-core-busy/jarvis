@@ -488,7 +488,33 @@ A.ablegen(lfx)
 check(AF.liste(100) == [], "Schalter Forensik aus: nichts abgelegt")
 
 # ════════════════════════════════════════════════════════════════════════════
-print("[6] Jira-Rueckfrage (wirkung.py)")
+print("[6] Jira-/E-Mail-Rueckfrage (wirkung.py)")
+
+
+def _schema_properties(pfad: str, werkzeug: str):
+    """Parameternamen eines Werkzeugs, am Syntaxbaum gelesen: die Klasse, deren
+    ``name`` (Methode oder Attribut) ``werkzeug`` liefert, und darin die
+    Schluessel des Dicts unter "properties"."""
+    if not pfad or not (ROOT / pfad).is_file():
+        return None
+    tree = ast.parse((ROOT / pfad).read_text(encoding="utf-8"))
+    for kl in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+        heisst = False
+        for n in ast.walk(kl):
+            if isinstance(n, ast.FunctionDef) and n.name == "name":
+                heisst = any(isinstance(r, ast.Return) and isinstance(r.value, ast.Constant)
+                             and r.value.value == werkzeug for r in ast.walk(n))
+            elif isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "name" for t in n.targets):
+                heisst = heisst or (isinstance(n.value, ast.Constant) and n.value.value == werkzeug)
+            if heisst:
+                break
+        if not heisst:
+            continue
+        for d in (n for n in ast.walk(kl) if isinstance(n, ast.Dict)):
+            for k, v in zip(d.keys, d.values):
+                if isinstance(k, ast.Constant) and k.value == "properties" and isinstance(v, ast.Dict):
+                    return {x.value for x in v.keys if isinstance(x, ast.Constant)}
+    return None
 from backend import wirkung as W  # noqa: E402
 
 
@@ -496,7 +522,7 @@ async def ablauf_wirkung():
     skill(True)
     ds = await W.datenschutz_pruefen("jira_add_comment", {"key": "PRJA-1", "body": "Anna Schulz, " + IBAN})
     check(ds == {"PERSON": 1, "IBAN": 1}, "Treffer je Art fuer ein Jira-Werkzeug", ds)
-    check(await W.datenschutz_pruefen("email_senden", {"body": "Anna Schulz"}) is None,
+    check(await W.datenschutz_pruefen("shell", {"command": "echo Anna Schulz"}) is None,
           "anderes Werkzeug: keine Pruefung")
     skill(True, jira_rueckfrage=False)
     check(await W.datenschutz_pruefen("jira_add_comment", {"body": "Anna Schulz"}) is None,
@@ -505,9 +531,60 @@ async def ablauf_wirkung():
     check(await W.datenschutz_pruefen("jira_add_comment", {"body": "Anna Schulz"}) is None, "Skill aus: keine Pruefung")
     skill(True)
     ea = {"key": "PRJA-1", "body": "Anna Schulz, " + IBAN}
-    await W._ausblenden(ea)
+    await W._ausblenden("jira_add_comment", ea)
     check(ea["key"] == "PRJA-1" and "Anna Schulz" not in ea["body"] and IBAN not in ea["body"]
           and "«PERSON_1»" in ea["body"], "ausgeblendet: Platzhalter in den Ausfuehrungsargumenten", ea)
+
+    # ── E-Mail (ECHT 2026-12-11: Name + Datum an eine Gmail-Adresse, ohne Rueckfrage)
+    adr = "anna.muster@beispiel.de"
+    mail = {"an": adr, "cc": "max@beispiel.de", "betreff": "Angebot fuer Anna Schulz",
+            "text": "Gruesse\nfuer und von Anna Schulz, " + IBAN, "anhaenge": ["/tmp/x_Anna_Schulz.pdf"]}
+    # Positivkontrolle: ueber ALLE Argumente zaehlte die Adresse mit – sonst
+    # waere die Feldauswahl unten trivial wahr.
+    voll = await A.pruefen(dict(mail))
+    check(voll.get("EMAIL", 0) >= 1, "Positivkontrolle: Empfaengeradresse ist selbst eine erkannte Angabe", voll)
+    ds = await W.datenschutz_pruefen("email_senden", dict(mail))
+    check(ds == {"PERSON": 1, "IBAN": 1}, "E-Mail: nur Betreff und Text geprueft, Adressen nicht", ds)
+    check(await W.datenschutz_pruefen("email_senden", {"an": adr, "betreff": "Hallo", "text": "bis morgen"}) is None,
+          "E-Mail ohne Angaben im Text: kein Hinweis (die Adresse allein loest ihn nicht aus)")
+    check(await W.datenschutz_pruefen("email_antworten", {"mail_id": "AAMk1", "text": "Danke, Anna Schulz"})
+          == {"PERSON": 1}, "email_antworten: Text geprueft")
+    check(await W.datenschutz_pruefen("email_weiterleiten", {"mail_id": "AAMk1", "an": adr, "text": "zur Info"})
+          is None, "email_weiterleiten: Adresse allein loest nichts aus")
+    check(await W.datenschutz_pruefen("google_gmail", {"action": "send_mail", "to": adr, "subject": "x",
+                                                       "body": "Anna Schulz"}) == {"PERSON": 1},
+          "google_gmail: subject/body geprueft, to nicht")
+    skill(True, email_rueckfrage=False)
+    check(await W.datenschutz_pruefen("email_senden", dict(mail)) is None,
+          "Schalter E-Mail-Rueckfrage aus: keine Pruefung")
+    check(await W.datenschutz_pruefen("jira_add_comment", {"body": "Anna Schulz"}) == {"PERSON": 1},
+          "Schalter E-Mail aus laesst Jira unberuehrt")
+    skill(True)
+    em = dict(mail, anhaenge=list(mail["anhaenge"]))
+    await W._ausblenden("email_senden", em)
+    check(em["an"] == adr and em["cc"] == "max@beispiel.de" and em["anhaenge"] == mail["anhaenge"],
+          "anonymisiert: Empfaenger und Anhangspfade unveraendert", em)
+    check("Anna Schulz" not in em["text"] and IBAN not in em["text"] and "«PERSON_1»" in em["text"]
+          and "Anna Schulz" not in em["betreff"], "anonymisiert: Betreff und Text mit Platzhaltern", em)
+    check(W.anonym_unveraendert("email_senden", mail) == ["anhaenge"]
+          and W.anonym_unveraendert("email_senden", {"text": "x"}) == []
+          and W.anonym_unveraendert("email_weiterleiten", {"an": adr}) == ["weitergeleitet"]
+          and W.anonym_unveraendert("jira_add_comment", {"anhaenge": ["a"]}) == [],
+          "Karte nennt, was unveraendert hinausgeht (Anhaenge, weitergeleitete Nachricht)")
+    # Regel: jedes Feld aus ANONYM_FELDER ist ein Parameter des Werkzeugs – ein
+    # Tippfehler liesse die Pruefung still leer laufen (``_anonym_teil`` -> {}).
+    schema_quellen = {"email_senden": "skills/email/main.py", "email_antworten": "skills/email/main.py",
+                      "email_weiterleiten": "skills/email/main.py",
+                      "google_gmail": "backend/tools/google_gmail.py"}
+    check(set(W.ANONYM_FELDER) == set(schema_quellen),
+          "Positivkontrolle: Schema-Quelle je Werkzeug aus ANONYM_FELDER bekannt", sorted(W.ANONYM_FELDER))
+    for wz, felder in W.ANONYM_FELDER.items():
+        props = _schema_properties(schema_quellen.get(wz, ""), wz)
+        check(props and all(f in props for f in felder),
+              f"ANONYM_FELDER[{wz}] sind Parameter des Werkzeugs", (felder, sorted(props or [])))
+    for wz, ziel in W.ANONYM_ZIELE.items():
+        if ziel == "email":
+            check(wz in W.ANONYM_FELDER, f"E-Mail-Werkzeug {wz} hat eine Feldauswahl (sonst zaehlte die Adresse)")
 
     # Ganzer Ablauf ueber freigabe(): Karte traegt den Hinweis, Klick "ausgeblendet".
     gesendet = []
@@ -548,6 +625,24 @@ async def ablauf_wirkung():
             W.antwort(karte["id"], "max", ws, True, None)
         erg = await asyncio.wait_for(aufgabe, 5)
         check(erg is None and exec_args["body"] == "Anna Schulz", "Klick 'Ausführen': Klartext bleibt", exec_args)
+        gesendet.clear()
+        exec_args = {"an": "anna.muster@beispiel.de", "betreff": "Ticket", "text": "fuer Anna Schulz",
+                     "anhaenge": ["/tmp/t.pdf"]}
+        aufgabe = asyncio.ensure_future(W.freigabe("email_senden", dict(exec_args), W.AUSSEN, exec_args))
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if any(m.get("type") == "bestaetigung_anfrage" for m in gesendet):
+                break
+        karte = next((m for m in gesendet if m.get("type") == "bestaetigung_anfrage"), None)
+        check(karte is not None and (karte.get("datenschutz") or {}).get("arten") == {"PERSON": 1}
+              and (karte.get("datenschutz") or {}).get("unveraendert") == ["anhaenge"],
+              "E-Mail-Karte traegt Hinweis und nennt die Anhaenge", karte and karte.get("datenschutz"))
+        if karte:
+            W.antwort(karte["id"], "max", ws, True, None, ausblenden=True)
+        erg = await asyncio.wait_for(aufgabe, 5)
+        check(erg is None and exec_args["an"] == "anna.muster@beispiel.de"
+              and "Anna Schulz" not in exec_args["text"] and "«PERSON_1»" in exec_args["text"],
+              "E-Mail 'Anonymisiert ausführen': Text mit Platzhaltern, Empfaenger bleibt", exec_args)
     finally:
         W.kanal_cv.reset(tok)
 
@@ -566,6 +661,85 @@ async def ablauf_wirkung():
 
 
 asyncio.run(ablauf_wirkung())
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[6b] Geburtsdatum neben einem Namen (ECHT 2026-12-11)")
+# Jahre RELATIV zu heute – ein festes Jahr waere eine Zeitbombe (ALTER_MIN).
+import time as _zt  # noqa: E402
+JAHR = _zt.localtime().tm_year
+ALT = f"11.07.{JAHR - 40}"                       # plausibles Geburtsdatum
+FRISCH = f"01.11.{JAHR - R.ALTER_MIN + 1}"       # zu jung: Bearbeitungsdatum
+
+
+def neben(text, namen, jahr=JAHR):
+    tr = []
+    for n in namen:
+        i = text.find(n)
+        if i >= 0:
+            tr.append(R.Treffer(i, i + len(n), "PERSON"))
+    return [text[x.start:x.ende] for x in R.geburtsdatum_neben_namen(text, tr, jahr)]
+
+
+check(neben("fuer und von Anna Schulz, " + ALT, ["Anna Schulz"]) == [ALT],
+      "Positivkontrolle: Datum nach Name und Komma (der Fall von ECHT)")
+check(neben("Anna Schulz (geb. " + ALT[:6] + ALT[-2:] + ")", ["Anna Schulz"]) == [ALT[:6] + ALT[-2:]],
+      "geb. + zweistelliges Jahr")
+check(neben(f"{JAHR - 40}-07-11 Anna Schulz", ["Anna Schulz"]) == [f"{JAHR - 40}-07-11"],
+      "ISO-Datum direkt VOR dem Namen")
+check(neben("Anna Schulz, " + FRISCH + ": eine erste Beta", ["Anna Schulz"]) == [],
+      "Datum juenger als ALTER_MIN Jahre bleibt (Bearbeitungsdatum)")
+check(neben(f"**{FRISCH}** (Anna Schulz): Beta", ["Anna Schulz"]) == [], "Kommentarkopf mit frischem Datum bleibt")
+check(neben(f"Anna Schulz, 11.07.{JAHR - R.ALTER_MAX - 1}", ["Anna Schulz"]) == [], "aelter als ALTER_MAX bleibt")
+check(neben("Anna Schulz hat am " + ALT + " Geburtstag", ["Anna Schulz"]) == [],
+      "Datum mitten im Satz (Woerter dazwischen) bleibt")
+check(neben("Anna Schulz, " + " " * R.NEBEN_MAX + ALT, ["Anna Schulz"]) == [], "zu viel Abstand bleibt")
+check(neben(f"Anna Schulz, 31.13.{JAHR - 40}", ["Anna Schulz"]) == [], "ungueltiges Datum bleibt")
+check(neben("Anna Schulz, " + ALT + ".5", ["Anna Schulz"]) == [], "Teil einer laengeren Zahl bleibt")
+check(neben("Lieferung, " + ALT, []) == [], "ohne Namen kein Treffer")
+# Linear (P4): viele Daten und viele Namen in einem Text.
+_lang = (" Anna Schulz, " + ALT + " und") * 4000
+_t0 = _zt.perf_counter()
+_n = R.geburtsdatum_neben_namen(_lang, [R.Treffer(m.start(), m.end(), "PERSON")
+                                        for m in re.finditer("Anna Schulz", _lang)], JAHR)
+check(len(_n) == 4000 and _zt.perf_counter() - _t0 < 2.0, "4000 Namen x 4000 Daten: linear",
+      (len(_n), round(_zt.perf_counter() - _t0, 2)))
+
+
+async def ablauf_datum():
+    skill(True)
+    # Ueber die ganze Erkennung (Namen aus der Helfer-Attrappe) – wie im Chat.
+    cfg = A.einstellungen()
+    tr = A.Tresor()
+    aus = await A.maskieren_baum("fuer und von Anna Schulz, " + ALT, cfg, tr)
+    check("Anna Schulz" not in aus and ALT not in aus and "«GEBURTSDATUM_1»" in aus,
+          "Name UND Datum maskiert", aus)
+    tr = A.Tresor()
+    aus = await A.maskieren_baum("Anna Schulz, " + FRISCH + ": Beta", cfg, tr)
+    check(FRISCH in aus and "Anna Schulz" not in aus, "frisches Datum bleibt im Klartext", aus)
+    # Kategorie kontakt aus: Datum bleibt.
+    tr = A.Tresor()
+    aus = await A.maskieren_baum("fuer und von Anna Schulz, " + ALT,
+                                 dict(cfg, kategorien=["person"]), tr)
+    check(ALT in aus and "Anna Schulz" not in aus, "Kategorie Kontakt aus: Datum bleibt", aus)
+    # Name nur aus dem Vault bekannt (Namenserkennung aus): Datum geht trotzdem mit.
+    tr = A.Tresor()
+    await A.maskieren_baum("Anna Schulz", cfg, tr)
+    aus = await A.maskieren_baum("von Anna Schulz, " + ALT, dict(cfg, namen_erkennung=False), tr)
+    check(ALT not in aus and "«PERSON_1»" in aus, "Name aus dem Vault nimmt sein Datum mit", aus)
+    # Rueckweg: im Werkzeugargument steht wieder das echte Datum.
+    zur = tr.demaskieren(aus, werkzeug=True)
+    check(ALT in zur and "Anna Schulz" in zur, "Demaskieren setzt Datum und Name wieder ein", zur)
+    # E-Mail-Rueckfrage zaehlt das Datum mit.
+    ds = await W.datenschutz_pruefen("email_senden", {"an": "anna.muster@beispiel.de",
+                                                      "text": "fuer und von Anna Schulz, " + ALT})
+    check(ds == {"PERSON": 1, "GEBURTSDATUM": 1}, "E-Mail-Karte nennt das Geburtsdatum", ds)
+    ea = {"an": "anna.muster@beispiel.de", "text": "fuer und von Anna Schulz, " + ALT}
+    await W._ausblenden("email_senden", ea)
+    check(ALT not in ea["text"] and "Anna Schulz" not in ea["text"],
+          "Anonymisiert ausfuehren: auch das Datum ersetzt", ea)
+
+
+asyncio.run(ablauf_datum())
 
 # ════════════════════════════════════════════════════════════════════════════
 print("[7] Verdrahtung (Regeln am Syntaxbaum)")

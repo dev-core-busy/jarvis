@@ -35089,7 +35089,7 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
         # `aenderungen` sind Korrekturen aus der Karte (nur Empfaenger-Felder,
         # Weissliste `wirkung.AENDERBAR`) – sie kommen aus dem Klick eines
         # Menschen, nicht vom Modell: es kann diese Nachricht nicht erzeugen.
-        # `ausblenden`: Knopf "Ausgeblendet ausführen" (Anonymisierer) – die
+        # `ausblenden`: Knopf "Anonymisiert ausführen" (Anonymisierer) – die
         # erkannten Angaben gehen mit Platzhaltern statt im Klartext hinaus.
         _wirkung.antwort(str(msg.get("id") or ""), _ws_usernames.get(id(ws), ""),
                          ws, msg.get("erlaubt") is True,

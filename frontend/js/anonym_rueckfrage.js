@@ -53,9 +53,9 @@
             d.setAttribute('role', 'dialog');
             d.setAttribute('aria-modal', 'true');
             var h = document.createElement('h3');
-            h.textContent = T('anon.rueckfrage_titel', 'Angaben vor dem Schreiben ausblenden?');
+            h.textContent = T('anon.rueckfrage_titel', 'Angaben vor dem Schreiben anonymisieren?');
             var p = document.createElement('p');
-            p.textContent = T('anon.rueckfrage_text', 'Der Text enthält erkannte Angaben: {liste}. Ausgeblendet werden sie durch Platzhalter ersetzt.')
+            p.textContent = T('anon.rueckfrage_text', 'Der Text enthält erkannte Angaben: {liste}. Anonymisiert werden sie durch Platzhalter ersetzt.')
                 .replace('{liste}', liste(arten));
             var kn = document.createElement('div');
             kn.className = 'anon-dialog-knoepfe';
@@ -76,7 +76,7 @@
             function taste(ev) { if (ev.key === 'Escape') { ev.preventDefault(); zu(null); } }
             knopf('', T('common.cancel', 'Abbrechen'), null);
             knopf('', T('anon.klartext', 'Im Klartext schreiben'), 'klartext');
-            var haupt = knopf('anon-haupt', T('anon.ausgeblendet', 'Ausgeblendet schreiben'), 'ausblenden');
+            var haupt = knopf('anon-haupt', T('anon.ausgeblendet', 'Anonymisiert schreiben'), 'ausblenden');
             d.appendChild(h); d.appendChild(p); d.appendChild(kn);
             huelle.appendChild(d);
             document.body.appendChild(huelle);

@@ -181,6 +181,65 @@ _DATUM = r"(?:\d{1,2}\.\s?\d{1,2}\.\s?(?:19|20)?\d{2}|(?:19|20)\d{2}-\d{2}-\d{2}
 _GEBURT = re.compile(
     r"(?i)\b(?:geb\.|geboren(?:\s+am)?|geburtsdatum|geburtstag|date of birth|dob|born)"
     r"\s*[:=]?\s*(?P<w>" + _DATUM + r")")
+# Datum DIREKT neben einem Namen gilt als Geburtsdatum (ECHT 2026-12-11: "fuer und
+# von <Name>, <Datum>" ging im Klartext an das Modell und per Mail hinaus –
+# ``_GEBURT`` verlangt ein Stichwort). Zwischen Name und Datum duerfen nur Trenner
+# stehen, nach dem Namen auch "geb."/"geboren am"/"born". Ein Datum, das hoechstens
+# ``ALTER_MIN`` Jahre zurueckliegt (oder in der Zukunft liegt), bleibt stehen: in
+# Tickets und Protokollen steht neben einem Namen fast immer ein Bearbeitungsdatum
+# ("Max Mustermann, 01.11.2026: …"). Junge Geburtsdaten deckt weiter ``_GEBURT``
+# (mit Stichwort, ohne Altersgrenze).
+ALTER_MIN = 14
+ALTER_MAX = 120
+NEBEN_MAX = 16          # hoechstens so viele Zeichen zwischen Name und Datum
+_NEBEN_DATUM = re.compile(r"(?<![\d.\-])(?:(?P<t>\d{1,2})\.\s?(?P<m>\d{1,2})\.\s?(?P<j>(?:19|20)?\d{2})"
+                          r"|(?P<ij>(?:19|20)\d{2})-(?P<im>\d{2})-(?P<it>\d{2}))(?![\d.\-]?\d)")
+_TRENNER = r"[\s,;:()\[\]\-–/|*]"
+_LUECKE_NACH = re.compile(_TRENNER + r"*(?:(?:geb\.|geboren(?:\s+am)?|born)" + _TRENNER + r"*)?",
+                          re.IGNORECASE)
+_LUECKE_VOR = re.compile(_TRENNER + r"*")
+
+
+def _geburtsjahr(m: re.Match, jahr: int) -> int | None:
+    """Jahr eines Datumstreffers von ``_NEBEN_DATUM``; ``None`` fuer kein
+    gueltiges Datum. Zweistellig: 19xx, wenn es sonst in der Zukunft laege."""
+    if m.group("ij"):
+        j, mo, t = int(m.group("ij")), int(m.group("im")), int(m.group("it"))
+    else:
+        t, mo, roh = int(m.group("t")), int(m.group("m")), m.group("j")
+        j = int(roh)
+        if len(roh) == 2:
+            j += 2000 if j <= jahr % 100 else 1900
+    if not (1 <= t <= 31 and 1 <= mo <= 12):
+        return None
+    return j
+
+
+def geburtsdatum_neben_namen(text: str, treffer, jahr: int) -> list[Treffer]:
+    """GEBURTSDATUM-Treffer fuer Daten unmittelbar vor oder nach einem
+    PERSON-Treffer aus ``treffer`` (siehe ``ALTER_MIN``). Je Datum werden nur
+    die beiden naechsten Namen angesehen (Suche per bisect, linear im Text)."""
+    personen = sorted((t for t in treffer if t.art == "PERSON"), key=lambda t: t.start)
+    if not text or not personen:
+        return []
+    starts = [p.start for p in personen]
+    enden = sorted(p.ende for p in personen)
+    raus: list[Treffer] = []
+    for m in _NEBEN_DATUM.finditer(text):
+        j = _geburtsjahr(m, jahr)
+        if j is None or not (jahr - ALTER_MAX <= j <= jahr - ALTER_MIN):
+            continue
+        a, e = m.start(), m.end()
+        i = bisect.bisect_right(enden, a)          # letzter Name, der vor dem Datum endet
+        if i and a - enden[i - 1] <= NEBEN_MAX and _LUECKE_NACH.fullmatch(text[enden[i - 1]:a]):
+            raus.append(Treffer(a, e, "GEBURTSDATUM"))
+            continue
+        k = bisect.bisect_left(starts, e)          # erster Name, der nach dem Datum beginnt
+        if k < len(starts) and starts[k] - e <= NEBEN_MAX and _LUECKE_VOR.fullmatch(text[e:starts[k]]):
+            raus.append(Treffer(a, e, "GEBURTSDATUM"))
+    return raus
+
+
 # Ein Wort der Strasse. Hoechstens fuenf Woerter, je 40 Zeichen (P4): ungedeckelt las
 # jeder Versuch alle folgenden Woerter und ging sie rueckwaerts durch – "Ab-" x 10.000
 # kostete 7,5 s. Gedeckelt ist der Aufwand je Versuch fest, auch wenn der Bindestrich

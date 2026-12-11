@@ -5823,11 +5823,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
 
                         <div class="kb-section" id="an-sect-ziele">
                             <div class="kb-section-header kb-collapse-header" id="an-sect-ziele-hdr">
-                                <h3 data-i18n="anadm.ziele_h">Jira und Confluence</h3>
+                                <h3 data-i18n="anadm.ziele_h">Jira, Confluence und E-Mail</h3>
                                 <span class="sk-sektion-toggle" id="an-sect-ziele-tog">▼</span>
                             </div>
                             <div class="kb-collapse-body" id="an-sect-ziele-body">
-                                <p class="kb-hint" data-i18n="anadm.ziele_hint">Enthält ein Text, der nach Jira oder Confluence geschrieben werden soll, erkannte Angaben, fragt {marke} vorher: ausgeblendet schreiben, im Klartext schreiben oder abbrechen.</p>
+                                <p class="kb-hint" data-i18n="anadm.ziele_hint">Enthält ein Text, der nach Jira oder Confluence geschrieben oder per E-Mail versendet werden soll, erkannte Angaben, fragt {marke} vorher: anonymisiert ausführen, im Klartext ausführen oder abbrechen. Bei E-Mails werden Betreff und Text geprüft, Empfänger und Anhänge nicht.</p>
                                 <div class="jv-schalter-zeile">
                                     <label class="toggle-switch"><input type="checkbox" id="anadm-jira" /><span class="toggle-slider"></span></label>
                                     <span class="jv-schalter-text" data-i18n="anadm.jira">Rückfrage vor dem Schreiben nach Jira</span>
@@ -5835,6 +5835,10 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <div class="jv-schalter-zeile">
                                     <label class="toggle-switch"><input type="checkbox" id="anadm-confluence" /><span class="toggle-slider"></span></label>
                                     <span class="jv-schalter-text" data-i18n="anadm.confluence">Rückfrage vor dem Schreiben nach Confluence</span>
+                                </div>
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch"><input type="checkbox" id="anadm-email" /><span class="toggle-slider"></span></label>
+                                    <span class="jv-schalter-text" data-i18n="anadm.email">Rückfrage vor dem Versand von E-Mails</span>
                                 </div>
                             </div>
                         </div>
@@ -7731,9 +7735,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=626"></script>
-    <script src="/static/js/i18n_fr.js?v=100"></script>
-    <script src="/static/js/i18n_nl.js?v=84"></script>
+    <script src="/static/js/i18n.js?v=627"></script>
+    <script src="/static/js/i18n_fr.js?v=101"></script>
+    <script src="/static/js/i18n_nl.js?v=85"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=43"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7771,8 +7775,8 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/newsfeed_admin.js?v=3"></script>
     <script src="/static/js/sql_admin.js?v=10"></script>
     <script src="/static/js/muster_admin.js?v=4"></script>
-    <script src="/static/js/anonym_rueckfrage.js?v=1"></script>
-    <script src="/static/js/anonymisierer_admin.js?v=3"></script>
+    <script src="/static/js/anonym_rueckfrage.js?v=2"></script>
+    <script src="/static/js/anonymisierer_admin.js?v=4"></script>
     <script src="/static/js/kundenverwaltung.js?v=10"></script>
     <script src="/static/js/support_admin.js?v=13"></script>
     <script src="/static/js/telemetry.js?v=17"></script>

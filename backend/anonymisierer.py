@@ -90,6 +90,7 @@ VORGABEN = {
     "llm_nachpruefung": False,
     "jira_rueckfrage": True,
     "confluence_rueckfrage": True,
+    "email_rueckfrage": True,
     "forensik": True,
 }
 
@@ -172,7 +173,7 @@ def einstellungen() -> dict:
         if k in cfg:
             cfg[k] = v
     for k in ("pflicht", "vorgabe_chat", "vorgabe_sensibel", "gliner", "llm_nachpruefung",
-              "jira_rueckfrage", "confluence_rueckfrage", "forensik"):
+              "jira_rueckfrage", "confluence_rueckfrage", "email_rueckfrage", "forensik"):
         cfg[k] = _wahr(cfg[k])
     cfg["geltung"] = "extern" if str(cfg["geltung"]).strip().lower() == "extern" else "alle"
     kats = [k.strip() for k in str(cfg["kategorien"] or "").split(",")]
@@ -199,7 +200,8 @@ def entscheiden(gewuenscht=None, sensibel: bool = False) -> dict:
 
 
 def ziel_rueckfrage(ziel: str) -> bool:
-    """Rueckfrage vor dem Schreiben nach ``jira`` bzw. ``confluence``?"""
+    """Rueckfrage vor dem Schreiben nach ``jira``/``confluence`` bzw. vor dem
+    Versand per ``email``?"""
     if not skill_aktiv():
         return False
     return bool(einstellungen().get(f"{ziel}_rueckfrage"))
@@ -218,6 +220,9 @@ class Tresor:
     namensteile: set = field(default_factory=set)
     zurueck: dict = field(default_factory=dict)
     luecken: set = field(default_factory=set)
+    # Kategorie "kontakt" eingeschaltet: Datum neben einem Namen wird beim
+    # Maskieren als Geburtsdatum erkannt (gesetzt von ``erkennen``).
+    datum_neben_namen: bool = False
 
     def platzhalter(self, original: str, art: str) -> str:
         vorhanden = self.werte.get(original)
@@ -249,6 +254,12 @@ class Tresor:
 
     def maskieren(self, text: str, treffer) -> str:
         alle = regeln.bereinigen(list(treffer) + self._bekannte(text))
+        if self.datum_neben_namen and alle:
+            # HIER und nicht in ``erkennen``: auch ein Name, den nur der Vault
+            # kennt (``_bekannte``), nimmt sein Geburtsdatum mit.
+            daten = regeln.geburtsdatum_neben_namen(text, alle, time.localtime().tm_year)
+            if daten:
+                alle = regeln.bereinigen(alle + daten)
         if not alle:
             return text
         teile, pos = [], 0
@@ -478,6 +489,7 @@ async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
     werden musste (bis 2026-12-10 leerte er sich mitten im Stapel, und schon
     erkannte Texte desselben Stapels gingen ohne Treffer in die Ersetzung)."""
     kats = cfg["kategorien"]
+    tresor.datum_neben_namen = "kontakt" in kats
     merken = not _sensibel_aktiv()
     abdruck = _abdruck(cfg) if merken else ""
     stapel: dict = {}            # Hash -> Treffer fuer alle Texte dieses Aufrufs
@@ -797,7 +809,7 @@ def _sensibel_aktiv() -> bool:
         return False
 
 
-# ── Rueckfrage Jira/Confluence, Probe ──────────────────────────────────────
+# ── Rueckfrage Jira/Confluence/E-Mail, Probe ──────────────────────────────────────
 
 async def pruefen(obj) -> dict:
     """Art -> Anzahl der erkannten Angaben in ``obj`` (Text/dict/Liste) mit
@@ -812,7 +824,7 @@ async def pruefen(obj) -> dict:
 
 
 async def einweg(obj):
-    """``obj`` mit Platzhaltern, ohne Rueckweg (fuer Jira/Confluence)."""
+    """``obj`` mit Platzhaltern, ohne Rueckweg (fuer Jira/Confluence/E-Mail)."""
     return await maskieren_baum(obj, einstellungen(), Tresor())
 
 

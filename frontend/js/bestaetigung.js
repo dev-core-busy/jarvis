@@ -521,9 +521,11 @@
             }
         }
 
-        // Anonymisierer: das Werkzeug schreibt nach aussen (Jira), und im Text
-        // stehen erkannte Angaben. Hinweis plus dritter Knopf "Ausgeblendet
-        // ausführen" – dann gehen Platzhalter statt der Angaben hinaus.
+        // Anonymisierer: das Werkzeug schreibt nach aussen (Jira, E-Mail), und
+        // im Text stehen erkannte Angaben. Hinweis plus dritter Knopf
+        // "Anonymisiert ausführen" – dann gehen Platzhalter statt der Angaben
+        // hinaus. Anhaenge erreicht das nicht; traegt der Aufruf welche, sagt
+        // die Karte es (ECHT 2026-12-11: PDF mit Namen an eine Gmail-Adresse).
         var aus = null;
         var _ds = msg.datenschutz && msg.datenschutz.arten;
         if (_ds && typeof _ds === 'object' && Object.keys(_ds).length) {
@@ -531,8 +533,17 @@
             var _liste = window.JarvisAnonymText ? window.JarvisAnonymText.liste(_ds)
                 : Object.keys(_ds).sort().map(function (a) { return _ds[a] + '× ' + a; }).join(', ');
             karte.appendChild(_el('div', 'anon-hinweis',
-                T('anon.karte_hinweis', 'Der Text enthält erkannte Angaben: {liste}. „Ausgeblendet ausführen" ersetzt sie durch Platzhalter.')
+                T('anon.karte_hinweis', 'Der Text enthält erkannte Angaben: {liste}. „Anonymisiert ausführen“ ersetzt sie durch Platzhalter.')
                     .replace('{liste}', _liste)));
+            var _unv = Array.isArray(msg.datenschutz.unveraendert) ? msg.datenschutz.unveraendert : [];
+            if (_unv.indexOf('anhaenge') >= 0) {
+                karte.appendChild(_el('div', 'anon-hinweis anon-hinweis-anhang',
+                    T('anon.karte_anhang', 'Anhänge werden nicht anonymisiert – sie gehen unverändert hinaus.')));
+            }
+            if (_unv.indexOf('weitergeleitet') >= 0) {
+                karte.appendChild(_el('div', 'anon-hinweis anon-hinweis-anhang',
+                    T('anon.karte_weitergeleitet', 'Die weitergeleitete Nachricht samt Anhängen wird nicht anonymisiert.')));
+            }
         }
         var knoepfe = _el('div', 'jv-best-knoepfe');
         var ja = _el('button', 'jv-best-btn jv-best-ja',
@@ -543,7 +554,7 @@
         nein.type = 'button';
         if (_ds && Object.keys(_ds).length) {
             aus = _el('button', 'jv-best-btn jv-best-ja jv-best-aus',
-                      T('anon.ausgeblendet_ausfuehren', 'Ausgeblendet ausführen'));
+                      T('anon.ausgeblendet_ausfuehren', 'Anonymisiert ausführen'));
             aus.type = 'button';
             knoepfe.appendChild(aus);
         }

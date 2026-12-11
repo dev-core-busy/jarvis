@@ -69,13 +69,15 @@
     var VORGABEN = {
         pflicht: false, vorgabe_chat: false, vorgabe_sensibel: false, geltung: 'alle',
         kategorien: 'geheimnis,person,kontakt,finanz', ausnahmen: '', gliner: false,
-        llm_nachpruefung: false, jira_rueckfrage: true, confluence_rueckfrage: true, forensik: true
+        llm_nachpruefung: false, jira_rueckfrage: true, confluence_rueckfrage: true,
+        email_rueckfrage: true, forensik: true
     };
     var SCHALTER = {
         'anadm-pflicht': 'pflicht', 'anadm-vorgabe-chat': 'vorgabe_chat',
         'anadm-vorgabe-sensibel': 'vorgabe_sensibel', 'anadm-gliner': 'gliner',
         'anadm-llm': 'llm_nachpruefung', 'anadm-jira': 'jira_rueckfrage',
-        'anadm-confluence': 'confluence_rueckfrage', 'anadm-forensik': 'forensik'
+        'anadm-confluence': 'confluence_rueckfrage', 'anadm-email': 'email_rueckfrage',
+        'anadm-forensik': 'forensik'
     };
 
     var Admin = {

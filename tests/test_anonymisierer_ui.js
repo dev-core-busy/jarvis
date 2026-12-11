@@ -164,7 +164,8 @@ async function main() {
     const aus = k.w.document.querySelector('.jv-best-aus');
     const hin = k.w.document.querySelector('.anon-hinweis');
     check('Hinweis mit Arten', hin && /1× Name/.test(hin.textContent) && /2× IBAN/.test(hin.textContent), hin && hin.textContent);
-    check('dritter Knopf "Ausgeblendet ausführen"', aus && aus.textContent === 'Ausgeblendet ausführen');
+    check('dritter Knopf "Anonymisiert ausführen"', aus && aus.textContent === 'Anonymisiert ausführen', aus && aus.textContent);
+    check('ohne Angabe "unveraendert": kein Anhang-Hinweis', !k.w.document.querySelector('.anon-hinweis-anhang'));
     if (aus) aus.click();
     check('Klick sendet erlaubt + ausblenden', k.gesendet.length === 1 && k.gesendet[0].erlaubt === true && k.gesendet[0].ausblenden === true, JSON.stringify(k.gesendet));
     check('danach alle Knoepfe gesperrt', Array.from(k.w.document.querySelectorAll('.jv-best-btn')).every(function (b) { return b.disabled; }));
@@ -176,7 +177,19 @@ async function main() {
     k = karte(Object.assign({}, basis, { werkzeug: 'email_senden', argumente: [['to', '']], aenderbar: ['to'], pflicht: ['to'],
                                          datenschutz: { arten: { PERSON: 1 } } }));
     const aus2 = k.w.document.querySelector('.jv-best-aus');
-    check('Pflichtfeld leer sperrt auch "Ausgeblendet ausführen"', aus2 && aus2.disabled === true);
+    check('Pflichtfeld leer sperrt auch "Anonymisiert ausführen"', aus2 && aus2.disabled === true);
+    // E-Mail mit Anhang (ECHT 2026-12-11): die Karte sagt, was NICHT anonymisiert wird.
+    k = karte(Object.assign({}, basis, { werkzeug: 'email_senden',
+        argumente: [['an', 'a@beispiel.de'], ['text', 'Anna Schulz'], ['anhaenge', '["/tmp/t.pdf"]']],
+        datenschutz: { arten: { PERSON: 1 }, unveraendert: ['anhaenge'] } }));
+    const anh = k.w.document.querySelectorAll('.anon-hinweis-anhang');
+    check('E-Mail mit Anhang: Hinweis "Anhänge werden nicht anonymisiert"',
+          anh.length === 1 && /Anhänge werden nicht anonymisiert/.test(anh[0].textContent), anh.length && anh[0].textContent);
+    k = karte(Object.assign({}, basis, { werkzeug: 'email_weiterleiten', argumente: [['an', 'a@beispiel.de'], ['text', 'Anna Schulz']],
+        datenschutz: { arten: { PERSON: 1 }, unveraendert: ['weitergeleitet'] } }));
+    const wl = k.w.document.querySelectorAll('.anon-hinweis-anhang');
+    check('Weiterleitung: Hinweis auf die weitergeleitete Nachricht',
+          wl.length === 1 && /weitergeleitete Nachricht/.test(wl[0].textContent), wl.length && wl[0].textContent);
 
     // ── [4] Rueckfrage-Dialog ────────────────────────────────────────────
     section('[4] Rueckfrage-Dialog');
@@ -214,6 +227,7 @@ async function main() {
     check('Positivkontrolle: Formular geladen', $('anadm-pflicht') !== null && $('anadm-pflicht').checked === true);
     check('Vorgaben gesperrt, solange Pflicht an', $('anadm-vorgabe-chat').disabled === true);
     check('fehlende Felder: Vorgabe aus manifest (Forensik an, Jira an)', $('anadm-forensik').checked && $('anadm-jira').checked);
+    check('fehlendes Feld: E-Mail-Rueckfrage per Vorgabe an', $('anadm-email') !== null && $('anadm-email').checked === true);
     const kats = Array.from(w5.document.querySelectorAll('.anadm-kat')).filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
     check('Kategorien vom Server', JSON.stringify(kats) === '["person","finanz"]', JSON.stringify(kats));
     check('Geltung vom Server', $('anadm-geltung').value === 'extern');
@@ -237,6 +251,9 @@ async function main() {
     umlegen(katPerson);
     await warte(20);
     check('Datenart umgelegt: das ganze Feld kategorien gespeichert', JSON.stringify(posts()[2]) === '{"kategorien":"finanz"}', JSON.stringify(posts()));
+    umlegen($('anadm-email'));
+    await warte(20);
+    check('E-Mail-Rueckfrage umgelegt: gespeichert, nur ihr Feld', JSON.stringify(posts()[3]) === '{"email_rueckfrage":false}', JSON.stringify(posts()));
     // Fehlschlag: Schalter springt zurueck, Fehler bleibt stehen.
     const echt = w5.fetch;
     w5.fetch = global.fetch = function (url, opt) {

@@ -1,6 +1,6 @@
 {
     "name": "Anonymisierer",
-    "description": "Verbirgt Geheimnisse und personenbezogene Daten (Namen, Kontaktangaben, IBAN, Kennnummern, Kennwoerter) vor dem KI-Modell: sie werden vor jeder Anfrage durch Platzhalter ersetzt und in der Antwort wieder eingesetzt. Im Chat per Schalter ein- und ausschaltbar, vom Administrator vorschreibbar. Fragt vor dem Schreiben nach Jira und Confluence zurueck, wenn der Text solche Angaben enthaelt. Grenzen: Bilder werden nicht anonymisiert; angehaengte PDF-, Audio- und Videodateien gehen nur bei vorgeschriebener Anonymisierung nicht an das Modell, sonst unveraendert.",
+    "description": "Verbirgt Geheimnisse und personenbezogene Daten (Namen, Kontaktangaben, IBAN, Kennnummern, Kennwoerter) vor dem KI-Modell: sie werden vor jeder Anfrage durch Platzhalter ersetzt und in der Antwort wieder eingesetzt. Im Chat per Schalter ein- und ausschaltbar, vom Administrator vorschreibbar. Fragt vor dem Schreiben nach Jira und Confluence und vor dem Versand von E-Mails zurueck, wenn der Text solche Angaben enthaelt (bei E-Mails Betreff und Text, nicht Empfaenger und Anhaenge). Grenzen: Bilder werden nicht anonymisiert; angehaengte PDF-, Audio- und Videodateien gehen nur bei vorgeschriebener Anonymisierung nicht an das Modell, sonst unveraendert.",
     "version": "1.0.0",
     "author": "Jarvis",
     "module": "main",
@@ -83,6 +83,12 @@
             "type": "boolean",
             "label": "Rueckfrage vor dem Schreiben nach Confluence",
             "description": "",
+            "default": true
+        },
+        "email_rueckfrage": {
+            "type": "boolean",
+            "label": "Rueckfrage vor dem Versand von E-Mails",
+            "description": "Geprueft werden Betreff und Text, nicht Empfaenger und Anhaenge.",
             "default": true
         },
         "forensik": {

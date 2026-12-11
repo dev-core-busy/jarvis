@@ -56,6 +56,8 @@ PFADE = ("/etc/jarvis/broker.conf", "/etc/jarvis/broker-policy.json", "/etc/jarv
          # Paketquelle / zentraler Spiegel (backend/broker/paketquelle.py)
          "/etc/apt/sources.list", "/etc/apt/apt.conf.d/60jarvis-spiegel",
          "/etc/apt/apt.conf.d/53jarvis-spiegel-unattended",
+         # ... und ihre lynis-Ausnahme fuer die deb822-Quelle (PKGS-7388, seit 2026-12-11)
+         "/etc/lynis/custom.prf",
          # Paketfilter (firewall.sh ueber die Ops broker.ssh_netze / broker.dienst_netze):
          # gespeicherter Satz (nft bzw. iptables) und die Rueckfall-Dateien eines
          # laufenden Tests (seit 2026-12-10 – vorher meldete AIDE ein Bestaetigen)

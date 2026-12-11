@@ -23,6 +23,10 @@ Zusagen:
   [8] Zusammenspiel: apt_upgrades nimmt GENAU das geschriebene Muster als "nur
       Sicherheit" an; das Node-Skript erkennt die abgeschaltete bzw. umgestellte Quelle;
       jede geschriebene Datei steht im AIDE-Register (eigene_dateien.gehoert).
+  [9] lynis (ECHT 11.12.2026: PKGS-7388 erkennt die deb822-Quelle nicht, Index 83):
+      mit Spiegel UND Sicherheitsmuster steht ``debian-skip-security-repository=yes``
+      unter eigener Marke in /etc/lynis/custom.prf, sonst nicht; fremde Zeilen bleiben;
+      der Broker-Start zieht die Zeile nach und vermerkt sie fuer AIDE.
 
 Echtes gpg und openssl, apt-get als Attrappe (erzeugt Release-Dateien je Quelle).
 Gegenprobe (tests/gegen_paketquelle.py): JARVIS_PAKETQUELLE_PRUEFLING / JARVIS_META_PRUEFLING /
@@ -49,6 +53,7 @@ sys.path.insert(0, str(ROOT))
 PQPY = Path(os.environ.get("JARVIS_PAKETQUELLE_PRUEFLING") or ROOT / "backend" / "broker" / "paketquelle.py")
 META = Path(os.environ.get("JARVIS_META_PRUEFLING") or ROOT / "backend" / "broker" / "meta.py")
 MAIN = Path(os.environ.get("JARVIS_MAIN_PRUEFLING") or ROOT / "backend" / "main.py")
+DAEMON = Path(os.environ.get("JARVIS_DAEMON_PRUEFLING") or ROOT / "backend" / "broker" / "daemon.py")
 NODE_SH = ROOT / "deploy" / "security" / "node_aktualisieren.sh"
 OK = FAIL = 0
 
@@ -176,6 +181,11 @@ LISTE = "# Offizielle Repos deaktiviert\n"
 (W / "etc/apt/sources.list.d/mirror.list").write_text(MIRROR)
 (W / "etc/apt/sources.list.d/nodesource.sources").write_text(NODE)
 (W / "etc/apt/apt.conf.d/99mtls").write_text(f'Acquire::https::{HOST} {{ SslCert "/x"; }};\n')
+# lynis-Profil mit Handarbeit: muss jeden Schritt ueberstehen
+HAND_PRF = "# von Hand\nmachine-role=server\n"
+(W / "etc/lynis").mkdir(parents=True)
+(W / "etc/lynis/custom.prf").write_text(HAND_PRF)
+PRF = W / "etc/lynis/custom.prf"
 
 
 def baum():
@@ -287,6 +297,9 @@ check("Status: an, keine Fremdquellen, Node auf dem Spiegel, Muster da",
 check("Status nennt die fremde mTLS-Einstellung", st["fremde_konf"] == ["/etc/apt/apt.conf.d/99mtls"] and "fremde_konf" in st["hinweise"], st.get("fremde_konf"))
 check("Status: Zertifikat mit Betreff, Schluessel nur 'da'", "client1" in st["zert"].get("betreff", "") and st["privat"] == {"da": True}
       and st["schluessel"]["fingerabdruecke"], (st["zert"], st["privat"]))
+check("lynis: eigener Block steht in custom.prf, Handarbeit davor unberuehrt",
+      PRF.read_text() == HAND_PRF + pq.LYNIS_MARKE + "\n" + pq.LYNIS_ZEILE + "\n" and st.get("lynis_ausnahme") is True,
+      PRF.read_text())
 alles = json.dumps(st) + json.dumps(r)
 check("privater Schluessel steht nie in Status oder Antwort", "PRIVATE KEY" not in alles and K1.splitlines()[1] not in alles)
 
@@ -319,6 +332,7 @@ check("NodeSource byte-gleich zurueck", (W / "etc/apt/sources.list.d/nodesource.
 check("spaeter dazugekommene Quelle zurueck", (W / "etc/apt/sources.list.d/neu.list").read_text().startswith("deb https://drittquelle"))
 check("eigene Quelle, mTLS und Muster weg", not any((W / p.lstrip("/")).exists() for p in (pq.QUELLE, pq.MTLS_CONF, pq.UU_CONF)))
 check("broker.conf: aus", pq.konf()["an"] is False and not pq.status()["an"])
+check("lynis: nach dem Ausschalten custom.prf byte-gleich wie vorgefunden", PRF.read_text() == HAND_PRF, PRF.read_text())
 check("keine Sicherungen liegen mehr", not any((W / pq.VORHER_DIR.lstrip("/")).glob("*")))
 r = pq.speichern(BASIS)
 (W / "etc/apt/sources.list.d/mirror.list").write_text("deb https://hand.beispiel.de/ y main\n")
@@ -466,11 +480,65 @@ geschrieben = ["/" + k for k in baum() if k not in ("etc/os-release", "etc/jarvi
 fehlt = [p for p in geschrieben if not ed.gehoert(p)]
 check("AIDE-Register: jede geschriebene Datei gehoert dazu", geschrieben and fehlt == [], fehlt)
 check("AIDE-Register: broker.conf steht in PFADE", "/etc/jarvis/broker.conf" in ed.PFADE)
-konst = [getattr(pq, n) for n in ("SCHLUESSEL", "CA", "ZERT", "PRIVAT", "QUELLE", "NODE_QUELLE", "MTLS_CONF", "UU_CONF", "SOURCES_LIST", "ZUSTAND")]
+konst = [getattr(pq, n) for n in ("SCHLUESSEL", "CA", "ZERT", "PRIVAT", "QUELLE", "NODE_QUELLE", "MTLS_CONF", "UU_CONF", "SOURCES_LIST", "ZUSTAND", "LYNIS_PRF")]
 check("AIDE-Register: alle Pfadkonstanten des Moduls", [p for p in konst if not ed.gehoert(p)] == [], [p for p in konst if not ed.gehoert(p)])
 pq.aus()
 check("Node-Skript: nach dem Ausschalten kein Spiegel mehr", subprocess.run(
     ["bash", "-c", f'KONF="{KONF}"; {spiegel_fn}\n_spiegel_an'], capture_output=True).returncode == 1, KONF.read_text())
+
+# ── [9] lynis ────────────────────────────────────────────────────────────────
+print("[9] lynis")
+B = pq.LYNIS_MARKE + "\n" + pq.LYNIS_ZEILE + "\n"
+check("Text: leer + an = nur der Block", pq.lynis_prf_text(None, True) == B)
+check("Text: nur Block + aus = Datei weg", pq.lynis_prf_text(B, False) is None)
+check("Text: zweimal an = Block genau einmal", pq.lynis_prf_text(pq.lynis_prf_text(HAND_PRF, True), True).count(pq.LYNIS_ZEILE) == 1)
+check("Text: fremde leere Datei bleibt beim Ausschalten", pq.lynis_prf_text("", False) == "")
+HANDZEILE = "# eigene Entscheidung\n" + pq.LYNIS_ZEILE + "\n"
+check("Text: gleichlautende Zeile OHNE Marke bleibt beim Ausschalten", pq.lynis_prf_text(HANDZEILE, False) == HANDZEILE,
+      pq.lynis_prf_text(HANDZEILE, False))
+check("Text: Block mitten in der Datei wird sauber entfernt",
+      pq.lynis_prf_text("a=1\n" + B + "b=2\n", False) == "a=1\nb=2\n")
+PRF.unlink()
+r = pq.speichern(BASIS)
+check("ohne custom.prf: Spiegel legt sie mit dem Block an", r.get("ok") is True and PRF.read_text() == B, PRF.read_text() if PRF.exists() else "fehlt")
+pq.aus()
+check("... und das Ausschalten entfernt sie wieder", not PRF.exists())
+r = pq.speichern(dict(BASIS, quellen=["debian trixie main"]))
+check("Spiegel OHNE Sicherheits-Suite: kein Muster, keine lynis-Ausnahme",
+      r.get("ok") is True and not (W / pq.UU_CONF.lstrip("/")).exists() and not PRF.exists(), r.get("meldung"))
+pq.aus()
+weg = W / "etc/lynis.weg"
+(W / "etc/lynis").rename(weg)
+r = pq.speichern(BASIS)
+check("ohne lynis (kein /etc/lynis): nichts angelegt", r.get("ok") is True and not (W / "etc/lynis").exists())
+weg.rename(W / "etc/lynis")
+# Server mit laengst eingerichtetem Spiegel: Zeile fehlt, Abgleich zieht sie nach
+check("Abgleich auf einem Altbestand: zieht nach (True), danach nichts mehr zu tun (False)",
+      pq.lynis_abgleichen() is True and PRF.read_text() == B and pq.lynis_abgleichen() is False)
+(W / pq.UU_CONF.lstrip("/")).unlink()
+check("Abgleich ohne Sicherheitsmuster: Block weg", pq.lynis_abgleichen() is True and not PRF.exists())
+pq.aus()
+check("AIDE-Register: custom.prf gehoert dazu", ed.gehoert(pq.LYNIS_PRF))
+# Broker-Start: Regel am Syntaxbaum von daemon.main()
+dm = next((k for k in ast.parse(DAEMON.read_text(encoding="utf-8")).body
+           if isinstance(k, ast.AsyncFunctionDef) and k.name == "main"), None)
+if dm is None:
+    abbruch("daemon.main() fehlt")
+
+
+def aufrufe(knoten, name):
+    return [n for n in ast.walk(knoten) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == name]
+
+
+abgl, server = aufrufe(dm, "lynis_abgleichen"), aufrufe(dm, "start_unix_server")
+stand, verm = aufrufe(dm, "stand"), aufrufe(dm, "stand_vermerken")
+check("Broker-Start ruft lynis_abgleichen, bevor er Auftraege annimmt",
+      len(abgl) == 1 and server and abgl[0].lineno < server[0].lineno, [n.lineno for n in abgl])
+check("... mit Stand davor und Vermerk danach (AIDE-Register)",
+      abgl and stand and verm and stand[0].lineno < abgl[0].lineno < verm[0].lineno,
+      ([n.lineno for n in stand], [n.lineno for n in verm]))
+tries = [t for t in ast.walk(dm) if isinstance(t, ast.Try) and any(a in list(ast.walk(t)) for a in abgl)]
+check("... in einem try (ein Fehler haelt den Broker nicht auf)", bool(tries) and all(t.handlers for t in tries))
 
 shutil.rmtree(SK, ignore_errors=True)
 print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL")

@@ -33,6 +33,17 @@ WAS ``speichern`` TUT (fail-closed)
 so aussieht, wie dieses Modul sie hinterlassen hat (sonst bleibt sie und die
 Antwort nennt sie).
 
+LYNIS (ECHT 11.12.2026)
+-----------------------
+lynis PKGS-7388 sucht die Sicherheitsquelle mit ``security/? `` (Leerzeichen
+danach) – im deb822-Format steht ``trixie-security`` am Zeilenende, die Quelle des
+Spiegels zaehlt also nie: Warnung, 0 von 3 Punkten, Index 83 statt 84. Solange der
+Spiegel MIT Muster fuer die Sicherheitsupdates eingerichtet ist (``UU_CONF``),
+steht deshalb ``debian-skip-security-repository=yes`` unter einer eigenen Marke in
+``/etc/lynis/custom.prf`` (``lynis_abgleichen``: beim Speichern, beim Ausschalten
+und beim Broker-Start – sonst erreichte die Zeile einen Server mit laengst
+eingerichtetem Spiegel nie). Fremde Zeilen der Datei bleiben unberuehrt.
+
 Freigabe-Code (meta.py): ``speichern`` und ``aus`` – beides bestimmt, woher root
 Programme installiert. ``pruefen`` schreibt nichts.
 
@@ -76,6 +87,11 @@ ZUSTAND = ZUSTAND_DIR + "/zustand.json"
 VORHER_DIR = ZUSTAND_DIR + "/vorher"
 
 MARKE = "#jarvis-spiegel# "
+LYNIS_PRF = "/etc/lynis/custom.prf"
+# Eigener Block: Marke + genau die folgende Zeile. Kommentare (``^#``) liest lynis nicht.
+LYNIS_MARKE = ("# jarvis-spiegel: Sicherheitsupdates kommen vom zentralen Spiegel (deb822-Quelle),"
+               " lynis PKGS-7388 erkennt das Format nicht")
+LYNIS_ZEILE = "debian-skip-security-repository=yes"
 KOPF = ("# Von Jarvis verwaltet (Einstellungen -> Paket-Updates und Integritaet ->\n"
         "# Paketquelle). Aenderungen von Hand werden beim naechsten Speichern ersetzt.\n")
 
@@ -407,6 +423,47 @@ def uu_text(host: str) -> str:
             + "};\n")
 
 
+def lynis_prf_text(alt: str | None, an: bool) -> str | None:
+    """custom.prf mit (``an``) oder ohne den eigenen Block. None = Datei soll fehlen.
+    Entfernt wird NUR Marke + direkt folgende Zeile – eine von Hand gesetzte
+    gleichlautende Zeile ohne Marke bleibt."""
+    zeilen = (alt or "").splitlines()
+    neu, i = [], 0
+    while i < len(zeilen):
+        if zeilen[i] == LYNIS_MARKE and i + 1 < len(zeilen) and zeilen[i + 1] == LYNIS_ZEILE:
+            i += 2
+            continue
+        neu.append(zeilen[i])
+        i += 1
+    if an:
+        neu += [LYNIS_MARKE, LYNIS_ZEILE]
+    if not any(z.strip() for z in neu):
+        # Nichts Fremdes darin: Datei weg – ausser sie war schon vorher leer (fremd)
+        return alt if (alt is not None and not alt.strip()) else None
+    return "\n".join(neu) + "\n"
+
+
+def lynis_soll() -> bool:
+    """Spiegel an UND Muster fuer seine Sicherheits-Suite geschrieben."""
+    return bool(konf()["an"]) and _p(UU_CONF).is_file()
+
+
+def lynis_abgleichen() -> bool:
+    """custom.prf auf ``lynis_soll()`` bringen. True = geaendert. Ohne lynis
+    (kein /etc/lynis) wird nichts angelegt."""
+    if not _p(LYNIS_PRF).parent.is_dir():
+        return False
+    alt = _lesen(LYNIS_PRF)
+    neu = lynis_prf_text(alt, lynis_soll())
+    if neu == alt:
+        return False
+    if neu is None:
+        _weg(LYNIS_PRF)
+    else:
+        _schreiben(LYNIS_PRF, neu, 0o644)
+    return True
+
+
 # ── Zustand ──────────────────────────────────────────────────────────────────
 
 def _zustand() -> dict:
@@ -655,6 +712,7 @@ def speichern(args: dict) -> dict:
         _weg(UU_CONF)
     _konf_schreiben({"PAKET_SPIEGEL": "an", "PAKET_SPIEGEL_URL": w["url"],
                      "PAKET_SPIEGEL_QUELLEN": ";".join(w["quellen"]), "PAKET_SPIEGEL_NODE": w["node"]})
+    lynis_abgleichen()
     z["an_seit"] = z.get("an_seit") or int(time.time())
     up = _apt_update()
     z["letztes_update"] = up
@@ -687,6 +745,7 @@ def aus() -> dict:
     for pfad in (QUELLE, MTLS_CONF, UU_CONF):
         _weg(pfad)
     _konf_schreiben({"PAKET_SPIEGEL": "aus"})
+    lynis_abgleichen()
     z = {"letzte_pruefung": z.get("letzte_pruefung"), "vorher": {
         p: e for p, e in (z.get("vorher") or {}).items() if p in behalten}}
     up = _apt_update()
@@ -739,6 +798,7 @@ def status() -> dict:
             "zert": _zert_info(zert) if zert else {"da": False},
             "privat": {"da": _p(PRIVAT).is_file()},
             "uu_muster": _p(UU_CONF).is_file(),
+            "lynis_ausnahme": LYNIS_MARKE in (_lesen(LYNIS_PRF) or ""),
             "node_quelle": node_art,
             "fremde": fremde,
             "fremde_konf": fremde_konf,

@@ -327,6 +327,19 @@ async def main():
     except Exception as e:  # noqa: BLE001
         print(f"[Broker] Lauf-Wurzeln nicht bereitgestellt: {e}", flush=True)
 
+    # lynis-Ausnahme des Paket-Spiegels nachziehen (paketquelle.lynis_abgleichen):
+    # ein Server mit laengst eingerichtetem Spiegel bekaeme sie sonst nie. Der
+    # Uebergang geht ins AIDE-Register wie bei einer Op.
+    try:
+        from backend.broker import paketquelle
+        vorher = eigene_dateien.stand() if eigene_dateien else None
+        if paketquelle.lynis_abgleichen():
+            print("[Broker] lynis-Ausnahme des Paket-Spiegels nachgezogen", flush=True)
+        if eigene_dateien and vorher is not None:
+            eigene_dateien.stand_vermerken(vorher)
+    except Exception as e:  # noqa: BLE001
+        print(f"[Broker] lynis-Ausnahme nicht abgeglichen: {e}", flush=True)
+
     # Alten Socket entfernen (Neustart)
     try:
         os.unlink(SOCKET_PATH)

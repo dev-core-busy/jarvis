@@ -557,6 +557,8 @@ _I18N.fr = {
     "jlarch.cron": "Planification (expression cron)",
     "jlarch.cron_hint": "Par défaut : chaque nuit à 02:30. La tâche apparaît aussi sous les tâches cron.",
     "jlarch.gruppen": "Visible pour les groupes de connaissances",
+    "jlarch.einstellungen": "Paramètres",
+    "jlarch.einstellungen_hint": "– date de début, seuil, tickets par exécution, planification",
     "jlarch.keine_gruppen": "Il n'existe encore aucun groupe de connaissances (Paramètres → Connaissances).",
     "jlarch.run": "Évaluer maintenant",
     "jlarch.stop": "Arrêter l'exécution",

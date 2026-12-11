@@ -4698,14 +4698,14 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <div class="form-group" id="jlarch-konfig-bereich">
                                     <label data-i18n="jlarch.konfigs">Konfigurationen</label>
                                     <p class="kb-hint" style="margin:0 0 4px;" data-i18n="jlarch.konfigs_desc">Jede Konfiguration hat eigene Jira-Bereiche, Wissensgruppen, Schwellwert und Zeitplan und zählt ihre Probleme getrennt. Ein Jira-Bereich gehört zu genau einer Konfiguration. Starten mehrere zur selben Zeit, laufen sie nacheinander. Alle Einstellungen darunter gelten für die gewählte Konfiguration.</p>
-                                    <div id="jlarch-konfig-liste" class="sec-ssh-vorschlaege" role="group" aria-label="Konfigurationen" data-i18n-aria="jlarch.konfigs"></div>
-                                    <div class="sec-ssh-neu">
+                                    <div class="sec-ssh-neu" style="margin-bottom:6px;">
                                         <input type="text" id="jlarch-konfig-name-neu" class="sec-ssh-feld" maxlength="60" spellcheck="false" autocomplete="off"
                                                data-tabfill-nein="Freier Name – es gibt keinen sinnvollen Vorschlag"
                                                placeholder="Name der neuen Konfiguration" data-i18n-placeholder="jlarch.konfig_neu_ph">
                                         <button type="button" id="jlarch-konfig-neu" class="sec-btn" data-i18n="jlarch.konfig_neu">Neue Konfiguration</button>
                                         <span id="jlarch-konfig-status" style="font-size:0.9em;"></span>
                                     </div>
+                                    <div id="jlarch-konfig-liste" class="sec-ssh-vorschlaege" role="group" aria-label="Konfigurationen" data-i18n-aria="jlarch.konfigs"></div>
                                 </div>
                                 <div class="form-group">
                                     <label for="jlarch-name" data-i18n="jlarch.name">Name der gewählten Konfiguration</label>
@@ -4720,8 +4720,12 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                      js/dienst_zugang.js, Betreiber 2026-11-17). Eigene
                                      Knoepfe, eigener Endpunkt: "Speichern" darunter
                                      schickt den Token NICHT mit. -->
+                                <!-- Unter-Container (Betreiber 2026-12-11): Vorgabe zu, Zustand je data-sub
+                                     gemerkt (settings_unterklappen.js), Aufbau wie im Sicherheits-Reiter. -->
+                                <details class="sec-sub" data-sub="larch-zugang">
+                                    <summary><span data-i18n="dzg.h">Eigener Zugang (Personal Access Token)</span></summary>
+                                    <div class="sec-sub-body">
                                 <div class="form-group" data-dienstzugang="loesungsarchiv">
-                                    <label for="dzg-larch-token" data-i18n="dzg.h">Eigener Zugang (Personal Access Token)</label>
                                     <p class="kb-hint" style="margin:0 0 4px;" data-i18n="dzg.larch_hint">Wird ein Token hinterlegt, liest das Lösungsarchiv Jira ausschließlich damit – unabhängig vom gemeinsamen Zugang und von den persönlichen Zugängen. Ohne eigenen Token gilt der gemeinsame Zugang. Die Adresse kommt aus der Verbindung oben.</p>
                                     <div class="sec-ssh-neu">
                                         <input type="password" id="dzg-larch-token" class="sec-ssh-feld dzg-token" autocomplete="new-password" spellcheck="false">
@@ -4732,8 +4736,12 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <div class="kb-hint dzg-status" style="margin-top:6px;"></div>
                                     <div class="dzg-meldung" role="status" aria-live="polite" hidden></div>
                                 </div>
+                                    </div>
+                                </details>
+                                <details class="sec-sub" data-sub="larch-bereiche">
+                                    <summary><span data-i18n="jlarch.bereiche">Jira-Bereiche</span></summary>
+                                    <div class="sec-sub-body">
                                 <div class="form-group">
-                                    <label for="jlarch-bereich-neu" data-i18n="jlarch.bereiche">Jira-Bereiche</label>
                                     <p class="kb-hint" style="margin:0 0 4px;" data-i18n="jlarch.bereiche_desc">Aus welchen Bereichen die gelösten Tickets kommen. Klicke unten auf einen Bereich oder suche ihn über das Feld; mit dem Mülleimer entfernst du einen. Gleiche Probleme aus verschiedenen Bereichen werden zusammen gezählt.</p>
                                     <!-- Bauform wie "Erlaubte Netze fuer SSH" (fernzugang.js): Liste + Vorschlaege + Eingabezeile. -->
                                     <div id="jlarch-bereiche-liste" class="sec-ssh-chips"></div>
@@ -4748,6 +4756,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     </div>
                                     <div id="jlarch-bereich-fehler" class="sec-ssh-hinweis" style="display:none;"></div>
                                 </div>
+                                    </div>
+                                </details>
+                                <details class="sec-sub" data-sub="larch-einstellungen">
+                                    <summary><span data-i18n="jlarch.einstellungen">Einstellungen</span><span class="sec-sub-hint" data-i18n="jlarch.einstellungen_hint">– Startzeitpunkt, Schwellwert, Tickets je Lauf, Zeitplan</span></summary>
+                                    <div class="sec-sub-body">
                                 <!-- Werte als Tabelle wie KI & System -> System-Einstellungen (.systab,
                                      2026-11-02). Anders als dort OHNE Speichern-Spalte: das Archiv
                                      speichert alle Felder zusammen ueber den Knopf unten – ein Knopf
@@ -4833,12 +4846,19 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     </table>
                                     </div>
                                 </div>
+                                    </div>
+                                </details>
+                                <details class="sec-sub" data-sub="larch-gruppen">
+                                    <summary><span data-i18n="jlarch.gruppen">Sichtbar für Wissensgruppen</span></summary>
+                                    <div class="sec-sub-body">
                                 <div class="form-group">
-                                    <label data-i18n="jlarch.gruppen">Sichtbar für Wissensgruppen</label>
                                     <div id="jlarch-gruppen-liste" class="sec-ssh-chips"></div>
                                     <div class="sec-ssh-vorschlag-kopf" data-i18n="jlarch.gruppen_vs_h">Wissensgruppen – zum Hinzufügen anklicken</div>
                                     <div id="jlarch-gruppen-vorschlaege" class="sec-ssh-vorschlaege"></div>
                                 </div>
+                                    </div>
+                                </details>
+                                <div id="jlarch-zustand" class="kb-hint" style="margin:12px 0;"></div>
                                 <div id="jlarch-ungespeichert" class="sec-ssh-hinweis" style="display:none;" data-i18n="jlarch.ungespeichert">Noch nicht gespeichert – zum Übernehmen „Speichern“ klicken.</div>
                                 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
                                     <button class="btn-primary" id="jlarch-save" type="button" data-i18n="common.save" style="flex:0 0 auto;">Speichern</button>
@@ -4848,7 +4868,6 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <button class="btn-secondary" id="jlarch-konfig-del" type="button" style="flex:0 0 auto;display:none;"><span class="jlarch-konfig-del-ico" aria-hidden="true"></span> <span data-i18n="jlarch.konfig_del">Konfiguration löschen</span></button>
                                     <span id="jlarch-status" style="font-size:0.9em;"></span>
                                 </div>
-                                <div id="jlarch-zustand" class="kb-hint" style="margin-top:12px;"></div>
                             </div>
                         </div>
                     </div>
@@ -7639,9 +7658,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=619"></script>
-    <script src="/static/js/i18n_fr.js?v=93"></script>
-    <script src="/static/js/i18n_nl.js?v=77"></script>
+    <script src="/static/js/i18n.js?v=620"></script>
+    <script src="/static/js/i18n_fr.js?v=94"></script>
+    <script src="/static/js/i18n_nl.js?v=78"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->

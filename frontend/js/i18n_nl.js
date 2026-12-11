@@ -558,6 +558,8 @@ _I18N.nl = {
     "jlarch.cron": "Schema (cron-expressie)",
     "jlarch.cron_hint": "Standaard: elke nacht om 02:30. De taak verschijnt ook onder cron-taken.",
     "jlarch.gruppen": "Zichtbaar voor kennisgroepen",
+    "jlarch.einstellungen": "Instellingen",
+    "jlarch.einstellungen_hint": "– startdatum, drempel, tickets per run, planning",
     "jlarch.keine_gruppen": "Er is nog geen kennisgroep (Instellingen → Kennis).",
     "jlarch.run": "Nu beoordelen",
     "jlarch.stop": "Run stoppen",

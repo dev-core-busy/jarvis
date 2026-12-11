@@ -133,6 +133,12 @@ function klick(w, el, was) {
           chips(d, 'jlarch-gruppen-liste'));
     check('uebrige Gruppen als Vorschlaege',
           !!vorschlag(d, 'jlarch-gruppen-vorschlaege', 'g2') && !vorschlag(d, 'jlarch-gruppen-vorschlaege', 'g1'));
+    const kopf = (id) => ((d.getElementById(id) || {}).textContent || '').trim();
+    const inSummary = (id) => { const e = d.getElementById(id); return !!(e && e.closest('summary')); };
+    check('Kopfzeile "Jira-Bereiche" nennt die Auswahl (auch zugeklappt, in der summary)',
+          inSummary('jlarch-bereiche-kopf') && kopf('jlarch-bereiche-kopf') === '– PRJA', kopf('jlarch-bereiche-kopf'));
+    check('Kopfzeile "Wissensgruppen" nennt die Gruppe mit Namen, nicht mit Kennung',
+          inSummary('jlarch-gruppen-kopf') && kopf('jlarch-gruppen-kopf') === '– Technik', kopf('jlarch-gruppen-kopf'));
     check('kein Hinweis "ungespeichert" im Ausgangszustand',
           d.getElementById('jlarch-ungespeichert').style.display === 'none');
 
@@ -144,6 +150,13 @@ function klick(w, el, was) {
     klick(w, weg(d, 'jlarch-gruppen-liste', 'g1'), 'Muelleimer g1');
     check('Gruppe dazu und andere entfernt', chips(d, 'jlarch-gruppen-liste').join(',') === 'Leitung',
           chips(d, 'jlarch-gruppen-liste'));
+    check('Kopfzeilen folgen der Auswahl sofort',
+          kopf('jlarch-bereiche-kopf') === '– PRJA, PRJB' && kopf('jlarch-gruppen-kopf') === '– Leitung',
+          kopf('jlarch-bereiche-kopf') + ' | ' + kopf('jlarch-gruppen-kopf'));
+    klick(w, weg(d, 'jlarch-gruppen-liste', 'g3'), 'Muelleimer g3');
+    check('leere Gruppenauswahl steht als Warnung im Kopf', /draußen/.test(kopf('jlarch-gruppen-kopf')),
+          kopf('jlarch-gruppen-kopf'));
+    klick(w, vorschlag(d, 'jlarch-gruppen-vorschlaege', 'g3'), 'Vorschlag g3 erneut');
     check('⚠ geaenderte Auswahl wird als ungespeichert gemeldet',
           d.getElementById('jlarch-ungespeichert').style.display !== 'none');
 

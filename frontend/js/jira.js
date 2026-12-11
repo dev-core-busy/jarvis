@@ -136,6 +136,12 @@
             var kd = $('jlarch-konfig-del'); if (kd) kd.addEventListener('click', function () { Manager.loescheKonfig(); });
             var nm = $('jlarch-name');
             if (nm) nm.addEventListener('input', function () { Manager._archivAuswahlZeigen(); });
+            // Die Kopfzeilen der Unter-Container sind berechnet, nicht per data-i18n.
+            window.addEventListener('jarvis-lang-changed', function () {
+                // Erst nach dem Laden neu zeichnen – vorher hiesse leer "nichts gewählt".
+                var k = $('jlarch-bereiche-kopf');
+                if (k && k.textContent) Manager._archivAuswahlZeigen();
+            });
             // Auswahllisten wie "Erlaubte Netze fuer SSH": EIN Zuhoerer je Container
             // (die Knoepfe entstehen beim Zeichnen neu).
             ['jlarch-bereiche-liste', 'jlarch-bereiche-vorschlaege',
@@ -1172,8 +1178,22 @@
                         ? t('jlarch.gruppen_alle', 'Alle Wissensgruppen sind gewählt.')
                         : t('jlarch.keine_gruppen', 'Es gibt noch keine Wissensgruppe (Einstellungen → Wissen).')) + '</span>';
             }
+            // Kopfzeilen der Unter-Container: die Auswahl auch zugeklappt sichtbar
+            // (wie der Hinweis an "Einstellungen"). Lange Listen kuerzt das CSS mit
+            // Auslassung; der volle Text steht im title.
+            this._kopfZeigen('jlarch-bereiche-kopf', this._larchBereiche,
+                t('jlarch.kopf_bereiche_leer', 'noch kein Bereich gewählt'));
+            this._kopfZeigen('jlarch-gruppen-kopf', this._larchGruppen.map(function (id) { return gn[id] || id; }),
+                t('jlarch.kopf_gruppen_leer', 'keine gewählt – Lösungen bleiben draußen'));
             var u = $('jlarch-ungespeichert');
             if (u) u.style.display = this._archivGeaendert() ? '' : 'none';
+        },
+
+        _kopfZeigen: function (id, werte, leer) {
+            var el = $(id); if (!el) return;
+            var text = '– ' + (werte.length ? werte.join(', ') : leer);
+            el.textContent = text;
+            el.title = werte.length ? werte.join(', ') : '';
         },
 
         _archivAuswahlKlick: function (ev) {

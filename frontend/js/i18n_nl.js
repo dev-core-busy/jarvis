@@ -627,6 +627,8 @@ _I18N.nl = {
     "jlarch.unbekannt": "“{s}” is geen bekend Jira-project.",
     "jlarch.gruppen_vs_h": "Kennisgroepen – klik om toe te voegen",
     "jlarch.gruppen_leer": "Nog geen kennisgroep geselecteerd – zonder kennisgroep blijft elke oplossing buiten beschouwing.",
+    "jlarch.kopf_bereiche_leer": "nog geen project geselecteerd",
+    "jlarch.kopf_gruppen_leer": "geen geselecteerd – oplossingen blijven buiten beschouwing",
     "jlarch.gruppen_alle": "Alle kennisgroepen zijn geselecteerd.",
     "jlarch.ungespeichert": "Nog niet opgeslagen – klik op “Opslaan” om toe te passen.",
     "jlarch.ablage_privat": "Tussenopslag (niet in de kennis zoeken):",

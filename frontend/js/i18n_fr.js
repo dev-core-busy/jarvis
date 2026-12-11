@@ -626,6 +626,8 @@ _I18N.fr = {
     "jlarch.unbekannt": "« {s} » n'est pas un projet Jira connu.",
     "jlarch.gruppen_vs_h": "Groupes de connaissances – cliquer pour ajouter",
     "jlarch.gruppen_leer": "Aucun groupe de connaissances sélectionné pour l'instant – sans groupe, chaque solution reste à l'écart.",
+    "jlarch.kopf_bereiche_leer": "aucun projet sélectionné",
+    "jlarch.kopf_gruppen_leer": "aucun sélectionné – les solutions restent à l'écart",
     "jlarch.gruppen_alle": "Tous les groupes de connaissances sont sélectionnés.",
     "jlarch.ungespeichert": "Pas encore enregistré – cliquez sur « Enregistrer » pour appliquer.",
     "jlarch.ablage_privat": "Zone de préparation (pas dans la recherche de connaissances) :",

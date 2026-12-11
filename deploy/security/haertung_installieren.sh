@@ -43,6 +43,23 @@
 #                        – bwrap braucht Namensraeume, Node/Chromium JIT.
 #   PrivateDevices, ProtectClock (setzt eine Geraeteliste), ProtectProc
 #                        – Vision/Audio-Geraete bzw. die Prozessuebersicht.
+#                          Statt PrivateDevices: DevicePolicy=closed mit Audio,
+#                          Kamera und Grafik (Haertungsliste, gemessen DEV
+#                          11.12.2026) – Pseudoterminals und /dev/null & Co.
+#                          bleiben, gesperrt sind u. a. /dev/fuse, /dev/net/tun.
+#   ProtectHome=yes/tmpfs – blendet das Home des Dienstbenutzers aus (die
+#                          Ausnahme in ReadWritePaths greift dann nicht);
+#                          gesetzt ist deshalb nur ProtectHome=read-only.
+#   PrivateUsers         – unix_chkpwd liefert 9 statt 7, Port 443 laesst sich
+#                          nicht mehr binden.
+#   UMask=0077           – bringt in systemd-analyze nichts; os.makedirs(mode=
+#                          0o755) ergaebe 0700, Sandbox-Laeufe laesen keine
+#                          Uebergaben mehr.
+#   SystemCallFilter=@system-service (Positivliste)
+#                        – bricht bwrap; mit zusaetzlich @mount startet Chrome
+#                          nicht mehr.
+#   IPAddressDeny        – sperrt jedes Ziel nach aussen (LLM, Updates); die
+#                          Ziele begrenzt der Ausgangsfilter je Benutzer nach Namen.
 # Der Broker ist die Root-Komponente mit Root-Shell (shell_root, Freigabe
 # per TOTP) und startet Xvfb/x11vnc/websockify sowie die Sandbox-Laeufe –
 # er bekommt nur, was keine seiner Aufgaben einschraenkt. Kein UMask: er legt
@@ -258,8 +275,13 @@ else
 [Service]
 ProtectSystem=strict
 ReadWritePaths=$rw_projekt -$svc_home /tmp /var/tmp -/dev/shm -/mnt -/media
+ProtectHome=read-only
 ProtectKernelModules=yes
 ProtectControlGroups=yes
+DevicePolicy=closed
+DeviceAllow=char-alsa rw
+DeviceAllow=char-video4linux rw
+DeviceAllow=char-drm rw
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 LockPersonality=yes

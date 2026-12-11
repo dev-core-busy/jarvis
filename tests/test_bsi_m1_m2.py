@@ -519,10 +519,17 @@ check("Backend: Adressfamilien begrenzt (ohne AF_PACKET)",
 for k in ("ProtectKernelModules", "ProtectControlGroups", "LockPersonality",
           "RestrictRealtime", "SystemCallArchitectures", "SystemCallFilter"):
     check("Backend: %s gesetzt" % k, k in be)
+# Haertungsliste (gemessen DEV 11.12.2026): Home nur lesbar, Geraete nur Audio/Kamera/Grafik
+check("Backend: ProtectHome=read-only (yes/tmpfs blendet das eigene Home aus)",
+      be.get("ProtectHome") == ["read-only"])
+check("Backend: DevicePolicy=closed", be.get("DevicePolicy") == ["closed"])
+check("Backend: DeviceAllow genau Audio, Kamera, Grafik",
+      sorted(be.get("DeviceAllow", [])) == ["char-alsa rw", "char-drm rw", "char-video4linux rw"])
 # gemessen: brechen lokale Anmeldung (unix_chkpwd) bzw. bwrap (MCP, Shell-Sandbox)
 for k in ("NoNewPrivileges", "ProtectKernelTunables", "ProtectKernelLogs", "RestrictSUIDSGID",
           "PrivateTmp", "RestrictNamespaces", "MemoryDenyWriteExecute", "ProtectProc",
-          "PrivateDevices", "ProtectClock", "RemoveIPC", "ProtectHostname"):
+          "PrivateDevices", "ProtectClock", "RemoveIPC", "ProtectHostname", "PrivateUsers",
+          "UMask", "IPAddressDeny"):
     check("Backend: %s NICHT gesetzt (bricht nachweislich etwas)" % k,
           k not in be and k not in br)
 check("Broker: Drop-in vorhanden", len(br) >= 3)

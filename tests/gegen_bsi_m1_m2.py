@@ -126,6 +126,12 @@ PROBEN = [
     ("ProtectHostname im Backend (bricht bwrap zusammen mit ProtectSystem)", HI,
      'ProtectControlGroups=yes\n', 'ProtectControlGroups=yes\nProtectHostname=yes\n'),
     ("ProtectSystem fehlt", HI, 'ProtectSystem=strict\n', ''),
+    ("ProtectHome=tmpfs (blendet eigenes Home aus)", HI,
+     'ProtectHome=read-only\n', 'ProtectHome=tmpfs\n'),
+    ("DevicePolicy fehlt", HI, 'DevicePolicy=closed\n', ''),
+    ("Grafik-Geraete gesperrt", HI, 'DeviceAllow=char-drm rw\n', ''),
+    ("PrivateUsers im Backend (bricht unix_chkpwd und Port 443)", HI,
+     'ProtectControlGroups=yes\n', 'ProtectControlGroups=yes\nPrivateUsers=yes\n'),
     ("Projektbaum nicht schreibbar", HI,
      'ReadWritePaths=$rw_projekt -$svc_home', 'ReadWritePaths=-$svc_home'),
     # ── Haertungsliste 347 (die Proben an backend/broker/code_schutz.py liefen von Hand an

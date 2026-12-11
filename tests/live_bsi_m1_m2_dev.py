@@ -113,7 +113,25 @@ check("NoNewPrivs aus (lokale Anmeldung)", nnp is not None and nnp.group(1) == "
 wurzel = sh(["nsenter", "-t", pid, "-m", "findmnt", "-n", "-o", "OPTIONS", "/"]).stdout
 baum = sh(["nsenter", "-t", pid, "-m", "findmnt", "-n", "-o", "OPTIONS", "-T", str(JARVIS)]).stdout
 check("/ ist im Dienst read-only", wurzel.startswith("ro"), wurzel)
-check("Projektbaum ist im Dienst schreibbar", baum.startswith("rw"), baum)
+# Haertungsliste 347: bei wirksamem Code-Schutz (Wurzel und backend/ root-eigen) ist der Baum
+# nur lesbar und schreibbar bleibt data/ (eine der AUSNAHMEN) – gemessen, nicht angenommen.
+code_schutz = (JARVIS.stat().st_uid == 0 and (JARVIS / "backend").stat().st_uid == 0)
+daten = sh(["nsenter", "-t", pid, "-m", "findmnt", "-n", "-o", "OPTIONS", "-T",
+            str(JARVIS / "data")]).stdout
+if code_schutz:
+    check("Code-Schutz wirksam: Projektbaum im Dienst nur lesbar", baum.startswith("ro"), baum)
+    check("Code-Schutz wirksam: data/ im Dienst schreibbar", daten.startswith("rw"), daten)
+else:
+    check("Projektbaum ist im Dienst schreibbar", baum.startswith("rw"), baum)
+heim = sh(["getent", "passwd", "jarvis"]).stdout.split(":")
+heim = heim[5] if len(heim) > 5 else "/home/jarvis"
+heim_opt = sh(["nsenter", "-t", pid, "-m", "findmnt", "-n", "-o", "OPTIONS", "-T", heim]).stdout
+check("Home des Dienstbenutzers im Dienst schreibbar (ProtectHome=read-only + Ausnahme)",
+      heim_opt.startswith("rw"), heim_opt)
+geraete = sh(["systemctl", "show", "jarvis.service", "-p", "DevicePolicy", "-p", "DeviceAllow"]).stdout
+check("Geraete: DevicePolicy=closed, nur Audio/Kamera/Grafik",
+      "DevicePolicy=closed" in geraete and "char-alsa rw" in geraete
+      and "char-drm rw" in geraete and "char-video4linux rw" in geraete, geraete)
 seit = eig.get("ActiveEnterTimestamp", "")
 jr = sh(["journalctl", "-u", "jarvis.service", "--since", " ".join(seit.split()[1:3]) or "-10min",
          "--no-pager", "-o", "cat"])

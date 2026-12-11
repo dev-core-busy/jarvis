@@ -312,7 +312,20 @@ R.abschliessen = lambda n: GESTOPPT.append(DIENST[-1:]) or True
 still(R.neustart, "x")
 R.abschliessen = echt_absch
 check("Abschluss laeuft bei gestopptem Dienst", GESTOPPT == [[("stop", cs.DIENST)]], GESTOPPT)
-check("Neustart-Op lehnt fremde Namen ab", R.neustart_starten("../../etc")["ok"] is False)
+# Nie das echte systemd-run: ohne Namenspruefung startete sonst eine Einheit auf DIESEM
+# Rechner (und ob das als Benutzer gelingt, haengt an der Umgebung – die Probe biss zufaellig)
+BEFEHLE = []
+echt_befehl = R.cs._befehl
+R.cs._befehl = lambda argv, **k: (BEFEHLE.append(list(argv)), subprocess.CompletedProcess(argv, 0, "", ""))[1]
+try:
+    fremd = R.neustart_starten("../../etc")
+    check("Neustart-Op lehnt fremde Namen ab, startet nichts", fremd.get("ok") is False and BEFEHLE == [], (fremd, BEFEHLE))
+    BEFEHLE.clear()
+    gut = R.neustart_starten(e4["name"])
+    check("… gueltiger Name: genau eine Einheit, mit diesem Namen", gut.get("ok") is True and len(BEFEHLE) == 1
+          and BEFEHLE[0][:1] == ["systemd-run"] and BEFEHLE[0][-2:] == ["--neustart", e4["name"]], BEFEHLE)
+finally:
+    R.cs._befehl = echt_befehl
 
 # ── 6. Zurueck ───────────────────────────────────────────────────────────────
 print("6. Zurueck auf den vorigen Stand")

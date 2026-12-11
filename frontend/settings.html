@@ -4886,7 +4886,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <div id="jlarch-ungespeichert" class="sec-ssh-hinweis" style="display:none;" data-i18n="jlarch.ungespeichert">Noch nicht gespeichert – zum Übernehmen „Speichern“ klicken.</div>
                                 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
                                     <button class="btn-primary" id="jlarch-save" type="button" data-i18n="common.save" style="flex:0 0 auto;">Speichern</button>
-                                    <button class="btn-secondary" id="jlarch-run" type="button" data-i18n="jlarch.run" style="flex:0 0 auto;">Jetzt auswerten</button>
+                                    <button class="btn-secondary" id="jlarch-run" type="button" data-i18n="jlarch.run" data-i18n-title="jlarch.run_title" title="Wertet sofort nur die oben gewählte Konfiguration aus. Die übrigen eingeschalteten Konfigurationen laufen weiter zum gemeinsamen Zeitplan." style="flex:0 0 auto;">Nur diese Konfiguration jetzt auswerten</button>
                                     <button class="btn-secondary" id="jlarch-stop" type="button" data-i18n="jlarch.stop" style="flex:0 0 auto;display:none;">Lauf beenden</button>
                                     <!-- Nur fuer weitere Konfigurationen sichtbar; die erste laesst sich nur ausschalten. -->
                                     <button class="btn-secondary" id="jlarch-konfig-del" type="button" style="flex:0 0 auto;display:none;"><span class="jlarch-konfig-del-ico" aria-hidden="true"></span> <span data-i18n="jlarch.konfig_del">Konfiguration löschen</span></button>
@@ -7682,9 +7682,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=622"></script>
-    <script src="/static/js/i18n_fr.js?v=96"></script>
-    <script src="/static/js/i18n_nl.js?v=80"></script>
+    <script src="/static/js/i18n.js?v=623"></script>
+    <script src="/static/js/i18n_fr.js?v=97"></script>
+    <script src="/static/js/i18n_nl.js?v=81"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7708,7 +7708,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/mcp.js?v=14"></script>
     <script src="/static/js/vision.js?v=40"></script>
     <script src="/static/js/confluence.js?v=13"></script>
-    <script src="/static/js/jira.js?v=37"></script>
+    <script src="/static/js/jira.js?v=38"></script>
     <script src="/static/js/dienst_zugang.js?v=1"></script>
     <!-- sapcert.js VOR sap.js: der Reiter haengt den Baustein beim Laden ein. -->
     <script src="/static/js/sapcert.js?v=5"></script>

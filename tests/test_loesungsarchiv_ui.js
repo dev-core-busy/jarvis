@@ -204,6 +204,23 @@ function klick(w, el, was) {
     const sichtbar = (el) => el.style.display !== 'none';
     check('ohne Lauf: "Lauf beenden" ist ausgeblendet, "Jetzt auswerten" bedienbar',
           !sichtbar(stop) && !run.disabled, stop.style.display + '/' + run.disabled);
+    // Betreiber 2026-12-11: der Knopf wertet NUR die gewaehlte Konfiguration aus,
+    // die uebrigen laufen zum gemeinsamen Zeitplan – das muss die BESCHRIFTUNG sagen,
+    // in jeder Sprache (Wert gelesen, gerendert in DE).
+    const _runTexte = {
+        de: /'jlarch\.run': '([^']*)'/.exec(read('frontend/js/i18n.js')),
+        en: [...read('frontend/js/i18n.js').matchAll(/'jlarch\.run': '([^']*)'/g)][1],
+        fr: /"jlarch\.run": "([^"]*)"/.exec(read('frontend/js/i18n_fr.js')),
+        nl: /"jlarch\.run": "([^"]*)"/.exec(read('frontend/js/i18n_nl.js')),
+    };
+    const _nur = { de: /nur diese konfiguration/i, en: /only this configuration/i,
+                   fr: /uniquement cette configuration/i, nl: /alleen deze configuratie/i };
+    check('⚠ "Auswerten" nennt in jeder Sprache, dass NUR diese Konfiguration laeuft',
+          Object.keys(_nur).every((l) => _runTexte[l] && _nur[l].test(_runTexte[l][1])),
+          JSON.stringify(Object.fromEntries(Object.entries(_runTexte).map(([l, m]) => [l, m && m[1]]))));
+    check('... auch gerendert, mit erklaerendem Tooltip',
+          /nur diese Konfiguration/i.test(run.textContent) && run.getAttribute('data-i18n-title') === 'jlarch.run_title'
+          && /gemeinsamen Zeitplan/.test(run.getAttribute('title') || ''), run.textContent + ' | ' + run.getAttribute('title'));
     check('der Knopf traegt einen DE/EN-Schluessel', stop.getAttribute('data-i18n') === 'jlarch.stop'
           && /'jlarch\.stop': 'Stop run'/.test(read('frontend/js/i18n.js')));
     state.laeuft = { seit: 1, ausloeser: 'manuell', fertig: 12, gesamt: 300 };

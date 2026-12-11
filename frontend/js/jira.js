@@ -1417,7 +1417,7 @@
                     if (!d || d.ok === false) throw new Error((d && (d.error || d.detail)) || 'Fehler');
                     setStatus('jlarch-status', d.wartet
                         ? t('jlarch.gestartet_wartet', '✓ Eingereiht – der Lauf beginnt, sobald der laufende einer anderen Konfiguration fertig ist.')
-                        : t('jlarch.gestartet', '✓ Auswertung läuft im Hintergrund.'), 'ok');
+                        : t('jlarch.gestartet', '✓ Auswertung dieser Konfiguration läuft im Hintergrund.'), 'ok');
                     setTimeout(function () { Manager.loadArchiv(); }, 1500);
               })
               .catch(function (e) { setStatus('jlarch-status', e.message, 'error'); });

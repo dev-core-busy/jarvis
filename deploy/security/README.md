@@ -129,7 +129,7 @@ ein per sudo aufrufendes Konto selbst einen Schlüssel hat – sonst Exit 3
 (`--erzwingen` übergeht das, laut). `--anwenden` setzt `SSH_HAERTUNG=an`; ab dann
 hält jeder Broker-Start den Drop-in aktuell. Rückweg: `--aus`.
 
-**In der Oberfläche:** *Einstellungen → Sicherheit → Fernzugang (SSH)* zeigt den
+**In der Oberfläche:** *Einstellungen → Sicherheit → Fernzugang und Netzzugriff* zeigt den
 wirksamen Zustand (`sshd -T`), die Konten, die root werden können, mit den
 Fingerabdrücken ihrer Schlüssel, und eine Anleitung zum Hinterlegen eines Schlüssels.
 **Hinterlegen selbst geht dort bewusst nicht** – das wäre ein neuer Weg zu root per SSH

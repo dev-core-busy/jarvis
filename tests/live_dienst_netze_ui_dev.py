@@ -212,6 +212,10 @@ def main(benutzer: str) -> int:
             time.sleep(3)
             js("(function(){var b=document.getElementById('sec-sect-ssh-body');"
                "if(b&&getComputedStyle(b).display==='none')document.getElementById('sec-sect-ssh-hdr').click();})()")
+            # Seit 2026-12-11 liegen beide Netz-Bloecke in eigenen Unter-Containern
+            # (details.sec-sub, Vorgabe zu) – aufklappen wie ein Klick auf die Kopfzeile.
+            js("(function(){['ssh-netze','dienst-netze'].forEach(function(k){"
+               "var d=document.querySelector('details.sec-sub[data-sub=\"'+k+'\"]');if(d)d.open=true;});})()")
             time.sleep(4)
             m = js("""(function(){function s(id){var e=document.getElementById(id);return !!e&&e.offsetParent!==null;}
                  return {liste:s('sec-dienst-netze-liste'), eingabe:s('sec-dienst-netz-neu'), knopf:s('sec-dienst-netz-add'),
@@ -290,7 +294,7 @@ def main(benutzer: str) -> int:
             check("Pills in einer umbrechenden Reihe, nichts ragt rechts aus dem Abschnitt",
                   bool(lay) and lay["flex"] == "flex" and lay["wrap"] == "wrap" and lay["rausR"] <= 0.5
                   and lay["hoch"] < 40, str(lay))
-            check("Bildschirmfoto geschrieben", bild(f"dienst-netze-{thema}.png", "[data-i18n='security.dienst_netze_h']"))
+            check("Bildschirmfoto geschrieben", bild(f"dienst-netze-{thema}.png", "details.sec-sub[data-sub='dienst-netze']"))
             check("\"Noch nicht übernommen\" steht da", "Noch nicht übernommen" in (js(
                 "document.getElementById('sec-dienst-warnung').textContent") or ""))
             klick(PILL)

@@ -426,12 +426,25 @@ const ANTW = (stufe, befunde) => ({ ok: true, eingerichtet: true, stufe, zeit: 1
         if (sh && sb) { sb.style.display = 'none'; sh.addEventListener('click', () => { sb.style.display = sb.style.display === 'none' ? '' : 'none'; }); }
         w3.HTMLElement.prototype.scrollIntoView = function () { ziel3 = this.id; };
         w3.requestAnimationFrame = (cb) => cb();
+        // Seit 2026-12-11 liegen sie in einem eigenen Unter-Container (details.sec-sub), der
+        // beim Sprung mitaufklappen muss – sonst zeigt der Sprung eine zugeklappte Kopfzeile.
         const h4 = d3.getElementById('sec-dienst-netze-h'), box = d3.getElementById('sec-dienst-fremd');
-        const vorher3 = !!h4 && !!box && !!sb && sb.contains(h4) && sb.contains(box);
-        pruefe(vorher3, 'erlaubte Netze und fremde Zugriffe liegen im Container Fernzugang (Messaufbau)');
+        const det3 = h4 && h4.closest('details.sec-sub');
+        const vorher3 = !!h4 && !!box && !!sb && sb.contains(h4) && sb.contains(box)
+            && !!det3 && det3.contains(box) && !det3.open;
+        pruefe(vorher3, 'erlaubte Netze und fremde Zugriffe liegen zugeklappt in einem Unter-Container von Fernzugang (Messaufbau)');
         if (a > 0 && b > a) w3.eval('(function(){' + app.slice(a, b) + '\n_oeffneAbschnitt("dienst");})()');
-        pruefe(vorher3 && sb.style.display !== 'none' && ziel3 === 'sec-dienst-netze-h',
-               'app.js klappt "Fernzugang" auf und springt zu den erlaubten Netzen', (sb && sb.style.display) + '/' + ziel3);
+        pruefe(vorher3 && sb.style.display !== 'none' && det3.open && ziel3 === 'sec-dienst-netze-h',
+               'app.js klappt "Fernzugang" und den Unter-Container auf und springt zu den erlaubten Netzen',
+               (sb && sb.style.display) + '/' + (det3 && det3.open) + '/' + ziel3);
+        // Fehlanmeldungen (Zahnrad-Ziel "ssh"): derselbe Weg, eigener Unter-Container
+        const fehl = d3.getElementById('sec-ssh-fehl'), detF = fehl && fehl.closest('details.sec-sub');
+        const vorherF = !!detF && !detF.open && sb.contains(detF) && detF !== det3;
+        pruefe(vorherF, 'Fehlanmeldungen liegen zugeklappt in einem eigenen Unter-Container (Messaufbau)');
+        if (a > 0 && b > a) w3.eval('(function(){' + app.slice(a, b) + '\n_oeffneAbschnitt("ssh");})()');
+        pruefe(vorherF && detF.open && ziel3 === 'sec-ssh-fehl',
+               'Sprung "ssh" klappt den Unter-Container der Fehlanmeldungen auf und springt dorthin',
+               (detF && detF.open) + '/' + ziel3);
         w3.close();
     }
 

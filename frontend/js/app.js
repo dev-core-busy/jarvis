@@ -58,8 +58,10 @@
         // Unter-Container (`unter`), der mit aufgeklappt wird.
         pakete:    { hdr: 'prof-sect-pakete-hdr',   body: 'prof-sect-pakete-body',
                      unter: { hdr: 'prof-sub-aide-hdr', body: 'prof-sub-aide-body' }, ziel: 'sec-aide' },
-        // Fernzugang (SSH): dort setzt man die SSH-Fehlanmeldungen zurueck (2026-11-29)
-        ssh:       { hdr: 'sec-sect-ssh-hdr',       body: 'sec-sect-ssh-body' },
+        // Fernzugang und Netzzugriff: dort setzt man die SSH-Fehlanmeldungen zurueck (2026-11-29).
+        // Seit 2026-12-11 in Unter-Containern (details.sec-sub): `ziel` liegt in einem
+        // davon, der beim Sprung mit aufklappt (siehe _oeffneAbschnitt).
+        ssh:       { hdr: 'sec-sect-ssh-hdr',       body: 'sec-sect-ssh-body', ziel: 'sec-ssh-fehl' },
         // Erlaubte Netze der Weboberflaeche (80/443) – liegt im Container Fernzugang (2026-12-11)
         dienst:    { hdr: 'sec-sect-ssh-hdr',       body: 'sec-sect-ssh-body', ziel: 'sec-dienst-netze-h' },
         // Ausgangsfilter: liegt IM Container Firewall – `ziel` ist die Stelle darin (2026-12-03)
@@ -90,6 +92,11 @@
         const spaeter = window.requestAnimationFrame
             || function (cb) { return setTimeout(cb, 0); };
         const sprung = (s.ziel && document.getElementById(s.ziel)) || hdr;
+        // Liegt das Ziel in einem zugeklappten Unter-Container (details.sec-sub),
+        // diesen aufklappen – sonst springt der Blick auf eine leere Kopfzeile.
+        // `open` setzen loest `toggle` aus, settings_unterklappen.js merkt es sich.
+        const unterDet = sprung.closest ? sprung.closest('details.sec-sub') : null;
+        if (unterDet && !unterDet.open) unterDet.open = true;
         spaeter(function () {
             try {
                 if (sprung.scrollIntoView) sprung.scrollIntoView({ block: 'start', behavior: 'smooth' });

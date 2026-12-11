@@ -468,15 +468,17 @@ const badge = (d) => d.querySelector('[data-jarvis-settings] .jv-gear-badge');
             if (l9) l9.dispatchEvent(new s9.w.MouseEvent('click', { bubbles: true }));
             pruefe(l9 && s9.w.sessionStorage.getItem('jarvis_settings_focus') === 'ssh'
                    && s9.w.sessionStorage.getItem('jarvis_settings_tab') === 'security',
-                   'Klick auf den Knopf fuehrt nach Sicherheit > Fernzugang (SSH)',
+                   'Klick auf den Knopf fuehrt nach Sicherheit > Fernzugang und Netzzugriff',
                    JSON.stringify([s9.w.sessionStorage.getItem('jarvis_settings_focus'), s9.w.sessionStorage.getItem('jarvis_settings_tab')]));
             s9.w.close();
             // Das Ziel muss app.js kennen (unbekannte Abschnitte verwirft es) und settings.html tragen
             const appJs = fs.readFileSync(path.join(ROOT, 'frontend/js/app.js'), 'utf8');
             const setHtml = fs.readFileSync(path.join(ROOT, 'frontend/settings.html'), 'utf8');
-            pruefe(/ssh:\s*\{\s*hdr:\s*'sec-sect-ssh-hdr',\s*body:\s*'sec-sect-ssh-body'\s*\}/.test(appJs)
-                   && setHtml.indexOf('id="sec-sect-ssh-hdr"') > 0 && setHtml.indexOf('id="sec-sect-ssh-body"') > 0,
-                   'app.js kennt den Abschnitt ssh, settings.html traegt Kopf und Rumpf');
+            // Seit 2026-12-11 mit `ziel` auf die Fehlanmeldungen (eigener Unter-Container)
+            pruefe(/ssh:\s*\{\s*hdr:\s*'sec-sect-ssh-hdr',\s*body:\s*'sec-sect-ssh-body',\s*ziel:\s*'sec-ssh-fehl'\s*\}/.test(appJs)
+                   && setHtml.indexOf('id="sec-sect-ssh-hdr"') > 0 && setHtml.indexOf('id="sec-sect-ssh-body"') > 0
+                   && setHtml.indexOf('id="sec-ssh-fehl"') > 0,
+                   'app.js kennt den Abschnitt ssh (Ziel Fehlanmeldungen), settings.html traegt Kopf, Rumpf und Ziel');
         }
         const alarm = JSON.parse(JSON.stringify(SSH));
         alarm.admin_badge.ssh_alarm = true; alarm.admin_badge.items[0].alarm = true;

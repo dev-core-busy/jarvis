@@ -7173,7 +7173,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                             </div>
                         </div>
 
-                        <!-- ── Fernzugang (SSH), BSI M7 ───────────────────────────────
+                        <!-- ── Fernzugang und Netzzugriff (SSH, Weboberflaeche), BSI M7 ─────
+                             Hiess bis 2026-12-11 "Fernzugang (SSH)"; umbenannt, weil hier auch
+                             die erlaubten Netze der Weboberflaeche (80/443) liegen.
                              Logik: fernzugang.js, Broker: backend/broker/fernzugang.py.
                              Jede Aenderung erst als TEST mit Rueckfall nach 5 Minuten,
                              dann bestaetigen. Oeffentliche Schluessel hinterlegen und
@@ -7181,19 +7183,25 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                              Schreiben und Rechte macht der Broker. -->
                         <div class="kb-section">
                             <div class="kb-section-header kb-collapse-header" id="sec-sect-ssh-hdr">
-                                <h3><span data-i18n="security.section_ssh">Fernzugang (SSH)</span> <span id="sec-ssh-badge" class="sec-ssh-badge" style="display:none;"></span></h3>
+                                <h3><span data-i18n="security.section_ssh">Fernzugang und Netzzugriff</span> <span id="sec-ssh-badge" class="sec-ssh-badge" style="display:none;"></span></h3>
                                 <span class="sk-sektion-toggle" id="sec-sect-ssh-tog">▼</span>
                             </div>
                             <div id="sec-sect-ssh-body" class="kb-collapse-body">
-                                <p class="kb-hint" data-i18n="security.ssh_desc">Legt fest, wie man sich per SSH (Kommandozeile) am Server anmelden kann. Empfohlen ist die Anmeldung nur mit Schlüssel und nur aus den Netzen der Administration. Jede Änderung wirkt zuerst als Test: Ohne Bestätigung innerhalb von fünf Minuten kehrt der Server von selbst zum vorherigen Stand zurück. Für jede Änderung brauchst du den Freigabe-Code der Root-Freigaben.</p>
+                                <p class="kb-hint" data-i18n="security.ssh_desc">Legt fest, wer sich per SSH (Kommandozeile) am Server anmelden kann und aus welchen Netzen SSH und die Weboberfläche erreichbar sind. Empfohlen ist die Anmeldung nur mit Schlüssel und nur aus den Netzen der Administration. Jede Änderung wirkt zuerst als Test: Ohne Bestätigung innerhalb von fünf Minuten kehrt der Server von selbst zum vorherigen Stand zurück. Für jede Änderung brauchst du den Freigabe-Code der Root-Freigaben.</p>
                                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;">
                                     <button type="button" id="sec-ssh-refresh" class="sec-btn" data-i18n="security.ssh_refresh">Aktualisieren</button>
                                 </div>
                                 <div id="sec-ssh-status" class="sec-ssh-status"></div>
 
+                                <!-- Unter-Container (Betreiber 2026-12-11) wie "Berechtigungen" und "IdP":
+                                     Vorgabe zu, Zustand je data-sub (settings_unterklappen.js). Die Ueberschrift
+                                     steht im <summary> – die Suche liest es und klappt beim Sprung auf.
+                                     Sprungziele (app.js _SETTINGS_SECTIONS): sec-ssh-fehl, sec-dienst-netze-h. -->
                                 <!-- Fehlgeschlagene Anmeldungen (Serverueberwachung B13, Zahnrad):
                                      Zuruecksetzen mit Freigabe-Code, Betreiberentscheid 2026-11-29. -->
-                                <h4 style="margin:16px 0 6px;" data-i18n="security.ssh_fehl_h">Fehlgeschlagene Anmeldungen</h4>
+                                <details class="sec-sub" data-sub="ssh-fehl" style="margin-top:12px;">
+                                    <summary><span data-i18n="security.ssh_fehl_h">Fehlgeschlagene Anmeldungen</span><span class="sec-sub-hint" data-i18n="security.sub_ssh_fehl_hint">– SSH-Warnung am Zahnrad zurücksetzen</span></summary>
+                                    <div class="sec-sub-body">
                                 <p class="kb-hint" data-i18n="security.ssh_fehl_desc">Fehlgeschlagene SSH-Anmeldungen der letzten 24 Stunden erscheinen als Warnung am Zahnrad. Waren es deine eigenen Versuche, setzt du die Warnung hier zurück. Neue Fehlversuche erscheinen danach sofort wieder. Das Zurücksetzen wird protokolliert und braucht den Freigabe-Code.</p>
                                 <div id="sec-ssh-fehl" class="sec-ssh-status"></div>
                                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;">
@@ -7202,7 +7210,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 </div>
                                 <div id="sec-ssh-fehl-result" class="sec-ssh-result" style="display:none;"></div>
 
-                                <h4 style="margin:16px 0 6px;" data-i18n="security.ssh_konten_h">Konten mit Schlüssel</h4>
+                                    </div>
+                                </details>
+                                <details class="sec-sub" data-sub="ssh-konten">
+                                    <summary><span data-i18n="security.ssh_konten_h">Konten mit Schlüssel</span><span class="sec-sub-hint" data-i18n="security.sub_ssh_konten_hint">– Wer sich per SSH anmelden darf</span></summary>
+                                    <div class="sec-sub-body">
                                 <p class="kb-hint" data-i18n="security.ssh_konten_desc">Diese Konten können Administrator (root) werden. Nach der Umstellung kommt nur herein, wer hier mit mindestens einem Schlüssel steht. Mit dem Mülleimer entfernst du einen Schlüssel.</p>
                                 <div id="sec-ssh-konten"></div>
                                 <div id="sec-ssh-konten-result" class="sec-ssh-result" style="display:none;"></div>
@@ -7234,7 +7246,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     </ol>
                                 </details>
 
-                                <h4 style="margin:16px 0 6px;" data-i18n="security.ssh_haertung_h">Anmeldung nur per Schlüssel</h4>
+                                    </div>
+                                </details>
+                                <details class="sec-sub" data-sub="ssh-haertung">
+                                    <summary><span data-i18n="security.ssh_haertung_h">Anmeldung nur per Schlüssel</span><span class="sec-sub-hint" data-i18n="security.sub_ssh_haertung_hint">– Kennwort-Anmeldung abschalten</span></summary>
+                                    <div class="sec-sub-body">
                                 <div id="sec-ssh-haertung-wahl" style="display:flex;flex-direction:column;gap:4px;margin:4px 0 8px;">
                                     <label class="sec-ssh-radio"><input type="radio" name="sec-ssh-root" value="nein" checked> <span data-i18n="security.ssh_root_nein">root darf sich gar nicht per SSH anmelden (empfohlen)</span></label>
                                     <label class="sec-ssh-radio"><input type="radio" name="sec-ssh-root" value="schluessel"> <span data-i18n="security.ssh_root_schluessel">root darf sich nur per Schlüssel anmelden</span></label>
@@ -7248,7 +7264,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 </div>
                                 <div id="sec-ssh-h-result" class="sec-ssh-result" style="display:none;"></div>
 
-                                <h4 style="margin:16px 0 6px;" data-i18n="security.ssh_netze_h">Erlaubte Netze für SSH</h4>
+                                    </div>
+                                </details>
+                                <details class="sec-sub" data-sub="ssh-netze">
+                                    <summary><span data-i18n="security.ssh_netze_h">Erlaubte Netze für SSH</span><span class="sec-sub-hint" data-i18n="security.sub_ssh_netze_hint">– Port 22</span></summary>
+                                    <div class="sec-sub-body">
                                 <p class="kb-hint" data-i18n="security.ssh_netze_desc">Aus welchen Adressen oder Netzen SSH erreichbar sein soll. Klicke unten auf einen Vorschlag oder trage eine Adresse ein; mit dem Mülleimer entfernst du einen Eintrag. Ohne Eintrag ist SSH aus allen Netzen erreichbar. Die Weboberfläche bleibt immer erreichbar – darüber lässt sich eine Einschränkung jederzeit zurücknehmen.</p>
                                 <!-- Maus-Helfer (fernzugang.js): Liste + Vorschlaege + Eingabezeile.
                                      Der Wert fuer den Test steht im versteckten Feld sec-ssh-netze. -->
@@ -7277,8 +7297,13 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 </div>
                                 <div id="sec-ssh-n-result" class="sec-ssh-result" style="display:none;"></div>
 
-                                <!-- Dienstports 80/443 nur aus benannten Netzen (Haertungsliste 47/59/120, seit 2026-12-10) -->
-                                <h4 id="sec-dienst-netze-h" style="margin:16px 0 6px;" data-i18n="security.dienst_netze_h">Erlaubte Netze für die Weboberfläche (Ports 80 und 443)</h4>
+                                    </div>
+                                </details>
+                                <!-- Dienstports 80/443 nur aus benannten Netzen (Haertungsliste 47/59/120, seit 2026-12-10).
+                                     Sprungziel sec-dienst-netze-h ist das <summary> (Zahnrad-Befunde dienst_*). -->
+                                <details class="sec-sub" data-sub="dienst-netze">
+                                    <summary id="sec-dienst-netze-h"><span data-i18n="security.dienst_netze_h">Erlaubte Netze für die Weboberfläche</span><span class="sec-sub-hint" data-i18n="security.sub_dienst_netze_hint">– Ports 80 und 443</span></summary>
+                                    <div class="sec-sub-body">
                                 <p class="kb-hint" data-i18n="security.dienst_netze_desc">Aus welchen Adressen oder Netzen die Weboberfläche erreichbar sein soll. Klicke unten auf einen Vorschlag oder trage eine Adresse ein; mit dem Mülleimer entfernst du einen Eintrag. Die Netze für SSH gehören immer dazu. Ohne Eintrag ist sie aus allen Netzen erreichbar. Zuerst „Nur mitschreiben“ übernehmen: dann kommt weiter jeder herein, und darunter erscheint, wer von außerhalb der Liste zugreift. Erst danach auf „Sperren“ umstellen.</p>
                                 <!-- Maus-Helfer wie bei SSH: Liste + Vorschlaege + fremde Zugriffe + Eingabezeile.
                                      Der Wert fuer den Test steht im versteckten Feld sec-dienst-netze. -->
@@ -7315,6 +7340,8 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <span id="sec-dienst-frist" class="kb-hint" style="margin:0;"></span>
                                 </div>
                                 <div id="sec-dienst-result" class="sec-ssh-result" style="display:none;"></div>
+                                    </div>
+                                </details>
                             </div>
                         </div>
 
@@ -7735,9 +7762,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=628"></script>
-    <script src="/static/js/i18n_fr.js?v=102"></script>
-    <script src="/static/js/i18n_nl.js?v=86"></script>
+    <script src="/static/js/i18n.js?v=629"></script>
+    <script src="/static/js/i18n_fr.js?v=103"></script>
+    <script src="/static/js/i18n_nl.js?v=87"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=43"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7798,7 +7825,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/excel_admin.js?v=9"></script>
     <script src="/static/js/modal_expand.js?v=3"></script>
     <script src="/static/js/sessions.js?v=12"></script>
-    <script src="/static/js/settings_btn.js?v=19"></script>
+    <script src="/static/js/settings_btn.js?v=20"></script>
     <!-- Gemeinsame Titelleiste (kopfzeile.js, oben hinter sitzung.js): /settings
          hat seit 2026-11-16 dieselben Kernelemente wie jede Bereichsseite –
          Update-Pille, CPU (samt Systemauslastung) und ⓘ fuer Admins. -->
@@ -7815,7 +7842,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/settings_search.js?v=8"></script>
     <script src="/static/js/loeschkonzept.js?v=3"></script>
     <script src="/static/js/wissensgraph_steuerung.js?v=2"></script>
-    <script src="/static/js/app.js?v=298"></script>
+    <script src="/static/js/app.js?v=299"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist) -->
 <script src="/static/vendor/clippy/jquery-3.7.1.min.js"></script>
 <script src="/static/vendor/clippy/clippy.min.js"></script>

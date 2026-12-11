@@ -44,7 +44,7 @@
  * nennt jetzt, was der Klick bei welcher Zeile tut. Ein SSH-Alarm
  * (Durchprobieren) faerbt die Badge wie eine Sperre.
  * Seit 2026-11-29 (Betreiberentscheid) laesst sich die Warnung unter
- * Einstellungen > Sicherheit > Fernzugang (SSH) zuruecksetzen. Die Zeile bleibt
+ * Einstellungen > Sicherheit > Fernzugang und Netzzugriff zuruecksetzen. Die Zeile bleibt
  * ein Knopf zum Aufklappen; AUFGEKLAPPT steht darunter ein eigener Knopf, der
  * dorthin springt (neben der Zeile, nicht in ihr – ein Knopf im Knopf ist
  * kein gueltiges HTML und faengt den Klick der Zeile ab).
@@ -386,7 +386,7 @@
             + '</button>'
             + (_sshOffen
                 ? '<button type="button" class="jv-gear-tip-link" data-fokus="ssh" data-reiter="security">'
-                  + esc(T('security.gear_ssh_zuruecksetzen', 'Warnung zurücksetzen unter „Fernzugang (SSH)“ …'))
+                  + esc(T('security.gear_ssh_zuruecksetzen', 'Warnung zurücksetzen unter „Fernzugang und Netzzugriff“ …'))
                   + '</button>'
                 : '');
     }

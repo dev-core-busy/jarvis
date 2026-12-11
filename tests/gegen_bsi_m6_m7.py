@@ -43,6 +43,10 @@ GWP = "android/gradle/wrapper/gradle-wrapper.properties"
 
 _mcp = re.search(r"(?m)^mcp>=[^\n]*\n", (ROOT / REQ).read_text(encoding="utf-8"))
 _MCP_ZEILE = _mcp.group(0) if _mcp else "mcp>=<nicht gefunden>\n"
+# Die toolchain-Zeile aus go.mod gelesen statt abgetippt: jede neue Go-Fassung
+# (Sicherheits-Patch) haette den Anker sonst still auf "0x gefunden" gesetzt.
+_tc = re.search(r"(?m)^toolchain [^\n]*\n", (ROOT / GOMOD).read_text(encoding="utf-8"))
+_TOOLCHAIN_ZEILE = "\n" + (_tc.group(0) if _tc else "toolchain <nicht gefunden>\n")
 
 PROBEN = [
     # ── M7: ssh_haertung.sh ──
@@ -106,7 +110,7 @@ PROBEN = [
      '    echo "ABBRUCH: eigene Sitzung $client liegt nicht in SSH_NETZE – das naechste Login waere gesperrt." >&2\n    exit 3\n',
      '    return 0\n'),
     ("ungueltiges Netz still verworfen", FW,
-     '            *)    echo "SSH_NETZE ungueltig: $zeile" >&2; exit 1 ;;\n', '            *)    ;;\n'),
+     '            *)    echo "$schluessel ungueltig: $zeile" >&2; exit 1 ;;\n', '            *)    ;;\n'),
     # ── M6: Node ──
     ("install.sh zurueck auf Node 20 (rpm)", INST,
      '            curl -fsSL https://rpm.nodesource.com/setup_24.x | $SUDO bash - >/dev/null 2>&1\n',
@@ -301,7 +305,7 @@ PROBEN = [
      '    includeConfigs.set(listOf("releaseRuntimeClasspath"))\n', ''),
     ("Gradle-Distribution ohne Pruefsumme", GWP,
      'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6\n', ''),
-    ("go.mod ohne toolchain-Zeile", GOMOD, '\ntoolchain go1.27.4\n', '\n'),
+    ("go.mod ohne toolchain-Zeile", GOMOD, _TOOLCHAIN_ZEILE, '\n'),
     ("kein Pull-Request-Ausloeser", WF,
      '  pull_request:\n    branches: [master]\n', ''),
     ("Dependabot ohne Go-Oekosystem", DB,

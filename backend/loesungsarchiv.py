@@ -14,8 +14,7 @@ ENTSCHEIDUNGEN DES BETREIBERS (2026-11-01), hier als Code:
   eigener Wartungsauftrag (``kind="loesungsarchiv"``, ``scheduler._execute``)
   mit fester Kennung ``AUFTRAG_ID`` – angelegt/geaendert beim Speichern des
   Containers. Seit 2026-12-11 EIN Auftrag fuer alle Konfigurationen
-  (``alle_laufen``), Zeitplan/Schwelle/Start/Tickets je Lauf gemeinsam
-  (``gesamt``).
+  (``alle_laufen``), nur der Zeitplan ist gemeinsam (``gesamt``).
 * **Gleichheit = Aehnlichkeit + Modell.** Die e5-Vektoren der vorhandenen
   Eintraege liefern bis zu ``KANDIDATEN_MAX`` Kandidaten ab
   ``KANDIDATEN_SCHWELLE``; ein zweiter Modellaufruf entscheidet, ob einer davon
@@ -217,11 +216,10 @@ def _wurzel() -> Path:
 #     (``einstellungen_pruefen``) – sonst ginge jedes Ticket doppelt durchs
 #     Modell und laege doppelt in der Wissensdatenbank.
 #   * Name und Ein/Aus je Konfiguration; Laeufe NACHEINANDER (``lauf``).
-#   * GEMEINSAM fuer alle (seit 2026-12-11, Betreiber: "alle Loesungsarchiv-
-#     Laeufe laufen nacheinander ... die Einstellung aus der individuellen
-#     Konfiguration rausziehen und als Gesamt-Konfiguration implementieren"):
-#     Startzeitpunkt, Schwellwert, Tickets je Lauf und Zeitplan stehen in
-#     ``_wurzel()/gesamt.json`` (``gesamt``). EIN Auftrag (``AUFTRAG_ID``)
+#   * GEMEINSAM fuer alle ist NUR der Zeitplan (seit 2026-12-11, Betreiber:
+#     "alle Loesungsarchiv-Laeufe laufen nacheinander"; ausdruecklich NICHT
+#     Startzeitpunkt, Schwellwert, Tickets je Lauf – die bleiben je
+#     Konfiguration). Er steht in ``_wurzel()/gesamt.json`` (``gesamt``). EIN Auftrag (``AUFTRAG_ID``)
 #     faehrt alle eingeschalteten Konfigurationen nacheinander
 #     (``alle_laufen``). Bis dahin hatte jede einen eigenen Auftrag mit
 #     eigenem Zeitplan – auf ECHT liefen sie zu zwei Uhrzeiten, und eine
@@ -339,17 +337,22 @@ VORGABEN = {
     "name": "",                  # Anzeigename der Konfiguration (seit 2026-12-10)
     "aktiv": False,
     "bereiche": [],              # Jira-Projektschluessel, einer oder mehrere
-    "start": "",                 # JJJJ-MM-TT; ab diesem Loesungsdatum   ┐ gemeinsam
-    "schwelle": SCHWELLE_VORGABE,  #                                     │ fuer alle
-    "je_lauf": JE_LAUF_VORGABE,  # Tickets je Lauf, der Rest folgt       │ (``gesamt``)
-    "cron": CRON_VORGABE,        #                                       ┘
+    "start": "",                 # JJJJ-MM-TT; ab diesem Loesungsdatum
+    "schwelle": SCHWELLE_VORGABE,
+    "je_lauf": JE_LAUF_VORGABE,  # Tickets je Lauf, der Rest folgt
+    "cron": CRON_VORGABE,        # GEMEINSAM fuer alle (``gesamt``)
     "gruppen": [],
 }
-# Diese Felder gelten fuer ALLE Konfigurationen (seit 2026-12-11). ``einstellungen()``
-# liefert sie weiter mit – jeder Leser (Lauf, Schranke, Anzeige) sieht also den
-# gemeinsamen Wert, ohne davon zu wissen. Gespeichert werden sie nur in ``GESAMT``.
-GESAMT_FELDER = ("start", "schwelle", "je_lauf", "cron")
+# NUR der Zeitplan gilt fuer ALLE Konfigurationen (Betreiber 2026-12-11: ein Auftrag
+# faehrt alle nacheinander). Startzeitpunkt, Schwellwert und Tickets je Lauf bleiben
+# je Konfiguration. ``einstellungen()`` liefert den Zeitplan weiter mit – jeder Leser
+# sieht den gemeinsamen Wert. Gespeichert wird er nur in ``GESAMT``.
+GESAMT_FELDER = ("cron",)
 GESAMT = "gesamt.json"
+# Die Fassung b5d8ae1b fuehrte diese drei kurz ebenfalls gemeinsam und schrieb sie
+# NUR nach ``GESAMT`` – eine in dieser Zeit gespeicherte Konfiguration hat sie nicht
+# in ihrer eigenen Datei. Beim LESEN springt dann der Wert aus ``GESAMT`` ein.
+_EINZELN_AUS_GESAMT = ("start", "schwelle", "je_lauf")
 
 
 MAX_BEREICHE = 50
@@ -358,7 +361,7 @@ MAX_BEREICHE = 50
 def gesamt() -> dict:
     """Die gemeinsamen Einstellungen (``GESAMT_FELDER``).
 
-    Fehlt ``gesamt.json`` (Bestand von vor 2026-12-11), gelten die Werte der
+    Fehlt ``gesamt.json`` (Bestand von vor 2026-12-11), gilt der Zeitplan der
     ERSTEN Konfiguration – beim LESEN, die Datei entsteht erst beim naechsten
     Speichern. Die erste ist die, die es immer gibt und deren Auftrag bisher
     ``AUFTRAG_ID`` war; ihr Zeitplan bleibt damit nach dem Update derselbe."""
@@ -373,6 +376,10 @@ def gesamt() -> dict:
 def einstellungen() -> dict:
     d = _json_lesen(_ort() / "einstellungen.json", {})
     st = dict(VORGABEN)
+    fehlt = [k for k in _EINZELN_AUS_GESAMT if k not in d]
+    if fehlt and (_wurzel() / GESAMT).is_file():
+        g = _json_lesen(_wurzel() / GESAMT, {})
+        st.update({k: g[k] for k in fehlt if k in g})
     st.update({k: d[k] for k in VORGABEN if k in d})
     st.update(gesamt())
     # Altbestand (bis 2026-11-02 genau EIN Bereich unter "bereich"): beim
@@ -476,36 +483,6 @@ def einstellungen_pruefen(neu: dict) -> dict:
                                f"Konfiguration „{wem}“ – ein Bereich kann nur in einer stehen.")
     st["bereiche"] = bereiche_
 
-    st.update(gesamt_pruefen(neu))
-    start = st["start"]
-
-    gruppen = neu.get("gruppen") or []
-    if not isinstance(gruppen, list):
-        raise ArchivFehler("Ungültige Wissensgruppen.")
-    from backend import knowledge_groups as kg
-    bekannt = {g.get("id") for g in kg.load().get("groups", [])}
-    gruppen = [str(g) for g in dict.fromkeys(gruppen) if str(g) in bekannt]
-    st["gruppen"] = gruppen
-
-    if st["aktiv"]:
-        fehlt = [n for n, w in (("Jira-Bereich", bereiche_), ("Startzeitpunkt", start),
-                                ("Wissensgruppe", gruppen)) if not w]
-        if fehlt:
-            raise ArchivFehler("Zum Einschalten fehlt: " + ", ".join(fehlt) + ".")
-    return st
-
-
-def gesamt_pruefen(neu: dict) -> dict:
-    """Gepruefte gemeinsame Einstellungen – wirft ``ArchivFehler``, aendert
-    NICHTS. Ein Feld, das ``neu`` nicht traegt, behaelt den gespeicherten Wert:
-    ein Client einer aelteren Fassung (oder ein Aufrufer, der nur Name und
-    Bereiche schickt) setzt damit nicht still Zeitplan und Schwelle zurueck."""
-    if not isinstance(neu, dict):
-        raise ArchivFehler("Ungültige Einstellungen.")
-    alt = gesamt()
-    neu = {**alt, **{k: neu[k] for k in GESAMT_FELDER if k in neu}}
-    st: dict = {}
-
     start = str(neu.get("start") or "").strip()
     if start:
         try:
@@ -532,6 +509,34 @@ def gesamt_pruefen(neu: dict) -> dict:
     if not 1 <= je_lauf <= JE_LAUF_MAX:
         raise ArchivFehler(f"Die Tickets je Lauf müssen zwischen 1 und {JE_LAUF_MAX} liegen.")
     st["je_lauf"] = je_lauf
+
+    st.update(gesamt_pruefen(neu))
+
+    gruppen = neu.get("gruppen") or []
+    if not isinstance(gruppen, list):
+        raise ArchivFehler("Ungültige Wissensgruppen.")
+    from backend import knowledge_groups as kg
+    bekannt = {g.get("id") for g in kg.load().get("groups", [])}
+    gruppen = [str(g) for g in dict.fromkeys(gruppen) if str(g) in bekannt]
+    st["gruppen"] = gruppen
+
+    if st["aktiv"]:
+        fehlt = [n for n, w in (("Jira-Bereich", bereiche_), ("Startzeitpunkt", start),
+                                ("Wissensgruppe", gruppen)) if not w]
+        if fehlt:
+            raise ArchivFehler("Zum Einschalten fehlt: " + ", ".join(fehlt) + ".")
+    return st
+
+
+def gesamt_pruefen(neu: dict) -> dict:
+    """Gepruefte gemeinsame Einstellungen – wirft ``ArchivFehler``, aendert
+    NICHTS. Fehlt der Zeitplan in ``neu``, bleibt der gespeicherte: ein Aufrufer,
+    der nur Name und Bereiche schickt, setzt den Zeitplan ALLER nicht still zurueck."""
+    if not isinstance(neu, dict):
+        raise ArchivFehler("Ungültige Einstellungen.")
+    alt = gesamt()
+    neu = {**alt, **{k: neu[k] for k in GESAMT_FELDER if k in neu}}
+    st: dict = {}
 
     cron = " ".join(str(neu.get("cron") or CRON_VORGABE).split())
     try:
@@ -567,7 +572,10 @@ def einstellungen_speichern(neu: dict, cron_manager=None, konfig_id=None) -> dic
         # laeuft – dieselbe Reihenfolge-Lehre wie scheduler.update_job.
         auftraege_vereinen(cron_manager, cron=st["cron"], aktiv={_konfig.get(): st["aktiv"]})
         with _STAND_SPERRE:
-            _json_schreiben(_wurzel() / GESAMT, {k: st[k] for k in GESAMT_FELDER})
+            # Andere Schluessel in GESAMT bleiben stehen: sie sind der Rueckfall
+            # fuer Konfigurationen aus der Fassung b5d8ae1b (``_EINZELN_AUS_GESAMT``).
+            _json_schreiben(_wurzel() / GESAMT, {**_json_lesen(_wurzel() / GESAMT, {}),
+                                                 **{k: st[k] for k in GESAMT_FELDER}})
             _json_schreiben(_ort() / "einstellungen.json", eigen)
     return st
 

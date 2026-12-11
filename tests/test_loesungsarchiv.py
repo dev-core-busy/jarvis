@@ -2385,11 +2385,10 @@ def _abschnitt26():
           and isinstance(wirft(la.konfig_pruefen, "../x"), la.ArchivFehler))
 
     _cm26 = CronAttrappe()
-    # Schwelle/Zeitplan sind seit 2026-12-11 GEMEINSAM: _gutB traegt die Werte der
-    # ersten, damit das Speichern der zweiten sie nicht verstellt.
-    _gutB = {"aktiv": True, "name": "Team B", "bereiche": ["PRJB"], "start": _st0["start"],
-             "schwelle": _st0["schwelle"], "je_lauf": _st0["je_lauf"], "cron": _st0["cron"],
-             "gruppen": ["vertrieb"]}
+    # Der Zeitplan ist seit 2026-12-11 GEMEINSAM: _gutB traegt den der ersten, damit
+    # das Speichern der zweiten ihn nicht verstellt. Schwelle/Start/Deckel sind ihre eigenen.
+    _gutB = {"aktiv": True, "name": "Team B", "bereiche": ["PRJB"], "start": START, "schwelle": 2,
+             "cron": _st0["cron"], "gruppen": ["vertrieb"]}
     _e26 = wirft(la.einstellungen_speichern, {**_gutB, "bereiche": ["PRJB", "PRJA"]}, _cm26, KB)
     check("⚠ Bereich der ersten Konfiguration in der zweiten abgewiesen (mit Name des Besitzers)",
           isinstance(_e26, la.ArchivFehler) and "PRJA" in str(_e26) and "Lösungsarchiv" in str(_e26), _e26)
@@ -2439,12 +2438,11 @@ def _abschnitt26():
                          if e.get("titel") == "Drucker druckt nicht"), None)
     check("Positivkontrolle: die erste kennt das Drucker-Problem schon", _drucker_std is not None,
           sorted({e.get("titel") for e in json.loads(_stand_std)["eintraege"].values()}))
-    # Schwelle 2 ueber die ZWEITE gespeichert – sie gilt seitdem fuer beide.
-    la.einstellungen_speichern({**_gutB, "name": "Team Bravo", "schwelle": 2}, _cm26, KB)
-    check("⚠ die Schwelle ist gemeinsam: in der zweiten gespeichert, gilt sie auch in der ersten",
-          la.einstellungen()["schwelle"] == 2 and la.zustand(KB)["einstellungen"]["schwelle"] == 2
-          and "schwelle" not in json.loads((la._ort(KB) / "einstellungen.json").read_text(encoding="utf-8")),
-          (la.einstellungen()["schwelle"], la.zustand(KB)["einstellungen"]["schwelle"]))
+    check("⚠ die Schwelle bleibt je Konfiguration (Betreiber 2026-12-11: nur der Zeitplan ist gemeinsam)",
+          _st0["schwelle"] != 2 and la.einstellungen()["schwelle"] == _st0["schwelle"]
+          and la.zustand(KB)["einstellungen"]["schwelle"] == 2
+          and json.loads((la._ort(KB) / "einstellungen.json").read_text(encoding="utf-8")).get("schwelle") == 2,
+          (_st0["schwelle"], la.einstellungen()["schwelle"], la.zustand(KB)["einstellungen"]["schwelle"]))
     _jB = JiraAttrappe(["PRJB-1", "PRJB-2"])
     _pB = ProviderAttrappe()
     with redirect_stdout(io.StringIO()):
@@ -2461,7 +2459,7 @@ def _abschnitt26():
           len(_dB) == 1 and _dB[0]["zaehler"] == 2, _dB)
     check("Entwuerfe in ihrer eigenen Ablage", len(list((la._ort(KB) / "entwuerfe").glob("*.md"))) == len(_sB["eintraege"]))
     _fB = _dB[0].get("rag_datei") if _dB else ""
-    check("ab der (gemeinsamen) Schwelle veroeffentlicht, sichtbar fuer IHRE Wissensgruppe",
+    check("ab IHRER Schwelle veroeffentlicht, sichtbar fuer IHRE Wissensgruppe",
           bool(_fB) and la._abs(_fB).is_file() and ZUORDNUNG.get(_fB) == ["vertrieb"], (_fB, ZUORDNUNG.get(_fB)))
     _zB = la.zustand(KB)
     check("Uebersicht je Konfiguration", _zB["konfig"] == KB and _zB["tickets_verarbeitet"] == 2
@@ -2616,9 +2614,10 @@ finally:
 
 
 # ════════════════════════════════════════════════════════════════════════════
-section("27. Gemeinsame Einstellungen, EIN Auftrag fuer alle (seit 2026-12-11)")
-# Betreiber: alle Laeufe gehen nacheinander, also gehoeren Zeitplan, Schwelle,
-# Startzeitpunkt und Tickets je Lauf nicht in die einzelne Konfiguration.
+section("27. Gemeinsamer Zeitplan, EIN Auftrag fuer alle (seit 2026-12-11)")
+# Betreiber: alle Laeufe gehen nacheinander, also gehoert der ZEITPLAN nicht in die
+# einzelne Konfiguration – ausdruecklich NUR er; Startzeitpunkt, Schwellwert und
+# Tickets je Lauf bleiben je Konfiguration.
 def _abschnitt27():
     gp = la._wurzel() / la.GESAMT
     ep = la._wurzel() / "einstellungen.json"
@@ -2632,20 +2631,44 @@ def _abschnitt27():
         ep.write_text(json.dumps({**_alt, "schwelle": 7, "je_lauf": 20000, "cron": "0 21 * * *",
                                   "start": "2016-01-01"}), encoding="utf-8")
         _g = la.gesamt()
-        check("⚠ Altbestand: ohne gesamt.json gelten Zeitplan/Schwelle der ersten Konfiguration",
-              _g == {"start": "2016-01-01", "schwelle": 7, "je_lauf": 20000, "cron": "0 21 * * *"}, _g)
+        check("⚠ gemeinsam ist NUR der Zeitplan", la.GESAMT_FELDER == ("cron",) and _g == {"cron": "0 21 * * *"}, _g)
+        check("Altbestand: ohne gesamt.json gilt der Zeitplan der ersten Konfiguration",
+              _g["cron"] == "0 21 * * *", _g)
         _k = la.konfig_anlegen("Team C")["id"]
         _roh = json.loads((la._ort(_k) / "einstellungen.json").read_text(encoding="utf-8"))
-        check("eine neue Konfiguration traegt KEINE gemeinsamen Felder in ihrer Datei",
-              not (set(la.GESAMT_FELDER) & set(_roh)), sorted(_roh))
-        check("... und sieht trotzdem die gemeinsamen Werte",
-              la.zustand(_k)["einstellungen"]["schwelle"] == 7, la.zustand(_k)["einstellungen"])
+        check("eine neue Konfiguration traegt den Zeitplan NICHT in ihrer Datei, die Einzelwerte schon",
+              "cron" not in _roh and {"start", "schwelle", "je_lauf"} <= set(_roh), sorted(_roh))
+        _stk = la.zustand(_k)["einstellungen"]
+        check("... sieht den gemeinsamen Zeitplan", _stk["cron"] == "0 21 * * *", _stk)
+        check("⚠ ... aber IHRE Schwelle und IHREN Deckel (nicht die der ersten)",
+              _stk["schwelle"] == la.SCHWELLE_VORGABE != 7 and _stk["je_lauf"] == la.JE_LAUF_VORGABE != 20000, _stk)
         check("Lesen schreibt nichts (gesamt.json entsteht erst beim Speichern)", not gp.is_file())
 
-        # ── fehlendes Feld behaelt den gespeicherten Wert ──
+        # ── fehlender Zeitplan behaelt den gespeicherten Wert ──
         _p = la.gesamt_pruefen({"schwelle": 4})
-        check("⚠ ein fehlendes Feld setzt Zeitplan/Start/Deckel NICHT auf die Vorgabe zurueck",
-              _p == {"start": "2016-01-01", "schwelle": 4, "je_lauf": 20000, "cron": "0 21 * * *"}, _p)
+        check("⚠ ein Aufruf ohne Zeitplan setzt ihn NICHT auf die Vorgabe zurueck",
+              _p == {"cron": "0 21 * * *"}, _p)
+
+        # ── Rueckfall fuer Konfigurationen aus der Fassung b5d8ae1b ──
+        # Damals standen Start/Schwelle/Deckel NUR in gesamt.json.
+        gp.write_text(json.dumps({"start": "2017-02-03", "schwelle": 6, "je_lauf": 1234,
+                                  "cron": "0 21 * * *"}), encoding="utf-8")
+        _rohk = json.loads((la._ort(_k) / "einstellungen.json").read_text(encoding="utf-8"))
+        (la._ort(_k) / "einstellungen.json").write_text(
+            json.dumps({k: v for k, v in _rohk.items() if k not in ("start", "schwelle", "je_lauf")}),
+            encoding="utf-8")
+        _stk = la.zustand(_k)["einstellungen"]
+        check("⚠ fehlen die Einzelwerte in der Datei, gelten die aus gesamt.json (Fassung b5d8ae1b)",
+              (_stk["start"], _stk["schwelle"], _stk["je_lauf"]) == ("2017-02-03", 6, 1234), _stk)
+        check("eigene Werte gehen dem Rueckfall vor", la.einstellungen()["schwelle"] == 7, la.einstellungen())
+        la.einstellungen_speichern({**la.einstellungen(), "cron": "0 21 * * *"}, CronAttrappe())
+        check("⚠ Speichern behaelt die Rueckfallwerte in gesamt.json (sonst verliert die andere sie)",
+              la.zustand(_k)["einstellungen"]["schwelle"] == 6
+              and json.loads(gp.read_text(encoding="utf-8")).get("schwelle") == 6,
+              json.loads(gp.read_text(encoding="utf-8")))
+        # Der Zeitplan steht seit dem Speichern NUR noch in gesamt.json – nicht loeschen.
+        gp.write_text(json.dumps({"cron": "0 21 * * *"}), encoding="utf-8")
+        (la._ort(_k) / "einstellungen.json").write_text(json.dumps(_rohk), encoding="utf-8")
 
         # ── Auftraege vereinen ──
         cm = CronAttrappe()
@@ -2674,6 +2697,9 @@ def _abschnitt27():
         check("⚠ Zeitplan in einer Konfiguration gespeichert gilt fuer den EINEN Auftrag",
               cm.get_job(la.AUFTRAG_ID)["cron"] == "15 4 * * *" and la.einstellungen()["cron"] == "15 4 * * *"
               and json.loads(gp.read_text(encoding="utf-8"))["cron"] == "15 4 * * *", cm.jobs)
+        _rk = json.loads((la._ort(_k) / "einstellungen.json").read_text(encoding="utf-8"))
+        check("⚠ Speichern legt den Zeitplan NICHT in die Datei der Konfiguration (nur gesamt.json)",
+              "cron" not in _rk and "schwelle" in _rk, sorted(_rk))
         check("die Werte der ersten bleiben sonst unberuehrt",
               {k: v for k, v in la.einstellungen().items() if k != "cron"}
               == {k: v for k, v in _st0.items() if k != "cron"})
@@ -2687,7 +2713,7 @@ def _abschnitt27():
         # ── alle nacheinander ──
         TICKETS["PRJC-1"] = TICKETS.get("PRJA-20") or next(iter(TICKETS.values()))
         la.einstellungen_speichern({"name": "Team C", "aktiv": True, "bereiche": ["PRJC"],
-                                    "gruppen": ["vertrieb"]}, cm, _k)
+                                    "start": START, "gruppen": ["vertrieb"]}, cm, _k)
         _orig = la.lauf
         _ruf: list = []
         async def _lauf_attrappe(ausloeser="zeitplan", client=None, provider=None, laden=None,
@@ -2721,7 +2747,7 @@ def _abschnitt27():
         # Loeschen der EINZIGEN eingeschalteten: ihr alter Auftrag geht mit, der
         # gemeinsame ruht danach.
         la.einstellungen_speichern({"name": "Team C", "aktiv": True, "bereiche": ["PRJC"],
-                                    "gruppen": ["vertrieb"]}, cm, _k)
+                                    "start": START, "gruppen": ["vertrieb"]}, cm, _k)
         la.einstellungen_speichern({**_st0, "aktiv": False, "cron": "15 4 * * *"}, cm)
         cm.add_job(label="alt", cron="30 2 * * *", task="alt", job_id=la.alter_auftrag(_k),
                    kind="loesungsarchiv", payload={"konfig": _k})

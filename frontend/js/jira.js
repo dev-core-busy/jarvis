@@ -1030,7 +1030,7 @@
             if (!id || id === 'standard') return Promise.resolve();
             var k = this._larchKonfigs.filter(function (x) { return x.id === id; })[0] || { id: id };
             if (!window.confirm(t('jlarch.konfig_del_frage',
-                'Konfiguration „{n}“ löschen? Ihre Lösungen werden aus der Wissensdatenbank entfernt, ihr Zeitplan entfällt. Der ausgewertete Bestand wird in den Papierkorb der privaten Ablage verschoben.',
+                'Konfiguration „{n}“ löschen? Ihre Lösungen werden aus der Wissensdatenbank entfernt, die Auswertung nach Zeitplan entfällt für sie. Der ausgewertete Bestand wird in den Papierkorb der privaten Ablage verschoben.',
                 { n: this._konfigName(k) }))) return Promise.resolve();
             setStatus('jlarch-status', t('jlarch.konfig_loesche', 'Lösche…'));
             return fetch('/api/jira/admin/loesungsarchiv/konfig/' + encodeURIComponent(id), {

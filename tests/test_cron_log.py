@@ -280,14 +280,12 @@ try:
     _la_fake = types.ModuleType("backend.loesungsarchiv")
     _la_fake.antwort = {}
     _la_fake.konfigs = []
-    # Echte Signatur von loesungsarchiv.lauf (seit 2026-12-10 mit ``konfig_id``)
-    # und die Konstante, die der Scheduler als Vorgabe nimmt.
-    _la_fake.STANDARD = "standard"
-    async def _la_lauf(ausloeser="zeitplan", client=None, provider=None, laden=None,
-                       index_und_graph=None, konfig_id="standard"):
-        _la_fake.konfigs.append(konfig_id)
+    # Echte Signatur von loesungsarchiv.auftrag_ausfuehren (seit 2026-12-11: EIN
+    # Auftrag fuer alle Konfigurationen, ``konfig_id`` nur bei "Jetzt auswerten").
+    async def _la_auftrag(job, ausloeser="zeitplan", konfig_id=None):
+        _la_fake.konfigs.append((job.get("id"), konfig_id))
         return dict(_la_fake.antwort)
-    _la_fake.lauf = _la_lauf
+    _la_fake.auftrag_ausfuehren = _la_auftrag
     sys.modules["backend.loesungsarchiv"] = _la_fake
     _backend_pkg.loesungsarchiv = _la_fake
     try:
@@ -299,14 +297,11 @@ try:
         ea = (cl.lesen("archiv") or [{}])[0]
         check("(Positivkontrolle) der Loesungsarchiv-Zweig lief und schrieb seinen Text",
               ea.get("ergebnis") == "5000 Ticket(s) ausgewertet: 1474 neu, 39 Fehler", str(ea))
-        check("Auftrag ohne payload (von vorher) laeuft fuer die erste Konfiguration",
-              _la_fake.konfigs[-1:] == ["standard"], _la_fake.konfigs)
-        cm.add_job(label="Lösungsarchiv: Team B", cron="0 22 * * *", task="x", job_id="archiv-b",
-                   kind="loesungsarchiv", payload={"konfig": "abcd1234"})
-        asyncio.run(cm._execute("archiv-b"))
-        check("⚠ Auftrag einer weiteren Konfiguration laeuft fuer GENAU diese",
-              _la_fake.konfigs[-1:] == ["abcd1234"], _la_fake.konfigs)
-        cm.delete_job("archiv-b")
+        check("der Zeitplan faehrt den gemeinsamen Einstieg ohne Konfiguration (= alle)",
+              _la_fake.konfigs[-1:] == [("archiv", None)], _la_fake.konfigs)
+        asyncio.run(cm.run_now("archiv", von="test", konfig="abcd1234"))
+        check("⚠ 'Jetzt auswerten' reicht GENAU die gewaehlte Konfiguration durch",
+              _la_fake.konfigs[-1:] == [("archiv", "abcd1234")], _la_fake.konfigs)
         check("⚠ Lauf mit Ticket-Fehlern steht im Protokoll als Fehler (wie im Loesungsarchiv)",
               ea.get("ok") is False, str(ea))
         _la_fake.antwort = {"ok": True, "grund": "5000 Ticket(s) ausgewertet: 1474 neu, 0 Fehler",

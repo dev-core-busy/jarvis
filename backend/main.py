@@ -23635,10 +23635,10 @@ async def jira_loesungsarchiv_start(konfig: str = "standard",
     wartet = any(k.get("laeuft") or k.get("wartet") for k in z.get("konfigurationen") or [])
     # Ueber den Auftrag, wenn es ihn gibt: dann steht der Lauf im Cron-Protokoll
     # wie jeder andere (backend/cron_log.py).
+    # Gemeinsamer Auftrag (seit 2026-12-11), aber nur fuer DIESE Konfiguration.
     from backend.scheduler import cron_manager as _cm  # noqa: PLC0415
-    aid = la.auftrag_id(kid)
-    if _cm.get_job(aid):
-        asyncio.create_task(_cm.run_now(aid, von=_display_name(user)))
+    if _cm.get_job(la.AUFTRAG_ID):
+        asyncio.create_task(_cm.run_now(la.AUFTRAG_ID, von=_display_name(user), konfig=kid))
     else:
         asyncio.create_task(la.lauf(ausloeser="manuell", konfig_id=kid))
     return JSONResponse({"ok": True, "started": True, "wartet": wartet})
@@ -23662,7 +23662,8 @@ async def jira_loesungsarchiv_stopp(konfig: str = "standard",
 async def jira_loesungsarchiv_konfig_neu(request: Request,
                                          user: str = Depends(require_local_auth)):
     """Eine weitere Konfiguration anlegen (ausgeschaltet, Vorgaben) – mit
-    eigenen Bereichen, Wissensgruppen, Schwellwert, Zeitplan und eigenem Bestand."""
+    eigenen Bereichen, Wissensgruppen und eigenem Bestand. Zeitplan, Schwellwert,
+    Startzeitpunkt und Tickets je Lauf gelten fuer alle (seit 2026-12-11)."""
     from backend import loesungsarchiv as la  # noqa: PLC0415
     try:
         body = await _json_objekt(request)
@@ -23681,8 +23682,9 @@ async def jira_loesungsarchiv_konfig_neu(request: Request,
 async def jira_loesungsarchiv_konfig_loeschen(konfig: str,
                                               user: str = Depends(require_local_auth)):
     """Eine weitere Konfiguration loeschen: ihre Loesungen verlassen die
-    Wissensdatenbank, ihr Auftrag verschwindet, ihr Bestand geht in den
-    Papierkorb der privaten Ablage. Die erste laesst sich nur ausschalten."""
+    Wissensdatenbank, der gemeinsame Auftrag faehrt sie nicht mehr, ihr Bestand
+    geht in den Papierkorb der privaten Ablage. Die erste laesst sich nur
+    ausschalten."""
     from backend import loesungsarchiv as la  # noqa: PLC0415
     try:
         erg = await asyncio.to_thread(la.konfig_loeschen, konfig)
@@ -36239,6 +36241,17 @@ async def startup():
             agent_manager = _AM()
         scheduler_init(agent_manager, _cron_broadcast)
         cron_manager.start()
+        # Loesungsarchiv: EIN Auftrag fuer alle Konfigurationen (seit 2026-12-11).
+        # Raeumt die alten Auftraege je Konfiguration ab – ohne das liefen sie bis
+        # zum naechsten Speichern zu ihrem alten Zeitplan weiter. ERST nach
+        # start(): vorher ist der Auftragsbestand nicht geladen.
+        try:
+            from backend import loesungsarchiv as _la
+            _v = _la.auftraege_vereinen(cron_manager)
+            if _v["entfernt"] or _v["angelegt"] or _v["geaendert"]:
+                print(f"[Lösungsarchiv] Aufträge vereint: {_v}", flush=True)
+        except Exception as _le:  # noqa: BLE001
+            print(f"⚠️  Lösungsarchiv-Aufträge nicht vereint: {_le}", flush=True)
     except Exception as e:
         print(f"⚠️  Cron-Scheduler konnte nicht gestartet werden: {e}")
 

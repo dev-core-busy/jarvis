@@ -504,6 +504,12 @@ client = JiraAttrappe([f"{BEREICH}-{i}" for i in range(1, 7)])
 prov = ProviderAttrappe()
 erg = lauf(client, prov)
 print("    →", erg.get("grund"))
+# Lief der erste Lauf nicht an (z. B. Einstellungen nicht gelesen), gibt es keinen
+# Stand: als FAIL mit Bilanz melden statt mit FileNotFoundError abzubrechen.
+if not (la._wurzel() / "stand.json").is_file():
+    check("erster Lauf hat einen Stand geschrieben", False, erg)
+    print(f"\n\033[1mErgebnis: {OK}/{OK + FAIL}\033[0m")
+    sys.exit(1)
 stand = json.loads((la._wurzel() / "stand.json").read_text())
 ee = stand["eintraege"]
 check("Positivkontrolle: das Modell wurde wirklich gefragt", len(prov.aufrufe) >= 6, len(prov.aufrufe))
@@ -1540,8 +1546,9 @@ rumpf = next((n for n in ast.walk(exe) if isinstance(n, ast.If) and "'loesungsar
 # Agentenzweig, die zaehlt hier nicht mit.
 rufe = {ast.unparse(c.func) for s in (rumpf.body if rumpf else [])
         for c in ast.walk(s) if isinstance(c, ast.Call)}
-check("Zweig ruft loesungsarchiv.lauf und KEINEN Agenten",
-      "loesungsarchiv.lauf" in rufe and not any("run_task" in r for r in rufe), rufe)
+# Seit 2026-12-11 ueber den gemeinsamen Einstieg (alle Konfigurationen nacheinander).
+check("Zweig ruft loesungsarchiv.auftrag_ausfuehren und KEINEN Agenten",
+      "loesungsarchiv.auftrag_ausfuehren" in rufe and not any("run_task" in r for r in rufe), rufe)
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -2378,8 +2385,11 @@ def _abschnitt26():
           and isinstance(wirft(la.konfig_pruefen, "../x"), la.ArchivFehler))
 
     _cm26 = CronAttrappe()
-    _gutB = {"aktiv": True, "name": "Team B", "bereiche": ["PRJB"], "start": START, "schwelle": 2,
-             "cron": "0 3 * * *", "gruppen": ["vertrieb"]}
+    # Schwelle/Zeitplan sind seit 2026-12-11 GEMEINSAM: _gutB traegt die Werte der
+    # ersten, damit das Speichern der zweiten sie nicht verstellt.
+    _gutB = {"aktiv": True, "name": "Team B", "bereiche": ["PRJB"], "start": _st0["start"],
+             "schwelle": _st0["schwelle"], "je_lauf": _st0["je_lauf"], "cron": _st0["cron"],
+             "gruppen": ["vertrieb"]}
     _e26 = wirft(la.einstellungen_speichern, {**_gutB, "bereiche": ["PRJB", "PRJA"]}, _cm26, KB)
     check("⚠ Bereich der ersten Konfiguration in der zweiten abgewiesen (mit Name des Besitzers)",
           isinstance(_e26, la.ArchivFehler) and "PRJA" in str(_e26) and "Lösungsarchiv" in str(_e26), _e26)
@@ -2391,22 +2401,24 @@ def _abschnitt26():
     check("⚠ Speichern aendert die Reihenfolge nicht (Anlegezeit bleibt)",
           la.konfig_ids() == [la.STANDARD, KB, _k2], la.konfig_ids())
     la.konfig_loeschen(_k2, _cm26)
-    _jb = _cm26.get_job(la.auftrag_id(KB)) or {}
-    check("eigener Auftrag je Konfiguration (Kennung, Art, payload)",
-          la.auftrag_id(KB) != la.AUFTRAG_ID and _jb.get("kind") == "loesungsarchiv"
-          and _jb.get("payload") == {"konfig": KB} and _jb.get("cron") == "0 3 * * *", _jb)
-    check("Auftrag traegt den Namen", "Team B" in str(_jb.get("label")), _jb)
-    check("die erste Konfiguration ist unberuehrt", la.einstellungen() == _st0 and la.AUFTRAG_ID not in _cm26.jobs)
+    _jb = _cm26.get_job(la.AUFTRAG_ID) or {}
+    check("⚠ EIN gemeinsamer Auftrag (keiner je Konfiguration)",
+          list(_cm26.jobs) == [la.AUFTRAG_ID] and _jb.get("kind") == "loesungsarchiv"
+          and _jb.get("payload") == {} and _jb.get("cron") == _st0["cron"] and _jb.get("enabled") is True,
+          _cm26.jobs)
+    check("Auftrag traegt den gemeinsamen Namen", _jb.get("label") == la.AUFTRAG_LABEL, _jb)
+    check("die erste Konfiguration ist unberuehrt", la.einstellungen() == _st0)
     _e26 = wirft(la.einstellungen_speichern, {**_st0, "bereiche": _st0["bereiche"] + ["PRJB"]}, CronAttrappe())
     check("⚠ und umgekehrt: Bereich der zweiten in der ersten abgewiesen",
           isinstance(_e26, la.ArchivFehler) and "Team B" in str(_e26), _e26)
     la.einstellungen_speichern({**_gutB, "aktiv": False}, _cm26, KB)
     _e26 = wirft(la.einstellungen_speichern, {**_st0, "bereiche": _st0["bereiche"] + ["PRJB"]}, CronAttrappe())
     check("⚠ auch eine AUSGESCHALTETE Konfiguration hält ihren Bereich", isinstance(_e26, la.ArchivFehler), _e26)
-    check("ausschalten je Konfiguration: nur ihr Auftrag ruht",
-          _cm26.get_job(la.auftrag_id(KB))["enabled"] is False and la.einstellungen()["aktiv"] is True)
+    check("⚠ ausschalten einer Konfiguration: der gemeinsame Auftrag laeuft weiter (die erste ist an)",
+          _cm26.get_job(la.AUFTRAG_ID)["enabled"] is True and la.einstellungen()["aktiv"] is True)
     la.einstellungen_speichern({**_gutB, "name": "Team Bravo"}, _cm26, KB)
-    check("umbenennen zieht die Auftragsbezeichnung nach", "Team Bravo" in _cm26.get_job(la.auftrag_id(KB))["label"])
+    check("umbenennen laesst den gemeinsamen Auftrag stehen",
+          _cm26.get_job(la.AUFTRAG_ID)["label"] == la.AUFTRAG_LABEL and list(_cm26.jobs) == [la.AUFTRAG_ID])
     _e26 = wirft(la.einstellungen_speichern, {**_st0, "name": "team bravo"}, CronAttrappe())
     check("die erste darf keinen schon vergebenen Namen bekommen", isinstance(_e26, la.ArchivFehler), _e26)
 
@@ -2427,6 +2439,12 @@ def _abschnitt26():
                          if e.get("titel") == "Drucker druckt nicht"), None)
     check("Positivkontrolle: die erste kennt das Drucker-Problem schon", _drucker_std is not None,
           sorted({e.get("titel") for e in json.loads(_stand_std)["eintraege"].values()}))
+    # Schwelle 2 ueber die ZWEITE gespeichert – sie gilt seitdem fuer beide.
+    la.einstellungen_speichern({**_gutB, "name": "Team Bravo", "schwelle": 2}, _cm26, KB)
+    check("⚠ die Schwelle ist gemeinsam: in der zweiten gespeichert, gilt sie auch in der ersten",
+          la.einstellungen()["schwelle"] == 2 and la.zustand(KB)["einstellungen"]["schwelle"] == 2
+          and "schwelle" not in json.loads((la._ort(KB) / "einstellungen.json").read_text(encoding="utf-8")),
+          (la.einstellungen()["schwelle"], la.zustand(KB)["einstellungen"]["schwelle"]))
     _jB = JiraAttrappe(["PRJB-1", "PRJB-2"])
     _pB = ProviderAttrappe()
     with redirect_stdout(io.StringIO()):
@@ -2443,7 +2461,7 @@ def _abschnitt26():
           len(_dB) == 1 and _dB[0]["zaehler"] == 2, _dB)
     check("Entwuerfe in ihrer eigenen Ablage", len(list((la._ort(KB) / "entwuerfe").glob("*.md"))) == len(_sB["eintraege"]))
     _fB = _dB[0].get("rag_datei") if _dB else ""
-    check("ab ihrer Schwelle veroeffentlicht, sichtbar fuer IHRE Wissensgruppe",
+    check("ab der (gemeinsamen) Schwelle veroeffentlicht, sichtbar fuer IHRE Wissensgruppe",
           bool(_fB) and la._abs(_fB).is_file() and ZUORDNUNG.get(_fB) == ["vertrieb"], (_fB, ZUORDNUNG.get(_fB)))
     _zB = la.zustand(KB)
     check("Uebersicht je Konfiguration", _zB["konfig"] == KB and _zB["tickets_verarbeitet"] == 2
@@ -2561,13 +2579,12 @@ def _abschnitt26():
     check("⚠ beim Beenden werden laufender UND wartender Lauf abgebrochen", _bw is True and _bc == [True, True], _bc)
     check("danach ist nichts mehr eingereiht", not la._warteschlange and not la._lauf_aktiv)
 
-    # ── Scheduler gibt die Konfiguration weiter ──
+    # ── Scheduler gibt "Jetzt auswerten" einer Konfiguration weiter ──
     _kw = [kw for s in (rumpf.body if rumpf else []) for c in ast.walk(s)
-           if isinstance(c, ast.Call) and ast.unparse(c.func) == "loesungsarchiv.lauf" for kw in c.keywords
-           if kw.arg == "konfig_id"]
-    check("⚠ Scheduler reicht die Konfiguration aus dem payload an den Lauf",
-          len(_kw) == 1 and "payload" in ast.unparse(_kw[0].value) and "'konfig'" in ast.unparse(_kw[0].value),
-          [ast.unparse(k.value) for k in _kw])
+           if isinstance(c, ast.Call) and ast.unparse(c.func) == "loesungsarchiv.auftrag_ausfuehren"
+           for kw in c.keywords if kw.arg == "konfig_id"]
+    check("⚠ Scheduler reicht die Konfiguration von run_now an den Einstieg",
+          len(_kw) == 1 and ast.unparse(_kw[0].value) == "konfig", [ast.unparse(k.value) for k in _kw])
 
     # ── loeschen ──
     _e26 = wirft(la.konfig_loeschen, la.STANDARD, _cm26)
@@ -2577,7 +2594,7 @@ def _abschnitt26():
     _lB = la.konfig_loeschen(KB, _cm26)
     check("⚠ loeschen nimmt ihre Loesungen aus der Wissensdatenbank",
           _lB["entfernt"] >= 1 and not la._abs(_fB).exists() and _fB not in ZUORDNUNG, _lB)
-    check("loeschen entfernt ihren Auftrag", la.auftrag_id(KB) not in _cm26.jobs, _cm26.jobs)
+    check("loeschen laesst nur den gemeinsamen Auftrag", list(_cm26.jobs) == [la.AUFTRAG_ID], _cm26.jobs)
     _korb = list((la._wurzel() / "papierkorb").glob(f"{KB}-*"))
     check("ihr Bestand liegt im Papierkorb (wiederherstellbar)",
           len(_korb) == 1 and (_korb[0] / "stand.json").is_file() and not la._ort(KB).exists(), _korb)
@@ -2595,6 +2612,137 @@ except Exception as _e26x:  # noqa: BLE001
     check("Abschnitt 26 lief durch (kein Wurf)", False, f"{type(_e26x).__name__}: {_e26x}")
 finally:
     la.WARTEN_TAKT = _takt26
+
+
+
+# ════════════════════════════════════════════════════════════════════════════
+section("27. Gemeinsame Einstellungen, EIN Auftrag fuer alle (seit 2026-12-11)")
+# Betreiber: alle Laeufe gehen nacheinander, also gehoeren Zeitplan, Schwelle,
+# Startzeitpunkt und Tickets je Lauf nicht in die einzelne Konfiguration.
+def _abschnitt27():
+    gp = la._wurzel() / la.GESAMT
+    ep = la._wurzel() / "einstellungen.json"
+    g_vor = gp.read_bytes() if gp.is_file() else None
+    e_vor = ep.read_bytes()
+    try:
+        # ── Altbestand: ohne gesamt.json gelten die Werte der ERSTEN ──
+        if gp.is_file():
+            gp.unlink()
+        _alt = json.loads(e_vor)
+        ep.write_text(json.dumps({**_alt, "schwelle": 7, "je_lauf": 20000, "cron": "0 21 * * *",
+                                  "start": "2016-01-01"}), encoding="utf-8")
+        _g = la.gesamt()
+        check("⚠ Altbestand: ohne gesamt.json gelten Zeitplan/Schwelle der ersten Konfiguration",
+              _g == {"start": "2016-01-01", "schwelle": 7, "je_lauf": 20000, "cron": "0 21 * * *"}, _g)
+        _k = la.konfig_anlegen("Team C")["id"]
+        _roh = json.loads((la._ort(_k) / "einstellungen.json").read_text(encoding="utf-8"))
+        check("eine neue Konfiguration traegt KEINE gemeinsamen Felder in ihrer Datei",
+              not (set(la.GESAMT_FELDER) & set(_roh)), sorted(_roh))
+        check("... und sieht trotzdem die gemeinsamen Werte",
+              la.zustand(_k)["einstellungen"]["schwelle"] == 7, la.zustand(_k)["einstellungen"])
+        check("Lesen schreibt nichts (gesamt.json entsteht erst beim Speichern)", not gp.is_file())
+
+        # ── fehlendes Feld behaelt den gespeicherten Wert ──
+        _p = la.gesamt_pruefen({"schwelle": 4})
+        check("⚠ ein fehlendes Feld setzt Zeitplan/Start/Deckel NICHT auf die Vorgabe zurueck",
+              _p == {"start": "2016-01-01", "schwelle": 4, "je_lauf": 20000, "cron": "0 21 * * *"}, _p)
+
+        # ── Auftraege vereinen ──
+        cm = CronAttrappe()
+        cm.add_job(label="Lösungsarchiv: Team A", cron="0 21 * * *", task="alt", job_id=la.AUFTRAG_ID,
+                   kind="loesungsarchiv", payload={"konfig": "standard"})
+        cm.add_job(label="Lösungsarchiv: Team C", cron="30 2 * * *", task="alt",
+                   job_id=la.alter_auftrag(_k), kind="loesungsarchiv", payload={"konfig": _k})
+        cm.add_job(label="fremd", cron="0 1 * * *", task="x", job_id="fremder-auftrag")
+        _v = la.auftraege_vereinen(cm)
+        _j = cm.get_job(la.AUFTRAG_ID)
+        check("⚠ der alte Auftrag je Konfiguration wird abgeraeumt, fremde bleiben",
+              sorted(cm.jobs) == sorted([la.AUFTRAG_ID, "fremder-auftrag"])
+              and _v["entfernt"] == [la.alter_auftrag(_k)], (sorted(cm.jobs), _v))
+        check("der gemeinsame Auftrag traegt den gemeinsamen Zeitplan und Namen",
+              _j["cron"] == "0 21 * * *" and _j["label"] == la.AUFTRAG_LABEL and _j["task"] == la.AUFTRAG_TEXT
+              and _j["enabled"] is True, _j)
+        check("ein zweiter Abgleich aendert nichts (Dienststart schreibt nicht)",
+              la.auftraege_vereinen(cm) == {"entfernt": [], "angelegt": False, "geaendert": []})
+        cm.update_job(la.AUFTRAG_ID, label="Mein Archiv")
+        la.auftraege_vereinen(cm)
+        check("eine im Cron-Reiter frei vergebene Bezeichnung bleibt", cm.get_job(la.AUFTRAG_ID)["label"] == "Mein Archiv")
+
+        # Speichern der ZWEITEN aendert den gemeinsamen Zeitplan und schreibt gesamt.json
+        _st0 = la.einstellungen()
+        la.einstellungen_speichern({"name": "Team C", "aktiv": False, "cron": "15 4 * * *"}, cm, _k)
+        check("⚠ Zeitplan in einer Konfiguration gespeichert gilt fuer den EINEN Auftrag",
+              cm.get_job(la.AUFTRAG_ID)["cron"] == "15 4 * * *" and la.einstellungen()["cron"] == "15 4 * * *"
+              and json.loads(gp.read_text(encoding="utf-8"))["cron"] == "15 4 * * *", cm.jobs)
+        check("die Werte der ersten bleiben sonst unberuehrt",
+              {k: v for k, v in la.einstellungen().items() if k != "cron"}
+              == {k: v for k, v in _st0.items() if k != "cron"})
+        # alle aus -> Auftrag ruht; eine an -> laeuft
+        la.einstellungen_speichern({**_st0, "aktiv": False, "cron": "15 4 * * *"}, cm)
+        check("⚠ sind alle Konfigurationen aus, ruht der gemeinsame Auftrag",
+              cm.get_job(la.AUFTRAG_ID)["enabled"] is False, cm.get_job(la.AUFTRAG_ID))
+        la.einstellungen_speichern({**_st0, "cron": "15 4 * * *"}, cm)
+        check("eine eingeschaltet -> der Auftrag laeuft wieder", cm.get_job(la.AUFTRAG_ID)["enabled"] is True)
+
+        # ── alle nacheinander ──
+        TICKETS["PRJC-1"] = TICKETS.get("PRJA-20") or next(iter(TICKETS.values()))
+        la.einstellungen_speichern({"name": "Team C", "aktiv": True, "bereiche": ["PRJC"],
+                                    "gruppen": ["vertrieb"]}, cm, _k)
+        _orig = la.lauf
+        _ruf: list = []
+        async def _lauf_attrappe(ausloeser="zeitplan", client=None, provider=None, laden=None,
+                                 index_und_graph=None, konfig_id=la.STANDARD):
+            _ruf.append((konfig_id, ausloeser))
+            await asyncio.sleep(0)
+            return {"ok": konfig_id == la.STANDARD, "grund": f"lauf {konfig_id}"}
+        la.lauf = _lauf_attrappe
+        try:
+            _e = asyncio.run(la.auftrag_ausfuehren({"id": la.AUFTRAG_ID}, ausloeser="zeitplan"))
+            check("⚠ der gemeinsame Auftrag faehrt JEDE eingeschaltete Konfiguration, in Listenreihenfolge",
+                  _ruf == [(la.STANDARD, "zeitplan"), (_k, "zeitplan")], _ruf)
+            check("Ergebnis: nicht ok, sobald einer scheitert; Grund nennt jeden mit Namen",
+                  _e["ok"] is False and "Lösungsarchiv: lauf standard" in _e["grund"]
+                  and "Team C: lauf " + _k in _e["grund"], _e)
+            _ruf.clear()
+            la.einstellungen_speichern({"name": "Team C", "aktiv": False, "bereiche": ["PRJC"],
+                                        "gruppen": ["vertrieb"]}, cm, _k)
+            asyncio.run(la.auftrag_ausfuehren({"id": la.AUFTRAG_ID}))
+            check("eine ausgeschaltete Konfiguration wird uebersprungen", _ruf == [(la.STANDARD, "zeitplan")], _ruf)
+            _ruf.clear()
+            _e = asyncio.run(la.auftrag_ausfuehren({"id": la.AUFTRAG_ID}, ausloeser="manuell", konfig_id=_k))
+            check("⚠ 'Jetzt auswerten' faehrt NUR die gewaehlte Konfiguration",
+                  _ruf == [(_k, "manuell")] and _e["grund"].startswith("Team C:"), (_ruf, _e))
+            _ruf.clear()
+            _e = asyncio.run(la.auftrag_ausfuehren({"id": la.alter_auftrag(_k)}))
+            check("⚠ ein noch nicht abgeraeumter ALTER Auftrag faehrt nichts (sonst doppelt)",
+                  _ruf == [] and _e["ok"] is True and "Überholt" in _e["grund"], (_ruf, _e))
+        finally:
+            la.lauf = _orig
+        # Loeschen der EINZIGEN eingeschalteten: ihr alter Auftrag geht mit, der
+        # gemeinsame ruht danach.
+        la.einstellungen_speichern({"name": "Team C", "aktiv": True, "bereiche": ["PRJC"],
+                                    "gruppen": ["vertrieb"]}, cm, _k)
+        la.einstellungen_speichern({**_st0, "aktiv": False, "cron": "15 4 * * *"}, cm)
+        cm.add_job(label="alt", cron="30 2 * * *", task="alt", job_id=la.alter_auftrag(_k),
+                   kind="loesungsarchiv", payload={"konfig": _k})
+        check("Positivkontrolle: vor dem Loeschen laeuft der gemeinsame Auftrag",
+              cm.get_job(la.AUFTRAG_ID)["enabled"] is True)
+        la.konfig_loeschen(_k, cm)
+        check("⚠ loeschen raeumt ihren alten Auftrag ab", la.alter_auftrag(_k) not in cm.jobs, sorted(cm.jobs))
+        check("⚠ war sie die letzte eingeschaltete, ruht der gemeinsame Auftrag danach",
+              cm.get_job(la.AUFTRAG_ID)["enabled"] is False, cm.get_job(la.AUFTRAG_ID))
+    finally:
+        if g_vor is None:
+            gp.unlink(missing_ok=True)
+        else:
+            gp.write_bytes(g_vor)
+        ep.write_bytes(e_vor)
+
+
+try:
+    _abschnitt27()
+except Exception as _e27x:  # noqa: BLE001
+    check("Abschnitt 27 lief durch (kein Wurf)", False, f"{type(_e27x).__name__}: {_e27x}")
 
 
 print(f"\n\033[1mErgebnis: {OK}/{OK + FAIL}\033[0m")

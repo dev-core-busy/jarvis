@@ -4697,7 +4697,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                      eigenem Bestand. Alles darunter gilt fuer die GEWAEHLTE. -->
                                 <div class="form-group" id="jlarch-konfig-bereich">
                                     <label data-i18n="jlarch.konfigs">Konfigurationen</label>
-                                    <p class="kb-hint" style="margin:0 0 4px;" data-i18n="jlarch.konfigs_desc">Jede Konfiguration hat eigene Jira-Bereiche, Wissensgruppen, Schwellwert und Zeitplan und zählt ihre Probleme getrennt. Ein Jira-Bereich gehört zu genau einer Konfiguration. Starten mehrere zur selben Zeit, laufen sie nacheinander. Alle Einstellungen darunter gelten für die gewählte Konfiguration.</p>
+                                    <p class="kb-hint" style="margin:0 0 4px;" data-i18n="jlarch.konfigs_desc">Jede Konfiguration hat eigene Jira-Bereiche und Wissensgruppen und zählt ihre Probleme getrennt. Ein Jira-Bereich gehört zu genau einer Konfiguration. Startzeitpunkt, Schwellwert, Tickets je Lauf und Zeitplan gelten für alle – die eingeschalteten Konfigurationen laufen nacheinander. Die Blöcke darunter gelten für die gewählte Konfiguration, die Einstellungen vor den Knöpfen für alle.</p>
                                     <div class="sec-ssh-neu" style="margin-bottom:6px;">
                                         <input type="text" id="jlarch-konfig-name-neu" class="sec-ssh-feld" maxlength="60" spellcheck="false" autocomplete="off"
                                                data-tabfill-nein="Freier Name – es gibt keinen sinnvollen Vorschlag"
@@ -4758,8 +4758,24 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 </div>
                                     </div>
                                 </details>
+                                <details class="sec-sub" data-sub="larch-gruppen">
+                                    <summary><span data-i18n="jlarch.gruppen">Sichtbar für Wissensgruppen</span></summary>
+                                    <div class="sec-sub-body">
+                                <div class="form-group">
+                                    <div id="jlarch-gruppen-liste" class="sec-ssh-chips"></div>
+                                    <div class="sec-ssh-vorschlag-kopf" data-i18n="jlarch.gruppen_vs_h">Wissensgruppen – zum Hinzufügen anklicken</div>
+                                    <div id="jlarch-gruppen-vorschlaege" class="sec-ssh-vorschlaege"></div>
+                                </div>
+                                    </div>
+                                </details>
+                                <div id="jlarch-zustand" class="kb-hint" style="margin:12px 0;"></div>
+                                <!-- GEMEINSAM fuer alle Konfigurationen (seit 2026-12-11): ein Auftrag faehrt
+                                     alle eingeschalteten nacheinander, Zeitplan, Schwelle, Startzeitpunkt
+                                     und Tickets je Lauf gelten fuer jede (loesungsarchiv.gesamt). Deshalb
+                                     ausserhalb der Bloecke der gewaehlten Konfiguration, direkt vor den
+                                     Knoepfen – "Speichern" speichert beides zusammen. -->
                                 <details class="sec-sub" data-sub="larch-einstellungen">
-                                    <summary><span data-i18n="jlarch.einstellungen">Einstellungen</span><span class="sec-sub-hint" data-i18n="jlarch.einstellungen_hint">– Startzeitpunkt, Schwellwert, Tickets je Lauf, Zeitplan</span></summary>
+                                    <summary><span data-i18n="jlarch.einstellungen">Einstellungen für alle Konfigurationen</span><span class="sec-sub-hint" data-i18n="jlarch.einstellungen_hint">– Startzeitpunkt, Schwellwert, Tickets je Lauf, Zeitplan; die Läufe gehen nacheinander</span></summary>
                                     <div class="sec-sub-body">
                                 <!-- Werte als Tabelle wie KI & System -> System-Einstellungen (.systab,
                                      2026-11-02). Anders als dort OHNE Speichern-Spalte: das Archiv
@@ -4835,12 +4851,12 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                                     <small class="systab-bereich" data-i18n="jlarch.cron_bereich">Vorgabe 30 2 * * * (02:30)</small>
                                                 </td>
                                                 <td>
-                                                    <span data-i18n="jlarch.cron_wirkung">Wann der Lauf startet.</span>
+                                                    <span data-i18n="jlarch.cron_wirkung">Wann die eingeschalteten Konfigurationen ausgewertet werden – eine nach der anderen.</span>
                                                     <button type="button" class="systab-mehr" data-klick="systab-details" aria-expanded="false" data-i18n="profile.systab_details">Details</button>
                                                 </td>
                                             </tr>
                                             <tr class="systab-hint" hidden>
-                                                <td colspan="3"><small class="tab-note" data-i18n="jlarch.cron_hint">Vorgabe: jede Nacht um 02:30. Der Auftrag erscheint auch unter Cron-Aufgaben.</small></td>
+                                                <td colspan="3"><small class="tab-note" data-i18n="jlarch.cron_hint">Vorgabe: jede Nacht um 02:30. Ein gemeinsamer Auftrag wertet alle eingeschalteten Konfigurationen nacheinander aus, in der Reihenfolge der Liste oben. Er erscheint auch unter Cron-Aufgaben.</small></td>
                                             </tr>
                                         </tbody>
                                     </table>
@@ -4848,17 +4864,6 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 </div>
                                     </div>
                                 </details>
-                                <details class="sec-sub" data-sub="larch-gruppen">
-                                    <summary><span data-i18n="jlarch.gruppen">Sichtbar für Wissensgruppen</span></summary>
-                                    <div class="sec-sub-body">
-                                <div class="form-group">
-                                    <div id="jlarch-gruppen-liste" class="sec-ssh-chips"></div>
-                                    <div class="sec-ssh-vorschlag-kopf" data-i18n="jlarch.gruppen_vs_h">Wissensgruppen – zum Hinzufügen anklicken</div>
-                                    <div id="jlarch-gruppen-vorschlaege" class="sec-ssh-vorschlaege"></div>
-                                </div>
-                                    </div>
-                                </details>
-                                <div id="jlarch-zustand" class="kb-hint" style="margin:12px 0;"></div>
                                 <div id="jlarch-ungespeichert" class="sec-ssh-hinweis" style="display:none;" data-i18n="jlarch.ungespeichert">Noch nicht gespeichert – zum Übernehmen „Speichern“ klicken.</div>
                                 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
                                     <button class="btn-primary" id="jlarch-save" type="button" data-i18n="common.save" style="flex:0 0 auto;">Speichern</button>
@@ -7658,9 +7663,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=620"></script>
-    <script src="/static/js/i18n_fr.js?v=94"></script>
-    <script src="/static/js/i18n_nl.js?v=78"></script>
+    <script src="/static/js/i18n.js?v=621"></script>
+    <script src="/static/js/i18n_fr.js?v=95"></script>
+    <script src="/static/js/i18n_nl.js?v=79"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=42"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7684,7 +7689,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/mcp.js?v=14"></script>
     <script src="/static/js/vision.js?v=40"></script>
     <script src="/static/js/confluence.js?v=13"></script>
-    <script src="/static/js/jira.js?v=36"></script>
+    <script src="/static/js/jira.js?v=37"></script>
     <script src="/static/js/dienst_zugang.js?v=1"></script>
     <!-- sapcert.js VOR sap.js: der Reiter haengt den Baustein beim Laden ein. -->
     <script src="/static/js/sapcert.js?v=5"></script>

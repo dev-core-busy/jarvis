@@ -234,16 +234,18 @@ class CronManager:
         self._jobs = [j for j in self._jobs if j["id"] != job_id]
         self._save()
 
-    async def run_now(self, job_id: str, von: str = "") -> str:
+    async def run_now(self, job_id: str, von: str = "", konfig: str | None = None) -> str:
         """Job sofort ausführen (unabhängig vom Zeitplan).
 
         ``von`` = wer ausgeloest hat – steht im Protokoll (backend/cron_log.py).
         Die RECHTE des Laufs haengen weiter am Besitzer (_actor_for), nicht hieran.
+        ``konfig`` gilt nur fuer das Loesungsarchiv: "Jetzt auswerten" einer
+        EINZELNEN Konfiguration ueber den gemeinsamen Auftrag (seit 2026-12-11).
         """
         job = self.get_job(job_id)
         if not job:
             raise ValueError(f"Job {job_id} nicht gefunden")
-        return await self._execute(job_id, ausloeser="manuell", von=von)
+        return await self._execute(job_id, ausloeser="manuell", von=von, konfig=konfig)
 
     def naechster_lauf(self, job_id: str) -> int | None:
         """Zeitpunkt (Epoch-Sekunden) des naechsten GEPLANTEN Laufs.
@@ -305,7 +307,7 @@ class CronManager:
             pass
 
     async def _execute(self, job_id: str, ausloeser: str = "zeitplan",
-                       von: str = "") -> str:
+                       von: str = "", konfig: str | None = None) -> str:
         """Job ausführen: Agent-Task headless starten.
 
         ``ausloeser``/``von`` gehen nur ins Protokoll. Der APScheduler ruft mit
@@ -373,12 +375,12 @@ class CronManager:
                 # Ohne Agent (backend/loesungsarchiv.py): Modellaufrufe nur mit
                 # tools=[], der Ticketverlauf ist Fremdtext. Laeuft im
                 # Dienst-Loop, weil der Provider-Client daran haengt.
-                # Welche Konfiguration (seit 2026-12-10): steht im payload; ein
-                # Auftrag von vorher hat keinen und meint die erste.
+                # Seit 2026-12-11 EIN Auftrag fuer alle Konfigurationen, die
+                # nacheinander laufen; ``konfig`` nur bei "Jetzt auswerten"
+                # einer einzelnen (loesungsarchiv.auftrag_ausfuehren).
                 from backend import loesungsarchiv
-                erg = await loesungsarchiv.lauf(
-                    ausloeser=ausloeser,
-                    konfig_id=str((job.get("payload") or {}).get("konfig") or loesungsarchiv.STANDARD))
+                erg = await loesungsarchiv.auftrag_ausfuehren(
+                    job, ausloeser=ausloeser, konfig_id=konfig)
                 result = str(erg.get("grund") or "")
                 # Der Lauf kennt seinen Ausgang selbst (ok = keine Fehler) –
                 # dieselbe Aussage wie "Letzter Lauf" im Loesungsarchiv. Ohne

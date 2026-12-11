@@ -13,7 +13,9 @@ ENTSCHEIDUNGEN DES BETREIBERS (2026-11-01), hier als Code:
 * **Zeitplan als Cron-Ausdruck**, Vorgabe naechtlich. Der Auftrag ist ein
   eigener Wartungsauftrag (``kind="loesungsarchiv"``, ``scheduler._execute``)
   mit fester Kennung ``AUFTRAG_ID`` – angelegt/geaendert beim Speichern des
-  Containers, nicht beim Start.
+  Containers. Seit 2026-12-11 EIN Auftrag fuer alle Konfigurationen
+  (``alle_laufen``), Zeitplan/Schwelle/Start/Tickets je Lauf gemeinsam
+  (``gesamt``).
 * **Gleichheit = Aehnlichkeit + Modell.** Die e5-Vektoren der vorhandenen
   Eintraege liefern bis zu ``KANDIDATEN_MAX`` Kandidaten ab
   ``KANDIDATEN_SCHWELLE``; ein zweiter Modellaufruf entscheidet, ob einer davon
@@ -215,6 +217,17 @@ def _wurzel() -> Path:
 #     (``einstellungen_pruefen``) – sonst ginge jedes Ticket doppelt durchs
 #     Modell und laege doppelt in der Wissensdatenbank.
 #   * Name und Ein/Aus je Konfiguration; Laeufe NACHEINANDER (``lauf``).
+#   * GEMEINSAM fuer alle (seit 2026-12-11, Betreiber: "alle Loesungsarchiv-
+#     Laeufe laufen nacheinander ... die Einstellung aus der individuellen
+#     Konfiguration rausziehen und als Gesamt-Konfiguration implementieren"):
+#     Startzeitpunkt, Schwellwert, Tickets je Lauf und Zeitplan stehen in
+#     ``_wurzel()/gesamt.json`` (``gesamt``). EIN Auftrag (``AUFTRAG_ID``)
+#     faehrt alle eingeschalteten Konfigurationen nacheinander
+#     (``alle_laufen``). Bis dahin hatte jede einen eigenen Auftrag mit
+#     eigenem Zeitplan – auf ECHT liefen sie zu zwei Uhrzeiten, und eine
+#     Konfiguration konnte den Modellserver zu einer Zeit belegen, zu der die
+#     andere schon wartete. ``auftraege_vereinen`` raeumt die alten Auftraege
+#     ``AUFTRAG_ID-<kennung>`` beim Start und bei jedem Speichern ab.
 #
 # Die bisherige Konfiguration heisst ``STANDARD`` und behaelt ihren Ort
 # (``_wurzel()`` selbst) und ihren Auftrag ``AUFTRAG_ID`` – nichts wird
@@ -262,10 +275,10 @@ def konfig(kid):
         _konfig.reset(tok)
 
 
-def auftrag_id(kid: str | None = None) -> str:
-    """Kennung des Cron-Auftrags einer Konfiguration."""
-    k = kid or _konfig.get()
-    return AUFTRAG_ID if k == STANDARD else f"{AUFTRAG_ID}-{k}"
+def alter_auftrag(kid: str) -> str:
+    """Kennung, unter der eine WEITERE Konfiguration bis 2026-12-11 einen
+    eigenen Auftrag hatte – nur noch zum Abraeumen (``auftraege_vereinen``)."""
+    return f"{AUFTRAG_ID}-{kid}"
 
 
 def konfig_ids() -> list[str]:
@@ -326,21 +339,42 @@ VORGABEN = {
     "name": "",                  # Anzeigename der Konfiguration (seit 2026-12-10)
     "aktiv": False,
     "bereiche": [],              # Jira-Projektschluessel, einer oder mehrere
-    "start": "",                 # JJJJ-MM-TT; ab diesem Loesungsdatum
-    "schwelle": SCHWELLE_VORGABE,
-    "je_lauf": JE_LAUF_VORGABE,  # Tickets je Lauf, der Rest folgt im naechsten
-    "cron": CRON_VORGABE,
+    "start": "",                 # JJJJ-MM-TT; ab diesem Loesungsdatum   ┐ gemeinsam
+    "schwelle": SCHWELLE_VORGABE,  #                                     │ fuer alle
+    "je_lauf": JE_LAUF_VORGABE,  # Tickets je Lauf, der Rest folgt       │ (``gesamt``)
+    "cron": CRON_VORGABE,        #                                       ┘
     "gruppen": [],
 }
+# Diese Felder gelten fuer ALLE Konfigurationen (seit 2026-12-11). ``einstellungen()``
+# liefert sie weiter mit – jeder Leser (Lauf, Schranke, Anzeige) sieht also den
+# gemeinsamen Wert, ohne davon zu wissen. Gespeichert werden sie nur in ``GESAMT``.
+GESAMT_FELDER = ("start", "schwelle", "je_lauf", "cron")
+GESAMT = "gesamt.json"
 
 
 MAX_BEREICHE = 50
+
+
+def gesamt() -> dict:
+    """Die gemeinsamen Einstellungen (``GESAMT_FELDER``).
+
+    Fehlt ``gesamt.json`` (Bestand von vor 2026-12-11), gelten die Werte der
+    ERSTEN Konfiguration – beim LESEN, die Datei entsteht erst beim naechsten
+    Speichern. Die erste ist die, die es immer gibt und deren Auftrag bisher
+    ``AUFTRAG_ID`` war; ihr Zeitplan bleibt damit nach dem Update derselbe."""
+    p = _wurzel() / GESAMT
+    if p.is_file():
+        d = _json_lesen(p, {})
+    else:
+        d = _json_lesen(_wurzel() / "einstellungen.json", {})
+    return {k: d.get(k, VORGABEN[k]) for k in GESAMT_FELDER}
 
 
 def einstellungen() -> dict:
     d = _json_lesen(_ort() / "einstellungen.json", {})
     st = dict(VORGABEN)
     st.update({k: d[k] for k in VORGABEN if k in d})
+    st.update(gesamt())
     # Altbestand (bis 2026-11-02 genau EIN Bereich unter "bereich"): beim
     # LESEN uebernehmen, die Datei bleibt bis zum naechsten Speichern stehen.
     if not d.get("bereiche") and str(d.get("bereich") or "").strip():
@@ -442,6 +476,36 @@ def einstellungen_pruefen(neu: dict) -> dict:
                                f"Konfiguration „{wem}“ – ein Bereich kann nur in einer stehen.")
     st["bereiche"] = bereiche_
 
+    st.update(gesamt_pruefen(neu))
+    start = st["start"]
+
+    gruppen = neu.get("gruppen") or []
+    if not isinstance(gruppen, list):
+        raise ArchivFehler("Ungültige Wissensgruppen.")
+    from backend import knowledge_groups as kg
+    bekannt = {g.get("id") for g in kg.load().get("groups", [])}
+    gruppen = [str(g) for g in dict.fromkeys(gruppen) if str(g) in bekannt]
+    st["gruppen"] = gruppen
+
+    if st["aktiv"]:
+        fehlt = [n for n, w in (("Jira-Bereich", bereiche_), ("Startzeitpunkt", start),
+                                ("Wissensgruppe", gruppen)) if not w]
+        if fehlt:
+            raise ArchivFehler("Zum Einschalten fehlt: " + ", ".join(fehlt) + ".")
+    return st
+
+
+def gesamt_pruefen(neu: dict) -> dict:
+    """Gepruefte gemeinsame Einstellungen – wirft ``ArchivFehler``, aendert
+    NICHTS. Ein Feld, das ``neu`` nicht traegt, behaelt den gespeicherten Wert:
+    ein Client einer aelteren Fassung (oder ein Aufrufer, der nur Name und
+    Bereiche schickt) setzt damit nicht still Zeitplan und Schwelle zurueck."""
+    if not isinstance(neu, dict):
+        raise ArchivFehler("Ungültige Einstellungen.")
+    alt = gesamt()
+    neu = {**alt, **{k: neu[k] for k in GESAMT_FELDER if k in neu}}
+    st: dict = {}
+
     start = str(neu.get("start") or "").strip()
     if start:
         try:
@@ -476,20 +540,6 @@ def einstellungen_pruefen(neu: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         raise ArchivFehler(f"Ungültiger Zeitplan (Cron-Ausdruck): {e}") from e
     st["cron"] = cron
-
-    gruppen = neu.get("gruppen") or []
-    if not isinstance(gruppen, list):
-        raise ArchivFehler("Ungültige Wissensgruppen.")
-    from backend import knowledge_groups as kg
-    bekannt = {g.get("id") for g in kg.load().get("groups", [])}
-    gruppen = [str(g) for g in dict.fromkeys(gruppen) if str(g) in bekannt]
-    st["gruppen"] = gruppen
-
-    if st["aktiv"]:
-        fehlt = [n for n, w in (("Jira-Bereich", bereiche_), ("Startzeitpunkt", start),
-                                ("Wissensgruppe", gruppen)) if not w]
-        if fehlt:
-            raise ArchivFehler("Zum Einschalten fehlt: " + ", ".join(fehlt) + ".")
     return st
 
 
@@ -505,46 +555,78 @@ def einstellungen_speichern(neu: dict, cron_manager=None, konfig_id=None) -> dic
     # Pruefen und Schreiben unter EINER Sperre: die Pruefung liest die Bereiche
     # der anderen Konfigurationen, ein paralleles Speichern daneben saehe sie alt.
     with _KONFIG_SPERRE:
-        alt = einstellungen()
         st = einstellungen_pruefen(neu)
         # ``angelegt`` steht nicht in VORGABEN, ``einstellungen()`` gibt es also nicht
         # heraus – roh lesen, sonst rueckte jede gespeicherte Konfiguration in der
         # Liste ans Ende (``konfig_ids`` sortiert danach).
         roh = _json_lesen(_ort() / "einstellungen.json", {})
-        st["angelegt"] = roh.get("angelegt") or time.time()
-        # ⚠ ERST den Auftrag, DANN die Datei: scheitert der Auftrag (Bestand
+        eigen = {k: v for k, v in st.items() if k not in GESAMT_FELDER}
+        eigen["angelegt"] = roh.get("angelegt") or time.time()
+        # ⚠ ERST den Auftrag, DANN die Dateien: scheitert der Auftrag (Bestand
         # unlesbar), steht nicht "eingeschaltet" auf der Platte, waehrend nichts
         # laeuft – dieselbe Reihenfolge-Lehre wie scheduler.update_job.
-        _auftrag_abgleichen(st, cron_manager, umbenannt=st["name"] != alt["name"])
+        auftraege_vereinen(cron_manager, cron=st["cron"], aktiv={_konfig.get(): st["aktiv"]})
         with _STAND_SPERRE:
-            _json_schreiben(_ort() / "einstellungen.json", st)
+            _json_schreiben(_wurzel() / GESAMT, {k: st[k] for k in GESAMT_FELDER})
+            _json_schreiben(_ort() / "einstellungen.json", eigen)
     return st
 
 
-def _auftrag_label(st: dict) -> str:
-    if _konfig.get() == STANDARD and not st.get("name"):
-        return AUFTRAG_LABEL
-    return f"Lösungsarchiv: {st.get('name') or _konfig.get()}"
+AUFTRAG_TEXT = ("Geschlossene Jira-Tickets ins Lösungsarchiv übernehmen – alle eingeschalteten "
+                "Konfigurationen nacheinander (ohne Agent, Einstellungen → Jira → Lösungsarchiv).")
 
 
-def _auftrag_abgleichen(st: dict, cm, umbenannt: bool = False) -> None:
-    aid = auftrag_id()
-    job = cm.get_job(aid)
+def auftraege_vereinen(cm=None, cron: str | None = None, aktiv: dict | None = None) -> dict:
+    """Den EINEN Auftrag ``AUFTRAG_ID`` auf den gemeinsamen Stand bringen und
+    die alten Auftraege je Konfiguration abraeumen. Laeuft beim Dienststart
+    (nach ``cron_manager.start()``) und bei jedem Speichern.
+
+    ``cron``/``aktiv`` sind die Werte, die gerade gespeichert werden (sie stehen
+    noch nicht auf der Platte). Eingeschaltet ist der Auftrag, solange
+    mindestens eine Konfiguration eingeschaltet ist. Aendert nur, was abweicht –
+    ein Dienststart ohne Abweichung schreibt den Auftragsbestand nicht.
+    Rueckgabe: {entfernt: [Kennungen], angelegt, geaendert: [Felder]}."""
+    if cm is None:
+        from backend.scheduler import cron_manager as _cm
+        cm = _cm
+    aktiv = dict(aktiv or {})
+    erg: dict = {"entfernt": [], "angelegt": False, "geaendert": []}
+    for k in konfig_ids():
+        if k != STANDARD and cm.get_job(alter_auftrag(k)):
+            cm.delete_job(alter_auftrag(k))
+            erg["entfernt"].append(alter_auftrag(k))
+        if k not in aktiv:
+            try:
+                with konfig(k):
+                    aktiv[k] = einstellungen()["aktiv"] is True
+            except ArchivFehler:
+                aktiv[k] = False
+    an = any(aktiv.values())
+    cron = cron or gesamt()["cron"]
+    job = cm.get_job(AUFTRAG_ID)
     if job is None:
-        if not st["aktiv"]:
-            return
-        cm.add_job(label=_auftrag_label(st), cron=st["cron"],
-                   task="Geschlossene Jira-Tickets ins Lösungsarchiv übernehmen "
-                        "(ohne Agent, Einstellungen → Jira → Lösungsarchiv).",
-                   enabled=True, job_id=aid, created_via="loesungsarchiv",
-                   kind="loesungsarchiv", payload={"konfig": _konfig.get()})
-        return
-    felder = {"cron": st["cron"], "enabled": st["aktiv"]}
-    if umbenannt:
-        # Nur bei geaendertem Namen: eine im Cron-Reiter vergebene Bezeichnung
-        # soll ein gewoehnliches Speichern nicht ueberschreiben.
-        felder["label"] = _auftrag_label(st)
-    cm.update_job(aid, **felder)
+        if an:
+            cm.add_job(label=AUFTRAG_LABEL, cron=cron, task=AUFTRAG_TEXT, enabled=True,
+                       job_id=AUFTRAG_ID, created_via="loesungsarchiv",
+                       kind="loesungsarchiv", payload={})
+            erg["angelegt"] = True
+        return erg
+    felder = {}
+    if job.get("cron") != cron:
+        felder["cron"] = cron
+    if bool(job.get("enabled")) != an:
+        felder["enabled"] = an
+    # Die Bezeichnung nur, wenn sie noch die einer EINZELNEN Konfiguration ist
+    # ("Lösungsarchiv: <Name>", bis 2026-12-11 automatisch vergeben). Eine im
+    # Cron-Reiter frei vergebene bleibt.
+    if str(job.get("label") or "").startswith("Lösungsarchiv:"):
+        felder["label"] = AUFTRAG_LABEL
+    if job.get("task") != AUFTRAG_TEXT:
+        felder["task"] = AUFTRAG_TEXT
+    if felder:
+        cm.update_job(AUFTRAG_ID, **felder)
+        erg["geaendert"] = sorted(felder)
+    return erg
 
 
 # ── Konfigurationen anlegen und loeschen ────────────────────────────────────
@@ -564,8 +646,10 @@ def konfig_anlegen(name: str) -> dict:
         tok = _konfig.set(kid)
         try:
             st = einstellungen_pruefen({"name": name})
-            st["angelegt"] = time.time()
-            _json_schreiben(_ort() / "einstellungen.json", st)
+            # Die gemeinsamen Felder gehoeren nicht in die Datei der Konfiguration.
+            _json_schreiben(_ort() / "einstellungen.json",
+                            {**{k: v for k, v in st.items() if k not in GESAMT_FELDER},
+                             "angelegt": time.time()})
         finally:
             _konfig.reset(tok)
     return {"id": kid, "einstellungen": st}
@@ -600,8 +684,8 @@ def konfig_loeschen(kid: str, cron_manager=None) -> dict:
                 if e.get("rag_datei"):
                     _datei_weg(str(e["rag_datei"]))
                     entfernt += 1
-            if cron_manager.get_job(auftrag_id()):
-                cron_manager.delete_job(auftrag_id())
+            if cron_manager.get_job(alter_auftrag(k)):
+                cron_manager.delete_job(alter_auftrag(k))
             korb = _wurzel() / PAPIERKORB
             korb.mkdir(parents=True, exist_ok=True)
             try:
@@ -612,6 +696,11 @@ def konfig_loeschen(kid: str, cron_manager=None) -> dict:
             os.replace(_ort(), ziel)
         finally:
             _sperre_frei(sperre)
+        # War sie die letzte eingeschaltete, ruht der gemeinsame Auftrag jetzt.
+        try:
+            auftraege_vereinen(cron_manager)
+        except Exception as e:  # noqa: BLE001 – das Loeschen ist geschehen
+            print(f"[Lösungsarchiv] Auftrag nach dem Löschen nicht abgeglichen: {e}", flush=True)
     return {"entfernt": entfernt, "papierkorb": _rel(ziel)}
 
 
@@ -1852,6 +1941,57 @@ async def lauf(ausloeser: str = "zeitplan", client=None, provider=None,
         _konfig.reset(tok)
 
 
+async def alle_laufen(ausloeser: str = "zeitplan", **kw) -> dict:
+    """Der gemeinsame Auftrag: jede EINGESCHALTETE Konfiguration nacheinander,
+    in der Reihenfolge der Liste. Rueckgabe wie ``lauf`` – ``ok`` nur, wenn
+    jeder Lauf ok war; ``grund`` nennt jeden Lauf mit Namen (Cron-Protokoll).
+
+    Ein Lauf, der scheitert, haelt die folgenden nicht auf. Ein Abbruch (Dienst
+    beendet) wird weitergeworfen – mit den bis dahin fertigen Gruenden."""
+    teile, ok = [], True
+    for k in konfig_ids():
+        try:
+            with konfig(k):
+                an = einstellungen()["aktiv"] is True
+        except ArchivFehler as e:
+            teile.append(f"{k}: Fehler: {e}")
+            ok = False
+            continue
+        if not an:
+            continue
+        name = anzeigename(k)
+        try:
+            erg = await lauf(ausloeser=ausloeser, konfig_id=k, **kw)
+        except asyncio.CancelledError as e:
+            grund = str(e.args[0]) if e.args and e.args[0] else "Fehler: abgebrochen"
+            e.args = ("; ".join(teile + [f"{name}: {grund}"]),)
+            raise
+        if erg.get("ok") is False:
+            ok = False
+        teile.append(f"{name}: {erg.get('grund') or ''}")
+    if not teile:
+        return {"ok": True, "grund": "Keine Konfiguration des Lösungsarchivs ist eingeschaltet."}
+    return {"ok": ok, "grund": "; ".join(teile)}
+
+
+async def auftrag_ausfuehren(job: dict, ausloeser: str = "zeitplan", konfig_id: str | None = None) -> dict:
+    """Einstieg des Schedulers. ``konfig_id`` gesetzt = "Jetzt auswerten" fuer
+    EINE Konfiguration (ueber den gemeinsamen Auftrag, damit der Lauf im
+    Cron-Protokoll steht); sonst alle eingeschalteten nacheinander.
+
+    Ein ALTER Auftrag je Konfiguration (``AUFTRAG_ID-<kennung>``, bis
+    2026-12-11) faehrt nichts mehr: sonst liefen ihre Konfigurationen zweimal –
+    zu ihrem alten Zeitplan und im gemeinsamen. ``auftraege_vereinen`` raeumt
+    ihn beim Start ab; dies ist das Netz fuer den Fall dazwischen."""
+    if konfig_id:
+        erg = await lauf(ausloeser=ausloeser, konfig_id=konfig_id)
+        return {**erg, "grund": f"{anzeigename(konfig_id)}: {erg.get('grund') or ''}"}
+    if str((job or {}).get("id") or AUFTRAG_ID) != AUFTRAG_ID:
+        return {"ok": True, "grund": "Überholt: das Lösungsarchiv läuft jetzt über den gemeinsamen "
+                                     f"Auftrag „{AUFTRAG_LABEL}“ – dieser Auftrag kann gelöscht werden."}
+    return await alle_laufen(ausloeser)
+
+
 async def _einreihen(kid: str) -> bool:
     """Warten, bis kein Lauf aktiv ist und ``kid`` vorn in der Schlange steht.
     ``False``: abgesagt ("Lauf beenden" waehrend des Wartens). Ein Abbruch
@@ -2341,11 +2481,11 @@ def zustand(konfig_id: str | None = None) -> dict:
     st = einstellungen()
     try:
         from backend.scheduler import cron_manager
-        job = cron_manager.get_job(auftrag_id())
+        job = cron_manager.get_job(AUFTRAG_ID)
         if job and job.get("cron"):
             # Im Cron-Reiter geaendert? Dann gilt der Auftrag, nicht die Datei.
             st["cron"] = job["cron"]
-        naechst = cron_manager.naechster_lauf(auftrag_id()) if job else None
+        naechst = cron_manager.naechster_lauf(AUFTRAG_ID) if job else None
     except Exception:  # noqa: BLE001
         naechst = None
     try:

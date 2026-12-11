@@ -5320,6 +5320,7 @@ _I18N.nl = {
     "bestaetigung.adressbuch": "Adresboek doorzoeken",
     "bestaetigung.herkunft.aufgeloest": "Opgelost via het adresboek.",
     "bestaetigung.pflicht_fehlt": "Ontvanger ontbreekt – kies er een uit het adresboek of typ hem in en keur dan goed.",
+    "bestaetigung.ticket_nicht_frisch": "Niet opnieuw uit Jira gelezen: {liste}. Gegevens hierover komen uit het eerdere gesprek en kunnen verouderd zijn.",
     "bestaetigung.kein_vorschlag": "Het model noemde geen ontvanger – kies er hier een.",
     "bestaetigung.herkunft.uebernommen": "Dit adres is NIET met het adresboek vergeleken – het komt uit het gesprek. Controleer het voordat u goedkeurt.",
     "bestaetigung.herkunft.gewaehlt": "Door u gekozen uit het adresboek.",

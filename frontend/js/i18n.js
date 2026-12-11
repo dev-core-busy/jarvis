@@ -5564,6 +5564,7 @@ const _I18N = {
         'bestaetigung.adressbuch': 'Im Adressbuch suchen',
         'bestaetigung.herkunft.aufgeloest': 'Im Adressbuch aufgelöst.',
         'bestaetigung.pflicht_fehlt': 'Empfänger fehlt – aus dem Adressbuch wählen oder eintragen, dann freigeben.',
+        'bestaetigung.ticket_nicht_frisch': 'Nicht frisch aus Jira gelesen: {liste}. Angaben dazu stammen aus dem bisherigen Gespräch und können veraltet sein.',
         'bestaetigung.kein_vorschlag': 'Das Modell hat keinen Empfänger genannt – hier wählen.',
         'bestaetigung.herkunft.uebernommen': 'Diese Adresse wurde NICHT im Adressbuch geprüft – sie stammt aus dem Gesprächsverlauf. Bitte nachsehen, bevor du freigibst.',
         // Nach einer Korrektur DURCH DEN MENSCHEN gilt die Herkunft des
@@ -12656,6 +12657,7 @@ const _I18N = {
         'bestaetigung.adressbuch': 'Search the address book',
         'bestaetigung.herkunft.aufgeloest': 'Resolved via the address book.',
         'bestaetigung.pflicht_fehlt': 'Recipient missing – pick one from the address book or type it, then approve.',
+        'bestaetigung.ticket_nicht_frisch': 'Not freshly read from Jira: {liste}. Details about it come from the earlier conversation and may be outdated.',
         'bestaetigung.kein_vorschlag': 'The model did not name a recipient – pick one here.',
         'bestaetigung.herkunft.uebernommen': 'This address was NOT checked against the address book – it comes from the conversation. Please verify before approving.',
         'bestaetigung.herkunft.gewaehlt': 'Picked by you from the address book.',

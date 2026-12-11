@@ -742,6 +742,127 @@ async def ablauf_datum():
 asyncio.run(ablauf_datum())
 
 # ════════════════════════════════════════════════════════════════════════════
+print("[6c] Ticket nicht frisch aus Jira gelesen (ECHT 2026-12-11)")
+from types import SimpleNamespace as _NS  # noqa: E402
+
+
+def _teil_aufruf(name, args):
+    return _NS(function_call=_NS(name=name, args=args), function_response=None, text=None)
+
+
+def _teil_antwort(name, result):
+    return _NS(function_call=None, function_response=_NS(name=name, response={"result": result}), text=None)
+
+
+VERLAUF_JIRA = [_NS(role="model", parts=[_teil_aufruf("jira_add_comment", {"key": "PRJA-6", "body": "x"})]),
+                _NS(role="user", parts=[_teil_antwort("jira_add_comment", "Kommentar an PRJA-6 angelegt")])]
+MAIL6 = {"an": "anna.muster@beispiel.de", "betreff": "Stand PRJA-6", "text": "anbei"}
+
+
+def _frisch(args, verlauf, name="email_senden"):
+    return W.tickets_nicht_frisch(name, args, verlauf)
+
+
+tok_j = W.jira_cv.set(None)
+try:
+    check(_frisch(MAIL6, VERLAUF_JIRA) == ["PRJA-6"],
+          "Positivkontrolle: Ticket aus dem Verlauf, nicht gelesen -> gemeldet", _frisch(MAIL6, VERLAUF_JIRA))
+    check(_frisch(MAIL6, []) == [], "Ticket nie an Jira gehangen -> still (ISO-9001 & Co.)")
+    check(_frisch({"an": "x@beispiel.de", "text": "nach ISO-9001 und UTF-8"},
+                  VERLAUF_JIRA + [_NS(role="model", parts=[_teil_aufruf("office_create_word", {"t": "ISO-9001"})])]) == [],
+          "Schluessel nur an fremdem Werkzeug -> nicht bekannt")
+    check(_frisch({"an": "x@beispiel.de", "text": "anbei", "anhaenge": ["/tmp/PRJA-6_Stand.pdf"]}, VERLAUF_JIRA)
+          == ["PRJA-6"], "Ticket nur im Anhangnamen -> gemeldet")
+    check(_frisch({"an": "x@beispiel.de", "text": "anbei", "anhaenge": ["C:\\Daten\\Ticket_PRJA-6.pdf"]},
+                  VERLAUF_JIRA) == ["PRJA-6"], "Windows-Pfad, Unterstrich davor -> gemeldet")
+    check(_frisch({"an": "x@beispiel.de", "text": "XPRJA-6 und PRJA-61"}, VERLAUF_JIRA) == [],
+          "laengeres Kuerzel/andere Nummer -> kein Treffer")
+    check(_frisch({"an": "x@beispiel.de", "text": "anbei", "anhaenge": "/tmp/PRJA-6.pdf"}, VERLAUF_JIRA)
+          == ["PRJA-6"], "Anhang als Zeichenkette -> gemeldet")
+    # Mit Anhang: sonst waere die Pruefung schon ohne die E-Mail-Schranke still
+    # (Jira-Werkzeuge haben keine Feldauswahl in ANONYM_FELDER).
+    check(_frisch({"key": "PRJA-6", "body": "Stand PRJA-6", "anhaenge": ["/tmp/PRJA-6.pdf"]},
+                  VERLAUF_JIRA, name="jira_add_comment") == [],
+          "kein E-Mail-Werkzeug -> kein Hinweis (auch mit Anhang)")
+    check(_frisch({"an": "PRJA-6@beispiel.de", "text": "anbei"}, VERLAUF_JIRA) == [],
+          "nur Betreff/Text/Anhang zaehlen, nicht der Empfaenger")
+    v_antw = [_NS(role="user", parts=[_teil_antwort("jira_search", "PRJA-6 Drucker\nPRJA-9 VPN")])]
+    check(_frisch(MAIL6, v_antw) == ["PRJA-6"], "Schluessel aus einem Jira-ERGEBNIS im Verlauf -> bekannt")
+finally:
+    W.jira_cv.reset(tok_j)
+
+# Merker des Laufs
+tok_j = W.jira_oeffnen()
+check(tok_j is not None and W.jira_oeffnen() is None, "jira_oeffnen: offener Merker wird geerbt")
+try:
+    W.jira_merken("jira_search", {"jql": "project = PRJA"}, "PRJA-6 Drucker")
+    check(_frisch(MAIL6, []) == ["PRJA-6"], "im Lauf nur gesucht (nicht gelesen) -> gemeldet")
+    W.jira_merken("office_create_word", {"key": "PRJA-6"}, "PRJA-6")
+    W.jira_merken("jira_get_issue", {"key": "prja-6"}, "🎫 PRJA-6 — Drucker")
+    check(_frisch(MAIL6, VERLAUF_JIRA) == [], "nach jira_get_issue (Kleinschreibung) -> still")
+    check(_frisch({"an": "x@beispiel.de", "text": "PRJA-6 und PRJA-9"}, v_antw) == ["PRJA-9"],
+          "nur das gelesene Ticket faellt weg")
+finally:
+    if tok_j is not None:
+        W.jira_cv.reset(tok_j)
+tok_j = W.jira_oeffnen()
+try:
+    W.jira_merken("filesystem", {"path": "/tmp/x"}, "PRJA-6")
+    check(_frisch(MAIL6, []) == [], "fremdes Werkzeug traegt nichts in den Merker ein")
+finally:
+    W.jira_cv.reset(tok_j)
+
+
+async def karte_ticket():
+    gesendet = []
+
+    class _WS:
+        async def send_json(self, m):
+            gesendet.append(m)
+
+    ws = _WS()
+    kanal = W.Kanal(ws=ws, username="max", kann_bestaetigen=True, agent_id="a1") \
+        if "agent_id" in W.Kanal.__dataclass_fields__ else W.Kanal(ws=ws, username="max", kann_bestaetigen=True)
+    tok = W.kanal_cv.set(kanal)
+    tok_j = W.jira_oeffnen()
+    try:
+        for verlauf, erwartet, was in ((VERLAUF_JIRA, ["PRJA-6"], "mit Verlauf"), (None, None, "ohne Verlauf")):
+            gesendet.clear()
+            ea = dict(MAIL6)
+            aufgabe = asyncio.ensure_future(W.freigabe("email_senden", dict(ea), W.AUSSEN, ea, verlauf=verlauf))
+            for _ in range(200):
+                await asyncio.sleep(0.01)
+                if any(m.get("type") == "bestaetigung_anfrage" for m in gesendet):
+                    break
+            karte = next((m for m in gesendet if m.get("type") == "bestaetigung_anfrage"), None)
+            check(karte is not None and karte.get("tickets_ungelesen") == erwartet,
+                  f"Karte {was}: tickets_ungelesen = {erwartet}", karte and karte.get("tickets_ungelesen"))
+            if karte:
+                W.antwort(karte["id"], "max", ws, False, None)
+            await asyncio.wait_for(aufgabe, 5)
+            W.lauf_oeffnen()   # Ablehnen sperrt sonst die zweite Karte im selben Lauf
+    finally:
+        W.jira_cv.reset(tok_j)
+        W.kanal_cv.reset(tok)
+
+
+asyncio.run(karte_ticket())
+
+# Verdrahtung im Agenten (AST): Verlauf an die Karte, Merker je Lauf, Merken je Werkzeug.
+_ag = ast.parse((ROOT / "backend" / "agent.py").read_text(encoding="utf-8"))
+_rufe = [n for n in ast.walk(_ag) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+         and isinstance(n.func.value, ast.Name) and n.func.value.id == "_wirkung"]
+_fg = [c for c in _rufe if c.func.attr == "freigabe"]
+check(bool(_fg) and all(any(k.arg == "verlauf" for k in c.keywords) for c in _fg),
+      "agent: jede freigabe() bekommt den Verlauf", len(_fg))
+check(sum(c.func.attr == "jira_oeffnen" for c in _rufe) == sum(c.func.attr == "mail_oeffnen" for c in _rufe) >= 1,
+      "agent: jira_oeffnen an jeder Stelle von mail_oeffnen")
+check(sum(c.func.attr == "jira_merken" for c in _rufe) == sum(c.func.attr == "mail_merken" for c in _rufe) >= 1,
+      "agent: jira_merken neben mail_merken")
+_konst = " ".join(n.value for n in ast.walk(_ag) if isinstance(n, ast.Constant) and isinstance(n.value, str))
+check("TICKETINHALTE NUR FRISCH" in _konst and "jira_get_issue" in _konst, "Prompt-Regel steht im Agenten")
+
+# ════════════════════════════════════════════════════════════════════════════
 print("[7] Verdrahtung (Regeln am Syntaxbaum)")
 
 

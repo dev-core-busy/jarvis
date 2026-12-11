@@ -545,6 +545,16 @@
                     T('anon.karte_weitergeleitet', 'Die weitergeleitete Nachricht samt Anhängen wird nicht anonymisiert.')));
             }
         }
+        // Ticket aus dem Verlauf statt frisch aus Jira (ECHT 2026-12-11): die
+        // Mail nennt ein Ticket, das dieser Auftrag nicht aus Jira gelesen hat.
+        var _tick = Array.isArray(msg.tickets_ungelesen)
+            ? msg.tickets_ungelesen.filter(function (k) { return typeof k === 'string' && k; }) : [];
+        if (_tick.length) {
+            karte.appendChild(_el('div', 'anon-hinweis jv-best-ticket',
+                T('bestaetigung.ticket_nicht_frisch',
+                  'Nicht frisch aus Jira gelesen: {liste}. Angaben dazu stammen aus dem bisherigen Gespräch und können veraltet sein.')
+                    .replace('{liste}', _tick.join(', '))));
+        }
         var knoepfe = _el('div', 'jv-best-knoepfe');
         var ja = _el('button', 'jv-best-btn jv-best-ja',
                      T('bestaetigung.ausfuehren', 'Ausführen'));

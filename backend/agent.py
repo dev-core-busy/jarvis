@@ -3468,6 +3468,7 @@ KRITISCH – Ausfuehrungs-Regeln:
         # Pentest C6: Fremdtext-Marke dieses Auftrags (Unter-Laeufe erben).
         _fremd_token = _fremdtext_oeffnen("Anhang" if attachments else "")
         _mail_token = _wirkung.mail_oeffnen()
+        _jira_token = _wirkung.jira_oeffnen()
         # Benutzereingaben dieses Laufs (MCP-Beispielpruefung). Nur der AEUSSERE
         # Lauf setzt sie – ein Sub-Agent-Auftrag ist Modelltext. "verlauf" wird
         # unten nachgetragen, sobald chat_history feststeht.
@@ -3625,6 +3626,19 @@ KRITISCH – Ausfuehrungs-Regeln:
                 system_prompt += (
                     " Du darfst dort NICHTS anlegen, ändern oder löschen."
                 )
+        if "jira_get_issue" in self.tools_map:
+            # ECHT 2026-12-11: ein "Ticket" als PDF an eine Mail – zusammengesetzt
+            # aus dem Gespraechsverlauf, ohne jira_get_issue, mit erfundenem Datum
+            # und Verfasser. Eine Bitte; die Versandkarte nennt den Fall zusaetzlich
+            # (wirkung.tickets_nicht_frisch).
+            system_prompt += (
+                "\n\nTICKETINHALTE NUR FRISCH: Gibst du Inhalt eines Jira-Tickets weiter "
+                "(Antwort, Dokument, E-Mail, Anhang), lies das Ticket in DIESEM Auftrag "
+                "zuerst mit jira_get_issue. Kommentare und Stand aus früheren Nachrichten "
+                "des Gesprächs können veraltet oder gelöscht sein. Nenne Datum und "
+                "Verfasser eines Kommentars nur so, wie jira_get_issue sie liefert – "
+                "erfinde sie nie."
+            )
         if "jira_org_profile" in self.tools_map:
             _has_analysis = "jira_org_analysis" in self.tools_map
             system_prompt += (
@@ -4628,6 +4642,11 @@ KRITISCH – Ausfuehrungs-Regeln:
                     _wirkung.mail_cv.reset(_mail_token)
                 except Exception:  # noqa: BLE001
                     pass
+            if _jira_token is not None:
+                try:
+                    _wirkung.jira_cv.reset(_jira_token)
+                except Exception:  # noqa: BLE001
+                    pass
             if _eingabe_token is not None:
                 try:
                     _benutzer_eingabe_cv.reset(_eingabe_token)
@@ -4759,6 +4778,9 @@ KRITISCH – Ausfuehrungs-Regeln:
         _mail_token = _wirkung.mail_oeffnen()
         if _mail_token is not None:
             _lauf_stack.callback(_wirkung.mail_cv.reset, _mail_token)
+        _jira_token = _wirkung.jira_oeffnen()
+        if _jira_token is not None:
+            _lauf_stack.callback(_wirkung.jira_cv.reset, _jira_token)
         # Ohne aeusseren Lauf (Cron, Short Tracks, E-Mail-Regel) ist der
         # Auftragstext die Benutzereingabe; innerhalb eines Laufs gilt dessen.
         if _benutzer_eingabe_cv.get() is None:
@@ -5687,7 +5709,9 @@ KRITISCH – Ausfuehrungs-Regeln:
                     # Werkzeug unten gerufen wird (`dict(args)`, entstanden VOR
                     # dieser Zeile). Korrekturen aus der Karte landen dort;
                     # wer `args` uebergibt, korrigiert nur die Anzeige.
-                    _nein = await _wirkung.freigabe(name, args, _klasse, exec_args)
+                    _nein = await _wirkung.freigabe(
+                        name, args, _klasse, exec_args,
+                        verlauf=(_benutzer_eingabe_cv.get() or {}).get("verlauf"))
                     if _nein is not None:
                         result = _nein
                         _ldap_blocked = True
@@ -5813,6 +5837,7 @@ KRITISCH – Ausfuehrungs-Regeln:
                     # im Kontext dieses Laufs.
                     _fremdtext_merken("Werkzeugergebnis")
                     _wirkung.mail_merken(name)
+                    _wirkung.jira_merken(name, exec_args, result)
                     if _mcp_weggelassen and isinstance(result, str):
                         result = _mcp_weggelassen_hinweis(_mcp_weggelassen) + result
                 finally:

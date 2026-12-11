@@ -773,6 +773,88 @@ def anonym_unveraendert(name: str, args: dict) -> list:
     return raus
 
 
+# ── Ticketinhalt aus dem Verlauf statt frisch aus Jira (ECHT 2026-12-11) ──
+#
+# Befund: eine Mail mit PDF "zum Ticket" trug Kommentare, die in Jira nicht
+# (mehr) standen. Im Lauf gab es keinen ``jira_get_issue`` – das Modell setzte
+# das Ticket aus dem Gespraechsverlauf zusammen, samt erfundenem Datum und
+# Verfasser. Die Prompt-Regel dagegen ist eine Bitte; die Karte sagt es deshalb
+# dem Menschen, der den Versand freigibt: ein Ticket, das im Gespraech schon
+# mit Jira zu tun hatte (Werkzeugaufruf oder -ergebnis), in DIESEM Auftrag aber
+# nicht per ``jira_get_issue`` gelesen wurde.
+
+# Jira-Schluessel: Projektkuerzel (Grossbuchstabe zuerst) + Nummer. Allein waere
+# das zu breit ("ISO-9001", "UTF-8") – deshalb zaehlt nur, was im Gespraech
+# schon an einem Jira-Werkzeug hing. Der Unterstrich ist eine Grenze: in
+# Dateinamen steht der Schluessel so ("PRJA-6_Stand.pdf", "Ticket_PRJA-6.pdf").
+_TICKET_RE = re.compile(r"(?<![A-Za-z0-9\-])([A-Z][A-Z0-9]{1,9}-[1-9]\d{0,6})(?![A-Za-z0-9])")
+
+jira_cv: contextvars.ContextVar = contextvars.ContextVar(
+    "jarvis_jira_gelesen", default=None)
+
+
+def jira_oeffnen():
+    """Merker fuer den Lauf anlegen; ein offener wird GEERBT (Rueckgabe ``None``),
+    damit ein Unter-Agent, der das Ticket liest, auch fuer den Aufrufer zaehlt."""
+    if isinstance(jira_cv.get(), dict):
+        return None
+    return jira_cv.set({"gelesen": set(), "genannt": set()})
+
+
+def _ticket_schluessel(text: str) -> set:
+    return set(_TICKET_RE.findall(str(text or "")))
+
+
+def jira_merken(name: str, args: dict, ergebnis: Any) -> None:
+    """Nach einem Jira-Werkzeug: genannte Schluessel merken, ein per
+    ``jira_get_issue`` gelesenes Ticket als frisch vermerken."""
+    cur = jira_cv.get()
+    if not isinstance(cur, dict) or not str(name).startswith("jira_"):
+        return
+    a = args or {}
+    cur["genannt"] |= _ticket_schluessel(" ".join(str(v) for v in a.values()))
+    cur["genannt"] |= _ticket_schluessel(ergebnis if isinstance(ergebnis, str) else "")
+    if name == "jira_get_issue":
+        cur["gelesen"] |= _ticket_schluessel(str(a.get("key") or "").upper())
+
+
+def _jira_im_verlauf(verlauf) -> set:
+    """Schluessel, die im Verlauf an einem Jira-Werkzeug hingen (Aufruf oder Ergebnis)."""
+    raus: set = set()
+    for eintrag in (verlauf or []):
+        for teil in (getattr(eintrag, "parts", None) or []):
+            aufruf = getattr(teil, "function_call", None)
+            if aufruf is not None and str(getattr(aufruf, "name", "") or "").startswith("jira_"):
+                raus |= _ticket_schluessel(" ".join(
+                    str(v) for v in (getattr(aufruf, "args", None) or {}).values()))
+            antwort = getattr(teil, "function_response", None)
+            if antwort is not None and str(getattr(antwort, "name", "") or "").startswith("jira_"):
+                raus |= _ticket_schluessel(
+                    str((getattr(antwort, "response", None) or {}).get("result", "")))
+    return raus
+
+
+def tickets_nicht_frisch(name: str, args: dict, verlauf=None) -> list:
+    """Jira-Tickets, die eine Mail (Betreff, Text, Anhangnamen) nennt, die im
+    Gespraech schon an einem Jira-Werkzeug hingen und in DIESEM Auftrag nicht
+    per ``jira_get_issue`` gelesen wurden. Nur fuer E-Mail-Werkzeuge."""
+    if ANONYM_ZIELE.get(name) != "email":
+        return []
+    a = args or {}
+    teile = [str(a.get(f) or "") for f in ANONYM_FELDER.get(name, ())]
+    anh = a.get("anhaenge")
+    if isinstance(anh, str):
+        anh = [anh]
+    if isinstance(anh, (list, tuple)):
+        teile += [str(x).replace("\\", "/").rsplit("/", 1)[-1] for x in anh]
+    genannt = _ticket_schluessel(" ".join(teile))
+    if not genannt:
+        return []
+    cur = jira_cv.get() if isinstance(jira_cv.get(), dict) else {}
+    bekannt = _jira_im_verlauf(verlauf) | set(cur.get("genannt") or ())
+    return sorted((genannt & bekannt) - set(cur.get("gelesen") or ()))
+
+
 def _anonym_teil(name: str, args: dict) -> dict:
     """Der Teil von ``args``, den Rueckfrage und Anonymisieren betreffen."""
     felder = ANONYM_FELDER.get(name)
@@ -978,7 +1060,8 @@ async def _senden(ws, nachricht: dict) -> bool:
         return False
 
 
-async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str | None":
+async def freigabe(name: str, args: dict, klasse: str, exec_args: dict,
+                   verlauf=None) -> "str | None":
     """Holt die Bestaetigung ein. ``None`` = ausfuehren, sonst das Ergebnis
     fuer das Modell (warum die Aktion unterblieb).
 
@@ -991,6 +1074,9 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
     Karte (``AENDERBAR``) gehen in ``exec_args``. Wer ihn weglaesst, bekommt
     einen TypeError – ein stiller Ausfall waere hier das teuerste Ergebnis
     (Anzeige korrigiert, Mail an die alte Adresse).
+
+    ``verlauf`` (Gespraechsverlauf vor diesem Auftrag) braucht nur der Hinweis
+    ``tickets_nicht_frisch``; ohne ihn zaehlen nur die Jira-Aufrufe des Laufs.
     """
     kanal = kanal_cv.get()
     datenschutz = await datenschutz_pruefen(name, exec_args)
@@ -1024,6 +1110,10 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
               f"abgewiesen (zuvor {_schon}) – keine neue Karte", flush=True)
         return hinweis_schon_verweigert(name, _schon)
 
+    tickets = tickets_nicht_frisch(name, exec_args, verlauf)
+    if tickets:
+        print(f"[H9] {name}: nennt {', '.join(tickets)} – in diesem Auftrag nicht "
+              "aus Jira gelesen (Hinweis auf der Karte)", flush=True)
     loop = asyncio.get_running_loop()
     kennung = secrets.token_urlsafe(12)
     eintrag = _Offen(zukunft=loop.create_future(), kanal=kanal,
@@ -1048,6 +1138,7 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict) -> "str 
             **({"datenschutz": {"arten": datenschutz,
                                 "unveraendert": anonym_unveraendert(name, args)}}
                if datenschutz else {}),
+            **({"tickets_ungelesen": tickets} if tickets else {}),
         }):
             erledigt_grund = "nicht_zustellbar"
             return hinweis_nicht_zustellbar(name)

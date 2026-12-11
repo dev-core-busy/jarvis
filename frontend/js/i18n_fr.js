@@ -5319,6 +5319,7 @@ _I18N.fr = {
     "bestaetigung.adressbuch": "Rechercher dans le carnet d'adresses",
     "bestaetigung.herkunft.aufgeloest": "Résolu via le carnet d'adresses.",
     "bestaetigung.pflicht_fehlt": "Destinataire manquant – choisissez-en un dans le carnet d'adresses ou saisissez-le, puis approuvez.",
+    "bestaetigung.ticket_nicht_frisch": "Non relu dans Jira : {liste}. Les informations proviennent de la conversation précédente et peuvent être obsolètes.",
     "bestaetigung.kein_vorschlag": "Le modèle n'a nommé aucun destinataire – choisissez-en un ici.",
     "bestaetigung.herkunft.uebernommen": "Cette adresse n'a PAS été vérifiée dans le carnet d'adresses – elle provient de la conversation. Veuillez la vérifier avant d'approuver.",
     "bestaetigung.herkunft.gewaehlt": "Choisie par vous dans le carnet d'adresses.",

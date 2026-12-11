@@ -190,6 +190,18 @@ async function main() {
     const wl = k.w.document.querySelectorAll('.anon-hinweis-anhang');
     check('Weiterleitung: Hinweis auf die weitergeleitete Nachricht',
           wl.length === 1 && /weitergeleitete Nachricht/.test(wl[0].textContent), wl.length && wl[0].textContent);
+    // Ticket nicht frisch aus Jira gelesen (ECHT 2026-12-11).
+    k = karte(Object.assign({}, basis, { werkzeug: 'email_senden',
+        argumente: [['an', 'a@beispiel.de'], ['text', 'Stand zu PRJA-6']], tickets_ungelesen: ['PRJA-6', 'PRJA-7'] }));
+    const tk = k.w.document.querySelectorAll('.jv-best-ticket');
+    check('Ticket-Hinweis nennt die Tickets', tk.length === 1 && /PRJA-6, PRJA-7/.test(tk[0].textContent)
+          && /Nicht frisch aus Jira gelesen/.test(tk[0].textContent), tk.length && tk[0].textContent);
+    check('Ticket-Hinweis allein: kein "Anonymisiert ausführen"', !k.w.document.querySelector('.jv-best-aus'));
+    k = karte(Object.assign({}, basis, { werkzeug: 'email_senden', argumente: [['an', 'a@beispiel.de']] }));
+    check('ohne Feld: kein Ticket-Hinweis', !k.w.document.querySelector('.jv-best-ticket'));
+    k = karte(Object.assign({}, basis, { werkzeug: 'email_senden', argumente: [['an', 'a@beispiel.de']],
+                                         tickets_ungelesen: [] }));
+    check('leere Liste: kein Ticket-Hinweis', !k.w.document.querySelector('.jv-best-ticket'));
 
     // ── [4] Rueckfrage-Dialog ────────────────────────────────────────────
     section('[4] Rueckfrage-Dialog');

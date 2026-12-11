@@ -3036,6 +3036,12 @@
    "en": "Response withheld (data loss protection).",
    "fr": "Réponse retenue (protection contre la fuite de données).",
    "nl": "Antwoord tegengehouden (bescherming tegen datalekken)."
+  },
+  {
+   "de": "Update nicht eingespielt: vor dem Update werden der laufende Stand und die Daten gesichert, damit es einen Weg zurück gibt – das ist gescheitert. Es wurde nichts geändert, der bisherige Stand läuft weiter. Grund:\n\n{w1}",
+   "en": "Update not applied: before an update, the running version and the data are backed up so that there is a way back – this failed. Nothing was changed, the current version keeps running. Reason:\n\n{w1}",
+   "fr": "Mise à jour non appliquée : avant une mise à jour, la version en cours et les données sont sauvegardées afin de garder un retour possible – cela a échoué. Rien n'a été modifié, la version actuelle continue de fonctionner. Motif :\n\n{w1}",
+   "nl": "Update niet uitgevoerd: vóór een update worden de draaiende versie en de gegevens geback-upt, zodat er een weg terug is – dat is mislukt. Er is niets gewijzigd, de huidige versie blijft draaien. Reden:\n\n{w1}"
   }
  ]
 }

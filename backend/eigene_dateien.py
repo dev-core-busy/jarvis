@@ -70,7 +70,10 @@ PFADE = ("/etc/jarvis/broker.conf", "/etc/jarvis/broker-policy.json", "/etc/jarv
          # schreibt ihn und vermerkt den Uebergang ueber die Kommandozeile unten)
          "/etc/systemd/system/jarvis.service.d/45-tls.conf",
          # ... und das Entfernen des Schluessels aus certs/, nachdem root ihn verwahrt
-         "/opt/jarvis/certs/server.key")
+         "/opt/jarvis/certs/server.key",
+         # Update mit Rueckweg (backend/broker/rueckweg.py, Broker-Start): Befehl und
+         # AIDE-Ausnahme fuer die Ablage der Sicherungsstaende
+         "/usr/local/sbin/jarvis-rueckweg", "/etc/aide/aide.conf.d/96_jarvis_rueckweg")
 # Verzeichnisse, deren DATEIEN (eine Ebene, keine Unterordner) wie PFADE gelten: die
 # Paketquelle schaltet Quellen ab, deren Namen sie nicht kennt (mirror.list,
 # veeam.list …), und legt Sicherungen unter frei gewaehlten Namen an.

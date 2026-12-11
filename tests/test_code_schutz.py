@@ -102,6 +102,8 @@ os.environ.update({"JARVIS_PROJECT_ROOT": str(JARVIS), "JARVIS_CODE_ABLAGE": str
                    "JARVIS_CODE_LAUF": str(SAND / "lauf.json"), "JARVIS_CODE_SPERRE": str(SAND / "sperre"),
                    "JARVIS_BROKER_SIGNERS": str(SAND / "etc/signers"), "JARVIS_SIGNATUR_ANKER": str(SAND / "etc/signers"),
                    "JARVIS_MAIL_WURZEL": str(SAND), "JARVIS_AIDE_WURZEL": str(SAND / "aide"),
+                   # Sicherung vor dem Update (backend/broker/rueckweg.py) im Sandkasten
+                   "JARVIS_RUECKWEG_ABLAGE": str(SAND / "var/rueckweg"), "JARVIS_RUECKWEG_WURZEL": str(SAND / "rw"),
                    "HOME": str(SAND), "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": f"{BIN}:{os.environ['PATH']}"})
 RUFE = SAND / "systemctl.log"
 (BIN / "systemctl").write_text(f'#!/bin/sh\necho "$@" >> {RUFE}\n[ "$1" = is-active ] && echo inactive\nexit 0\n')
@@ -694,7 +696,7 @@ check("eine Angabe faelscht weder Zeile noch uid", z.count("\n") == 1 and "uid=0
 with contextlib.redirect_stdout(io.StringIO()) as aus:
     meta._behandeln("broker.code_holen", {}, "uid=1001(jarvis)")
 check("ohne Angaben (alter Dienst): system, keine Adresse", "user=system ip=- " in aus.getvalue(), aus.getvalue())
-B.update_anwenden = lambda sprache="": {"ok": True, "output": "x"}
+B.update_anwenden = lambda sprache="", wer="": {"ok": True, "output": "x"}
 audit.clear(); audit_kw.clear()
 meta._behandeln("broker.code_update", {"by": "max.muster", "ip": "192.0.2.7"})
 check("Update: Ausloeser und Adresse im Audit", [a[0] for a in audit] == ["max.muster"] and audit_kw[0].get("info") == "ip=192.0.2.7", (audit, audit_kw))

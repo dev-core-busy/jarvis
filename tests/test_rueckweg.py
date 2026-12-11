@@ -1,0 +1,495 @@
+#!/usr/bin/env python3
+"""Waechter: Update mit Rueckweg (backend/broker/rueckweg.py).
+
+Zusagen (Haertungsliste, Abschnitt Betrieb: "Vor dem Tausch: … gesichert, alte Fassung
+als Ordner aufgehoben. Der Rueckweg ist benannt."):
+  [1] Sicherung: data/ vollstaendig, alte Fassung als Ordner (genau der Commit), stand.json;
+      Ablage 0700; sensible Ablagen fehlen.
+  [2] Zweiter Stand teilt Unveraendertes per hartem Verweis, Geaendertes nicht – und ein
+      Abgleich aendert den vorigen Stand nie mit.
+  [3] Aufbewahrung: nur RUECKWEG_ANZAHL Staende, ``behalten`` schuetzt, Reste fallen.
+  [4] Abgeschaltet / zu wenig Platz / fremde Ablage: keine Sicherung, kein Rest.
+  [5] Abschluss bei gestopptem Dienst: genau einmal, nur frisch; Neustart startet immer wieder.
+  [6] Zurueck: Programm auf den Commit, Dienst gestoppt/Broker+Dienst gestartet; mit Daten:
+      jetziger Stand zuerst gesichert, data/ = Sicherung; fremd signiert/fehlend: nichts geaendert.
+  [7] update_manager: scheitert die Sicherung, wird nicht eingespielt; sonst steht ihr Name im
+      Ergebnis und der Neustart schliesst sie ab.
+  [8] Einrichtung: Befehl und AIDE-Ausnahme.
+
+Laeuft ohne root in einem Sandkasten (alle Pfade per Umgebung umgelenkt).
+Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import types
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OK = FAIL = 0
+
+
+def check(name, bed, detail=""):
+    global OK, FAIL
+    if bed:
+        OK += 1
+        print("  OK   " + name)
+    else:
+        FAIL += 1
+        print("  FAIL " + name + ((" – " + str(detail)[:300]) if detail else ""))
+
+
+def abbruch(grund):
+    print("ABBRUCH: " + grund)
+    sys.exit(2)
+
+
+for prog in ("git", "ssh-keygen", "du"):
+    if not shutil.which(prog):
+        abbruch(f"{prog} fehlt")
+
+os.umask(0o022)   # wie im Broker – sonst gilt .git als fremd beschreibbar
+TMP = Path(tempfile.mkdtemp(prefix="waechter-rueckweg-"))
+JARVIS = TMP / "opt" / "jarvis"
+ABLAGE = TMP / "ablage"
+WURZEL = TMP / "wurzel"
+KONF = TMP / "broker.conf"
+JARVIS.mkdir(parents=True)
+(TMP / "opt").chmod(0o755)
+for p in ("usr/local/sbin", "etc/aide/aide.conf.d"):
+    (WURZEL / p).mkdir(parents=True)
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\n")
+KONF.chmod(0o644)
+GENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@beispiel.de", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@beispiel.de"}
+os.environ.update(GENV)
+os.environ.update({"JARVIS_PROJECT_ROOT": str(JARVIS), "JARVIS_BROKER_KONF": str(KONF),
+                   "JARVIS_RUECKWEG_ABLAGE": str(ABLAGE), "JARVIS_RUECKWEG_WURZEL": str(WURZEL),
+                   "JARVIS_RUECKWEG_LAUF": str(TMP / "lauf.json"), "JARVIS_CODE_SPERRE": str(TMP / "sperre"),
+                   "JARVIS_BROKER_SIGNERS": str(TMP / "keine_signers"), "JARVIS_BROKER_SOCKET": str(TMP / "sock")})
+
+
+def git(*a, cwd=JARVIS):
+    r = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, env=dict(os.environ, **GENV))
+    return r.stdout.strip() if r.returncode == 0 else ("FEHLER " + r.stderr.strip())
+
+
+subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "gut", "-f", str(TMP / "gut")], check=True)
+
+
+def commit(msg, signiert=True):
+    git("add", "-A")
+    extra = ["-c", "gpg.format=ssh", "-c", f"user.signingkey={TMP / 'gut'}.pub"] if signiert else []
+    r = subprocess.run(["git", *extra, "commit", "-q", "--allow-empty", *(["-S"] if signiert else []), "-m", msg],
+                       cwd=JARVIS, capture_output=True, text=True)
+    if r.returncode != 0:
+        abbruch(f"commit {msg}: {r.stderr[-300:]}")
+    return git("rev-parse", "HEAD")
+
+
+git("init", "-q", "-b", "master")
+(JARVIS / ".gitignore").write_text("data/\n")
+(JARVIS / "backend").mkdir()
+(JARVIS / "backend" / "main.py").write_text("print('alt')\n")
+A = commit("alt")
+(JARVIS / "backend" / "main.py").write_text("print('neu')\n")
+(JARVIS / "backend" / "neu.py").write_text("1\n")
+B = commit("neu")
+git("checkout", "-q", A)
+git("checkout", "-q", "-B", "master", A)
+
+DATA = JARVIS / "data"
+(DATA / "documents").mkdir(parents=True)
+(DATA / "logs").mkdir()
+(DATA / "settings.json").write_text('{"a": 1}\n')
+(DATA / "logs" / "gross.jsonl").write_text("x" * 50000)
+(DATA / "documents" / "offen.pdf").write_text("offen")
+(DATA / "documents" / "geheim.pdf").write_text("sensibel")
+DRAUSSEN = TMP / "draussen"
+DRAUSSEN.mkdir()
+(DRAUSSEN / "geheim").write_text("nur root")
+os.symlink(DRAUSSEN / "geheim", DATA / "verweis")             # vom Dienst angelegt: nie verfolgen
+(DATA / "documents" / ".owners.json").write_text(json.dumps(
+    {"offen.pdf": {"user": "u"}, "geheim.pdf": {"user": "u", "sensibel": True}, "../boese": {"sensibel": True}}))
+
+sys.path.insert(0, str(ROOT))
+_cfg = types.ModuleType("backend.config")
+_cfg.config = types.SimpleNamespace()
+sys.modules.setdefault("backend.config", _cfg)
+from backend.broker import code_schutz as cs  # noqa: E402
+from backend.broker import rueckweg as R  # noqa: E402
+
+# ── Positivkontrolle: Sandkasten wirkt, git laeuft als "root" (Pruefer selbst) ─────
+if R.PROJECT_ROOT != JARVIS or R.ablage() != ABLAGE or cs.KONF != KONF:
+    abbruch(f"Sandkasten nicht wirksam: {R.PROJECT_ROOT} {R.ablage()} {cs.KONF}")
+if not R._schutz_an():
+    abbruch("Code-Schutz im Sandkasten nicht erkannt (.git nicht 'root'-eigen?)")
+if R.kopf() != A:
+    abbruch("Ausgangsstand nicht A")
+DIENST = []
+R._dienst = lambda aktion, *e, still=False: (DIENST.append((aktion, *e)),
+                                             subprocess.CompletedProcess([], 0, "inactive", ""))[1]
+R._gesund = lambda: True
+# Reserve (1 GB) haengt sonst am freien Platz DIESES Rechners (/tmp als tmpfs: 941 MB frei,
+# Abbruch). Die Platzpruefung selbst misst Abschnitt 4 mit free=10.
+R.RESERVE = 1024 * 1024
+cs.eigner_setzen = lambda nur_code=False: 0
+cs.bytecode_erneuern = lambda verwerfen=False: None
+
+
+def still(f, *a, **k):
+    """Ruft ohne Ausgabe. Ein unerwarteter Wurf (kein Fehler des Moduls) wird zum Ergebnis
+    ``ok: False`` – die folgende Pruefung meldet ihn als FAIL statt den Lauf abzubrechen."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            return f(*a, **k)
+        except R.Fehler:
+            raise
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "wurf": f"{type(e).__name__}: {e}"}
+
+
+def lies(p):
+    """Inhalt oder None – ein fehlender Stand ist ein FAIL, kein Absturz."""
+    try:
+        return Path(p).read_text()
+    except OSError:
+        return None
+
+
+def _abgebrochen(art, wert, tb):
+    """Absturz NACH der Positivkontrolle: mit Bilanz enden. Die Gegenprobe zaehlt diese
+    Zeile bewusst NICHT als Biss (Register: ein Absturz hat nicht gebissen)."""
+    import traceback
+    traceback.print_exception(art, wert, tb)
+    print(f"  ABGEBROCHEN {art.__name__}: {wert}")
+    print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL (abgebrochen)")
+    shutil.rmtree(TMP, ignore_errors=True)
+    sys.stdout.flush()   # os._exit leert keine Puffer – sonst fehlt die Bilanz
+    os._exit(1)
+
+
+sys.excepthook = _abgebrochen
+
+
+def ino(p):
+    return os.lstat(p).st_ino
+
+
+# ── 1. Sicherung ─────────────────────────────────────────────────────────────
+print("1. Sicherung vor dem Update")
+e1 = still(R.sichern, A, wer="max.muster")
+S1 = ABLAGE / e1.get("name", "-")
+st1 = R._stand_lesen(S1) or {}
+check("Stand angelegt, Name traegt den Commit", e1.get("ok") and S1.is_dir() and e1["name"].endswith(A[:8]), e1)
+check("Ablage nur fuer den Eigentuemer (0700)", (os.stat(ABLAGE).st_mode & 0o777) == 0o700, oct(os.stat(ABLAGE).st_mode))
+check("stand.json: Commit, Art, Ausloeser, laufend gesichert",
+      st1.get("vorher") == A and st1.get("art") == "update" and st1.get("wer") == "max.muster"
+      and st1.get("dienst_gestoppt") is False, st1)
+check("data/ vollstaendig", lies(S1 / "data/settings.json") == '{"a": 1}\n'
+      and (S1 / "data/logs/gross.jsonl").stat().st_size == 50000 and (S1 / "data/documents/offen.pdf").is_file())
+check("sensible Ablage nicht gesichert, Register schon", not (S1 / "data/documents/geheim.pdf").exists()
+      and (S1 / "data/documents/.owners.json").is_file())
+check("alte Fassung als Ordner = genau der Commit",
+      lies(S1 / "code/backend/main.py") == "print('alt')\n" and not (S1 / "code/backend/neu.py").exists()
+      and not (S1 / "code/data").exists())
+check("Verweis als Verweis gesichert, nicht verfolgt", (S1 / "data/verweis").is_symlink()
+      and os.readlink(S1 / "data/verweis") == str(DRAUSSEN / "geheim"))
+check("Zeit auf die Nanosekunde, Rechte uebernommen",
+      os.stat(S1 / "data/settings.json").st_mtime_ns == os.stat(DATA / "settings.json").st_mtime_ns
+      and os.stat(S1 / "data/settings.json").st_mode == os.stat(DATA / "settings.json").st_mode)
+check("kein Rest eines halben Laufs", not [n for n in os.listdir(ABLAGE) if n.startswith(".")], os.listdir(ABLAGE))
+
+# ── 2. Harte Verweise, vorige Staende unberuehrt ─────────────────────────────
+print("2. Zweiter Stand teilt Unveraendertes")
+# Gleiche Groesse, gleiche SEKUNDE wie der gesicherte Stand – nur die Nanosekunden unterscheiden
+alt_ns = os.stat(DATA / "settings.json").st_mtime_ns
+(DATA / "settings.json").write_text('{"a": 2}\n')
+os.utime(DATA / "settings.json", ns=(alt_ns + 1000, alt_ns + 1000))
+if os.stat(DATA / "settings.json").st_mtime_ns // 10**9 != alt_ns // 10**9 or alt_ns % 10**9 > 10**9 - 2000:
+    abbruch("Messaufbau: dieselbe Sekunde liess sich nicht herstellen")
+time.sleep(1.1)
+e2 = still(R.sichern, A)
+S2 = ABLAGE / e2.get("name", "-")
+check("unveraenderte Datei ist ein harter Verweis auf den vorigen Stand",
+      S2.is_dir() and ino(S2 / "data/logs/gross.jsonl") == ino(S1 / "data/logs/gross.jsonl"))
+check("geaenderte Datei nicht", ino(S2 / "data/settings.json") != ino(S1 / "data/settings.json")
+      and (S2 / "data/settings.json").read_text() == '{"a": 2}\n')
+(DATA / "logs" / "gross.jsonl").write_text("y" * 50000)   # gleiche Groesse, anderer Inhalt
+os.utime(DATA / "logs" / "gross.jsonl", (time.time() + 5, time.time() + 5))
+d = R._stand_lesen(S2)
+d["zeit"] = int(time.time())
+R._stand_schreiben(S2, d)
+(DATA / "documents" / "offen.pdf").unlink()
+check("Abschluss gelingt", still(R.abschliessen, e2["name"]) is True)
+check("in der Quelle Geloeschtes faellt aus dem Stand, nicht aus dem vorigen",
+      not (S2 / "data/documents/offen.pdf").exists() and (S1 / "data/documents/offen.pdf").is_file())
+(DATA / "documents" / "offen.pdf").write_text("offen")
+check("Abschluss holt die Aenderung in seinen Stand", (S2 / "data/logs/gross.jsonl").read_text()[:1] == "y")
+check("… und laesst den vorigen Stand unberuehrt (kein --inplace ueber den Verweis)",
+      (S1 / "data/logs/gross.jsonl").read_text()[:1] == "x")
+check("Stand gilt jetzt als bei gestopptem Dienst gesichert", (R._stand_lesen(S2) or {}).get("dienst_gestoppt") is True)
+
+# ── 3. Aufbewahrung ──────────────────────────────────────────────────────────
+print("3. Aufbewahrung")
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=2\n")
+(ABLAGE / ".20990101-000000-abcdef01.neu").mkdir()
+time.sleep(1.1)
+e3 = still(R.sichern, A)
+namen = [x["name"] for x in R.staende()]
+check("nur die letzten zwei bleiben, der aelteste faellt", namen == [e2["name"], e3["name"]], namen)
+check("Rest eines abgebrochenen Laufs faellt", not (ABLAGE / ".20990101-000000-abcdef01.neu").exists())
+time.sleep(1.1)
+e4 = still(R.sichern, A, behalten={e2["name"]})
+namen = [x["name"] for x in R.staende()]
+# ANZAHL=2 heisst sonst: e2 faellt. Mit behalten bleibt er, und die zwei juengsten dazu.
+check("behalten schuetzt einen alten Stand", namen == [e2["name"], e3["name"], e4["name"]], namen)
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\n")
+
+# ── 4. Keine Sicherung ───────────────────────────────────────────────────────
+print("4. Abgeschaltet, kein Platz, fremde Ablage")
+vorher = sorted(os.listdir(ABLAGE))
+time.sleep(1.1)   # eigene Sekunde: sonst scheitert ein falsches sichern an "gibt es schon"
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG=aus\n")
+try:
+    aus = still(R.sichern, A)
+except R.Fehler as e:
+    aus = {"ok": False, "error": str(e)}
+check("RUECKWEG=aus: nichts gesichert, ok", aus == {"ok": True, "aus": True}
+      and sorted(os.listdir(ABLAGE)) == vorher, aus)
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\n")
+echt_usage = shutil.disk_usage
+R.shutil.disk_usage = lambda p: types.SimpleNamespace(free=10)
+try:
+    still(R.sichern, A)
+    check("zu wenig Platz: Abbruch", False)
+except R.Fehler as e:
+    check("zu wenig Platz: Abbruch mit Grund", "Platz" in str(e), e)
+finally:
+    R.shutil.disk_usage = echt_usage
+check("… und kein Rest", sorted(os.listdir(ABLAGE)) == vorher, os.listdir(ABLAGE))
+ABLAGE.chmod(0o755)
+time.sleep(1.1)
+try:
+    still(R.sichern, A)
+    check("Ablage fuer andere lesbar: Abbruch", False)
+except R.Fehler as e:
+    check("Ablage fuer andere lesbar: Abbruch mit diesem Grund, nichts angelegt",
+          "0700" in str(e) and sorted(os.listdir(ABLAGE)) == vorher, e)
+ABLAGE.chmod(0o700)
+try:
+    still(R.sichern, "kein-commit")
+    check("ungueltiger Stand: Abbruch", False)
+except R.Fehler:
+    check("ungueltiger Stand: Abbruch", True)
+
+# ── 5. Abschluss und Neustart ────────────────────────────────────────────────
+print("5. Abschluss bei gestopptem Dienst")
+check("zweiter Abschluss: nichts zu tun", still(R.abschliessen, e2["name"]) is False)
+check("ungueltiger Name: nichts", still(R.abschliessen, "../x") is False)
+d = R._stand_lesen(ABLAGE / e4["name"])
+d["zeit"] = int(time.time()) - R.OFFEN_S - 10
+R._stand_schreiben(ABLAGE / e4["name"], d)
+check("zu alter Stand: nichts (ein spaeterer Neustart gehoert nicht zum Update)", still(R.abschliessen, e4["name"]) is False)
+DIENST.clear()
+echt_absch = R.abschliessen
+R.abschliessen = lambda n: (_ for _ in ()).throw(R.Fehler("kaputt"))
+still(R.neustart, e4["name"])
+R.abschliessen = echt_absch
+check("Neustart: stoppen, dann wieder starten – auch wenn der Abschluss scheitert",
+      DIENST == [("stop", cs.DIENST), ("start", cs.DIENST)], DIENST)
+DIENST.clear()
+GESTOPPT = []
+R.abschliessen = lambda n: GESTOPPT.append(DIENST[-1:]) or True
+still(R.neustart, "x")
+R.abschliessen = echt_absch
+check("Abschluss laeuft bei gestopptem Dienst", GESTOPPT == [[("stop", cs.DIENST)]], GESTOPPT)
+check("Neustart-Op lehnt fremde Namen ab", R.neustart_starten("../../etc")["ok"] is False)
+
+# ── 6. Zurueck ───────────────────────────────────────────────────────────────
+print("6. Zurueck auf den vorigen Stand")
+for s in R.staende():
+    cs._weg(ABLAGE / s["name"])
+(DATA / "settings.json").write_text('{"vor": "update"}\n')
+eu_alt = still(R.sichern, A)              # zwei Update-Staende: "ohne Namen" muss den JUENGSTEN nehmen
+time.sleep(1.1)
+eu = still(R.sichern, A)
+if not (eu_alt.get("ok") and eu.get("ok") and eu_alt["name"] < eu["name"]):
+    abbruch(f"Messaufbau: zwei Update-Staende nicht hergestellt {eu_alt} {eu}")
+git("merge", "-q", "--ff-only", B)                       # das "Update"
+(DATA / "settings.json").write_text('{"nach": "update"}\n')   # neuer Stand schreibt um
+check("Ausgang: Update eingespielt", R.kopf() == B)
+DIENST.clear()
+erg = still(R.zurueck, "", False, "max.muster")
+check("ohne Namen: juengster Update-Stand, Programm auf den Commit", erg.get("ok") and erg["name"] == eu["name"]
+      and R.kopf() == A and (JARVIS / "backend/main.py").read_text() == "print('alt')\n"
+      and not (JARVIS / "backend/neu.py").exists(), erg)
+check("ohne --mit-daten bleibt data/", (DATA / "settings.json").read_text() == '{"nach": "update"}\n')
+check("Dienst gestoppt, Broker neu, Dienst gestartet – in dieser Folge",
+      [x for x in DIENST if x[0] != "is-active"] == [("stop", cs.DIENST), ("restart", R.BROKER), ("start", cs.DIENST)],
+      DIENST)
+check("Rueckweg im Stand vermerkt", (R._stand_lesen(ABLAGE / eu["name"]) or {}).get("zurueck", [{}])[-1].get("von") == B)
+git("merge", "-q", "--ff-only", B)
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=1\n")
+# Der Dienst ersetzt vor dem Zuruecksetzen einen Ordner durch einen Verweis nach draussen
+shutil.rmtree(DATA / "logs")
+os.symlink(DRAUSSEN, DATA / "logs")
+erg = still(R.zurueck, eu["name"], True, "max.muster")
+vor_rw = [x for x in R.staende() if x.get("art") == "vor-rueckweg"]
+check("mit Daten: data/ = Sicherung", erg.get("ok") and (DATA / "settings.json").read_text() == '{"vor": "update"}\n'
+      and R.kopf() == A, erg)
+check("… der jetzige Stand wurde vorher gesichert (bei gestopptem Dienst)",
+      len(vor_rw) == 1 and (ABLAGE / vor_rw[0]["name"] / "data/settings.json").read_text() == '{"nach": "update"}\n'
+      and vor_rw[0].get("dienst_gestoppt") is True and erg.get("sicherung") == vor_rw[0]["name"], vor_rw)
+check("untergeschobener Verweis: data/logs wieder ein Ordner, draussen unberuehrt",
+      (DATA / "logs").is_dir() and not (DATA / "logs").is_symlink() and (DATA / "logs/gross.jsonl").is_file()
+      and sorted(os.listdir(DRAUSSEN)) == ["geheim"] and (DRAUSSEN / "geheim").read_text() == "nur root")
+check("… und der Zielstand ueberlebt die Aufbewahrung (ANZAHL=1)", (ABLAGE / eu["name"]).is_dir())
+# Sensible Ablagen stehen in keiner Sicherung; data/ = Sicherung heisst also: weg (sie
+# fielen ohnehin nach Frist). Kein Weg holt sie aus einer Sicherung zurueck.
+check("sensible Ablage kommt mit dem Zuruecksetzen nicht wieder", not (DATA / "documents/geheim.pdf").exists())
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\n")
+# Fremd signiert: Anker eingerichtet, der Zielcommit traegt keine gueltige Signatur
+git("merge", "-q", "--ff-only", B)
+(JARVIS / "backend/main.py").write_text("print('unsigniert')\n")
+U = commit("unsigniert", signiert=False)
+(JARVIS / "backend/main.py").write_text("print('danach')\n")
+commit("danach")
+time.sleep(1.1)
+eu2 = still(R.sichern, U)
+anker = TMP / "signers"
+anker.write_text('rel namespaces="git" %s\n' % " ".join((TMP / "gut.pub").read_text().split()[:2]))
+anker.chmod(0o644)
+cs.SIGNERS = anker
+DIENST.clear()
+kopf = R.kopf()
+try:
+    still(R.zurueck, eu2["name"])
+    check("unsignierter Zielstand: Abbruch", False)
+except R.Fehler as e:
+    check("unsignierter Zielstand: Abbruch", "signiert" in str(e), e)
+check("… nichts geaendert, Dienst nicht angefasst", R.kopf() == kopf and not [x for x in DIENST if x[0] != "is-active"], DIENST)
+# Positivkontrolle derselben Pruefung: signierter Zielstand geht durch
+time.sleep(1.1)
+eu3 = still(R.sichern, B)
+check("signierter Zielstand mit Anker: geht", still(R.zurueck, eu3["name"]).get("ok") and R.kopf() == B)
+cs.SIGNERS = TMP / "keine_signers"
+d = R._stand_lesen(ABLAGE / eu3["name"])
+d["vorher"] = "f" * 40
+R._stand_schreiben(ABLAGE / eu3["name"], d)
+try:
+    still(R.zurueck, eu3["name"])
+    check("fehlender Commit: Abbruch", False)
+except R.Fehler as e:
+    check("fehlender Commit: Abbruch", "fehlt" in str(e), e)
+try:
+    still(R.zurueck, "20000101-000000-00000000")
+    check("unbekannter Stand: Abbruch", False)
+except R.Fehler:
+    check("unbekannter Stand: Abbruch", True)
+
+# ── 7. update_manager ────────────────────────────────────────────────────────
+print("7. update_manager")
+from backend import update_manager as um  # noqa: E402
+
+origin = TMP / "origin.git"
+subprocess.run(["git", "init", "-q", "--bare", "-b", "master", str(origin)], check=True)
+git("push", "-q", str(origin), "HEAD:master")
+server = TMP / "server"
+subprocess.run(["git", "clone", "-q", str(origin), str(server)], check=True, env=dict(os.environ, **GENV))
+git("commit", "-q", "--allow-empty", "-m", "update")
+git("push", "-q", str(origin), "HEAD:master")
+um.PROJECT_ROOT = server
+um.SIGNATUR_ANKER = TMP / "keine_signers"
+um._selbsttest = lambda branch: []
+vor = git("rev-parse", "HEAD", cwd=server)
+r = still(um._apply_update_gesperrt, lambda v: (_ for _ in ()).throw(RuntimeError("Platte voll")))
+check("Sicherung wirft: nicht eingespielt, Grund in der Meldung",
+      r.get("ok") is False and r.get("rueckweg") == "fehlt" and "Platte voll" in r.get("error", "")
+      and git("rev-parse", "HEAD", cwd=server) == vor, r)
+r = still(um._apply_update_gesperrt, lambda v: {"ok": False, "error": "kein rsync"})
+check("Sicherung meldet Fehler: nicht eingespielt", r.get("ok") is False and "kein rsync" in r.get("error", "")
+      and git("rev-parse", "HEAD", cwd=server) == vor, r)
+GESEHEN = []
+r = still(um._apply_update_gesperrt, lambda v: GESEHEN.append(v) or {"ok": True, "name": "20261211-000000-abcdef01"})
+check("Sicherung gelingt: eingespielt, Name im Ergebnis, sie sah den Stand VOR dem Pull",
+      r.get("ok") and r.get("rueckweg") == "20261211-000000-abcdef01" and GESEHEN == [vor]
+      and git("rev-parse", "HEAD", cwd=server) != vor, (r, GESEHEN))
+um.os.geteuid = lambda: 1000
+AUFGERUFEN = []
+um._rueckweg_ueber_broker = lambda v: AUFGERUFEN.append(v) or {"ok": False, "error": "Broker weg"}
+um.code_schutz.gesperrt = lambda w=None: False
+r = still(um.apply_update)
+check("Dienst ohne Code-Schutz: Sicherung ueber den Broker, ohne sie kein Update",
+      AUFGERUFEN and r.get("ok") is False and "Broker weg" in r.get("error", ""), r)
+# Neustart: mit Sicherung die Neustart-Op, ohne sie der gewoehnliche
+from backend import broker_client as bc  # noqa: E402
+RUFE = []
+bc.call_sync = lambda op, args=None, **k: RUFE.append((op, (args or {}).get("name"))) or {"ok": True}
+bc.systemctl_sync = lambda *a, **k: RUFE.append(("systemctl",) + a[:2]) or {"ok": True}
+# Eigenes time fuer update_manager: das Warten des Tests selbst muss echt bleiben
+um.time = types.SimpleNamespace(sleep=lambda s: None, monotonic=time.monotonic, time=time.time)
+um.restart_service_delayed(0, rueckweg="20261211-000000-abcdef01")
+time.sleep(0.5)
+check("Neustart nach Update mit Sicherung: Neustart-Op mit ihrem Namen",
+      RUFE == [("broker.rueckweg_neustart", "20261211-000000-abcdef01")], RUFE)
+RUFE.clear()
+bc.call_sync = lambda op, args=None, **k: RUFE.append((op,)) or {"ok": False, "error": "unbekannte Op"}
+um.restart_service_delayed(0, rueckweg="20261211-000000-abcdef01")
+time.sleep(0.5)
+check("… alter Broker: gewoehnlicher Neustart", RUFE[-1:] == [("systemctl", "restart", "jarvis.service")], RUFE)
+
+# Broker-Seite: das Update im gesperrten Zustand haengt die Sicherung vor den Pull
+VOR = []
+
+
+class _Um:
+    @staticmethod
+    def apply_update(vor_pull=None):
+        VOR.append(vor_pull("a" * 40) if vor_pull else "OHNE")
+        return {"ok": False, "error": "x"}
+
+
+echt_modul, echt_bereit, echt_sichern = cs._update_modul, cs._bereit, R.sichern
+cs._update_modul, cs._bereit = (lambda sprache: _Um), (lambda: None)
+R.sichern = lambda vorher, wer="": {"ok": True, "name": "S", "vorher": vorher, "wer": wer}
+still(cs.update_anwenden, "de", wer="max.muster")
+cs._update_modul, cs._bereit, R.sichern = echt_modul, echt_bereit, echt_sichern
+check("Broker: update_anwenden sichert vor dem Pull, mit Stand und Ausloeser",
+      VOR == [{"ok": True, "name": "S", "vorher": "a" * 40, "wer": "max.muster"}], VOR)
+from backend.broker import meta  # noqa: E402
+meta.policy.audit = lambda *a, **k: None
+GERUFEN = []
+R.neustart_starten = lambda name: GERUFEN.append(name) or {"ok": True}
+r = meta._behandeln("broker.rueckweg_neustart", {"name": "x"}, peer="uid=0 pid=%d" % os.getpid())
+check("Ops nehmen nur den Dienst an (Aufrufer ausserhalb von jarvis.service)",
+      r.get("ok") is False and not GERUFEN, r)
+meta.vom_dienst = lambda peer: (True, "")
+r = meta._behandeln("broker.rueckweg_neustart", {"name": "x"}, peer="uid=0 pid=1")
+check("… vom Dienst: Neustart-Op startet", r.get("ok") is True and GERUFEN == ["x"], (r, GERUFEN))
+
+# ── 8. Einrichtung ───────────────────────────────────────────────────────────
+print("8. Befehl und AIDE-Ausnahme")
+check("einrichten schreibt beim ersten Mal", R.einrichten() is True)
+check("… und danach nicht wieder", R.einrichten() is False)
+bef = (WURZEL / "usr/local/sbin/jarvis-rueckweg")
+check("Befehl ausfuehrbar, startet das Modul aus der Broker-Kopie",
+      os.access(bef, os.X_OK) and "-m backend.broker.rueckweg" in bef.read_text()
+      and f"cd {R.CODE_ROOT}" in bef.read_text())
+aide = lies(WURZEL / "etc/aide/aide.conf.d/96_jarvis_rueckweg") or ""
+check("AIDE nimmt beide moeglichen Ablagen aus", "!/srv/jarvis/rueckweg\n" in aide and "!/var/lib/jarvis-rueckweg\n" in aide, aide)
+from backend import eigene_dateien  # noqa: E402
+check("beide Dateien stehen im Register eigener Dateien",
+      {"/usr/local/sbin/jarvis-rueckweg", "/etc/aide/aide.conf.d/96_jarvis_rueckweg"} <= set(eigene_dateien.PFADE))
+
+shutil.rmtree(TMP, ignore_errors=True)
+print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL")
+sys.exit(1 if FAIL else 0)

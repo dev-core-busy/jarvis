@@ -227,6 +227,13 @@ SELBSTTEST_HINWEIS = (
 )
 
 
+RUECKWEG_HINWEIS = (
+    "Update nicht eingespielt: vor dem Update werden der laufende Stand und die "
+    "Daten gesichert, damit es einen Weg zurück gibt – das ist gescheitert. Es "
+    "wurde nichts geändert, der bisherige Stand läuft weiter. Grund:"
+)
+
+
 NACHARBEIT_HINWEIS = (
     "Lokale Änderungen an diesen Dateien widersprachen dem neuen Stand und wurden "
     "NICHT zurückgespielt – es gilt der neue Stand. Die lokale Fassung ist "
@@ -670,21 +677,35 @@ _ERZEUGTE_DATEIEN = (
 )
 
 
-def apply_update() -> dict:
+def apply_update(vor_pull=None) -> dict:
     """Führt git pull aus. Lokal geänderte Dateien werden per stash/pop bewahrt.
+
+    ``vor_pull(vorher_commit) -> dict``: Sicherung vor dem Pull (Rueckweg,
+    ``backend/broker/rueckweg.py``). Der Broker gibt sie selbst mit; im Dienst
+    ohne Code-Schutz legt sie der Broker ueber ``broker.rueckweg_sichern`` an –
+    die Ablage gehoert root.
 
     Unter ``_GIT_SPERRE``: zwei Updates (zwei Reiter) oder Update + Pruefung
     duerfen nicht gleichzeitig holen - siehe Vorfall in check_update()."""
     with _GIT_SPERRE:
         if code_schutz.gesperrt(PROJECT_ROOT):
-            r = _ueber_broker("broker.code_update", 300)
+            # Erste Sicherung kopiert data/ ganz (ECHT 5,7 GB) – daher mehr als 300 s
+            r = _ueber_broker("broker.code_update", 900)
             # Ein Fehler VOR der Op (Broker weg) kommt ohne "output" – die
             # Oberflaeche erwartet beide Felder.
             return {"output": "", "error": "", **r} if not r.get("ok") else r
-        return _apply_update_gesperrt()
+        if vor_pull is None and os.geteuid() != 0:
+            vor_pull = _rueckweg_ueber_broker
+        return _apply_update_gesperrt(vor_pull)
 
 
-def _apply_update_gesperrt() -> dict:
+def _rueckweg_ueber_broker(vorher: str) -> dict:
+    """Sicherung vor dem Pull ueber den Broker (Dienst ohne Code-Schutz). Den Stand
+    liest der Broker selbst; ``vorher`` reist nicht mit."""
+    return _ueber_broker("broker.rueckweg_sichern", 900)
+
+
+def _apply_update_gesperrt(vor_pull=None) -> dict:
     # Aktuellen Branch ermitteln (für gezieltes Pull ohne Upstream-Tracking)
     _, branch, _ = _git("rev-parse", "--abbrev-ref", "HEAD")
     branch = branch or "master"
@@ -707,6 +728,21 @@ def _apply_update_gesperrt() -> dict:
         print("[Update] Selbsttest nicht bestanden: " + " | ".join(liste), flush=True)
         return {"ok": False, "selbsttest": maengel, "output": "",
                 "error": SELBSTTEST_HINWEIS + "\n\n" + "\n".join(liste)}
+
+    # Rueckweg (Haertung, Abschnitt Betrieb): vorigen Stand und data/ sichern,
+    # solange noch nichts angefasst ist. Ohne Sicherung wird NICHT eingespielt.
+    rueckweg = ""
+    if vor_pull is not None:
+        _, kopf, _ = _git("rev-parse", "HEAD")
+        try:
+            r = vor_pull(kopf.strip())
+        except Exception as e:  # noqa: BLE001 – der Grund gehoert in die Oberflaeche
+            r = {"ok": False, "error": str(e)}
+        if not r.get("ok"):
+            grund = str(r.get("error") or r.get("meldung") or "unbekannter Fehler")[:600]
+            print(f"[Update] Sicherung vor dem Update gescheitert: {grund}", flush=True)
+            return {"ok": False, "rueckweg": "fehlt", "output": "", "error": RUECKWEG_HINWEIS + "\n\n" + grund}
+        rueckweg = str(r.get("name") or "")
 
     # 0. ERZEUGTE Dateien zuruecksetzen, BEVOR gestasht wird.
     #
@@ -809,6 +845,8 @@ def _apply_update_gesperrt() -> dict:
 
     erg = {"ok": True, "output": out + pop_note,
            "broker_betroffen": _broker_betroffen(vorher_hash)}
+    if rueckweg:
+        erg["rueckweg"] = rueckweg
     if nacharbeit:
         erg["nacharbeit"] = nacharbeit
     return erg
@@ -956,7 +994,7 @@ def _broker_betroffen(vorher_hash: str) -> bool:
 
 
 def restart_service_delayed(delay_sec: float = 2.0, context: str = "Auto-Update angewendet",
-                           auch_broker: bool = False):
+                           auch_broker: bool = False, rueckweg: str = ""):
     """Startet den Service nach delay_sec Sekunden neu (in einem Thread, via Root-Broker).
 
     ``auch_broker=True`` startet ZUERST den Root-Broker neu - noetig, sobald ein
@@ -971,7 +1009,13 @@ def restart_service_delayed(delay_sec: float = 2.0, context: str = "Auto-Update 
     systemd. Deshalb wird der Rueckgabewert NICHT als Erfolgskriterium genommen
     - gewartet wird auf den neuen Socket.
 
-    context: informativer Ausloeser fuers Broker-Audit (Standard: Auto-Update)."""
+    context: informativer Ausloeser fuers Broker-Audit (Standard: Auto-Update).
+
+    ``rueckweg``: Name der Sicherung vor diesem Update. Dann startet der Broker
+    neu (``broker.rueckweg_neustart``): Dienst stoppen, ``data/`` bei GESTOPPTEM
+    Dienst ein zweites Mal sichern, mit dem neuen Stand starten. Kennt der Broker
+    die Op nicht, bleibt es beim gewoehnlichen Neustart – die Sicherung ist dann
+    die vor dem Pull bei laufendem Dienst."""
     def _do():
         time.sleep(delay_sec)
         from backend import broker_client
@@ -1001,6 +1045,13 @@ def restart_service_delayed(delay_sec: float = 2.0, context: str = "Auto-Update 
             else:
                 print("[Update] ⚠ Der Broker-Socket ist nach 40 s nicht da – "
                       "der Neustart von jarvis.service laeuft trotzdem.", flush=True)
+        if rueckweg:
+            res = broker_client.call_sync("broker.rueckweg_neustart", {"name": rueckweg, "by": "system"},
+                                          user="system", timeout=30)
+            if res.get("ok"):
+                return
+            print(f"[Update] Neustart mit Abschluss der Sicherung nicht möglich "
+                  f"({res.get('error') or res.get('decision')}) – gewöhnlicher Neustart", flush=True)
         res = broker_client.systemctl_sync("restart", "jarvis.service", user="system", context=context)
         if not res.get("ok"):
             print(f"[Update] Neustart via Broker fehlgeschlagen: {res.get('error') or res.get('stderr')}", flush=True)

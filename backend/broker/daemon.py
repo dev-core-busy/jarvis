@@ -37,6 +37,7 @@ Meta-Operationen (Admin-UI), Regeln in backend/broker/meta.py:
 - broker.code_status    – Programmcode root-eigen (D3): an, wirksam, laufender Vorgang
 - broker.code_schutz    – {aktion: pruefen|an|aus, nachweis}; an/aus nur mit Freigabe-Code
 - broker.code_holen / broker.code_update – git fetch / Update im gesperrten Zustand
+- broker.rueckweg_sichern / broker.rueckweg_neustart – Sicherung vor dem Update, Neustart danach (rueckweg.py)
 - broker.code_auftrag   – {art: kern|skill|node, skill}: Pakete aus den Lock-Dateien
 - broker.platte_status  – Datenplatte (D4): vorhanden, verschluesselt, Weg zum Entsperren, Vorgang
 - broker.platte         – {aktion: pruefen|vorbereiten|an|aus|fortsetzen, modus, passphrase, nachweis};
@@ -339,6 +340,18 @@ async def main():
             eigene_dateien.stand_vermerken(vorher)
     except Exception as e:  # noqa: BLE001
         print(f"[Broker] lynis-Ausnahme nicht abgeglichen: {e}", flush=True)
+
+    # Update mit Rueckweg: Befehl jarvis-rueckweg und AIDE-Ausnahme der Ablage
+    # (backend/broker/rueckweg.py). Der Uebergang geht ins AIDE-Register wie bei einer Op.
+    try:
+        from backend.broker import rueckweg
+        vorher = eigene_dateien.stand() if eigene_dateien else None
+        if rueckweg.einrichten():
+            print("[Broker] Rückweg eingerichtet (jarvis-rueckweg, AIDE-Ausnahme)", flush=True)
+        if eigene_dateien and vorher is not None:
+            eigene_dateien.stand_vermerken(vorher)
+    except Exception as e:  # noqa: BLE001
+        print(f"[Broker] Rückweg nicht eingerichtet: {e}", flush=True)
 
     # Alten Socket entfernen (Neustart)
     try:

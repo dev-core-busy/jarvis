@@ -47,6 +47,9 @@ _cfg.config = types.SimpleNamespace()
 sys.path.insert(0, str(BAUM))
 sys.modules["backend.config"] = _cfg
 from backend import update_manager as um  # noqa: E402
+# Sicherung vor dem Pull (Rueckweg) laeuft im Dienst ueber den Broker – hier gibt es
+# keinen; geprueft wird sie in tests/test_rueckweg.py
+um._rueckweg_ueber_broker = lambda vorher: {"ok": True, "name": ""}
 from backend import update_selbsttest as st  # noqa: E402
 
 if Path(um.__file__).resolve().parent != (BAUM / "backend").resolve():

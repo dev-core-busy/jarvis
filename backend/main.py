@@ -8728,7 +8728,8 @@ async def update_apply(user: str = Depends(require_local_auth)):
         # Zeile bliebe die Funktion in update_manager wirkungslos.
         restart_service_delayed(delay_sec=2.0,
                                 context=f"Software-Update angewendet (ausgeloest von {user})",
-                                auch_broker=bool(result.get("broker_betroffen")))
+                                auch_broker=bool(result.get("broker_betroffen")),
+                                rueckweg=str(result.get("rueckweg") or ""))
     return JSONResponse(result)
 
 

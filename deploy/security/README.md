@@ -195,6 +195,41 @@ Ausschalten auf der Konsole, falls die Oberfläche nicht erreichbar ist (als roo
 cd /usr/local/lib/jarvis-broker && JARVIS_PROJECT_ROOT=/opt/jarvis python3 -m backend.broker.code_schutz --auftrag aus konsole - root
 ```
 
+## Update mit Rückweg (Härtungsliste 329, 331)
+
+Vor jedem Update sichert der Broker den laufenden Stand: `data/` vollständig und die bisherige
+Programmfassung als Ordner (`code/`, genau der Commit). Scheitert die Sicherung (zu wenig Platz,
+Ablage nicht in Ordnung), wird **nicht** eingespielt; die Meldung am Update nennt den Grund.
+
+- Ablage: `/srv/jarvis/rueckweg`, wenn `data/` auf der Datenplatte liegt, sonst
+  `/var/lib/jarvis-rueckweg` (root, 0700). Unveränderte Dateien sind harte Verweise auf den
+  vorigen Stand: der erste Stand kostet `data/` ganz, jeder weitere nur das Geänderte
+  (DEV 11.12.2026: 3,7 GB in 72 s, der zweite 62 MB in 1,6 s).
+- Gesichert wird zweimal: vor dem Pull bei laufendem Dienst, dann beim Neustart nach dem Update
+  bei **gestopptem** Dienst (nur noch der Unterschied) – erst dieser Stand ist in sich stimmig.
+- Sensible Ablagen (Schalter „sensible Daten“) werden nie gesichert.
+- `broker.conf`: `RUECKWEG=aus` schaltet die Sicherung ab, `RUECKWEG_ANZAHL=1..9` (Vorgabe 3).
+- AIDE nimmt die Ablage aus (`/etc/aide/aide.conf.d/96_jarvis_rueckweg`, schreibt der Broker).
+
+**Zurück auf den vorigen Stand** (als root, auf der Konsole):
+
+```bash
+jarvis-rueckweg liste                       # Stände, Commit, Art, Zuwachs
+jarvis-rueckweg zurueck                     # Programm auf den Stand vor dem letzten Update
+jarvis-rueckweg zurueck STAND --mit-daten   # dazu data/ = Sicherung (jetziger Stand wird vorher gesichert)
+jarvis-rueckweg sichern                     # von Hand sichern
+```
+
+`zurueck` fragt nach („ja“), stoppt Dienst und Bridge, setzt das Programm auf den Commit
+(signiert geprüft, wenn der Code-Schutz an ist), startet Broker, Dienst und Bridge neu und prüft,
+ob der Dienst antwortet. Mit `--mit-daten` liegt der Stand von vorher danach als
+`…-vor-rueckweg` in der Ablage – der Rückweg ist selbst rücknehmbar.
+
+Grenzen: Die Python-Umgebung wird nicht zurückgesetzt. Nach einem Rückweg auf einen Stand, der
+diese Funktion noch nicht hat, fehlt das Modul in der Broker-Kopie – der Befehl geht dann erst
+nach dem nächsten Update wieder, die Stände bleiben liegen. Ein automatisches
+Update holt danach wieder den neuen Stand.
+
 ## Festplattenverschlüsselung der Datenplatte (Härtung D4)
 
 **In der Oberfläche:** *Einstellungen → KI & System → System-Einstellungen →

@@ -194,6 +194,9 @@ _cfg.config = types.SimpleNamespace()
 sys.modules.setdefault("backend.config", _cfg)
 os.environ.update({k: v for k, v in GENV.items() if k.startswith("GIT_")})
 from backend import update_manager as um  # noqa: E402
+# Sicherung vor dem Pull (Rueckweg) laeuft im Dienst ueber den Broker – hier gibt es
+# keinen; geprueft wird sie in tests/test_rueckweg.py
+um._rueckweg_ueber_broker = lambda vorher: {"ok": True, "name": ""}
 
 origin = TMP / "origin.git"
 sh(GIT, "init", "-q", "--bare", "-b", "master", str(origin), env=GENV)

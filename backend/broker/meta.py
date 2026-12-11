@@ -360,11 +360,29 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         return erg
     if op == "broker.code_update":
         from backend.broker import code_schutz
-        erg = code_schutz.update_anwenden(str(args.get("sprache", ""))[:5])
+        erg = code_schutz.update_anwenden(str(args.get("sprache", ""))[:5], wer=_angabe(by))
         ip = _angabe(args.get("ip"))
         policy.audit(by or "system", op, op, "executed" if erg.get("ok") else "fehler",
                      detail=str(erg.get("error") or erg.get("output") or "")[:200],
                      info=f"ip={ip}" if ip else "", peer=peer)
+        return erg
+    # Update mit Rueckweg (backend/broker/rueckweg.py). Nur vom laufenden Dienst: die
+    # Sicherung kostet Platz und Minuten, der Neustart stoppt den Dienst.
+    if op in ("broker.rueckweg_sichern", "broker.rueckweg_neustart"):
+        from backend.broker import rueckweg
+        ok, grund = vom_dienst(peer)
+        if not ok:
+            policy.audit(by or "system", op, op, "abgewiesen", detail=grund, peer=peer)
+            return {"ok": False, "error": "Nur der Dienst darf das anfordern"}
+        if op == "broker.rueckweg_neustart":
+            erg = rueckweg.neustart_starten(str(args.get("name", ""))[:64])
+        else:
+            try:
+                erg = rueckweg.sichern(wer=_angabe(by))
+            except rueckweg.Fehler as e:
+                erg = {"ok": False, "error": str(e)}
+        policy.audit(by or "system", op, op, "executed" if erg.get("ok") else "fehler",
+                     detail=str(erg.get("error") or erg.get("name") or "")[:200], peer=peer)
         return erg
     if op == "broker.code_auftrag":
         from backend.broker import code_schutz

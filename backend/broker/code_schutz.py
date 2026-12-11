@@ -114,9 +114,11 @@ def konf() -> dict:
     """Schluessel aus der root-eigenen broker.conf – gelesen wie in broker_installieren.sh."""
     muster = {"QUELLE": r"github|lokal", "SSH_443": r"[01]", "BRANCH": r"[A-Za-z0-9._/-]+",
               "REPO": r"https://[A-Za-z0-9./_-]+|git@github\.com:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.git",
-              "SCHLUESSEL": r"/[A-Za-z0-9._/-]+", "CODE_SCHUTZ": r"an|aus"}
+              "SCHLUESSEL": r"/[A-Za-z0-9._/-]+", "CODE_SCHUTZ": r"an|aus",
+              # Update mit Rueckweg (backend/broker/rueckweg.py): Sicherung vor jedem Update, wie viele bleiben
+              "RUECKWEG": r"an|aus", "RUECKWEG_ANZAHL": r"[1-9]"}
     erg = {"QUELLE": "github", "SSH_443": "0", "BRANCH": "master", "SCHLUESSEL": "", "CODE_SCHUTZ": "aus",
-           "REPO": "https://github.com/dev-core-busy/jarvis.git"}
+           "REPO": "https://github.com/dev-core-busy/jarvis.git", "RUECKWEG": "an", "RUECKWEG_ANZAHL": "3"}
     if not root_privat(KONF, 0o022):
         return erg
     for zeile in KONF.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -1371,12 +1373,15 @@ def update_holen(sprache: str = "") -> dict:
     return {"ok": rc == 0, "meldung": err[-600:]}
 
 
-def update_anwenden(sprache: str = "") -> dict:
+def update_anwenden(sprache: str = "", wer: str = "") -> dict:
     """Update einspielen. Antwort wie ``update_manager.apply_update``."""
     try:
         _bereit()
         with sperre():
-            erg = _update_modul(sprache).apply_update()
+            # Vor dem Pull: vorigen Stand und data/ sichern (Rueckweg) – scheitert das, wird nicht eingespielt
+            from backend.broker import rueckweg
+            erg = _update_modul(sprache).apply_update(
+                vor_pull=lambda vorher: rueckweg.sichern(vorher, wer=wer))
             if erg.get("ok"):
                 eigner_setzen(nur_code=True)
                 bytecode_erneuern()

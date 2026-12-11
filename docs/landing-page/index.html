@@ -654,6 +654,27 @@
                 <div class="feature-desc t-de">Updates werden nur mit gültiger Signatur angenommen. Automatische Prüfung jeder Änderung: Abhängigkeits-Audit, SBOM, statische Analyse und Secret-Scan. Die Abhängigkeiten werden aus einer Lock-Datei mit Prüfsummen installiert, und im Betrieb prüft die <a href="#cve" style="color:var(--cyan);">Sicherheitslücken-Prüfung</a> die installierten Pakete.</div>
                 <div class="feature-desc t-en">Updates are only accepted with a valid signature. Every change is checked automatically: dependency audit, SBOM, static analysis and secret scanning. Dependencies are installed from a lock file with checksums, and in operation the <a href="#cve" style="color:var(--cyan);">vulnerability check</a> examines the installed packages.</div>
             </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon">🕶️</div>
+                <div class="feature-title t-de">Datenschutz vor dem Modell</div>
+                <div class="feature-title t-en">Privacy before the model</div>
+                <div class="feature-desc t-de">Der <strong>Anonymisierer</strong> ersetzt Namen, Kontaktdaten und Geheimnisse durch Platzhalter, bevor ein Text das Sprachmodell erreicht – die Antwort kommt wieder mit den echten Angaben zurück. Hinterlegte und erkannte <strong>Kennwörter</strong> werden nie angezeigt und verlassen das System nicht, auch nicht per E-Mail oder Messenger. Im Modus <strong>„sensible Daten“</strong> arbeiten nur interne Modelle, und in den Protokollen bleiben keine Inhalte zurück.</div>
+                <div class="feature-desc t-en">The <strong>anonymiser</strong> replaces names, contact details and secrets with placeholders before a text reaches the language model – the answer comes back with the real details restored. Stored and recognised <strong>passwords</strong> are never displayed and never leave the system, not even by e-mail or messenger. In <strong>“sensitive data”</strong> mode only internal models are used, and no content is left behind in the logs.</div>
+            </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon">🏰</div>
+                <div class="feature-title t-de">Gehärteter Server</div>
+                <div class="feature-title t-en">Hardened server</div>
+                <div class="feature-desc t-de">Ausgehende Verbindungen nur zu freigegebenen Zielen – auch nach DNS-Namen, mit KI-Vorschlägen zum Aufräumen der Regeln. Zuschaltbar: Programmcode gehört root und ist für die Anwendung schreibgeschützt, die Datenplatte wird verschlüsselt. Eine Integritätsprüfung meldet jede unerwartete Änderung am System per E-Mail.</div>
+                <div class="feature-desc t-en">Outgoing connections only to approved destinations – also by DNS name, with AI suggestions for tidying up the rules. Optional: program code belongs to root and is read-only for the application, the data disk is encrypted. An integrity check reports every unexpected change to the system by e-mail.</div>
+            </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon">🔎</div>
+                <div class="feature-title t-de">Nachvollziehbar und umkehrbar</div>
+                <div class="feature-title t-en">Traceable and reversible</div>
+                <div class="feature-desc t-de">Jeder Protokolleintrag trägt Herkunft und IP-Adresse. Der <strong>Benutzerverlauf</strong> zeigt Administratoren, was ein Benutzer während seiner Sitzung getan hat. Vor jedem Update werden Daten und bisherige Fassung gesichert – geht etwas schief, führt ein Befehl zum vorigen Stand zurück.</div>
+                <div class="feature-desc t-en">Every log entry carries its origin and IP address. The <strong>user history</strong> shows administrators what a user did during their session. Before every update, data and the previous version are backed up – if something goes wrong, one command takes you back to the previous state.</div>
+            </div>
         </div>
         <p class="bsi-fuss">
             <span class="t-de">Grundlage ist ein Abgleich mit den BSI-Anforderungen (Stand 29.09.2026) und die daraus umgesetzten Maßnahmen. Es handelt sich nicht um eine Zertifizierung oder Prüfung durch das BSI. Einzelne Maßnahmen (z. B. SSH-Härtung, Paketfilter) setzt der Betreiber bei der Einrichtung des Servers um.</span>
@@ -975,8 +996,8 @@
                 <div class="feature-icon">🔄</div>
                 <div class="feature-title t-de">Einfaches Update</div>
                 <div class="feature-title t-en">Easy Updates</div>
-                <div class="feature-desc t-de">Install-Skript erneut ausführen – fertig. Erkennt automatisch eine bestehende Installation und aktualisiert nur Code und Abhängigkeiten. Einstellungen und .env bleiben erhalten. Im Portal zeigt das Update-Fenster Administratoren genau die Änderungen, die ein Update bringt, je mit einem Satz Beschreibung, dazu den Verlauf bisheriger Aktualisierungen.</div>
-                <div class="feature-desc t-en">Just re-run the install script – done. Automatically detects an existing installation and only updates code and dependencies. Settings and .env are preserved. In the portal, the update window shows administrators exactly what an update brings, each change with a one-sentence description, plus a history of past updates.</div>
+                <div class="feature-desc t-de">Install-Skript erneut ausführen – fertig. Erkennt automatisch eine bestehende Installation und aktualisiert nur Code und Abhängigkeiten. Einstellungen und .env bleiben erhalten. Im Portal zeigt das Update-Fenster Administratoren genau die Änderungen, die ein Update bringt, je mit einem Satz Beschreibung, dazu den Verlauf bisheriger Aktualisierungen. Vor dem Einspielen prüft ein Selbsttest den neuen Stand und sichert den alten – ohne Sicherung wird nicht eingespielt.</div>
+                <div class="feature-desc t-en">Just re-run the install script – done. Automatically detects an existing installation and only updates code and dependencies. Settings and .env are preserved. In the portal, the update window shows administrators exactly what an update brings, each change with a one-sentence description, plus a history of past updates. Before installing, a self-test checks the new version and backs up the old one – without a backup, nothing is installed.</div>
             </div>
             <div class="feature-card reveal">
                 <div class="feature-icon">🔌</div>

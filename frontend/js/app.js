@@ -60,6 +60,8 @@
                      unter: { hdr: 'prof-sub-aide-hdr', body: 'prof-sub-aide-body' }, ziel: 'sec-aide' },
         // Fernzugang (SSH): dort setzt man die SSH-Fehlanmeldungen zurueck (2026-11-29)
         ssh:       { hdr: 'sec-sect-ssh-hdr',       body: 'sec-sect-ssh-body' },
+        // Erlaubte Netze der Weboberflaeche (80/443) – liegt im Container Fernzugang (2026-12-11)
+        dienst:    { hdr: 'sec-sect-ssh-hdr',       body: 'sec-sect-ssh-body', ziel: 'sec-dienst-netze-h' },
         // Ausgangsfilter: liegt IM Container Firewall – `ziel` ist die Stelle darin (2026-12-03)
         // (seit 2026-12-11 in seinem eigenen Unter-Container, der mit aufklappt)
         ausgang:   { hdr: 'prof-sect-fw-hdr',       body: 'prof-sect-fw-body', ziel: 'ausgangsfilter',

@@ -215,6 +215,21 @@ PROBEN = [
     ("JARVIS_SYSTEMCTL auch im Produktivlauf", 'if [ -n "$TEST" ]; then\n    SYS_GERAETE=',
      'if true; then\n    SYS_GERAETE=', 1),
     ("JARVIS_MOUNT auch im Produktivlauf", 'if [ -n "$TEST" ]; then\n    MOUNT=', 'if true; then\n    MOUNT=', 1),
+    # ── Haertungsliste 226: Lesezugriffe von Personen auf die Daten ──
+    ("226: Lesen in data nur fuer b32", "-a always,exit -F arch=b64 -F dir=/opt/jarvis/data", "-a always,exit -F arch=b32 -F dir=/opt/jarvis/data", 1),
+    ("226: Lesen auch ohne Person (auid unset)", "-F perm=r -F auid>=1000 -F auid!=unset -k daten-lesen",
+     "-F perm=r -F auid>=1000 -k daten-lesen", 4),
+    ("226: Schreiben statt Lesen", "-F dir=/opt/jarvis/data -F perm=r ", "-F dir=/opt/jarvis/data -F perm=w ", 2),
+    ("226: Schluessel-Ordner nur beim Schreiben", "-w /srv/jarvis/schluessel/ -p rwa -k geheimnis",
+     "-w /srv/jarvis/schluessel/ -p wa -k geheimnis", 1),
+    ("226: Datendisk-Regeln ohne Datendisk", '        if [ "$var" = "AUDIT_DATENDISK" ] && ! datendisk_da; then\n            continue\n        fi\n', "", 1),
+    ("226: Datendisk am Ordner erkannt", 'label="$(findmnt -no LABEL /srv/jarvis 2>/dev/null | head -1)"',
+     'label="$( [ -d /srv/jarvis ] && echo jarvis-daten)"', 1),
+    ("226: Datendisk-Regeln nicht geladen", '*" AUDIT "*|*" AUDIT_DATENDISK "*) augenrules', '*" AUDIT "*) augenrules', 1),
+    # ── Haertungsliste 92: apt ohne Empfehlungen ──
+    ("92: Empfehlungen an", 'APT::Install-Recommends "0";', 'APT::Install-Recommends "1";', 1),
+    ("92: Vorschlaege fehlen", 'APT::Install-Recommends "0";\nAPT::Install-Suggests "0";\'', 'APT::Install-Recommends "0";\'', 1),
+    ("92: Aktualisierung in derselben Datei", 'APT::Install-Suggests "0";\'', 'APT::Install-Suggests "0";\nAPT::Periodic::Unattended-Upgrade "0";\'', 1),
 ]
 
 

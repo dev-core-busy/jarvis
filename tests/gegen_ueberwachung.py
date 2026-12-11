@@ -59,8 +59,37 @@ PROBEN = [
     # Ausgangsfilter (D1, 26.11.2026)
     ("Ausgangsfilter: verworfener Dienst nur Warnung", "ue", '("aus_dienst", "alarm",', '("aus_dienst", "warnung",', 1),
     ("Ausgangsfilter: Zeilen werden uebersehen", "ue",
-     '_NFT = re.compile(r"nft-(?:(?P<r>in|out|fwd)-drop|aus-(?P<a>drop|frei)): ")',
-     '_NFT = re.compile(r"nft-(?:(?P<r>in|out|fwd)-drop|(?P<a>NIE)): ")', 1),
+     'aus-(?P<a>drop|frei)|(?P<d>dienst-fremd)): ")',
+     '(?P<a>NIE)|(?P<d>dienst-fremd)): ")', 1),
+    # Dienstports 80/443 aus Netzen ausserhalb der Freigabe (Haertungsliste 47/59/120, 11.12.2026)
+    ("Weboberflaeche: dienst-fremd-Zeilen uebersehen", "ue",
+     '|(?P<d>dienst-fremd)): ")', '|(?P<d>NIE)): ")', 1),
+    ("Weboberflaeche: Verwurf auf 443 nicht erkannt (sperren)", "ue",
+     'elif z["richtung"] == "in" and z["dpt"] in DIENST_PORTE and freigabe:', "elif False:", 1),
+    ("Weboberflaeche: 443-Verwurf auch ohne Liste geraten", "ue",
+     'elif z["richtung"] == "in" and z["dpt"] in DIENST_PORTE and freigabe:',
+     'elif z["richtung"] == "in" and z["dpt"] in DIENST_PORTE:', 1),
+    ("Weboberflaeche: aufgenommene Netze bleiben gemeldet", "ue",
+     "    if freigabe is not None:\n        bleibt = []", "    if False:\n        bleibt = []", 1),
+    ("Weboberflaeche: eine Adresse deckt das ganze Netz", "ue",
+     "        if not any(a.version == n.version and a in n for n in netze):\n            return False",
+     "        if any(a.version == n.version and a in n for n in netze):\n            return True", 1),
+    ("Weboberflaeche: neues Netz meldet sich nicht", "ue",
+     'or not b["gemeldet"] or neues_netz:', 'or not b["gemeldet"]:', 1),
+    ("Weboberflaeche: kein Deckel je Lauf", "ue",
+     "if netz and (netz in netze or len(netze) < 200):", "if netz:", 1),
+    ("Weboberflaeche: Zaehlung jenseits des Deckels geht verloren", "ue",
+     'anzahl=max(0, int(e.get("anzahl") or 0) - weg))', 'anzahl=sum(v.get("anzahl", 0) for v in netze.values()))', 1),
+    ("Weboberflaeche: SSH-Netze fehlen in der Freigabe", "ue",
+     'for t in dienst + _konf_wert(text, "SSH_NETZE").split():', "for t in dienst:", 1),
+    ("Weboberflaeche: leere Liste nimmt SSH-Netze", "ue", "    if not dienst:\n        return []\n", "", 1),
+    ("Weboberflaeche: Freigabe wird nicht gelesen", "ue", '    eing["dienst_freigabe"] = _dienst_freigabe()\n', "", 1),
+    ("Weboberflaeche: nur ein Hinweis", "ue", 'b = _befund(art, art, "warnung", satz', 'b = _befund(art, art, "info", satz', 1),
+    ("Weboberflaeche: andere Netzgroesse als der Netze-Helfer", "ue",
+     '{24 if a.version == 4 else 64}', '{16 if a.version == 4 else 64}', 1),
+    ("Zahnrad: Weboberflaeche ohne Sprung", "sbtn", "        dienst_fremd: ['security', 'dienst'],\n", "", 1),
+    ("Zahnrad: abgewiesene Weboberflaeche ohne Sprung", "sbtn", "        dienst_gesperrt: ['security', 'dienst'],\n", "", 1),
+    ("Zahnrad: Hinweis zur Weboberflaeche fehlt", "sbtn", "        if (ueNach('dienst')) {", "        if (false) {", 1),
     ("Ausgangsfilter: Zustand wieder per nft (PrivateNetwork)", "ue",
      '        text = AUSGANG_ABLAGE.read_text(encoding="utf-8")',
      '        text = _befehl(["nft", "list", "chain", "inet", "jarvis_ausgang", "out"])[1]', 1),
@@ -100,7 +129,7 @@ PROBEN = [
      'stufe = "alarm" if tage <= _zahl(konf, "ZERT_ALARM_TAGE")', 'stufe = "alarm" if 0 <= tage <= _zahl(konf, "ZERT_ALARM_TAGE")', 1),
     ("Ereignisse verfallen nie", "ue",
      '(vorher.get("ereignisse") or []) if jetzt - e.get("zeit", 0) <= HALTE_S', '(vorher.get("ereignisse") or []) if True', 1),
-    ("Journal: Meldung in jedem Lauf", "ue", 'if not gleich or erinnern or not b["gemeldet"]:', "if True:", 1),
+    ("Journal: Meldung in jedem Lauf", "ue", 'if not gleich or erinnern or not b["gemeldet"] or neues_netz:', "if True:", 1),
     ("Journal: kein BEHOBEN", "ue",
      'if bid not in neu_ids and a.get("stufe") in ("warnung", "alarm"):', "if False:", 1),
     ("Journal: auch Hinweise", "ue", 'if b["stufe"] in ("warnung", "alarm"):', "if True:", 1),
@@ -294,6 +323,12 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix="gegen_ueberw_"))
     try:
         pfade = {k: tmp / v.name for k, v in QUELLEN.items()}
+        # Nachbarn, die der Pruefling zur Laufzeit neben sich laedt (_probe_modul,
+        # _mail_modul): ohne sie brach der Basislauf seit dem 09.12.2026 mit
+        # ModuleNotFoundError ab (Exit 1 ohne FAIL – keine Probe lief).
+        for nachbar in ("probe_vermerk.py", "mail_meldung.py", "herkunft.py"):
+            if (REPO / "backend" / nachbar).is_file():
+                shutil.copy2(REPO / "backend" / nachbar, tmp / nachbar)
 
         def schreiben(wer, text):
             for k in QUELLEN:

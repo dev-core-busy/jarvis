@@ -285,6 +285,118 @@ pruefe(len(_rufe) >= 3 and not (_netz & {os.path.basename(str(r)) for r in _rufe
        "kein Aufruf, der das Netz des Hosts braucht (Unit: PrivateNetwork=yes) – %s" % sorted(set(_rufe)))
 
 # ── 3. Dienste ───────────────────────────────────────────────────────────────
+# ── 2d. Dienstports 80/443 aus Netzen ausserhalb der Freigabe ────────────────
+# Haertungsliste 47/59/120: vor dem Scharfschalten (und danach) soll ein NEUES
+# Netz am Zahnrad und per Mail auftauchen. Formen wie firewall.sh sie loggt.
+print("[2d] Dienstports aus fremden Netzen")
+DF = ("nft-dienst-fremd: IN=ens192 OUT= MAC=00:00 SRC=%s DST=192.0.2.10 LEN=60 TOS=0x00 PREC=0x00 TTL=63 "
+      "ID=2 DF PROTO=TCP SPT=5000 DPT=443 WINDOW=1 RES=0x00 SYN URGP=0")
+IND = ("nft-in-drop: IN=ens192 OUT= MAC=00:00 SRC=%s DST=192.0.2.10 LEN=60 TOS=0x00 PREC=0x00 "
+       "TTL=63 ID=2 DF PROTO=TCP SPT=5000 DPT=%s WINDOW=1 RES=0x00 SYN URGP=0")
+FREI = ["192.0.2.0/24"]
+def befund(z, bid):
+    return next((b for b in z["befunde"] if b["id"] == bid), None)
+z = ue.nft_zeilen(j(DF % "198.51.100.7"))
+pruefe(len(z) == 1 and z[0]["richtung"] == "dienst_fremd" and z[0]["src"] == "198.51.100.7" and z[0]["dpt"] == "443",
+       "nft-dienst-fremd wird als eigene Richtung zerlegt (Quelle, Port)")
+# Positivkontrolle: ohne Liste (80/443 aus allen Netzen) ist nichts zu melden –
+# und dieselben Zeilen MIT Liste ergeben den Befund (sonst ist alles Folgende trivial)
+s0, _ = ue.auswerten(eingabe(kern=j(DF % "198.51.100.7"), dienst_freigabe=[]), {}, KONF, JETZT)
+s1, m1 = ue.auswerten(eingabe(kern=j(DF % "198.51.100.7", DF % "198.51.100.8", DF % "203.0.113.4"),
+                              dienst_freigabe=FREI), {}, KONF, JETZT)
+b1 = befund(s1, "dienst_fremd")
+# Fehlt der Befund, ist das die ZUSAGE selbst, kein kaputter Messaufbau: FAIL statt
+# Abbruch (Exit 2 hiesse "konnte nicht laufen" und machte die Gegenprobe stumm).
+# Die Folgepruefungen laufen gegen einen leeren Befund und scheitern dann ebenfalls.
+pruefe(b1 is not None, "fremde Zugriffe mit Liste ergeben den Befund dienst_fremd")
+b1 = b1 or {"stufe": None, "werte": {}}
+pruefe("dienst_fremd" not in ids(s0), "ohne Liste (DIENST_NETZE leer) kein Befund")
+pruefe(b1["stufe"] == "warnung" and b1["werte"]["anzahl"] == 3
+       and b1["werte"]["netze"] == ["198.51.100.0/24", "203.0.113.0/24"],
+       "mitschreiben: WARNUNG je /24, haeufigstes Netz zuerst (%s)" % b1["werte"].get("netze"))
+pruefe(any(t.startswith("B13 WARNUNG dienst_fremd: ") for _, t in m1), "erstes Auftreten wird gemeldet (Journal/Mail)")
+# Sperren: 80/443 endet im allgemeinen Verwurf
+s2, _ = ue.auswerten(eingabe(kern=j(IND % ("198.51.100.7", 443), IND % ("198.51.100.9", 80), IND % ("198.51.100.7", 8443)),
+                             dienst_freigabe=FREI), {}, KONF, JETZT)
+b2 = befund(s2, "dienst_gesperrt")
+pruefe(b2 is not None and b2["stufe"] == "warnung" and b2["werte"]["anzahl"] == 2
+       and b2["werte"]["netze"] == ["198.51.100.0/24"],
+       "sperren: nft-in-drop auf 80/443 ist WARNUNG dienst_gesperrt (%s)" % (b2 and b2["werte"]))
+pruefe(befund(s2, "in_drop") is not None and befund(s2, "in_drop")["werte"]["anzahl"] == 1,
+       "…andere Ports bleiben ein allgemeiner Verwurf (Hinweis)")
+s3, _ = ue.auswerten(eingabe(kern=j(IND % ("198.51.100.7", 443))), {}, KONF, JETZT)
+pruefe("dienst_gesperrt" not in ids(s3) and "in_drop" in ids(s3),
+       "Freigabe nicht lesbar: 443-Verwurf bleibt ein allgemeiner Verwurf (nichts geraten)")
+# Aufnehmen loest die Warnung – auch rueckwirkend, auch mit einer Einzeladresse
+s4, m4 = ue.auswerten(eingabe(dienst_freigabe=FREI + ["198.51.100.0/24", "203.0.113.4"]), s1, KONF, JETZT + 300)
+pruefe("dienst_fremd" not in ids(s4) and any(t.startswith("B13 BEHOBEN dienst_fremd") for _, t in m4),
+       "Netz und Einzeladresse aufgenommen: Befund behoben (%s)" % ids(s4))
+s5, _ = ue.auswerten(eingabe(dienst_freigabe=FREI + ["198.51.100.7/32"]), s1, KONF, JETZT + 300)
+b5 = befund(s5, "dienst_fremd")
+pruefe(b5 is not None and b5["werte"]["netze"] == ["198.51.100.0/24", "203.0.113.0/24"],
+       "nur EINE der gesehenen Adressen aufgenommen: das Netz bleibt gemeldet")
+s6, _ = ue.auswerten(eingabe(dienst_freigabe=None), s1, KONF, JETZT + 300)
+pruefe(befund(s6, "dienst_fremd") is not None, "Freigabe nicht lesbar: nichts wird weggefiltert")
+# Neues Netz meldet sich erneut, ein bekanntes nicht
+s7, m7 = ue.auswerten(eingabe(kern=j(DF % "198.51.100.20", t=JETZT + 240), dienst_freigabe=FREI), s1, KONF, JETZT + 300)
+pruefe(befund(s7, "dienst_fremd") is not None and not any("dienst_fremd" in t for _, t in m7),
+       "bekanntes Netz erneut: keine neue Meldung")
+s8, m8 = ue.auswerten(eingabe(kern=j(DF % "100.64.3.3", t=JETZT + 540), dienst_freigabe=FREI), s7, KONF, JETZT + 600)
+b8 = befund(s8, "dienst_fremd")
+pruefe(b8 is not None and "100.64.3.0/24" in b8["werte"]["netze"]
+       and any(t.startswith("B13 WARNUNG dienst_fremd: ") and "100.64.3.0/24" in t for _, t in m8)
+       and b8["seit"] == befund(s7, "dienst_fremd")["seit"],
+       "NEUES Netz: erneute Meldung mit dem Netz, die Warnung laeuft weiter (seit bleibt)")
+s9, _ = ue.auswerten(eingabe(dienst_freigabe=FREI), s8, KONF, JETZT + ue.HALTE_S + 700)
+pruefe("dienst_fremd" not in ids(s9), "nach 24 h ohne Zugriff: verschwunden")
+# Deckel: ein Durchmustern vieler Netze blaeht den Zustand nicht auf
+viele = ["10.%d.%d.1" % (i // 250, i % 250) for i in range(300)]
+s10, _ = ue.auswerten(eingabe(kern=j(*[DF % a for a in viele]), dienst_freigabe=FREI), {}, KONF, JETZT)
+ev = [e for e in s10["ereignisse"] if e.get("art") == "dienst_fremd"]
+b10 = befund(s10, "dienst_fremd")
+pruefe(ev and all(len(e.get("netze") or {}) <= 200 for e in ev) and b10 and len(b10["werte"]["netze"]) == ue.NETZE_MAX
+       and b10["werte"]["anzahl"] == 300,
+       "300 Netze in einem Lauf: Zustand gedeckelt, Befund nennt %d, zaehlt alle" % ue.NETZE_MAX)
+# Freigabe lesen wie firewall.sh: DIENST_NETZE + SSH_NETZE, letzte Zeile gewinnt
+with tempfile.TemporaryDirectory() as d:
+    k = Path(d) / "broker.conf"
+    k.write_text('DIENST_NETZE="203.0.113.0/24"\nSSH_NETZE="198.51.100.0/24 2001:db8::/32"\n'
+                 "DIENST_NETZE='192.0.2.0/24 192.0.2.77 kaputt'\n", encoding="utf-8")
+    pruefe(ue._dienst_freigabe(k) == ["192.0.2.0/24", "192.0.2.77/32", "198.51.100.0/24", "2001:db8::/32"],
+           "Freigabe = DIENST_NETZE (letzte Zeile) + SSH_NETZE, ungueltiges uebergangen (%s)" % ue._dienst_freigabe(k))
+    k.write_text('DIENST_NETZE=""\nSSH_NETZE="198.51.100.0/24"\n', encoding="utf-8")
+    pruefe(ue._dienst_freigabe(k) == [], "DIENST_NETZE leer: [] (aus allen Netzen), auch mit SSH_NETZE")
+    pruefe(ue._dienst_freigabe(Path(d) / "fehlt") == [], "broker.conf fehlt: []")
+src_s = MOD.read_text(encoding="utf-8")
+sam = next((n for n in ast.walk(ast.parse(src_s)) if isinstance(n, ast.FunctionDef) and n.name == "sammeln"), None)
+pruefe(sam is not None and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "_dienst_freigabe"
+                               for c in ast.walk(sam)), "sammeln() liest die Freigabe")
+# Dieselbe Netzgroesse wie der Netze-Helfer, der das Netz per Klick aufnimmt
+_FZ = ROOT / "backend" / "broker" / "fernzugang.py"
+_fzq = next((n for n in ast.walk(ast.parse(_FZ.read_text(encoding="utf-8")))
+             if isinstance(n, ast.FunctionDef) and n.name == "_quellnetz"), None)
+if _fzq is None:
+    abbruch("fernzugang._quellnetz fehlt – Vergleich nicht moeglich")
+_ns: dict = {}
+exec(compile(ast.Module(body=[_fzq], type_ignores=[]), "fz", "exec"), _ns)
+proben = ["198.51.100.7", "2001:db8:1:2::5", "::ffff:203.0.113.9", "127.0.0.1", "kein", "::1", "10.0.0.255"]
+pruefe(all(ue._quellnetz(a) == _ns["_quellnetz"](a) for a in proben),
+       "_quellnetz rechnet wie fernzugang._quellnetz (%s)" % [(a, ue._quellnetz(a), _ns["_quellnetz"](a)) for a in proben
+                                                            if ue._quellnetz(a) != _ns["_quellnetz"](a)])
+# Mailtext aus derselben Vorlage wie das Zahnrad, Netze eingesetzt
+try:
+    # Das Mailmodul des REPOS (es liest die Vorlagen aus frontend/js) – eine Kopie
+    # in der Gegenprobe faende sie nicht und fiele auf den deutschen Servertext zurueck
+    _mms = importlib.util.spec_from_file_location("mail_meldung_vorlage", ROOT / "backend" / "mail_meldung.py")
+    mm = importlib.util.module_from_spec(_mms)
+    _mms.loader.exec_module(mm)
+    tde, ten = mm.befund_text(b1, "de"), mm.befund_text(b1, "en")
+except Exception as e:  # noqa: BLE001
+    tde = ten = "Fehler: %s" % e
+pruefe("Weboberfläche" in tde and "198.51.100.0/24, 203.0.113.0/24" in tde and "{" not in tde,
+       "Mailtext DE aus der Vorlage, Netze eingesetzt (%s)" % tde)
+pruefe("web interface" in ten and "203.0.113.0/24" in ten and "{" not in ten, "Mailtext EN (%s)" % ten)
+
 print("[3] Dienste")
 d = {"a.service": {"enabled": "enabled", "active": "inactive"},
      "b.service": {"enabled": "enabled", "active": "activating"},

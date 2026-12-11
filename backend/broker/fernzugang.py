@@ -463,6 +463,10 @@ def netze(aktion: str, liste: str = "") -> dict:
 # wie bei den SSH-Netzen und die Auswertung der mitgeschriebenen fremden Quellen.
 
 _SRC = re.compile(r"\bSRC=([0-9A-Fa-f.:]+)")
+# Verwurf am Ende der Eingangskette (firewall.sh FW_LOG_PREFIX_IN) – auf 80/443
+# im Modus "sperren" ein Zugriff aus einem Netz ausserhalb der Freigabe
+IN_PRAEFIX = "nft-in-drop: "
+_DPT_DIENST = re.compile(r"\bDPT=(?:80|443)\b")
 
 
 def _quellnetz(adresse: str) -> str | None:
@@ -480,18 +484,21 @@ def _quellnetz(adresse: str) -> str | None:
 
 
 def dienst_fremd(tage: int = 7, hoechstens: int = 50) -> list[dict]:
-    """Mitgeschriebene Quellen an 80/443, die NICHT in der Freigabe stehen (Kernel-
-    Journal, Praefix DIENST_PRAEFIX), je Netz mit Anzahl und letztem Zeitpunkt.
-    Die Zeilen sind gedrosselt (10/min) – die Anzahl ist ein Mass fuer die
-    Haeufigkeit, keine Zaehlung jeder Verbindung. Fehler = leere Liste."""
+    """Quellen an 80/443, die NICHT in der Freigabe stehen (Kernel-Journal), je
+    Netz mit Anzahl und letztem Zeitpunkt: im Modus "mitschreiben" die Zeilen mit
+    DIENST_PRAEFIX (zugelassen), im Modus "sperren" die allgemeinen Verwuerfe
+    (IN_PRAEFIX) auf 80/443 – sonst sagte die Liste nach dem Scharfschalten nichts
+    mehr, obwohl die Serverueberwachung genau diese Netze meldet und hierher
+    verweist. Die Zeilen sind gedrosselt (10/min bzw. 5/min) – die Anzahl ist ein
+    Mass fuer die Haeufigkeit, keine Zaehlung jeder Verbindung. Fehler = leere Liste."""
     try:
         r = _lauf(["journalctl", "-k", "--no-pager", "-o", "short-unix", "--since", f"-{int(tage)} days",
-                   "--grep", DIENST_PRAEFIX.strip(), "-n", "20000"], timeout=30)
+                   "--grep", "nft-(dienst-fremd|in-drop): ", "-n", "20000"], timeout=30)
     except Exception:  # noqa: BLE001
         return []
     netze: dict[str, dict] = {}
     for zeile in r.stdout.splitlines():
-        if DIENST_PRAEFIX not in zeile:
+        if DIENST_PRAEFIX not in zeile and not (IN_PRAEFIX in zeile and _DPT_DIENST.search(zeile)):
             continue
         m = _SRC.search(zeile)
         netz = _quellnetz(m.group(1)) if m else None

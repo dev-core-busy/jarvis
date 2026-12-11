@@ -67,6 +67,8 @@ O = "nft-out-drop: IN= OUT=ens192 SRC=192.0.2.1 DST=203.0.113.5 PROTO=TCP SPT=1 
 I = "nft-in-drop: IN=ens192 OUT= SRC=192.0.2.9 DST=192.0.2.1 PROTO=TCP SPT=1 DPT=8443"
 AD = "nft-aus-drop: IN= OUT=ens192 SRC=192.0.2.1 DST=203.0.113.5 PROTO=TCP SPT=1 DPT=443 UID=%s GID=%s"
 F = "nft-fwd-drop: IN=ens192 OUT=ens193 SRC=192.0.2.9 DST=192.0.2.1 PROTO=TCP SPT=1 DPT=80"
+DF = "nft-dienst-fremd: IN=ens192 OUT= SRC=198.51.100.7 DST=192.0.2.1 PROTO=TCP SPT=1 DPT=443"
+DG = "nft-in-drop: IN=ens192 OUT= SRC=203.0.113.7 DST=192.0.2.1 PROTO=TCP SPT=1 DPT=443"
 k = lambda *m: [{"zeit": J - 9, "msg": x} for x in m]
 faelle = [
     e(platte_gesperrt=True),
@@ -77,6 +79,7 @@ faelle = [
     e(kern=k(O % (1001, 1001), O % (4242, 4242), O % (996, 996), F, *[I]*int(u.VORGABE["IN_WARNUNG"]))),
     e(kern=k(I)),
     e(kern=k(AD % (1001, 1001), AD % (0, 0)), ausgang_sperre=True),
+    e(kern=k(DF, DG), dienst_freigabe=["192.0.2.0/24"]),
 ]
 bf = []
 for f in faelle:
@@ -292,21 +295,31 @@ const ANTW = (stufe, befunde) => ({ ok: true, eingerichtet: true, stufe, zeit: 1
         const ausg = ['aus_drop', 'aus_dienst'].map(a => el && el.querySelector('.jv-gear-tip-row[data-ue="' + a + '"]'));
         pruefe(ausg.every(z => z && z.tagName === 'BUTTON' && z.getAttribute('data-fokus') === 'ausgang' && z.getAttribute('data-reiter') === 'profiles'),
                'Zeilen des Ausgangsfilters sind Knoepfe in dessen Abschnitt', ausg.map(z => z && z.outerHTML.slice(0, 120)).join(' | '));
-        const MIT_ZIEL = ['aide_offen', 'aus_drop', 'aus_dienst'];
+        // Weboberflaeche aus fremden Netzen (Haertungsliste 47/59/120): in den Fernzugang, dort aufnehmen
+        const dienst = ['dienst_fremd', 'dienst_gesperrt'].map(a => el && el.querySelector('.jv-gear-tip-row[data-ue="' + a + '"]'));
+        pruefe(dienst.every(z => z && z.tagName === 'BUTTON' && z.getAttribute('data-fokus') === 'dienst' && z.getAttribute('data-reiter') === 'security'),
+               'Zeilen der Weboberflaeche aus fremden Netzen sind Knoepfe in den Fernzugang', dienst.map(z => z && z.outerHTML.slice(0, 120)).join(' | '));
+        pruefe(dienst.every(z => z && /198\.51\.100\.0\/24|203\.0\.113\.0\/24/.test(z.textContent) && /Weboberfläche/.test(z.textContent) && !/\{/.test(z.textContent)),
+               'Zeile nennt das Netz aus der Vorlage', dienst.map(z => z && z.textContent).join(' | '));
+        const MIT_ZIEL = ['aide_offen', 'aus_drop', 'aus_dienst', 'dienst_fremd', 'dienst_gesperrt'];
         const still = el ? [...el.querySelectorAll('.jv-gear-tip-row[data-ue]')].filter(z => MIT_ZIEL.indexOf(z.getAttribute('data-ue')) < 0) : [];
         pruefe(still.length && still.every(z => z.tagName !== 'BUTTON' && !z.hasAttribute('data-fokus')),
                'die uebrigen Befunde sind kein Knopf und versprechen keinen Sprung',
                still.filter(z => z.tagName === 'BUTTON' || z.hasAttribute('data-fokus')).map(z => z.getAttribute('data-ue')).join(','));
         const hinweis = el ? [...el.querySelectorAll('.jv-gear-tip-hint')].map(h => h.textContent).join(' | ') : '';
         pruefe(/verschwinden von selbst/.test(hinweis) && /Integritätsprüfung anklicken/.test(hinweis)
-               && /Ausgangsfilter anklicken/.test(hinweis),
-               'Hinweis nennt jede Wirkung (still / Integritaetspruefung / Ausgangsfilter)', hinweis);
+               && /Ausgangsfilter anklicken/.test(hinweis) && /Netz in die Freigabe aufzunehmen/.test(hinweis),
+               'Hinweis nennt jede Wirkung (still / Integritaetspruefung / Ausgangsfilter / Weboberflaeche)', hinweis);
         if (still[0]) still[0].dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }));
         pruefe(!p.w.sessionStorage.getItem('jarvis_settings_tab'), 'ein Klick auf eine stille Zeile wechselt nirgendwohin');
         if (ausg[0]) ausg[0].dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }));
         pruefe(p.w.sessionStorage.getItem('jarvis_settings_tab') === 'profiles'
                && p.w.sessionStorage.getItem('jarvis_settings_focus') === 'ausgang',
                'Klick auf die Zeile des Ausgangsfilters: Reiter KI & System, Abschnitt Ausgangsfilter');
+        if (dienst[0]) dienst[0].dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }));
+        pruefe(p.w.sessionStorage.getItem('jarvis_settings_tab') === 'security'
+               && p.w.sessionStorage.getItem('jarvis_settings_focus') === 'dienst',
+               'Klick auf die Zeile der Weboberflaeche: Reiter Sicherheit, Abschnitt erlaubte Netze');
         if (aide) aide.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }));
         pruefe(p.w.sessionStorage.getItem('jarvis_settings_tab') === 'profiles'
                && p.w.sessionStorage.getItem('jarvis_settings_focus') === 'pakete',
@@ -405,6 +418,21 @@ const ANTW = (stufe, befunde) => ({ ok: true, eingerichtet: true, stufe, zeit: 1
         if (a > 0 && b > a) w2.eval('(function(){' + app.slice(a, b) + '\n_oeffneAbschnitt("pakete");})()');
         pruefe(vorher && ub.style.display !== 'none', 'erneuter Sprung laesst den Unter-Container offen');
         w2.close();
+        // Weboberflaeche (2026-12-11): Container Fernzugang auf, Sprung zu den erlaubten Netzen darin
+        const dom3 = new JSDOM(html, { runScripts: 'outside-only' });
+        const w3 = dom3.window, d3 = w3.document;
+        let ziel3 = '';
+        const sh = d3.getElementById('sec-sect-ssh-hdr'), sb = d3.getElementById('sec-sect-ssh-body');
+        if (sh && sb) { sb.style.display = 'none'; sh.addEventListener('click', () => { sb.style.display = sb.style.display === 'none' ? '' : 'none'; }); }
+        w3.HTMLElement.prototype.scrollIntoView = function () { ziel3 = this.id; };
+        w3.requestAnimationFrame = (cb) => cb();
+        const h4 = d3.getElementById('sec-dienst-netze-h'), box = d3.getElementById('sec-dienst-fremd');
+        const vorher3 = !!h4 && !!box && !!sb && sb.contains(h4) && sb.contains(box);
+        pruefe(vorher3, 'erlaubte Netze und fremde Zugriffe liegen im Container Fernzugang (Messaufbau)');
+        if (a > 0 && b > a) w3.eval('(function(){' + app.slice(a, b) + '\n_oeffneAbschnitt("dienst");})()');
+        pruefe(vorher3 && sb.style.display !== 'none' && ziel3 === 'sec-dienst-netze-h',
+               'app.js klappt "Fernzugang" auf und springt zu den erlaubten Netzen', (sb && sb.style.display) + '/' + ziel3);
+        w3.close();
     }
 
     _bilanz = true;

@@ -55,7 +55,7 @@
     }
   },
   "dependencies": ["face-recognition>=1.3.0", "opencv-python-headless>=4.8.0"],
-  "system_packages": ["cmake", "libboost-all-dev"],
+  "system_packages": ["cmake", "libboost-all-dev", "g++", "make"],
   "purge_packages": ["face-recognition", "face-recognition-models", "dlib", "opencv-python-headless"],
   "data_dirs": ["data/vision"],
   "permissions": ["desktop"],

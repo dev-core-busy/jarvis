@@ -184,6 +184,10 @@
         aide_veraltet: ['profiles', 'pakete'],
         aus_dienst: ['profiles', 'ausgang'],
         aus_drop: ['profiles', 'ausgang'],
+        // Weboberflaeche aus einem Netz ausserhalb der Freigabe (80/443): dort
+        // nimmt ein Klick auf das Netz es in die Liste auf
+        dienst_fremd: ['security', 'dienst'],
+        dienst_gesperrt: ['security', 'dienst'],
     };
 
     function ueZiel(it) {
@@ -428,6 +432,9 @@
         }
         if (ueNach('ausgang')) {
             teile.push(T('security.gear_ue_hint_ausgang', 'Eintrag zum Ausgangsfilter anklicken, um Verbindungen freizugeben oder die Warnung zurückzusetzen'));
+        }
+        if (ueNach('dienst')) {
+            teile.push(T('security.gear_ue_hint_dienst', 'Eintrag zur Weboberfläche anklicken, um ein Netz in die Freigabe aufzunehmen'));
         }
         if (ueNach('pakete')) {
             teile.push(T('security.gear_ue_hint_aide', 'Eintrag zur Integritätsprüfung anklicken, um die Liste zur Durchsicht zu öffnen'));

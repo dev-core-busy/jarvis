@@ -127,7 +127,17 @@ PROBEN = [
      'ProtectControlGroups=yes\n', 'ProtectControlGroups=yes\nProtectHostname=yes\n'),
     ("ProtectSystem fehlt", HI, 'ProtectSystem=strict\n', ''),
     ("Projektbaum nicht schreibbar", HI,
-     'ReadWritePaths=$JARVIS_DIR -$svc_home', 'ReadWritePaths=-$svc_home'),
+     'ReadWritePaths=$rw_projekt -$svc_home', 'ReadWritePaths=-$svc_home'),
+    # ── Haertungsliste 347 (die Proben an backend/broker/code_schutz.py liefen von Hand an
+    #    KOPIEN, 4/4: die Datei hat parallele Arbeit, ein Harness im Arbeitsbaum waere dort riskant) ──
+    ("347: Einengung entfernt", HI,
+     'ReadWritePaths=$rw_projekt -$svc_home', 'ReadWritePaths=$JARVIS_DIR -$svc_home'),
+    ("347: Eigentuemer nicht gemessen", HI,
+     '[ "$(cs_eigner "$JARVIS_DIR")" = "0" ] && [ "$(cs_eigner "$JARVIS_DIR/backend")" = "0" ] || return 1', 'true'),
+    ("347: Schalter nicht gelesen", HI,
+     "    grep -qiE '^[[:space:]]*CODE_SCHUTZ[[:space:]]*=[[:space:]]*\"?an' \"$BROKER_CONF\" 2>/dev/null || return 1\n", ""),
+    ("347: '..' in einer Ausnahme durchgelassen", HI, ' or ".." in rel.split("/")', ''),
+    ("347: Ausnahmen ohne '-'", HI, 'aus.append("-%s/%s"', 'aus.append("%s/%s"'),
     ("Bounding-Set fehlt", HI, 'CapabilityBoundingSet=CAP_NET_BIND_SERVICE\n', ''),
     ("Backend-Haertung auch im Alt-Betrieb als root", HI,
      '    if [ -n "$svc_user" ] && [ "$svc_user" != "root" ]; then\n',

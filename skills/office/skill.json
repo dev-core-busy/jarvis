@@ -30,7 +30,9 @@
   "system_packages": [
     "libreoffice-writer",
     "libreoffice-calc",
-    "libreoffice-impress"
+    "libreoffice-impress",
+    "libreoffice-math",
+    "fonts-liberation"
   ],
   "permissions": [
     "filesystem"

@@ -187,13 +187,14 @@ def pam_aufrufe(wurzel):
 
 
 def lauf(modus, wurzel, skript=None, test=True, attrappe=True, ipv6_conf=None, nm=None,
-         swaps=None, meminfo=None, shm=None, aide_prog=False, gruppe=None, pfad_vorn=None, geraete=None):
+         swaps=None, meminfo=None, shm=None, aide_prog=False, gruppe=None, pfad_vorn=None, geraete=None,
+         datendisk=False):
     env = {k: v for k, v in os.environ.items()
            if k not in ("JARVIS_HAERTUNG_TEST", "JARVIS_SYS_WURZEL")}
     for k in ("JARVIS_VISUDO", "JARVIS_PAM_AUTH_UPDATE", "JARVIS_IP", "JARVIS_IPV6_CONF",
               "JARVIS_NMCLI", "JARVIS_NMCLI_STAND", "JARVIS_PROC_SWAPS", "JARVIS_MEMINFO",
               "JARVIS_SWAPOFF", "JARVIS_MOUNT", "JARVIS_SHM_OPTIONEN", "JARVIS_AIDE_PROG_PRUEFEN",
-              "JARVIS_DIENST_GRUPPE", "JARVIS_SYS_GERAETE", "JARVIS_SYSTEMCTL"):
+              "JARVIS_DIENST_GRUPPE", "JARVIS_SYS_GERAETE", "JARVIS_SYSTEMCTL", "JARVIS_DATENDISK_LABEL"):
         env.pop(k, None)
     if test and geraete is not None:
         env["JARVIS_SYS_GERAETE"] = str(geraete)
@@ -224,6 +225,8 @@ def lauf(modus, wurzel, skript=None, test=True, attrappe=True, ipv6_conf=None, n
         env["JARVIS_NMCLI"] = str(NM_ATTRAPPE_PFAD)
         env["JARVIS_NMCLI_STAND"] = str(nm)
     if test:
+        # Datendisk IMMER vorgegeben - sonst entschiede der Pruefrechner (findmnt)
+        env["JARVIS_DATENDISK_LABEL"] = "jarvis-daten" if datendisk else ""
         env["JARVIS_HAERTUNG_TEST"] = "1"
         if wurzel is not None:
             env["JARVIS_SYS_WURZEL"] = str(wurzel)
@@ -435,10 +438,12 @@ try:
     _ziele = re.search(r'^ZIELE="\n(.*?)^"', SKRIPT.read_text(encoding="utf-8"), re.S | re.M)
     _n_ziele = len([z for z in (_ziele.group(1) if _ziele else "").splitlines() if z.strip()])
     pruefe(_n_ziele >= 12, "ZIELE-Liste des Skripts gelesen (%d Eintraege)" % _n_ziele)
-    _n_soll = _n_ziele + 1 + 3
-    pruefe(len(vorher) == _n_soll,
-           "genau %d Dateien angelegt – %d Ziele + auditd.conf + 3 PAM-Dateien (gefunden %d)"
-           % (_n_soll, _n_ziele, len(vorher)))
+    # Die Regeldatei der Datendisk entsteht nur MIT Datendisk (eigener Abschnitt 4e)
+    _n_dd = len(re.findall(r"^\S+\|\d+\|AUDIT_DATENDISK$", _ziele.group(1) if _ziele else "", re.M))
+    _n_soll = _n_ziele - _n_dd + 1 + 3
+    pruefe(_n_dd == 1 and len(vorher) == _n_soll,
+           "genau %d Dateien angelegt – %d Ziele ohne Datendisk + auditd.conf + 3 PAM-Dateien (gefunden %d)"
+           % (_n_soll, _n_ziele - _n_dd, len(vorher)))
 
     # ── 3. --pruefen aendert nichts ──────────────────────────────────────────
     print("[3] --pruefen ist rein lesend")
@@ -509,6 +514,71 @@ try:
            "Audit: Hauptschluessel wird auch beim LESEN protokolliert")
     for ziel in ("/etc/sudoers.d/", "/etc/ssh/sshd_config.d/", "/etc/systemd/system/", "/etc/jarvis/"):
         pruefe(any(z.startswith("-w " + ziel) for z in au), "Audit: Ueberwachung von %s" % ziel)
+
+    # Haertungsliste 92: apt ohne Empfehlungen – und apt liest die Datei so, wie sie dasteht
+    ae = W / "etc/apt/apt.conf.d/90-haertung-empfehlungen"
+    pruefe(ae.is_file() and oct(ae.stat().st_mode & 0o777) == "0o644",
+           "apt: eigene Konfigurationsdatei angelegt (0644)")
+    if shutil.which("apt-config") and ae.is_file():
+        ac = subprocess.run(["apt-config", "-c", str(ae), "dump", "APT::Install-Recommends", "APT::Install-Suggests"],
+                            capture_output=True, text=True)
+        pruefe(ac.returncode == 0 and 'APT::Install-Recommends "0";' in ac.stdout
+               and 'APT::Install-Suggests "0";' in ac.stdout,
+               "apt-config liest Install-Recommends und Install-Suggests als 0 (%s)" % ac.stdout.strip().replace("\n", " | "))
+    else:
+        pruefe('APT::Install-Recommends "0";' in ae.read_text(encoding="utf-8") if ae.is_file() else False,
+               "apt: Install-Recommends 0 (ohne apt-config nur als Text geprueft)")
+
+    # Mit Install-Recommends 0 bekommt ein FRISCHER Server nur, was ein Skill ausdruecklich
+    # nennt. Auf DEV gemessen (11.12.2026): LibreOffice holt Schriften und Formeln, cmake
+    # Compiler und make nur als Empfehlung - der PDF-Export bzw. der dlib-Bau braeuchten sie.
+    import json as _json
+    for _skill, _pakete in (("office", ("fonts-liberation", "libreoffice-math")), ("vision", ("g++", "make"))):
+        try:
+            _sp = _json.loads((WURZEL_REPO / "skills" / _skill / "skill.json").read_text(encoding="utf-8")).get("system_packages", [])
+        except (OSError, ValueError):
+            _sp = []
+        pruefe(all(x in _sp for x in _pakete),
+               "92: Skill %s nennt, was bisher nur als Empfehlung kam (%s)" % (_skill, ", ".join(_pakete)))
+
+    # Haertungsliste 226: Lesezugriffe von PERSONEN auf die Daten des Dienstes
+    def lese_regeln(zeilen_, pfad):
+        return [z for z in zeilen_ if z.startswith("-a always,exit") and "-F dir=%s " % pfad in z + " "]
+    dl = lese_regeln(au, "/opt/jarvis/data")
+    pruefe({re.search(r"-F arch=(\S+)", z).group(1) for z in dl if re.search(r"-F arch=(\S+)", z)} == {"b64", "b32"}
+           and len(dl) == 2, "Audit: Lesen in /opt/jarvis/data fuer b64 UND b32 (%d Regeln)" % len(dl))
+    pruefe(dl and all("-F perm=r" in z and "-F auid>=1000" in z and "-F auid!=unset" in z
+                      and z.endswith("-k daten-lesen") for z in dl),
+           "Audit: nur Lesen, nur Personen (auid>=1000, auid!=unset), Schluessel daten-lesen")
+    pruefe(not (W / "etc/audit/rules.d/60-datendisk.rules").exists(),
+           "ohne Datendisk: keine Regeldatei fuer ihre Pfade")
+    # Mit Datendisk (Label jarvis-daten): eigene Datei, eine von Hand vorhandene wird uebernommen
+    with tempfile.TemporaryDirectory() as _dd:
+        W2 = Path(_dd)
+        hand = W2 / "etc/audit/rules.d/60-datendisk.rules"
+        hand.parent.mkdir(parents=True)
+        hand.write_text("## Haertung D4 - Schluessel auf der Datendisk (Lesen und Schreiben)\n"
+                        "-w /srv/jarvis/schluessel/ -p rwa -k geheimnis\n", encoding="utf-8")
+        rc_p, out_p = lauf("--pruefen", W2, datendisk=True)
+        pruefe("WEICHT AB" in out_p and "60-datendisk.rules" in out_p,
+               "mit Datendisk: die Handfassung (nur Schluessel) wird als abweichend gemeldet")
+        lauf("--anwenden", W2, datendisk=True)
+        dd = zeilen(hand)
+        pruefe(any(z.startswith("-w /srv/jarvis/schluessel/") and re.search(r"-p \S*r", z) for z in dd),
+               "Datendisk: Schluessel-Ordner bleibt auch beim LESEN ueberwacht")
+        ddl = lese_regeln(dd, "/srv/jarvis/data")
+        pruefe(len(ddl) == 2 and all("-F perm=r" in z and "-F auid>=1000" in z and "-F auid!=unset" in z
+                                     and z.endswith("-k daten-lesen") for z in ddl),
+               "Datendisk: Lesen in /srv/jarvis/data nur fuer Personen, b64 und b32")
+        pruefe(oct(hand.stat().st_mode & 0o777) == "0o640", "Datendisk: Regeldatei 0640 wie 50-haertung.rules")
+        rc_p, out_p = lauf("--pruefen", W2, datendisk=True)
+        pruefe("60-datendisk.rules" in out_p and "ok" in out_p.split("60-datendisk.rules")[0].splitlines()[-1],
+               "mit Datendisk: danach gilt sie als in Ordnung")
+    src_sh = SKRIPT.read_text(encoding="utf-8")
+    pruefe(re.search(r'\*" AUDIT "\*\|\*" AUDIT_DATENDISK "\*\) augenrules --load', src_sh) is not None,
+           "eine geaenderte Datendisk-Regeldatei wird geladen (augenrules)")
+    pruefe(re.search(r'findmnt -no LABEL /srv/jarvis', src_sh) is not None,
+           "Datendisk wird an der QUELLE (Label) erkannt, nicht am Ordner")
 
     # 4f AIDE – Ausschlussregeln gegen konkrete Pfade emuliert
     negativ = [z[1:] for z in zeilen(W / "etc/aide/aide.conf.d/95_jarvis_ausnahmen") if z.startswith("!")]
@@ -632,10 +702,18 @@ try:
     pruefe(len(neu) == len(debian.strip().splitlines()), "auditd.conf: keine Zeile doppelt angehaengt (%d Zeilen)" % len(neu))
 
     # ── 5. Kein Eingriff in apt ──────────────────────────────────────────────
-    print("[5] apt bleibt unberuehrt")
-    apt = [str(p) for p in W.rglob("*") if "/apt/" in str(p) or str(p).endswith("/apt")]
-    pruefe(not apt, "keine Datei unter etc/apt (Jarvis verwaltet Remove-Unused-Dependencies)%s"
-           % (" – gefunden: %s" % apt if apt else ""))
+    # Die Aktualisierung (Periodic, Unattended-Upgrade, Remove-Unused-Dependencies)
+    # verwaltet backend/apt_upgrades.py – dieses Skript darf dort nichts setzen.
+    # Einzige eigene Datei: Haertungsliste 92 (keine Empfehlungen), mit genau den
+    # beiden Schluesseln.
+    print("[5] apt: nur die Empfehlungen, nichts von der Aktualisierung")
+    apt = sorted(str(p.relative_to(W)) for p in W.rglob("*") if p.is_file() and "/apt/" in "/" + str(p.relative_to(W)))
+    pruefe(apt == ["etc/apt/apt.conf.d/90-haertung-empfehlungen"],
+           "unter etc/apt nur die Datei der Empfehlungen (%s)" % apt)
+    _schl = [z.split()[0] for z in zeilen(W / "etc/apt/apt.conf.d/90-haertung-empfehlungen")
+             if z.strip() and not z.lstrip().startswith("//")]
+    pruefe(sorted(_schl) == ["APT::Install-Recommends", "APT::Install-Suggests"],
+           "…und darin nur Install-Recommends/-Suggests, kein Periodic/Unattended-Upgrade (%s)" % _schl)
 
     # ── 6. Ungueltige sudoers-Datei wird NICHT eingespielt ───────────────────
     print("[6] sudoers-Schranke")

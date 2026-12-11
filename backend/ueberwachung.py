@@ -21,6 +21,13 @@ WAS GEPRUEFT WIRD (alle 5 Minuten, jarvis-ueberwachung.timer, als root)
   (Sperrmodus) vom Dienstbenutzer ist ein ALARM – eine Funktion faellt aus,
   weil ihr eine Freigabe fehlt; von anderen Benutzern eine Warnung.
   ``nft-aus-frei`` (Protokollmodus, nichts verworfen) ist ein Hinweis.
+* Dienstports 80/443 nur aus benannten Netzen (Haertungsliste 47/59/120,
+  ``DIENST_NETZE`` in broker.conf): ein Zugriff aus einem Netz AUSSERHALB der
+  Freigabe ist eine Warnung – im Modus "mitschreiben" (``nft-dienst-fremd``,
+  zugelassen) wie im Modus "sperren" (``nft-in-drop`` auf 80/443, abgewiesen).
+  Je Netz (/24 bzw. /64, wie der Netze-Helfer vorschlaegt); ein NEU auftauchendes
+  Netz meldet sich erneut (Journal + Mail), auch wenn die Warnung schon steht.
+  Netze, die inzwischen in der Freigabe stehen, fallen heraus.
 * Vermerkte Proben (``backend/probe_vermerk.py``): ein Verwurf (aus_drop,
   out_fremd) einer UID, die root VORHER mit Grund als Probe vermerkt hat, ist
   ein Hinweis „vermerkte Probe“ mit Grund und Urheber statt einer Warnung.
@@ -112,6 +119,12 @@ VERLAUF_MAX = 10             # so viele Laeufe mit SSH-Fehlversuchen nennt der B
 ERINNERN_S = 24 * 3600       # anhaltender Alarm: Erinnerung im Journal
 # Geladener Satz des Ausgangsfilters (deploy/security/ausgang.sh, ABLAGE)
 AUSGANG_ABLAGE = Path("/etc/jarvis/ausgang.nft")
+# Freigabe der Dienstports (DIENST_NETZE + SSH_NETZE, wie firewall.sh sie liest)
+BROKER_KONF = Path("/etc/jarvis/broker.conf")
+DIENST_PORTE = ("80", "443")
+# Befunde je Netz: ein neues Netz meldet sich erneut, auch bei gleicher Stufe
+NETZ_BEFUNDE = ("dienst_fremd", "dienst_gesperrt")
+NETZE_MAX = 10               # so viele Netze nennt ein Befund (die haeufigsten)
 CRYPTTAB = Path("/etc/crypttab")
 PLATTE_NAME = "jarvis-datendisk"   # wie NAME in broker/datendisk.py (Waechter: test_datendisk.py)
 SPERRE_S = 60                # so lange wartet ein Lauf/eine Ruecksetzung auf die Sperre
@@ -299,6 +312,81 @@ def _ausgang_sperre() -> bool | None:
     return None if m is None else m.group(1) == "drop"
 
 
+def _konf_wert(text: str, schluessel: str) -> str:
+    """Letzte Zeile gewinnt, Anfuehrungszeichen weg – wie ``_netze_aus_konf`` in firewall.sh."""
+    wert = ""
+    for z in text.splitlines():
+        m = re.match(r"\s*" + schluessel + r"\s*=\s*(.*)$", z)
+        if m:
+            wert = m.group(1).replace('"', "").replace("'", "")
+    return wert
+
+
+def _dienst_freigabe(pfad: Path | None = None) -> list[str] | None:
+    """Netze, aus denen 80/443 frei sind: DIENST_NETZE plus SSH_NETZE (firewall.sh
+    nimmt die SSH-Netze immer dazu). ``[]`` = DIENST_NETZE leer, also aus allen
+    Netzen (nichts zu melden); ``None`` = nicht lesbar (dann bleibt alles, wie
+    gemessen). Ein ungueltiger Eintrag laesst firewall.sh abbrechen – hier wird er
+    uebergangen, die Anzeige soll nicht an ihm haengen."""
+    import ipaddress
+    try:
+        text = (pfad or BROKER_KONF).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError):
+        return None
+    dienst = _konf_wert(text, "DIENST_NETZE").split()
+    if not dienst:
+        return []
+    netze = []
+    for t in dienst + _konf_wert(text, "SSH_NETZE").split():
+        try:
+            n = str(ipaddress.ip_network(t, strict=False))
+        except ValueError:
+            continue
+        if n not in netze:
+            netze.append(n)
+    return netze
+
+
+def _quellnetz(adresse: str) -> str | None:
+    """Adresse -> /24 (IPv4) bzw. /64 (IPv6) – dieselbe Rechnung wie
+    ``broker/fernzugang._quellnetz`` (der Netze-Helfer schlaegt diese Groesse vor;
+    Gleichheit prueft tests/test_ueberwachung.py)."""
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(adresse)
+    except ValueError:
+        return None
+    a = getattr(a, "ipv4_mapped", None) or a
+    if a.is_loopback:
+        return None
+    return str(ipaddress.ip_network(f"{a}/{24 if a.version == 4 else 64}", strict=False))
+
+
+def _abgedeckt(ips: list, freigabe: list[str]) -> bool:
+    """Liegen ALLE gesehenen Adressen eines Netzes in der Freigabe? Dann ist es
+    inzwischen aufgenommen – auch wenn nur die eine Adresse eingetragen wurde."""
+    import ipaddress
+    netze = []
+    for n in freigabe:
+        try:
+            netze.append(ipaddress.ip_network(n, strict=False))
+        except ValueError:
+            continue
+    if not ips or not netze:
+        return False
+    for ip in ips:
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            return False
+        a = getattr(a, "ipv4_mapped", None) or a
+        if not any(a.version == n.version and a in n for n in netze):
+            return False
+    return True
+
+
 def _platte_gesperrt(crypttab: Path = CRYPTTAB, karten: Path = Path("/dev/mapper")) -> bool:
     """Ist die Datenplatte verschluesselt und noch nicht entsperrt? Dann steht Jarvis, und ohne
     Oberflaeche sagt es dem Administrator nur diese Meldung (Haertung D4, broker/datendisk.py)."""
@@ -336,6 +424,7 @@ def sammeln(konf: dict, vorher: dict) -> dict:
     eing["uid_dienst"] = _uid(konf["DIENSTBENUTZER"])
     eing["uid_sandbox"] = _sandbox_uids(konf["SANDBOX_PRAEFIX"])
     eing["ausgang_sperre"] = _ausgang_sperre()
+    eing["dienst_freigabe"] = _dienst_freigabe()
     try:
         eing["aide_eingerichtet"] = AIDE_DROPIN.stat().st_mtime
     except OSError:
@@ -401,7 +490,8 @@ def ssh_fehlversuche(eintraege: list[dict]) -> list[dict]:
 
 # Ausgangsfilter (D1, deploy/security/ausgang.sh): nft-aus-drop im Sperrmodus,
 # nft-aus-frei im Protokollmodus (nichts verworfen, nur aufgezeichnet)
-_NFT = re.compile(r"nft-(?:(?P<r>in|out|fwd)-drop|aus-(?P<a>drop|frei)): ")
+# Dienstports aus einem Netz ausserhalb der Freigabe, Modus "mitschreiben"
+_NFT = re.compile(r"nft-(?:(?P<r>in|out|fwd)-drop|aus-(?P<a>drop|frei)|(?P<d>dienst-fremd)): ")
 
 
 def nft_zeilen(eintraege: list[dict]) -> list[dict]:
@@ -411,7 +501,8 @@ def nft_zeilen(eintraege: list[dict]) -> list[dict]:
         if not m:
             continue
         felder = dict(re.findall(r"\b([A-Z]+)=(\S*)", e["msg"][m.end():]))
-        aus.append({"richtung": m.group("r") or "aus_" + m.group("a"), "zeit": e["zeit"], "src": felder.get("SRC", ""),
+        richtung = "dienst_fremd" if m.group("d") else (m.group("r") or "aus_" + m.group("a"))
+        aus.append({"richtung": richtung, "zeit": e["zeit"], "src": felder.get("SRC", ""),
                     "dst": felder.get("DST", ""), "dpt": felder.get("DPT", ""),
                     "uid": felder.get("UID", "")})
     return aus
@@ -512,6 +603,7 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
                            "ips": sorted({v["ip"] for v in ssh_neu})[:10]})
 
     uid_dienst = eing.get("uid_dienst")
+    freigabe = eing.get("dienst_freigabe")
     sandbox = {str(u) for u in eing.get("uid_sandbox") or []}
     proben = eing.get("proben") or []
     zaehl: dict = {}
@@ -524,6 +616,12 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
             art = "aus_dienst" if uid_dienst is not None and z["uid"] == str(uid_dienst) else "aus_drop"
         elif z["richtung"] == "aus_frei":
             art = "aus_frei"
+        elif z["richtung"] == "dienst_fremd":
+            art = "dienst_fremd"
+        elif z["richtung"] == "in" and z["dpt"] in DIENST_PORTE and freigabe:
+            # Modus "sperren": 80/443 aus einem fremden Netz endet im allgemeinen
+            # Verwurf. Nur mit einer Liste – ohne sind 80/443 aus allen Netzen frei.
+            art = "dienst_gesperrt"
         else:
             art = z["richtung"] + "_drop"
         # Vermerkte Probe (ECHT 09.12.2026: "wer ist nobody, war das ein Angriff?"):
@@ -546,6 +644,15 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
             e["ziele"].append(ziel)
         if z["uid"] and z["uid"] not in e["uids"]:
             e["uids"].append(z["uid"])
+        if art in NETZ_BEFUNDE:
+            netz = _quellnetz(z["src"])
+            netze = e.setdefault("netze", {})
+            # Deckel je Lauf: ein Durchmustern vieler Netze darf den Zustand nicht aufblaehen
+            if netz and (netz in netze or len(netze) < 200):
+                n = netze.setdefault(netz, {"anzahl": 0, "ips": []})
+                n["anzahl"] += 1
+                if z["src"] not in n["ips"] and len(n["ips"]) < 5:
+                    n["ips"].append(z["src"])
         if probe:
             g = "%s (%s)" % (probe.get("grund", ""), probe.get("wer", ""))
             e.setdefault("gruende", [])
@@ -558,6 +665,23 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
     # meldete einen Ausfall, den es nicht mehr gab. Das Journal behaelt sie.
     if eing.get("ausgang_sperre") is False:
         ereignisse = [e for e in ereignisse if e.get("art") not in ("aus_dienst", "aus_drop")]
+    # Dienstports: was inzwischen in der Freigabe steht, ist erledigt – auch
+    # rueckwirkend (aufnehmen ist der Weg, die Warnung loszuwerden). Ohne Liste
+    # (80/443 aus allen Netzen) gibt es nichts zu melden.
+    if freigabe is not None:
+        bleibt = []
+        for e in ereignisse:
+            if e.get("art") in NETZ_BEFUNDE:
+                alle = e.get("netze") or {}
+                netze = {k: v for k, v in alle.items()
+                         if freigabe and not _abgedeckt(v.get("ips") or [], freigabe)}
+                if not netze:
+                    continue
+                # Abziehen statt neu summieren: jenseits des Deckels gezaehlte Zugriffe bleiben
+                weg = sum(int(v.get("anzahl") or 0) for k, v in alle.items() if k not in netze)
+                e = dict(e, netze=netze, anzahl=max(0, int(e.get("anzahl") or 0) - weg))
+            bleibt.append(e)
+        ereignisse = bleibt
 
     def summe(art):
         es = [e for e in ereignisse if e["art"] == art]
@@ -603,6 +727,24 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
             text = satz % n
         befunde.append(_befund(art, art, stufe, text, anzahl=n, ziele=ziele, uids=uids,
                                zuletzt=es[-1]["zeit"]))
+    for art, satz in (
+            ("dienst_fremd", "Zugriffe auf die Weboberflaeche aus Netzen ausserhalb der Freigabe "
+                             "(zugelassen, nur aufgezeichnet): %d in 24 h, Netze %s"),
+            ("dienst_gesperrt", "Zugriffe auf die Weboberflaeche aus Netzen ausserhalb der Freigabe "
+                                "abgewiesen: %d in 24 h, Netze %s")):
+        n, es = summe(art)
+        if not n:
+            continue
+        je_netz: dict = {}
+        for e in es:
+            for k, v in (e.get("netze") or {}).items():
+                je_netz[k] = je_netz.get(k, 0) + int(v.get("anzahl") or 0)
+        alle = sorted(je_netz, key=lambda k: (-je_netz[k], k))
+        b = _befund(art, art, "warnung", satz % (n, ", ".join(alle[:NETZE_MAX])),
+                    anzahl=n, netze=alle[:NETZE_MAX], netze_gesamt=len(alle), zuletzt=es[-1]["zeit"])
+        # Alle Netze (nicht nur die angezeigten): daran misst sich "neu" beim Melden
+        b["netze_alle"] = alle[:500]
+        befunde.append(b)
     n, es = summe("probe")
     if n:
         ziele = sorted({z for e in es for z in e.get("ziele", [])})[:10]
@@ -667,9 +809,12 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
         gleich = a is not None and a.get("stufe") == b["stufe"]
         b["seit"] = a.get("seit", jetzt) if gleich else jetzt
         b["gemeldet"] = a.get("gemeldet", 0) if gleich else 0
+        # Ein Netz, das im letzten Lauf nicht dabei war: das ist die Nachricht
+        neues_netz = gleich and b["art"] in NETZ_BEFUNDE \
+            and bool(set(b.get("netze_alle") or []) - set(a.get("netze_alle") or []))
         if b["stufe"] in ("warnung", "alarm"):
             erinnern = b["stufe"] == "alarm" and jetzt - b["gemeldet"] >= ERINNERN_S
-            if not gleich or erinnern or not b["gemeldet"]:
+            if not gleich or erinnern or not b["gemeldet"] or neues_netz:
                 meldungen.append((b["stufe"], "B13 %s %s: %s" % (b["stufe"].upper(), b["id"], b["text"])))
                 b["gemeldet"] = jetzt
     neu_ids = {b["id"] for b in befunde}

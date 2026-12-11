@@ -1036,13 +1036,19 @@ j.write_text(
     "1765360100.200000 host kernel: nft-dienst-fremd: IN=ens192 OUT= SRC=203.0.113.200 DST=192.0.2.1 PROTO=TCP DPT=80\n"
     "1765350000.000000 host kernel: nft-dienst-fremd: IN=ens192 OUT= SRC=2001:0db8:0001:0002::5 DST=2001:db8::1 DPT=443\n"
     "1765360200.000000 host kernel: nft-in-drop: IN=ens192 OUT= SRC=198.51.100.9 DST=192.0.2.1 DPT=8080\n"
+    # Modus "sperren": 80/443 aus einem fremden Netz endet im allgemeinen Verwurf
+    "1765360400.000000 host kernel: nft-in-drop: IN=ens192 OUT= SRC=198.51.100.44 DST=192.0.2.1 DPT=443\n"
+    "1765360500.000000 host kernel: nft-in-drop: IN=ens192 OUT= SRC=192.0.2.200 DST=192.0.2.1 DPT=4430\n"
     "1765360300.000000 host kernel: nft-dienst-fremd: IN=lo OUT= SRC=127.0.0.1 DST=127.0.0.1 DPT=443\n"
     "kaputte zeile nft-dienst-fremd: SRC=kein.ip\n")
 fr = fz.dienst_fremd()
 check("Auswertung: je /24 bzw. /64 zusammengefasst, Anzahl und letzter Zeitpunkt",
       fr[:1] == [{"netz": "203.0.113.0/24", "anzahl": 2, "zuletzt": 1765360100.2}]
       and {"netz": "2001:db8:1:2::/64", "anzahl": 1, "zuletzt": 1765350000.0} in fr, fr)
-check("…Verwuerfe anderer Praefixe, Loopback und Muell zaehlen nicht", len(fr) == 2, fr)
+check("sperren: Verwurf auf 443 zaehlt mit (sonst stuende nach dem Scharfschalten nichts mehr da)",
+      {"netz": "198.51.100.0/24", "anzahl": 1, "zuletzt": 1765360400.0} in fr, fr)
+check("…Verwuerfe anderer Ports und Praefixe, Loopback und Muell zaehlen nicht", len(fr) == 3, fr)
+check("…journalctl filtert auf beide Praefixe", "nft-(dienst-fremd|in-drop): " in log(), log()[-300:])
 check("…liest das KERNEL-Journal mit Zeitfenster", re.search(r"journalctl -k .*--since -7 days", log()) is not None)
 if vorher_j is None:
     j.unlink()

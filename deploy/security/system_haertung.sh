@@ -21,11 +21,15 @@
 #   B4  Kernel-Werte (/etc/sysctl.d/90-haertung.conf)
 #   B5  keine Speicherabbilder (Limits, coredump.conf, LimitCORE fuer jarvis)
 #   B6  auditd mit Regeln auf Anmeldung, Rechte, Units und den Hauptschluessel;
+#       Lesezugriffe von PERSONEN auf die Daten des Dienstes (Haertungsliste 226);
+#       mit Datendisk (D4) eine eigene Regeldatei 60-datendisk.rules fuer deren Pfade;
 #       Speicher 20 x 50 MB statt der Vorgabe 5 x 8 MB (siehe AUDITD_WERTE)
 #   B7  AIDE mit Ausnahmen fuer Netzfreigaben, fluechtige Dateisysteme und
 #       Caches; dazu der Abgleich als Nachlauf der taeglichen Pruefung
 #       (Drop-in 80-jarvis-abgleich.conf, backend/aide_abgleich.py): der neue
 #       Stand wird nur uebernommen, wenn jede Aenderung erklaert ist
+#   B8a apt ohne Empfehlungen/Vorschlaege (Haertungsliste 92,
+#       /etc/apt/apt.conf.d/90-haertung-empfehlungen)
 #   B8  lynis installiert (der Lauf und seine Bewertung sind Handarbeit); dazu
 #       ein Hinweis vor der Anmeldung an der Konsole (/etc/issue, issue.net).
 #       Beide sind Konfigurationsdateien von base-files. Gemessen 03.12.2026 mit
@@ -214,6 +218,16 @@ Defaults logfile="/var/log/sudo.log"
 Defaults timestamp_timeout=5
 Defaults passwd_tries=3'
 
+# Haertungsliste 92: apt installiert nur, was ein Paket ZWINGEND braucht.
+# Empfehlungen und Vorschlaege bringen Programme (und Angriffsflaeche) mit, die
+# niemand ausgewaehlt hat. Bereits installierte Empfehlungen bleiben: die
+# Vorgabe APT::AutoRemove::RecommendsImportant (true) laesst autoremove sie stehen.
+# Die eigenen Installer setzen --no-install-recommends ohnehin selbst.
+APT_EMPFEHLUNGEN='// Haertungsliste 92 - deploy/security/system_haertung.sh
+// Nur zwingende Abhaengigkeiten, keine Empfehlungen oder Vorschlaege.
+APT::Install-Recommends "0";
+APT::Install-Suggests "0";'
+
 LOGROTATE='# Haertung B1 (Checkliste 75) - deploy/security/system_haertung.sh
 # sudo schreibt mit logfile= in eine eigene Datei, die kein Paket rotiert -
 # ohne diese Regel waechst sie unbegrenzt.
@@ -344,10 +358,41 @@ AUDIT='## Haertung B6 (Checkliste 72, 73, 74) - deploy/security/system_haertung.
 ## Zugriffe auf den Hauptschluessel der Geheimnisse (auch LESEN)
 -w /etc/jarvis/geheimnis.key -p rwa -k geheimnis
 
+## Lesezugriffe von PERSONEN auf die Daten des Dienstes (Haertungsliste 226):
+## Einstellungen, Chats, Wissen, Protokolle. Der Dienst selbst, der Broker und
+## alle Zeitgeber (AIDE, Sicherung) haben auid=unset und fallen heraus.
+-a always,exit -F arch=b64 -F dir=/opt/jarvis/data -F perm=r -F auid>=1000 -F auid!=unset -k daten-lesen
+-a always,exit -F arch=b32 -F dir=/opt/jarvis/data -F perm=r -F auid>=1000 -F auid!=unset -k daten-lesen
+
 ## Jeder Befehl, den eine angemeldete PERSON als root ausfuehrt.
 ## Dienste haben auid=unset und fallen heraus - sonst laeuft das Log voll.
 -a always,exit -F arch=b64 -S execve -F euid=0 -F auid>=1000 -F auid!=unset -k root-cmd
 -a always,exit -F arch=b32 -S execve -F euid=0 -F auid>=1000 -F auid!=unset -k root-cmd'
+
+# Nur mit Datendisk (Haertung D4, Label jarvis-daten unter /srv/jarvis): ihre
+# Pfade in einer EIGENEN Datei - auf ECHT stand sie seit 03.12.2026 von Hand da
+# (nur der Schluessel-Ordner), jetzt verwaltet. Auf /srv/jarvis kommt nur root;
+# eine Person mit sudo liest dort an der Bindung unter /opt/jarvis vorbei.
+AUDIT_DATENDISK='## Haertung D4 - Schluessel auf der Datendisk (Lesen und Schreiben)
+## deploy/security/system_haertung.sh
+-w /srv/jarvis/schluessel/ -p rwa -k geheimnis
+
+## Lesezugriffe von PERSONEN direkt auf der Datendisk (Haertungsliste 226)
+-a always,exit -F arch=b64 -F dir=/srv/jarvis/data -F perm=r -F auid>=1000 -F auid!=unset -k daten-lesen
+-a always,exit -F arch=b32 -F dir=/srv/jarvis/data -F perm=r -F auid>=1000 -F auid!=unset -k daten-lesen'
+
+# Datendisk eingehaengt? Gemessen an der QUELLE (Label), nicht am Einhaengepunkt -
+# ein leerer Ordner /srv/jarvis auf der Systemdisk ist keine Datendisk (Vorfall
+# 03.12.2026). Im Testmodus vorgebbar.
+datendisk_da() {
+    local label
+    if [ -n "$TEST" ] && [ -n "${JARVIS_DATENDISK_LABEL+x}" ]; then
+        label="$JARVIS_DATENDISK_LABEL"
+    else
+        label="$(findmnt -no LABEL /srv/jarvis 2>/dev/null | head -1)"
+    fi
+    [ "$label" = "jarvis-daten" ]
+}
 
 AIDE='# Haertung B7 (Checkliste 76) - deploy/security/system_haertung.sh
 # Ohne diese Zeilen prueft die Debian-Vorgabe ("/ ... Full") ALLES unterhalb
@@ -587,8 +632,10 @@ etc/security/limits.d/90-nocore.conf|0644|LIMITS
 etc/systemd/coredump.conf.d/90-haertung.conf|0644|COREDUMP
 etc/systemd/system/jarvis.service.d/70-coredump.conf|0644|DROPIN
 etc/audit/rules.d/50-haertung.rules|0640|AUDIT
+etc/audit/rules.d/60-datendisk.rules|0640|AUDIT_DATENDISK
 etc/aide/aide.conf.d/95_jarvis_ausnahmen|0644|AIDE
 etc/logrotate.d/sudo-haertung|0644|LOGROTATE
+etc/apt/apt.conf.d/90-haertung-empfehlungen|0644|APT_EMPFEHLUNGEN
 etc/systemd/system/jarvis-ueberwachung.service|0644|UEBERW_SERVICE
 etc/systemd/system/jarvis-ueberwachung.timer|0644|UEBERW_TIMER
 etc/systemd/system/dailyaidecheck.service.d/80-jarvis-abgleich.conf|0644|AIDE_DROPIN
@@ -683,6 +730,10 @@ dateien() {
         [ -z "$zeile" ] && continue
         pfad="${zeile%%|*}"; zeile="${zeile#*|}"
         modus="${zeile%%|*}"; var="${zeile#*|}"
+        # Ohne Datendisk gibt es ihre Pfade nicht - nichts anlegen, nichts melden
+        if [ "$var" = "AUDIT_DATENDISK" ] && ! datendisk_da; then
+            continue
+        fi
         if [ "$var" = "SYSCTL_IPV6" ] && [ -n "$IPV6_GRUND" ]; then
             ipv6_bleibt_an "$aktion" "$W/$pfad"
             continue
@@ -1165,7 +1216,7 @@ anwenden_system() {
         fi ;;
     esac
     ipv6_system anwenden
-    case " $geaendert " in *" AUDIT "*) augenrules --load >/dev/null 2>&1 || echo "WARNUNG: augenrules --load fehlgeschlagen" >&2 ;; esac
+    case " $geaendert " in *" AUDIT "*|*" AUDIT_DATENDISK "*) augenrules --load >/dev/null 2>&1 || echo "WARNUNG: augenrules --load fehlgeschlagen" >&2 ;; esac
     case " $geaendert " in *" AUDITD "*)
         # SIGHUP: auditd liest die Konfiguration neu und uebernimmt die Werte
         systemctl reload auditd >/dev/null 2>&1 || auditctl --signal reload >/dev/null 2>&1 \

@@ -1246,6 +1246,7 @@ def einschalten(lauf: Lauf) -> None:
             bytecode_erneuern(verwerfen=True)
             eigner_setzen(nur_code=True)
             _konf_setzen("an")
+            schreibpfade_erneuern()
             lauf.schritt("start", "Der Dienst startet …")
             _befehl(["systemctl", "start", DIENST, *([BRUECKE] if bruecke else [])], timeout=180)
             if not _gesund(lauf):
@@ -1278,6 +1279,20 @@ def einschalten(lauf: Lauf) -> None:
     lauf.zeile("Der Programmcode gehört jetzt root")
 
 
+def schreibpfade_erneuern() -> None:
+    """Haertungsliste 347: die Schreibpfade des Dienstes (ReadWritePaths) folgen dem Code-Schutz.
+
+    Mit Schutz nur die ``AUSNAHMEN``, ohne den ganzen Baum. Den Drop-in schreibt EINE Stelle,
+    ``deploy/security/haertung_installieren.sh`` (auch bei jedem Broker-Start) – sie MISST, ob der
+    Baum root gehoert. Deshalb hier VOR jedem Dienststart nach einem Eigentuemerwechsel: sonst liefe
+    der Dienst nach dem Ausschalten bis zum naechsten Broker-Start in einem Namensraum, in dem er
+    seinen eigenen Baum nicht schreiben kann (Updates scheiterten). Ein Fehlschlag haelt den Vorgang
+    nicht auf: der Drop-in bleibt dann, wie er war, und der naechste Broker-Start zieht ihn nach."""
+    skript = CODE_ROOT / "deploy" / "security" / "haertung_installieren.sh"
+    if skript.is_file():
+        _befehl(["bash", skript, PROJECT_ROOT], still=True, timeout=180)
+
+
 def _abweichungen_sichern(lauf: Lauf) -> None:
     """Geaenderte versionierte Dateien vor dem Zuruecksetzen sichern und benennen."""
     _git("read-tree", "HEAD")
@@ -1307,6 +1322,7 @@ def _zuruecknehmen(vorher: Path, aussortiert: list[str], ablage_aus: Path | None
             _umlegen(vorher / teil, PROJECT_ROOT / name)
     _konf_setzen("aus")
     dem_dienst_geben()
+    schreibpfade_erneuern()
     _befehl(["systemctl", "start", DIENST, *([BRUECKE] if bruecke else [])], still=True, timeout=180)
 
 
@@ -1324,6 +1340,9 @@ def ausschalten(lauf: Lauf) -> None:
             _git("config", "--unset-all", schluessel, still=True)
     lauf.schritt("umstellen", "Der Programmcode wird dem Dienst zurückgegeben …")
     dem_dienst_geben()
+    # Der laufende Dienst behaelt den engen Namensraum bis zu seinem Neustart (347)
+    schreibpfade_erneuern()
+    _befehl(["systemctl", "try-restart", DIENST], still=True, timeout=180)
     lauf.zeile("Der Code-Schutz ist aus")
 
 

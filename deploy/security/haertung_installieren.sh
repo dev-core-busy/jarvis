@@ -192,6 +192,53 @@ if [ -f "$BROKER_CONF" ] && grep -qiE '^[[:space:]]*HAERTUNG[[:space:]]*=[[:spac
 fi
 
 BACKEND_DROPIN="$UNIT_DIR/jarvis.service.d/50-haertung.conf"
+
+# Haertungsliste 347: wohin der Dienst im Projektbaum schreiben darf.
+# Ohne Code-Schutz (D3) holt er Updates und Pakete selbst - der ganze Baum.
+# MIT Code-Schutz gehoert der Programmcode root, und dem Dienst bleiben nur die
+# Ausnahmen aus backend/code_schutz.py (AUSNAHMEN, eine Quelle: gelesen, nicht
+# abgetippt). Eng nur, wenn der Schutz GEMESSEN wirkt (Schalter UND Wurzel wie
+# backend/ root-eigen) - ein umgelegter Schalter ohne Umstellung bekaeme sonst
+# einen Dienst, der seinen eigenen Baum nicht mehr schreiben kann. Jeder Pfad
+# mit "-": eine fehlende Ausnahme haelt den Start nicht auf. Laesst sich die
+# Liste nicht lesen, bleibt der ganze Baum (Zustand vor 347; die Dateirechte
+# schuetzen den Code weiter). Ein- und Ausschalten des Code-Schutzes rufen
+# dieses Skript vor dem Dienststart selbst (backend/broker/code_schutz.py).
+CS_QUELLE="${JARVIS_CS_QUELLE:-$(dirname "${BASH_SOURCE[0]}")/../../backend/code_schutz.py}"
+cs_eigner() {
+    if [ -n "${JARVIS_HAERTUNG_TEST:-}" ] && [ -n "${JARVIS_CS_EIGNER+x}" ]; then
+        echo "$JARVIS_CS_EIGNER"
+    else
+        stat -c %u "$1" 2>/dev/null
+    fi
+}
+projekt_schreibpfade() {
+    grep -qiE '^[[:space:]]*CODE_SCHUTZ[[:space:]]*=[[:space:]]*"?an' "$BROKER_CONF" 2>/dev/null || return 1
+    [ "$(cs_eigner "$JARVIS_DIR")" = "0" ] && [ "$(cs_eigner "$JARVIS_DIR/backend")" = "0" ] || return 1
+    [ -f "$CS_QUELLE" ] || return 1
+    "${TLS_PY:-python3}" -I - "$CS_QUELLE" "$JARVIS_DIR" <<'PY'
+import ast, re, sys
+werte = None
+for k in ast.parse(open(sys.argv[1], encoding="utf-8").read()).body:
+    if isinstance(k, ast.Assign) and any(getattr(t, "id", "") == "AUSNAHMEN" for t in k.targets):
+        werte = ast.literal_eval(k.value)
+if not isinstance(werte, tuple) or not werte:
+    sys.exit(1)
+aus = []
+for a in werte:
+    rel = a.rstrip("/") if isinstance(a, str) else ""
+    # relativ, ohne "..", ohne Leerraum (systemd trennt die Liste an Leerzeichen)
+    if not re.fullmatch(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*", rel) or ".." in rel.split("/"):
+        sys.exit(1)
+    aus.append("-%s/%s" % (sys.argv[2].rstrip("/"), rel))
+print(" ".join(aus))
+PY
+}
+if rw_projekt="$(projekt_schreibpfade)" && [ -n "$rw_projekt" ]; then
+    echo "[Haertung] Code-Schutz wirkt: der Dienst schreibt im Projektbaum nur noch in die Ausnahmen."
+else
+    rw_projekt="$JARVIS_DIR"
+fi
 BROKER_DROPIN="$UNIT_DIR/jarvis-broker.service.d/50-haertung.conf"
 
 if [ "$modus" = "aus" ]; then
@@ -210,7 +257,7 @@ else
 # und der ausgelassenen Optionen steht im Skript.
 [Service]
 ProtectSystem=strict
-ReadWritePaths=$JARVIS_DIR -$svc_home /tmp /var/tmp -/dev/shm -/mnt -/media
+ReadWritePaths=$rw_projekt -$svc_home /tmp /var/tmp -/dev/shm -/mnt -/media
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

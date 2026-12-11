@@ -7274,7 +7274,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <div id="sec-ssh-n-result" class="sec-ssh-result" style="display:none;"></div>
 
                                 <!-- Dienstports 80/443 nur aus benannten Netzen (Haertungsliste 47/59/120, seit 2026-12-10) -->
-                                <h4 style="margin:16px 0 6px;" data-i18n="security.dienst_netze_h">Erlaubte Netze für die Weboberfläche (Ports 80 und 443)</h4>
+                                <h4 id="sec-dienst-netze-h" style="margin:16px 0 6px;" data-i18n="security.dienst_netze_h">Erlaubte Netze für die Weboberfläche (Ports 80 und 443)</h4>
                                 <p class="kb-hint" data-i18n="security.dienst_netze_desc">Aus welchen Adressen oder Netzen die Weboberfläche erreichbar sein soll. Klicke unten auf einen Vorschlag oder trage eine Adresse ein; mit dem Mülleimer entfernst du einen Eintrag. Die Netze für SSH gehören immer dazu. Ohne Eintrag ist sie aus allen Netzen erreichbar. Zuerst „Nur mitschreiben“ übernehmen: dann kommt weiter jeder herein, und darunter erscheint, wer von außerhalb der Liste zugreift. Erst danach auf „Sperren“ umstellen.</p>
                                 <!-- Maus-Helfer wie bei SSH: Liste + Vorschlaege + fremde Zugriffe + Eingabezeile.
                                      Der Wert fuer den Test steht im versteckten Feld sec-dienst-netze. -->
@@ -7731,9 +7731,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=625"></script>
-    <script src="/static/js/i18n_fr.js?v=99"></script>
-    <script src="/static/js/i18n_nl.js?v=83"></script>
+    <script src="/static/js/i18n.js?v=626"></script>
+    <script src="/static/js/i18n_fr.js?v=100"></script>
+    <script src="/static/js/i18n_nl.js?v=84"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=43"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7794,7 +7794,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/excel_admin.js?v=9"></script>
     <script src="/static/js/modal_expand.js?v=3"></script>
     <script src="/static/js/sessions.js?v=12"></script>
-    <script src="/static/js/settings_btn.js?v=18"></script>
+    <script src="/static/js/settings_btn.js?v=19"></script>
     <!-- Gemeinsame Titelleiste (kopfzeile.js, oben hinter sitzung.js): /settings
          hat seit 2026-11-16 dieselben Kernelemente wie jede Bereichsseite –
          Update-Pille, CPU (samt Systemauslastung) und ⓘ fuer Admins. -->
@@ -7811,7 +7811,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/settings_search.js?v=8"></script>
     <script src="/static/js/loeschkonzept.js?v=3"></script>
     <script src="/static/js/wissensgraph_steuerung.js?v=2"></script>
-    <script src="/static/js/app.js?v=297"></script>
+    <script src="/static/js/app.js?v=298"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist) -->
 <script src="/static/vendor/clippy/jquery-3.7.1.min.js"></script>
 <script src="/static/vendor/clippy/clippy.min.js"></script>

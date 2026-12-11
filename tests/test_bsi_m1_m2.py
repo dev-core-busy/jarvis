@@ -12,6 +12,7 @@ import asyncio
 import contextvars
 import copy
 import importlib
+import importlib.util
 import json
 import os
 import re
@@ -463,7 +464,7 @@ if not SKRIPT.exists():
     abbruch("haertung_installieren.sh fehlt")
 
 
-def _installieren(user="jarvis", conf=""):
+def _installieren(user="jarvis", conf="", zusatz=None):
     d = TMP / ("inst_" + user + ("_aus" if conf else ""))
     shutil.rmtree(d, ignore_errors=True)
     (d / "units").mkdir(parents=True)
@@ -476,6 +477,9 @@ def _installieren(user="jarvis", conf=""):
                JARVIS_LOGROTATE_DIR=str(d / "logrotate"),
                JARVIS_BROKER_CONF=str(d / "broker.conf"),
                JARVIS_BROKER_AUDIT="/var/log/jarvis-broker-audit.jsonl")
+    env.pop("JARVIS_CS_EIGNER", None)
+    env.pop("JARVIS_CS_QUELLE", None)
+    env.update(zusatz or {})
     r = subprocess.run(["bash", str(SKRIPT), "/opt/jarvis"], env=env, capture_output=True,
                        text=True, timeout=30)
     return d, r, env
@@ -547,6 +551,89 @@ check("Audit-Rotation: neue Datei 0600 root", lr_w.get("create") == ["0600", "ro
 r2 = subprocess.run(["bash", str(SKRIPT), "/opt/jarvis"], env=env, capture_output=True,
                     text=True, timeout=30)
 check("zweiter Lauf schreibt nichts (idempotent)", "geschrieben" not in r2.stdout)
+
+# ── Haertungsliste 347: Schreibpfade folgen dem GEMESSENEN Code-Schutz ──
+def _rw(conf, zusatz):
+    dd, rr, _ = _installieren(conf=conf, zusatz=zusatz)
+    dr = _direktiven(dd / "units" / "jarvis.service.d" / "50-haertung.conf")
+    return " ".join(dr.get("ReadWritePaths", [])).split(), rr
+
+
+_cs_spec = importlib.util.spec_from_file_location("cs_ausnahmen", ROOT / "backend" / "code_schutz.py")
+_cs = importlib.util.module_from_spec(_cs_spec)
+_cs_spec.loader.exec_module(_cs)
+soll_eng = ["-/opt/jarvis/" + a.rstrip("/") for a in _cs.AUSNAHMEN]
+rest = ["-/home/jarvis", "/tmp", "/var/tmp", "-/dev/shm", "-/mnt", "-/media"]
+if len(soll_eng) < 5 or "-/opt/jarvis/data" not in soll_eng:
+    abbruch("Positivkontrolle 347: AUSNAHMEN aus backend/code_schutz.py nicht gelesen (%s)" % soll_eng)
+eng, r_eng = _rw("CODE_SCHUTZ=an\n", {"JARVIS_CS_EIGNER": "0"})
+check("347: Code-Schutz an + Baum root-eigen -> genau die AUSNAHMEN, kein ganzer Baum (%s)" % eng[:3],
+      eng == soll_eng + rest and "/opt/jarvis" not in eng)
+check("347: jede Ausnahme mit '-' (fehlende haelt den Start nicht auf)",
+      all(w.startswith("-") for w in eng[:len(soll_eng)]))
+check("347: der Lauf meldet die Einengung", "nur noch in die Ausnahmen" in r_eng.stdout)
+for name, conf, zus in (
+        ("Schalter aus, Baum root-eigen", "CODE_SCHUTZ=aus\n", {"JARVIS_CS_EIGNER": "0"}),
+        ("Schalter an, Baum gehoert dem Dienst (Umstellung lief nicht)", "CODE_SCHUTZ=an\n", {"JARVIS_CS_EIGNER": "1001"}),
+        ("kein Schalter in broker.conf", "QUELLE=github\n", {"JARVIS_CS_EIGNER": "0"}),
+        ("Ausnahmeliste nicht lesbar", "CODE_SCHUTZ=an\n",
+         {"JARVIS_CS_EIGNER": "0", "JARVIS_CS_QUELLE": str(TMP / "fehlt.py")})):
+    w, _ = _rw(conf, zus)
+    check("347: %s -> ganzer Projektbaum wie vorher" % name, w == ["/opt/jarvis"] + rest)
+# Eine Ausnahme mit Leerraum oder '..' darf die Liste nicht verbiegen -> ganzer Baum
+_kaputt = TMP / "cs_kaputt.py"
+_kaputt.write_text('AUSNAHMEN = ("data/", "../etc/", )\n')
+w, _ = _rw("CODE_SCHUTZ=an\n", {"JARVIS_CS_EIGNER": "0", "JARVIS_CS_QUELLE": str(_kaputt)})
+check("347: Ausnahme mit '..' -> keine Einengung auf einen Pfad ausserhalb", w == ["/opt/jarvis"] + rest)
+_kaputt.write_text('AUSNAHMEN = ("data/", "a b/")\n')
+w, _ = _rw("CODE_SCHUTZ=an\n", {"JARVIS_CS_EIGNER": "0", "JARVIS_CS_QUELLE": str(_kaputt)})
+check("347: Ausnahme mit Leerzeichen -> ganzer Baum (systemd trennt an Leerzeichen)", w == ["/opt/jarvis"] + rest)
+# Gemessen wird am echten Eigentuemer, im Testmodus nur per Vorgabe ersetzbar
+_hi = SKRIPT.read_text()
+check("347: Eigentuemer per stat von Wurzel UND backend/",
+      'stat -c %u "$1"' in _hi and 'cs_eigner "$JARVIS_DIR")" = "0"' in _hi
+      and 'cs_eigner "$JARVIS_DIR/backend")" = "0"' in _hi
+      and '[ -n "${JARVIS_HAERTUNG_TEST:-}" ] && [ -n "${JARVIS_CS_EIGNER+x}" ]' in _hi)
+
+# code_schutz.py: nach jedem Eigentuemerwechsel VOR dem Dienststart die Schreibpfade nachziehen
+_csb = ast.parse((ROOT / "backend" / "broker" / "code_schutz.py").read_text())
+_fn = {f.name: f for f in _csb.body if isinstance(f, ast.FunctionDef)}
+
+
+def _aufrufe(fn):
+    """(zeile, name, erstes Listenelement) jedes Aufrufs, in Quelltextreihenfolge."""
+    aus = []
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Call):
+            nm = n.func.id if isinstance(n.func, ast.Name) else getattr(n.func, "attr", "")
+            arg = ""
+            if n.args and isinstance(n.args[0], ast.List) and len(n.args[0].elts) > 1:
+                a0, a1 = n.args[0].elts[:2]
+                if isinstance(a0, ast.Constant) and isinstance(a1, ast.Constant):
+                    arg = "%s %s" % (a0.value, a1.value)
+            aus.append((n.lineno, nm, arg))
+    return sorted(aus)
+
+
+def _vor_start(fn_name, wechsel):
+    a = _aufrufe(_fn[fn_name]) if fn_name in _fn else []
+    w = [z for z, n, _ in a if n == wechsel]
+    s_ = [z for z, n, x in a if n == "_befehl" and x in ("systemctl start", "systemctl try-restart")]
+    e = [z for z, n, _ in a if n == "schreibpfade_erneuern"]
+    return bool(w and s_ and e) and all(any(w[-1] < z_e < z_s for z_e in e) for z_s in s_ if z_s > w[-1])
+
+
+check("347: Einschalten – Schreibpfade nach dem Schalter und vor dem Dienststart",
+      _vor_start("einschalten", "_konf_setzen"))
+check("347: Zuruecknehmen – Schreibpfade nach der Rueckgabe und vor dem Dienststart",
+      _vor_start("_zuruecknehmen", "dem_dienst_geben"))
+check("347: Ausschalten – Schreibpfade nach der Rueckgabe und Neustart des Dienstes",
+      _vor_start("ausschalten", "dem_dienst_geben")
+      and any(x == "systemctl try-restart" for _, n, x in _aufrufe(_fn.get("ausschalten"))))
+_se = _fn.get("schreibpfade_erneuern")
+check("347: schreibpfade_erneuern ruft haertung_installieren.sh (eine Quelle fuer den Drop-in)",
+      _se is not None and "haertung_installieren.sh" in ast.unparse(_se)
+      and any(n == "_befehl" for _, n, _x in _aufrufe(_se)))
 
 d_root, r_root, _ = _installieren(user="root")
 check("Alt-Betrieb (Backend als root): keine Backend-Haertung, Broker schon",

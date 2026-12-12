@@ -360,6 +360,28 @@
 
         .vm-empty { padding: 26px 14px; text-align: center;
             color: var(--text-muted); font-size: .88rem; line-height: 1.6; }
+
+        /* ── Sales-Assistent (vemas_sales.js) ── */
+        #vm-sales-text { margin-top: 12px; width: 100%; resize: vertical;
+            min-height: 96px; max-height: 320px;
+            background: rgba(var(--fg-rgb), .05); border: 1px solid var(--border);
+            border-radius: var(--radius-md); color: var(--text-primary);
+            padding: 11px 13px; font-size: .93rem; font-family: var(--font-body); line-height: 1.45; }
+        #vm-sales-text:focus { outline: none; border-color: var(--accent); }
+        #vm-sales-text-label { display: block; margin-top: 12px; }
+        #vm-sales-text[hidden], #vm-sales-text-label[hidden], .vm-field[hidden], .vm-sales-result[hidden] { display: none; }
+        .vm-sales-result { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+        .vm-sales-lead { border-collapse: collapse; width: 100%; font-size: .86rem; margin: 10px 0; }
+        .vm-sales-lead th { text-align: left; width: 34%; padding: 6px 10px; vertical-align: top;
+            color: var(--text-secondary); font-weight: 600; border-bottom: 1px solid var(--border); }
+        .vm-sales-lead td { padding: 6px 10px; vertical-align: top; overflow-wrap: anywhere;
+            border-bottom: 1px solid var(--border); color: var(--text-primary); }
+        .vm-sales-lead td.is-leer { color: var(--text-muted); }
+        /* Unsicher ist ein ZUSTAND – deshalb als Text neben dem Wert, nicht nur als Farbe. */
+        .vm-sales-unsicher { margin-left: 6px; font-size: .74rem; padding: 1px 7px; border-radius: 999px;
+            border: 1px solid var(--warning, var(--border)); color: var(--text-secondary); white-space: nowrap; }
+        .vm-sales-busy { display: flex; align-items: center; gap: 10px;
+            font-size: .86rem; color: var(--text-secondary); }
         </style>
 </head>
 <body>
@@ -687,6 +709,54 @@
                 <div id="vm-bi-list"></div>
             </div>
         </details>
+
+        <!-- ── Sales-Assistent (js/vemas_sales.js, backend/vemas_sales.py) ──
+             KI-Assistenz fuer den Vertrieb NEBEN VEMAS: liest nur, arbeitet nur
+             mit einem internen Modell, legt nichts an. Vorgabe zugeklappt – die
+             Arbeitsflaeche der Seite bleibt "Abfrage". -->
+        <details class="vm-sect" id="vm-sect-sales">
+            <summary><span data-i18n="vemas.sales_h">Sales-Assistent</span></summary>
+            <div class="vm-sect-body">
+                <p class="vm-sect-hint" data-i18n="vemas.sales_hint">KI-Unterstützung für den Vertrieb auf Grundlage der VEMAS-Daten. Es wird nur gelesen und nichts angelegt, und es arbeitet ausschließlich ein internes KI-Modell. Die KI schlägt vor – du entscheidest.</p>
+                <div class="vm-row">
+                    <div class="vm-field">
+                        <label class="vm-label" for="vm-sales-fn" data-i18n="vemas.sales_fn">Funktion</label>
+                        <select id="vm-sales-fn" class="vm-select"></select>
+                    </div>
+                    <div class="vm-field" id="vm-sales-kunde-feld">
+                        <label class="vm-label" for="vm-sales-kunde"><span data-i18n="vemas.sales_kunde">Kunde</span> <span id="vm-sales-kunde-opt"></span></label>
+                        <input data-tabfill class="vm-input" id="vm-sales-kunde" type="text" maxlength="200"
+                               data-i18n-placeholder="vemas.sales_kunde_ph" placeholder="Name oder Kundennummer">
+                    </div>
+                </div>
+
+                <div id="vm-sales-desc" class="vm-desc hidden">
+                    <div class="vm-desc-title" id="vm-sales-desc-title"></div>
+                    <div id="vm-sales-desc-text"></div>
+                </div>
+
+                <label class="vm-label" for="vm-sales-text" id="vm-sales-text-label"></label>
+                <textarea id="vm-sales-text" maxlength="8000" data-tabfill
+                          data-i18n-placeholder="vemas.sales_text_ph"
+                          placeholder="z. B. „Telefonat mit der Laborleitung, Interesse an der Archivierung, Angebot bis Ende Januar“"></textarea>
+
+                <div class="vm-actions">
+                    <button class="vm-btn" id="vm-sales-run" type="button" data-i18n="vemas.sales_run">Ausführen</button>
+                    <button class="vm-btn-cancel hidden" id="vm-sales-cancel" type="button" data-i18n="common.cancel">Abbrechen</button>
+                    <span class="vm-note" id="vm-sales-note"></span>
+                </div>
+
+                <div class="vm-sales-result" id="vm-sales-result" hidden>
+                    <div class="vm-result-head">
+                        <span class="vm-result-title" id="vm-sales-result-title"></span>
+                        <span style="flex:1"></span>
+                        <button class="vm-hist-btn" id="vm-sales-csv" type="button" hidden data-i18n="vemas.sales_csv">Als CSV herunterladen</button>
+                        <button class="vm-hist-btn" id="vm-sales-copy" type="button" data-i18n="vemas.copy">Kopieren</button>
+                    </div>
+                    <div class="vm-result-body" id="vm-sales-body"></div>
+                </div>
+            </div>
+        </details>
     </div>
 </div>
 
@@ -704,9 +774,9 @@
 <script src="/static/js/syspackages.js?v=32"></script>
 <script src="/static/js/sysload.js?v=13"></script>
 <script src="/static/js/fusszeile.js?v=1"></script>
-<script src="/static/js/i18n.js?v=629"></script>
-<script src="/static/js/i18n_fr.js?v=103"></script>
-<script src="/static/js/i18n_nl.js?v=87"></script>
+<script src="/static/js/i18n.js?v=630"></script>
+<script src="/static/js/i18n_fr.js?v=104"></script>
+<script src="/static/js/i18n_nl.js?v=88"></script>
 <script src="/static/js/seite_breit.js?v=1"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
 <script src="/static/js/theme.js?v=3"></script>
@@ -723,6 +793,7 @@
 <script src="/static/js/charts.js?v=6"></script>
 <script src="/static/js/mermaid_blocks.js?v=2"></script>
 <script src="/static/js/vemas_portal.js?v=14"></script>
+<script src="/static/js/vemas_sales.js?v=1"></script>
 <script src="/static/js/settings_btn.js?v=20"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist).
      Der Ein/Aus-Schalter baut sich selbst und haengt sich VOR

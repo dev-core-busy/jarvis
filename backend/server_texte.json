@@ -3042,6 +3042,36 @@
    "en": "Update not applied: before an update, the running version and the data are backed up so that there is a way back – this failed. Nothing was changed, the current version keeps running. Reason:\n\n{w1}",
    "fr": "Mise à jour non appliquée : avant une mise à jour, la version en cours et les données sont sauvegardées afin de garder un retour possible – cela a échoué. Rien n'a été modifié, la version actuelle continue de fonctionner. Motif :\n\n{w1}",
    "nl": "Update niet uitgevoerd: vóór een update worden de draaiende versie en de gegevens geback-upt, zodat er een weg terug is – dat is mislukt. Er is niets gewijzigd, de huidige versie blijft draaien. Reden:\n\n{w1}"
+  },
+  {
+   "de": "Unbekannte Funktion des Sales-Assistenten.",
+   "en": "Unknown function of the sales assistant.",
+   "fr": "Fonction inconnue de l'assistant commercial.",
+   "nl": "Onbekende functie van de sales-assistent."
+  },
+  {
+   "de": "Bitte einen Kunden angeben.",
+   "en": "Please specify a customer.",
+   "fr": "Veuillez indiquer un client.",
+   "nl": "Geef een klant op."
+  },
+  {
+   "de": "Bitte einen Text eingeben.",
+   "en": "Please enter a text.",
+   "fr": "Veuillez saisir un texte.",
+   "nl": "Voer een tekst in."
+  },
+  {
+   "de": "Bitte einen Kunden oder einen Text angeben.",
+   "en": "Please specify a customer or a text.",
+   "fr": "Veuillez indiquer un client ou un texte.",
+   "nl": "Geef een klant of een tekst op."
+  },
+  {
+   "de": "Für den Sales-Assistenten ist kein internes KI-Modell verfügbar. Ein Administrator richtet unter Einstellungen → LLM-Profile ein internes Profil ein.",
+   "en": "No internal AI model is available for the sales assistant. An administrator sets up an internal profile under Settings → LLM profiles.",
+   "fr": "Aucun modèle d'IA interne n'est disponible pour l'assistant commercial. Un administrateur configure un profil interne sous Paramètres → Profils LLM.",
+   "nl": "Er is geen intern AI-model beschikbaar voor de sales-assistent. Een beheerder richt onder Instellingen → LLM-profielen een intern profiel in."
   }
  ]
 }

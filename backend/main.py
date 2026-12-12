@@ -2372,6 +2372,7 @@ _ACTION_DETAILS = [
     ("POST",   r"/api/sap/ask",                         "SAP · Frage gestellt"),
     ("POST",   r"/api/sap/sql",                         "SAP · Abfrage ausgeführt"),
     ("POST",   r"/api/vemas/ask",                       "VEMAS · Frage gestellt"),
+    ("POST",   r"/api/vemas/sales",                     "VEMAS · Sales-Assistent"),
     ("POST",   r"/api/excel/ask",                       "Excel · Frage gestellt"),
     ("POST",   r"/api/ai-mouse/analyze",                "AI-Maus · Analyse"),
     ("POST",   r"/api/jira/assist",                     "Jira · Assistent"),
@@ -18862,6 +18863,122 @@ async def vemas_stop(user: str = Depends(require_vemas_access)):
         except Exception as e:  # noqa: BLE001
             return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
     return JSONResponse({"ok": True})
+
+
+@app.get("/api/vemas/sales/katalog")
+async def vemas_sales_katalog(lang: str = "de", user: str = Depends(require_vemas_access)):
+    """Funktionen des Sales-Assistenten in einer Sprache (backend/vemas_sales.py)."""
+    from backend import vemas_sales
+    return JSONResponse(vemas_sales.katalog(lang))
+
+
+def _vemas_sales_intern_moeglich(user: str) -> bool:
+    """Gibt es fuer diesen Benutzer ein INTERNES Modell?
+
+    Vorab gefragt, damit die Seite einen klaren Grund zeigt statt eines
+    abgebrochenen Laufs. Die Schranke selbst bleibt der Riegel in ``llm.py``
+    (sensibler Lauf) – diese Pruefung ist nur die Auskunft davor."""
+    from backend import llm_standort
+    try:
+        basis = config.profile_for_user(user)
+    except Exception:  # noqa: BLE001
+        basis = None
+    return bool(llm_standort.ist_intern(basis) or llm_standort.sensibles_profil(user, basis))
+
+
+@app.post("/api/vemas/sales")
+async def vemas_sales_lauf(request: Request, user: str = Depends(require_vemas_access)):
+    """Fuehrt eine Funktion des Sales-Assistenten aus (nur lesend, nur internes Modell).
+
+    Body: ``{funktion, kunde?, text?, lang?}``. Gleicher Agent und dieselbe
+    Sperre wie ``/api/vemas/ask`` (ein Lauf je Bereich, ``/api/vemas/stop``
+    bricht beide ab). Unterschiede:
+
+    * Der Lauf steht im Merkmal ``sensibel``: nur interne Modelle (Riegel in
+      ``llm.py``), keine Inhalte in Protokollen. Kontaktdaten, Konditionen und
+      Gespraechsnotizen sollen weder an einen externen Anbieter noch in den
+      LLM-Verlauf gehen (Entscheid des Betreibers 2026-12-12).
+    * Beim Lead liefert die Antwort zusaetzlich ``lead`` (Felder) – angelegt wird
+      nichts, der Benutzer uebernimmt ihn selbst."""
+    from backend import vemas_sales
+    from backend import sensibel as _sens
+    import secrets as _secrets
+
+    body = await _json_objekt(request)
+    fid = str(body.get("funktion") or "").strip()
+    kunde = str(body.get("kunde") or "").strip()[:vemas_sales.MAX_KUNDE]
+    text = str(body.get("text") or "").strip()[:vemas_sales.MAX_TEXT]
+    lang = str(body.get("lang") or "de").strip()
+
+    f = vemas_sales.finden(fid)
+    if not f:
+        return JSONResponse({"ok": False, "error": "Unbekannte Funktion des Sales-Assistenten."},
+                            status_code=400)
+    fehlt = vemas_sales.eingabe_fehlt(f, kunde, text)
+    if fehlt == "kunde":
+        return JSONResponse({"ok": False, "fehlt": fehlt,
+                             "error": "Bitte einen Kunden angeben."}, status_code=400)
+    if fehlt == "text":
+        return JSONResponse({"ok": False, "fehlt": fehlt,
+                             "error": "Bitte einen Text eingeben."}, status_code=400)
+    if fehlt:
+        return JSONResponse({"ok": False, "fehlt": fehlt,
+                             "error": "Bitte einen Kunden oder einen Text angeben."},
+                            status_code=400)
+
+    z = _vemas_zugang(user)
+    if not z["client"].configured:
+        return JSONResponse({"ok": False, "configured": False,
+                             "error": "VEMAS ist nicht konfiguriert. Ein "
+                                      "Administrator hinterlegt Serveradresse "
+                                      "und Zugang unter Einstellungen → Vemas."},
+                            status_code=400)
+    if not _vemas_sales_intern_moeglich(user):
+        return JSONResponse({"ok": False, "kein_internes": True,
+                             "error": "Für den Sales-Assistenten ist kein internes KI-Modell "
+                                      "verfügbar. Ein Administrator richtet unter "
+                                      "Einstellungen → LLM-Profile ein internes Profil ein."},
+                            status_code=409)
+
+    # Freitext und Kundenname gehen in einen Agentenlauf – dieselbe
+    # Jailbreak-Pruefung wie in /api/vemas/ask.
+    pruef = "\n".join(x for x in (kunde, text) if x)
+    if pruef and user and await _sec_inspect_user(pruef, user, "vemas"):
+        return JSONResponse({"detail": "security_blocked",
+                             "message": "Konto wegen eines Sicherheitsverstoßes gesperrt."},
+                            status_code=423)
+
+    kennung = _secrets.token_hex(4)
+    task = vemas_sales.auftrag(f, kunde=kunde, text=text,
+                               anweisungen=_load_vemas_instructions(user),
+                               lang=lang, kennung=kennung)
+
+    global _vemas_agent
+    from backend.agent import JarvisAgent
+    async with _vemas_agent_lock:
+        if _vemas_agent is None:
+            _vemas_agent = JarvisAgent(label="VEMAS-Auswertung")
+        _vemas_agent._current_username = user
+        try:
+            async with _sens.anfrage(True):
+                answer = await _wirkung_h9.ohne_dialog(user, _vemas_agent.run_task_headless(
+                    task,
+                    actor={"user": user, "privileged": False,
+                           "internet": _user_has_internet_access(user),
+                           "vemas": True},
+                ))
+        except Exception as e:  # noqa: BLE001
+            # Nur die Art: im sensiblen Lauf darf kein Inhalt ins Journal.
+            print(f"[vemas] Sales-Assistent fehlgeschlagen: {type(e).__name__}", flush=True)
+            return JSONResponse({"ok": False, "error": f"Auswertung fehlgeschlagen: {e}"},
+                                status_code=500)
+
+    lead, rest = None, answer or ""
+    if f["id"] == "lead":
+        lead, rest = vemas_sales.lead_lesen(answer or "", kennung)
+    return JSONResponse({"ok": True, "funktion": f["id"], "answer": rest,
+                         "lead": lead, "quelle": z.get("quelle") or "sammel",
+                         "hinweis": z.get("hinweis") or ""})
 
 
 # ═══════════════════════════════════════════════════════════════════════════

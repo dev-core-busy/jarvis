@@ -8,6 +8,11 @@
  *
  * getSelection(): null = alle (kein Filter) · [] = keine · [ids] = nur diese.
  * Wird mit der Chat-/Support-Anfrage als `kb_groups` mitgeschickt.
+ *
+ * `eingebettet: true` (seit 2026-12-13, /chat): kein eigener Knopf – die Liste
+ * steht offen im Anker. Der Knopf "Wissensquellen" (wissensquellen.js) traegt
+ * sie zusammen mit den SQL-Schemata in EINEM Fenster und liest den Stand ueber
+ * zusammenfassung()/onZustand().
  */
 window.KbGroupFilter = (function () {
     'use strict';
@@ -54,7 +59,10 @@ window.KbGroupFilter = (function () {
         '.kbgf-row input{flex:0 0 auto;cursor:pointer;}' +
         '.kbgf-dot{width:10px;height:10px;border-radius:50%;flex:0 0 auto;}' +
         '.kbgf-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
-        '.kbgf-empty{padding:8px 6px;color:var(--text-secondary,#94a3b8);font-size:.82rem;}';
+        '.kbgf-empty{padding:8px 6px;color:var(--text-secondary,#94a3b8);font-size:.82rem;}' +
+        // Eingebettet: die Liste steht offen im Fenster eines anderen Knopfs.
+        '.kbgf-panel.kbgf-eingebettet{position:static;min-width:0;max-width:none;padding:0;border:0;' +
+            'background:transparent;backdrop-filter:none;box-shadow:none;}';
         var s = document.createElement('style');
         s.textContent = css;
         document.head.appendChild(s);
@@ -116,12 +124,14 @@ window.KbGroupFilter = (function () {
         var anchor = opts.anchor;
         var place = opts.place || 'append';
         var direction = opts.direction || 'down';
+        var eingebettet = !!opts.eingebettet;
         var storageKey = 'jarvis_kbfilter_off_' + (opts.key || 'default') + '_' + who();
 
         var _groups = [];
         var _off = loadOff();
         var _desired;          // programmatisch gesetzte Auswahl (null/[]/[ids]) o. undefined
         var _onChange = null;  // Callback bei Nutzer-Aenderung (fuer Sitzungs-Persistenz)
+        var _onZustand = [];   // Rueckrufe nach jeder Aenderung des Abzeichens
 
         function loadOff() {
             try { return new Set(JSON.parse(localStorage.getItem(storageKey) || '[]')); }
@@ -160,9 +170,14 @@ window.KbGroupFilter = (function () {
             + esc(t('kbfilter.btn', 'Wissensgruppen')) +
             '</span><span class="kbgf-badge"></span><span class="kbgf-caret">▾</span>';
         var panel = document.createElement('div');
-        panel.className = 'kbgf-panel ' + (direction === 'up' ? 'kbgf-up' : 'kbgf-down');
-        panel.hidden = true;
-        wrap.appendChild(btn);
+        panel.className = 'kbgf-panel ' + (eingebettet ? 'kbgf-eingebettet'
+            : (direction === 'up' ? 'kbgf-up' : 'kbgf-down'));
+        panel.hidden = !eingebettet;
+        // Eingebettet gibt es keinen eigenen Knopf im Dokument: das Abzeichen
+        // wird trotzdem am (losen) Knopf gerechnet, damit EINE Stelle es
+        // bestimmt – der aeussere Knopf liest es ueber zusammenfassung().
+        if (eingebettet) wrap.className += ' kbgf-wrap-eingebettet';
+        else wrap.appendChild(btn);
         wrap.appendChild(panel);
 
         if (place === 'before' && anchor && anchor.parentNode) anchor.parentNode.insertBefore(wrap, anchor);
@@ -174,6 +189,7 @@ window.KbGroupFilter = (function () {
             var badge = btn.querySelector('.kbgf-badge');
             if (on >= all.length) { badge.textContent = t('kbfilter.all', 'alle'); btn.classList.remove('kbgf-partial'); }
             else { badge.textContent = on + '/' + all.length; btn.classList.add('kbgf-partial'); }
+            _onZustand.forEach(function (fn) { try { fn(); } catch (e) {} });
         }
         // Beim Sprachwechsel Abzeichen und Popup neu zeichnen (die Texte kommen
         // aus t() und werden von applyLang() nicht erfasst).
@@ -209,9 +225,10 @@ window.KbGroupFilter = (function () {
             });
         }
         function openP() { panel.hidden = false; btn.setAttribute('aria-expanded', 'true'); renderPanel(); }
-        function closeP() { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+        function closeP() { if (eingebettet) return; panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
         btn.addEventListener('click', function (e) { e.stopPropagation(); if (panel.hidden) openP(); else closeP(); });
         document.addEventListener('click', function (e) { if (!wrap.contains(e.target)) closeP(); });
+        if (eingebettet) renderPanel();
 
         (async function () { _groups = await loadGroups(); applyDesired(); renderBadge(); if (!panel.hidden) renderPanel(); })();
 
@@ -228,6 +245,14 @@ window.KbGroupFilter = (function () {
             setSelection: function (sel) { _desired = sel; applyDesired(); },
             // Callback bei Nutzer-Aenderung registrieren (fuer Sitzungs-Persistenz).
             onChange: function (cb) { _onChange = cb; },
+            // Stand fuer einen aeusseren Knopf: wie viele Eintraege aktiv sind.
+            zusammenfassung: function () {
+                var all = entries();
+                var an = all.filter(function (e) { return !_off.has(e.id); }).length;
+                return { an: an, gesamt: all.length, alle: an >= all.length };
+            },
+            // Rueckruf nach jeder Aenderung des Stands (Benutzer, Sitzung, Laden).
+            onZustand: function (cb) { if (typeof cb === 'function') _onZustand.push(cb); },
             refresh: async function () {
                 _groups = await loadGroups(); applyDesired(); renderBadge(); if (!panel.hidden) renderPanel();
             }

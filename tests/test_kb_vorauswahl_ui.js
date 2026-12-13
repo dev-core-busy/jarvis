@@ -285,6 +285,9 @@ function baueUmgebung(entries, off, opt) {
         schneide(CHATJS, 'async function _kbDefZeichnen('),
         schneide(CHATJS, 'function _kbDefSetzeAlle('),
         schneide(CHATJS, 'function _kbDefHinweis('),
+        // Seit 2026-12-13 zeichnet der Dialog auch die SQL-Schema-Vorauswahl.
+        schneide(CHATJS, 'async function _sqlDefLaden('),
+        schneide(CHATJS, 'async function _sqlDefZeichnen('),
         schneide(CHATJS, 'async function _saveChatSettings(')
     ];
     const fehlend = teile.filter(x => x === null).length;
@@ -293,7 +296,7 @@ function baueUmgebung(entries, off, opt) {
     // sie werden hier ausdruecklich mitgegeben.
     const konst = (CHATJS.match(/const _CHS_OFFEN_KEY[^\n]*\n\s*const _CHS_VORGABE[^\n]*/) || [''])[0];
     if (!konst) { console.log('  \x1b[31m✗\x1b[0m _CHS_OFFEN_KEY/_CHS_VORGABE nicht gefunden'); fail++; }
-    const src = 'let _kbDefOff = null, _kbDefPromise = null, _kbDefEintraege = null, _chsLaeuft = false, _dtGeladen = false;\n' + konst + '\n'
+    const src = 'let _kbDefOff = null, _kbDefPromise = null, _kbDefEintraege = null, _chsLaeuft = false, _dtGeladen = false, _sqlDefEintraege = null, _sqlDefGeladen = false;\n' + konst + '\n'
         + teile.join('\n') + '\n'
         + 'w.__api = { oeffnen: _openChatSettings, alle: _kbDefSetzeAlle, '
         + 'speichern: _saveChatSettings, auswahl: _kbDefAlsAuswahl, hinweis: _kbDefHinweis, '

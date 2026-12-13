@@ -9,6 +9,9 @@
 //    opts.place     'append' (Default) | 'before'
 //    opts.headers   ()=>({...})  Auth-Header
 //    opts.onChange  (id)=>{}     nach erfolgreicher Aktivierung durch den Nutzer
+//    opts.nurAbZwei true: erst ab ZWEI sichtbaren Profilen zeigen (/chat, Vorgabe
+//                   2026-12-13) – bei einem einzigen gibt es nichts zu waehlen.
+//                   Ein gesperrtes zaehlt mit: es ist sichtbar, also eine Auskunft.
 // ─────────────────────────────────────────────────────────────────────────
 (function () {
     'use strict';
@@ -79,7 +82,7 @@
                 ? tt('profile.pulldown_locked',
                      'Dieses KI-Profil ist fuer deinen Benutzer nicht umschaltbar')
                 : tt('profile.pulldown_label', 'KI-Profil');
-            wrap.style.display = st.profiles.length ? '' : 'none';
+            wrap.style.display = st.profiles.length >= (opts.nurAbZwei ? 2 : 1) ? '' : 'none';
         }
         function activate(id) {
             return fetch('/api/llm/profiles/' + encodeURIComponent(id) + '/activate',

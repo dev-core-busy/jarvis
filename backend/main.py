@@ -13582,6 +13582,35 @@ async def chat_kb_default_save(request: Request, user: str = Depends(require_aut
     return JSONResponse({"ok": True, "off": saved or [], "set": saved is not None})
 
 
+@app.get("/api/chat/sql-default")
+async def chat_sql_default_get(user: str = Depends(require_auth)):
+    """SQL-Schema-Vorauswahl fuer NEUE Chats dieses Benutzers.
+
+    Geliefert werden die AUSGEWAEHLTEN Kennungen (`an`, leer = kein Schema –
+    die Vorgabe). Ob ein Schema noch existiert und genutzt werden darf,
+    entscheidet erst der Lauf; diese Liste gewaehrt nichts.
+    """
+    from backend import chat_sessions as cs
+    return JSONResponse({"ok": True, "an": cs.get_sql_default(user)})
+
+
+@app.put("/api/chat/sql-default")
+async def chat_sql_default_save(request: Request, user: str = Depends(require_auth)):
+    """SQL-Schema-Vorauswahl speichern (leere Liste = kein Schema).
+
+    Der Benutzer kommt AUSSCHLIESSLICH aus der Anmeldung, nie aus dem Rumpf.
+    """
+    from backend import chat_sessions as cs
+    an = []
+    try:
+        body = await request.json()
+        if isinstance(body, dict):
+            an = body.get("an")
+    except Exception:  # noqa: BLE001
+        pass
+    return JSONResponse({"ok": True, "an": cs.save_sql_default(user, an)})
+
+
 @app.get("/api/chat/denktiefe")
 async def chat_denktiefe_get(user: str = Depends(require_auth)):
     """Denktiefe-Vorgabe des Benutzers fuer /chat ('' = Auto).
@@ -13680,6 +13709,10 @@ async def chat_sessions_get(sid: str, user: str = Depends(require_auth)):
                          "kb_groups": meta.get("kb_groups"),
                          "kb_groups_set": "kb_groups" in meta,
                          "sql_schemata": meta.get("sql_schemata") or [],
+                         # `sql_schemata_set` trennt "bewusst kein Schema" ([]
+                         # gespeichert) von "nie gewaehlt" (frischer Chat: dann
+                         # gilt die Vorauswahl aus den Chat-Einstellungen).
+                         "sql_schemata_set": isinstance(meta.get("sql_schemata"), list),
                          "profile_id": meta.get("profile_id", ""),
                          # Denktiefe DIESES Chats: `denktiefe_set` trennt "Auto
                          # gewaehlt" ('' gespeichert) von "nie verstellt" (dann

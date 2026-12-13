@@ -1090,7 +1090,10 @@ check("skills.js zieht die Spalte dreimal nach",
 chatjs = (F / "js/chat.js").read_text()
 check("chat.js schickt sql_schemata nur bei Auswahl und speichert sie je Sitzung",
       "if (_sq.length) msg.sql_schemata = _sq;" in chatjs and "body.sql_schemata = _sqlFilter.getSelection();" in chatjs
-      and "_sqlFilter.setSelection((_sdata && _sdata.sql_schemata) || []);" in chatjs)
+      # Seit 2026-12-13: gespeicherte Auswahl der Sitzung (auch "bewusst keins",
+      # `sql_schemata_set`), sonst bei einem NEUEN Chat die Vorauswahl aus dem Zahnrad.
+      and "if (_sdata && (_sdata.sql_schemata_set || _sqGes.length)) _sqlFilter.setSelection(_sqGes);" in chatjs
+      and "else if (_chatHistory.length === 0) _sqlFilter.setSelection(await _sqlDefLaden());" in chatjs)
 # Ende = das NAECHSTE Reiter-Panel, nicht ein fest benannter Nachbar: seit dem
 # Reiter "Mustererkennung" (2026-11-30) liegt zwischen SQL und Tracks ein
 # weiteres Panel, dessen Felder sonst dem SQL-Reiter zugerechnet wurden.

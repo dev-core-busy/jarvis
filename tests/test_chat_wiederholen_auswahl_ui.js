@@ -37,7 +37,9 @@ const HTML = lies('frontend/chat.html');
 const SITZUNG = lies('frontend/js/sitzung.js');
 const CHAT_QUELLE = lies('frontend/js/chat.js');
 const MODULE = ['frontend/js/i18n.js', 'frontend/js/icons.js', 'frontend/js/chatlib.js',
-    'frontend/js/kbgroupfilter.js'].map(lies).concat([CHAT_QUELLE]);
+    'frontend/js/kbgroupfilter.js', 'frontend/js/sqlschemafilter.js',
+    // Seit 2026-12-13 traegt der Knopf "Wissensquellen" die Gruppen-Auswahl.
+    'frontend/js/wissensquellen.js'].map(lies).concat([CHAT_QUELLE]);
 
 let OK = 0, FAIL = 0, BILANZ = false;
 function check(name, cond, detail) {
@@ -116,10 +118,10 @@ function aufgaben(w) {
  * Kaestchen umschalten, change feuern) – nicht ueber localStorage. */
 function waehle(w, an) {
     const d = w.document;
-    const btn = d.querySelector('.kbgf-btn');
+    const btn = d.querySelector('.wq-btn');
     if (!btn) return false;
     if (btn.getAttribute('aria-expanded') !== 'true') btn.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-    const boxen = Array.from(d.querySelectorAll('.kbgf-panel input[type=checkbox]'));
+    const boxen = Array.from(d.querySelectorAll('[data-wq="kb"] .kbgf-panel input[type=checkbox]'));
     if (!boxen.length) return false;
     for (const cb of boxen) {
         const soll = an.indexOf(cb.value) >= 0;
@@ -210,7 +212,7 @@ async function main() {
 
     section('1) Positivkontrolle: Messaufbau');
     check('chat.js hat eine Verbindung aufgebaut', w.__sockets.length >= 1, String(w.__sockets.length));
-    check('der Wissensgruppen-Filter ist montiert', !!w.document.querySelector('.kbgf-btn'));
+    check('der Wissensquellen-Knopf ist montiert', !!w.document.querySelector('.wq-btn'));
     const gewaehlt = waehle(w, ['g-eins']);
     check('die Gruppen sind geladen und abwaehlbar', gewaehlt);
     senden(w, 'Wie funktioniert die Benutzerverwaltung?');

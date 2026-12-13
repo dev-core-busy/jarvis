@@ -14,6 +14,11 @@
  *
  * getSelection(): immer eine Liste von Schema-Kennungen (leer = kein Schema).
  * Wird mit der Chat-Anfrage als `sql_schemata` mitgeschickt.
+ *
+ * `eingebettet: true` (seit 2026-12-13): kein eigener Knopf, die Liste steht
+ * offen im Anker – der Knopf "Wissensquellen" (wissensquellen.js) traegt sie
+ * zusammen mit den Wissensgruppen. Ob sie ueberhaupt erscheinen darf, meldet
+ * zusammenfassung().sichtbar (dieselbe Schranke wie oben).
  */
 window.SqlSchemaFilter = (function () {
     'use strict';
@@ -51,10 +56,13 @@ window.SqlSchemaFilter = (function () {
         opts = opts || {};
         var anchor = opts.anchor;
         var direction = opts.direction || 'down';
+        var eingebettet = !!opts.eingebettet;
 
         var _schemata = [];
         var _an = new Set();     // gewaehlte Kennungen
         var _onChange = null;
+        var _onZustand = [];     // Rueckrufe nach jeder Aenderung des Stands
+        function zustand() { _onZustand.forEach(function (fn) { try { fn(); } catch (e) {} }); }
 
         var wrap = document.createElement('div');
         wrap.className = 'sqsf-wrap';
@@ -68,9 +76,11 @@ window.SqlSchemaFilter = (function () {
         btn.innerHTML = '<span class="sqsf-label" data-i18n="sqlfilter.btn">' + esc(t('sqlfilter.btn', 'SQL-Schema')) +
             '</span><span class="sqsf-badge"></span><span class="sqsf-caret">▾</span>';
         var panel = document.createElement('div');
-        panel.className = 'sqsf-panel ' + (direction === 'up' ? 'sqsf-up' : 'sqsf-down');
-        panel.hidden = true;
-        wrap.appendChild(btn);
+        panel.className = 'sqsf-panel ' + (eingebettet ? 'sqsf-eingebettet'
+            : (direction === 'up' ? 'sqsf-up' : 'sqsf-down'));
+        panel.hidden = !eingebettet;
+        if (eingebettet) wrap.className += ' sqsf-wrap-eingebettet';
+        else wrap.appendChild(btn);
         wrap.appendChild(panel);
         if (anchor) anchor.appendChild(wrap);
 
@@ -86,6 +96,7 @@ window.SqlSchemaFilter = (function () {
             // Zustand als TEXT, nicht nur als Farbe ("aus" gegen Anzahl).
             if (!n) { badge.textContent = t('sqlfilter.off', 'aus'); btn.classList.remove('sqsf-aktiv'); }
             else { badge.textContent = n + '/' + _schemata.length; btn.classList.add('sqsf-aktiv'); }
+            zustand();
         }
         function renderPanel() {
             var rows = _schemata.map(function (s) {
@@ -113,7 +124,7 @@ window.SqlSchemaFilter = (function () {
         }
         function fire() { if (_onChange) { try { _onChange(pub.getSelection()); } catch (e) {} } }
         function openP() { panel.hidden = false; btn.setAttribute('aria-expanded', 'true'); renderPanel(); }
-        function closeP() { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+        function closeP() { if (eingebettet) return; panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
         btn.addEventListener('click', function (e) { e.stopPropagation(); if (panel.hidden) openP(); else closeP(); });
         document.addEventListener('click', function (e) { if (!wrap.contains(e.target)) closeP(); });
         _neuzeichnen.push(function () { renderBadge(); if (!panel.hidden) renderPanel(); });
@@ -121,7 +132,7 @@ window.SqlSchemaFilter = (function () {
         var _gewuenscht = null;   // vor dem Laden gesetzte Auswahl
         async function neuLaden() {
             var liste = await laden();
-            if (liste === null) { wrap.hidden = true; _schemata = []; _an = new Set(); return; }
+            if (liste === null) { wrap.hidden = true; _schemata = []; _an = new Set(); zustand(); return; }
             _schemata = liste;
             if (_gewuenscht) { _an = new Set(_gewuenscht); _gewuenscht = null; }
             bereinigen();
@@ -141,10 +152,19 @@ window.SqlSchemaFilter = (function () {
                 _an = new Set(liste); bereinigen(); renderBadge(); if (!panel.hidden) renderPanel();
             },
             onChange: function (cb) { _onChange = cb; },
+            // Stand fuer einen aeusseren Knopf. sichtbar=false: nicht fuer den
+            // SQL-Assistenten freigegeben (oder keine Auskunft) – dann gehoert
+            // der Teil gar nicht in die Anzeige.
+            zusammenfassung: function () {
+                return { sichtbar: !wrap.hidden, an: _an.size, gesamt: _schemata.length };
+            },
+            onZustand: function (cb) { if (typeof cb === 'function') _onZustand.push(cb); },
             refresh: neuLaden
         };
         return pub;
     }
 
-    return { mount: mount };
+    // laden() auch nach aussen: der Einstellungen-Dialog von /chat zeigt
+    // dieselbe Liste fuer die Vorauswahl neuer Chats (EINE Schranke).
+    return { mount: mount, loadSchemata: laden };
 })();

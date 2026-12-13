@@ -194,6 +194,53 @@ def save_kb_default(user: str, ids) -> list[str] | None:
     return sauber if sauber else None
 
 
+# ─── SQL-Schema-Vorauswahl fuer NEUE Chats (pro Benutzer) ────────────────────
+# Liegt in data/chats/<user>/sql_default.json. Gehoert zu den "Wissensquellen
+# fuer neue Chats" im Einstellungen-Dialog (Zahnrad), neben der Wissensgruppen-
+# Vorauswahl.
+#
+# ⚠ HIER WERDEN DIE AUSGEWAEHLTEN Kennungen gespeichert – anders als bei den
+# Wissensgruppen. Vorgabe des Betreibers (2026-11-07) ist "kein Schema": ein
+# spaeter angelegtes Schema darf NICHT von selbst in neuen Chats auftauchen
+# (sonst bekaeme jeder neue Chat still die SQL-Werkzeuge). Ob es ein Schema
+# noch gibt und ob der Benutzer es nutzen darf, entscheidet erst der Lauf
+# (``schema_graph_einstellungen.auswahl``) – eine Kennung hier gewaehrt nichts.
+
+
+def get_sql_default(user: str) -> list[str]:
+    """Vorausgewaehlte SQL-Schemata fuer neue Chats ([] = kein Schema)."""
+    p = _user_dir(user) / "sql_default.json"
+    try:
+        if p.exists():
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(d, dict) and isinstance(d.get("an"), list):
+                return _kb_ids_saeubern(d["an"])
+    except Exception:
+        pass
+    return []
+
+
+def save_sql_default(user: str, ids) -> list[str]:
+    """Vorauswahl speichern (Liste der AUSGEWAEHLTEN Kennungen).
+
+    Eine leere Liste entfernt die Datei – sie bedeutet dasselbe wie die
+    Vorgabe "kein Schema". Rueckgabe ist der gespeicherte Stand.
+    """
+    sauber = _kb_ids_saeubern(ids)
+    ud = _user_dir(user)
+    p = ud / "sql_default.json"
+    with _LOCK:
+        try:
+            if sauber:
+                ud.mkdir(parents=True, exist_ok=True)
+                p.write_text(json.dumps({"an": sauber}, ensure_ascii=False), encoding="utf-8")
+            elif p.exists():
+                p.unlink()
+        except Exception:
+            pass
+    return sauber
+
+
 # ─── Denktiefe (reasoning_effort) fuer /chat ─────────────────────────────────
 # Zwei Ebenen, beide nur VORGABEN fuer den Pulldown in der Eingabeleiste:
 #   * pro Benutzer:  data/chats/<user>/denktiefe.json – gilt fuer jeden Chat,

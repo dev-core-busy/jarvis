@@ -696,12 +696,15 @@
     // ─── Datei-Anhänge ──────────────────────────────────────────
     let _pendingAttachments = [];
 
-    // Wissensgruppen-Filter (aufklappbare Checkbox-Liste in der Eingabeleiste)
+    // Knopf "Wissensquellen" in der Eingabeleiste (wissensquellen.js, seit
+    // 2026-12-13): EIN Fenster mit den Wissensgruppen und – fuer freigegebene
+    // Benutzer – den SQL-Schemata. Die beiden Filter darin behalten ihre
+    // Schnittstelle; `_kbFilter`/`_sqlFilter` zeigen auf die eingebetteten.
     let _kbFilter = null;
-    // SQL-Schema-Auswahl (SQL-Assistent) direkt hinter den Wissensgruppen.
-    // Vorgabe: kein Schema – dann bekommt der Lauf keine SQL-Werkzeuge.
+    // SQL-Schema-Auswahl (SQL-Assistent). Vorgabe: kein Schema – dann bekommt
+    // der Lauf keine SQL-Werkzeuge.
     let _sqlFilter = null;
-    let _profSel = null;   // KI-Profil-Pulldown (hinter dem Wissensgruppen-Filter)
+    let _profSel = null;   // KI-Profil-Pulldown (hinter den Wissensquellen)
     // ── Wissensquellen-Vorauswahl fuer NEUE Chats ────────────────────────────
     // Gehalten wird die Liste der ABGEWAEHLTEN Gruppen-Ids (wie im Backend und
     // wie im Filter selbst): eine spaeter angelegte Wissensgruppe ist damit von
@@ -748,22 +751,23 @@
     }
 
     function ensureKbFilter() {
-        if (_kbFilter || !window.KbGroupFilter) return;
+        if (_kbFilter || !window.Wissensquellen || !window.KbGroupFilter) return;
         const slot = document.getElementById('kb-filter-slot');
         if (!slot) return;
-        _kbFilter = window.KbGroupFilter.mount({ anchor: slot, place: 'append', direction: 'up', key: 'chat' });
+        // Der SQL-Teil blendet sich selbst aus, wenn der Benutzer nicht fuer den
+        // SQL-Assistenten freigegeben ist.
+        const wq = window.Wissensquellen.mount({ anchor: slot, direction: 'up', key: 'chat' });
+        _kbFilter = wq.kb;
+        _sqlFilter = wq.sql;
         // Auswahländerung sofort in der aktiven Sitzung merken
-        if (_kbFilter.onChange) _kbFilter.onChange(function () { _persistSession(); });
-        // SQL-Schema-Auswahl: blendet sich selbst aus, wenn der Benutzer nicht
-        // fuer den SQL-Assistenten freigegeben ist.
-        if (window.SqlSchemaFilter && !_sqlFilter) {
-            _sqlFilter = window.SqlSchemaFilter.mount({ anchor: slot, direction: 'up' });
-            _sqlFilter.onChange(function () { _persistSession(); });
-        }
-        // KI-Profil-Pulldown direkt HINTER den Wissensgruppen; Auswahl pro Sitzung merken
+        if (_kbFilter && _kbFilter.onChange) _kbFilter.onChange(function () { _persistSession(); });
+        if (_sqlFilter && _sqlFilter.onChange) _sqlFilter.onChange(function () { _persistSession(); });
+        // KI-Profil-Pulldown direkt HINTER den Wissensquellen; Auswahl pro Sitzung
+        // merken. Nur sichtbar, wenn der Benutzer mehr als ein Modell sieht
+        // (Vorgabe 2026-12-13) – bei einem einzigen gibt es nichts zu waehlen.
         if (window.ProfileSwitcher && !_profSel) {
             _profSel = window.ProfileSwitcher.mount({
-                anchor: slot, place: 'append',
+                anchor: slot, place: 'append', nurAbZwei: true,
                 headers: function () { return _authHdr(); },
                 onChange: function () { _persistSession(); if (typeof _checkLlmStatus === 'function') _checkLlmStatus(); }
             });
@@ -3281,6 +3285,7 @@
             } catch (e) {}
             await _dtVorgabeZeichnen();
             await _kbDefZeichnen();
+            await _sqlDefZeichnen();
         } finally {
             _chsLaeuft = false;
             if (zahn) { zahn.removeAttribute('aria-busy'); zahn.classList.remove('is-busy'); }
@@ -3356,6 +3361,61 @@
             cb.addEventListener('change', _kbDefHinweis);
         });
         _kbDefHinweis();
+    }
+
+    // ── SQL-Schema-Vorauswahl fuer NEUE Chats (Teil der "Wissensquellen fuer
+    // neue Chats"). Gespeichert wird die AUSWAHL (Vorgabe "kein Schema", ein
+    // neu angelegtes Schema ist nicht von selbst dabei). Der Block erscheint
+    // nur fuer Benutzer, die fuer den SQL-Assistenten freigegeben sind –
+    // dieselbe Schranke wie der SQL-Teil der Eingabeleiste (/api/sql/status).
+    let _sqlDefEintraege = null;   // Schemata im Dialog, null = nicht freigegeben/nicht ladbar
+    let _sqlDefGeladen = false;    // Vorauswahl vom Server gelesen?
+
+    // Vorauswahl lesen ([] bei Fehler: dann gilt die Vorgabe "kein Schema").
+    async function _sqlDefLaden() {
+        try {
+            const r = await fetch('/api/chat/sql-default', { headers: _authHdr() });
+            const d = await r.json();
+            if (d && d.ok && Array.isArray(d.an)) return d.an.filter(x => typeof x === 'string');
+        } catch (e) { /* aelteres Backend / Netzfehler */ }
+        return [];
+    }
+
+    async function _sqlDefZeichnen() {
+        const block = $('chs-sql-block');
+        const box = $('chs-sql-list');
+        _sqlDefEintraege = null;
+        _sqlDefGeladen = false;
+        if (!block || !box) return;
+        let liste = null;
+        try {
+            if (window.SqlSchemaFilter && window.SqlSchemaFilter.loadSchemata) {
+                liste = await window.SqlSchemaFilter.loadSchemata();
+            }
+        } catch (e) { liste = null; }
+        if (!liste) { block.hidden = true; box.innerHTML = ''; return; }
+        block.hidden = false;
+        if (!liste.length) {
+            box.innerHTML = '<div class="chs-kb-empty">' + escapeHtml(window.t('sqlfilter.empty')) + '</div>';
+            return;
+        }
+        // Fail-safe wie bei den Wissensgruppen: ohne gelesene Vorauswahl wird
+        // beim Speichern nichts geschrieben (sonst loeschte ein Speichern eine
+        // vorhandene Einstellung, die niemand gesehen hat).
+        let an = [];
+        try {
+            const r = await fetch('/api/chat/sql-default', { headers: _csHeaders() });
+            const d = await r.json();
+            if (d && d.ok && Array.isArray(d.an)) { an = d.an; _sqlDefGeladen = true; }
+        } catch (e) { /* bleibt ungeladen */ }
+        _sqlDefEintraege = liste;
+        const anSet = new Set(an);
+        box.innerHTML = liste.map(s =>
+            '<label class="chs-kb-row"><input type="checkbox" value="' + escapeHtml(s.id) + '"' +
+            (anSet.has(s.id) ? ' checked' : '') + (_sqlDefGeladen ? '' : ' disabled') + '>' +
+            '<span class="chs-kb-name">' + escapeHtml(s.name) + '</span></label>'
+        ).join('') + (_sqlDefGeladen ? '' :
+            '<div class="chs-hint is-warn">' + escapeHtml(window.t('chat.sqldef_load_failed')) + '</div>');
     }
 
     function _kbDefSetzeAlle(an) {
@@ -3437,6 +3497,21 @@
                     if (d && d.ok) _kbDefOff = new Set(Array.isArray(d.off) ? d.off : []);
                     else fehler.push(window.t('chat.kbdef_heading'));
                 } catch (e) { fehler.push(window.t('chat.kbdef_heading')); }
+            }
+            // (3) SQL-Schema-Vorauswahl – NUR wenn Liste UND Vorauswahl vorlagen
+            const sqlBox = $('chs-sql-list');
+            if (_sqlDefEintraege && _sqlDefGeladen && sqlBox) {
+                const an = Array.from(sqlBox.querySelectorAll('input[type=checkbox]'))
+                    .filter(cb => cb.checked).map(cb => cb.value);
+                try {
+                    const r = await fetch('/api/chat/sql-default', {
+                        method: 'PUT',
+                        headers: _csHeaders({ 'Content-Type': 'application/json' }),
+                        body: JSON.stringify({ an: an })
+                    });
+                    const d = await r.json();
+                    if (!d || !d.ok) fehler.push(window.t('chat.sqldef_heading'));
+                } catch (e) { fehler.push(window.t('chat.sqldef_heading')); }
             }
             if (st) {
                 st.textContent = fehler.length
@@ -3755,9 +3830,17 @@
             else if (_chatHistory.length === 0) _kbFilter.setSelection(await _kbDefAlsAuswahl());
             else _kbFilter.setSelection(null);
         }
-        // SQL-Schemata: gespeicherte Auswahl der Sitzung, sonst KEIN Schema –
-        // auch fuer alte Sitzungen (Vorgabe "kein Schema").
-        if (_sqlFilter) _sqlFilter.setSelection((_sdata && _sdata.sql_schemata) || []);
+        // SQL-Schemata: gespeicherte Auswahl der Sitzung; ein FRISCHER Chat
+        // bekommt die Vorauswahl aus den Chat-Einstellungen (Zahnrad, Vorgabe
+        // dort "kein Schema"); alte Sitzungen mit Verlauf ohne Auswahl bleiben
+        // ohne Schema. Fehlt `sql_schemata_set` (aelteres Backend), zaehlt eine
+        // nicht leere gespeicherte Liste als gesetzt – sonst ginge sie verloren.
+        if (_sqlFilter) {
+            const _sqGes = (_sdata && Array.isArray(_sdata.sql_schemata)) ? _sdata.sql_schemata : [];
+            if (_sdata && (_sdata.sql_schemata_set || _sqGes.length)) _sqlFilter.setSelection(_sqGes);
+            else if (_chatHistory.length === 0) _sqlFilter.setSelection(await _sqlDefLaden());
+            else _sqlFilter.setSelection([]);
+        }
         // Gewaehltes KI-Profil dieser Sitzung wiederherstellen + aktivieren
         if (_profSel && _sdata && _sdata.profile_id) _profSel.setSelected(_sdata.profile_id, { activate: true });
         // Denktiefe dieses Chats (oder die Vorgabe des Benutzers) in den Pulldown.

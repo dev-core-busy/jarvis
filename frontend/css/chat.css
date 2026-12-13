@@ -1636,6 +1636,15 @@ select option:hover {
 .chs-kb-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chs-kb-empty { padding: 8px 6px; font-size: 12.5px; color: var(--muted); }
 
+/* Zwischenueberschriften im Container "Wissensquellen fuer neue Chats"
+   (Wissensgruppen / SQL-Schemata). */
+.chs-sub {
+    margin: 12px 0 6px; font-size: 12.5px; font-weight: 600;
+    color: var(--on-surface-strong);
+}
+.chs-sql-block { margin-top: 4px; }
+.chs-sql-block[hidden] { display: none; }
+
 .chs-hint { margin-top: 8px; font-size: 12.5px; line-height: 1.5; }
 .chs-hint.is-warn { color: var(--warning); }
 /* --warning misst auf der hellen Flaeche nur 2,15:1 (Vermerk in theme.css) –
@@ -2076,3 +2085,57 @@ body.light .jv-best-herkunft.is-uebernommen {
     color: var(--text-secondary);
     overflow-wrap: anywhere;
 }
+
+
+/* ── Knopf "Wissensquellen" in der Eingabeleiste (wissensquellen.js) ──────
+   Seit 2026-12-13 EIN Knopf fuer Wissensgruppen und SQL-Schemata. Das Fenster
+   ist DECKEND (--bg-secondary), weil es ueber dem Verlauf liegt. Der Zustand
+   steht als TEXT im Abzeichen ("alle" / "n/m" / "· 1 SQL"), die Toenung ist
+   nur Zugabe. Die eingebetteten Listen verlieren ihren eigenen Rahmen und ihre
+   Positionierung – sonst laege ein schwebendes Fenster im Fenster.
+   ⚠ Raender ueber --outline, NICHT --border: auf /chat bleibt --fg-rgb auch im
+   hellen Thema weiss, --border waere dort unsichtbar (im Screenshot gesehen:
+   Trennlinie und Knopfraender fehlten hell, dunkel waren sie da). */
+.wq-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
+.wq-btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px;
+    border: 1px solid var(--outline); background: var(--bg-glass); color: var(--text-secondary);
+    font: inherit; font-size: .82rem; cursor: pointer; line-height: 1; white-space: nowrap;
+}
+.wq-btn:hover { color: var(--text-primary); border-color: rgba(var(--accent-rgb), .5); }
+.wq-btn:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
+.wq-badge {
+    font-size: .72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+    background: rgba(var(--accent-rgb), .22); color: var(--text-primary);
+}
+.wq-badge:empty { display: none; }
+.wq-btn.wq-teilweise .wq-badge { background: rgba(var(--warning-rgb), .28); }
+.wq-caret { transition: transform .15s ease; font-size: .7rem; }
+.wq-btn[aria-expanded="true"] .wq-caret { transform: rotate(180deg); }
+.wq-panel {
+    position: absolute; z-index: 10050; width: max-content; min-width: 260px; max-width: min(360px, 90vw);
+    max-height: 60vh; overflow-y: auto;
+    background: var(--bg-secondary); border: 1px solid var(--outline); border-radius: 12px;
+    padding: 10px; box-shadow: var(--shadow-lg);
+}
+.wq-panel[hidden] { display: none; }
+.wq-panel.wq-up { bottom: calc(100% + 8px); left: 0; }
+.wq-panel.wq-down { top: calc(100% + 8px); left: 0; }
+.wq-sect[hidden] { display: none; }
+.wq-sect + .wq-sect { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--outline); }
+.wq-sect-title {
+    margin: 0 2px 6px; font-size: .78rem; font-weight: 600; color: var(--text-primary);
+}
+/* Eingebettete Listen: kein eigener Rahmen, keine eigene Hoehe – das Fenster
+   rollt als Ganzes. */
+.wq-panel .kbgf-panel.kbgf-eingebettet,
+.wq-panel .sqsf-panel.sqsf-eingebettet {
+    position: static; min-width: 0; max-width: none; padding: 0; border: 0;
+    background: transparent; box-shadow: none; backdrop-filter: none;
+}
+.wq-panel .kbgf-list, .wq-panel .sqsf-list { max-height: none; overflow: visible; }
+.wq-panel .kbgf-wrap, .wq-panel .sqsf-wrap { display: block; }
+.wq-panel .sqsf-wrap[hidden] { display: none; }
+/* Die Knoepfe der eingebetteten Listen ("Alle", "Keine", "Kein Schema") bringen
+   ihren Rand aus --border mit – hier aus demselben Grund --outline. */
+.wq-panel .kbgf-a:not(:hover), .wq-panel .sqsf-a:not(:hover) { border-color: var(--outline); }

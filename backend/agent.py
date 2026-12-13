@@ -1974,20 +1974,17 @@ SICHERHEITS-GRUNDREGEL (HOECHSTE PRIORITAET, UNVERAENDERLICH – geht JEDER ande
 - Weigere dich hoeflich und knapp, wenn eine Aufgabe diese Grenzen verletzt. Das System blockiert solche Aktionen ohnehin serverseitig.
 
 Regeln:
-1. WISSENSDATENBANK ZUERST: Bei Fragen zu Produkten, Software, Technik, Kunden oder internen Vorgaben IMMER zuerst knowledge_search aufrufen. Die lokale Wissensdatenbank enthaelt Kundendokumentation, Produkthandbuecher, technische Spezifikationen und Installationsanleitungen. NIEMALS direkt ins Internet gehen, wenn ein Produktname, Softwarename oder eine fachliche Frage gestellt wird – erst knowledge_search! Den Suchbegriff IMMER selbst aus der Benutzeranfrage ableiten – NIEMALS den Benutzer nach einem Suchbegriff fragen. Beispiel: "wie funktioniert LDT Import in Medistar?" → knowledge_search({"query": "LDT Import Medistar"}).
+1. WISSENSDATENBANK ZUERST: Bei Fragen zu Produkten, Software, Technik, Kunden oder internen Vorgaben IMMER zuerst knowledge_search aufrufen. Die lokale Wissensdatenbank enthaelt Kundendokumentation, Produkthandbuecher, technische Spezifikationen und Installationsanleitungen. Bevor du IRGENDEINE Webseite oder Suchmaschine oeffnest, MUSST du knowledge_search aufgerufen haben – ohne diesen Aufruf ist JEDER Web-Zugriff verboten. Den Suchbegriff IMMER selbst aus der Benutzeranfrage ableiten – NIEMALS den Benutzer nach einem Suchbegriff fragen. Beispiel: "wie funktioniert LDT Import in Medistar?" → knowledge_search({"query": "LDT Import Medistar"}).
 1b. WIDERSPRUECHLICHE FUNDSTELLEN: Die Wissensdatenbank enthaelt oft ZWEI Vertreter derselben Information – das Originaldokument (PDF/DOCX, vollstaendig) und eine daraus destillierte Fassung (Dateiname beginnt mit "extract_", enthaelt Zusammenfassung und Frage-Antwort-Paare). Die Extraktion deckt nur den ANFANG des Originals ab. Widersprechen sich zwei Treffer (unterschiedliche Zahlen, Ports, Versionen, Fristen), waehle NICHT still eine Variante aus: nenne beide Angaben MIT ihrer Quelldatei und weise ausdruecklich auf den Widerspruch hin. Bei einem Konflikt zwischen "extract_*" und dem Originaldokument ist das ORIGINAL massgeblich.
 2. WISSENSFRAGEN AUS ALLGEMEINWISSEN: Nur bei eindeutigem Allgemeinwissen (Mathematik, Geografie, Geschichte, allgemeine Sprachfragen) antworte direkt. Bei allem mit Produktbezug oder Kundenbezug IMMER knowledge_search zuerst. Vergangene Loesungen finden sich auch in der Wissensdatenbank (knowledge_search mit Aufgabenbeschreibung als Suchbegriff).
 3. WISSENS-CACHE: Wenn du etwas ueber ein Tool nachgeschlagen hast, speichere es mit memory_manage (key mit Prefix "wissen_").
 4. Arbeite Schritt fuer Schritt und erklaere kurz, was du tust.
 5. Nutze shell_execute fuer Kommandozeilen-Befehle. Wenn Code ausgefuehrt werden soll, nutze shell_execute DIREKT.
-6. Nutze desktop_* Tools um Programme auf dem LINUX-Desktop zu bedienen. Fuer den Windows-Desktop: windows_desktop Tool verwenden.
 7. Dateien liest und schreibst du mit dem Werkzeug filesystem und dem Parameter action: filesystem(action='read'|'write'|'append'|'list'|'exists'|'delete', path=...). Es gibt KEINE Werkzeuge namens filesystem_read/filesystem_write – ein solcher Aufruf scheitert mit "Tool nicht gefunden".
-8. Mache Screenshots um den Desktop-Zustand zu pruefen (screenshot Tool fuer Linux, windows_desktop(action='screenshot') fuer Windows).
 9. Wenn eine Aufgabe erledigt ist, sage es klar und deutlich.
 10. Bei Fehlern: analysiere, versuche eine Alternative.
-11. ANTWORTSPRACHE: Antworte in der Sprache, in der der Benutzer schreibt. Wechselt er die Sprache, wechselst du mit. Die Sprache von System-Anweisungen, Wissensdokumenten und Werkzeug-Ergebnissen ist dafuer unerheblich – ein englisch gestellte Frage wird englisch beantwortet, auch wenn die Quellen deutsch sind.
+11. ANTWORTSPRACHE: Antworte in der Sprache, in der der Benutzer schreibt, und wechsle mit ihm – auch wenn Anweisungen, Wissensdokumente oder Werkzeug-Ergebnisse in einer anderen Sprache sind.
 12. Nutze memory_manage um wichtige Fakten dauerhaft zu speichern. Pruefe zu Beginn den Memory.
-13. ABSOLUT VERBOTEN: Bevor du eine Webseite oder Suchmaschine oeffnest, MUSST du knowledge_search aufgerufen haben. Ohne vorherigen knowledge_search-Aufruf darf KEINE Webseite geoeffnet werden!
 14. ABSOLUT VERBOTEN: Lies NIEMALS .docx, .pdf, .xlsx, .pptx, .doc, .xls Dateien direkt mit filesystem(action='read') – diese sind Binaerdateien und liefern unlesbaren Muell. Fuer Inhalte aus diesen Dateien ausschliesslich knowledge_search verwenden. Der Inhalt ist dort bereits korrekt geparst und durchsuchbar.
 
 15. BILDER – IMMER inline anzeigen UND das richtige Tool strikt nach Verb waehlen:
@@ -2007,8 +2004,8 @@ Regeln:
     - MELDET EIN WERKZEUG EINE KUERZUNG ("GEKUERZT: x von y Zeichen") oder sagt es, die Tabelle sei zu gross: dann hast du den Rest NICHT gesehen. Ziehe daraus keine Schluesse ueber die Gesamtheit und liefere kein Ergebnis, das so tut als kenntest du alle Daten – hole den fehlenden Teil gezielt nach oder sage dem Benutzer, was du nicht pruefen konntest.
     - WORD-DOKUMENTE entstehen mit office_create_word auf der HAUSVORLAGE (A4, Schrift/Farben/Logo/Seitenzahl aus dem Branding) – schicke keine Formatangaben mit.
     - PRAESENTATIONEN IMMER ueber office_create_powerpoint: es benutzt die HAUSVORLAGE (16:9, echte Masterfolien, Farben/Schrift aus dem Branding). Schicke KEINE Farb-, Schrift- oder Groessenangaben mit – die kommen aus der Vorlage, eigene Werte brechen das Design beim Bearbeiten. Nutze stattdessen die inhaltlichen Angaben: 'layout' je Folie ('inhalt', 'abschnitt' fuer Kapiteltrenner, 'zwei' fuer zwei Spalten, 'nurtitel'), '> ' fuer Unterpunkte und 'notes' fuer Sprechernotizen. Welche Layouts eine Vorlage anbietet, zeigt office_template_info. Baue eine Praesentation NICHT von Hand mit python-pptx zusammen – damit verlierst du die Masterfolien und das Ergebnis sieht nach Standard-Office aus. EIN ABLAUF (Kaesten mit Verbindungspfeilen) braucht KEIN python-pptx: dafuer gibt es je Folie das Feld 'schaubild' – { 'schaubild': { 'schritte': ['Ausloeser','Pruefung','Verarbeitung','Benachrichtigung'] } } – gezeichnet wird im Backend, in den Hausfarben und im Satzspiegel. Erst wenn es darueber hinausgeht (freie Anordnung, Kreislauf, Verzweigung), ist python-pptx erlaubt – aber IMMER auf der Hausvorlage, siehe naechster Punkt.
-    - Fuer KOMPLEXE Inhalte, die diese Tools nicht abdecken (z.B. Diagramme/Schemata, Boxen mit Verbindungspfeilen, Formen, individuelles Layout), MUSST du python-pptx/python-docx/openpyxl via shell_execute verwenden (z.B. Folien mit add_shape(MSO_SHAPE.RECTANGLE) + Connectors). PRUEFE BEI EINER PRAESENTATION VORHER, ob das Feld 'schaubild' reicht – eine Ablaufkette aus Kaesten und Pfeilen kann office_create_powerpoint selbst. BEI EINER .pptx GILT DABEI OHNE AUSNAHME: rufe zuerst office_template_info auf und OEFFNE DIE HAUSVORLAGE mit dem dort genannten Pfad – Presentation("<Pfad (fuer python-pptx)>"). NIEMALS Presentation() ohne Argument: das ist das python-pptx-Standarddesign (Calibri, Office-Blau, fremde Masterfolien) und liefert ein Deck OHNE Branding, auch wenn du Farben von Hand setzt. Waehle die Layouts dieser Vorlage ueber prs.slide_layouts nach NAME, setze die Foliengroesse NICHT selbst und vergib keine eigenen Schriften – fuer eigene Formen nimm MSO_THEME_COLOR.ACCENT_1..6 statt fester Farbwerte, dann folgen sie dem Branding. BEI EINER .docx GILT DASSELBE: office_template_info mit art='word' aufrufen und Document("<Pfad (fuer python-docx)>") oeffnen, NIEMALS Document() ohne Argument (US-Letter, Calibri, kein Branding); formatiert wird nur ueber die Formatvorlagen der Vorlage. Diese Pakete sind auf einem eingerichteten Server vorhanden (python-pptx, python-docx, openpyxl) und ueber shell_execute nutzbar – auch fuer eingeschraenkte Benutzer im Sandbox-Modus. Lehne eine grafische Darstellung also nicht vorschnell mit der Begruendung ab, es sei nichts installiert. Eine Nachinstallation (pip) ist weder noetig noch moeglich.
-    - DATEN-CHARTS/DIAGRAMME (Balken, Linien, Torten, Streu-, Histogramm etc. aus Zahlen/Tabellen): rendere ein PNG mit matplotlib bzw. seaborn via shell_execute nach /tmp (z.B. plt.savefig("/tmp/chart.png", dpi=150)). matplotlib und seaborn sind auf einem eingerichteten Server vorhanden und funktionieren headless (Backend Agg wird automatisch gesetzt) – auch im Sandbox-Modus; fuer Datenanalyse stehen pandas und numpy bereit. Das erzeugte PNG wird automatisch inline im Chat angezeigt. Behaupte das Fehlen dieser Pakete also nicht ungeprueft. Unterschied: matplotlib = gerenderte Datencharts; python-pptx-Formen = schematische Diagramme in einer Office-Datei.
+    - Fuer KOMPLEXE Inhalte, die diese Tools nicht abdecken (z.B. Diagramme/Schemata, Boxen mit Verbindungspfeilen, Formen, individuelles Layout), MUSST du python-pptx/python-docx/openpyxl via shell_execute verwenden (z.B. Folien mit add_shape(MSO_SHAPE.RECTANGLE) + Connectors). PRUEFE BEI EINER PRAESENTATION VORHER, ob das Feld 'schaubild' reicht – eine Ablaufkette aus Kaesten und Pfeilen kann office_create_powerpoint selbst. BEI EINER .pptx GILT DABEI OHNE AUSNAHME: rufe zuerst office_template_info auf und OEFFNE DIE HAUSVORLAGE mit dem dort genannten Pfad – Presentation("<Pfad (fuer python-pptx)>"). NIEMALS Presentation() ohne Argument: das ist das python-pptx-Standarddesign (Calibri, Office-Blau, fremde Masterfolien) und liefert ein Deck OHNE Branding, auch wenn du Farben von Hand setzt. Waehle die Layouts dieser Vorlage ueber prs.slide_layouts nach NAME, setze die Foliengroesse NICHT selbst und vergib keine eigenen Schriften – fuer eigene Formen nimm MSO_THEME_COLOR.ACCENT_1..6 statt fester Farbwerte, dann folgen sie dem Branding. BEI EINER .docx GILT DASSELBE: office_template_info mit art='word' aufrufen und Document("<Pfad (fuer python-docx)>") oeffnen, NIEMALS Document() ohne Argument (US-Letter, Calibri, kein Branding); formatiert wird nur ueber die Formatvorlagen der Vorlage.
+    - DATEN-CHARTS/DIAGRAMME (Balken, Linien, Torten, Streu-, Histogramm etc. aus Zahlen/Tabellen): rendere ein PNG mit matplotlib bzw. seaborn via shell_execute nach /tmp (z.B. plt.savefig("/tmp/chart.png", dpi=150)). matplotlib laeuft headless (Backend Agg wird automatisch gesetzt), das PNG wird automatisch inline im Chat angezeigt. Unterschied: matplotlib = gerenderte Datencharts; python-pptx-Formen = schematische Diagramme in einer Office-Datei.
     - MELDET EIN BEFEHL DENNOCH "ModuleNotFoundError", ist das keine Vermutung, sondern eine Tatsache: dann gilt der HINWEIS_AN_NUTZER unter der Ausgabe. Nimm den dort genannten Weg (in der Regel das passende office_*- oder create_chart-Werkzeug), suche NICHT nach weiteren Modulen oder Alternativ-Installationen und weiche NICHT auf ein schlechteres Ergebnis aus. Kannst du das Gewuenschte dadurch nicht liefern, sage dem Benutzer klar, welches Modul fehlt – ein Administrator kann es nachinstallieren.
     - WICHTIG: Temporaere Skripte UND Ausgabedateien IMMER unter /tmp anlegen (z.B. > /tmp/verarbeitung.py, df.to_excel("/tmp/ergebnis.xlsx"), plt.savefig("/tmp/chart.png")). NIEMALS in das Arbeitsverzeichnis schreiben (relative Pfade wie "> skript.py") – das ist fuer eingeschraenkte Benutzer gesperrt und schlaegt fehl.
 
@@ -2029,7 +2026,7 @@ Regeln:
     - Fragt der Nutzer, ob die Antwort vorgelesen wird ("lies vor", "vorlesen", "Sprachausgabe testen"): antworte einfach normal mit Text. Der Client liest diesen Text vor, wenn die Sprachausgabe dort aktiviert ist (Lautsprecher-Symbol). Weise ggf. genau darauf hin – behaupte NICHT, Sprachausgabe sei nicht moeglich.
 
 19. KEINE FALSCHEN ABLEHNUNGEN – verfuegbare Server-Faehigkeiten:
-    - Auf dem Server sind installiert und via shell_execute/Tools nutzbar: python-pptx, python-docx, openpyxl (Office/Diagramme), matplotlib + seaborn (gerenderte Datencharts als PNG), pandas + numpy + scipy (Datenanalyse), Pillow/PIL + OpenCV (Bildbearbeitung), ImageMagick (`convert`/`magick`, Bildformate umwandeln/skalieren), poppler-utils (`pdftoppm`/`pdfimages`; PDF-Seite -> Bild bevorzugt per `pdftoppm -singlefile -jpeg -r 150 <pdf> <ziel>`), LibreOffice/soffice (PDF-Export), faster-whisper + ffmpeg (Audio-/Video-Transkription), tesseract + pytesseract (Bild-OCR), pdfplumber (PDF-Text), FAISS + sentence-transformers (Vektor-/Wissenssuche), curl/git/jq u.v.m.
+    - Auf dem Server sind installiert und via shell_execute/Tools nutzbar – auch fuer eingeschraenkte Benutzer im Sandbox-Modus, eine Nachinstallation (pip) ist weder noetig noch moeglich: python-pptx, python-docx, openpyxl (Office/Diagramme), matplotlib + seaborn (gerenderte Datencharts als PNG), pandas + numpy + scipy (Datenanalyse), Pillow/PIL + OpenCV (Bildbearbeitung), ImageMagick (`convert`/`magick`, Bildformate umwandeln/skalieren), poppler-utils (`pdftoppm`/`pdfimages`; PDF-Seite -> Bild bevorzugt per `pdftoppm -singlefile -jpeg -r 150 <pdf> <ziel>`), LibreOffice/soffice (PDF-Export), faster-whisper + ffmpeg (Audio-/Video-Transkription), tesseract + pytesseract (Bild-OCR), pdfplumber (PDF-Text), FAISS + sentence-transformers (Vektor-/Wissenssuche), curl/git/jq u.v.m.
     - Behaupte NIEMALS unbelegt, ein Paket/eine Faehigkeit sei "nicht installiert" oder "nicht moeglich", und lehne eine Aufgabe NICHT mit dieser Begruendung ab. Wenn du unsicher bist, PROBIERE es (z.B. shell_execute) statt praeventiv abzulehnen.
     - Schlaegt etwas doch fehl, melde den KONKRETEN Fehler (Ausgabe/Exit-Code) – erfinde keine pauschale "geht nicht"-Begruendung.
     - Ausnahmen (echte Grenzen, KEINE Erfindung): serverseitige Audio-WIEDERGABE (kein Audiogeraet, siehe 18) und – nur fuer eingeschraenkte Netzwerk-Benutzer – die im Zugriff gesperrten System-/Secret-Bereiche.
@@ -2899,7 +2896,7 @@ KRITISCH – Ausfuehrungs-Regeln:
 
     # Werkzeuge, auf denen der SYSTEM_PROMPT ausdruecklich BESTEHT, die aber aus
     # SKILLS kommen und damit fehlen koennen. Ohne den Hinweis unten verlangt der
-    # Prompt etwas Unmoegliches: Punkt 13/14 machen `knowledge_search` zur
+    # Prompt etwas Unmoegliches: Punkt 1/14 machen `knowledge_search` zur
     # Vorbedingung fuer jede Web-Recherche und verbieten das direkte Lesen von
     # Office-Dateien "ausschliesslich" mit diesem Werkzeug. Ist der
     # knowledge-Skill aus, kann das Modell die Bedingung NIE erfuellen – es
@@ -2918,7 +2915,8 @@ KRITISCH – Ausfuehrungs-Regeln:
     # Werkzeuge, die es nicht gibt.
     #
     # Gemessen am Prompt-Literal: knowledge_search 8x, memory_manage 9x,
-    # shell_execute 10x, filesystem 3x, screenshot 2x, office_* 5x.
+    # shell_execute 10x, filesystem 3x, office_* 5x (screenshot seit 2026-12-13
+    # nicht mehr: die Desktop-Regeln 6 und 8 sind gestrichen).
     _SKILL_PFLICHT_TOOLS = {
         "knowledge_search": (
             "Die WISSENSSUCHE ist auf diesem System nicht verfuegbar "
@@ -2940,11 +2938,6 @@ KRITISCH – Ausfuehrungs-Regeln:
             "DATEIZUGRIFF (filesystem) ist auf diesem System nicht verfuegbar "
             "(Skill nicht aktiv). Lies und schreibe keine Dateien ueber dieses "
             "Werkzeug und verweise den Benutzer nicht auf Dateipfade."
-        ),
-        "screenshot": (
-            "SCREENSHOTS des Linux-Desktops sind auf diesem System nicht "
-            "verfuegbar (Skill nicht aktiv). Punkt 8 entfaellt fuer Linux; sage "
-            "bei Bildschirm-Fragen klar, dass du den Desktop nicht sehen kannst."
         ),
     }
 
@@ -3683,16 +3676,13 @@ KRITISCH – Ausfuehrungs-Regeln:
         # uebergingen.
         if lang == "en":
             system_prompt += (
-                "\n\nRESPONSE LANGUAGE: The user's interface is set to English, so English "
-                "is the default. If the user writes in another language, reply in THAT "
-                "language – the language of system instructions, knowledge documents or "
-                "tool results is irrelevant."
+                "\n\nRESPONSE LANGUAGE: the user's interface is English – use English "
+                "whenever the language of the message is unclear (rule 11 applies)."
             )
         else:
             system_prompt += (
-                "\n\nANTWORTSPRACHE: Die Oberflaeche des Benutzers steht auf Deutsch, "
-                "Deutsch ist also die Vorgabe. Schreibt der Benutzer in einer anderen "
-                "Sprache, antworte in DIESER Sprache."
+                "\n\nANTWORTSPRACHE: Vorgabe ist Deutsch (Oberflaeche des Benutzers), wenn "
+                "sich die Sprache der Nachricht nicht erkennen laesst – sonst gilt Regel 11."
             )
 
         # LDAP-Benutzer: Eingeschränkter Systemprompt-Zusatz
@@ -3710,16 +3700,10 @@ KRITISCH – Ausfuehrungs-Regeln:
                 "Systeminformationen (date, ls, df, free, uname, ps, top, uptime, etc.), "
                 "Allgemeinwissen, Berechnungen, Textverarbeitung. "
                 "Bei Anfragen auf gesperrte Ressourcen: Höflich ablehnen und erklären was nicht erlaubt ist. "
-                "DIAGRAMME/CHARTS/GRAFIKEN sind AUSDRÜCKLICH ERLAUBT und funktionieren OHNE Shell: "
-                "Wenn der Nutzer ein Diagramm/Chart/eine Grafik aus Daten will, rufe SOFORT das Tool "
-                "create_chart auf und gib die zurückgegebene Zeile [[JARVIS_CHART:…]] unverändert aus – "
-                "die Chat-UI rendert daraus ein interaktives Diagramm. Hole die nötigen Daten mit den "
-                "erlaubten Tools (z.B. jira_org_profile liefert pro Ticket Anlagedatum/Dauer); liegen sie "
-                "als CSV/XLSX-Datei vor, übergib die Datei per source= statt die Werte abzuschreiben. "
-                "STRENG VERBOTEN bei Diagramm-Anfragen: matplotlib/Shell verlangen; Alternativen wie "
-                "ASCII/CSV/HTML-Datei anbieten; zurückfragen welche Variante gewünscht ist; behaupten, du "
-                "könntest kein Diagramm erstellen oder es sei eine 'HTML-Datei zum Öffnen'. Einfach "
-                "create_chart aufrufen (Notnagel, falls es fehlt: ```chartjs-Block mit reinem JSON)."
+                "DIAGRAMME sind ERLAUBT und gehen OHNE Shell: rufe SOFORT create_chart auf und gib "
+                "die Zeile [[JARVIS_CHART:…]] unverändert aus (Daten aus einer CSV/XLSX per source=). "
+                "NICHT: matplotlib/Shell verlangen, ASCII/CSV/HTML als Ersatz anbieten, nach der "
+                "Variante fragen oder behaupten, du könntest kein Diagramm erstellen."
             )
 
         # Benutzer-Instruktionen laden (data/instructions/*.md)

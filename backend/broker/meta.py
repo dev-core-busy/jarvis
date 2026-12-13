@@ -297,6 +297,44 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
                      detail=(url + " " + str(erg.get("meldung", ""))).strip()[:200], peer=peer)
         return erg
+    # ── Jira-Erweiterung zentral verteilen (Regeln in erweiterung.py) ──
+    if op == "broker.erweiterung_status":
+        from backend.broker import erweiterung
+        return erweiterung.status()
+    # Einrichten mit Freigabe-Code: es legt fest, an welche Adresse die Erweiterung
+    # auf JEDEM Arbeitsplatz ihre Anmeldung schickt. Ausschalten schraenkt nur ein.
+    if op == "broker.erweiterung":
+        from backend.broker import erweiterung
+        aktion = str(args.get("aktion", ""))
+        if aktion not in ("einrichten", "aus"):
+            return {"ok": False, "meldung": f"Unbekannte Aktion: {aktion[:40]}"}
+        audit_key = f"{op}:{aktion}"
+        if aktion == "einrichten":
+            fehler = _nachweis(args, by, op, audit_key, peer)
+            if fehler:
+                return fehler
+            erg = erweiterung.einrichten(args.get("basis"), args.get("jira"))
+        else:
+            erg = erweiterung.aus()
+        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
+                     detail=str(erg.get("meldung", ""))[:200],
+                     info=f"basis={str(args.get('basis', ''))[:120]} jira={str(args.get('jira', ''))[:120]}"
+                     if aktion == "einrichten" else "", peer=peer)
+        return erg
+    # Paket neu bauen: OHNE Code, aber nur vom laufenden Dienst. Der Code stammt aus
+    # der Broker-Kopie, die Adressen aus dem root-eigenen Stand; der Dienst bestimmt
+    # nur Name, Farbe und Symbole.
+    if op == "broker.erweiterung_bauen":
+        from backend.broker import erweiterung
+        ok, grund = vom_dienst(peer)
+        if not ok:
+            policy.audit(by or "system", op, op, "abgewiesen", detail=grund, peer=peer)
+            return {"ok": False, "error": "Nur der Dienst darf das anfordern"}
+        erg = erweiterung.bauen(args.get("marke"), args.get("akzent"), args.get("symbole"))
+        if erg.get("neu") or not erg.get("ok"):
+            policy.audit(by or "system", op, op, "executed" if erg.get("ok") else "fehler",
+                         detail=str(erg.get("meldung", ""))[:200], peer=peer)
+        return erg
     # ── Programmcode gehoert root (Haertung D3, Regeln in code_schutz.py) ──
     if op == "broker.code_status":
         from backend.broker import code_schutz

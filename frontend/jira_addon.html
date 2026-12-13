@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="/static/vendor/clippy/clippy.css?v=1">
     <link rel="stylesheet" href="/static/css/avatar.css?v=11">
     <link rel="stylesheet" href="/static/css/update_widget.css?v=10">
-    <link rel="stylesheet" href="/static/css/jira_addon.css?v=18">
+    <link rel="stylesheet" href="/static/css/jira_addon.css?v=19">
 </head>
 <body>
 <script src="/static/js/theme_frueh.js?v=1"></script>
@@ -210,6 +210,22 @@
         <p class="ja-merk" data-i18n="jaddon.what_note">Abgeschickt wird in Jira, von Hand. {marke} schreibt nichts in ein Ticket.</p>
     </section>
 
+    <!-- Nur wenn der Administrator die Gruppenrichtlinie als aktiv gemeldet hat
+         (jira_addon.js::zentralBlock): dann entfallen Paket und Installation fuer
+         Chrome und Edge, und der Handweg darunter klappt zu. -->
+    <section class="ja-card" id="ja-zentral" hidden>
+        <h2 data-i18n="jaddon.z_h">1. Chrome und Edge: schon installiert</h2>
+        <p data-i18n-html="jaddon.z_p">Die Erweiterung kommt über die Firmenverwaltung auf deinen Arbeitsplatz und hält sich selbst aktuell. <b>Du musst nichts herunterladen und nichts installieren.</b></p>
+        <ol class="ja-steps">
+            <li data-i18n-html="jaddon.z_1">Über das <b>Puzzle-Symbol</b> rechts oben die Erweiterung an die Symbolleiste <b>anheften</b>.</li>
+            <li data-i18n-html="jaddon.z_2">Auf das Symbol klicken und einmal <b>anmelden</b>. Die {marke}-Adresse ist schon eingetragen.</li>
+        </ol>
+        <p class="ja-hint" data-i18n-html="jaddon.z_fehlt"><b>Noch nicht da?</b> Den Browser ganz schließen und neu öffnen. Fehlt sie dann noch, einmal am Rechner ab- und wieder anmelden. Hilft auch das nicht, wende dich an die Administration.</p>
+        <p class="ja-hint" data-i18n-html="jaddon.z_doppelt"><b>Steht sie zweimal da?</b> Dann hast du sie früher von Hand geladen. In <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) die alte entfernen – es ist die, die sich entfernen lässt.</p>
+    </section>
+
+    <details class="ja-hand" id="ja-hand" open>
+    <summary id="ja-hand-kopf" hidden data-i18n="jaddon.z_hand">Firefox oder Installation von Hand</summary>
     <section class="ja-card">
         <h2 data-i18n="jaddon.dl_h">1. Paket holen</h2>
         <p data-i18n="jaddon.dl_p">Es gibt zwei Pakete mit demselben Inhalt. Sie unterscheiden sich nur in einer Datei, weil Firefox einen anderen Hintergrundmechanismus verwendet als Chrome und Edge.</p>
@@ -271,8 +287,10 @@
         <p class="ja-hint" data-i18n="jaddon.setup_note">Die Anmeldung bleibt bestehen, bis du dich abmeldest oder das Zugangstoken serverseitig abläuft – ein Neustart des Browsers beendet sie nicht.</p>
     </section>
 
+    </details>
+
     <section class="ja-card">
-        <h2 data-i18n="jaddon.use_h">4. Benutzen</h2>
+        <h2 id="ja-use-h" data-i18n="jaddon.use_h">4. Benutzen</h2>
         <ol class="ja-steps">
             <li data-i18n-html="jaddon.use_1">Ein Jira-Ticket öffnen, sodass die Ticketnummer in der Adresszeile steht (<code>…/browse/ABC-1234</code>).</li>
             <li data-i18n-html="jaddon.use_2">Auf das Symbol klicken. Oben rechts im Fenster steht die erkannte Ticketnummer – steht dort nichts, ist der Tab kein Ticket.</li>
@@ -287,7 +305,7 @@
     </section>
 
     <section class="ja-card">
-        <h2 data-i18n="jaddon.view_h">5. Seitenleiste oder Fenster</h2>
+        <h2 id="ja-view-h" data-i18n="jaddon.view_h">5. Seitenleiste oder Fenster</h2>
         <p data-i18n-html="jaddon.view_p">Der Klick auf das Symbol öffnet die Erweiterung als <b>Seitenleiste</b> – so ist es voreingestellt, sofern der Browser Seitenleisten für Erweiterungen kennt (Chrome/Edge ab 114, Firefox ab 115). Sie bleibt offen, während du im Ticket liest und schreibst, und ihre <b>Breite lässt sich an der Kante ziehen</b>. Wer stattdessen das kleine Fenster möchte, nimmt unten den Haken bei <b>Als Seitenleiste öffnen</b> weg – dessen Größe gibt der Browser vor.</p>
         <ul class="ja-limits">
             <li data-i18n-html="jaddon.view_1">Der Schalter steht am unteren Rand und wirkt in beide Richtungen – umstellen geht jederzeit, auch aus der Leiste zurück zum Fenster. Eine einmal getroffene Wahl bleibt bestehen, auch wenn sie auf das Fenster lautet.</li>
@@ -354,9 +372,9 @@
 <script src="/static/js/sysload.js?v=13"></script>
 <script src="/static/js/theme.js?v=3"></script>
 <script src="/static/js/fusszeile.js?v=1"></script>
-<script src="/static/js/i18n.js?v=636"></script>
-<script src="/static/js/i18n_fr.js?v=110"></script>
-<script src="/static/js/i18n_nl.js?v=94"></script>
+<script src="/static/js/i18n.js?v=638"></script>
+<script src="/static/js/i18n_fr.js?v=112"></script>
+<script src="/static/js/i18n_nl.js?v=96"></script>
 <script src="/static/js/seite_breit.js?v=1"></script>
 <script src="/static/js/branding.js?v=31"></script>
 <script src="/static/js/sessions.js?v=12"></script>
@@ -365,6 +383,6 @@
 <script src="/static/js/activity.js?v=3"></script>
 <script src="/static/js/issues.js?v=17"></script>
 <script src="/static/js/zugang_sitzung.js?v=5"></script>
-<script src="/static/js/jira_addon.js?v=19"></script>
+<script src="/static/js/jira_addon.js?v=20"></script>
 </body>
 </html>

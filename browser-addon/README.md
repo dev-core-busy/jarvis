@@ -430,12 +430,28 @@ Die Felder leer zu lassen ist ein gültiger Zustand: dann bleibt es beim Downloa
 Der Pfad steht bewusst **nicht im Quelltext** – er ist hausintern, dieses Repo ist
 öffentlich, und auf einem anderen Server gibt es die Freigabe nicht.
 
-## Verteilen (Phase 2, noch nicht gebaut)
+## Zentral verteilen über die Gruppenrichtlinie (Chrome und Edge)
 
-* **Chrome/Edge:** `ExtensionInstallForcelist` per Gruppenrichtlinie, dazu eine selbst
-  gehostete `update_manifest.xml` und ein signiertes `.crx` auf dem Jarvis-Server.
-  Anders als beim Outlook-Add-in kommen Updates damit automatisch – Microsoft zieht ein
-  geändertes Add-in-Manifest nie nach, Chrome schon.
+Zusätzlich zu ZIP und Netzfreigabe, ab Werk **aus**: *Einstellungen → Jira → Browser Plugin
+Bereitstellung → Zentral verteilen*. Der Server signiert das Paket selbst und stellt es unter
+`/erweiterung/jira/updates.xml` und `/erweiterung/jira/jira.crx` bereit (ohne Anmeldung, der
+Browser fragt ohne Cookies; im Paket stehen dieser Server und die Jira-Adresse). Den Eintrag
+für die Richtlinie `ExtensionInstallForcelist` zeigt die Oberfläche fertig zum Kopieren.
+Danach installieren und aktualisieren die Browser die Erweiterung selbst.
+
+* Den Schlüssel legt der Root-Broker einmalig an: `/etc/jarvis/erweiterung-signatur.pem`.
+  Er bestimmt die Kennung der Erweiterung. **Geht er verloren, braucht die Richtlinie einen
+  neuen Eintrag** – er gehört in die Sicherung.
+* Jeder Server hat seinen eigenen Schlüssel, also eine eigene Kennung.
+* Wer die Erweiterung schon von Hand geladen hat, hat danach zwei: die alte entfernen, in der
+  neuen einmal anmelden.
+* Greift die Richtlinie, den Schalter **„Die Gruppenrichtlinie ist aktiv“** setzen: erst dann sagt
+  die Anleitung `/jira-addon` „schon installiert“. Gemerkt wird der Eintrag selbst; nach einer
+  neuen Adresse oder beim Ausschalten beschreibt sie von allein wieder den Weg von Hand.
+* Edge und Chrome nehmen die Richtlinie nur auf verwalteten Geräten an (AD-Mitglied).
+
+## Verteilen in Firefox (noch nicht gebaut)
+
 * **Firefox:** `ExtensionSettings` mit `install_url` auf die signierte XPI.
 
 ## Aufbau

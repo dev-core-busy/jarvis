@@ -221,6 +221,27 @@
         }
     }
 
+    /* Zentral verteilt: "schon installiert" zeigen, den Handweg (Paket, Installieren,
+     * Einrichten) zuklappen und die folgenden Schritte neu zaehlen. Ohne Auskunft bleibt
+     * der Handweg stehen – der geht immer. Beim Sprachwechsel bleibt der Klappzustand. */
+    var _zentral = null;
+    function zentralBlock(d) {
+        var an = !!(d && d.zentral_verteilt === true);
+        var hand = $('ja-hand');
+        if (!hand) return;
+        $('ja-zentral').hidden = !an;
+        $('ja-hand-kopf').hidden = !an;
+        if (an !== _zentral) hand.open = !an;
+        _zentral = an;
+        [['ja-use-h', 'jaddon.use_h', '4. Benutzen', '2. Benutzen'],
+         ['ja-view-h', 'jaddon.view_h', '5. Seitenleiste oder Fenster', '3. Seitenleiste oder Fenster']
+        ].forEach(function (z) {
+            var h = $(z[0]), key = z[1] + (an ? '_z' : '');
+            h.setAttribute('data-i18n', key);
+            h.textContent = T(key, an ? z[3] : z[2]);
+        });
+    }
+
     /* Der WIRKLICHE Stand der Werkzeug-Bereiche.
      *
      * Ohne Auskunft (aelterer Server, health nicht erreichbar) bleibt die Zeile
@@ -634,11 +655,13 @@
             var hd = h.ok ? await h.json() : null;
             zeigeAdresse(hd);
             paketBlock(hd);
+            zentralBlock(hd);
             bereicheBlock(hd);
         } catch (e) {
             zeigeAdresse(null);
             // Ohne Auskunft bleibt der Download – der funktioniert immer.
             paketBlock(null);
+            zentralBlock(null);
             bereicheBlock(null);
         }
 
@@ -678,7 +701,7 @@
             fetch('/api/jira/assist/health',
                   { headers: { 'Authorization': 'Bearer ' + token() } })
                 .then(function (r) { return r.ok ? r.json() : null; })
-                .then(function (d) { zeigeAdresse(d); paketBlock(d); bereicheBlock(d); })
+                .then(function (d) { zeigeAdresse(d); paketBlock(d); if (d) zentralBlock(d); bereicheBlock(d); })
                 .catch(function () {});
             // Pille und Hinweiskasten des Zugangs werden ebenfalls GERENDERT,
             // nicht per data-i18n uebersetzt – ohne diese Zeile blieben sie

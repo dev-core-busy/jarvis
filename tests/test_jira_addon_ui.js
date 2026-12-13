@@ -45,7 +45,8 @@ function section(t) { console.log("\n═══ " + t); }
 
 /** Laedt die Seite, laesst das Skript laufen und gibt das Ergebnis zurueck. */
 async function seite({ pfade = null, istAdmin = false, healthOk = true,
-                       healthWirft = false, zert = null, konto = null } = {}) {
+                       healthWirft = false, zert = null, konto = null, zentral = undefined,
+                       i18n = false } = {}) {
   const dom = new JSDOM(HTML, { url: "https://jarvis.test/jira-addon",
                                 runScripts: "outside-only" });
   const w = dom.window;
@@ -68,7 +69,8 @@ async function seite({ pfade = null, istAdmin = false, healthOk = true,
       if (!healthOk) return { ok: false, json: async () => ({}) };
       return { ok: true, json: async () => Object.assign({
         ok: true, jira_konfiguriert: true,
-        paket_pfade: pfade || { chrome: "", firefox: "" } }, zert || {}) };
+        paket_pfade: pfade || { chrome: "", firefox: "" },
+        zentral_verteilt: zentral }, zert || {}) };
     }
     if (p === "/api/jira/account" && konto) {
       return { ok: true, json: async () => ({ ok: true, account: konto }) };
@@ -80,6 +82,7 @@ async function seite({ pfade = null, istAdmin = false, healthOk = true,
   };
   const fehler = [];
   w.addEventListener("error", (e) => fehler.push(String(e.message)));
+  if (i18n) w.eval(I18N);
   w.eval(SITZUNG);   // vor dem Modul - wie das erste <script> der Seite
   try { w.eval(JS); } catch (e) { fehler.push("eval: " + e.message); }
   await new Promise((r) => setTimeout(r, 60));
@@ -505,6 +508,44 @@ section("Persoenliche Zugaenge abgeschaltet: 'Mein Jira-Zugang' entfaellt");
         sb && sb.style.display);
   check(aus.fehler.length === 0, "abgeschaltet: kein Skriptfehler", aus.fehler.join("; "));
   aus.w.close();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+section("Zentral verteilt: Chrome und Edge brauchen keine Installation");
+// ═══════════════════════════════════════════════════════════════════════════
+{
+  const g = (s, id) => s.w.document.getElementById(id);
+  for (const [name, lage] of [["nicht gemeldet", { zentral: false }], ["aelterer Server ohne Feld", {}],
+                              ["kein echtes Ja", { zentral: "false" }], ["ohne Auskunft", { healthWirft: true }]]) {
+    const s = await seite(lage);
+    check(g(s, "ja-zentral").hidden && g(s, "ja-hand").open && g(s, "ja-hand-kopf").hidden
+          && g(s, "ja-use-h").textContent.startsWith("4."), name + ": Handweg wie bisher, ohne Klappkopf");
+    s.w.close();
+  }
+  const z = await seite({ zentral: true, i18n: true });
+  check(z.fehler.length === 0, "zentral: kein Skriptfehler", z.fehler.join("; "));
+  check(!g(z, "ja-zentral").hidden && /nichts installieren/.test(g(z, "ja-zentral").textContent), "sagt: nichts zu installieren");
+  check(!g(z, "ja-hand").open && !g(z, "ja-hand-kopf").hidden, "Handweg zugeklappt, aber erreichbar");
+  check(["ja-paket", "ja-adresse"].every((id) => g(z, "ja-hand").contains(g(z, id)))
+        && g(z, "ja-hand").querySelector('[data-i18n="jaddon.inst_ff_h"]')
+        && !g(z, "ja-hand").contains(g(z, "ja-use-h")) && !g(z, "ja-hand").contains(g(z, "ja-zentral")),
+        "darin: Paket, Firefox, Adresse – nicht das Benutzen");
+  check(z.box.querySelectorAll("button").length === 2, "die Download-Knoepfe gibt es weiter (Firefox)");
+  check(g(z, "ja-use-h").textContent === "2. Benutzen" && g(z, "ja-view-h").textContent.startsWith("3."), "Schritte neu gezaehlt",
+        g(z, "ja-use-h").textContent);
+  g(z, "ja-hand").open = true;
+  z.w.setLang("en");
+  await new Promise((r) => setTimeout(r, 60));
+  check(/already installed/.test(g(z, "ja-zentral").textContent) && g(z, "ja-use-h").textContent.startsWith("2.")
+        && !/Benutzen/.test(g(z, "ja-use-h").textContent), "Sprachwechsel: uebersetzt, Zaehlung bleibt", g(z, "ja-use-h").textContent);
+  check(g(z, "ja-hand").open, "Sprachwechsel klappt nichts zu, was der Benutzer geoeffnet hat");
+  const echt = z.w.fetch;
+  z.w.fetch = async (u, o) => (String(u).indexOf("/assist/health") > 0 ? { ok: false, json: async () => ({}) } : echt(u, o));
+  z.w.setLang("de");
+  await new Promise((r) => setTimeout(r, 60));
+  check(!g(z, "ja-zentral").hidden && g(z, "ja-use-h").textContent === "2. Benutzen",
+        "Sprachwechsel ohne Antwort des Servers: der bekannte Stand bleibt", g(z, "ja-use-h").textContent);
+  z.w.close();
 }
 
 console.log("\n" + ok + " OK, " + fail + " FAIL");

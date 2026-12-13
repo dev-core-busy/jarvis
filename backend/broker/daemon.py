@@ -48,6 +48,9 @@ Meta-Operationen (Admin-UI), Regeln in backend/broker/meta.py:
 - broker.paketquelle_status – Paketquelle: zentraler Spiegel, Zertifikate (ohne Inhalt), Fremdquellen
 - broker.paketquelle    – {aktion: pruefen|speichern|aus, url, quellen, node, schluessel, ca, zert,
                           privat, nachweis}; speichern/aus nur mit Freigabe-Code (paketquelle.py)
+- broker.erweiterung_status – Jira-Erweiterung zentral verteilen: an, Kennung, Version, Adressen
+- broker.erweiterung    – {aktion: einrichten|aus, basis, jira, nachweis}; einrichten nur mit Freigabe-Code
+- broker.erweiterung_bauen – {marke, akzent, symbole}: signiertes Paket bauen, nur vom Dienst (erweiterung.py)
 - broker.mailversand_status – E-Mail-Versand: Postfix, Empfaenger, Relay, Quellen
 - broker.mailversand     – {aktion: einrichten|speichern|test, …}; ohne Freigabe-Code
 - broker.mail_melden     – {art, benutzer, kanal, muster, ip, anzahl}: Sicherheitsmeldung

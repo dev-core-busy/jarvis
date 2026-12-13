@@ -1314,25 +1314,10 @@ def _manifest_gebrandet(roh: str, basis: str = "") -> str:
         # Fail-safe: lieber das unveraenderte Manifest ausliefern als gar
         # keines – ohne Branding heisst die Erweiterung eben wie im Repo.
         return roh
-    m["name"] = "%s für Jira" % marke
-    m["description"] = ("Fasst das offene Jira-Ticket zusammen und schlägt "
-                        "eine Antwort an den Kunden vor.")
-
-    # ⚠ AUCH JEDES `default_title` – gemeldet 2026-09-02: "in
-    # fabrikam-jira-firefox.zip steht in der Titelleiste noch 'jarvis'".
-    # Zutreffend, und die Stelle ist nicht `name`: Firefox schreibt in die
-    # TITELLEISTE DER SEITENLEISTE den `sidebar_action.default_title`, und der
-    # blieb bei "Jarvis für Jira" stehen. Dasselbe gilt fuer den Tooltip am
-    # Symbol (`action.default_title`) in beiden Browsern.
-    #
-    # ALS REGEL UEBER ALLE BLOECKE, nicht als zwei fest verdrahtete Pfade: es
-    # sind heute `action` und `sidebar_action`, morgen kommt ein weiterer
-    # `*_action`-Block dazu – und der faellt bei einer gepflegten Liste still
-    # heraus. Genau so ist dieser Fehler entstanden: die Seitenleiste kam am
-    # 2026-08-30 dazu, das Branding kannte nur `name`.
-    for block in m.values():
-        if isinstance(block, dict) and block.get("default_title"):
-            block["default_title"] = m["name"]
+    # Name, Beschreibung und JEDES `default_title` (gemeldet 2026-09-02: die
+    # Titelleiste der Firefox-Seitenleiste sagte weiter "Jarvis") – die Regel
+    # steht in `addon_marke`, weil das signierte Paket der zentralen Verteilung
+    # (backend/broker/erweiterung.py) dieselbe braucht.
 
     # NICHT ANGETASTET: `browser_specific_settings.gecko.id`. Das ist eine
     # KENNUNG, kein Anzeigetext – Firefox unterscheidet Erweiterungen daran.
@@ -1345,13 +1330,12 @@ def _manifest_gebrandet(roh: str, basis: str = "") -> str:
     # `optional_host_permissions` BLEIBT daneben stehen: wer eine andere
     # Adresse eintraegt (zweite Instanz, Adresswechsel), kommt weiterhin ueber
     # die Nachfrage zum Ziel.
-    muster = host_muster(basis)
-    if muster:
-        m["host_permissions"] = [muster]
+    from backend import addon_marke  # noqa: PLC0415
+    addon_marke.manifest_eintragen(m, marke, [host_muster(basis)])
     return json.dumps(m, ensure_ascii=False, indent=2)
 
 
-_HEXFARBE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+from backend.addon_marke import HEXFARBE as _HEXFARBE  # noqa: E402
 
 
 def _popup_gebrandet(roh: str, basis: str = "") -> str:
@@ -1400,13 +1384,7 @@ def _popup_gebrandet(roh: str, basis: str = "") -> str:
     """
     import html  # noqa: PLC0415
 
-    def feld_setzen(text, name, wert):
-        """Belegt ``<meta name="…" content="">`` – oder laesst den Text stehen."""
-        if not wert:
-            return text
-        return re.sub(r'(<meta\s+name="%s"\s+content=")([^"]*)(")' % name,
-                      lambda m: "%s%s%s" % (m.group(1), wert, m.group(3)),
-                      text, count=1)
+    from backend.addon_marke import feld_setzen  # noqa: PLC0415
 
     # Fremdeingabe aus dem Branding-Formular → attributsicher.
     text = feld_setzen(roh, "marke",

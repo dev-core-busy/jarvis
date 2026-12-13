@@ -117,6 +117,8 @@ AUSNAHMEN: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/api/addin/diag"): ("oeffentlich", "Start-Diagnose des Outlook-Add-ins (vor der Anmeldung, nur Journal)"),
     ("GET", "/api/excel-addin/version"): ("oeffentlich", "Versionsabgleich des Add-ins"),
     ("GET", "/api/avatar/config"): ("selbst", "Avatar-Darstellung; prueft Sitzung/Schluessel im Rumpf"),
+    ("GET", "/erweiterung/jira/updates.xml"): ("oeffentlich", "Update-Auskunft fuer Chrome/Edge: der Browser fragt ohne Cookies; 404, solange aus"),
+    ("GET", "/erweiterung/jira/jira.crx"): ("oeffentlich", "Signiertes Paket der Jira-Erweiterung fuer Chrome/Edge (ohne Geheimnisse); 404, solange aus"),
     ("GET", "/api/vision/download/stream-tools"): ("oeffentlich", "Weiterleitung auf den oeffentlichen Download"),
     # ── prueft selbst ──
     ("POST", "/api/feedback"): ("selbst", "Sitzung oder Agent-Schluessel, auch im Rumpf (App-Clients)"),

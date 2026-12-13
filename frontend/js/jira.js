@@ -89,6 +89,7 @@
             this.loadConfig();
             this.loadVorlagen();
             this.loadZugaenge();
+            if (window.AddonVerteilung) window.AddonVerteilung.onShow();
             // Die Bereiche einmal je Seite holen – danach nur noch per Knopf.
             this.loadArchiv().then(function () {
                 if (!Manager._archivBereiche) Manager.loadArchivBereiche();

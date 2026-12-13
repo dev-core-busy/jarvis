@@ -954,6 +954,11 @@ function angemeldetEinrichten(benutzer) {
 async function updateHinweis() {
   const p = $("update-hinweis");
   if (!p) return;
+  /* Zentral verteilt (Gruppenrichtlinie): das Manifest traegt `update_url`, der
+   * Browser holt neue Fassungen selbst. „Hol das Paket im Portal" waere dort
+   * falsch – es ergaebe eine ZWEITE Erweiterung neben der verwalteten. */
+  const m = (api.runtime && api.runtime.getManifest && api.runtime.getManifest()) || {};
+  if (m.update_url) { p.hidden = true; return; }
   const serverVersion = (await healthHolen()).paket_version || "";
   /* ⚠ DER ZWEIG KANN FEHLEN – und genau darum ging es beim Edge-Fall: `api`
    * liefert `undefined`, wenn keine Wurzel ihn hat. Wer hier ungeprueft

@@ -1084,6 +1084,12 @@ def app_rueck(art: str, rueck: str, ursprung: str) -> str:
             t = m.match(rueck)
             if t and t.group(1) in BROWSER_KENNUNGEN:
                 return rueck
+            # Zentral verteilte Fassung: eigener Schluessel je Server, also eigene
+            # Kennung – aus dem root-eigenen Stand (addon_verteilung.kennungen).
+            if t:
+                from backend import addon_verteilung  # noqa: PLC0415
+                if t.group(1) in addon_verteilung.kennungen():
+                    return rueck
         return ""
     if art == "ai-maus":
         m = _RUECK_LOOPBACK.match(rueck)

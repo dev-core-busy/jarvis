@@ -73,12 +73,16 @@ PFADE = ("/etc/jarvis/broker.conf", "/etc/jarvis/broker-policy.json", "/etc/jarv
          "/opt/jarvis/certs/server.key",
          # Update mit Rueckweg (backend/broker/rueckweg.py, Broker-Start): Befehl und
          # AIDE-Ausnahme fuer die Ablage der Sicherungsstaende
-         "/usr/local/sbin/jarvis-rueckweg", "/etc/aide/aide.conf.d/96_jarvis_rueckweg")
+         "/usr/local/sbin/jarvis-rueckweg", "/etc/aide/aide.conf.d/96_jarvis_rueckweg",
+         # Signierschluessel der zentral verteilten Jira-Erweiterung (backend/broker/erweiterung.py)
+         "/etc/jarvis/erweiterung-signatur.pem")
 # Verzeichnisse, deren DATEIEN (eine Ebene, keine Unterordner) wie PFADE gelten: die
 # Paketquelle schaltet Quellen ab, deren Namen sie nicht kennt (mirror.list,
 # veeam.list …), und legt Sicherungen unter frei gewaehlten Namen an.
 VERZEICHNISSE = ("/etc/apt/sources.list.d", "/etc/apt/jarvis-spiegel",
-                 "/var/lib/jarvis-paketquelle", "/var/lib/jarvis-paketquelle/vorher")
+                 "/var/lib/jarvis-paketquelle", "/var/lib/jarvis-paketquelle/vorher",
+                 # Stand und signiertes Paket der Jira-Erweiterung
+                 "/var/lib/jarvis-erweiterung")
 # Im (AIDE-ausgenommenen, root-eigenen 0700) Zustandsverzeichnis des Abgleichs
 ZUSTAND_DIR = "/var/lib/jarvis-aide"
 REGISTER = ZUSTAND_DIR + "/eigene.json"

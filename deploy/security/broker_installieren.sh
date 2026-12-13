@@ -239,13 +239,18 @@ mkdir -m 0755 "$NEU" || fehler "kann $NEU nicht anlegen"
 # und liest die Texte als root – aus dieser Kopie, nicht aus der Datei des
 # Dienstbenutzers (2026-11-24).
 I18N_DATEIEN="frontend/js/i18n.js frontend/js/i18n_fr.js frontend/js/i18n_nl.js"
-LINKS=$(find "$SRC/backend" "$SRC/deploy" "$SRC/start_jarvis_root.sh" "$SRC/jarvis.service" \
+# Die Jira-Erweiterung kommt mit: der Broker baut und signiert daraus das Paket der
+# zentralen Verteilung (backend/broker/erweiterung.py). Fehlt sie in der Quelle, laeuft
+# alles andere weiter – nur dieses Paket entsteht dann nicht.
+ERWEITERUNG=""
+[ -f "$SRC/browser-addon/manifest.json" ] && ERWEITERUNG="browser-addon"
+LINKS=$(find "$SRC/backend" "$SRC/deploy" "$SRC/start_jarvis_root.sh" "$SRC/jarvis.service" ${ERWEITERUNG:+"$SRC/$ERWEITERUNG"} \
         $(for f in $I18N_DATEIEN; do echo "$SRC/$f"; done) -type l 2>/dev/null | head -5)
 if [ -n "$LINKS" ]; then
     rm -rf "$NEU"; fehler "Symbolische Links in der Quelle – Abbruch: $(echo $LINKS)"
 fi
 # Beide tar einzeln pruefen: ohne pipefail zaehlte nur der Exit des zweiten.
-tar -C "$SRC" -cf - --exclude='__pycache__' --exclude='*.pyc' \
+tar -C "$SRC" -cf - --exclude='__pycache__' --exclude='*.pyc' $ERWEITERUNG \
         backend deploy start_jarvis_root.sh jarvis.service $I18N_DATEIEN 2>/dev/null \
      | tar -C "$NEU" -xf - --no-same-owner --no-same-permissions
 TAR_RC=("${PIPESTATUS[@]}")

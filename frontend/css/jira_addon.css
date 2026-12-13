@@ -352,6 +352,18 @@ body {
 }
 .ja-det[open] > summary { margin-bottom: 8px; }
 
+/* Der Handweg (Paket, Installieren, Einrichten). Ohne zentrale Verteilung ist der
+ * Block offen und hat keine Kopfzeile – er sieht dann aus, als gaebe es ihn nicht. */
+.ja-hand > summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--text-primary);
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+}
+.ja-hand > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ja-sect-body .ja-hand .ja-card:last-child { margin-bottom: 14px; }
+
 /* Hinweistext neben oder unter einer Aussage.
  * ⚠ DIESE KLASSE WAR NIRGENDS DEFINIERT (gefunden 2026-09-11) – sie steht seit
  *   ihrer Einfuehrung an sieben Stellen in `ai_mouse.html` im Markup und hatte

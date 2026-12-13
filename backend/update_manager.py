@@ -872,6 +872,8 @@ _BROKER_PFADE = ("backend/broker/", "start_jarvis_root.sh", "deploy/security/",
                  # Neue SDK-Fassung fuer den AI-Maus-Bau: mit Code-Schutz tauscht sie
                  # nur der Broker, und nur beim Start (backend/broker/aimaus_sdk.py)
                  "deploy/ai_mouse_pruefsummen.txt",
+                 # Daraus baut der Broker das signierte Paket (backend/broker/erweiterung.py)
+                 "browser-addon/",
                  "frontend/js/i18n.js", "frontend/js/i18n_fr.js", "frontend/js/i18n_nl.js")
 
 

@@ -12546,6 +12546,92 @@ async def broker_paketquelle_status(request: Request, user: str = Depends(requir
     return JSONResponse(res, headers={"Cache-Control": "no-store"})
 
 
+@app.get("/api/broker/erweiterung/status")
+async def broker_erweiterung_status(request: Request, user: str = Depends(require_local_auth)):
+    """Jira-Erweiterung zentral verteilen: an/aus, Adressen, Kennung, Version, Eintrag fuer
+    die Gruppenrichtlinie und Vorschlaege fuer leere Felder. Liest nur (Admin)."""
+    from backend import addin, addon_verteilung, broker_client, jira_assist
+    res = await broker_client.call("broker.erweiterung_status", {}, user=user, timeout=30)
+    if not res.get("ok"):
+        return JSONResponse({"ok": False, "error": res.get("error") or res.get("meldung")
+                             or "Broker nicht erreichbar"}, status_code=502)
+    res.pop("type", None)
+    res["richtlinie"] = addon_verteilung.richtlinie(res)
+    res["anleitung_zentral"] = await asyncio.to_thread(addon_verteilung.anleitung_zentral)
+    # host_muster liefert "https://host/*" oder "" – hier zaehlt nur der Ursprung
+    jira = await asyncio.to_thread(_jira_basis_url, user)
+    res["vorschlag"] = {"basis": jira_assist.host_muster(addin.basis_url(request))[:-2],
+                        "jira": jira_assist.host_muster(jira)[:-2]}
+    return JSONResponse(res, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/broker/erweiterung")
+async def broker_erweiterung(request: Request, user: str = Depends(require_local_auth)):
+    """Zentrale Verteilung einrichten, neu bauen oder ausschalten (Admin). Body: {aktion:
+    einrichten|bauen|aus, basis, jira, nachweis}. einrichten nur mit Freigabe-Code, den der
+    BROKER prueft. Das bisherige ZIP und die Netzfreigabe bleiben unberuehrt."""
+    try:
+        body = await _json_objekt(request)
+    except Exception:  # noqa: BLE001
+        body = {}
+    aktion = str(body.get("aktion") or "").strip()
+    if aktion not in ("einrichten", "bauen", "aus"):
+        return JSONResponse({"ok": False, "error": "aktion: einrichten|bauen|aus"}, status_code=400)
+    from backend import addon_verteilung, broker_client
+    res = {"ok": True}
+    if aktion != "bauen":
+        args = {"aktion": aktion, "by": user}
+        for feld, n in (("basis", 300), ("jira", 300), ("nachweis", 12)):
+            w = body.get(feld)
+            args[feld] = w[:n].strip() if isinstance(w, str) else ""
+        res = await broker_client.call("broker.erweiterung", args, user=user, timeout=60)
+        if not res.get("ok") and res.get("grund"):
+            return JSONResponse({"ok": False, "grund": res.get("grund"),
+                                 "error": res.get("error", "")}, status_code=403,
+                                headers={"Cache-Control": "no-store"})
+    if res.get("ok") and aktion != "aus":
+        res = await addon_verteilung.bauen(user)
+    res.pop("type", None)
+    if not res.get("meldung"):
+        res["meldung"] = res.get("error", "")
+    return JSONResponse(res, status_code=200 if res.get("ok") else 409,
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.get("/erweiterung/jira/updates.xml")
+async def erweiterung_updates():
+    """Update-Auskunft fuer Chrome und Edge. Ohne Anmeldung: der Browser fragt ohne
+    Cookies und ohne Token. 404, solange die zentrale Verteilung aus ist."""
+    from starlette.background import BackgroundTask
+    from backend import addon_verteilung
+    xml = await asyncio.to_thread(addon_verteilung.update_xml)
+    # Erst antworten, dann nachbauen: der Browser wartet nicht auf den Broker
+    danach = BackgroundTask(addon_verteilung.bauen) if addon_verteilung.nachsehen_faellig() else None
+    if not xml:
+        return Response(status_code=404, background=danach)
+    return Response(content=xml, media_type="text/xml", headers={"Cache-Control": "no-store"},
+                    background=danach)
+
+
+@app.get("/erweiterung/jira/jira.crx")
+async def erweiterung_paket():
+    """Das signierte Paket der Jira-Erweiterung. Ohne Anmeldung, siehe updates.xml."""
+    from backend import addon_verteilung
+    roh = await asyncio.to_thread(addon_verteilung.paket)
+    if not roh:
+        return Response(status_code=404)
+    return Response(content=roh, media_type=addon_verteilung.TYP_PAKET,
+                    headers={"Cache-Control": "no-store"})
+
+
+@app.on_event("startup")
+async def startup_erweiterung_verteilung():
+    """Nach einem Update das signierte Paket der Jira-Erweiterung nachbauen (nur wenn die
+    zentrale Verteilung an ist). Im Hintergrund – wartet bis zu 3 Minuten auf den Broker."""
+    from backend import addon_verteilung
+    app.state.erweiterung_bau = asyncio.create_task(addon_verteilung.beim_start())
+
+
 def _paketquelle_args(body: dict, aktion: str, user: str) -> dict:
     """Eingaben fuer broker.paketquelle, nur Text und begrenzt (der Broker prueft die Form)."""
     def _t(feld, n):
@@ -23396,7 +23482,7 @@ async def jira_assist_health(request: Request,
     gekostet ("Office 365 vertraut dem Add-in nicht"), weil das Manifest auf die
     IP zeigte und das Zertifikat auf den FQDN lautete.
     """
-    from backend import addin, jira_assist  # noqa: PLC0415
+    from backend import addin, addon_verteilung, jira_assist  # noqa: PLC0415
     try:
         # Seit 2026-11-05 (Punkt f) liest die Erweiterung NUR ueber den
         # gemeinsamen Lesezugang (jira_assist._client) – also ist genau der
@@ -23429,6 +23515,9 @@ async def jira_assist_health(request: Request,
         # /api/skills/{name}/config Administratoren vorbehalten ist – die
         # Anleitung lesen aber die BENUTZER.
         "paket_pfade": jira_assist.paket_pfade(),
+        # True = in Chrome und Edge per Gruppenrichtlinie installiert; die Anleitung
+        # beschreibt dann nur noch Anheften und Anmelden.
+        "zentral_verteilt": await asyncio.to_thread(addon_verteilung.anleitung_zentral),
         # WELCHE WERKZEUG-BEREICHE FREIGESCHALTET SIND – fuer die Anleitung.
         # Sie behauptete bis 2026-09-01 "sie kann nichts nachschlagen"; das ist
         # falsch, sobald ein Administrator einen Bereich freigibt, und eine

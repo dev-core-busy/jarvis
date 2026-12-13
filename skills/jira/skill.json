@@ -39,6 +39,11 @@
             "label": "Browser-Erweiterung: ZIP-Datei fuer Firefox",
             "description": "Vollstaendiger Pfad zur ZIP-Datei auf der Netzfreigabe (z.B. \\\\server\\freigabe\\...\\jira-firefox.zip). Leer = die Anleitung bietet stattdessen den Download an."
         },
+        "addon_richtlinie_aktiv": {
+            "type": "string",
+            "label": "Browser-Erweiterung: aktiver Eintrag der Gruppenrichtlinie",
+            "description": "Wird ueber den Schalter im Reiter gepflegt (Browser Plugin Bereitstellung). Stimmt der Wert mit dem angezeigten Eintrag ueberein, sagt die Anleitung, dass die Erweiterung in Chrome und Edge schon installiert ist. Leer = Installation von Hand."
+        },
         "assist_bereiche": {
             "type": "string",
             "label": "Freigegebene Werkzeug-Bereiche fuer die Browser-Erweiterung",

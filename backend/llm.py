@@ -248,6 +248,73 @@ def ist_nur_selbstgespraech(text: str) -> bool:
     return not hat_ergebnis
 
 
+# ── Angekuendigte, aber nicht ausgefuehrte Aktion ─────────────────────
+# Vorfall ECHT 2026-12-13: "sende das Ticket … als PDF Email an …". Das Modell
+# erzeugte Word und PDF und schloss mit "Ich sende es nun als E-Mail-Anhang an
+# …" – OHNE Werkzeugaufruf. Der Lauf endete mit ergebnis=ok, die Mail ging nie
+# hinaus. `ist_nur_selbstgespraech` griff nicht ("sende" steht nicht in seiner
+# Liste, und der Satz davor nennt ein Ergebnis), und selbst wenn: dessen
+# Nachschlag laeuft OHNE Werkzeuge und kann nichts nachholen.
+#
+# Geprueft werden nur die LETZTEN Saetze: eine Ankuendigung, nach der noch
+# etwas kommt, ist erledigt oder ueberholt. Ausgeschlossen sind Fragen,
+# Verneinungen und Bedingungen ("sobald", "falls") – das sind Angebote, keine
+# offenen Zusagen. Ein Fehltreffer kostet EINEN weiteren Modellaufruf, in dem
+# das Modell abschliessend antwortet; ein Fehlen kostet eine Aktion, die der
+# Benutzer fuer erledigt haelt. Deshalb lieber etwas weiter gefasst.
+_ANK_ZEIT = (r"(?:nun|jetzt|gleich|sofort|direkt|umgehend|als\s+n(?:ä|ae)chstes|"
+             r"anschlie(?:ß|ss)end|im\s+n(?:ä|ae)chsten\s+schritt)")
+# Verben nach "ich", die KEINE Handlung ankuendigen (Hilfsverben, Meinungen,
+# Warten auf den Benutzer). "werde" fehlt hier bewusst: Futur IST Ankuendigung.
+_ANK_KEINE_HANDLUNG = frozenset((
+    "habe", "hab", "hatte", "bin", "war", "kann", "könnte", "koennte", "würde",
+    "wuerde", "möchte", "moechte", "hoffe", "denke", "glaube", "empfehle",
+    "weiß", "weiss", "sehe", "finde", "verstehe", "brauche", "benötige",
+    "benoetige", "warte", "bitte", "freue", "danke", "frage", "fürchte",
+    "fuerchte", "vermute", "nehme", "gehe",
+))
+_ANK_MUSTER = (
+    re.compile(r"\bich\s+(?P<v>[a-zäöüß]+)\b[^.!?\n]{0,100}?\b" + _ANK_ZEIT + r"\b", re.I),
+    re.compile(r"\b" + _ANK_ZEIT + r"\s+(?P<v>[a-zäöüß]+)\s+ich\b", re.I),
+    re.compile(r"\bich\s+(?P<v>werde)\b", re.I),
+    re.compile(r"\blass(?:t)?\s+mich\b", re.I),
+    re.compile(r"\b(?P<v>i\s+will|i'll|i\s+am\s+going\s+to|i'm\s+going\s+to|let\s+me|"
+               r"i\s+(?:now|then)\s+[a-z]+)\b", re.I),
+)
+_ANK_SPERRE = re.compile(
+    r"\b(nicht|kein\w*|nichts|sobald|falls|wenn|auf\s+wunsch|bei\s+bedarf|"
+    r"not|no|once|if|when)\b", re.I)
+
+
+def _letzte_saetze(text: str, anzahl: int = 2) -> list:
+    """Die letzten ``anzahl`` Saetze ohne Markdown-Zeichen am Rand."""
+    roh = re.split(r"(?<=[.!?])\s+|\n+", text.strip())
+    saetze = [s.strip(" \t*_`#>-•") for s in roh]
+    return [s for s in saetze if s][-anzahl:]
+
+
+def kuendigt_aktion_an(text: str) -> bool:
+    """True, wenn der Text mit einer noch offenen Handlungsankuendigung endet.
+
+    Beispiele fuer True: "Ich sende es nun an …", "Jetzt erstelle ich die
+    Tabelle.", "Ich werde die Mail verschicken.", "Let me check that."
+    False: "Ich habe die Mail gesendet.", "Soll ich sie senden?", "Ich sende
+    sie, sobald du die Adresse nennst.", "Ich kann sie dir auch schicken."
+    """
+    if not text or not text.strip():
+        return False
+    for satz in _letzte_saetze(text):
+        if satz.endswith("?") or _ANK_SPERRE.search(satz):
+            continue
+        for muster in _ANK_MUSTER:
+            for m in muster.finditer(satz):
+                verb = (m.groupdict().get("v") or "").lower()
+                if verb in _ANK_KEINE_HANDLUNG:
+                    continue
+                return True
+    return False
+
+
 # ═══════════════════════════════════════════════════════════════════
 #  Bildmasse: EINE Aufloesung fuer alle Provider
 # ═══════════════════════════════════════════════════════════════════

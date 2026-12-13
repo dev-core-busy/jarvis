@@ -253,8 +253,14 @@ def main() -> int:
                 pruefe(f"nichts vom Benutzer Sichtbaren enthaelt {m}", m not in alles)
             pruefe("es wurde ein zweites Mal gefragt (Nachschlag)", len(stub.aufrufe) >= 2,
                    str(len(stub.aufrufe)))
-            pruefe("der Nachschlag lief OHNE Werkzeuge",
-                   stub.aufrufe and stub.aufrufe[-1]["tools"] is False,
+            # Seit 2026-12-13 (Vorfall ECHT, angekuendigte Mail nie gesendet): der
+            # Text endet mit einer Ankuendigung ("Ich werde den Text … schreiben"),
+            # also wird ZUERST einmal MIT Werkzeugen nachgefasst – genau das, was
+            # der verstuemmelte Aufruf tun wollte. Kein Neustart des Laufs: der
+            # Verlauf bleibt, nichts laeuft doppelt. Der werkzeuglose Nachschlag
+            # bleibt der Rueckfall (naechster Fall).
+            pruefe("das Nachfassen bietet Werkzeuge an (verstuemmelter Aufruf nachholbar)",
+                   len(stub.aufrufe) >= 2 and stub.aufrufe[1]["tools"] is True,
                    str(stub.aufrufe))
             end = ws.endantworten()
             pruefe("der Benutzer bekommt am Ende ein echtes Ergebnis",
@@ -262,6 +268,24 @@ def main() -> int:
             pruefe("das Selbstgespraech gilt NICHT als Endantwort",
                    not any("Aber warte" in t for t in end), str(end)[:200])
             pruefe("Lauf-Ergebnis ist nicht 'empty'", outcome != "empty", str(outcome))
+
+            # Rueckfall: auch nach dem Nachfassen nur Selbstgespraech -> der
+            # Nachschlag laeuft OHNE Werkzeuge und liefert das Ergebnis.
+            stub = Stub([[teil(ECHT_ANTWORT)],
+                         [teil("Lass mich das noch einmal ansehen.")],
+                         [teil("Ich habe 54 Adressen extrahiert. Die Liste liegt bereit.")]])
+            halter["s"] = stub
+            agent.provider = stub
+            agent._user_histories.clear()
+            ws = WSAttrappe()
+            outcome = asyncio.run(agent.run_task("Extrahiere die Adressen", ws,
+                                                 username="jarvis"))
+            pruefe("Rueckfall: der Nachschlag lief OHNE Werkzeuge",
+                   len(stub.aufrufe) == 3 and stub.aufrufe[-1]["tools"] is False,
+                   str(stub.aufrufe))
+            pruefe("Rueckfall: der Benutzer bekommt am Ende ein echtes Ergebnis",
+                   any("54 Adressen" in t for t in ws.endantworten()),
+                   str(ws.endantworten())[:200])
         except Exception as e:                    # noqa: BLE001
             pruefe(f"echter Lauf durchfuehrbar ({type(e).__name__}: {e})", False)
 

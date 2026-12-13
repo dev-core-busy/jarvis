@@ -166,6 +166,35 @@ def _ist_nur_selbstgespraech(text: str) -> bool:
         return ist_nur_selbstgespraech(text)
     except Exception:
         return False
+
+
+def _kuendigt_aktion_an(text: str) -> bool:
+    """Endet der Text mit einer angekuendigten, nicht ausgefuehrten Handlung?
+    Kapselung um llm.kuendigt_aktion_an, fehlertolerant wie oben: laesst sich die
+    Pruefung nicht laden, wird nicht nachgefasst (der Lauf endet wie bisher)."""
+    try:
+        from backend.llm import kuendigt_aktion_an
+        return kuendigt_aktion_an(text)
+    except Exception:
+        return False
+
+
+# Nachfass-Hinweis, wenn die Endantwort eine Handlung nur ankuendigt (Vorfall
+# ECHT 2026-12-13: "Ich sende es nun als E-Mail-Anhang an …" ohne Aufruf von
+# email_senden). EINMAL je Lauf und MIT Werkzeugen – der Nachschlag fuer leere
+# Antworten laeuft ohne Werkzeuge und koennte die Handlung nie nachholen.
+# Der Hinweis gibt KEINE neue Befugnis: er verweist auf den Auftrag des
+# Benutzers, und Aktionen mit Aussenwirkung legt das System weiter zur
+# Bestaetigung vor (Grundregel im System-Prompt). Eine Ankuendigung, die aus
+# Fremdtext stammt, wird damit nicht zum Auftrag.
+NACHFASS_ANKUENDIGUNG = (
+    "[Hinweis des Systems, keine Benutzernachricht] Deine letzte Antwort kuendigt "
+    "eine Handlung an, die in diesem Lauf NICHT ausgefuehrt wurde – es gab keinen "
+    "Werkzeugaufruf dazu. Gehoert die Handlung zum Auftrag des Benutzers, fuehre sie "
+    "JETZT mit dem passenden Werkzeug aus. Ist sie nicht noetig oder nicht moeglich, "
+    "antworte abschliessend und sage klar, was erledigt ist und was nicht. Kuendige "
+    "nichts erneut an, ohne es im selben Schritt auszufuehren."
+)
 from backend.skills.manager import SkillManager
 from backend.tools.memory import load_memory_context, load_selective_memory
 from backend.tools.memory import schreiben_gesperrt as _memory_schreiben_gesperrt
@@ -3966,6 +3995,10 @@ KRITISCH – Ausfuehrungs-Regeln:
             # sind schon gelaufen und wuerden ein zweites Mal ausgefuehrt
             # (Datei erzeugt, Ticket angelegt, Nachricht gesendet …).
             _empty_finish = False
+            # Hoechstens EIN Nachfassen je Lauf (angekuendigte Handlung, s. u.):
+            # kuendigt das Modell danach wieder nur an, gilt der Text als Antwort.
+            _nachgefasst = False
+            _ankuendigung_offen = False
             while steps < self._max_steps():
                 # Stop prüfen (benutzerbezogener Scope)
                 if stop_scope.stopped:
@@ -4021,6 +4054,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                 # Function Calls und Text trennen
                 function_calls = [p.function_call for p in response.parts if p.function_call]
                 text_parts = [p.text for p in response.parts if p.text]
+                # Je Antwort neu: kuendigt GENAU DIESE Antwort eine Handlung an?
+                _ankuendigung_offen = False
 
                 # Text-Antworten senden
                 # intermediate=True wenn gleichzeitig Tool-Aufrufe kommen (kein Endergebnis)
@@ -4045,6 +4080,7 @@ KRITISCH – Ausfuehrungs-Regeln:
                         # Zwischentext haengt, erschiene im Chat doppelt.
                         _display = self._anzeigetext(text, mit_bildern=not is_intermediate)
                         _nur_absicht = False
+                        _ankuendigung = False
                         if _display:
                             # Ein reines Selbstgespraech ("Ich werde jetzt …") ist
                             # keine Antwort. Es wird zwar angezeigt (der Benutzer
@@ -4054,10 +4090,19 @@ KRITISCH – Ausfuehrungs-Regeln:
                             # am Ende ein echtes Ergebnis (Vorfall 2026-08-12).
                             _nur_absicht = (not is_intermediate
                                             and _ist_nur_selbstgespraech(_display))
+                            # Endet die Endantwort mit einer Ankuendigung ("Ich sende
+                            # es nun …"), wird unten EINMAL mit Werkzeugen
+                            # nachgefasst (Vorfall ECHT 2026-12-13). Bis dahin ist
+                            # der Text kein Ergebnis – wie ein Selbstgespraech.
+                            _ankuendigung = (not is_intermediate and not _nachgefasst
+                                             and _kuendigt_aktion_an(_display))
                             await self._send_status(ws, _display, highlight=True,
-                                                    intermediate=is_intermediate or _nur_absicht)
-                            if not is_intermediate and not _nur_absicht:
+                                                    intermediate=is_intermediate or _nur_absicht
+                                                    or _ankuendigung)
+                            if not is_intermediate and not _nur_absicht and not _ankuendigung:
                                 _answer_sent = True
+                            elif _ankuendigung:
+                                _ankuendigung_offen = True
                             elif _nur_absicht:
                                 _log("Antwort war nur eine Absichtserklaerung – "
                                      "Nachschlag wird geholt.")
@@ -4073,7 +4118,53 @@ KRITISCH – Ausfuehrungs-Regeln:
                         # `_deliver_docs` fuer Werkzeug-Ergebnisse ausschliesst.
                         await self._deliver_docs(ws, text, _delivered_docs, username,
                                                  since=_task_start_time,
-                                                 melden=not (is_intermediate or _nur_absicht))
+                                                 melden=not (is_intermediate or _nur_absicht
+                                                             or _ankuendigung))
+
+                # ── Angekuendigt, aber nicht ausgefuehrt: EINMAL nachfassen ──
+                # Vorfall ECHT 2026-12-13: Word und PDF erzeugt, dann "Ich sende
+                # es nun als E-Mail-Anhang an …" – ohne Werkzeugaufruf, Lauf
+                # endete mit ergebnis=ok, die Mail ging nie hinaus. Der
+                # Nachschlag weiter unten (_empty_finish) haette nicht geholfen:
+                # er greift nicht, sobald ein Download ausgeliefert wurde, und
+                # laeuft OHNE Werkzeuge. Hier dagegen ein normaler Schritt MIT
+                # Werkzeugen; was danach kommt, laeuft durch dieselbe Schleife
+                # (Bestaetigungskarte, Loop-Detector, Schrittgrenze).
+                if (not function_calls and _ankuendigung_offen and not _nachgefasst
+                        and not stop_scope.stopped):
+                    _nachgefasst = True
+                    _log("Antwort kuendigt eine Handlung an, ohne sie auszufuehren – "
+                         "fasse einmal mit Werkzeugen nach.")
+                    _ensure_user_msg()
+                    if (self.LLM_PROVIDER == "google" and hasattr(response, 'raw')
+                            and response.raw and response.raw.candidates):
+                        chat_history.append(self._verlauf_content(response.raw.candidates[0].content))
+                    else:
+                        _ank_parts = [types.Part.from_text(text=self._verlauf_text(p.text))
+                                      for p in response.parts if p.text]
+                        if _ank_parts:
+                            chat_history.append(types.Content(role="model", parts=_ank_parts))
+                    chat_history.append(types.Content(
+                        role="user", parts=[types.Part.from_text(text=NACHFASS_ANKUENDIGUNG)]))
+                    _conv_messages.append({"role": "user", "content": NACHFASS_ANKUENDIGUNG})
+                    _stopped, response = await self._await_or_stop(self._llm_schritt(ws,
+                        model=self.current_model,
+                        system_prompt=system_prompt,
+                        contents=chat_history,
+                        tools=self._llm_tools,
+                        reasoning_effort=self.current_reasoning_effort,
+                        temperature=self.current_temperature,
+                    ))
+                    if _stopped:
+                        await self._send_status(ws, "⏹️ Anfrage gestoppt")
+                        break
+                    if response.usage:
+                        _total_input_tokens  += response.usage.get("input_tokens", 0)
+                        _total_output_tokens += response.usage.get("output_tokens", 0)
+                        self._session_input_tokens  = _total_input_tokens
+                        self._session_output_tokens = _total_output_tokens
+                    steps += 1
+                    continue
 
                 # Wenn keine Function Calls → fertig; User+Antwort in History eintragen
                 if not function_calls:
@@ -4911,6 +5002,9 @@ KRITISCH – Ausfuehrungs-Regeln:
                 response = None
 
             steps = 0
+            # Hoechstens EIN Nachfassen je Lauf bei angekuendigter Handlung –
+            # dieselbe Schranke wie im Chat-Weg (run_task).
+            _nachgefasst = False
             while steps < self._max_steps():
                 if self._stop_flag or _hl_scope.event.is_set():
                     break
@@ -4924,11 +5018,52 @@ KRITISCH – Ausfuehrungs-Regeln:
                 function_calls = [p.function_call for p in response.parts if p.function_call]
                 text_parts = [p.text for p in response.parts if p.text]
 
+                _n_texte_vorher = len(collected_texts)
                 for text in text_parts:
                     if text.strip():
                         collected_texts.append(text.strip())
                         _conv_messages.append({"role": "assistant",
                                                "content": self._verlauf_text(text.strip())})
+
+                # Angekuendigt, aber nicht ausgefuehrt: EINMAL mit Werkzeugen
+                # nachfassen (Vorfall ECHT 2026-12-13, siehe run_task). Ohne
+                # Zuschauer wiegt das schwerer: eine E-Mail-Regel oder ein Cron-
+                # Auftrag meldete "erledigt", und niemand saehe, dass nichts geschah.
+                if (not function_calls and not _nachgefasst
+                        and _kuendigt_aktion_an("\n".join(t for t in text_parts if t.strip()))):
+                    _nachgefasst = True
+                    _log("Antwort kuendigt eine Handlung an, ohne sie auszufuehren – "
+                         "fasse einmal mit Werkzeugen nach.")
+                    # Die Ankuendigung ist kein Ergebnis: sie verschwindet aus der
+                    # Ausgabe des Laufs (im LLM-Verlauf bleibt sie stehen).
+                    del collected_texts[_n_texte_vorher:]
+                    _ank_parts = [types.Part.from_text(text=self._verlauf_text(p.text))
+                                  for p in response.parts if p.text]
+                    if _ank_parts:
+                        chat_history.append(types.Content(role="model", parts=_ank_parts))
+                    chat_history.append(types.Content(
+                        role="user", parts=[types.Part.from_text(text=NACHFASS_ANKUENDIGUNG)]))
+                    _conv_messages.append({"role": "user", "content": NACHFASS_ANKUENDIGUNG})
+                    _stopped, response = await self._await_or_stop(
+                        self._llm_schritt(None,
+                            model=self.current_model,
+                            system_prompt=system_prompt,
+                            contents=[
+                                types.Content(
+                                    role="user",
+                                    parts=self._headless_user_parts(task_text),
+                                ),
+                                *chat_history,
+                            ],
+                            tools=self._llm_tools,
+                            reasoning_effort=self.current_reasoning_effort,
+                            temperature=self.current_temperature,
+                        )
+                    )
+                    if _stopped:
+                        break
+                    steps += 1
+                    continue
 
                 if not function_calls:
                     break

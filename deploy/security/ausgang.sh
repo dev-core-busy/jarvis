@@ -277,6 +277,17 @@ _laden() {
 # verloren ging, darf weiter aufgegriffen werden; nur die Protokollzeile entfaellt,
 # das Urteil (policy) bleibt dasselbe wie ohne die Regel. Bewusst OHNE Kommentar:
 # backend/broker/ausgang.py zaehlt Freigaben/Blockaden an " accept|drop comment ".
+# IGMP (seit 2026-12-13): Mitgliedsmeldungen des Kernels an Multicast-Adressen
+# (IGMPv3 an 224.0.0.22, IGMPv2 an die Gruppe selbst bzw. 224.0.0.2). Der Kernel
+# schickt sie beim Hochkommen der Netzkarte und bei jedem Gruppenwechsel, je
+# zweimal. Sie haben keinen Socket und damit keine UID, conntrack haelt sie fuer
+# NEU – sie liefen in die Log-Regel (ECHT 12.12.2026 13:44:44/45 nach dem
+# Neustart als nft-aus-drop, Warnung "Verbindungen ohne Freigabe verworfen";
+# DEV sechsmal nft-aus-frei). IGMP traegt immer TTL 1 und verlaesst das
+# Netzsegment nie; keine Freigabe kann es treffen (Protokolle tcp/udp/icmp).
+# Gezaehlt, ohne Protokollzeile, Urteil = policy wie beim Nachzuegler, ohne
+# Kommentar aus demselben Grund. 224.0.0.0/4 statt /24: IGMPv2-Meldungen gehen
+# an die Gruppenadresse. IPv6 (MLD) kam auf DEV und ECHT nicht vor.
 _regeln_text() {
     local policy praefix r n
     # policy und das Urteil ueber `ct state invalid` sind je Modus dasselbe Wort
@@ -296,6 +307,7 @@ _regeln_text() {
     for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done
     for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done
     echo "        ct state new tcp flags & syn == 0 counter $policy"
+    echo "        ip daddr 224.0.0.0/4 meta l4proto igmp counter $policy"
     echo "        limit rate $LOG_RATE log prefix \"$praefix\" flags skuid"
     echo "    }"
     # Nur Antworten auf eigene Anfragen. Auch ohne Namensfreigabe: die Oberflaeche

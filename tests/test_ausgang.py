@@ -10,8 +10,10 @@ Zusagen:
     gueltige Verbindung (ct state invalid: gezaehlt, ohne Protokollzeile, je
     Modus durchgelassen bzw. verworfen), dann die Freigaben und Blockaden,
     dann die Nachzuegler (TCP ohne SYN, das conntrack fuer neu haelt: gezaehlt,
-    ohne Protokollzeile, Urteil = policy – seit 2026-12-11), die Log-Regel ZULETZT (gedrosselt, mit uid, Praefix je Modus). Kein accept
-    hinter der Log-Regel.
+    ohne Protokollzeile, Urteil = policy – seit 2026-12-11), dann IGMP-Meldungen
+    des Kernels (ip daddr 224.0.0.0/4 + l4proto igmp: gezaehlt, ohne
+    Protokollzeile, Urteil = policy – seit 2026-12-13), die Log-Regel ZULETZT
+    (gedrosselt, mit uid, Praefix je Modus). Kein accept hinter der Log-Regel.
   - Jede Benutzer-Freigabe ist an genau die uid des Benutzers gebunden; eine
     "alle"-Freigabe an keine uid, aber an ein Ziel.
   - Blockaden (``blockiere``, seit 2026-12-06): verwerfen in BEIDEN Modi, gezaehlt
@@ -149,6 +151,17 @@ def ist_nachzuegler(regel):
     return set(r if isinstance(r, list) else [r]) == {"new"} and flags[0].get("op") == "!" and flags[0].get("right") == "syn"
 
 
+def ist_igmp(regel):
+    """Trifft die Regel GENAU ip daddr 224.0.0.0/4 UND l4proto igmp – und nichts weiter?"""
+    treffer = [a["match"] for a in regel.get("expr", []) if "match" in a]
+    ziel = [m for m in treffer if m.get("left") == {"payload": {"protocol": "ip", "field": "daddr"}}]
+    proto = [m for m in treffer if m.get("left") == {"meta": {"key": "l4proto"}}]
+    if len(treffer) != 2 or len(ziel) != 1 or len(proto) != 1:
+        return False
+    return (ziel[0].get("op") == "==" and ziel[0].get("right") == {"prefix": {"addr": "224.0.0.0", "len": 4}}
+            and proto[0].get("op") == "==" and proto[0].get("right") == "igmp")
+
+
 # Lokale Benutzer, die es auf jedem Debian gibt – der Waechter darf nicht von
 # Server-Konten abhaengen.
 NOBODY = pwd.getpwnam("nobody").pw_uid
@@ -199,11 +212,15 @@ if rc == 0:
     ung = regeln[2] if len(regeln) > 2 else {}
     check("dritte Regel: ct state invalid, gezaehlt, im Protokollmodus durchgelassen, ohne Log",
           ist_ungueltig(ung) and hat(ung, "counter") and hat(ung, "accept") and not hat(ung, "log"), str(ung)[:200])
-    nach = regeln[-2] if len(regeln) > 1 else {}
-    check("vorletzte Regel: Nachzuegler (neu, ohne SYN), gezaehlt, im Protokollmodus durchgelassen, ohne Log",
+    nach = regeln[-3] if len(regeln) > 2 else {}
+    check("drittletzte Regel: Nachzuegler (neu, ohne SYN), gezaehlt, im Protokollmodus durchgelassen, ohne Log",
           ist_nachzuegler(nach) and hat(nach, "counter") and hat(nach, "accept") and not hat(nach, "log")
           and not nach.get("comment"), str(nach)[:200])
-    freigaben = regeln[3:-2]
+    igmp = regeln[-2] if len(regeln) > 1 else {}
+    check("vorletzte Regel: IGMP an Multicast, gezaehlt, im Protokollmodus durchgelassen, ohne Log, ohne Kommentar",
+          ist_igmp(igmp) and hat(igmp, "counter") and hat(igmp, "accept") and not hat(igmp, "log")
+          and not igmp.get("comment"), str(igmp)[:200])
+    freigaben = regeln[3:-3]
     check("alle sechs Freigaben stehen zwischen Anfang und Log-Regel", len(freigaben) == 6, str(len(freigaben)))
     check("jede Freigabe endet mit accept", all(hat(r, "accept") for r in freigaben))
     erwartet = [None, None, 0, NOBODY, NOBODY, 4321]
@@ -241,7 +258,7 @@ rc, satz, err = zeigen("erlaube root udp/tcp 53,853,8000-8100 192.0.2.53\n"
 rc2, liste = laden_json(satz) if rc == 0 else (rc, err)
 check("Satz mit udp/tcp laedt", rc2 == 0, str(liste))
 if rc2 == 0:
-    fr = kette_und_regeln(liste)[1][3:-2]
+    fr = kette_und_regeln(liste)[1][3:-3]
     check("drei Freigaben, je eine Regel", len(fr) == 3, str(len(fr)))
     if len(fr) == 3:
         mit, ohne, nur_tcp = fr
@@ -280,7 +297,7 @@ for modus, policy in (("protokoll", "accept"), ("sperre", "drop")):
         continue
     kette, regeln = kette_und_regeln(liste)
     check(f"{modus}: policy {policy} unveraendert", kette.get("policy") == policy, str(kette))
-    mitte = regeln[3:-2]
+    mitte = regeln[3:-3]
     art = ["frei" if hat(r, "accept") else ("block" if ist_blockade(r) else "?") for r in mitte]
     check(f"{modus}: 2 Freigaben, dann 3 Blockaden (Adresse, Name, Netz) – Reihenfolge der Datei zaehlt nicht",
           art == ["frei", "frei", "block", "block", "block"], art)
@@ -301,7 +318,7 @@ for modus, policy in (("protokoll", "accept"), ("sperre", "drop")):
 rc, satz, err = zeigen("blockiere root tcp 443 198.51.100.9\n")
 rc2, liste = laden_json(satz) if rc == 0 else (rc, err)
 check("nur Blockaden, keine Freigabe: Satz laedt, genau eine Blockade",
-      rc2 == 0 and [ist_blockade(r) for r in kette_und_regeln(liste)[1][3:-2]] == [True], str(liste)[:300])
+      rc2 == 0 and [ist_blockade(r) for r in kette_und_regeln(liste)[1][3:-3]] == [True], str(liste)[:300])
 for text in ("blockiere alle tcp 443 *\n", "blockiere * udp - *\n", "blockiere root tcp 70000 198.51.100.9\n",
              "blockiere gibtsnicht_d1 tcp 443 198.51.100.9\n", "blockiere root tcp 443\n", "blockiere root icmp 8 192.0.2.1\n"):
     rc, satz, err = zeigen("erlaube alle udp 53 192.0.2.53\n" + text)
@@ -317,9 +334,13 @@ if rc2 == 0:
     ung = regeln[2] if len(regeln) > 2 else {}
     check("ct state invalid im Sperrmodus verworfen, gezaehlt, ohne Log",
           ist_ungueltig(ung) and hat(ung, "counter") and hat(ung, "drop") and not hat(ung, "log"), str(ung)[:200])
-    nach = regeln[-2] if len(regeln) > 1 else {}
+    nach = regeln[-3] if len(regeln) > 2 else {}
     check("Nachzuegler im Sperrmodus verworfen, gezaehlt, ohne Log",
           ist_nachzuegler(nach) and hat(nach, "counter") and hat(nach, "drop") and not hat(nach, "log"), str(nach)[:200])
+    igmp = regeln[-2] if len(regeln) > 1 else {}
+    check("IGMP im Sperrmodus verworfen, gezaehlt, ohne Log, ohne Kommentar",
+          ist_igmp(igmp) and hat(igmp, "counter") and hat(igmp, "drop") and not hat(igmp, "log")
+          and not igmp.get("comment"), str(igmp)[:200])
     check("Praefix im Sperrmodus nft-aus-drop", bool(log) and log.get("prefix") == "nft-aus-drop: ", str(log))
 else:
     check("Sperrsatz laedt", False, str(liste))
@@ -412,7 +433,7 @@ if rc2 == 0:
     check("Mengen sind leer und vergessen nach Frist",
           all(not m.get("elem") and "timeout" in m.get("flags", []) and m["type"] == "ipv4_addr" for m in mengen.values()), mengen)
     nach = {v: k for k, v in je_name.items()}
-    regeln = kette_und_regeln(liste)[1][3:-2]
+    regeln = kette_und_regeln(liste)[1][3:-3]
 
     def menge_von(regel):
         for x in regel.get("expr", []):
@@ -446,7 +467,7 @@ erwartet = sorted({u for n, u in konten.items() if n.startswith("sys")})
 if len(erwartet) < 2:
     abbruch("hier gibt es keine zwei Konten sys* – das Muster waere nicht messbar")
 if rc2 == 0:
-    regeln = kette_und_regeln(liste)[1][3:-2]
+    regeln = kette_und_regeln(liste)[1][3:-3]
     uids = [sorted(w["set"]) if isinstance(w, dict) else [w] for r in regeln for _, w in skuids(r)]
     check("Benutzermuster: genau die passenden Konten", uids == [erwartet, [0]], (uids, erwartet))
 else:
@@ -474,7 +495,7 @@ finally:
     os.unlink(f.name)
 if p.returncode == 0:
     _, regeln = kette_und_regeln(json.loads(p.stdout)["nftables"])
-    check("nach zwei Laeufen 11 Regeln (3 + 6 Freigaben + Nachzuegler + Log), nicht 22", len(regeln) == 11, str(len(regeln)))
+    check("nach zwei Laeufen 12 Regeln (3 + 6 Freigaben + Nachzuegler + IGMP + Log), nicht 24", len(regeln) == 12, str(len(regeln)))
 else:
     check("zweiter Lauf laedt", False, (p.stderr or p.stdout)[:200])
 

@@ -29,18 +29,22 @@ VERFAELSCHUNGEN = {
         '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
         '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
         '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'
+        '    echo "        ip daddr 224.0.0.0/4 meta l4proto igmp counter $policy"\n'
         '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n',
         '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n'
         '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
         '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
-        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'),
+        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'
+        '    echo "        ip daddr 224.0.0.0/4 meta l4proto igmp counter $policy"\n'),
     "Log-Regel vor den Blockaden": (
         '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
         '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'
+        '    echo "        ip daddr 224.0.0.0/4 meta l4proto igmp counter $policy"\n'
         '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n',
         '    echo "        limit rate $LOG_RATE log prefix \\"$praefix\\" flags skuid"\n'
         '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
-        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'),
+        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'
+        '    echo "        ip daddr 224.0.0.0/4 meta l4proto igmp counter $policy"\n'),
     "Sperre ohne drop": ('policy="drop"; praefix="$PRAEFIX_DROP"', 'policy="accept"; praefix="$PRAEFIX_DROP"'),
     "Vorgabe sperre statt protokoll": ('MODUS="protokoll"\nREGELN=()', 'MODUS="sperre"\nREGELN=()'),
     "alle mit * erlaubt": ('[[ "$benutzer" != "alle" || "$ziele" != "*" ]] ||', 'true ||'),
@@ -92,6 +96,24 @@ VERFAELSCHUNGEN = {
         '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'
         '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
         '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'),
+    # IGMP (2026-12-13): Mitgliedsmeldungen des Kernels, ohne Socket und UID
+    "IGMP wieder im Protokoll": ('    echo "        ip daddr 224.0.0.0/4 meta l4proto igmp counter $policy"\n', ''),
+    "IGMP im Sperrmodus durchgelassen": ('igmp counter $policy"', 'igmp counter accept"'),
+    "IGMP-Regel trifft alles": ('ip daddr 224.0.0.0/4 meta l4proto igmp counter $policy"', 'counter $policy"'),
+    "IGMP-Regel ohne Zielbedingung": ('ip daddr 224.0.0.0/4 meta l4proto igmp counter', 'meta l4proto igmp counter'),
+    "IGMP-Regel nur 224.0.0.0/24": ('ip daddr 224.0.0.0/4 meta', 'ip daddr 224.0.0.0/24 meta'),
+    "IGMP-Regel trifft auch udp": ('meta l4proto igmp counter', 'meta l4proto { igmp, udp } counter'),
+    "IGMP ungezaehlt": ('igmp counter $policy"', 'igmp $policy"'),
+    "IGMP mit Kommentar": ('igmp counter $policy"', 'igmp counter $policy comment \\"kernel\\""'),
+    "IGMP vor den Freigaben": (
+        '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
+        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'
+        '    echo "        ip daddr 224.0.0.0/4 meta l4proto igmp counter $policy"\n',
+        '    echo "        ip daddr 224.0.0.0/4 meta l4proto igmp counter $policy"\n'
+        '    for r in ${REGELN[@]+"${REGELN[@]}"}; do echo "        $r"; done\n'
+        '    for r in ${BLOCKADEN[@]+"${BLOCKADEN[@]}"}; do echo "        $r"; done\n'
+        '    echo "        ct state new tcp flags & syn == 0 counter $policy"\n'),
     "anhaengen statt ersetzen": ('    echo "delete table inet $TABELLE"\n', ''),
     # udp/tcp (2026-12-06)
     "udp/tcp abgewiesen": ('            tcp|udp|icmp|udp/tcp) ;;\n', '            tcp|udp|icmp) ;;\n'),

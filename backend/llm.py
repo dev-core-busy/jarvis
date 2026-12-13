@@ -458,6 +458,13 @@ class LLMProvider(ABC):
                 _f = _riegel_umhuellen(_f)
             if _f is not None:
                 setattr(cls, _name, _f)
+        # Herkunft der Token-Statistik an der AEUSSERSTEN Huelle: Riegel und
+        # Anonymisierer sind Koroutinen, hinter ihnen ist der Aufrufer nicht
+        # mehr zuverlaessig auf dem Stapel (token_verbrauch.herkunft_merken).
+        _g = cls.__dict__.get("generate_response")
+        if _g is not None and not getattr(_g, "__herkunft_merken__", False):
+            from backend import token_verbrauch
+            cls.generate_response = token_verbrauch.herkunft_merken(_g)
 
     def _standort_ziel(self) -> tuple[str, str]:
         """``(anbieter_kennung, adresse)`` des Ziels – fuer den Riegel.

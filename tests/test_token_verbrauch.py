@@ -285,6 +285,87 @@ try:
     tv._DIR.unlink()
     tv._DIR = alt_dir
 
+    # ── 2b ───────────────────────────────────────────────────────────────────
+    # Vorfall ECHT 13.12.2026: Riegel und Anonymisierer liegen als Koroutinen
+    # VOR der Token-Huelle. Seitdem stand jeder Aufruf unter "anonymisierer",
+    # hinter einer Task-Grenze unter "server" (uvicorn.server). Gemessen wird
+    # deshalb an der ECHTEN Kette, die __init_subclass__ in llm.py baut – die
+    # Attrappe "Gemacht" oben hat nur die Token-Huelle und saehe den Fehler nie.
+    abschnitt("2b. Dienst an der echten Huellenkette aus llm.py")
+    from backend import anonymisierer as _anon
+    _cfg.config.get_skill_states = lambda: {_anon.SKILL: {"enabled": False}}
+
+    async def _probe_roh(self, model, system_prompt, contents, tools=None,
+                         reasoning_effort=None, temperature=None):
+        return antwort({"input_tokens": 3, "output_tokens": 1})
+
+    ProbeKette = type("ProbeKette", (llm.LLMProvider,), {
+        "__module__": llm.__name__, "anbieter_kennung": "probe-kette",
+        "generate_response": _probe_roh})
+    gr = ProbeKette.__dict__["generate_response"]
+    # Positivkontrolle: die Probe traegt WIRKLICH alle Huellen der Produktkette,
+    # sonst misst der Abschnitt eine Kette, die es im Betrieb nicht gibt.
+    kette = []
+    f = gr
+    while f is not None and len(kette) < 10:
+        kette.append(f)
+        f = getattr(f, "__wrapped__", None)
+    # Die Token-Huelle selbst gehoert NICHT in diese Kontrolle: fehlt sie, meldet
+    # Abschnitt 1 das als Befund, und hier fehlen dann die Zeilen (FAIL statt Abbruch).
+    voll = (getattr(gr, "__anonymisierer__", False) and getattr(gr, "__sensibel_riegel__", False)
+            and len(kette) >= 3)
+    pruefe(voll, "Probe-Klasse traegt Anonymisierer- und Riegel-Huelle (echte Kette)",
+           f"{len(kette)} Ebenen")
+    if not voll:
+        bilanz(2)
+    _async_davor = any(asyncio.iscoroutinefunction(x) for x in kette[1:])
+    pruefe(_async_davor, "Kette enthaelt eine Koroutinen-Huelle VOR der Token-Huelle (der Vorfall ist herstellbar)")
+    if not _async_davor:
+        bilanz(2)
+
+    m_kette = als_modul("backend.wissensgraph_extraktion", (
+        "async def direkt(p):\n"
+        "    return await p.generate_response('k-direkt', 's', [])\n"
+        "async def ueber_gather(p):\n"
+        "    return (await asyncio.gather(p.generate_response(model='k-gather', system_prompt='s', contents=[])))[0]\n"
+        "async def ueber_task(p):\n"
+        "    return await asyncio.create_task(p.generate_response('k-task', 's', []))\n"))
+    m_anon = als_modul("backend.anonymisierer", (
+        "async def namen_suchen(p):\n"
+        "    return await p.generate_response('k-anon', 's', [])\n"))
+    m_aussen = als_modul("backend.agent", (
+        "async def lauf(p, innen):\n"
+        "    await innen(p)\n"
+        "    return await p.generate_response('k-danach', 's', [])\n"))
+
+    leeren()
+    p = ProbeKette()
+    asyncio.run(m_kette["direkt"](p))
+    asyncio.run(m_kette["ueber_gather"](p))
+    asyncio.run(m_kette["ueber_task"](p))
+    asyncio.run(m_anon["namen_suchen"](p))
+    asyncio.run(m_aussen["lauf"](p, m_anon["namen_suchen"]))
+    dienst = {z.get("m"): z.get("d") for z in zeilen_lesen()}
+    pruefe(dienst.get("k-direkt") == "wissensgraph_extraktion",
+           "direkter Aufruf: Dienst des Aufrufers, nicht der Huelle", str(dienst.get("k-direkt")))
+    pruefe(dienst.get("k-gather") == "wissensgraph_extraktion",
+           "hinter asyncio.gather: Dienst des Aufrufers", str(dienst.get("k-gather")))
+    pruefe(dienst.get("k-task") == "wissensgraph_extraktion",
+           "hinter create_task: Dienst des Aufrufers", str(dienst.get("k-task")))
+    pruefe(dienst.get("k-anon") == "anonymisierer",
+           "eigener Modellaufruf des Anonymisierers bleibt 'anonymisierer'", str(dienst.get("k-anon")))
+    pruefe(dienst.get("k-danach") == "agent",
+           "nach einem verschachtelten Aufruf gilt wieder der eigene Dienst (Wert zurueckgesetzt)",
+           str(dienst.get("k-danach")))
+    # In DERSELBEN Koroutine messen: asyncio.run kapselt den Kontext, ausserhalb
+    # waere ein stehen gebliebener Wert unsichtbar (trivial gruen).
+    async def _danach_im_kontext():
+        await m_kette["direkt"](p)
+        return tv._dienst_cv.get()
+
+    rest = asyncio.run(_danach_im_kontext())
+    pruefe(rest == "", "kein Dienst bleibt nach dem Aufruf im Kontext des Aufrufers stehen", repr(rest))
+
     # ── 3 ────────────────────────────────────────────────────────────────────
     abschnitt("3. Kein Doppelzaehlen bei verschachtelter Huelle")
 

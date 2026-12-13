@@ -82,6 +82,17 @@ kanal_cv: contextvars.ContextVar = contextvars.ContextVar(
 _in_erfassung: contextvars.ContextVar = contextvars.ContextVar(
     "jarvis_token_in_erfassung", default=False)
 
+# Dienst, den die AEUSSERSTE Huelle (``herkunft_merken``) beim Aufruf im Rahmen
+# des Aufrufers ermittelt hat. Die Token-Huelle liegt INNEN: vor ihr stehen der
+# Riegel "sensible Daten" und der Anonymisierer, beide ``async def``. Ab der
+# ersten Koroutine ist die Aufrufkette hinter einer Task-Grenze (gather,
+# create_task) abgeschnitten, und ohne Task-Grenze findet die Suche den
+# Rahmen der Anonymisierer-Huelle. Gemessen auf ECHT (13.12.2026): seit dem
+# 24.11. stand der Chat unter "server" (uvicorn.server), seit dem 03.12. JEDER
+# Aufruf unter "anonymisierer".
+_dienst_cv: contextvars.ContextVar = contextvars.ContextVar(
+    "jarvis_token_dienst", default="")
+
 # Dimensionen der Auswertung (Schluessel in der Zeile -> Name in der API).
 DIMENSIONEN = ("llm", "benutzer", "dienst", "werkzeug", "kanal")
 
@@ -282,7 +293,7 @@ def umhuellen(original):
         # OpenAICompatibleProvider und soll trotzdem als openrouter erscheinen.
         anbieter = str(getattr(self, "anbieter_kennung", "") or type(self).__name__)
         kontext = {
-            "dienst": _herkunft(2),
+            "dienst": _dienst_cv.get() or _herkunft(2),
             "benutzer": _benutzer(),
             "kanal": _kanal(),
             "werkzeug": werkzeug_cv.get(),
@@ -324,6 +335,37 @@ def umhuellen(original):
         return _lauf()
 
     generate_response.__token_erfassung__ = True
+    return generate_response
+
+
+def herkunft_merken(original):
+    """AEUSSERSTE Huelle um ``generate_response`` (gesetzt in
+    ``LLMProvider.__init_subclass__``): ermittelt den Dienst SOFORT im Rahmen
+    des Aufrufers und reicht ihn ueber ``_dienst_cv`` an die innere
+    Token-Huelle weiter.
+
+    Gewoehnliche Funktion wie ``umhuellen`` – nur so liegt der Aufrufer noch
+    auf dem Stapel, auch wenn er den Aufruf an ``asyncio.gather`` oder
+    ``create_task`` gibt. Der Wert gilt nur fuer die Dauer DIESES Aufrufs; ein
+    verschachtelter Modellaufruf (Namenserkennung des Anonymisierers) geht
+    durch seine eigene aeussere Huelle und setzt seinen eigenen Dienst.
+    """
+    import functools
+
+    @functools.wraps(original)
+    def generate_response(self, *args, **kwargs):
+        dienst = _herkunft(2)
+
+        async def _lauf():
+            marke = _dienst_cv.set(dienst)
+            try:
+                return await original(self, *args, **kwargs)
+            finally:
+                _dienst_cv.reset(marke)
+
+        return _lauf()
+
+    generate_response.__herkunft_merken__ = True
     return generate_response
 
 

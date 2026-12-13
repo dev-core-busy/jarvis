@@ -1772,6 +1772,23 @@ def _mailinhalt_aus_verlauf(verlauf: list) -> int:
         return 0
 
 
+def _vorrunden_kuerzen(verlauf: list) -> int:
+    """Werkzeugergebnisse frueherer Runden kuerzen (``verlauf_kuerzen``).
+
+    Scheitert das, bleibt der Verlauf wie er ist und es steht eine Zeile im
+    Journal – ein Lauf darf daran nicht abbrechen."""
+    try:
+        from backend import verlauf_kuerzen
+        n, gespart = verlauf_kuerzen.vorrunden_kuerzen(verlauf)
+        if n:
+            _log(f"Verlauf: {n} Werkzeugergebnis(se) frueherer Runden gekuerzt "
+                 f"({gespart} Zeichen weniger je Modellaufruf)")
+        return n
+    except Exception as e:  # noqa: BLE001
+        _log(f"Verlauf: Kuerzen frueherer Runden uebersprungen: {type(e).__name__}: {e}")
+        return 0
+
+
 def _hist_key(username: str, session_id: str = "") -> str:
     """RAM-Schluessel fuer _user_histories. Mit session_id -> pro Chat-Sitzung
     getrennter Kontext (fuer /chat); ohne -> ein Bucket pro Benutzer (Hauptfenster)."""
@@ -3830,6 +3847,11 @@ KRITISCH – Ausfuehrungs-Regeln:
             # F-25: Mailinhalt frueherer Laeufe nicht mehr ans Modell – auch fuer
             # einen von Platte geladenen Kontext, der noch Rohtext traegt.
             _mailinhalt_aus_verlauf(chat_history)
+            # Werkzeugergebnisse FRUEHERER Runden auf Anfang+Ende kuerzen – hier
+            # stammt noch alles im Verlauf aus vorigen Laeufen; der laufende
+            # Auftrag sieht seine eigenen Ergebnisse vollstaendig
+            # (backend/verlauf_kuerzen.py, Token-Optimierung 2026-12-13).
+            _vorrunden_kuerzen(chat_history)
             self._current_chat_history  = chat_history  # Live-Referenz für Context-Stats-API
             if _eingabe_token is not None:
                 _eingabe["verlauf"] = chat_history

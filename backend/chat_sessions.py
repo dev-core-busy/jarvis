@@ -193,6 +193,94 @@ def save_kb_default(user: str, ids) -> list[str] | None:
             pass
     return sauber if sauber else None
 
+
+# ─── Denktiefe (reasoning_effort) fuer /chat ─────────────────────────────────
+# Zwei Ebenen, beide nur VORGABEN fuer den Pulldown in der Eingabeleiste:
+#   * pro Benutzer:  data/chats/<user>/denktiefe.json – gilt fuer jeden Chat,
+#                    der keine eigene Wahl hat (Chat-Einstellungen, Zahnrad)
+#   * pro Sitzung:   meta.json["denktiefe"] – die Wahl im Pulldown DIESES Chats
+# Aufgeloest wird im Browser (denktiefe_chat.js), der die wirksame Stufe als
+# `reasoning_effort` an den Auftrag haengt. Der Server faellt bei fehlendem Feld
+# BEWUSST nicht auf diese Vorgaben zurueck: "Auto" wird als fehlendes Feld
+# gesendet, und ein Rueckfall machte aus einem ausdruecklich gewaehlten "Auto"
+# still die Benutzervorgabe.
+#
+# Leerer Wert = "Auto" (keine Vorgabe: es gelten KI-Profil, globale Einstellung,
+# Anbieter). Gespeichert wird nur eine kanonische Stufe aus llm.REASONING_LEVELS;
+# die Liste steht hier als Kopie, damit dieses Modul ohne llm.py laedt – der
+# Waechter test_denktiefe_chat.py prueft die Gleichheit.
+
+DENKTIEFE_STUFEN = ("off", "low", "medium", "high", "max")
+
+
+def denktiefe_pruefen(wert) -> str | None:
+    """Fremdeingabe auf eine Stufe bringen: '' = Auto, None = ungueltig.
+
+    Nur die kanonischen Stufen und Auto (leer, None, "auto") – keine Synonyme:
+    der Pulldown kennt genau diese Werte, und ein Tippfehler soll beim Speichern
+    auffallen statt still zu "Auto" zu werden.
+    """
+    if wert is None:
+        return ""
+    if not isinstance(wert, str):
+        return None
+    w = wert.strip().lower()
+    if w in ("", "auto"):
+        return ""
+    return w if w in DENKTIEFE_STUFEN else None
+
+
+def get_denktiefe(user: str) -> str:
+    """Vorgabe des Benutzers ('' = Auto)."""
+    p = _user_dir(user) / "denktiefe.json"
+    try:
+        if p.exists():
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return denktiefe_pruefen(d.get("wert")) or ""
+    except Exception:
+        pass
+    return ""
+
+
+def save_denktiefe(user: str, wert: str) -> str:
+    """Vorgabe des Benutzers speichern; Auto ('') entfernt die Datei.
+
+    ``wert`` muss vorher durch ``denktiefe_pruefen`` gegangen sein – ungueltiges
+    lehnt der Endpunkt ab, bevor es hier ankommt.
+    """
+    w = denktiefe_pruefen(wert) or ""
+    ud = _user_dir(user)
+    p = ud / "denktiefe.json"
+    with _LOCK:
+        try:
+            if w:
+                ud.mkdir(parents=True, exist_ok=True)
+                p.write_text(json.dumps({"wert": w}), encoding="utf-8")
+            elif p.exists():
+                p.unlink()
+        except Exception:
+            pass
+    return w
+
+
+def save_session_denktiefe(user: str, sid: str, wert: str) -> str | None:
+    """Wahl des Pulldowns fuer DIESE Sitzung merken.
+
+    Gespeichert wird auch "Auto" (als ''), denn es ist eine Wahl: der Chat
+    folgt dann NICHT mehr der Benutzervorgabe. Rueckgabe: gespeicherter Wert,
+    None = Sitzung nicht gefunden.
+    """
+    w = denktiefe_pruefen(wert) or ""
+    with _LOCK:
+        sd = _sess_dir(user, sid)
+        meta = _read_meta(sd)
+        if not meta:
+            return None
+        meta["denktiefe"] = w
+        _write_meta(sd, meta)
+    return w
+
 # ─── Metadaten / Sitzungsverwaltung ──────────────────────────────────────────
 
 def _read_meta(sd: Path) -> dict | None:

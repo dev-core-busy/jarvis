@@ -1,0 +1,299 @@
+/* Waechter: Denktiefe im Chat (denktiefe_chat.js + Anbindung in chat.js),
+ * am ECHTEN Code in jsdom mit dem ECHTEN i18n.js.
+ *
+ *  [1] Markup: Pulldown steht in der Kontextzeile direkt hinter dem
+ *      Anonymisieren-Schalter; Modul vor chat.js eingebunden; Abschnitt im
+ *      Einstellungsdialog.
+ *  [2] Aufloesung: ohne alles Auto; Vorgabe des Benutzers gilt, solange der
+ *      Chat nicht verstellt ist; Wahl je Chat; ausdrueckliches "Auto" im Chat
+ *      schlaegt eine Vorgabe "Hoch"; Auto = KEIN Feld im Auftrag.
+ *  [3] Speichern: Wahl geht als PUT an GENAU die Sitzung; sensibler Chat
+ *      schickt nichts und behaelt die Wahl im Tab.
+ *  [4] chat.js: _auswahlMitgeben haengt die Stufe an (AUSGEFUEHRT, nicht
+ *      gelesen); _restoreHistory reicht die Sitzung weiter, und zwar VOR dem
+ *      fruehen Ausstieg fuer leere Chats.
+ *  [5] i18n: jeder dt.-Schluessel in DE und EN.
+ *
+ *   node tests/test_denktiefe_chat_ui.js
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const { JSDOM } = require('./lib/jsdom_laden')();
+const acorn = require('./lib/acorn_laden')();
+require('./lib/bilanz')();
+
+let ok = 0, fail = 0, _bilanz = false;
+function check(name, cond, detail) {
+    if (cond) { ok++; console.log('  OK   ' + name); }
+    else { fail++; console.log('  FAIL ' + name + (detail !== undefined ? ' – ' + detail : '')); }
+}
+function section(t) { console.log('\n── ' + t); }
+function bilanz() { _bilanz = true; console.log('\nErgebnis: ' + ok + ' OK, ' + fail + ' FAIL'); }
+function abbruch(grund) {
+    _bilanz = true;
+    console.log('\nABBRUCH (konnte nicht laufen): ' + grund);
+    process.exit(2);
+}
+process.on('exit', function (code) {
+    if (!_bilanz) {
+        console.log('\nABBRUCH ohne Bilanz – ' + ok + ' OK, ' + fail + ' FAIL');
+        if (code === 0) process.exitCode = 1;
+    }
+});
+
+function lies(p) { return fs.readFileSync(path.join(ROOT, p), 'utf8'); }
+const I18N = lies('frontend/js/i18n.js');
+const MODUL = lies('frontend/js/denktiefe_chat.js');
+const CHATJS = lies('frontend/js/chat.js');
+const CHATHTML = lies('frontend/chat.html');
+
+function warte(ms) { return new Promise(function (r) { setTimeout(r, ms || 0); }); }
+
+function seite(body, antworten) {
+    const dom = new JSDOM('<!doctype html><html><body>' + body + '</body></html>',
+                          { runScripts: 'outside-only', url: 'https://beispiel.de/chat' });
+    const w = dom.window;
+    w.localStorage.setItem('jarvis_lang', 'de');
+    w.eval(I18N);
+    w._lang = 'de';
+    w.__abrufe = [];
+    w.fetch = function (url, opt) {
+        w.__abrufe.push({ url: url, opt: opt || {} });
+        const pfad = String(url).split('?')[0];
+        const a = (antworten || {})[pfad + ' ' + ((opt && opt.method) || 'GET')];
+        const b = a === undefined ? { ok: true } : a;
+        return Promise.resolve({ ok: b.__http === undefined ? true : b.__http, status: b.__status || 200,
+            json: function () { return Promise.resolve(b); } });
+    };
+    global.fetch = w.fetch;
+    return w;
+}
+
+// Funktion aus chat.js per Syntaxbaum schneiden (Name exakt, nie Teilstring).
+let BAUM = null;
+try { BAUM = acorn.parse(CHATJS, { ecmaVersion: 'latest', sourceType: 'script' }); }
+catch (e) { abbruch('chat.js nicht parsebar: ' + e.message); }
+function funktion(name) {
+    let treffer = null;
+    (function lauf(n) {
+        if (!n || typeof n !== 'object' || treffer) return;
+        if (n.type === 'FunctionDeclaration' && n.id && n.id.name === name) { treffer = n; return; }
+        for (const k in n) {
+            const v = n[k];
+            if (Array.isArray(v)) v.forEach(lauf);
+            else if (v && typeof v.type === 'string') lauf(v);
+        }
+    })(BAUM);
+    return treffer;
+}
+function aufrufe(knoten, objekt, methode) {
+    const raus = [];
+    (function lauf(n) {
+        if (!n || typeof n !== 'object') return;
+        if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression'
+            && !n.callee.computed && n.callee.property.name === methode) {
+            const o = n.callee.object;
+            const name = o.type === 'MemberExpression' ? o.property.name : (o.name || '');
+            if (name === objekt) raus.push(n);
+        }
+        for (const k in n) {
+            const v = n[k];
+            if (Array.isArray(v)) v.forEach(lauf);
+            else if (v && typeof v.type === 'string') lauf(v);
+        }
+    })(knoten);
+    return raus;
+}
+
+async function main() {
+    // ── [1] Markup ───────────────────────────────────────────────────────
+    section('[1] Markup und Einbindung');
+    const vorlage = new JSDOM(CHATHTML).window.document;
+    const sel0 = vorlage.getElementById('dt-wahl');
+    if (!sel0) abbruch('#dt-wahl fehlt in chat.html');
+    const box0 = vorlage.getElementById('dt-wahl-box');
+    check('Pulldown ist ein <select> in einer <label>-Zeile', sel0.tagName === 'SELECT' && box0 && box0.tagName === 'LABEL'
+          && box0.contains(sel0));
+    check('steht in der Kontextzeile ueber der Eingabe', !!(box0 && box0.closest('#ctx-indicator')));
+    const anon0 = vorlage.getElementById('anon-schalter');
+    check('steht DIREKT hinter dem Anonymisieren-Schalter',
+          anon0 && box0 && anon0.nextElementSibling === box0,
+          anon0 && anon0.nextElementSibling ? anon0.nextElementSibling.id : 'kein Nachbar');
+    check('Beschriftung ueber i18n (dt.label)',
+          !!(box0 && box0.querySelector('[data-i18n="dt.label"]')));
+    const iModul = CHATHTML.indexOf('/static/js/denktiefe_chat.js?v=');
+    const iChat = CHATHTML.indexOf('/static/js/chat.js?v=');
+    check('Modul eingebunden (mit Cache-Buster) und VOR chat.js', iModul > 0 && iChat > iModul,
+          iModul + ' / ' + iChat);
+    const sect = vorlage.querySelector('#chat-settings-modal .chs-sect[data-chs="denktiefe"]');
+    check('Einstellungsdialog hat den Abschnitt Denktiefe mit eigenem Feld',
+          !!(sect && sect.querySelector('#chs-dt') && sect.querySelector('[data-i18n="dt.heading"]')));
+
+    const zeile = box0.outerHTML;
+
+    // ── [2] Aufloesung ───────────────────────────────────────────────────
+    section('[2] Aufloesung');
+    async function chat(vorgabe, sid, sens) {
+        const w = seite(zeile, { '/api/chat/denktiefe GET': { ok: true, wert: vorgabe } });
+        w.eval(MODUL);
+        const umg = { sid: sid, sens: sens || {} };
+        await w.JarvisDenktiefe.init({ token: function () { return 'tok'; },
+            aktiveSid: function () { return umg.sid; },
+            sensibel: function (s) { return !!umg.sens[s]; } });
+        return { w: w, umg: umg, sel: w.document.getElementById('dt-wahl'), D: w.JarvisDenktiefe };
+    }
+    let c = await chat('', 'c1');
+    check('Positivkontrolle: Vorgabe abgefragt',
+          c.w.__abrufe.some(function (a) { return a.url === '/api/chat/denktiefe'; }));
+    const werte = Array.from(c.sel.options).map(function (o) { return o.value; });
+    check('sechs Stufen in fester Folge (Auto zuerst)',
+          JSON.stringify(werte) === JSON.stringify(['', 'off', 'low', 'medium', 'high', 'max']), JSON.stringify(werte));
+    check('Optionen tragen Text (nicht den Schluessel)',
+          Array.from(c.sel.options).every(function (o) { return o.textContent && o.textContent.indexOf('dt.') !== 0; }),
+          Array.from(c.sel.options).map(function (o) { return o.textContent; }).join('|'));
+    check('ohne Vorgabe: Auto angezeigt', c.sel.value === '' && c.D.wert() === '');
+    let m = c.D.auftrag({ type: 'task' });
+    check('Auto: KEIN reasoning_effort im Auftrag', !('reasoning_effort' in m), JSON.stringify(m));
+
+    c = await chat('high', 'c1');
+    c.D.sitzung('c1', { denktiefe: '', denktiefe_set: false });
+    check('Vorgabe "high" gilt im unverstellten Chat', c.D.wert() === 'high' && c.sel.value === 'high');
+    m = c.D.auftrag({ type: 'task' });
+    check('... und geht als reasoning_effort mit', m.reasoning_effort === 'high', JSON.stringify(m));
+    check('Tooltip nennt die Herkunft (Vorgabe)', /Vorgabe/.test(c.sel.title), c.sel.title);
+
+    c.sel.value = 'low'; c.sel.dispatchEvent(new c.w.Event('change'));
+    check('Wahl "low" gilt fuer diesen Chat', c.D.wert() === 'low');
+    check('Tooltip nennt "dieses Chats"', /dieses Chats/.test(c.sel.title), c.sel.title);
+    c.umg.sid = 'c2'; c.D.sitzung('c2', { denktiefe: '', denktiefe_set: false });
+    check('anderer Chat: wieder die Vorgabe', c.D.wert() === 'high' && c.sel.value === 'high');
+    c.umg.sid = 'c1'; c.D.sitzung('c1', { denktiefe: 'low', denktiefe_set: true });
+    check('zurueck: gespeicherte Wahl des ersten Chats', c.D.wert() === 'low' && c.sel.value === 'low');
+
+    c.umg.sid = 'c3'; c.D.sitzung('c3', { denktiefe: '', denktiefe_set: true });
+    check('⚠ ausdrueckliches "Auto" im Chat schlaegt die Vorgabe "high"', c.D.wert() === '' && c.sel.value === '');
+    m = c.D.auftrag({ type: 'task' });
+    check('⚠ ... und schickt dann KEIN Feld', !('reasoning_effort' in m), JSON.stringify(m));
+
+    c.D.vorgabeSetzen('max');
+    c.umg.sid = 'c2'; c.D.zeigen();
+    check('neue Vorgabe greift sofort im unverstellten Chat', c.D.wert() === 'max' && c.sel.value === 'max');
+    c.D.vorgabeSetzen('quatsch');
+    check('ungueltige Vorgabe -> Auto (kein Wurf)', c.D.wert() === '');
+
+    // Serverwert, der keine Stufe ist, darf den Pulldown nicht verstellen.
+    c = await chat('ganz-tief', 'c1');
+    check('unbekannte Vorgabe vom Server -> Auto', c.D.wert() === '');
+
+    // ── [3] Speichern ────────────────────────────────────────────────────
+    section('[3] Speichern je Chat');
+    c = await chat('', 'abc123');
+    c.D.sitzung('abc123', { denktiefe: '', denktiefe_set: false });
+    c.w.__abrufe.length = 0;
+    c.sel.value = 'medium'; c.sel.dispatchEvent(new c.w.Event('change'));
+    await warte(5);
+    const put = c.w.__abrufe.filter(function (a) { return a.opt.method === 'PUT'; });
+    check('genau EIN PUT', put.length === 1, JSON.stringify(c.w.__abrufe.map(function (a) { return a.url; })));
+    check('an GENAU diese Sitzung', put[0] && put[0].url === '/api/chat/sessions/abc123/denktiefe',
+          put[0] && put[0].url);
+    let rumpf = null; try { rumpf = JSON.parse(put[0].opt.body); } catch (e) { rumpf = null; }
+    check('Rumpf ist {wert}', rumpf && rumpf.wert === 'medium' && Object.keys(rumpf).length === 1,
+          put[0] && put[0].opt.body);
+    check('mit Anmeldung', put[0] && /Bearer tok/.test(put[0].opt.headers.Authorization || ''));
+
+    c = await chat('high', 'sens-1', { 'sens-1': true });
+    c.D.sitzung('sens-1', null);
+    c.w.__abrufe.length = 0;
+    c.sel.value = 'off'; c.sel.dispatchEvent(new c.w.Event('change'));
+    await warte(5);
+    check('sensibler Chat: KEIN Abruf an den Server', c.w.__abrufe.length === 0,
+          JSON.stringify(c.w.__abrufe.map(function (a) { return a.url; })));
+    c.D.sitzung('sens-1', null);
+    check('sensibler Chat: Wahl bleibt im Tab (auch nach Neuzeichnen)', c.D.wert() === 'off');
+
+    c = await chat('', null);
+    c.sel.value = 'high'; c.sel.dispatchEvent(new c.w.Event('change'));
+    check('Wahl vor der ersten Sitzung gilt vorlaeufig', c.D.wert() === 'high');
+    c.umg.sid = 'neu1'; c.w.__abrufe.length = 0;
+    c.D.sitzung('neu1', { denktiefe: '', denktiefe_set: false });
+    await warte(5);
+    check('... und wird der ersten Sitzung zugeschlagen und gespeichert',
+          c.D.wert() === 'high' && c.w.__abrufe.some(function (a) { return a.url === '/api/chat/sessions/neu1/denktiefe'; }));
+
+    // ── [4] chat.js ──────────────────────────────────────────────────────
+    section('[4] Anbindung in chat.js');
+    const fAus = funktion('_auswahlMitgeben');
+    if (!fAus) abbruch('_auswahlMitgeben nicht gefunden');
+    const quelle = CHATJS.slice(fAus.start, fAus.end);
+    const w4 = seite('', { '/api/chat/denktiefe GET': { ok: true, wert: 'medium' } });
+    w4.eval(MODUL);
+    await w4.JarvisDenktiefe.init({ token: function () { return 't'; }, aktiveSid: function () { return 'x'; },
+        sensibel: function () { return false; } });
+    const run = new Function('window', '_istSensibel', '_activeSid', '_kbFilter', '_sqlFilter',
+                             quelle + '\nreturn _auswahlMitgeben;');
+    const aus = run(w4, function () { return false; }, 'x', null, null);
+    m = aus({ type: 'task' });
+    check('⚠ _auswahlMitgeben haengt die Stufe an (ausgefuehrt)', m.reasoning_effort === 'medium', JSON.stringify(m));
+    w4.JarvisDenktiefe.vorgabeSetzen('');
+    m = aus({ type: 'task' });
+    check('_auswahlMitgeben ohne Feld bei Auto', !('reasoning_effort' in m), JSON.stringify(m));
+    const ohne = run({}, function () { return false; }, 'x', null, null)({ type: 'task' });
+    check('ohne Modul: kein Wurf, kein Feld', !('reasoning_effort' in ohne));
+
+    const fRest = funktion('_restoreHistory');
+    if (!fRest) abbruch('_restoreHistory nicht gefunden');
+    const sitz = aufrufe(fRest, 'JarvisDenktiefe', 'sitzung');
+    check('_restoreHistory reicht die Sitzung an das Modul weiter', sitz.length === 1, 'Aufrufe: ' + sitz.length);
+    let ersterAusstieg = Infinity;
+    (function lauf(n) {
+        if (!n || typeof n !== 'object') return;
+        if (n.type === 'ReturnStatement' && n.start < ersterAusstieg) ersterAusstieg = n.start;
+        if (n !== fRest && /Function/.test(n.type)) return;
+        for (const k in n) {
+            const v = n[k];
+            if (Array.isArray(v)) v.forEach(lauf);
+            else if (v && typeof v.type === 'string') lauf(v);
+        }
+    })(fRest.body);
+    check('⚠ ... und zwar VOR dem ersten return (leere Chats steigen frueh aus)',
+          sitz.length === 1 && sitz[0].start < ersterAusstieg, sitz.length ? sitz[0].start + ' / ' + ersterAusstieg : '-');
+    const argQ = sitz.length ? CHATJS.slice(sitz[0].arguments[0].start, sitz[0].arguments[sitz[0].arguments.length - 1].end) : '';
+    check('mit aktiver Sitzung und ihren Daten', argQ.replace(/\s/g, '') === '_activeSid,_sdata', argQ);
+
+    const fSave = funktion('_saveChatSettings');
+    const vs = fSave ? aufrufe(fSave, 'JarvisDenktiefe', 'vorgabeSetzen') : [];
+    check('Speichern der Einstellungen setzt die Vorgabe im Pulldown', vs.length === 1, 'Aufrufe: ' + vs.length);
+
+    // ── [5] i18n ─────────────────────────────────────────────────────────
+    section('[5] i18n');
+    const benutzt = new Set();
+    (MODUL + CHATJS + CHATHTML).replace(/['"](dt\.[a-z_]+)['"]/g, function (_, k) { benutzt.add(k); return _; });
+    check('Positivkontrolle: Schluessel gefunden', benutzt.size >= 10, benutzt.size);
+    // `_I18N` ist eine const aus einem eval und ausserhalb nicht sichtbar –
+    // gemessen wird ueber t() in je einer Seite pro Sprache. t() faellt fuer EN
+    // auf DE zurueck; deshalb zaehlt EN nur, wenn der Text vom DE-Text abweicht
+    // oder ausdruecklich gleich sein darf ("Auto").
+    const wi = seite('');
+    wi._lang = 'de';
+    const we = seite('');
+    we._lang = 'en';
+    check('Positivkontrolle: t() liefert in DE und EN verschiedene Texte',
+          wi.t('anon.schalter') === 'Anonymisieren' && we.t('anon.schalter') === 'Anonymise',
+          wi.t('anon.schalter') + ' / ' + we.t('anon.schalter'));
+    const GLEICH_ERLAUBT = new Set(['dt.auto']);
+    const fehlt = [];
+    benutzt.forEach(function (k) {
+        const de = wi.t(k), en = we.t(k);
+        if (!de || de === k) fehlt.push('de:' + k);
+        if (!en || en === k || (en === de && !GLEICH_ERLAUBT.has(k))) fehlt.push('en:' + k);
+    });
+    check('jeder dt.-Schluessel in DE und EN', fehlt.length === 0, fehlt.join(', '));
+
+    bilanz();
+    process.exit(fail ? 1 : 0);
+}
+
+main().catch(function (e) { console.log('  FAIL unbehandelter Fehler: ' + (e && e.stack || e)); fail++; bilanz(); process.exit(1); });

@@ -371,6 +371,11 @@
             window.JarvisAnonym.init({ token: () => token, aktiveSid: () => _activeSid,
                                        sensibel: (sid) => _istSensibel(sid) });
         }
+        // Denktiefe-Pulldown daneben (denktiefe_chat.js): Wahl je Chat, sonst Vorgabe.
+        if (window.JarvisDenktiefe) {
+            window.JarvisDenktiefe.init({ token: () => token, aktiveSid: () => _activeSid,
+                                          sensibel: (sid) => _istSensibel(sid) });
+        }
         const _sensIco = document.querySelector('#sens-banner .sens-banner-ico');
         if (_sensIco && !_sensIco.firstChild) _sensIco.innerHTML = JarvisIcons.lock();
         // Auswahlmodus der Verlaufsleiste (mehrere Chats zusammen loeschen)
@@ -1159,6 +1164,8 @@
             const _anon = window.JarvisAnonym.wert();
             if (_anon !== null) msg.anonym = _anon;
         }
+        // Denktiefe: wirksame Stufe als reasoning_effort, "Auto" = Feld fehlt.
+        if (window.JarvisDenktiefe) window.JarvisDenktiefe.auftrag(msg);
         if (_kbFilter) msg.kb_groups = _kbFilter.getSelection();
         if (_sqlFilter) {
             const _sq = _sqlFilter.getSelection();
@@ -3202,7 +3209,7 @@
     // Einmal-Einstellung. Gemerkt wird die Wahl des Benutzers, sonst muesste er
     // sie bei jedem Oeffnen neu treffen.
     const _CHS_OFFEN_KEY = 'jarvis_chat_settings_open';
-    const _CHS_VORGABE = { preprompt: true, kb: false };
+    const _CHS_VORGABE = { preprompt: true, denktiefe: true, kb: false };
 
     function _chsOffenLesen() {
         // Fail-safe: ohne (oder mit kaputtem) gespeicherten Wert gelten die
@@ -3269,6 +3276,7 @@
                 const d = await r.json();
                 if (d && d.ok && ta) ta.value = d.preprompt || '';
             } catch (e) {}
+            await _dtVorgabeZeichnen();
             await _kbDefZeichnen();
         } finally {
             _chsLaeuft = false;
@@ -3281,6 +3289,27 @@
     function _closeChatSettings() {
         const modal = $('chat-settings-modal');
         if (modal) modal.classList.add('hidden');
+    }
+
+    // Denktiefe-Vorgabe in den Dialog. Ein Ladefehler sperrt das Feld: ein
+    // Speichern darauf schriebe sonst "Auto" ueber eine vorhandene Vorgabe,
+    // die niemand gesehen hat (gleiche Regel wie beim Prompt eines Chats).
+    let _dtGeladen = false;
+    async function _dtVorgabeZeichnen() {
+        const sel = $('chs-dt');
+        _dtGeladen = false;
+        if (!sel || !window.JarvisDenktiefe) { if (sel) sel.disabled = true; return; }
+        window.JarvisDenktiefe.optionenFuellen(sel);
+        sel.disabled = true;
+        try {
+            const r = await fetch('/api/chat/denktiefe', { headers: _csHeaders() });
+            const d = await r.json();
+            if (d && d.ok && window.JarvisDenktiefe.gueltig(d.wert || '')) {
+                sel.value = d.wert || '';
+                sel.disabled = false;
+                _dtGeladen = true;
+            }
+        } catch (e) { /* Feld bleibt gesperrt */ }
     }
 
     // Gruppenliste + Vorauswahl in den Dialog zeichnen.
@@ -3374,6 +3403,21 @@
                     const d = await r.json();
                     if (!d || !d.ok) fehler.push(window.t('chat.preprompt_heading'));
                 } catch (e) { fehler.push(window.t('chat.preprompt_heading')); }
+            }
+            // (1b) Denktiefe-Vorgabe – NUR wenn sie geladen war
+            const dtSel = $('chs-dt');
+            if (dtSel && _dtGeladen) {
+                try {
+                    const r = await fetch('/api/chat/denktiefe', {
+                        method: 'PUT',
+                        headers: _csHeaders({ 'Content-Type': 'application/json' }),
+                        body: JSON.stringify({ wert: dtSel.value })
+                    });
+                    const d = await r.json();
+                    if (d && d.ok) {
+                        if (window.JarvisDenktiefe) window.JarvisDenktiefe.vorgabeSetzen(d.wert || '');
+                    } else fehler.push(window.t('dt.heading'));
+                } catch (e) { fehler.push(window.t('dt.heading')); }
             }
             // (2) Wissensquellen-Vorauswahl – NUR wenn die Liste wirklich vorlag
             const box = $('chs-kb-list');
@@ -3713,6 +3757,8 @@
         if (_sqlFilter) _sqlFilter.setSelection((_sdata && _sdata.sql_schemata) || []);
         // Gewaehltes KI-Profil dieser Sitzung wiederherstellen + aktivieren
         if (_profSel && _sdata && _sdata.profile_id) _profSel.setSelected(_sdata.profile_id, { activate: true });
+        // Denktiefe dieses Chats (oder die Vorgabe des Benutzers) in den Pulldown.
+        if (window.JarvisDenktiefe) window.JarvisDenktiefe.sitzung(_activeSid, _sdata);
         if (_chatHistory.length === 0) {
             // Willkommensnachricht (wie im Ausgangszustand)
             messagesEl.innerHTML = '<div class="welcome-msg">'

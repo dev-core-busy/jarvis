@@ -105,16 +105,17 @@ check('Dialog-Titel ist "Einstellungen"',
       titel ? titel.getAttribute('data-i18n') : 'kein Titel');
 
 const sects = modal ? Array.from(modal.querySelectorAll('.chs-sect')) : [];
-check('genau ZWEI Container', sects.length === 2, 'gefunden: ' + sects.length);
-check('beide Container sind KLAPPBAR (<details> mit <summary>)',
-      sects.length === 2 && sects.every(d => d.tagName === 'DETAILS'
+// Drei Container seit 2026-12-13: Preprompt, Denktiefe (denktiefe_chat.js), Wissen.
+check('genau DREI Container', sects.length === 3, 'gefunden: ' + sects.length);
+check('alle Container sind KLAPPBAR (<details> mit <summary>)',
+      sects.length === 3 && sects.every(d => d.tagName === 'DETAILS'
           && d.firstElementChild && d.firstElementChild.tagName === 'SUMMARY'),
       sects.map(d => d.tagName + '/' + (d.firstElementChild || {}).tagName).join(','));
 check('jeder Container traegt seinen Speicher-Schluessel (data-chs)',
-      sects.length === 2 && sects.map(d => d.dataset.chs).join(',') === 'preprompt,kb',
+      sects.length === 3 && sects.map(d => d.dataset.chs).join(',') === 'preprompt,denktiefe,kb',
       sects.map(d => d.dataset.chs).join(','));
-check('VORGABE im Markup: Preprompt offen, Wissensquellen zu',
-      sects.length === 2 && sects[0].open === true && sects[1].open === false,
+check('VORGABE im Markup: Preprompt und Denktiefe offen, Wissensquellen zu',
+      sects.length === 3 && sects[0].open === true && sects[1].open === true && sects[2].open === false,
       sects.map(d => d.dataset.chs + ':' + d.open).join(','));
 const t1 = sects[0] && sects[0].querySelector('.chs-sect-title');
 check('erster Container ist "Persoenlicher Preprompt"',
@@ -122,13 +123,17 @@ check('erster Container ist "Persoenlicher Preprompt"',
       t1 ? t1.getAttribute('data-i18n') : 'kein Titel');
 check('das Preprompt-Textfeld liegt IN diesem Container',
       sects[0] && sects[0].querySelector('#preprompt-text') !== null);
-const t2 = sects[1] && sects[1].querySelector('.chs-sect-title');
-check('zweiter Container ist die Wissens-Vorauswahl',
+const tD = sects[1] && sects[1].querySelector('.chs-sect-title');
+check('zweiter Container ist die Denktiefe-Vorgabe',
+      tD && tD.getAttribute('data-i18n') === 'dt.heading' && sects[1].querySelector('#chs-dt') !== null,
+      tD ? tD.getAttribute('data-i18n') : 'kein Titel');
+const t2 = sects[2] && sects[2].querySelector('.chs-sect-title');
+check('dritter Container ist die Wissens-Vorauswahl',
       t2 && t2.getAttribute('data-i18n') === 'chat.kbdef_heading',
       t2 ? t2.getAttribute('data-i18n') : 'kein Titel');
 check('Gruppenliste und Alle/Keine liegen IN diesem Container',
-      sects[1] && sects[1].querySelector('#chs-kb-list') && sects[1].querySelector('#chs-kb-all')
-      && sects[1].querySelector('#chs-kb-none'));
+      sects[2] && sects[2].querySelector('#chs-kb-list') && sects[2].querySelector('#chs-kb-all')
+      && sects[2].querySelector('#chs-kb-none'));
 
 // Der Fuss darf NICHT im scrollenden Koerper liegen: sonst waere "Speichern"
 // bei vielen Wissensgruppen ausserhalb des Sichtfensters (Update-Popup-Lehre).
@@ -276,6 +281,7 @@ function baueUmgebung(entries, off, opt) {
         schneide(CHATJS, 'function _chsKlappZustand('),
         schneide(CHATJS, 'async function _openChatSettings('),
         schneide(CHATJS, 'function _closeChatSettings('),
+        schneide(CHATJS, 'async function _dtVorgabeZeichnen('),
         schneide(CHATJS, 'async function _kbDefZeichnen('),
         schneide(CHATJS, 'function _kbDefSetzeAlle('),
         schneide(CHATJS, 'function _kbDefHinweis('),
@@ -287,7 +293,7 @@ function baueUmgebung(entries, off, opt) {
     // sie werden hier ausdruecklich mitgegeben.
     const konst = (CHATJS.match(/const _CHS_OFFEN_KEY[^\n]*\n\s*const _CHS_VORGABE[^\n]*/) || [''])[0];
     if (!konst) { console.log('  \x1b[31m✗\x1b[0m _CHS_OFFEN_KEY/_CHS_VORGABE nicht gefunden'); fail++; }
-    const src = 'let _kbDefOff = null, _kbDefPromise = null, _kbDefEintraege = null, _chsLaeuft = false;\n' + konst + '\n'
+    const src = 'let _kbDefOff = null, _kbDefPromise = null, _kbDefEintraege = null, _chsLaeuft = false, _dtGeladen = false;\n' + konst + '\n'
         + teile.join('\n') + '\n'
         + 'w.__api = { oeffnen: _openChatSettings, alle: _kbDefSetzeAlle, '
         + 'speichern: _saveChatSettings, auswahl: _kbDefAlsAuswahl, hinweis: _kbDefHinweis, '
@@ -426,15 +432,15 @@ const EINTRAEGE = [
     let sc = () => Array.from(u.doc.querySelectorAll('#chat-settings-modal .chs-sect'));
     await u.w.__api.oeffnen();
     check('ohne gespeicherte Wahl gilt die Vorgabe (Preprompt offen, Wissen zu)',
-          sc().map(d => d.dataset.chs + ':' + d.open).join(',') === 'preprompt:true,kb:false',
+          sc().map(d => d.dataset.chs + ':' + d.open).join(',') === 'preprompt:true,denktiefe:true,kb:false',
           sc().map(d => d.dataset.chs + ':' + d.open).join(','));
     check('der Speicher ist dabei noch leer (die Vorgabe wird nicht vorgeschrieben)',
           u.w.localStorage.getItem('jarvis_chat_settings_open') === null,
           String(u.w.localStorage.getItem('jarvis_chat_settings_open')));
 
     // Wie ein Benutzer: Container umklappen (das <details> feuert `toggle`).
-    sc()[1].open = true;
-    sc()[1].dispatchEvent(new u.w.Event('toggle'));
+    sc()[2].open = true;
+    sc()[2].dispatchEvent(new u.w.Event('toggle'));
     sc()[0].open = false;
     sc()[0].dispatchEvent(new u.w.Event('toggle'));
     let gesp = JSON.parse(u.w.localStorage.getItem('jarvis_chat_settings_open') || 'null');
@@ -445,7 +451,7 @@ const EINTRAEGE = [
     u.w.__api.schliessen();
     await u.w.__api.oeffnen();
     check('⚠ beim naechsten Oeffnen gilt die gemerkte Wahl, nicht die Vorgabe',
-          sc().map(d => d.dataset.chs + ':' + d.open).join(',') === 'preprompt:false,kb:true',
+          sc().map(d => d.dataset.chs + ':' + d.open).join(',') === 'preprompt:false,denktiefe:true,kb:true',
           sc().map(d => d.dataset.chs + ':' + d.open).join(','));
 
     // Und in einem frischen Fenster mit demselben Speicherstand.
@@ -454,7 +460,7 @@ const EINTRAEGE = [
     u.w.localStorage.setItem('jarvis_chat_settings_open', gemerkt);
     sc = () => Array.from(u.doc.querySelectorAll('#chat-settings-modal .chs-sect'));
     await u.w.__api.oeffnen();
-    check('auch nach einem Neuladen der Seite', sc()[1].open === true && sc()[0].open === false,
+    check('auch nach einem Neuladen der Seite', sc()[2].open === true && sc()[0].open === false,
           sc().map(d => d.dataset.chs + ':' + d.open).join(','));
 
     // Kaputter Speicherstand -> Vorgaben, kein Wurf.
@@ -477,7 +483,7 @@ const EINTRAEGE = [
     u = baueUmgebung(EINTRAEGE, ['g2']);
     await u.w.__api.oeffnen();
     sc = () => Array.from(u.doc.querySelectorAll('#chat-settings-modal .chs-sect'));
-    check('Positivkontrolle: der Wissens-Container ist zu', sc()[1].open === false);
+    check('Positivkontrolle: der Wissens-Container ist zu', sc()[2].open === false);
     check('⚠ die Gruppenliste wird TROTZDEM gezeichnet',
           u.doc.querySelectorAll('#chs-kb-list input').length === 3,
           'Zeilen: ' + u.doc.querySelectorAll('#chs-kb-list input').length);

@@ -981,6 +981,17 @@ body.light .welcome-card { background: rgba(var(--shadow-rgb), 0.03); }
     background: rgba(var(--accent-rgb), 0.20);
     box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.22);
 }
+/* Hell: --fg-rgb steht in chat.css auf Weiss (siehe body.light oben) – der
+   Rand oben waere dort Weiss auf Weiss. Ruhend deshalb --outline wie die
+   uebrigen Chat-Felder; Ueberfahren und AN behalten ihre Regeln (darum die
+   :not()-Ausnahmen, sonst gewaenne diese spezifischere Regel auch dort). */
+body.light #ctx-debug-toggle:not(.active):not(:hover) { border-color: var(--outline); }
+
+/* Kippschalter (theme.css, "Anonymisieren"): die Bahn ist dort auf --fg-rgb
+   getoent – im hellen Chat also unsichtbar. Gleiche Toenung wie auf den
+   uebrigen Seiten, nur ueber --shadow-rgb. Der AN-Zustand
+   (.toggle-switch input:checked + .toggle-slider, 0,3,1) bleibt staerker. */
+body.light .toggle-slider { background: rgba(var(--shadow-rgb), 0.15); }
 
 /* ─── Edit-Modus innerhalb der Bubble ─────────────────────────── */
 /* ACHTUNG, hier gilt NICHT das Muster aus style.css: chat.css laesst --fg-rgb
@@ -1571,6 +1582,20 @@ select option:hover {
     resize: vertical;
 }
 .chs-ta:focus { border-color: var(--purple); outline: none; }
+
+/* ── Denktiefe (denktiefe_chat.js): Pulldown in der Kontextzeile + Feld im
+   Einstellungsdialog. Rand ueber --outline wie .chs-ta: im hellen Thema steht
+   --fg-rgb hier auf Weiss, --border/--border-hover waeren dort unsichtbar. */
+.dt-wahl-box { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 0 6px; cursor: pointer; }
+.dt-wahl-text { font-size: 0.73rem; color: var(--text-secondary); }
+.dt-wahl, .chs-dt {
+    width: auto; font-size: 0.73rem; padding: 2px 6px; border-radius: 6px;
+    border: 1px solid var(--outline); background: var(--bg-secondary);
+    color: var(--text-primary); cursor: pointer;
+}
+.chs-dt { font-size: 13px; padding: 6px 10px; min-width: 12rem; }
+.dt-wahl:focus, .chs-dt:focus { border-color: var(--purple); outline: none; }
+.dt-wahl:disabled, .chs-dt:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .chs-kb-actions { display: flex; gap: 8px; margin-bottom: 8px; }
 .chs-kb-a {

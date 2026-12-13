@@ -13564,6 +13564,37 @@ async def chat_kb_default_save(request: Request, user: str = Depends(require_aut
     return JSONResponse({"ok": True, "off": saved or [], "set": saved is not None})
 
 
+@app.get("/api/chat/denktiefe")
+async def chat_denktiefe_get(user: str = Depends(require_auth)):
+    """Denktiefe-Vorgabe des Benutzers fuer /chat ('' = Auto).
+
+    Gilt fuer jeden Chat, in dem der Pulldown noch nicht verstellt wurde. Die
+    Stufen sind dieselben wie beim WebSocket-Feld `reasoning_effort`.
+    """
+    from backend import chat_sessions as cs
+    return JSONResponse({"ok": True, "wert": cs.get_denktiefe(user),
+                         "stufen": list(cs.DENKTIEFE_STUFEN)})
+
+
+@app.put("/api/chat/denktiefe")
+async def chat_denktiefe_save(request: Request, user: str = Depends(require_auth)):
+    """Denktiefe-Vorgabe des Benutzers speichern ('' oder "auto" = Auto).
+
+    Der Benutzer kommt AUSSCHLIESSLICH aus der Anmeldung, nie aus dem Rumpf.
+    """
+    from backend import chat_sessions as cs
+    wert = None
+    try:
+        body = await request.json()
+        if isinstance(body, dict):
+            wert = cs.denktiefe_pruefen(body.get("wert"))
+    except Exception:  # noqa: BLE001
+        wert = None
+    if wert is None:
+        return JSONResponse({"ok": False, "error": "Unbekannte Denktiefe."}, status_code=400)
+    return JSONResponse({"ok": True, "wert": cs.save_denktiefe(user, wert)})
+
+
 @app.get("/api/chat/sessions")
 async def chat_sessions_list(user: str = Depends(require_auth)):
     """Alle Chat-Sitzungen des Benutzers (neueste zuerst).
@@ -13632,6 +13663,11 @@ async def chat_sessions_get(sid: str, user: str = Depends(require_auth)):
                          "kb_groups_set": "kb_groups" in meta,
                          "sql_schemata": meta.get("sql_schemata") or [],
                          "profile_id": meta.get("profile_id", ""),
+                         # Denktiefe DIESES Chats: `denktiefe_set` trennt "Auto
+                         # gewaehlt" ('' gespeichert) von "nie verstellt" (dann
+                         # gilt die Vorgabe des Benutzers).
+                         "denktiefe": meta.get("denktiefe") or "",
+                         "denktiefe_set": "denktiefe" in meta,
                          "has_prompt": bool((meta.get("preprompt") or "").strip())})
 
 
@@ -13671,6 +13707,36 @@ async def chat_session_preprompt_save(sid: str, request: Request,
         pass
     saved = cs.save_session_preprompt(user, sid, text)
     return JSONResponse({"ok": True, "preprompt": saved, "has_prompt": bool(saved.strip())})
+
+
+@app.put("/api/chat/sessions/{sid}/denktiefe")
+async def chat_session_denktiefe_save(sid: str, request: Request,
+                                      user: str = Depends(require_auth)):
+    """Denktiefe DIESES Chats merken (Pulldown in der Eingabeleiste).
+
+    Eigener Endpunkt wie beim Prompt der Sitzung: jeder Aufruf setzt genau
+    einen Wert vollstaendig. '' bzw. "auto" ist eine eigene Wahl ("Auto"),
+    keine Ruecknahme auf die Vorgabe des Benutzers.
+    """
+    from backend import chat_sessions as cs
+    if not cs._valid(user, sid):
+        return JSONResponse({"ok": False, "error": "Nicht gefunden"}, status_code=404)
+    wert = None
+    try:
+        body = await request.json()
+        if isinstance(body, dict):
+            wert = cs.denktiefe_pruefen(body.get("wert"))
+    except Exception:  # noqa: BLE001
+        wert = None
+    if wert is None:
+        return JSONResponse({"ok": False, "error": "Unbekannte Denktiefe."}, status_code=400)
+    saved = cs.save_session_denktiefe(user, sid, wert)
+    # Bewusst ZWEITE Schranke neben `_valid` oben: dazwischen kann die Sitzung
+    # geloescht worden sein. `_valid` bleibt, weil nur es Verweise aufloest.
+    # Die Gegenprobe nimmt beide in einem Zug (gegen_denktiefe_chat.py).
+    if saved is None:
+        return JSONResponse({"ok": False, "error": "Nicht gefunden"}, status_code=404)
+    return JSONResponse({"ok": True, "wert": saved})
 
 
 @app.put("/api/chat/sessions/{sid}/transcript")

@@ -3072,6 +3072,12 @@
    "en": "No internal AI model is available for the sales assistant. An administrator sets up an internal profile under Settings → LLM profiles.",
    "fr": "Aucun modèle d'IA interne n'est disponible pour l'assistant commercial. Un administrateur configure un profil interne sous Paramètres → Profils LLM.",
    "nl": "Er is geen intern AI-model beschikbaar voor de sales-assistent. Een beheerder richt onder Instellingen → LLM-profielen een intern profiel in."
+  },
+  {
+   "de": "Unbekannte Denktiefe.",
+   "en": "Unknown reasoning depth.",
+   "fr": "Profondeur de réflexion inconnue.",
+   "nl": "Onbekende denkdiepte."
   }
  ]
 }

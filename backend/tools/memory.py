@@ -465,83 +465,152 @@ def load_memory_context(username: str = "") -> str:
     return context
 
 
-def load_selective_memory(task_text: str = "", username: str = "") -> str:
-    """Laedt Memory selektiv: Strategien/Tipps immer, Rest nur wenn relevant.
+# Obergrenze des Gedaechtnis-Blocks im System-Prompt (Zeichen). Gemessen auf
+# ECHT (13.12.2026, 962 Laeufe in 21 Tagen): Median 1.600 Zeichen, aber 95 %
+# bei 88.000 und hoechstens 125.000 – fast alles ``strategie_*``-Eintraege, die
+# das Auto-Learning anlegt und die bis dahin OHNE Relevanzpruefung in JEDEN
+# Modellaufruf gingen (ein Konto: 108 Strategien, 117.000 Zeichen). Wer
+# darunter liegt, bekommt sein Gedaechtnis unveraendert vollstaendig.
+GEDAECHTNIS_BUDGET = 8000
+# Anteil davon, den Praeferenzen (Korrekturen des Benutzers) hoechstens belegen.
+# Sie gelten unabhaengig von der Aufgabe und kommen deshalb ZUERST.
+PRAEFERENZ_BUDGET = 2500
 
-    Bei kleinem Memory (<50 Eintraege) wird alles geladen.
-    Bei grossem Memory werden nur relevante Eintraege + Strategien geladen.
+_STOPP = {
+    "der", "die", "das", "und", "oder", "von", "mit", "auf", "fuer", "für", "ist",
+    "ein", "eine", "einen", "den", "dem", "des", "the", "and", "for", "was", "wie",
+    "ich", "mir", "mich", "bitte", "kannst", "mache", "mach", "zeige", "nicht",
+    "auch", "noch", "dann", "wenn", "dass", "aber", "alle", "aus", "bei", "nach",
+    "sich", "sind", "wird", "werden", "kann", "soll", "hat", "haben", "this",
+    "that", "with", "from", "eintrag", "strategie", "tool", "tipp", "fehler",
+    "wissen", "praeferenz",
+}
+
+
+def _staemme(text: str) -> set:
+    """Grobe Wortstaemme (erste 5 Zeichen) fuer den Relevanzvergleich.
+
+    Der Stamm faengt Beugungen ab („Kunden“/„Kunde“, „Tickets“/„Ticket“), ohne
+    eine Bibliothek zu brauchen – mit 6 Zeichen fiel „kunde“ gegen „kunden“
+    durch. Woerter unter vier Zeichen und Fuellwoerter tragen keine Aussage
+    ueber das Thema.
+    """
+    out = set()
+    for w in re.split(r"[\W_]+", (text or "").lower()):
+        if len(w) >= 4 and w not in _STOPP:
+            out.add(w[:5])
+    return out
+
+
+def _wert(entry) -> str:
+    return entry.get("value", "") if isinstance(entry, dict) else str(entry)
+
+
+def _stand(entry) -> str:
+    return str(entry.get("updated", "") or "") if isinstance(entry, dict) else ""
+
+
+def gedaechtnis_auswahl(memory: dict, task_text: str = "",
+                        budget: int = GEDAECHTNIS_BUDGET) -> str:
+    """Gedaechtnis-Block fuer den System-Prompt, hoechstens ``budget`` Zeichen.
+
+    Reine Funktion (kein Dateizugriff), damit Waechter und Messung gegen echte
+    Bestaende sie ohne Dienst rufen koennen.
+
+    1. Praeferenzen (``praeferenz_*``): immer, neueste zuerst, bis
+       ``PRAEFERENZ_BUDGET``.
+    2. Alles andere nur, wenn es zur Aufgabe passt: Wortstaemme der Aufgabe im
+       Schluessel zaehlen doppelt, im Wert einfach. Hoechste Passung zuerst,
+       bei Gleichstand der neuere Eintrag; aufgenommen wird, solange er ins
+       Budget passt (ein zu langer wird uebersprungen, nicht gekuerzt – ein
+       halber Loesungsweg ist schlimmer als keiner).
+    3. Was nicht geladen ist, steht als ANZAHL je Art am Ende, mit dem Weg,
+       es zu holen (memory_manage search – der System-Prompt nennt ihn schon).
+    """
+    if not memory:
+        return ""
+    aufgabe = _staemme(task_text)
+    praef, kandidaten = [], []
+    for key, entry in memory.items():
+        key = str(key)
+        if key.lower().startswith("praeferenz_"):
+            praef.append((_stand(entry), key, _wert(entry)))
+            continue
+        k_st = _staemme(key)
+        v_st = _staemme(_wert(entry))
+        punkte = 2 * len(aufgabe & k_st) + len(aufgabe & v_st)
+        kandidaten.append((punkte, _stand(entry), key, _wert(entry)))
+
+    rest = budget
+    zeilen_praef = []
+    p_rest = min(PRAEFERENZ_BUDGET, budget)
+    for _st, key, val in sorted(praef, reverse=True):
+        z = f"- {key}: {val}"
+        if len(z) + 1 <= p_rest:
+            zeilen_praef.append(z)
+            p_rest -= len(z) + 1
+            rest -= len(z) + 1
+
+    gewaehlt, ausgelassen = [], {}
+    # Passung absteigend, dann neuere zuerst, dann Schluessel – drei stabile
+    # Sortierungen, letzte zuerst. Derselbe Bestand und dieselbe Aufgabe ergeben
+    # damit denselben Block (gleicher Prompt-Anfang, Register: Cache-Miss).
+    kandidaten.sort(key=lambda x: x[2])
+    kandidaten.sort(key=lambda x: x[1], reverse=True)
+    kandidaten.sort(key=lambda x: x[0], reverse=True)
+    for punkte, _st, key, val in kandidaten:
+        z = f"- {key}: {val}"
+        art = key.split("_", 1)[0] if "_" in key else "sonstige"
+        if punkte > 0 and len(z) + 1 <= rest:
+            gewaehlt.append((art, z))
+            rest -= len(z) + 1
+        else:
+            ausgelassen[art] = ausgelassen.get(art, 0) + 1
+    ausgelassen_praef = len(praef) - len(zeilen_praef)
+    if ausgelassen_praef:
+        ausgelassen["praeferenz"] = ausgelassen.get("praeferenz", 0) + ausgelassen_praef
+
+    def _block() -> str:
+        lines = []
+        if zeilen_praef:
+            lines.append("Praeferenzen des Benutzers (beachten):")
+            lines.extend(zeilen_praef)
+        if gewaehlt:
+            if lines:
+                lines.append("")
+            lines.append("Zur Aufgabe passende Eintraege (Strategien, Tipps, Wissen – ZUERST pruefen):")
+            lines.extend(z for _art, z in gewaehlt)
+        if ausgelassen:
+            arten = ", ".join(f"{n} {a}" for a, n in sorted(ausgelassen.items(), key=lambda x: (-x[1], x[0])))
+            lines.append(f"\n(Nicht geladen, weil nicht zur Aufgabe passend oder ueber dem Umfang: {arten}. "
+                         "Bei Bedarf: memory_manage(action='search', query='<Begriff>').)")
+        return "\n".join(lines)
+
+    # Die Grenze gilt fuer den GANZEN Block samt Ueberschriften und Schlusszeile:
+    # reicht der Platz dafuer nicht, faellt der Eintrag mit der geringsten Passung.
+    text = _block()
+    while len(text) > budget and (gewaehlt or zeilen_praef):
+        if gewaehlt:
+            art = gewaehlt.pop()[0]
+        else:
+            zeilen_praef.pop()
+            art = "praeferenz"
+        ausgelassen[art] = ausgelassen.get(art, 0) + 1
+        text = _block()
+    return text
+
+
+def load_selective_memory(task_text: str = "", username: str = "") -> str:
+    """Gedaechtnis-Block fuer den System-Prompt dieses Auftrags.
+
+    Passt das GANZE Gedaechtnis (wie bisher geladen) ins Budget, kommt es
+    unveraendert vollstaendig. Sonst waehlt ``gedaechtnis_auswahl`` nach
+    Passung zur Aufgabe aus.
     """
     memory = _load_memory_dict(username)
     if not memory:
         return ""
-
-    # Bei kleinem Memory: alles laden (alter Weg)
-    if len(memory) < 50:
-        return load_memory_context(username)
-
-    # Bei grossem Memory: selektiv laden
-    task_lower = task_text.lower() if task_text else ""
-    task_words = set(re.split(r'\W+', task_lower)) - {'', 'der', 'die', 'das', 'und', 'oder',
-        'in', 'von', 'zu', 'mit', 'auf', 'fuer', 'ist', 'ein', 'eine', 'den', 'dem',
-        'the', 'a', 'an', 'and', 'or', 'in', 'of', 'to', 'for', 'is', 'was', 'wie',
-        'was', 'ich', 'du', 'wir', 'mir', 'mich', 'bitte', 'kannst', 'mache', 'zeige'}
-
-    # Immer laden: Strategien, Tool-Tipps, Fehler-Wissen, Praeferenzen
-    always_prefixes = ('strategie_', 'tool_tipp_', 'fehler_', 'praeferenz_')
-
-    strategien = []
-    relevante = []
-    rest_count = 0
-
-    for key, entry in sorted(memory.items()):
-        val = entry.get("value", "") if isinstance(entry, dict) else str(entry)
-        key_lower = key.lower()
-        val_lower = val.lower()
-
-        # Strategien und Tool-Tipps immer laden
-        if any(key_lower.startswith(p) for p in always_prefixes):
-            prefix_label = key.split('_', 1)[0]
-            strategien.append(f"- [{prefix_label}] {key}: {val}")
-            continue
-
-        # Relevanz pruefen: Ueberlappung zwischen Task-Woertern und Key/Value
-        combined = key_lower + " " + val_lower
-        matches = sum(1 for w in task_words if len(w) > 2 and w in combined)
-        if matches > 0:
-            relevante.append((matches, f"- {key}: {val}"))
-        else:
-            rest_count += 1
-
-    # Sortiere relevante nach Anzahl Matches (absteigend)
-    relevante.sort(key=lambda x: -x[0])
-
-    lines = []
-    if strategien:
-        lines.append("Gelernte Strategien & Tipps (ZUERST pruefen, bevor du loslegst):")
-        lines.extend(strategien)
-    if relevante:
-        if lines:
-            lines.append("")
-        lines.append("Relevanter Memory-Kontext:")
-        lines.extend(entry for _, entry in relevante[:20])  # Max 20 relevante
-    if rest_count > 0:
-        lines.append(f"\n({rest_count} weitere Memory-Eintraege verfuegbar – nutze memory_manage(action='search') bei Bedarf)")
-
-    # Wissen immer mit laden (kompakt)
-    wissen = []
-    for key, entry in sorted(memory.items()):
-        if key.startswith("wissen_"):
-            val = entry.get("value", "") if isinstance(entry, dict) else str(entry)
-            wissen.append(f"- {key[7:]}: {val}")
-    if wissen:
-        if lines:
-            lines.append("")
-        lines.append("Gelerntes Wissen:")
-        lines.extend(wissen)
-
-    context = "\n".join(lines)
-    tokens = _estimate_tokens(context)
-    if tokens > TOKEN_LIMIT:
-        context += f"\n\n⚠️ Memory gross (~{tokens} Tokens) – memory_manage(action='compress') empfohlen."
-
-    return context
+    voll = load_memory_context(username)
+    if len(voll) <= GEDAECHTNIS_BUDGET:
+        return voll
+    return gedaechtnis_auswahl(memory, task_text)

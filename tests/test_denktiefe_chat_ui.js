@@ -223,6 +223,90 @@ async function main() {
     check('... und wird der ersten Sitzung zugeschlagen und gespeichert',
           c.D.wert() === 'high' && c.w.__abrufe.some(function (a) { return a.url === '/api/chat/sessions/neu1/denktiefe'; }));
 
+    // ── [3b] Speichern scheitert ─────────────────────────────────────────
+    // Vorfall ECHT 2026-12-13: Seite mit neuem Stand, Backend noch alt – das
+    // PUT lief ins 404, gemeldet nur in der Konsole, und der naechste Wechsel
+    // holte "nicht gesetzt" vom Server: die Wahl sprang still auf die Vorgabe.
+    section('[3b] Speichern scheitert: Wahl bleibt, wird gezeigt und nachgespeichert');
+    const PUT_A = '/api/chat/sessions/cA/denktiefe PUT';
+    const antw = { '/api/chat/denktiefe GET': { ok: true, wert: 'low' } };
+    antw[PUT_A] = { __http: false, __status: 404, detail: 'Not Found' };
+    const wf = seite(zeile + '<div id="dummy"></div>', antw);
+    wf.eval(MODUL);
+    const umgF = { sid: 'cA' };
+    const hinweise = [];
+    await wf.JarvisDenktiefe.init({ token: function () { return 'tok'; },
+        aktiveSid: function () { return umgF.sid; }, sensibel: function () { return false; },
+        hinweis: function (t) { hinweise.push(t); } });
+    const DF = wf.JarvisDenktiefe;
+    const selF = wf.document.getElementById('dt-wahl');
+    const boxF = wf.document.getElementById('dt-wahl-box');
+    const hwF = wf.document.getElementById('dt-wahl-hinweis');
+    check('Positivkontrolle: Hinweis-Element steht in der Zeile (chat.html)', !!hwF && boxF.contains(hwF));
+    check('Positivkontrolle: Hinweis ist im Ruhezustand verborgen', !!hwF && hwF.hidden === true);
+    DF.sitzung('cA', { denktiefe: '', denktiefe_set: false });
+    selF.value = 'high'; selF.dispatchEvent(new wf.Event('change'));
+    await warte(10);
+    check('PUT wurde versucht', wf.__abrufe.some(function (a) { return a.url === '/api/chat/sessions/cA/denktiefe'; }));
+    check('fehlgeschlagen: Wahl gilt als offen', DF.offen('cA') === true);
+    check('fehlgeschlagen: Zeile sagt „nicht gespeichert“ (Text, nicht nur Farbe)',
+          !!hwF && hwF.hidden === false && boxF.classList.contains('ist-ungespeichert'),
+          'hidden=' + (hwF && hwF.hidden) + ' klasse=' + boxF.className);
+    check('fehlgeschlagen: Meldung an die Oberflaeche (hinweis)', hinweise.length === 1, hinweise.length);
+    umgF.sid = 'cB'; DF.sitzung('cB', { denktiefe: '', denktiefe_set: false });
+    check('anderer Chat zeigt die Vorgabe, ohne Hinweis',
+          selF.value === 'low' && hwF.hidden === true, selF.value + ' / ' + hwF.hidden);
+    // Rueckweg: Server meldet "nicht gesetzt" – das darf die offene Wahl NICHT loeschen.
+    antw[PUT_A] = { ok: true, wert: 'high' };
+    wf.__abrufe.length = 0;
+    umgF.sid = 'cA'; DF.sitzung('cA', { denktiefe: '', denktiefe_set: false });
+    check('⚠ zurueck in A: Wahl "Hoch" bleibt trotz Serverstand "nicht gesetzt"',
+          DF.wert() === 'high' && selF.value === 'high', DF.wert() + ' / ' + selF.value);
+    m = DF.auftrag({ type: 'task' });
+    check('⚠ ... und geht weiter als reasoning_effort mit', m.reasoning_effort === 'high', JSON.stringify(m));
+    await warte(10);
+    check('beim Rueckwechsel nachgespeichert', wf.__abrufe.some(function (a) {
+        return a.url === '/api/chat/sessions/cA/denktiefe' && a.opt.method === 'PUT'; }));
+    check('nach Bestaetigung: nichts mehr offen, Hinweis weg',
+          DF.offen('cA') === false && hwF.hidden === true && !boxF.classList.contains('ist-ungespeichert'));
+    DF.sitzung('cA', { denktiefe: 'high', denktiefe_set: true });
+    check('danach gilt wieder der Serverstand', DF.wert() === 'high');
+
+    // Reihenfolge: zwei schnelle Wahlen – es geht immer nur EIN PUT je Chat
+    // gleichzeitig, und der letzte Wunsch kommt als letzter an.
+    let loesen = [];
+    const wr = seite(zeile, { '/api/chat/denktiefe GET': { ok: true, wert: '' } });
+    wr.eval(MODUL);
+    const reihe = [];
+    wr.fetch = function (url, opt) {
+        if (!opt || opt.method !== 'PUT') return Promise.resolve({ ok: true, status: 200,
+            json: function () { return Promise.resolve({ ok: true, wert: '' }); } });
+        reihe.push(JSON.parse(opt.body).wert);
+        return new Promise(function (r) { loesen.push(function () {
+            r({ ok: true, status: 200, json: function () { return Promise.resolve({ ok: true }); } }); }); });
+    };
+    global.fetch = wr.fetch;
+    await wr.JarvisDenktiefe.init({ token: function () { return 't'; }, aktiveSid: function () { return 'cR'; },
+        sensibel: function () { return false; } });
+    wr.JarvisDenktiefe.sitzung('cR', { denktiefe: '', denktiefe_set: false });
+    const selR = wr.document.getElementById('dt-wahl');
+    selR.value = 'high'; selR.dispatchEvent(new wr.Event('change'));
+    await warte(10);
+    check('Positivkontrolle: erstes PUT ist unterwegs', reihe.length === 1 && loesen.length === 1,
+          JSON.stringify(reihe));
+    selR.value = 'max'; selR.dispatchEvent(new wr.Event('change'));
+    await warte(10);
+    check('zweite Wahl waehrend das erste PUT laeuft: KEIN zweites gleichzeitig', reihe.length === 1,
+          JSON.stringify(reihe));
+    if (loesen.length) loesen.shift()();
+    await warte(10);
+    check('... der zweite folgt erst danach, mit dem letzten Wunsch', reihe.length === 2 && reihe[1] === 'max',
+          JSON.stringify(reihe));
+    check('... bis zu dessen Bestaetigung bleibt die Wahl offen', wr.JarvisDenktiefe.offen('cR') === true);
+    if (loesen.length) loesen.shift()();
+    await warte(10);
+    check('... danach nichts mehr offen', wr.JarvisDenktiefe.offen('cR') === false);
+
     // ── [4] chat.js ──────────────────────────────────────────────────────
     section('[4] Anbindung in chat.js');
     const fAus = funktion('_auswahlMitgeben');
@@ -262,6 +346,13 @@ async function main() {
           sitz.length === 1 && sitz[0].start < ersterAusstieg, sitz.length ? sitz[0].start + ' / ' + ersterAusstieg : '-');
     const argQ = sitz.length ? CHATJS.slice(sitz[0].arguments[0].start, sitz[0].arguments[sitz[0].arguments.length - 1].end) : '';
     check('mit aktiver Sitzung und ihren Daten', argQ.replace(/\s/g, '') === '_activeSid,_sdata', argQ);
+
+    const inits = aufrufe(BAUM, 'JarvisDenktiefe', 'init');
+    const initArg = inits.length === 1 ? inits[0].arguments[0] : null;
+    const initKeys = initArg && initArg.type === 'ObjectExpression'
+        ? initArg.properties.map(function (pr) { return pr.key && (pr.key.name || pr.key.value); }) : [];
+    check('chat.js gibt dem Modul einen Meldeweg (hinweis) mit', initKeys.indexOf('hinweis') >= 0,
+          JSON.stringify(initKeys));
 
     const fSave = funktion('_saveChatSettings');
     const vs = fSave ? aufrufe(fSave, 'JarvisDenktiefe', 'vorgabeSetzen') : [];

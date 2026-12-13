@@ -13,6 +13,17 @@
  * auf die Vorgaben dieses Moduls zurueck – sonst waere "Auto" nicht waehlbar,
  * sobald die Benutzervorgabe eine Stufe nennt.
  *
+ * UNGESPEICHERTE WAHL (Vorfall ECHT 2026-12-13): eine Wahl gilt erst als
+ * gespeichert, wenn der Server sie bestaetigt hat. Bis dahin steht sie in
+ * `_offen` und ist NICHT durch den Stand des Servers ueberschreibbar – sonst
+ * setzt der naechste Chatwechsel sie still auf die Vorgabe zurueck (so
+ * geschehen: Seite mit neuem Stand, aber noch altes Backend waehrend des
+ * Updates; das PUT lief ins 404, gemeldet nur in der Konsole). Gespeichert wird
+ * je Chat der Reihe nach (keine zwei PUTs gleichzeitig, der letzte Wunsch
+ * gewinnt), nachgespeichert bei jeder Rueckkehr in den Chat. Solange etwas
+ * offen ist, sagt es die Zeile selbst („nicht gespeichert“) – ein Hinweis, der
+ * von selbst verschwindet, waere fuer einen Fehler keine Meldung.
+ *
  * Inhalte gehen nur per textContent ins DOM.
  */
 (function () {
@@ -37,7 +48,9 @@
     var _vorgabe = '';            // Vorgabe des Benutzers
     var _chat = new Map();        // Chat-Kennung -> gewaehlte Stufe
     var _ohneSid = null;          // Wahl, bevor ein Chat aktiv ist
-    var _umg = null;              // {token(), aktiveSid(), sensibel(sid)}
+    var _offen = new Map();       // Chat-Kennung -> Wahl, die der Server noch nicht bestaetigt hat
+    var _kette = new Map();       // Chat-Kennung -> laufende Speicherkette (Promise)
+    var _umg = null;              // {token(), aktiveSid(), sensibel(sid), hinweis(text)?}
 
     function gueltig(w) { return STUFEN.indexOf(w) >= 0; }
     function stufenText(w) { var e = TEXTE[w] || TEXTE['']; return T(e[0], e[1]); }
@@ -81,9 +94,17 @@
             ? T('dt.titel_chat', 'Denktiefe dieses Chats: {stufe}. Höhere Stufen antworten gründlicher, aber langsamer und verbrauchen mehr. „Auto“ überlässt die Wahl dem KI-Profil.')
             : T('dt.titel_vorgabe', 'Denktiefe: {stufe} (Vorgabe aus den Chat-Einstellungen). Höhere Stufen antworten gründlicher, aber langsamer und verbrauchen mehr. „Auto“ überlässt die Wahl dem KI-Profil.');
         var titel = vorlage.replace('{stufe}', stufenText(w));
+        var sid = _sid();
+        var offen = !!(sid && _offen.has(sid));
+        if (offen) titel += ' ' + T('dt.ungespeichert_titel', 'Noch nicht gespeichert – wird beim nächsten Wechsel in diesen Chat erneut versucht.');
         sel.title = titel;
         var box = document.getElementById('dt-wahl-box');
-        if (box) box.title = titel;
+        if (box) {
+            box.title = titel;
+            box.classList.toggle('ist-ungespeichert', offen);
+        }
+        var hw = document.getElementById('dt-wahl-hinweis');
+        if (hw) hw.hidden = !offen;
     }
 
     /** Stufe an einen Auftrag haengen – nur, wenn nicht Auto. */
@@ -98,7 +119,14 @@
     function sitzung(sid, sdata) {
         if (!sid) { zeigen(); return; }
         if (!_sens(sid)) {
-            if (sdata && sdata.denktiefe_set && gueltig(sdata.denktiefe || '')) {
+            if (_offen.has(sid)) {
+                // Unbestaetigte Wahl gewinnt gegen den Server – ausser er fuehrt
+                // sie inzwischen (dann war nur die Antwort verloren gegangen).
+                var mein = _offen.get(sid);
+                _chat.set(sid, mein);
+                if (sdata && sdata.denktiefe_set && (sdata.denktiefe || '') === mein) _offen.delete(sid);
+                else if (sdata) _speichern(sid);
+            } else if (sdata && sdata.denktiefe_set && gueltig(sdata.denktiefe || '')) {
                 _chat.set(sid, sdata.denktiefe || '');
             } else if (sdata) {
                 _chat.delete(sid);
@@ -119,17 +147,53 @@
         if (!gueltig(w)) w = '';
         if (!sid) { _ohneSid = w; zeigen(); return; }
         _chat.set(sid, w);
-        zeigen();
         // Sensibel: nichts an den Server, die Wahl lebt nur im Tab.
-        if (_sens(sid) || !_umg) return;
-        fetch('/api/chat/sessions/' + encodeURIComponent(sid) + '/denktiefe', {
-            method: 'PUT',
-            headers: { 'Authorization': 'Bearer ' + _umg.token(), 'Content-Type': 'application/json' },
-            body: JSON.stringify({ wert: w })
-        }).then(function (r) {
-            if (!r.ok) console.warn('[Denktiefe] nicht gespeichert:', r.status);
-        }).catch(function (e) { console.warn('[Denktiefe] nicht gespeichert:', e); });
+        if (_sens(sid) || !_umg) { zeigen(); return; }
+        _offen.set(sid, w);
+        zeigen();
+        _speichern(sid);
     }
+
+    /** Offene Wahl eines Chats an den Server – je Chat der Reihe nach.
+     *  Jedes Glied schickt den Wunsch, der bei SEINEM Start offen ist: zwei
+     *  schnelle Wahlen koennen so nicht in vertauschter Reihenfolge ankommen.
+     *  Rueckgabe: Promise, erfuellt mit true = nichts mehr offen. */
+    function _speichern(sid) {
+        var vorher = _kette.get(sid) || Promise.resolve();
+        var glied = vorher.then(function () {
+            if (!_offen.has(sid) || !_umg) return !_offen.has(sid);
+            var w = _offen.get(sid);
+            return fetch('/api/chat/sessions/' + encodeURIComponent(sid) + '/denktiefe', {
+                method: 'PUT',
+                headers: { 'Authorization': 'Bearer ' + _umg.token(), 'Content-Type': 'application/json' },
+                body: JSON.stringify({ wert: w })
+            }).then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            }).then(function (d) {
+                if (!d || !d.ok) throw new Error((d && d.error) || 'keine Bestaetigung');
+                // Nur abhaken, wenn inzwischen nichts Neueres gewaehlt wurde.
+                if (_offen.get(sid) === w) _offen.delete(sid);
+                if (_sid() === sid) zeigen();
+                return !_offen.has(sid);
+            }).catch(function (e) {
+                console.warn('[Denktiefe] nicht gespeichert:', e);
+                if (_sid() === sid) {
+                    zeigen();
+                    if (_umg && typeof _umg.hinweis === 'function') {
+                        _umg.hinweis(T('dt.ungespeichert', 'Denktiefe nicht gespeichert – sie gilt vorerst nur in diesem Fenster und wird beim nächsten Wechsel in diesen Chat erneut gespeichert.'));
+                    }
+                }
+                return false;
+            });
+        });
+        _kette.set(sid, glied);
+        glied.then(function () { if (_kette.get(sid) === glied) _kette.delete(sid); });
+        return glied;
+    }
+
+    /** true, wenn die Wahl des Chats noch nicht vom Server bestaetigt ist. */
+    function offen(sid) { return _offen.has(sid === undefined ? _sid() : sid); }
 
     /** Vorgabe des Benutzers setzen (nach dem Speichern der Chat-Einstellungen). */
     function vorgabeSetzen(w) {
@@ -171,7 +235,7 @@
 
     window.JarvisDenktiefe = {
         init: init, laden: laden, wert: wert, zeigen: zeigen, auftrag: auftrag,
-        sitzung: sitzung, vorgabe: vorgabe, vorgabeSetzen: vorgabeSetzen,
+        sitzung: sitzung, vorgabe: vorgabe, vorgabeSetzen: vorgabeSetzen, offen: offen,
         optionenFuellen: optionenFuellen, gueltig: gueltig, STUFEN: STUFEN.slice()
     };
 })();

@@ -1596,6 +1596,11 @@ select option:hover {
 .chs-dt { font-size: 13px; padding: 6px 10px; min-width: 12rem; }
 .dt-wahl:focus, .chs-dt:focus { border-color: var(--purple); outline: none; }
 .dt-wahl:disabled, .chs-dt:disabled { opacity: 0.6; cursor: not-allowed; }
+/* Wahl noch nicht vom Server bestaetigt: Rand in Warnfarbe, die Aussage traegt
+   der Text daneben (Farbe allein ist keine Information). */
+.dt-wahl-box.ist-ungespeichert .dt-wahl { border-color: var(--warning); }
+.dt-wahl-hinweis { font-size: 0.7rem; color: var(--text-secondary); font-style: italic; }
+.dt-wahl-hinweis[hidden] { display: none; }
 
 .chs-kb-actions { display: flex; gap: 8px; margin-bottom: 8px; }
 .chs-kb-a {

@@ -374,7 +374,10 @@
         // Denktiefe-Pulldown daneben (denktiefe_chat.js): Wahl je Chat, sonst Vorgabe.
         if (window.JarvisDenktiefe) {
             window.JarvisDenktiefe.init({ token: () => token, aktiveSid: () => _activeSid,
-                                          sensibel: (sid) => _istSensibel(sid) });
+                                          sensibel: (sid) => _istSensibel(sid),
+                                          // Fehlgeschlagenes Speichern sichtbar melden
+                                          // (die Zeile selbst zeigt es zusaetzlich dauerhaft).
+                                          hinweis: (text) => showToast(text) });
         }
         const _sensIco = document.querySelector('#sens-banner .sens-banner-ico');
         if (_sensIco && !_sensIco.firstChild) _sensIco.innerHTML = JarvisIcons.lock();

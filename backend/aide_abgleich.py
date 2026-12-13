@@ -776,13 +776,12 @@ def _dienst_benutzer(uid: int) -> bool:
         return False
 
 
-def _sicherheits_journal(seit: float) -> list:
-    """Journal-Eintraege (json) der Kennung jarvis-security aus jarvis.service
-    seit ``seit``. Fehler: leer (dann erklaert der Beleg nichts)."""
+def _journal_json(seit: float, *filter_: str) -> list:
+    """Journal-Eintraege (json) seit ``seit`` mit den Feldfiltern. Fehler: leer
+    (dann erklaert der Beleg nichts)."""
     try:
         r = subprocess.run([str(_p(JOURNALCTL)), "-o", "json", "--no-pager", "-q", "--since", "@%d" % int(seit),
-                            "SYSLOG_IDENTIFIER=jarvis-security", "_SYSTEMD_UNIT=" + DIENST_EINHEIT],
-                           capture_output=True, text=True, timeout=60)
+                            *filter_], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return []
     if r.returncode != 0:
@@ -794,6 +793,11 @@ def _sicherheits_journal(seit: float) -> list:
         except ValueError:
             continue
     return aus
+
+
+def _sicherheits_journal(seit: float) -> list:
+    """Journal-Eintraege der Kennung jarvis-security aus jarvis.service seit ``seit``."""
+    return _journal_json(seit, "SYSLOG_IDENTIFIER=jarvis-security", "_SYSTEMD_UNIT=" + DIENST_EINHEIT)
 
 
 def infodokumente_laden(basis_zeit: float | None) -> dict:
@@ -851,6 +855,86 @@ def _info_erklaert(pfad: str, k: dict) -> str | None:
     return None
 
 
+# Veeam Agent for Linux (Paket veeam, Dienst veeamservice.service) ruft bei JEDEM
+# Dienststart als root `crontab -e` und schreibt die root-crontab neu – auch ohne
+# Zeitplan, nur mit Debians Vorlage. Die Kopfzeile "(- installed on <Zeit>)" aendert
+# dabei die Pruefsumme, und AIDE meldet die Datei nach jedem Neustart (ECHT 10.12.
+# 19:00:59 und 12.12.2026 13:45:13, je ~30 s nach dem Start).
+# Beleg ist das Journal: die crontab-Zeilen BEGIN/END EDIT tragen
+# _SYSTEMD_UNIT=veeamservice.service (setzt journald aus der cgroup, nicht der
+# Absender). Die REPLACE-Zeile hat oft KEINE Einheit – der Prozess ist schon weg,
+# wenn journald nachsieht –, sie zaehlt deshalb nicht als Beleg.
+# Erklaert ist die Datei NUR ohne einen einzigen Auftrag: eine crontab-Zeile
+# laeuft als root, und weder Veeam noch sonst jemand darf hier einen Befehl
+# unbemerkt hinterlegen. Eine Zeile wie SHELL=/MAILTO= zaehlt als Auftrag.
+VEEAM_EINHEIT = "veeamservice.service"
+ROOT_CRONTAB = "/var/spool/cron/crontabs/root"
+_VEEAM_CRONTAB_ZEILEN = ("(root) BEGIN EDIT (root)", "(root) END EDIT (root)")
+# crontab -e schreibt die Datei Millisekunden vor seiner Journalzeile
+_VEEAM_SPIEL_S = 5
+_CRONTAB_MAX = 64 * 1024
+
+
+def veeam_crontab_laden(basis_zeit: float | None) -> list:
+    """Zeitpunkte (Sekunden), zu denen veeamservice.service als root
+    ``crontab -e`` fuer root lief – seit dem Pruefstand."""
+    if basis_zeit is None:
+        return []
+    aus = []
+    for r in _journal_json(basis_zeit, "SYSLOG_IDENTIFIER=crontab", "_SYSTEMD_UNIT=" + VEEAM_EINHEIT):
+        if not isinstance(r, dict) or r.get("_SYSTEMD_UNIT") != VEEAM_EINHEIT \
+                or r.get("SYSLOG_IDENTIFIER") != "crontab" or r.get("_COMM") != "crontab" \
+                or r.get("MESSAGE") not in _VEEAM_CRONTAB_ZEILEN:
+            continue
+        try:
+            if not _root_konto(int(r.get("_UID"))):
+                continue
+            ts = int(r.get("__REALTIME_TIMESTAMP")) / 1e6
+        except (TypeError, ValueError):
+            continue
+        if ts >= basis_zeit:
+            aus.append(ts)
+    return aus
+
+
+def _crontab_gruppe(gid: int) -> bool:
+    """Gruppe crontab (Debian) – im Sandkasten (W) die des Pruefers."""
+    if W:
+        return gid == os.getgid()
+    try:
+        import grp
+        return grp.getgrnam("crontab").gr_gid == gid
+    except (KeyError, ImportError):
+        return False
+
+
+def _veeam_crontab_erklaert(pfad: str, k: dict) -> str | None:
+    """Die root-crontab, von Veeam beim Dienststart neu geschrieben: Datei
+    root:crontab 0600, Aenderungszeit passt zu einer belegten crontab-Zeile aus
+    veeamservice.service, und kein einziger Auftrag darin."""
+    import stat as _st
+    if pfad != ROOT_CRONTAB:
+        return None
+    try:
+        st = os.lstat(_p(pfad))
+    except OSError:
+        return None
+    if not _st.S_ISREG(st.st_mode) or not _root_konto(st.st_uid) or not _crontab_gruppe(st.st_gid) \
+            or _st.S_IMODE(st.st_mode) != 0o600 or st.st_size > _CRONTAB_MAX:
+        return None
+    beleg = [ts for ts in k.get("veeam_crontab") or () if abs(st.st_mtime - ts) <= _VEEAM_SPIEL_S and ts <= _jetzt() + 60]
+    if not beleg:
+        return None
+    try:
+        text = _p(pfad).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    if any(z.strip() and not z.lstrip().startswith("#") for z in text.splitlines()):
+        return None
+    return "Veeam-Dienststart: root-crontab neu geschrieben, ohne Auftrag (%s)" % \
+        time.strftime("%d.%m. %H:%M", time.localtime(beleg[-1]))
+
+
 def kontext_laden(basis_zeit: float | None) -> dict:
     dp = dpkg_laden()
     qn = quelle_nachziehen()
@@ -873,6 +957,7 @@ def kontext_laden(basis_zeit: float | None) -> dict:
             "basis_zeit": basis_zeit, "laeufe": laeufe, "pakete_seit": seit, "logrotate": logrotate_laden(),
             "ucf": ucf_laden(),
             "info_uploads": infodokumente_laden(basis_zeit),
+            "veeam_crontab": veeam_crontab_laden(basis_zeit),
             "entwicklung": entwicklungsserver(),
             "code_schutz": code_schutz_laden(basis_zeit),
             "dpkg_seit_basis": basis_zeit is not None and any(e >= basis_zeit for _, e in laeufe)}
@@ -2131,6 +2216,9 @@ def einteilen(e: dict, k: dict) -> str | None:
         info = _info_erklaert(pfad, k)
         if info:
             return info
+        veeam = _veeam_crontab_erklaert(pfad, k)
+        if veeam:
+            return veeam
         dr = _dev_reset_kopie(pfad, k)
         if dr:
             return dr

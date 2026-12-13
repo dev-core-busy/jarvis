@@ -324,6 +324,31 @@ try:
     gut = R.neustart_starten(e4["name"])
     check("… gueltiger Name: genau eine Einheit, mit diesem Namen", gut.get("ok") is True and len(BEFEHLE) == 1
           and BEFEHLE[0][:1] == ["systemd-run"] and BEFEHLE[0][-2:] == ["--neustart", e4["name"]], BEFEHLE)
+    # Findet der Befehl sein Modul? Die Form allein war gruen, waehrend die Einheit auf ECHT
+    # sofort mit "No module named 'backend'" endete (11./12.12.2026, "-I" nahm das
+    # Arbeitsverzeichnis aus sys.path). Gemessen wird der Interpreter mit GENAU den Schaltern
+    # der Befehlszeile, im WorkingDirectory der Einheit, ohne geerbte Umgebung.
+    argv = BEFEHLE[0] if BEFEHLE else []
+    wd, rest = "", []
+    for i, x in enumerate(argv):
+        if x == "-p" and i + 1 < len(argv) and argv[i + 1].startswith("WorkingDirectory="):
+            wd = argv[i + 1].split("=", 1)[-1]
+        if x == "--" and not rest:
+            rest = argv[i + 1:]
+    schalter, modul = [], ""
+    for i, x in enumerate(rest[1:]):
+        if x == "-m":
+            modul = rest[i + 2] if i + 2 < len(rest) else ""
+            break
+        schalter.append(x)
+    if not (wd and rest and modul):
+        print("ABBRUCH: Befehlszeile der Neustart-Einheit nicht lesbar:", argv)
+        sys.exit(2)
+    r = subprocess.run([rest[0], *schalter, "-c",
+                        f"import importlib.util,sys; sys.exit(0 if importlib.util.find_spec({modul!r}) else 3)"],
+                       cwd=wd, env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+    check(f"… der Befehl findet {modul} in seinem Arbeitsverzeichnis (Schalter {schalter})",
+          r.returncode == 0, (r.returncode, r.stderr[-300:]))
 finally:
     R.cs._befehl = echt_befehl
 

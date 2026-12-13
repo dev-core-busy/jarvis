@@ -88,6 +88,10 @@ if MODELL:
                    timeout=900)
         d = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
         dauer = time.time() - t0
+        if d.get("configured") is False:
+            # Ohne VEMAS-Anbindung gibt es keinen Lauf – "konnte nicht messen", kein Befund.
+            print("ABBRUCH: VEMAS ist auf diesem Server nicht konfiguriert – Modelllauf nicht messbar")
+            sys.exit(2)
         if d.get("kein_internes"):
             check(False, f"Lauf {n}: internes Modell verfuegbar", d.get("error"))
             break

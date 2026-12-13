@@ -537,7 +537,12 @@ def neustart_starten(name: str) -> dict:
                     "--description=Jarvis: Neustart nach Update (Sicherung abschliessen)",
                     "-p", f"WorkingDirectory={CODE_ROOT}", "-p", "UMask=0077",
                     f"--setenv=JARVIS_PROJECT_ROOT={PROJECT_ROOT}", "--",
-                    sys.executable, "-I", "-m", "backend.broker.rueckweg", "--neustart", name], still=True)
+                    # -E -s statt -I: -I nimmt auch das Arbeitsverzeichnis aus sys.path,
+                    # "-m backend…" findet dann nichts (ECHT 11./12.12.2026: Einheit
+                    # scheiterte sofort, jarvis.service blieb nach jedem Update auf dem
+                    # alten Stand). Umgebung und Benutzer-site bleiben trotzdem draussen,
+                    # das Arbeitsverzeichnis ist die root-eigene Kopie (wie beim Broker).
+                    sys.executable, "-E", "-s", "-m", "backend.broker.rueckweg", "--neustart", name], still=True)
     if r.returncode != 0:
         return {"ok": False, "error": "Start fehlgeschlagen: " + r.stderr.strip()[-200:]}
     return {"ok": True}

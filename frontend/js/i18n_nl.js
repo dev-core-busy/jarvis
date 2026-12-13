@@ -5927,6 +5927,8 @@ _I18N.nl = {
     "vemas.sales_csv": "Als CSV downloaden",
     "vemas.sales_running": "De assistent leest de gegevens uit VEMAS – alleen met het interne AI-model. Dit kan enkele minuten duren.",
     "vemas.sales_failed": "De sales-assistent is mislukt.",
+    "vemas.sales_katalog_fehler": "De functies van de sales-assistent konden niet worden geladen ({grund}). Laad de pagina opnieuw.",
+    "vemas.sales_katalog_leer": "leeg antwoord",
     "vemas.sales_cancelled": "Geannuleerd.",
     "vemas.sales_need_kunde": "Geef een klant op.",
     "vemas.sales_need_text": "Voer een tekst in.",

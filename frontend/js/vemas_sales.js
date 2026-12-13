@@ -62,10 +62,26 @@
     // ── Katalog ─────────────────────────────────────────────────────
     function ladeKatalog() {
         var lg = lang();
+        // Scheitert der Abruf, steht der Grund am Feld und das naechste Aufklappen
+        // versucht es erneut (_katalog bleibt null) – ein still leeres Pulldown
+        // sah aus wie "keine Funktionen" (ECHT 12.12.2026: Dienst noch auf altem
+        // Stand, Katalog 404).
+        function fehler(grund) {
+            note(T('vemas.sales_katalog_fehler',
+                   'Die Funktionen des Sales-Assistenten konnten nicht geladen werden ({grund}).')
+                 .replace('{grund}', grund), 'error');
+        }
         return fetch('/api/vemas/sales/katalog?lang=' + serverLang(), { headers: authHeaders() })
-            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (r) {
+                if (r.ok) return r.json();
+                return r.json().catch(function () { return {}; }).then(function (j) {
+                    fehler((j && (j.error || (typeof j.detail === 'string' && j.detail))) || ('HTTP ' + r.status));
+                    return null;
+                });
+            })
             .then(function (d) {
-                if (!d || !d.funktionen) return;
+                if (!d) return;
+                if (!d.funktionen || !d.funktionen.length) { fehler(T('vemas.sales_katalog_leer', 'leere Antwort')); return; }
                 d.uiLang = lg;
                 var vorher = $('vm-sales-fn').value;
                 _katalog = d;
@@ -79,7 +95,7 @@
                 if (vorher && d.funktionen.some(function (f) { return f.id === vorher; })) sel.value = vorher;
                 anwenden();
             })
-            .catch(function () {});
+            .catch(function (e) { fehler((e && e.message) || String(e)); });
     }
 
     function aktuelle() {

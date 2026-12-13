@@ -44,7 +44,7 @@ const py = spawnSync('python3', ['-I', '-c',
 if (py.status !== 0) abbruch('Katalog aus backend/vemas_sales.py nicht lesbar: ' + py.stderr);
 const PY = JSON.parse(py.stdout);
 
-async function seite(antwort) {
+async function seite(antwort, katalog) {
     const posts = [];
     let freigabe = null;
     const vc = new VirtualConsole();
@@ -56,7 +56,10 @@ async function seite(antwort) {
                 const u = String(url).split('?')[0];
                 const json = (data) => Promise.resolve({ ok: true, status: 200,
                     json: () => Promise.resolve(data), text: () => Promise.resolve(JSON.stringify(data)) });
-                if (u === '/api/vemas/sales/katalog') return json(PY.de);
+                if (u === '/api/vemas/sales/katalog') {
+                    if (katalog) return katalog();
+                    return json(PY.de);
+                }
                 if (u === '/api/vemas/sales') {
                     posts.push(JSON.parse(init.body));
                     if (antwort === 'warten') return new Promise((r) => { freigabe = () => r(json({ ok: true, answer: 'fertig' })); });
@@ -93,6 +96,34 @@ function waehle(k, id) {
         const n = k.$('vm-sales-fn').options.length;
         if (n !== PY.de.funktionen.length) abbruch('Funktionsliste nicht gefuellt (' + n + ' Optionen)');
         check(true, 'Funktionsliste aus dem Katalog gefuellt (' + n + ')');
+        k.dom.window.close();
+    }
+
+    console.log('\n0b. Katalog nicht ladbar (ECHT 12.12.2026: Dienst noch auf altem Stand)');
+    {
+        // jsdom feuert beim Setzen von `open` selbst ein toggle – die Zahl der
+        // Abrufe ist deshalb nicht fest; die Attrappe scheitert, bis umgeschaltet wird.
+        let n = 0, kaputt = true;
+        const k = await seite({ ok: true, answer: '' }, () => {
+            n++;
+            if (kaputt) return Promise.resolve({ ok: false, status: 404,
+                json: () => Promise.resolve({ detail: 'Not Found' }), text: () => Promise.resolve('') });
+            return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(PY.de),
+                text: () => Promise.resolve(JSON.stringify(PY.de)) });
+        });
+        const note = k.$('vm-sales-note');
+        check(k.$('vm-sales-fn').options.length === 0 && /is-error/.test(note.className)
+              && /Not Found/.test(note.textContent) && /nicht geladen/.test(note.textContent),
+              'Fehlschlag: Grund steht als Fehler am Feld (nicht still leer)', note.className + ' | ' + note.textContent);
+        const sect = k.$('vm-sect-sales');
+        const vorher = n;
+        kaputt = false;
+        sect.open = false; sect.dispatchEvent(new k.dom.window.Event('toggle'));
+        sect.open = true; sect.dispatchEvent(new k.dom.window.Event('toggle'));
+        await sleep(80);
+        check(n > vorher && k.$('vm-sales-fn').options.length === PY.de.funktionen.length,
+              'erneutes Aufklappen laedt neu und fuellt die Liste', 'Abrufe ' + vorher + ' -> ' + n);
+        check(note.textContent === '' && !/is-error/.test(note.className), 'danach ist der Fehler weg');
         k.dom.window.close();
     }
 

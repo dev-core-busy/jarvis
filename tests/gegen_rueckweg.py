@@ -59,6 +59,8 @@ PROBEN = [
     (RW, "Zurueck ohne Namen nimmt irgendeinen Stand",
      '            name = kandidaten[-1]["name"]', '            name = kandidaten[0]["name"]'),
     (RW, "alte Fassung fehlt", '        _code_ablegen(vorher, neu / "code")\n', ""),
+    (RW, "Neustart-Einheit mit -I (findet backend nicht, ECHT 12.12.2026)",
+     'sys.executable, "-E", "-s", "-m", "backend.broker.rueckweg"', 'sys.executable, "-I", "-m", "backend.broker.rueckweg"'),
     (RW, "keine AIDE-Ausnahme", "        geaendert = _atomar(AIDE_AUSNAHME, aide, 0o644) or geaendert\n", "        pass\n"),
     (UM, "gescheiterte Sicherung wird uebergangen",
      '        if not r.get("ok"):\n            grund = str(r.get("error")', '        if False:\n            grund = str(r.get("error")'),

@@ -5926,6 +5926,8 @@ _I18N.fr = {
     "vemas.sales_csv": "Télécharger en CSV",
     "vemas.sales_running": "L'assistant lit les données de VEMAS – uniquement avec le modèle d'IA interne. Cela peut prendre quelques minutes.",
     "vemas.sales_failed": "L'assistant commercial a échoué.",
+    "vemas.sales_katalog_fehler": "Les fonctions de l'assistant commercial n'ont pas pu être chargées ({grund}). Veuillez recharger la page.",
+    "vemas.sales_katalog_leer": "réponse vide",
     "vemas.sales_cancelled": "Annulé.",
     "vemas.sales_need_kunde": "Veuillez indiquer un client.",
     "vemas.sales_need_text": "Veuillez saisir un texte.",

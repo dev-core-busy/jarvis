@@ -128,6 +128,9 @@ def main(benutzer: str, adresse: str, halten: int) -> int:
         return (r.get("result") or {}).get("value")
 
     def bild(name, sel):
+        # Die Karte ist hoeher als ein uebliches Fenster und liegt in einem eigenen Rollbereich
+        cmd("Emulation.setDeviceMetricsOverride", {"width": 1300, "height": 2400, "deviceScaleFactor": 1, "mobile": False})
+        time.sleep(0.4)
         r = js("(function(){var e=document.querySelector(%s);if(!e)return null;e.scrollIntoView({block:'center'});"
                "var b=e.getBoundingClientRect();return {x:b.left+scrollX,y:b.top+scrollY,w:b.width,h:b.height};})()"
                % json.dumps(sel))
@@ -189,12 +192,16 @@ def main(benutzer: str, adresse: str, halten: int) -> int:
                   + str(js("location.pathname+' '+!!window.AddonVerteilung+' '+!!document.getElementById('addonv')")))
             return 2
         check("Karte sichtbar, steht auf aus", not js("document.getElementById('addonv-an').checked"))
+        check("aus: Schritte fuer die AD-Administration sichtbar, mit Hinweis",
+              js("document.getElementById('addonv-schritte').offsetParent!==null&&"
+                 "document.getElementById('addonv-wert-hinweis').textContent.length>20"))
+        bild("addonv-aus.png", "#addonv")
         js("document.getElementById('addonv-an').click()")
         check("Schalter ein zeigt das Formular, noch nichts eingeschaltet",
               js("document.getElementById('addonv-form').offsetParent!==null") and frei(UPDATE)[0] == 404)
         js("window.prompt=function(){return %s;};document.getElementById('addonv-basis').value=%s;"
            "document.getElementById('addonv-speichern').click();" % (json.dumps(broker_code()), json.dumps(adresse)))
-        wert = warte("document.getElementById('addonv-richtlinie').offsetParent!==null&&"
+        wert = warte("document.getElementById('addonv-gpo-block').offsetParent!==null&&"
                      "!document.getElementById('addonv-speichern').disabled&&document.getElementById('addonv-wert').value", 180)
         print("  ·    Meldung: " + str(js("document.getElementById('addonv-result').textContent")))
         print("  ·    Status:  " + str(js("document.getElementById('addonv-status').textContent")))

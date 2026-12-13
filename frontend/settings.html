@@ -24,7 +24,7 @@
     <link rel="stylesheet" href="/static/css/update_widget.css?v=10">
     <link rel="stylesheet" href="/static/vendor/clippy/clippy.css?v=1">
     <link rel="stylesheet" href="/static/css/avatar.css?v=11">
-    <link rel="stylesheet" href="/static/css/style.css?v=262">
+    <link rel="stylesheet" href="/static/css/style.css?v=263">
     <link rel="stylesheet" href="/static/css/chat-bubbles.css?v=7">
     <!-- Feedback-Reiter. EINE Datei fuer /settings und /feedback: Tabelle,
          Sterne und Abgabe-Karte werden an beiden Orten gebraucht, zwei
@@ -4641,7 +4641,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                      addon_verteilung.js (window.AddonVerteilung), Regeln:
                                      backend/broker/erweiterung.py. -->
                                 <h4 style="margin:22px 0 6px;" data-i18n="addonv.h">Zentral verteilen (Chrome und Edge)</h4>
-                                <p class="kb-hint" style="margin:0 0 8px;" data-i18n-html="addonv.intro">Die Browser installieren die Erweiterung selbst und halten sie aktuell, ohne Zutun der Benutzer. Dafür trägt die AD-Verwaltung den Eintrag unten <b>einmal</b> in eine Gruppenrichtlinie ein. Der Weg über Netzfreigabe und ZIP-Datei bleibt daneben unverändert. Firefox ist noch nicht dabei.</p>
+                                <p class="kb-hint" style="margin:0 0 8px;" data-i18n-html="addonv.intro">Die Browser installieren die Erweiterung selbst und halten sie aktuell, ohne Zutun der Benutzer. Dafür trägt die AD-Administration <b>einmal</b> einen Eintrag in eine Gruppenrichtlinie ein. Eintrag und Schritte stehen unten unter „Für die AD-Administration“. Der Weg über Netzfreigabe und ZIP-Datei bleibt daneben unverändert. Firefox ist noch nicht dabei.</p>
                                 <div id="addonv">
                                     <div class="jv-schalter-zeile">
                                         <label class="toggle-switch">
@@ -4662,26 +4662,38 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                         </div>
                                     </div>
                                     <div id="addonv-result" class="sec-ssh-result" style="display:none;margin-top:8px;"></div>
-                                    <div id="addonv-richtlinie" style="display:none;margin-top:12px;">
-                                        <label class="kb-hint" style="display:block;margin:4px 0 2px;" for="addonv-wert" data-i18n="addonv.wert">Eintrag für die Gruppenrichtlinie „ExtensionInstallForcelist“</label>
-                                        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                                            <input type="text" id="addonv-wert" class="config-input" readonly spellcheck="false" style="flex:1 1 320px;min-width:0;box-sizing:border-box;font-family:monospace;" />
-                                            <button type="button" id="addonv-kopieren" class="sec-btn" data-i18n="addonv.kopieren">Kopieren</button>
+                                    <!-- IMMER sichtbar, auch solange aus: hier steht, was die AD-Administration
+                                         tun muss. Fehlt der Eintrag noch, sagt der Hinweis, woher er kommt
+                                         (Meldung 2026-12-13: der Text oben verwies auf "unten", unten stand nichts). -->
+                                    <div id="addonv-richtlinie" style="margin-top:18px;">
+                                        <h5 style="margin:0 0 6px;font-size:0.92rem;" data-i18n="addonv.ad_h">Für die AD-Administration</h5>
+                                        <p id="addonv-wert-hinweis" class="kb-hint" style="margin:0 0 6px;display:none;"></p>
+                                        <div id="addonv-wert-zeile" style="display:none;">
+                                            <label class="kb-hint" style="display:block;margin:4px 0 2px;" for="addonv-wert" data-i18n="addonv.wert">Eintrag für die Gruppenrichtlinie „ExtensionInstallForcelist“</label>
+                                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                                <input type="text" id="addonv-wert" class="config-input" readonly spellcheck="false" style="flex:1 1 320px;min-width:0;box-sizing:border-box;font-family:monospace;" />
+                                                <button type="button" id="addonv-kopieren" class="sec-btn" data-i18n="addonv.kopieren">Kopieren</button>
+                                            </div>
+                                            <div class="kb-hint" style="margin:8px 0 0;"><span data-i18n="addonv.kennung">Kennung der Erweiterung</span>: <code id="addonv-kennung">–</code></div>
                                         </div>
-                                        <p class="kb-hint" style="margin:8px 0 2px;" data-i18n-html="addonv.wo">Derselbe Eintrag gilt für beide Browser, als Zeichenfolge mit dem Namen <code>1</code> (oder der nächsten freien Nummer) unter:</p>
-                                        <div class="kb-hint" style="margin:0 0 0 12px;overflow-wrap:anywhere;"><code>HKLM\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist</code></div>
-                                        <div class="kb-hint" style="margin:0 0 0 12px;overflow-wrap:anywhere;"><code>HKLM\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist</code></div>
-                                        <div class="kb-hint" style="margin:8px 0 0;"><span data-i18n="addonv.kennung">Kennung der Erweiterung</span>: <code id="addonv-kennung">–</code></div>
+                                        <details class="mcp-erklaerung cp-anleitung" style="margin:10px 0 0;" open>
+                                            <summary><span data-i18n="addonv.ad_titel">Schritte in der Gruppenrichtlinie</span></summary>
+                                            <div id="addonv-schritte" style="overflow-wrap:anywhere;" data-i18n-html="addonv.ad_schritte"><p><b>Voraussetzung:</b> Die Rechner gehören zur AD-Domäne, erreichen die Adresse dieses Servers über HTTPS und vertrauen seinem Zertifikat.</p><ol><li>In der Gruppenrichtlinienverwaltung (<code>gpmc.msc</code>) ein neues Gruppenrichtlinienobjekt anlegen und mit der Organisationseinheit der <b>Computer</b> verknüpfen, am besten zuerst mit einer Testgruppe.</li><li>Darin den Eintrag für Chrome und Edge setzen, auf <b>einem</b> der beiden Wege:<ul><li><b>Mit den Vorlagen (ADMX) von Google und Microsoft:</b> Computerkonfiguration → Richtlinien → Administrative Vorlagen. Dort unter Google → Google Chrome → Erweiterungen „Liste der Apps und Erweiterungen konfigurieren, deren Installation erzwungen wurde“ und unter Microsoft Edge → Erweiterungen „Steuern, welche Erweiterungen im Hintergrund installiert werden“ aktivieren und den Eintrag als eigene Zeile in die Liste setzen.</li><li><b>Ohne Vorlagen:</b> Computerkonfiguration → Einstellungen → Windows-Einstellungen → Registrierung → Neu → Registrierungselement. Aktion „Aktualisieren“, Struktur <code>HKEY_LOCAL_MACHINE</code>, Wertname <code>1</code>, Werttyp <code>REG_SZ</code>, Wertdaten = der Eintrag. Je ein Element für diese Schlüsselpfade: <code>SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist</code> · <code>SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist</code></li></ul></li><li>Gibt es schon eine Richtlinie mit dieser Liste, den Eintrag <b>dort ergänzen</b> (ohne Vorlagen: nächste freie Nummer als Wertname). Eine zweite Richtlinie kann die erste überschreiben.</li><li>Auf einem Testrechner <code>gpupdate /force</code> ausführen und den Browser neu starten. Unter <code>chrome://policy</code> / <code>edge://policy</code> muss <code>ExtensionInstallForcelist</code> mit dem Eintrag stehen, unter <code>chrome://extensions</code> / <code>edge://extensions</code> die Erweiterung.</li><li>Dann auf alle Rechner ausweiten und der {marke}-Administration Bescheid geben: Sie stellt mit dem Schalter „Die Gruppenrichtlinie ist aktiv“ die Anleitung für die Benutzer um.</li></ol></div>
+                                            <button type="button" id="addonv-anl-kopieren" class="sec-btn" style="margin-top:10px;" data-i18n="addonv.ad_kopieren">Anleitung kopieren</button>
+                                            <div id="addonv-anl-result" class="sec-ssh-result" style="display:none;margin-top:8px;"></div>
+                                        </details>
                                         <p class="kb-hint" style="margin:8px 0 0;" data-i18n-html="addonv.doppelt">Wer die Erweiterung schon von Hand geladen hat, hat nach der Richtlinie <b>zwei</b> davon: die alte bitte in der Erweiterungsverwaltung entfernen und sich in der neuen einmal anmelden. Aus der Richtlinie gestrichen, verschwindet die Erweiterung wieder von den Arbeitsplätzen.</p>
-                                        <div class="jv-schalter-zeile" style="margin-top:12px;">
-                                            <label class="toggle-switch">
-                                                <input type="checkbox" id="addonv-gpo" />
-                                                <span class="toggle-slider"></span>
-                                            </label>
-                                            <span class="jv-schalter-text" data-i18n="addonv.gpo">Die Gruppenrichtlinie ist aktiv – Anleitung im Portal umstellen</span>
+                                        <div id="addonv-gpo-block" style="display:none;">
+                                            <div class="jv-schalter-zeile" style="margin-top:12px;">
+                                                <label class="toggle-switch">
+                                                    <input type="checkbox" id="addonv-gpo" />
+                                                    <span class="toggle-slider"></span>
+                                                </label>
+                                                <span class="jv-schalter-text" data-i18n="addonv.gpo">Die Gruppenrichtlinie ist aktiv – Anleitung im Portal umstellen</span>
+                                            </div>
+                                            <div class="kb-hint" data-i18n="addonv.gpo_hint">Erst einschalten, wenn die Erweiterung auf den Arbeitsplätzen ankommt. Die Anleitung in der Portalkachel „Jira“ sagt Benutzern von Chrome und Edge dann, dass sie schon installiert ist. Ändert sich die Adresse des Servers, beschreibt sie wieder die Installation von Hand, bis dieser Schalter neu gesetzt wird.</div>
+                                            <div id="addonv-gpo-result" class="sec-ssh-result" style="display:none;margin-top:8px;"></div>
                                         </div>
-                                        <div class="kb-hint" data-i18n="addonv.gpo_hint">Erst einschalten, wenn die Erweiterung auf den Arbeitsplätzen ankommt. Die Anleitung in der Portalkachel „Jira“ sagt Benutzern von Chrome und Edge dann, dass sie schon installiert ist. Ändert sich die Adresse des Servers, beschreibt sie wieder die Installation von Hand, bis dieser Schalter neu gesetzt wird.</div>
-                                        <div id="addonv-gpo-result" class="sec-ssh-result" style="display:none;margin-top:8px;"></div>
                                     </div>
                                 </div>
                             </div>
@@ -7810,9 +7822,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=638"></script>
-    <script src="/static/js/i18n_fr.js?v=112"></script>
-    <script src="/static/js/i18n_nl.js?v=96"></script>
+    <script src="/static/js/i18n.js?v=639"></script>
+    <script src="/static/js/i18n_fr.js?v=113"></script>
+    <script src="/static/js/i18n_nl.js?v=97"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=43"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7863,7 +7875,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/ausgangsfilter.js?v=20"></script>
     <script src="/static/js/grub_schutz.js?v=1"></script>
     <script src="/static/js/paketquelle.js?v=1"></script>
-    <script src="/static/js/addon_verteilung.js?v=2"></script>
+    <script src="/static/js/addon_verteilung.js?v=3"></script>
     <script src="/static/js/code_schutz.js?v=2"></script>
     <script src="/static/js/tts_stimmen.js?v=1"></script>
     <script src="/static/js/platten_schutz.js?v=1"></script>

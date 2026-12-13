@@ -46,6 +46,7 @@
             an('addonv-bauen', 'click', function () { self.senden('bauen'); });
             an('addonv-gpo', 'change', function () { self._richtlinieAktiv($('addonv-gpo').checked); });
             an('addonv-kopieren', 'click', function () { self._kopieren(); });
+            an('addonv-anl-kopieren', 'click', function () { self._anleitungKopieren(); });
         },
 
         laden: function () {
@@ -76,6 +77,46 @@
             });
         },
 
+        hinweisText: function (d) {
+            if (!d) return T('addonv.st_fehler', 'Der Zustand ließ sich nicht abfragen.');
+            if (!d.richtlinie) return T('addonv.ad_neu', 'Den Eintrag gibt es noch nicht: Der Server erzeugt ihn beim ersten „Speichern und einschalten“ (Schalter oben). Danach steht er hier zum Kopieren. Die Schritte darunter gelten schon jetzt.');
+            return d.an ? '' : T('addonv.ad_aus', 'Die zentrale Verteilung ist gerade aus. Mit diesem Eintrag installiert sich erst etwas, wenn sie oben eingeschaltet ist.');
+        },
+
+        // Alles, was die AD-Administration braucht, als reiner Text (Mail, Ticket):
+        // sie hat in der Regel keinen Zugang zu dieser Seite.
+        anleitungText: function () {
+            function glatt(el) { return el.textContent.replace(/\s+/g, ' ').trim(); }
+            function eigen(li) {
+                var k = li.cloneNode(true);
+                k.querySelectorAll('ul').forEach(function (u) { u.remove(); });
+                return glatt(k);
+            }
+            var zeilen = [T('addonv.h', 'Zentral verteilen (Chrome und Edge)'), ''], wert = $('addonv-wert').value;
+            if (wert) zeilen.push(T('addonv.wert', 'Eintrag für die Gruppenrichtlinie „ExtensionInstallForcelist“') + ':', wert, '');
+            if ($('addonv-wert-hinweis').textContent) zeilen.push($('addonv-wert-hinweis').textContent, '');
+            $('addonv-schritte').querySelectorAll('p').forEach(function (p) { zeilen.push(glatt(p), ''); });
+            $('addonv-schritte').querySelectorAll('ol > li').forEach(function (li, i) {
+                zeilen.push((i + 1) + '. ' + eigen(li));
+                li.querySelectorAll('ul > li').forEach(function (u) { zeilen.push('   - ' + glatt(u)); });
+            });
+            return zeilen.join('\n');
+        },
+
+        _anleitungKopieren: function () {
+            var self = this, ort = 'addonv-anl-result';
+            function schief() {
+                var b = document.createRange(), wahl = window.getSelection();
+                b.selectNodeContents($('addonv-schritte'));
+                wahl.removeAllRanges(); wahl.addRange(b);
+                self._ergebnis('fehler', T('addonv.ad_nicht_kopiert', 'Kopieren nicht möglich – die Anleitung ist markiert, bitte mit Strg+C kopieren.'), ort);
+            }
+            if (!navigator.clipboard || !navigator.clipboard.writeText) { schief(); return Promise.resolve(); }
+            return navigator.clipboard.writeText(self.anleitungText()).then(function () {
+                self._ergebnis('ok', T('addonv.ad_kopiert', 'Anleitung kopiert, zum Weitergeben an die AD-Administration.'), ort);
+            }, schief);
+        },
+
         zeigen: function (d) {
             this._stand = d;
             var cb = $('addonv-an');
@@ -84,14 +125,20 @@
             cb.disabled = !d;
             $('addonv-status').textContent = this.statusText(d);
             $('addonv-form').style.display = (d && (d.an || this._formOffen)) ? '' : 'none';
-            $('addonv-richtlinie').style.display = (d && d.an && d.richtlinie) ? '' : 'none';
+            // Die Schritte fuer die AD-Administration stehen IMMER da. Fehlt der Eintrag,
+            // sagt der Hinweis, woher er kommt; ist die Verteilung aus, dass er noch nichts bewirkt.
+            var eintrag = (d && d.richtlinie) || '', hinweis = this.hinweisText(d);
+            $('addonv-wert-zeile').style.display = eintrag ? '' : 'none';
+            $('addonv-wert').value = eintrag;
+            $('addonv-wert-hinweis').textContent = hinweis;
+            $('addonv-wert-hinweis').style.display = hinweis ? '' : 'none';
+            $('addonv-gpo-block').style.display = (d && d.an && eintrag) ? '' : 'none';
             if (!d) return;
             var v = d.vorschlag || {}, basis = $('addonv-basis'), jira = $('addonv-jira');
             // Felder nur fuellen, wenn der Benutzer nicht gerade tippt. Ein bewusst leer
             // gespeichertes Jira-Feld bekommt keinen Vorschlag zurueck.
             if (!basis.value) basis.value = d.basis || v.basis || '';
             if (!jira.value) jira.value = d.eingerichtet ? (d.jira || '') : (v.jira || '');
-            $('addonv-wert').value = d.richtlinie || '';
             $('addonv-kennung').textContent = d.kennung || '–';
             $('addonv-gpo').checked = !!d.anleitung_zentral;
         },

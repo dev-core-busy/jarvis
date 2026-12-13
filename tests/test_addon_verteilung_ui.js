@@ -7,6 +7,9 @@
  *   0. Einbindung: neben (nicht statt) Freigabe und ZIP; Skript-Tag; jira.js ruft onShow;
  *      jede Meldungs-Kennung des Brokers hat einen Text in DE/EN/FR/NL.
  *   1. Status je Zustand als TEXT; der Eintrag fuer die Richtlinie nur, wenn es ihn gibt.
+ *   1a. Die Schritte fuer die AD-Administration stehen in JEDEM Zustand da, und wo der
+ *      Eintrag fehlt oder nichts bewirkt, steht warum (Meldung 2026-12-13: "es steht aber
+ *      keine Info unten").
  *   2. Schalter ein zeigt nur das Formular; Speichern verlangt den Code.
  *   3. Aus: Rueckfrage, kein Code; abgelehnt -> kein Aufruf.
  *   4. Fehler am Knopf in der Oberflaechensprache; drehender Kreis; Kopieren.
@@ -68,7 +71,8 @@ async function seite(status, antwort) {
     s.el = (id) => w.document.getElementById(id);
     s.text = (id) => s.el(id).textContent.replace(/\s+/g, ' ').trim();
     s.posts = () => s.aufrufe.filter(a => a.methode === 'POST');
-    s.sichtbar = (id) => s.el(id).style.display !== 'none';
+    // Mit allen Vorfahren: ein sichtbares Kind in einem versteckten Block sieht niemand
+    s.sichtbar = (id) => { for (let e = s.el(id); e && e.id !== 'addonv'; e = e.parentElement) if (e.style.display === 'none') return false; return true; };
     s.schalte = async (an) => { const c = s.el('addonv-an'); c.checked = an; c.dispatchEvent(new w.Event('change')); await warte(15); };
     s.klick = async (id) => { s.el(id).click(); await warte(15); };
     return s;
@@ -116,15 +120,44 @@ async function hinweis(manifest, serverVersion) {
     console.log('── 1. Status');
     let s = await seite(NEU);
     check('aus: Text, Schalter aus, kein Formular, kein Eintrag', /^Aus\./.test(s.text('addonv-status')) && !s.el('addonv-an').checked
-        && !s.sichtbar('addonv-form') && !s.sichtbar('addonv-richtlinie'));
+        && !s.sichtbar('addonv-form') && !s.sichtbar('addonv-wert-zeile') && !s.sichtbar('addonv-gpo-block'));
     s = await seite(AN);
     check('an: Version, Formular, Eintrag und Kennung', s.text('addonv-status').includes('0.13.1.4') && s.el('addonv-an').checked
-        && s.sichtbar('addonv-form') && s.sichtbar('addonv-richtlinie') && s.el('addonv-wert').value === EINTRAG && s.text('addonv-kennung') === KENNUNG);
+        && s.sichtbar('addonv-form') && s.sichtbar('addonv-wert-zeile') && s.sichtbar('addonv-gpo-block') && s.el('addonv-wert').value === EINTRAG && s.text('addonv-kennung') === KENNUNG);
     check('leer gespeichertes Jira-Feld bekommt keinen Vorschlag', s.el('addonv-jira').value === '', s.el('addonv-jira').value);
     s = await seite(Object.assign({}, AN, { paket: false }));
     check('an ohne gueltiges Paket sagt es', /kein gültiges Paket/.test(s.text('addonv-status')), s.text('addonv-status'));
     s = await seite({ ok: false });
     check('nicht abfragbar ist nicht "aus"', /nicht abfragen/.test(s.text('addonv-status')) && s.el('addonv-an').disabled);
+
+    console.log('── 1a. Schritte fuer die AD-Administration');
+    const WAR_AN = Object.assign({}, AN, { an: false });
+    const PFADE = ['Google\\Chrome', 'Microsoft\\Edge'].map(x => 'SOFTWARE\\Policies\\' + x + '\\ExtensionInstallForcelist');
+    for (const [name, lage, hinweis] of [['nie eingerichtet', NEU, /noch nicht.*Speichern und einschalten/], ['war schon an', WAR_AN, /gerade aus/],
+        ['an', AN, null], ['nicht abfragbar', { ok: false }, /nicht abfragen/]]) {
+        s = await seite(lage);
+        const t = s.text('addonv-schritte');
+        check(name + ': Schritte sichtbar, beide Schluesselpfade', s.sichtbar('addonv-schritte') && s.el('addonv-schritte').closest('details').open
+            && s.el('addonv-schritte').querySelectorAll('ol > li').length === 5 && PFADE.every(x => t.includes(x)) && t.includes('gpupdate /force'), t.slice(0, 80));
+        check(name + ': ' + (hinweis ? 'Hinweis sagt warum' : 'kein Hinweis'), hinweis
+            ? s.sichtbar('addonv-wert-hinweis') && hinweis.test(s.text('addonv-wert-hinweis')) : !s.sichtbar('addonv-wert-hinweis'), s.text('addonv-wert-hinweis'));
+    }
+    s = await seite(WAR_AN);
+    check('war schon an: der Eintrag bleibt ablesbar, der Schalter "ist aktiv" nicht', s.sichtbar('addonv-wert-zeile') && s.el('addonv-wert').value === EINTRAG && !s.sichtbar('addonv-gpo-block'));
+    let kopie = null;
+    Object.defineProperty(s.w.navigator, 'clipboard', { configurable: true, value: { writeText: (t) => { kopie = t; return Promise.resolve(); } } });
+    await s.klick('addonv-anl-kopieren');
+    check('Anleitung kopieren: Eintrag, Hinweis, Schritte 1-5, beide Wege, kein Markup', !!kopie && kopie.includes(EINTRAG) && /gerade aus/.test(kopie)
+        && [1, 2, 3, 4, 5].every(n => new RegExp('^' + n + '\\. \\S', 'm').test(kopie)) && (kopie.match(/^ {3}- /gm) || []).length === 2
+        && PFADE.every(x => kopie.split(x).length === 2) && !/[<>]/.test(kopie), kopie);   // {marke} setzt branding.js ein, hier nicht geladen
+    check('… und sagt es dort', /Anleitung kopiert/.test(s.text('addonv-anl-result')) && s.text('addonv-result') === '');
+    Object.defineProperty(s.w.navigator, 'clipboard', { configurable: true, value: undefined });
+    await s.klick('addonv-anl-kopieren');
+    check('Kopieren unmoeglich: Anleitung markiert, sagt es', s.el('addonv-anl-result').classList.contains('fehler') && /gpupdate/.test(String(s.w.getSelection())));
+    s.w.setLang('en'); await warte(10);
+    check('Sprachwechsel: Hinweis und Schritte uebersetzt', /currently off/.test(s.text('addonv-wert-hinweis')) && /test computer/.test(s.text('addonv-schritte')));
+    const fb = voll.getElementById('addonv-schritte').innerHTML, de1 = (await seite(NEU)).w;
+    check('Rueckfall-Text in settings.html = DE-Text', fb.replace(/\s+/g, ' ') === de1.document.getElementById('addonv-schritte').innerHTML.replace(/\s+/g, ' '));
 
     console.log('── 2. Einschalten');
     s = await seite(NEU);
@@ -140,7 +173,7 @@ async function hinweis(manifest, serverVersion) {
     const p = s.posts()[0] || { body: {} };
     check('Speichern schickt Adressen und Code', p.url === '/api/broker/erweiterung' && JSON.stringify(p.body)
         === JSON.stringify({ aktion: 'einrichten', basis: 'https://jarvis.beispiel.de', jira: 'https://jira.beispiel.de', nachweis: '123456' }), JSON.stringify(p.body));
-    check('danach: Meldung mit Version, Eintrag sichtbar', s.text('addonv-result').includes('0.13.1.1') && s.sichtbar('addonv-richtlinie'), s.text('addonv-result'));
+    check('danach: Meldung mit Version, Eintrag sichtbar', s.text('addonv-result').includes('0.13.1.1') && s.sichtbar('addonv-wert-zeile'), s.text('addonv-result'));
 
     console.log('── 3. Neu bauen und ausschalten');
     s = await seite(AN);
@@ -153,7 +186,7 @@ async function hinweis(manifest, serverVersion) {
     s.w.__confirm = true; s.stand = Object.assign({}, AN, { an: false }); s.antwort = { ok: true, code: 'aus', meldung: 'roh', werte: {} };
     await s.schalte(false);
     check('Ausschalten: nur die Aktion, danach aus', JSON.stringify((s.posts()[0] || {}).body) === '{"aktion":"aus"}' && !s.el('addonv-an').checked
-        && !s.sichtbar('addonv-richtlinie'));
+        && !s.sichtbar('addonv-gpo-block'));
 
     console.log('── 4. Rueckmeldung');
     s = await seite(AN, { ok: false, code: 'adresse_basis', meldung: 'roh', werte: {} });

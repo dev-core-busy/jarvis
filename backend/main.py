@@ -2000,7 +2000,7 @@ def _aktivitaet(user: str, bereich: str, aktion: str, objekt: str = "", *,
 
 def generate_token(username: str, ts: int | None = None, mit_2fa: bool = False,
                    ohne_admin: bool = False, nur_ai_maus: bool = False,
-                   admin_erhoeht: bool = False) -> str:
+                   admin_erhoeht: bool = False, per_idp: bool = False) -> str:
     """Token aus Benutzername + Timestamp erzeugen.
 
     ``ts`` nur fuer den Kennwortwechsel: das Ersatz-Token muss NACH der
@@ -2009,7 +2009,9 @@ def generate_token(username: str, ts: int | None = None, mit_2fa: bool = False,
     bestanden. Gibt KEINE Admin-Rechte und ersetzt auch den Code am Zahnrad nicht.
     ``ohne_admin``: Sitzung ohne Admin-Rechte, auch fuer ein Admin-Konto (App).
     ``nur_ai_maus``: gilt nur fuer die Schnittstellen der AI-Maus (ohne 2FA).
-    ``admin_erhoeht``: nur fuer den Kennwortwechsel (Ersatz-Token erbt den Stand)."""
+    ``admin_erhoeht``: nur fuer den Kennwortwechsel (Ersatz-Token erbt den Stand).
+    ``per_idp``: Anmeldung ueber den Firmen-IdP im Portal – am Zahnrad gibt es
+    die Admin-Rechte dann ohne Code (Betreiberentscheid 2026-12-13)."""
     ts = str(int(time.time()) if ts is None else int(ts))
     sig = hmac.new(
         config.SECRET_KEY.encode(),
@@ -2017,7 +2019,8 @@ def generate_token(username: str, ts: int | None = None, mit_2fa: bool = False,
         hashlib.sha256,
     ).hexdigest()
     _sitzung.neu(sig, int(ts), mit_2fa=mit_2fa, ohne_admin=ohne_admin,
-                 nur_ai_maus=nur_ai_maus, admin_erhoeht=admin_erhoeht)
+                 nur_ai_maus=nur_ai_maus, admin_erhoeht=admin_erhoeht,
+                 per_idp=per_idp)
     return f"{username}:{ts}:{sig}"
 
 
@@ -7225,8 +7228,9 @@ async def oidc_einloesen(request: Request):
     wie bei der Kennwortanmeldung (Rumpf ``{"totp_code": …}``; ohne Code
     ``requires_totp``, der Schein bleibt dann gueltig). Administratoren werden
     nicht gefragt: die Sitzung beginnt ohne Admin-Rechte, geholt werden sie am
-    Zahnrad, IMMER mit dem eigenen Code. Die MFA des IdP zaehlt nirgends als
-    zweiter Faktor (Schalter seit 2026-11-20 entfernt)."""
+    Zahnrad – seit 2026-12-13 (Betreiberentscheid) OHNE Code: die erfolgreiche
+    IdP-Anmeldung gilt dort als zweiter Faktor (Merkmal ``per_idp`` der
+    Sitzung). Die Sitzung beginnt trotzdem ohne Admin-Rechte."""
     try:
         resp = await _oidc_einloesen_ablauf(request)
     except AuthStateUnlesbar:
@@ -7296,7 +7300,10 @@ async def _oidc_einloesen_ablauf(request: Request):
     if _abgelehnt is not None:
         _oidc_cookie_weg(_abgelehnt, _OIDC_COOKIE_SCHEIN)
         return _abgelehnt
-    token = generate_token(konto, mit_2fa=_mit_2fa)
+    # per_idp: am Zahnrad gilt die IdP-Anmeldung als zweiter Faktor
+    # (Betreiberentscheid 2026-12-13) – die Rechte holt der Admin dort mit
+    # einem Klick, die Sitzung beginnt trotzdem OHNE sie.
+    token = generate_token(konto, mit_2fa=_mit_2fa, per_idp=True)
     _anmelde_schutz.erfolg(konto)
     try:
         _user_sessions.record_login(konto, ip, display=_display_name(konto))
@@ -8273,8 +8280,11 @@ async def totp_disable(request: Request, username: str = Depends(require_auth)):
 # dem Zwei-Faktor-Code. Sie gelten fuer DIESE Sitzung (alle Seiten und Tabs),
 # bis er sie dort wieder abgibt ("Administration beenden") oder sich abmeldet.
 #
-# Wege zur Erhoehung (es gibt KEINEN ohne Code – auch nicht nach einer
-# Firmenkonto-Anmeldung mit MFA, Betreiberentscheid 2026-11-20):
+# Wege zur Erhoehung:
+#   0. Sitzung aus einer IdP-Anmeldung im Portal (``per_idp``) -> ohne Code
+#      (Betreiberentscheid 2026-12-13, loest "kein Weg ohne Code" vom
+#      2026-11-20 ab). Die Ausnahme haengt am serverseitigen Merkmal der
+#      Sitzung, nie an etwas, das der Browser mitschickt;
 #   1. 2FA eingerichtet -> Code;
 #   2. noch keine 2FA -> QR-Code, dann Code UND Kennwort. Das Kennwort ist
 #      Absicht: sonst gaebe sich eine gestohlene Sitzung ohne Kennwort mit
@@ -8311,14 +8321,15 @@ async def admin_erhoehen(request: Request, username: str = Depends(require_auth)
     ts, kennung = herkunft
     if kx[1]:
         return JSONResponse({"ok": True, "erhoeht": True})
+    if _sitzung.per_idp_kennung(kennung):
+        # Weg 0 (Betreiberentscheid 2026-12-13): die erfolgreiche IdP-Anmeldung
+        # DIESER Sitzung ist der zweite Faktor. Bewusst gewollt: auch ein Admin
+        # ohne eigene 2FA kommt so mit einem Klick an die Rechte – die MFA-
+        # Richtlinie des IdP traegt dann allein.
+        return _erhoehung_abschliessen(username, ip, kx, kennung, ts, "idp")
     body = await _json_objekt(request)
     code = str(body.get("code") or "").strip()
     st = _get_user_auth_state(username)
-    # KEIN Weg ohne Code (Betreiberentscheid 2026-11-20, zweite Runde): auch eine
-    # Firmenkonto-Anmeldung mit "MFA des IdP" ersetzt den Code am Zahnrad nicht.
-    # Auf DEV gemessen: das Token traegt gar keinen MFA-Nachweis, und ohne
-    # eingetragenen Nachweis galt JEDE IdP-Anmeldung als MFA – ein Admin ohne
-    # 2FA kam mit einem Klick an die Rechte.
     if st.get("totp_enabled") and st.get("totp_secret"):
         # Ein Faktor, der nie zusammen mit dem Kennwort bestaetigt wurde
         # (/totp/verify, Altbestand, Broker-Einrichtung), reicht allein NICHT:
@@ -8385,6 +8396,13 @@ async def admin_erhoehen(request: Request, username: str = Depends(require_auth)
                                         "totp_pending_secret": None, "totp_kennwort": True})
         _konto_hinweis_abraeumen(username)
         weg = "einrichtung"
+    return _erhoehung_abschliessen(username, ip, kx, kennung, ts, weg)
+
+
+def _erhoehung_abschliessen(username: str, ip: str, kx, kennung: str, ts: int,
+                            weg: str) -> JSONResponse:
+    """Gemeinsamer Abschluss jedes Erhoehungswegs: Sitzung markieren,
+    protokollieren (mit ``weg``), antworten."""
     _anmelde_schutz.erfolg(_norm_login(username))
     if not _sitzung.setze_admin_erhoeht(kennung, ts, True):
         return JSONResponse({"ok": False, "error": "Diese Sitzung kann keine "

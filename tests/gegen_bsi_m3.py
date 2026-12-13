@@ -105,8 +105,8 @@ PROBEN = [
     ("Merkmal 'Admin erhoeht' wird nicht gespeichert", ST,
      '                                   "admin_erhoeht": _admin_erhoeht,\n', ""),
     ("Abmelden nimmt die Erhoehung nicht mit", ST,
-     "        _nur_ai_maus.pop(k, None)\n        _admin_erhoeht.pop(k, None)\n        _dirty = True",
-     "        _nur_ai_maus.pop(k, None)\n        _dirty = True"),
+     "        _nur_ai_maus.pop(k, None)\n        _admin_erhoeht.pop(k, None)\n        _per_idp.pop(k, None)",
+     "        _nur_ai_maus.pop(k, None)\n        _per_idp.pop(k, None)"),
     ("App-Sitzung laesst sich direkt erhoehen", ST,
      "            if k in _ohne_admin or k in _nur_ai_maus:\n                return False\n", ""),
     # ── Erhoehung am Zahnrad ──
@@ -208,6 +208,28 @@ PROBEN = [
      "    return _oidc_konfig() is not None\n"),
     ("AI-Maus schickt keine Kennung", CLIENT,
      '            ["client"] = "ai-mouse",\n', ""),
+    # ── IdP-Anmeldung im Portal: Zahnrad ohne Code (Betreiberentscheid 2026-12-13) ──
+    ("IdP: Weg 0 am Zahnrad entfernt", MAIN,
+     "    if _sitzung.per_idp_kennung(kennung):\n", "    if False:\n"),
+    ("IdP: Portal-Anmeldung setzt das Merkmal nicht", MAIN,
+     "generate_token(konto, mit_2fa=_mit_2fa, per_idp=True)",
+     "generate_token(konto, mit_2fa=_mit_2fa)"),
+    ("IdP: Kennwortanmeldung setzt das Merkmal", MAIN,
+     "    token = generate_token(username, mit_2fa=_mit_2fa, ohne_admin=_ohne_admin,",
+     "    token = generate_token(username, per_idp=True, mit_2fa=_mit_2fa, ohne_admin=_ohne_admin,"),
+    ("IdP: generate_token reicht das Merkmal nicht durch", MAIN,
+     "                 per_idp=per_idp)", "                 per_idp=False)"),
+    ("IdP: Weg 0 auch fuer Nicht-Admins", MAIN,
+     "    if not _konto_ist_admin(username):\n        _erhoehung_protokoll(username, ip, \"abgewiesen\", grund=\"kein_admin\")",
+     "    if not _konto_ist_admin(username) and not _sitzung.per_idp_kennung(herkunft[1]):\n"
+     "        _erhoehung_protokoll(username, ip, \"abgewiesen\", grund=\"kein_admin\")"),
+    ("IdP: Merkmal nicht gespeichert", ST,
+     '                                   "per_idp": _per_idp,\n', ""),
+    ("IdP: App-Schranke in per_idp_kennung raus", ST,
+     "        return k in _per_idp and k not in _ohne_admin and k not in _nur_ai_maus",
+     "        return k in _per_idp"),
+    ("IdP: Abmelden laesst das Merkmal stehen", ST,
+     "        _per_idp.pop(k, None)\n        _dirty = True", "        _dirty = True"),
 ]
 
 # BEWUSST OHNE PROBE (doppelte Schranken, Register: "zwei Schranken fuer dieselbe

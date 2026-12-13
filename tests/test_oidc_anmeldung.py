@@ -954,8 +954,9 @@ def _schein(konto="m.muster", sub="x1", **extra):
 
 r, d, log, sid = _einloesen(_schein())
 pruefe(r.status_code == 200 and d.get("success")
-       and log["token"] == [("m.muster", {"mit_2fa": False})],
-       "Sitzung ohne jedes Merkmal (kein 'mit 2FA', kein 'erhoeht')")
+       and log["token"] == [("m.muster", {"mit_2fa": False, "per_idp": True})],
+       "Sitzung ohne 'mit 2FA' und ohne 'erhoeht', nur mit 'per IdP' (Zahnrad ohne Code, "
+       "Betreiberentscheid 2026-12-13)")
 r, d, log, _ = _einloesen(schein_id=sid)
 pruefe(r.status_code == 401 and d.get("abgelaufen") and not log["token"], "Schein ist einmalig")
 r, d, log, _ = _einloesen(schein_id="erfunden")
@@ -976,7 +977,7 @@ pruefe(not d.get("success") and r.status_code == 401 and d.get("requires_totp")
        and log["versuche"] == ["m.muster"] and not log["token"],
        "falscher Code: 401, Fehlversuch des Kontos, keine Sitzung")
 r, d, log, _ = _einloesen(schein_id=sid, auth_state=TOTP, body={"totp_code": "123456"})
-pruefe(d.get("success") and log["token"] == [("m.muster", {"mit_2fa": True})],
+pruefe(d.get("success") and log["token"] == [("m.muster", {"mit_2fa": True, "per_idp": True})],
        "richtiger Code: Sitzung mit Merkmal 'mit 2FA'")
 r, d, log, _ = _einloesen(schein_id=sid, auth_state=TOTP, body={"totp_code": "123456"})
 pruefe(r.status_code == 401 and not log["token"], "... und der Schein ist danach verbraucht")
@@ -1003,7 +1004,7 @@ except AuthStateUnlesbar:
     pruefe(not _lg["token"], "unlesbarer Anmeldestand -> fail-closed (keine Sitzung, 503 aussen)")
 ALT = dict(EINST, oidc_mfa_anerkennen=True, oidc_mfa_nachweis="")
 r, d, log, _ = _einloesen(_schein(mfa_belegt=True), einst=ALT, auth_state=TOTP, admin=True)
-pruefe(d.get("success") and log["token"] == [("m.muster", {"mit_2fa": False})]
+pruefe(d.get("success") and log["token"] == [("m.muster", {"mit_2fa": False, "per_idp": True})]
        and d.get("is_admin") is False and d.get("admin_konto") is True
        and log["kontext"] == [("m.muster", False, False)],
        "Admin + alter Schalter + alter Schein 'mfa_belegt': kein Code, KEIN 'mit 2FA', keine Admin-Rechte")

@@ -107,8 +107,8 @@ PROBEN = [
     # 2026-11-20 entfernt); "mit 2FA" nur nach dem EIGENEN Code (seit
     # 2026-11-29) – die Sabotage stellt ein Token "mit 2FA" ohne Code aus.
     ("IdP-Sitzung wieder 'mit 2FA'", MAIN,
-     "    token = generate_token(konto, mit_2fa=_mit_2fa)\n    _anmelde_schutz.erfolg(konto)\n",
-     "    token = generate_token(konto, mit_2fa=True)\n    _anmelde_schutz.erfolg(konto)\n"),
+     "    token = generate_token(konto, mit_2fa=_mit_2fa, per_idp=True)\n    _anmelde_schutz.erfolg(konto)\n",
+     "    token = generate_token(konto, mit_2fa=True, per_idp=True)\n    _anmelde_schutz.erfolg(konto)\n"),
     # Zahnrad (2026-11-20): die IdP-Anmeldung fragt keinen Code mehr ab; die
     # Sitzung beginnt ohne Admin-Rechte, das Zahnrad wird angeboten.
     ("IdP-Sitzung startet mit Admin-Rechten", MAIN,
@@ -416,8 +416,8 @@ PROBEN = [
      '    if _konto_ist_admin(konto):\n        return False\n    st = _get_user_auth_state(konto)\n',
      '    st = _get_user_auth_state(konto)\n'),
     ("5: Sitzung nach dem Code ohne Merkmal 'mit 2FA'", MAIN,
-     '    token = generate_token(konto, mit_2fa=_mit_2fa)\n    _anmelde_schutz.erfolg(konto)\n',
-     '    token = generate_token(konto, mit_2fa=False)\n    _anmelde_schutz.erfolg(konto)\n'),
+     '    token = generate_token(konto, mit_2fa=_mit_2fa, per_idp=True)\n    _anmelde_schutz.erfolg(konto)\n',
+     '    token = generate_token(konto, mit_2fa=False, per_idp=True)\n    _anmelde_schutz.erfolg(konto)\n'),
     ("6: kein Kontingent je Gruppe", MOD,
      '            while sum(1 for g in self._gruppe.values() if g == gruppe) >= self.max_gruppe:\n',
      '            while False:\n'),

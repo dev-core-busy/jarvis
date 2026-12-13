@@ -305,6 +305,7 @@ NS["_totp_aussteller"] = lambda: "Jarvis"
 exec(_funktionen("generate_token", "verify_token", "_epoche_widerrufen", "_konto_ist_admin",
                  "_sitzung_ohne_admin", "_abruf_sitzung", "_totp_code_pruefen",
                  "admin_erhoehen", "admin_erhoehung_beenden", "_erhoehung_protokoll",
+                 "_erhoehung_abschliessen",
                  "_ist_app_anmeldung", "_ist_ai_maus_anmeldung", "_ai_maus_kennwort_gesperrt",
                  "_ai_maus_mit_idp", "_zweiter_faktor_eingerichtet",
                  "_user_is_admin",
@@ -1000,6 +1001,75 @@ check("Sitzung mit IdP-MFA, KEINE 2FA (der DEV-Fall): Einrichtung statt Rechte",
       r.inhalt.get("requires_totp_setup") is True and not admin_in(t6))
 check("REGEL: kein Weg 'idp_mfa' mehr in admin_erhoehen",
       "idp_mfa" not in ast.unparse(_fn("admin_erhoehen")))
+
+# IdP-Anmeldung im Portal (Betreiberentscheid 2026-12-13): die Sitzung traegt
+# das serverseitige Merkmal "per IdP", am Zahnrad gibt es die Rechte dann ohne
+# Code. Gemessen am echten Endpunkt, nicht am Quelltext.
+_neu()
+STATE["andreas"] = {"totp_enabled": True, "totp_secret": "AS",
+                    "totp_kennwort": True}
+t_idp = NS["generate_token"]("andreas", ts=int(time.time()) - 5, per_idp=True)
+t_pw = NS["generate_token"]("andreas", ts=int(time.time()) - 4)
+check("Positivkontrolle: IdP-Sitzung beginnt OHNE Admin-Rechte", not admin_in(t_idp))
+_n = len(EREIGNISSE)
+r = zahnrad(t_idp)
+check("IdP-Sitzung: Zahnrad ohne Code -> erhoeht",
+      r is not None and r.status_code == 200 and r.inhalt.get("erhoeht") is True
+      and admin_in(t_idp))
+check("…Protokoll: admin_erhoehung ok, weg=idp",
+      any(a == "admin_erhoehung" and k.get("ergebnis") == "ok" and k.get("weg") == "idp"
+          for a, k in EREIGNISSE[_n:]))
+check("…eine Kennwort-Sitzung desselben Kontos verlangt weiter den Code",
+      zahnrad(t_pw).inhalt.get("requires_totp") is True and not admin_in(t_pw))
+zahnrad(t_idp, beenden=True)
+check("…nach 'Administration beenden' keine Rechte, erneuter Klick wieder ohne Code",
+      not admin_in(t_idp) and zahnrad(t_idp).inhalt.get("erhoeht") is True and admin_in(t_idp))
+# Ueberlebt einen Dienstneustart (Merkmal auf Platte, wie admin_erhoeht)
+_sig_idp = t_idp.split(":", 2)[2]
+ST._zuruecksetzen_fuer_test()
+check("Merkmal 'per IdP' steht nach dem Neuladen der Ablage noch",
+      ST.per_idp_kennung(ST.schluessel(_sig_idp)))
+ST.widerrufe(_sig_idp, int(time.time()) - 5)
+check("…Abmelden (widerrufe) nimmt das Merkmal mit",
+      not ST.per_idp_kennung(ST.schluessel(_sig_idp)))
+# Admin OHNE eigene 2FA: gewollt ebenfalls ohne Code (der IdP traegt allein)
+_neu()
+t_idp2 = NS["generate_token"]("andreas", ts=int(time.time()) - 5, per_idp=True)
+r = zahnrad(t_idp2)
+check("IdP-Sitzung, Admin ohne eigene 2FA: erhoeht ohne Einrichtung",
+      r.inhalt.get("erhoeht") is True and not r.inhalt.get("requires_totp_setup")
+      and admin_in(t_idp2))
+check("…keine 2FA heimlich vorgemerkt", not _get_state("andreas").get("totp_pending_secret"))
+# Grenzen: App-Sitzung und Nicht-Admin bleiben aussen vor
+t_idp_app = NS["generate_token"]("andreas", ts=int(time.time()) - 4, per_idp=True,
+                                 ohne_admin=True)
+r = zahnrad(t_idp_app)
+check("'per IdP' an einer App-Sitzung: 403, keine Rechte",
+      r.status_code == 403 and not admin_in(t_idp_app)
+      and not ST.per_idp_kennung(ST.schluessel(t_idp_app.split(":", 2)[2])))
+STATE["bert"] = {"totp_enabled": True, "totp_secret": "BS"}
+t_idp_b = NS["generate_token"]("bert", ts=int(time.time()) - 5, per_idp=True)
+r = zahnrad(t_idp_b)
+check("'per IdP' an einem Nicht-Admin: 403", r.status_code == 403 and not admin_in(t_idp_b, "bert"))
+
+
+def _gen_aufrufe(fname):
+    """Schluesselwoerter jedes generate_token-Aufrufs in der Funktion."""
+    erg = []
+    for k in ast.walk(_fn(fname)):
+        if isinstance(k, ast.Call) and getattr(k.func, "id", None) == "generate_token":
+            erg.append({kw.arg: ast.unparse(kw.value) for kw in k.keywords})
+    return erg
+
+
+_oi = _gen_aufrufe("_oidc_einloesen_ablauf")
+check("REGEL: die Portal-IdP-Anmeldung stellt ihr Token mit per_idp=True aus",
+      len(_oi) == 1 and _oi[0].get("per_idp") == "True")
+check("REGEL: Kennwortanmeldung und App-IdP setzen per_idp NIE",
+      all("per_idp" not in kw for f in ("_login_ablauf", "_oidc_app_einloesen_ablauf")
+          for kw in _gen_aufrufe(f))
+      and len(_gen_aufrufe("_login_ablauf")) >= 1
+      and len(_gen_aufrufe("_oidc_app_einloesen_ablauf")) >= 1)
 
 # Wer NIE erhoeht wird
 _neu()

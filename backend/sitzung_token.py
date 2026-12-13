@@ -36,6 +36,13 @@ Sitzung endet (``main._user_is_admin``). Unbekannt = NICHT erhoeht: jede
 Sitzung beginnt ohne Admin-Rechte. Sofort auf Platte, sonst verloere ein
 Admin seine Rechte bei jedem Neustart des Dienstes.
 
+**Merkmal "per IdP"** (Betreiberentscheid 2026-12-13) – die Sitzung stammt aus
+einer erfolgreichen Anmeldung ueber den Firmen-IdP im Portal (nicht aus einer
+App-Anmeldung, die bleibt "ohne Admin"). Am Zahnrad gilt sie als zweiter
+Faktor: ein Administrator holt seine Rechte dort mit einem Klick, ohne Code.
+Die Ausnahme haengt an der SITZUNG (serverseitig vermerkt), nie an einem
+Cookie oder Feld, das der Browser mitschickt.
+
 **Merkmal "ohne Admin"** (BSI M3, Entscheidung des Betreibers 2026-10-04) –
 Anmeldungen ueber die Android-/Windows-App: die Apps koennen keinen zweiten
 Faktor, ein Admin-Konto bekommt dort deshalb eine Sitzung OHNE Admin-Rechte,
@@ -95,6 +102,7 @@ _mit_2fa: dict[str, int] = {}        # Schluessel -> Ausstellungszeit (zum Aufra
 _ohne_admin: dict[str, int] = {}     # Schluessel -> Ausstellungszeit (zum Aufraeumen)
 _nur_ai_maus: dict[str, int] = {}    # Schluessel -> Ausstellungszeit (zum Aufraeumen)
 _admin_erhoeht: dict[str, int] = {}  # Schluessel -> Ausstellungszeit (zum Aufraeumen)
+_per_idp: dict[str, int] = {}        # Schluessel -> Ausstellungszeit (zum Aufraeumen)
 
 # Pfad der laufenden Anfrage (``scope["path"]``), gesetzt von der Middleware in
 # ``main``. None = unbekannt -> eine AI-Maus-Sitzung gilt dann nicht.
@@ -194,11 +202,13 @@ def _laden_unlocked() -> None:
                 _nur_ai_maus[str(k)] = int(v)
             for k, v in (d.get("admin_erhoeht") or {}).items():
                 _admin_erhoeht[str(k)] = int(v)
+            for k, v in (d.get("per_idp") or {}).items():
+                _per_idp[str(k)] = int(v)
     except Exception as e:  # noqa: BLE001 – kaputte Datei darf den Start nicht kippen
         print(f"[Sitzung] Speicherstand nicht lesbar ({e}) – alle vorher "
               f"ausgestellten Tokens gelten als widerrufen", flush=True)
         for d_ in (_zuletzt, _widerrufen, _mit_2fa, _ohne_admin, _nur_ai_maus,
-                   _admin_erhoeht):
+                   _admin_erhoeht, _per_idp):
             d_.clear()
         _alle_vor = int(time.time())
         try:
@@ -217,7 +227,7 @@ def _aufraeumen_unlocked(jetzt: float, max_s: int, idle_s: int) -> None:
     global _alle_vor
     for k in [k for k, ts in _widerrufen.items() if jetzt - ts > max_s + ZUKUNFT_TOLERANZ]:
         _widerrufen.pop(k, None)
-    for d in (_mit_2fa, _ohne_admin, _nur_ai_maus, _admin_erhoeht):
+    for d in (_mit_2fa, _ohne_admin, _nur_ai_maus, _admin_erhoeht, _per_idp):
         for k in [k for k, ts in d.items() if jetzt - ts > max_s + ZUKUNFT_TOLERANZ]:
             d.pop(k, None)
     for k in [k for k, t in _zuletzt.items() if jetzt - t > idle_s]:
@@ -235,6 +245,7 @@ def _schreiben_unlocked() -> None:
                                    "mit_2fa": _mit_2fa, "ohne_admin": _ohne_admin,
                                    "nur_ai_maus": _nur_ai_maus,
                                    "admin_erhoeht": _admin_erhoeht,
+                                   "per_idp": _per_idp,
                                    "alle_vor": _alle_vor}),
                        encoding="utf-8")
         try:
@@ -306,11 +317,12 @@ def sitzung_besteht(kennung: str, ts: int, jetzt: float | None = None) -> bool:
 
 
 def neu(sig: str, ts: int, mit_2fa: bool = False, ohne_admin: bool = False,
-        nur_ai_maus: bool = False, admin_erhoeht: bool = False) -> None:
+        nur_ai_maus: bool = False, admin_erhoeht: bool = False,
+        per_idp: bool = False) -> None:
     """Frisch ausgestelltes Token: zuletzt gesehen = Ausstellung. Nur der
     Vollstaendigkeit halber (unbekannt heisst ohnehin Ausstellungszeit) –
     aber so steht es sofort in der Datei, falls der Dienst gleich neu startet.
-    ``mit_2fa``/``ohne_admin``/``nur_ai_maus``/``admin_erhoeht`` siehe
+    ``mit_2fa``/``ohne_admin``/``nur_ai_maus``/``admin_erhoeht``/``per_idp`` siehe
     Modulkopf; dann sofort geschrieben. ``admin_erhoeht`` stellt nur der
     Kennwortwechsel aus (das Ersatz-Token erbt den Stand der Sitzung) – eine
     Anmeldung beginnt immer ohne."""
@@ -327,7 +339,10 @@ def neu(sig: str, ts: int, mit_2fa: bool = False, ohne_admin: bool = False,
             _nur_ai_maus[schluessel(sig)] = int(ts)
         if admin_erhoeht and not ohne_admin and not nur_ai_maus:
             _admin_erhoeht[schluessel(sig)] = int(ts)
-        if mit_2fa or ohne_admin or nur_ai_maus or admin_erhoeht:
+        # Die App-Schranke traegt allein per_idp_kennung (eine Stelle).
+        if per_idp:
+            _per_idp[schluessel(sig)] = int(ts)
+        if mit_2fa or ohne_admin or nur_ai_maus or admin_erhoeht or per_idp:
             _schreiben_unlocked()
 
 
@@ -380,6 +395,17 @@ def erhoeht_kennung(kennung: str) -> bool:
         return k in _admin_erhoeht and k not in _ohne_admin and k not in _nur_ai_maus
 
 
+def per_idp_kennung(kennung: str) -> bool:
+    """Stammt die Sitzung mit dieser Kennung aus einer IdP-Anmeldung im Portal?
+    Eine App- oder AI-Maus-Sitzung nie (dieselbe Schranke wie beim Erhoehen)."""
+    k = str(kennung or "")
+    if not k:
+        return False
+    with _lock:
+        _laden_unlocked()
+        return k in _per_idp and k not in _ohne_admin and k not in _nur_ai_maus
+
+
 def ohne_admin(sig: str) -> bool:
     """Wurde diese Sitzung ausdruecklich ohne Admin-Rechte ausgestellt (App)?"""
     with _lock:
@@ -426,6 +452,7 @@ def widerrufe(sig: str, ts: int) -> None:
         _ohne_admin.pop(k, None)
         _nur_ai_maus.pop(k, None)
         _admin_erhoeht.pop(k, None)
+        _per_idp.pop(k, None)
         _dirty = True
         _schreiben_unlocked()
 
@@ -440,6 +467,7 @@ def _zuruecksetzen_fuer_test() -> None:
         _ohne_admin.clear()
         _nur_ai_maus.clear()
         _admin_erhoeht.clear()
+        _per_idp.clear()
         _geladen = False
         _dirty = False
         _letzter_flush = 0.0

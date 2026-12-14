@@ -176,6 +176,9 @@
             if (aidePr) aidePr.addEventListener('click', function () { Mgr.aidePruefen(); });
             var aideUe = $('sec-aide-uebernehmen');
             if (aideUe) aideUe.addEventListener('click', function () { Mgr.aideUebernehmen(); });
+            // Nur auf 'change' hoeren – das <label> schaltet selbst um
+            var aideAn = $('sec-aide-an');
+            if (aideAn) aideAn.addEventListener('change', function () { Mgr.aideSchalten(aideAn.checked); });
             // Einzeluebernahme: die Zeilen entstehen bei jedem Laden neu, also am Behaelter
             var aideListe = $('sec-aide-liste');
             if (aideListe) aideListe.addEventListener('click', function (ev) {
@@ -534,17 +537,21 @@
         _brokerAntwort: function (r) {
             return r.json().then(function (d) {
                 if (d && d.ok === false && d.grund) {
-                    var text = {
-                        'nicht_eingerichtet': T('security.broker_code_setup',
-                            'Auf diesem Server ist noch kein Freigabe-Code eingerichtet. Als root: jarvis-broker-admin totp-einrichten – oder die Freigabe dort direkt erteilen: jarvis-broker-admin erlauben <Eintrag>'),
-                        'nachweis_fehlt': T('security.broker_code_missing', 'Bitte den 6-stelligen Freigabe-Code eingeben.'),
-                        'nachweis_falsch': T('security.broker_code_wrong', 'Der Freigabe-Code ist falsch oder abgelaufen.'),
-                        'nachweis_verbraucht': T('security.broker_code_used', 'Dieser Freigabe-Code wurde schon verwendet – bitte den nächsten abwarten.')
-                    }[d.grund] || d.error || '';
-                    window.alert(text);
+                    window.alert(Mgr._codeGrund(d));
                 }
                 Mgr.loadBroker();
             });
+        },
+
+        // Abgewiesener Freigabe-Code in Worten (Feld "grund" der Broker-Antwort)
+        _codeGrund: function (d) {
+            return {
+                'nicht_eingerichtet': T('security.broker_code_setup',
+                    'Auf diesem Server ist noch kein Freigabe-Code eingerichtet. Als root: jarvis-broker-admin totp-einrichten – oder die Freigabe dort direkt erteilen: jarvis-broker-admin erlauben <Eintrag>'),
+                'nachweis_fehlt': T('security.broker_code_missing', 'Bitte den 6-stelligen Freigabe-Code eingeben.'),
+                'nachweis_falsch': T('security.broker_code_wrong', 'Der Freigabe-Code ist falsch oder abgelaufen.'),
+                'nachweis_verbraucht': T('security.broker_code_used', 'Dieser Freigabe-Code wurde schon verwendet – bitte den nächsten abwarten.')
+            }[d.grund] || d.error || '';
         },
 
         decideBroker: function (key, decision) {
@@ -1433,6 +1440,23 @@
                 return;
             }
             var z = a.zustand || {}, h = '';
+            // Schalter: fehlt das Feld (aelterer Broker), gilt die Pruefung als an
+            var aktiv = a.aktiv !== false;
+            var schalter = $('sec-aide-an');
+            if (schalter) {
+                schalter.checked = aktiv;
+                schalter.disabled = !a.eingerichtet;
+            }
+            if (!aktiv) {
+                var pk = $('sec-aide-pruefen');
+                if (pk) pk.style.display = 'none';
+                box.innerHTML = _P('aus') + esc(T('security.aide_ausgeschaltet',
+                    'Ausgeschaltet – der Server wird nicht mehr auf veränderte Dateien geprüft, und es kommen keine Meldungen dazu.'))
+                    + (a.aus_von ? ' (' + esc(T('security.aide_von', 'von')) + ' ' + esc(a.aus_von) + ')' : '');
+                return;
+            }
+            var pk2 = $('sec-aide-pruefen');
+            if (pk2) pk2.style.display = '';
             // "start --no-block" kehrt zurueck, BEVOR systemd die Unit aktiviert –
             // das Nachladen direkt danach sah "inactive" und zeigte den alten
             // Bericht ohne Kreis (ECHT 2026-11-25). Deshalb gilt ein frisch
@@ -1550,8 +1574,11 @@
                 + (letzte ? '\n\n' + T('security.aide_einzeln_letzte',
                     'Das ist die letzte offene Änderung: danach wird der neue Vergleichsstand übernommen.') : '');
             if (!window.confirm(frage)) return;
+            // Freigabe-Code: der Broker prueft ihn (Befund Q6) – null = abgebrochen
+            var code = Mgr._freigabeCode();
+            if (code === null) return;
             if (knopf) knopf.disabled = true;
-            Mgr._postJson('/api/security/aide/eintrag-uebernehmen', { kennung: z.kennung || '', eintrag: eintrag }, 'sec-aide-result',
+            Mgr._postJson('/api/security/aide/eintrag-uebernehmen', { kennung: z.kennung || '', eintrag: eintrag, nachweis: code }, 'sec-aide-result',
                 T('security.aide_einzeln_ok', 'Änderung übernommen.'), T('security.aide_ue_fail', 'Nicht übernommen'),
                 function () { Mgr.loadUpdates(); });
         },
@@ -1595,8 +1622,9 @@
                         out.style.display = 'block';
                         out.style.borderColor = d.ok ? 'rgba(var(--success-rgb),0.5)' : 'rgba(var(--danger-rgb),0.5)';
                         out.style.background = d.ok ? 'rgba(var(--success-rgb),0.1)' : 'rgba(var(--danger-rgb),0.1)';
+                        var grund = !d.ok && d.grund ? Mgr._codeGrund(d) : (d.fehler || d.error);
                         out.innerHTML = '<b>' + esc(d.ok ? okMsg : failMsg) + '</b>'
-                            + (!d.ok && (d.fehler || d.error) ? '<br>' + esc(d.fehler || d.error) : '');
+                            + (!d.ok && grund ? '<br>' + esc(grund) : '');
                     }
                     if (nachher) nachher(d);
                 })
@@ -1666,6 +1694,28 @@
                 });
         },
 
+        // Integritaetspruefung ein-/ausschalten. Ausschalten lockert die Ueberwachung:
+        // Rueckfrage + Freigabe-Code (prueft der Broker). Abbruch stellt den Schalter zurueck.
+        aideSchalten: function (an) {
+            var schalter = $('sec-aide-an');
+            function zurueck() { if (schalter) schalter.checked = !an; }
+            var frage = an
+                ? T('security.aide_an_confirm', 'Integritätsprüfung wieder einschalten? Die nächste Prüfung zeigt alle Änderungen seit dem letzten Vergleichsstand.')
+                : T('security.aide_aus_confirm', 'Integritätsprüfung ausschalten?\n\nDer Server wird dann nicht mehr auf veränderte Dateien geprüft – auch nicht auf Änderungen an Zugängen oder Programmen. Das Ausschalten wird per E-Mail gemeldet.');
+            if (!window.confirm(frage)) { zurueck(); return; }
+            var rumpf = { an: !!an };
+            if (!an) {
+                var code = Mgr._freigabeCode();
+                if (code === null) { zurueck(); return; }
+                rumpf.nachweis = code;
+            }
+            if (schalter) schalter.disabled = true;
+            Mgr._postJson('/api/security/aide/schalten', rumpf, 'sec-aide-result',
+                an ? T('security.aide_an_ok', 'Integritätsprüfung eingeschaltet.') : T('security.aide_aus_ok', 'Integritätsprüfung ausgeschaltet.'),
+                T('security.aide_schalten_fail', 'Nicht umgeschaltet'),
+                function () { Mgr.loadUpdates(); });
+        },
+
         aideUebernehmen: function () {
             var z = (((Mgr._updStand || {}).aide || {}).zustand) || {};
             var b = $('sec-aide-uebernehmen');
@@ -1673,7 +1723,9 @@
             if (!window.confirm(T('security.aide_confirm', '{n} nicht erklärte Änderungen als neuen Vergleichsstand übernehmen?\n\n'
                     + 'Bestätigen Sie nur, wenn Sie jede Änderung zuordnen können. Ihr Name steht danach im Sicherheitsprotokoll.')
                     .replace('{n}', z.offen_anzahl || 0))) return;
-            Mgr._postJson('/api/security/aide/uebernehmen', { kennung: kennung }, 'sec-aide-result',
+            var code = Mgr._freigabeCode();
+            if (code === null) return;
+            Mgr._postJson('/api/security/aide/uebernehmen', { kennung: kennung, nachweis: code }, 'sec-aide-result',
                 T('security.aide_ue_ok', 'Neuer Vergleichsstand übernommen.'), T('security.aide_ue_fail', 'Nicht übernommen'),
                 function () { Mgr.loadUpdates(); });
         },

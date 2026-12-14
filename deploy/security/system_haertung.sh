@@ -611,6 +611,18 @@ ipv6_grund() {
 }
 IPV6_GRUND="$(ipv6_grund)"
 
+# Integritaetspruefung (AIDE) abgeschaltet? Schalter in der Oberflaeche
+# (aide_abgleich.schalten, mit Freigabe-Code) schreibt AIDE_PRUEFUNG=aus in
+# broker.conf. Dann schaltet --anwenden den Zeitgeber NICHT wieder ein, und
+# --pruefen zaehlt ihn nicht als Abweichung - sonst hoebe die Haertung eine
+# Entscheidung des Administrators still auf.
+aide_pruefung_aus() {
+    local wert
+    wert="$(sed -n 's/^[[:space:]]*AIDE_PRUEFUNG[[:space:]]*=[[:space:]]*//p' "$BROKER_CONF" 2>/dev/null \
+            | tail -1 | tr -d '"'"'" | tr -d '[:space:]')"
+    [ "$wert" = "aus" ]
+}
+
 # swap_grund: warum der Swap bleiben soll (leer = darf weg). Nur die
 # ausdrueckliche Entscheidung in broker.conf - ob der Speicher reicht, wird
 # erst beim Abschalten gemessen (swap_system), weil es sich laufend aendert.
@@ -1158,8 +1170,12 @@ system_pruefen() {
         fi
     done
     systemctl is-active --quiet auditd || { echo "  AUS         auditd"; abweichungen=$((abweichungen + 1)); }
-    systemctl is-enabled --quiet dailyaidecheck.timer 2>/dev/null \
-        || { echo "  AUS         dailyaidecheck.timer"; abweichungen=$((abweichungen + 1)); }
+    if aide_pruefung_aus; then
+        echo "  GEWOLLT AUS dailyaidecheck.timer (AIDE_PRUEFUNG=aus in broker.conf)"
+    else
+        systemctl is-enabled --quiet dailyaidecheck.timer 2>/dev/null \
+            || { echo "  AUS         dailyaidecheck.timer"; abweichungen=$((abweichungen + 1)); }
+    fi
     [ -s /var/lib/aide/aide.db ] \
         || { echo "  FEHLT       AIDE-Vergleichsstand (--aide-init)"; abweichungen=$((abweichungen + 1)); }
     # Die AIDE-Ausnahme fuer /tmp ist nur begruendet, solange /tmp fluechtig ist
@@ -1227,7 +1243,7 @@ anwenden_system() {
         echo "  HINWEIS: LimitCORE=0 wirkt mit dem naechsten Neustart von jarvis.service" ;;
     esac
     systemctl enable --now auditd >/dev/null 2>&1 || echo "WARNUNG: auditd liess sich nicht starten" >&2
-    systemctl enable --now dailyaidecheck.timer >/dev/null 2>&1 || true
+    aide_pruefung_aus || systemctl enable --now dailyaidecheck.timer >/dev/null 2>&1 || true
     case " $geaendert " in *" UEBERW_"*|*" AIDE_DROPIN "*) systemctl daemon-reload ;; esac
     if [ -f "$UEBERW_PROG" ]; then
         systemctl enable --now jarvis-ueberwachung.timer >/dev/null 2>&1 \

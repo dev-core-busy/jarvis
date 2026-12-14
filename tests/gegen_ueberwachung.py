@@ -318,6 +318,19 @@ PROBEN = [
     ("Zahnrad: Sprung-Knopf auch zugeklappt", "sbtn",
      "            + (_sshOffen\n                ? '<button type=\"button\" class=\"jv-gear-tip-link\"",
      "            + (true\n                ? '<button type=\"button\" class=\"jv-gear-tip-link\"", 1),
+    # Schalter "Integritaetspruefung aktiv" (2026-12-14)
+    ("AIDE aus: Befunde trotzdem", "ue",
+     'if eing.get("aide_eingerichtet") and eing.get("aide_aktiv", True) is not False:',
+     'if eing.get("aide_eingerichtet"):', 1),
+    ("AIDE aus: Badge wie eingeschaltet", "ue", '    if aide.get("aktiv") is False:\n        # Ausgeschaltet',
+     '    if False:\n        # Ausgeschaltet', 1),
+    ("AIDE aus: Badge weicht nie ab", "ue",
+     '        return any(isinstance(b, dict) and b.get("art") in ("aide_offen", "aide_fehler", "aide_veraltet")',
+     '        return False and any(isinstance(b, dict) and b.get("art") in ("aide_offen", "aide_fehler", "aide_veraltet")', 1),
+    ("AIDE aus: Wert nicht gelesen", "ue", '    return _konf_wert(text, "AIDE_PRUEFUNG").strip() != "aus"',
+     '    return True', 1),
+    ("AIDE aus: unlesbar gilt als aus", "ue", "    except (OSError, UnicodeDecodeError):\n        return True\n    return _konf_wert",
+     "    except (OSError, UnicodeDecodeError):\n        return False\n    return _konf_wert", 1),
 ]
 NACHTRAG: dict = {}
 

@@ -183,6 +183,56 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
                      detail=str(erg.get("meldung", ""))[:200],
                      info=f"entfernt={erg.get('entfernt', 0)}", peer=peer)
         return erg
+    # ── AIDE: nicht erklaerte Aenderungen nach Durchsicht uebernehmen ──
+    # IMMER mit Code (Befund Q6, 2026-12-14): bis dahin normale Ops ohne Nachweis.
+    # Die Admin-Pruefung sass nur in der HTTP-Route – jeder Prozess des
+    # Dienstkontos konnte Eintraege fuer /etc/sudoers.d oder authorized_keys
+    # uebernehmen und einen frei gewaehlten Namen ins Register schreiben. Ein
+    # uebernommener Dienst naehme so die Spur seiner Aenderungen aus der
+    # Integritaetspruefung (dieselbe Begruendung wie broker.ssh_fehl_zuruecksetzen).
+    # Pfade an Zugang oder Pruefung (hand_aenderung.IMMER_MELDEN) gehen
+    # zusaetzlich per Mail hinaus.
+    if op in ("broker.aide_uebernehmen", "broker.aide_eintrag_uebernehmen"):
+        from backend import aide_abgleich
+        kennung = str(args.get("kennung") or "")[:32]
+        eintrag = str(args.get("eintrag") or "")[:32]
+        einzeln = op == "broker.aide_eintrag_uebernehmen"
+        audit_key = f"{op}:{kennung}" + (f":{eintrag}" if einzeln else "")
+        fehler = _nachweis(args, by, op, audit_key, peer)
+        if fehler:
+            return fehler
+        wer = str(args.get("wer") or by)
+        erg = (aide_abgleich.eintrag_uebernehmen(kennung, eintrag, wer) if einzeln
+               else aide_abgleich.uebernehmen(kennung, wer))
+        heikel = [p for p in (erg.get("heikel") or []) if isinstance(p, str)] if erg.get("ok") else []
+        if heikel:
+            aide_abgleich.uebernahme_melden(wer, heikel, bool(erg.get("stand_uebernommen")) or not einzeln)
+        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
+                     detail=str(erg.get("fehler", ""))[:200],
+                     info=("heikel=" + ",".join(heikel))[:300] if heikel else "", peer=peer)
+        return {"ok": True, "result": erg}
+    # ── Integritaetspruefung (AIDE) ein-/ausschalten ──
+    # Ausschalten nimmt dem Server die Pruefung auf veraenderte Dateien – wer den
+    # Dienst uebernommen hat, wuerde genau das tun (Begruendung wie Befund Q6).
+    # Also nur mit Freigabe-Code, und es geht eine Mail hinaus. Einschalten
+    # verschaerft nur und braucht keinen Code.
+    if op == "broker.aide_schalten":
+        from backend import aide_abgleich
+        an = args.get("an")
+        if not isinstance(an, bool):
+            return {"ok": False, "error": "an: true|false"}
+        audit_key = f"{op}:{'an' if an else 'aus'}"
+        if not an:
+            fehler = _nachweis(args, by, op, audit_key, peer)
+            if fehler:
+                return fehler
+        wer = str(args.get("wer") or by)
+        erg = aide_abgleich.schalten(an, wer)
+        if erg.get("ok") and not an and not erg.get("unveraendert"):
+            aide_abgleich.ausschalten_melden(wer)
+        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
+                     detail=str(erg.get("fehler") or erg.get("hinweis") or "")[:200], peer=peer)
+        return {"ok": True, "result": erg}
     # ── Anonymisierer: Zuordnung eines Laufs aufdecken (Forensik) ──
     # Der Schluessel liegt beim Dienst; der Broker ist die SCHRANKE: ohne
     # gueltigen Freigabe-Code kein "ok", und jede Aufdeckung steht in seinem

@@ -210,9 +210,11 @@ def einspielen() -> dict:
          ausgabe[-400:] if r.returncode != 0 else "")
     if eingespielt:
         a = aide_abgleich.pruefung_starten()
-        step("AIDE-Pruefung angestossen – der Abgleich laeuft danach von selbst"
-             if a.get("ok") else "AIDE-Pruefung nicht angestossen", a.get("ok"),
-             a.get("fehler") or a.get("hinweis") or "")
+        # Ausgeschaltet (Schalter in der Oberflaeche) ist kein Fehler des Updates
+        if not a.get("aus"):
+            step("AIDE-Pruefung angestossen – der Abgleich laeuft danach von selbst"
+                 if a.get("ok") else "AIDE-Pruefung nicht angestossen", a.get("ok"),
+                 a.get("fehler") or a.get("hinweis") or "")
     return {"ok": r.returncode == 0, "steps": steps, "eingespielt": eingespielt,
             "hinweise": _news(ausgabe), "ausgabe": ausgabe[-2000:], "status": status()}
 

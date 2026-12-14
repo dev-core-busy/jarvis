@@ -546,6 +546,30 @@ s, _ = ue.auswerten(eingabe(aide_eingerichtet=JETZT - 3600, aide=None), {}, KONF
 pruefe("aide_alt" not in ids(s), "frisch eingerichtet, erste Nacht noch nicht vorbei: kein Befund")
 s, _ = ue.auswerten(eingabe(aide_eingerichtet=None, aide={"zeit": 0, "zustand": "offen"}), {}, KONF, JETZT)
 pruefe("aide" not in ids(s) and "aide_alt" not in ids(s), "nicht eingerichtet: kein Befund")
+# Schalter "Integritaetspruefung aktiv" (2026-12-14): ausgeschaltet keine AIDE-Befunde –
+# auch nicht "seit … nicht mehr gelaufen", das waere dann gewollt
+for aide_ in ({"zeit": JETZT - 3600, "zustand": "offen", "offen_anzahl": 7},
+              {"zeit": JETZT - 3600, "zustand": "fehler", "grund": "x"},
+              {"zeit": JETZT - ue.AIDE_VERALTET_S - 60, "zustand": "uebernommen"}):
+    s_an, _ = ue.auswerten(eingabe(aide_eingerichtet=EIN, aide=aide_), {}, KONF, JETZT)
+    s_aus, _ = ue.auswerten(eingabe(aide_eingerichtet=EIN, aide=aide_, aide_aktiv=False), {}, KONF, JETZT)
+    pruefe(("aide" in ids(s_an) or "aide_alt" in ids(s_an)) and "aide" not in ids(s_aus) and "aide_alt" not in ids(s_aus),
+           "ausgeschaltet (%s): kein AIDE-Befund, eingeschaltet schon" % aide_["zustand"])
+s, _ = ue.auswerten(eingabe(aide_eingerichtet=EIN, aide={"zeit": JETZT - 3600, "zustand": "offen", "offen_anzahl": 7},
+                            aide_aktiv=True), {}, KONF, JETZT)
+pruefe(ids(s).get("aide") == "warnung", "ausdruecklich eingeschaltet: Befund wie bisher")
+_befund_alt = [{"art": "aide_offen", "werte": {"kennung": "k"}}]
+pruefe(ue.aide_weicht_ab(_befund_alt, {"eingerichtet": True, "aktiv": False, "zustand": {"zustand": "offen"}}, JETZT) is True
+       and ue.aide_weicht_ab([], {"eingerichtet": True, "aktiv": False, "zustand": {"zustand": "offen", "offen_anzahl": 3}},
+                             JETZT) is False,
+       "ausgeschaltet: Badge weicht nur ab, solange noch ein AIDE-Befund steht")
+_konf_q = Path(tempfile.mkdtemp(prefix="ue_aide_")) / "broker.conf"
+for text_, soll_ in (("AIDE_PRUEFUNG=aus\n", False), ('AIDE_PRUEFUNG="aus"\n', False), ("AIDE_PRUEFUNG=an\n", True),
+                     ("AIDE_PRUEFUNG=aus\nAIDE_PRUEFUNG=an\n", True), ("QUELLE=lokal\n", True)):
+    _konf_q.write_text(text_)
+    pruefe(ue.aide_aktiv(_konf_q) is soll_, "aide_aktiv(%r) = %s" % (text_, soll_))
+pruefe(ue.aide_aktiv(_konf_q.parent / "fehlt.conf") is True, "broker.conf fehlt: eingeschaltet (im Zweifel pruefen)")
+shutil.rmtree(_konf_q.parent, ignore_errors=True)
 
 # ── 4c. Ein Befund = eine Mail (DEV 27.11.2026) ─────────────────────────────
 # Der AIDE-Abgleich mailt "offen"/"fehler" selbst; die Ueberwachung schickte

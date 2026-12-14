@@ -26,6 +26,11 @@ Meta-Operationen (Admin-UI), Regeln in backend/broker/meta.py:
 - broker.ssh_schluessel – {aktion: hinzufuegen|entfernen, konto, schluessel|fingerabdruck, nachweis}
 - broker.ssh_fehl_zuruecksetzen – {nachweis}: SSH-Fehlanmeldungen der Serverueberwachung
                           zuruecksetzen (Zahnrad), immer mit Freigabe-Code
+- broker.aide_uebernehmen – {kennung, wer, nachweis}: offenen AIDE-Abgleich nach Durchsicht
+                          uebernehmen, immer mit Freigabe-Code (Befund Q6)
+- broker.aide_eintrag_uebernehmen – {kennung, eintrag, wer, nachweis}: einen Eintrag, ebenso
+- broker.aide_schalten  – {an, wer, nachweis}: Integritaetspruefung ein/aus; Ausschalten nur
+                          mit Freigabe-Code und Mail, Einschalten ohne
 - broker.anonym_aufdecken – {eintrag, nachweis}: Freigabe-Code fuer die Aufdeckung
                          einer Anonymisierer-Zuordnung (Forensik), auditiert
 - broker.rdp_status     – RDP (xrdp/3389): erlaubt, installiert, laeuft, im Filter frei

@@ -374,6 +374,31 @@ pruefe(bool(re.search(r'(?m)^MOUNT="mount"\nSHM_OPTIONEN=""\n'
                       r'if \[ -n "\$TEST" \]; then\n\s*MOUNT="\$\{JARVIS_MOUNT:-\}"\n'
                       r'\s*SHM_OPTIONEN="\$\{JARVIS_SHM_OPTIONEN:-\}"\nfi$', _sk)),
        "JARVIS_MOUNT/JARVIS_SHM_OPTIONEN nur im Testmodus, dort ohne Vorgabe leer")
+# Schalter "Integritaetspruefung aktiv" (2026-12-14): mit AIDE_PRUEFUNG=aus schaltet
+# --anwenden den Zeitgeber nicht wieder ein und --pruefen zaehlt ihn nicht als
+# Abweichung. Im Testmodus laufen beide Stellen nicht (ohne echtes systemd) –
+# deshalb die Regel am Text und die Funktion selbst in einer eigenen Shell.
+pruefe(bool(re.search(r"(?m)^\s*aide_pruefung_aus \|\| systemctl enable --now dailyaidecheck\.timer", _sk))
+       and not re.search(r"(?m)^\s*systemctl enable --now dailyaidecheck\.timer", _sk),
+       "--anwenden schaltet den AIDE-Zeitgeber nur ein, wenn er nicht abgeschaltet ist")
+pruefe(bool(re.search(r"(?m)^\s*if aide_pruefung_aus; then\n[^\n]*GEWOLLT AUS dailyaidecheck\.timer[^\n]*\n\s*else\n"
+                      r"\s*systemctl is-enabled --quiet dailyaidecheck\.timer", _sk)),
+       "--pruefen: abgeschalteter AIDE-Zeitgeber ist keine Abweichung")
+_fn = re.search(r"(?ms)^aide_pruefung_aus\(\) \{\n.*?^\}\n", _sk)
+if not _fn:
+    pruefe(False, "aide_pruefung_aus() steht im Skript")
+    _fn = re.match("", "")   # leere Funktion: die Proben unten schlagen fehl, statt zu werfen
+_konf_d = Path(tempfile.mkdtemp(prefix="haertung_aide_"))
+for _text, _soll in (("AIDE_PRUEFUNG=aus\n", 0), ('AIDE_PRUEFUNG="aus"\n', 0), ("AIDE_PRUEFUNG=an\n", 1),
+                     ("AIDE_PRUEFUNG=aus\nAIDE_PRUEFUNG=an\n", 1), ("", 1)):
+    (_konf_d / "broker.conf").write_text(_text)
+    _rc = subprocess.run(["bash", "-c", _fn.group(0) + "\naide_pruefung_aus"],
+                         env=dict(os.environ, BROKER_CONF=str(_konf_d / "broker.conf"))).returncode
+    pruefe(_rc == _soll, "aide_pruefung_aus bei %r: Exit %d (erwartet %d)" % (_text, _rc, _soll))
+_rc = subprocess.run(["bash", "-c", _fn.group(0) + "\naide_pruefung_aus"],
+                     env=dict(os.environ, BROKER_CONF=str(_konf_d / "fehlt.conf"))).returncode
+pruefe(_rc == 1, "broker.conf fehlt: nicht abgeschaltet (Exit %d)" % _rc)
+shutil.rmtree(_konf_d, ignore_errors=True)
 
 sandkasten = Path(tempfile.mkdtemp(prefix="sys_haertung_"))
 PAM_ATTRAPPE_PFAD = sandkasten / "pam-auth-update-attrappe"

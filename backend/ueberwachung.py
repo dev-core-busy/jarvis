@@ -405,6 +405,18 @@ def _konf_wert(text: str, schluessel: str) -> str:
     return wert
 
 
+def aide_aktiv(pfad: Path | None = None) -> bool:
+    """Ist die Integritaetspruefung eingeschaltet? ``AIDE_PRUEFUNG=aus`` in
+    broker.conf schaltet sie ab (Schalter in der Oberflaeche, mit Freigabe-Code).
+    Vorgabe an; eine unlesbare Datei zaehlt als an – im Zweifel wird geprueft
+    und gemeldet, nicht geschwiegen."""
+    try:
+        text = (pfad or BROKER_KONF).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return True
+    return _konf_wert(text, "AIDE_PRUEFUNG").strip() != "aus"
+
+
 def _dienst_freigabe(pfad: Path | None = None) -> list[str] | None:
     """Netze, aus denen 80/443 frei sind: DIENST_NETZE plus SSH_NETZE (firewall.sh
     nimmt die SSH-Netze immer dazu). ``[]`` = DIENST_NETZE leer, also aus allen
@@ -514,6 +526,7 @@ def sammeln(konf: dict, vorher: dict) -> dict:
     except OSError:
         eing["aide_eingerichtet"] = None
     eing["aide"] = _lesen_roh(AIDE_ZUSTAND) or None
+    eing["aide_aktiv"] = aide_aktiv()
     eing["platte_gesperrt"] = _platte_gesperrt()
     # Vermerkte Proben (backend/probe_vermerk.py): nur ein root-eigenes Register zaehlt
     try:
@@ -873,7 +886,10 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
     # AIDE dieselben Aenderungen weiter. Ein Abgleich, der nicht mehr laeuft,
     # ist selbst ein Befund (dieselbe Ueberlegung wie VERALTET_S).
     aide_ki = ""
-    if eing.get("aide_eingerichtet"):
+    # Ausgeschaltet (AIDE_PRUEFUNG=aus): keine AIDE-Befunde – sonst meldete das
+    # Zahnrad nach einem Tag "seit … nicht mehr gelaufen", obwohl das gewollt ist.
+    # Fehlt das Feld (aelterer Aufrufer), gilt sie als eingeschaltet.
+    if eing.get("aide_eingerichtet") and eing.get("aide_aktiv", True) is not False:
         a = eing.get("aide") or {}
         zeit = a.get("zeit") or 0
         # Solange die KI-Pruefung laeuft, ist noch nichts durchzusehen. Nach der
@@ -1223,6 +1239,10 @@ def aide_weicht_ab(befunde: list, aide: dict | None, jetzt: float | None = None)
     """
     if not isinstance(aide, dict) or not aide.get("eingerichtet") or aide.get("fehler"):
         return False
+    if aide.get("aktiv") is False:
+        # Ausgeschaltet: abweichend ist nur ein noch stehender AIDE-Befund
+        return any(isinstance(b, dict) and b.get("art") in ("aide_offen", "aide_fehler", "aide_veraltet")
+                   for b in befunde or [])
     jetzt = time.time() if jetzt is None else jetzt
     z = aide.get("zustand") if isinstance(aide.get("zustand"), dict) else {}
     soll = set()

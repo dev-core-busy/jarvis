@@ -627,27 +627,6 @@ def _op_aide_pruefen(args, stream):
     return {"ok": True, "rc": 0, "result": aide_abgleich.pruefung_starten(), "stdout": "", "stderr": ""}
 
 
-def _op_aide_uebernehmen(args, stream):
-    """Einen OFFENEN AIDE-Abgleich nach Durchsicht uebernehmen – nur mit der
-    Kennung, die der Administrator gesehen hat (``aide_abgleich.uebernehmen``)."""
-    from backend import aide_abgleich
-    return {"ok": True, "rc": 0,
-            "result": aide_abgleich.uebernehmen(str(args.get("kennung") or ""), str(args.get("wer") or "")),
-            "stdout": "", "stderr": ""}
-
-
-def _op_aide_eintrag_uebernehmen(args, stream):
-    """Einen EINZELNEN offenen AIDE-Eintrag nach Durchsicht uebernehmen
-    (``aide_abgleich.eintrag_uebernehmen``). Eigene Op statt eines Arguments an
-    ``aide_uebernehmen``: ein alter Broker nahme das Argument klaglos an, ignorierte
-    es und uebernaehme ALLES."""
-    from backend import aide_abgleich
-    return {"ok": True, "rc": 0,
-            "result": aide_abgleich.eintrag_uebernehmen(str(args.get("kennung") or ""), str(args.get("eintrag") or ""),
-                                                       str(args.get("wer") or "")),
-            "stdout": "", "stderr": ""}
-
-
 def _op_aide_ki_urteil(args, stream):
     """Urteile der KI-Pruefung zu einem wartenden Abgleich. Was sie erledigen
     duerfen, entscheidet ``aide_ki.darf_freigeben`` hier als root."""
@@ -1747,18 +1726,8 @@ _REGISTRY = {
         lambda a: "AIDE-Pruefung jetzt anstossen (Abgleich laeuft danach)",
         True, (),
     ),
-    "aide_uebernehmen": (
-        _op_aide_uebernehmen, lambda a: "aide_uebernehmen",
-        lambda a: "Nicht erklaerte AIDE-Aenderungen nach Durchsicht als neuen Stand uebernehmen "
-                  "(Kennung %s)" % str(a.get("kennung") or "")[:16],
-        True, (),
-    ),
-    "aide_eintrag_uebernehmen": (
-        _op_aide_eintrag_uebernehmen, lambda a: "aide_eintrag_uebernehmen",
-        lambda a: "Einen nicht erklaerten AIDE-Eintrag nach Durchsicht uebernehmen (Kennung %s, Eintrag %s)"
-                  % (str(a.get("kennung") or "")[:16], str(a.get("eintrag") or "")[:16]),
-        True, (),
-    ),
+    # aide_uebernehmen / aide_eintrag_uebernehmen sind seit Befund Q6 (2026-12-14)
+    # Meta-Ops mit Freigabe-Code (meta.py) – hier entfernt, damit kein Weg ohne Code bleibt.
     "aide_ki_urteil": (
         _op_aide_ki_urteil, lambda a: "aide_ki_urteil",
         lambda a: "KI-Pruefung der offenen AIDE-Eintraege eintragen (Kennung %s; erledigt nur Unkritisches)"

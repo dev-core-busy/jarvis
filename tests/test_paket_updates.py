@@ -184,6 +184,16 @@ if up:
            "kein autoremove und kein full-upgrade")
 pruefe(len(r.get("eingespielt") or []) == 4, "eingespielte Pakete aus dem Versionsvergleich (%d)" % len(r.get("eingespielt") or []))
 pruefe(len(_aide_aufrufe) == 1, "danach AIDE-Pruefung angestossen")
+_aide_schritte = lambda r_: [x for x in (r_.get("steps") or []) if "AIDE" in str(x)]
+pruefe(len(_aide_schritte(r)) == 1, "der Anstoss steht als Schritt da (Positivkontrolle) (%s)" % _aide_schritte(r))
+# Schalter "Integritaetspruefung aktiv" aus (2026-12-14): kein roter Schritt
+_aide_start_echt = aide_attrappe.pruefung_starten
+aide_attrappe.pruefung_starten = lambda: {"ok": False, "aus": True, "fehler": "Die Integritätsprüfung ist ausgeschaltet"}
+aufrufe.clear()
+r_aus = P.einspielen()
+aide_attrappe.pruefung_starten = _aide_start_echt
+pruefe(r_aus.get("eingespielt") and not _aide_schritte(r_aus),
+       "Pruefung ausgeschaltet: kein (roter) AIDE-Schritt (%s)" % _aide_schritte(r_aus))
 _aide_aufrufe.clear()
 aufrufe.clear()
 LAGE["versionen_nach"] = False

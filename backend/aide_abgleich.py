@@ -149,6 +149,11 @@ SPERRE = ZUSTAND_DIR + "/.sperre"
 BROKER_KONF = "/etc/jarvis/broker.conf"
 # Was zuletzt per Mail gemeldet wurde (Abdruecke bzw. Fehlergrund)
 GEMELDET = ZUSTAND_DIR + "/gemeldet.json"
+# Schalter "Integritaetspruefung aktiv": AIDE_PRUEFUNG=an|aus in broker.conf,
+# wer/wann zuletzt geschaltet hat im (AIDE-ausgenommenen) Zustandsverzeichnis
+SCHALTER = ZUSTAND_DIR + "/schalter.json"
+ZEITGEBER = "dailyaidecheck.timer"
+ZEITGEBER_LINK = "/etc/systemd/system/timers.target.wants/" + ZEITGEBER
 KI_NAME = "KI-Prüfung"   # steht als "uebernommen von" in der Oberflaeche
 # Urteile der KI-Pruefung je Abdruck, bis zur naechsten Uebernahme
 KI_URTEILE = ZUSTAND_DIR + "/ki.json"
@@ -2359,6 +2364,87 @@ def entwicklungsserver() -> bool:
     return quelle == "lokal"
 
 
+def aktiv() -> bool:
+    """Ist die Integritaetspruefung eingeschaltet (Vorgabe: ja)?
+
+    Aus nur mit ``AIDE_PRUEFUNG=aus`` in der root-eigenen broker.conf (letzte
+    gueltige Zeile gilt, wie in system_haertung.sh). Fehlt die Datei, ist sie
+    unlesbar oder fremd beschreibbar, wird geprueft – ein Schalter, den der
+    Dienst selbst umlegen koennte, waere keiner."""
+    pfad = _p(BROKER_KONF)
+    if not _root_privat(pfad, 0o022):
+        return True
+    wert = ""
+    try:
+        for zeile in pfad.read_text(errors="replace").splitlines():
+            m = re.fullmatch(r'\s*AIDE_PRUEFUNG\s*=\s*"?(an|aus)"?\s*', zeile)
+            if m:
+                wert = m.group(1)
+    except OSError:
+        return True
+    return wert != "aus"
+
+
+def schalter_lesen() -> dict:
+    try:
+        d = json.loads(_p(SCHALTER).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def schalten(an: bool, wer: str) -> dict:
+    """Pruefung ein- oder ausschalten: broker.conf (ueber das Register der
+    eigenen Dateien), Zeitgeber, Vermerk des Startverweises (sonst waere er
+    nach dem Wiedereinschalten selbst ein Befund). Den Freigabe-Code prueft der
+    Aufrufer (meta.py)."""
+    wer = re.sub(r"\s+", " ", "".join(c if c.isprintable() else " " for c in str(wer or "?"))).strip()[:120]
+    if bool(an) == aktiv():
+        return {"ok": True, "aktiv": bool(an), "unveraendert": True}
+    ha, ed = _ha(), _ed()
+    vorher = ha.aufnehmen([ZEITGEBER_LINK])
+    try:
+        with ed.schreibt(BROKER_KONF):
+            _mm()._konf_schreiben({"AIDE_PRUEFUNG": "an" if an else "aus"})
+    except Exception as ex:  # noqa: BLE001
+        return {"ok": False, "fehler": "Schalter nicht gespeichert: %s" % ex}
+    rc, out = _systemctl("enable" if an else "disable", "--now", ZEITGEBER)
+    ha.vermerken(vorher, ha.aufnehmen([ZEITGEBER_LINK]),
+                 "Integritaetspruefung %s (Oberflaeche)" % ("eingeschaltet" if an else "ausgeschaltet"), wer)
+    try:
+        ziel = _p(SCHALTER)
+        ziel.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        ziel.write_text(json.dumps({"aktiv": bool(an), "wer": wer, "zeit": _jetzt()}), encoding="utf-8")
+    except OSError:
+        pass
+    _protokoll("AIDE-Pruefung %s von %s%s" % ("eingeschaltet" if an else "ausgeschaltet", wer,
+                                               "" if rc == 0 else " (Zeitgeber: %s)" % out[-200:]))
+    erg = {"ok": True, "aktiv": aktiv()}
+    if rc != 0:
+        erg["hinweis"] = "Zeitgeber nicht umgestellt: %s" % out[-200:]
+    return erg
+
+
+def ausschalten_melden(wer: str, sprache: str | None = None) -> str | None:
+    """Eine Mail "Integritaetspruefung ausgeschaltet" (Quelle aide). Ohne Wirkung
+    im Testmodus; wirft nie. Rueckgabe: Fehlergrund oder None."""
+    if W:
+        return None
+    try:
+        mm = _mm()
+
+        def t(key, vorgabe, **w):
+            return mm.text(key, vorgabe, sprache, **w)
+        name = re.sub(r"\s+", " ", "".join(c if c.isprintable() else " " for c in str(wer or "?"))).strip()[:120]
+        mm.senden("aide", t("mvm.aide_aus_betreff", "AIDE: Integritätsprüfung ausgeschaltet"),
+                  t("mvm.aide_aus_text", "{wer} hat die Integritätsprüfung (AIDE) ausgeschaltet. Der Server wird "
+                    "nicht mehr auf veränderte Dateien geprüft. Melden Sie sich, wenn Sie das nicht kennen.",
+                    wer=name) + "\n")
+        return None
+    except Exception as ex:  # noqa: BLE001
+        return str(ex)
+
+
 def _kopie_wie_installiert(k: dict) -> bool:
     """Ist die Broker-Kopie noch genau das, was der Installer aus /opt/jarvis
     geholt hat (Hash im root-eigenen STAND)? Einmal je Abgleich gerechnet."""
@@ -2611,6 +2697,9 @@ def abgleichen() -> dict:
                 z["erklaert"]["vermerkter Eingriff"] = z["erklaert"].get("vermerkter Eingriff", 0) + 1
                 continue
             o = dict(e, warum=warum_offen(e, k), id=_abdruck(e, k["sha256"]))
+            # Berichtete neue Pruefsumme (hex, "" = nicht berichtet): die
+            # Einzeluebernahme vergleicht sie mit der Datei (Befund Q6)
+            o["sha_neu"] = _ed().aus_aide(((k["sha256"] or {}).get(e["pfad"]) or ["", ""])[-1]) or ""
             ang = angenommen.get(o["id"])
             if ang:
                 if _angenommen_gilt(o, ang):
@@ -2803,6 +2892,8 @@ def ki_urteil(kennung: str, urteile, modell: str = "", fehler: str = "") -> dict
 
 def nachfassen() -> int:
     """Frist um: kam kein Urteil, geht die Mail ohne Einschaetzung hinaus."""
+    if not aktiv():
+        return 0
     with _sperre():
         z = zustand_lesen()
         ki = z.get("ki") or {}
@@ -2831,6 +2922,11 @@ def _stand_uebernehmen(z: dict, wer: str) -> str:
 
 def nach_pruefung() -> int:
     """Einstieg fuer ``ExecStartPost=+`` von dailyaidecheck.service."""
+    if not aktiv():
+        # Ausgeschaltet (der Zeitgeber steht, ein Handstart laeuft trotzdem durch):
+        # kein Abgleich, keine Mail – der alte Zustand bleibt stehen.
+        _protokoll("AIDE-Abgleich uebersprungen: Integritaetspruefung ist ausgeschaltet")
+        return 0
     with _sperre():
         z = abgleichen()
         # Ohne Zeitgeber wird nicht gewartet: sonst ginge die Mail nie hinaus
@@ -3075,7 +3171,67 @@ def uebernehmen(kennung: str, wer: str) -> dict:
         _gemeldet_schreiben(None)
     _protokoll("AIDE-Abgleich: %d nicht erklaerte Aenderung(en) von %s uebernommen (Kennung %s)"
                % (z.get("offen_anzahl", 0), wer, kennung))
-    return {"ok": True, "zustand": z}
+    return {"ok": True, "zustand": z, "heikel": _heikle_pfade(z.get("offen") or [])}
+
+
+def _heikle_pfade(eintraege: list) -> list[str]:
+    """Pfade an Zugang oder Pruefung (``hand_aenderung.IMMER_MELDEN``) – ihre
+    Uebernahme geht zusaetzlich per Mail hinaus (Befund Q6)."""
+    muster = _ha().IMMER_MELDEN
+    return sorted({str(o.get("pfad") or "") for o in eintraege
+                   if isinstance(o, dict) and muster.search(str(o.get("pfad") or ""))})
+
+
+# AIDE-Dateiart (erstes Zeichen der Merkmale) -> Art aus hand_aenderung.zustand
+_ART_AIDE = {"f": "f", "d": "d", "l": "l"}
+
+
+def _berichtet_passt(o: dict, gemessen: list | None) -> str:
+    """Leer, wenn die Datei heute so ist, wie AIDE sie berichtet hat – sonst der
+    Grund (Befund Q6). Ohne den Vergleich naehme eine Einzeluebernahme den
+    HEUTIGEN Zustand in das Register auf: wer die Datei nach der Pruefung noch
+    einmal aendert, bekaeme diese zweite Aenderung mit uebernommen, ohne dass
+    sie je in einem Bericht stand."""
+    art = o.get("art")
+    if art == "entfernt":
+        return "" if gemessen is None else "die Datei ist wieder vorhanden"
+    if gemessen is None:
+        return "die Datei gibt es nicht mehr"
+    typ = str(o.get("attrs") or "")[:1]
+    if typ and _ART_AIDE.get(typ, "?") != gemessen[0]:
+        return "die Dateiart hat sich geändert"
+    # Fehlt das Feld, stammt der Zustand aus einer Fassung ohne Vergleich (bis
+    # zur naechsten Pruefung) – leer heisst: AIDE hat keine Pruefsumme berichtet.
+    sha = o.get("sha_neu")
+    if sha and (gemessen[0] != "f" or gemessen[1] != sha):
+        return "der Inhalt weicht vom Bericht ab"
+    return ""
+
+
+def uebernahme_melden(wer: str, pfade: list, ganz: bool, sprache: str | None = None) -> dict | None:
+    """Mail, wenn eine Uebernahme Pfade an Zugang oder Pruefung erklaert
+    (Befund Q6): eine still uebernommene Aenderung an sudo, SSH oder AIDE
+    selbst nimmt sonst ihre Spur aus der Integritaetspruefung. Im Testmodus (W)
+    nie. Wirft nie."""
+    if not pfade or W:
+        return None
+    try:
+        mm = _mm()
+        sp = sprache or mm.konf().get("sprache", "de")
+        t = lambda key, d, **w: mm.text(key, d, sp, **w)  # noqa: E731
+        zeilen = [t("mvm.aide_ue_heikel_text", "{wer} hat in der Integritätsprüfung Änderungen an Zugang oder "
+                    "Prüfung als erklärt übernommen. Melden Sie sich, wenn Sie das nicht kennen.", wer=_wer(wer)), ""]
+        zeilen += ["  " + p for p in pfade[:MAIL_EINTRAEGE]]
+        if len(pfade) > MAIL_EINTRAEGE:
+            zeilen.append("  " + t("mvm.aide_weitere", "… und {n} weitere (vollständige Liste in der Oberfläche)",
+                                   n=len(pfade) - MAIL_EINTRAEGE))
+        if ganz:
+            zeilen += ["", t("mvm.aide_ue_heikel_stand", "Damit wurde der ganze Vergleichsstand übernommen.")]
+        return mm.senden("aide", t("mvm.aide_ue_heikel_betreff", "AIDE: Änderung an Zugang oder Prüfung übernommen"),
+                         "\n".join(zeilen))
+    except Exception as e:  # noqa: BLE001
+        print("Mail nicht verschickt: %s" % e, flush=True)
+        return None
 
 
 # ── Einzeluebernahme (seit 2026-12-08) ───────────────────────────────────────
@@ -3142,10 +3298,17 @@ def eintrag_uebernehmen(kennung: str, eintrag: str, wer: str) -> dict:
         o = next((x for x in z.get("offen") or [] if isinstance(x, dict) and x.get("id") == eintrag), None)
         if o is None:
             return {"ok": False, "fehler": "Eintrag nicht (mehr) offen – bitte neu laden", "zustand": z}
+        gemessen = _ha().zustand(o.get("pfad", ""))
+        abweichung = _berichtet_passt(o, gemessen)
+        if abweichung:
+            _protokoll("AIDE-Abgleich: Einzeluebernahme von %s abgewiesen – %s (Kennung %s)"
+                       % (o.get("pfad", "?"), abweichung, kennung))
+            return {"ok": False, "fehler": "Seit der Prüfung verändert (%s) – bitte die Prüfung erneut starten"
+                    % abweichung, "zustand": z}
         jetzt = _jetzt()
         reg = _angenommen_lesen()
         reg[eintrag] = {"pfad": o.get("pfad", ""), "art": o.get("art", ""),
-                        "zustand": _ha().zustand(o.get("pfad", "")), "wer": wer, "zeit": jetzt, "kennung": kennung}
+                        "zustand": gemessen, "wer": wer, "zeit": jetzt, "kennung": kennung}
         if len(reg) > ANGENOMMEN_MAX:
             return {"ok": False, "fehler": "Zu viele Einzeluebernahmen – bitte den ganzen Stand uebernehmen",
                     "zustand": z}
@@ -3168,7 +3331,7 @@ def eintrag_uebernehmen(kennung: str, eintrag: str, wer: str) -> dict:
                   " – letzter offener, Stand uebernommen" if ganz and not fehler else ""))
     if fehler:
         return {"ok": False, "fehler": fehler, "zustand": z}
-    return {"ok": True, "zustand": z, "stand_uebernommen": ganz}
+    return {"ok": True, "zustand": z, "stand_uebernommen": ganz, "heikel": _heikle_pfade([o])}
 
 
 def _systemctl(*args: str, timeout: int = 30) -> tuple[int, str]:
@@ -3200,6 +3363,8 @@ def _frei_kb() -> int:
 def pruefung_starten() -> dict:
     """Die taegliche Pruefung jetzt anstossen (nach einem Update). Der
     Abgleich laeuft danach als ihr Nachlauf."""
+    if not aktiv():
+        return {"ok": False, "aus": True, "fehler": "Die Integritätsprüfung ist ausgeschaltet"}
     laeuft = _laeuft()
     if laeuft:
         return {"ok": True, "laeuft": True, "hinweis": "%s laeuft bereits" % laeuft}
@@ -3236,7 +3401,8 @@ def status() -> dict:
     letzte_t = float(letzte[1:]) if re.fullmatch(r"@\d+(?:\.\d+)?", letzte or "") else None
     return {"zustand": z, "laeuft": _laeuft(), "eingerichtet": _p(
         "/etc/systemd/system/dailyaidecheck.service.d/80-jarvis-abgleich.conf").is_file(),
-        "letzte_pruefung": letzte_t, "naechste_pruefung": _naechste_pruefung(), "db": _p(DB).exists()}
+        "letzte_pruefung": letzte_t, "naechste_pruefung": _naechste_pruefung(), "db": _p(DB).exists(),
+        "aktiv": aktiv(), "aus_von": (schalter_lesen().get("wer") or "") if not aktiv() else ""}
 
 
 def main(argv: list[str]) -> int:

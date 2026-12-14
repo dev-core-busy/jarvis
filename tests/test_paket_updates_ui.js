@@ -150,6 +150,8 @@ function baue(daten, status, haengt) {
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) });
     };
     w.confirm = () => true;
+    // Freigabe-Code (Befund Q6): der Broker prueft ihn, die Seite fragt ihn ab
+    w.prompt = () => '123456';
     w.authToken = 'T';
     w.eval(lies('frontend/js/sitzung.js'));
     w.eval(lies('frontend/js/i18n.js'));
@@ -208,6 +210,17 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms || 80));
     await warte();
     const ueRuf = rufe.find((r) => r.pfad === '/api/security/aide/uebernehmen');
     pruefe(ueRuf && JSON.parse(ueRuf.rumpf || '{}').kennung === KENNUNG, 'Klick schickt die gesehene Kennung', ueRuf && ueRuf.rumpf);
+    pruefe(ueRuf && JSON.parse(ueRuf.rumpf || '{}').nachweis === '123456',
+           'Klick schickt den abgefragten Freigabe-Code mit (Befund Q6)', ueRuf && ueRuf.rumpf);
+    {
+        const vorher = rufe.filter((r) => r.pfad === '/api/security/aide/uebernehmen').length;
+        w.prompt = () => null;
+        ue.click();
+        await warte();
+        pruefe(rufe.filter((r) => r.pfad === '/api/security/aide/uebernehmen').length === vorher,
+               'Freigabe-Code abgebrochen: kein Aufruf');
+        w.prompt = () => '123456';
+    }
 
     abschnitt('4a. Tabelle und Einzeluebernahme');
     const tab = al.querySelector('table');
@@ -240,6 +253,15 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms || 80));
     const er = einzelRufe.length ? JSON.parse(einzelRufe[0].rumpf || '{}') : {};
     pruefe(einzelRufe.length === 1 && einzelRufe[0].methode === 'POST' && er.kennung === KENNUNG && er.eintrag === '00000000000000b2',
            'Klick schickt POST mit Kennung und dem Abdruck GENAU dieser Zeile', einzelRufe.map((r) => r.rumpf).join(' '));
+    pruefe(er.nachweis === '123456', 'Einzeluebernahme schickt den Freigabe-Code mit (Befund Q6)', einzelRufe.map((r) => r.rumpf).join(' '));
+    {
+        w.prompt = () => null;
+        zeilen[1] && zeilen[1].querySelector('button[data-aide-eintrag]').click();
+        await warte();
+        pruefe(rufe.filter((r) => r.pfad === '/api/security/aide/eintrag-uebernehmen').length === 1,
+               'Einzeluebernahme: Freigabe-Code abgebrochen, kein Aufruf');
+        w.prompt = () => '123456';
+    }
     // Alter Zustand ohne Abdruck: keine Zeile darf einen Knopf ohne Ziel tragen
     const OHNE_ID = JSON.parse(JSON.stringify(AIDE_OFFEN));
     OHNE_ID.zustand.offen.forEach((e) => { delete e.id; });
@@ -256,6 +278,59 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms || 80));
     pruefe(d.getElementById('sec-aide-uebernehmen').style.display === 'none',
            'nach der Uebernahme verschwindet der Knopf wieder');
     pruefe(d.getElementById('sec-aide-liste').textContent === '', 'und die Liste der offenen Eintraege');
+
+    abschnitt('3s. Schalter "Integritätsprüfung aktiv" (2026-12-14)');
+    {
+        const b = baue(antwort(AIDE_OFFEN));
+        b.w.SecurityIncidents.onShowUnattended();
+        await warte();
+        const cb = b.d.getElementById('sec-aide-an');
+        pruefe(!!cb && cb.type === 'checkbox', 'Schalter im Markup (Positivkontrolle)');
+        if (!cb) bilanz(2);
+        pruefe(cb.checked && !cb.disabled, 'Vorgabe: eingeschaltet und bedienbar (Feld "aktiv" fehlt = an)');
+        const zahl = (pfad) => b.rufe.filter((r) => r.pfad === pfad).length;
+        // Ausschalten: Rueckfrage abgelehnt -> kein Aufruf, Schalter zurueck
+        b.w.confirm = () => false;
+        cb.checked = false; cb.dispatchEvent(new b.w.Event('change'));
+        await warte();
+        pruefe(zahl('/api/security/aide/schalten') === 0 && cb.checked, 'Rückfrage abgelehnt: kein Aufruf, Schalter wieder an');
+        // Code abgebrochen -> ebenso
+        b.w.confirm = () => true; b.w.prompt = () => null;
+        cb.checked = false; cb.dispatchEvent(new b.w.Event('change'));
+        await warte();
+        pruefe(zahl('/api/security/aide/schalten') === 0 && cb.checked, 'Freigabe-Code abgebrochen: kein Aufruf, Schalter wieder an');
+        // Mit Code: POST {an:false, nachweis}
+        b.w.prompt = () => '123456';
+        cb.checked = false; cb.dispatchEvent(new b.w.Event('change'));
+        await warte();
+        const aus = b.rufe.filter((r) => r.pfad === '/api/security/aide/schalten');
+        const ra = aus.length ? JSON.parse(aus[0].rumpf || '{}') : {};
+        pruefe(aus.length === 1 && aus[0].methode === 'POST' && ra.an === false && ra.nachweis === '123456',
+               'Ausschalten schickt an:false mit Freigabe-Code', aus.map((r) => r.rumpf).join(' '));
+        // Ausgeschaltet dargestellt: Zustand, kein "Prüfung starten", keine Liste/Übernahme
+        b.w.SecurityIncidents.renderAide(Object.assign({}, AIDE_OFFEN, { aktiv: false }));
+        const st = b.d.getElementById('sec-aide-status').textContent;
+        pruefe(!cb.checked && /Ausgeschaltet/.test(st), 'ausgeschaltet: Schalter aus, Status sagt es', st);
+        pruefe(b.d.getElementById('sec-aide-pruefen').style.display === 'none'
+               && b.d.getElementById('sec-aide-uebernehmen').style.display === 'none'
+               && b.d.getElementById('sec-aide-liste').textContent === '',
+               'ausgeschaltet: kein "Prüfung starten", keine Liste, keine Übernahme');
+        // Einschalten: OHNE Code
+        let gefragt = 0;
+        b.w.prompt = () => { gefragt++; return '123456'; };
+        cb.checked = true; cb.dispatchEvent(new b.w.Event('change'));
+        await warte();
+        const ein = b.rufe.filter((r) => r.pfad === '/api/security/aide/schalten').slice(1);
+        const re_ = ein.length ? JSON.parse(ein[0].rumpf || '{}') : {};
+        pruefe(ein.length === 1 && re_.an === true && !('nachweis' in re_) && gefragt === 0,
+               'Einschalten schickt an:true, ohne Code-Abfrage', ein.map((r) => r.rumpf).join(' '));
+        b.w.SecurityIncidents.renderAide(AIDE_OFFEN);
+        pruefe(cb.checked && b.d.getElementById('sec-aide-pruefen').style.display !== 'none',
+               'wieder eingeschaltet: Schalter an, "Prüfung starten" sichtbar');
+        b.w.SecurityIncidents.renderAide(Object.assign({}, AIDE_OFFEN, { eingerichtet: false }));
+        pruefe(cb.disabled, 'nicht eingerichtet: Schalter nicht bedienbar');
+        b.w.close();
+    }
 
     abschnitt('3b. AIDE: uebernommen');
     ({ w, d, rufe } = baue(antwort(AIDE_GUT)));

@@ -142,6 +142,21 @@ if st != 200:
     sys.exit(2)
 
 if PHASE == "lesen":
+    # Schalter "Integritaetspruefung aktiv" (2026-12-14): Vorgabe an. Ausschalten
+    # ohne Code wird abgewiesen – bewusst KEIN falscher Code (zaehlt als Fehlversuch
+    # und kann die Freigaben sperren); Einschalten bei "an" aendert nichts.
+    a0 = d.get("aide") or {}
+    check("AIDE-Status fuehrt den Schalter: aktiv", a0.get("aktiv") is True, str({k: a0.get(k) for k in ("aktiv", "aus_von")}))
+    st, r = ruf("/api/security/aide/schalten", "POST", {"an": False})
+    check("Ausschalten ohne Freigabe-Code abgewiesen (403 nachweis_fehlt)",
+          st == 403 and r.get("grund") == "nachweis_fehlt", "%s %s" % (st, str(r)[:200]))
+    st, r = ruf("/api/security/aide/schalten", "POST", {"an": "nein"})
+    check("an ohne echtes bool: 400", st == 400, "%s %s" % (st, str(r)[:200]))
+    st, r = ruf("/api/security/aide/schalten", "POST", {"an": True})
+    check("Einschalten bei 'an': ok, ohne Code, nichts veraendert",
+          st == 200 and r.get("ok") is True and r.get("unveraendert") is True, "%s %s" % (st, str(r)[:200]))
+    st, d = ruf("/api/security/updates")
+    check("danach weiter aktiv", (d.get("aide") or {}).get("aktiv") is True, str(d.get("aide"))[:200])
     check("Liste der offenen Pakete vorhanden", isinstance(d.get("pakete"), list), str(d)[:200])
     check("Trockenlauf ohne Fehler", d.get("ok") is True and not d.get("fehler"), d.get("fehler", ""))
     check("needrestart-Auskunft vorhanden", isinstance((d.get("neustart") or {}).get("dienste"), list))
@@ -204,16 +219,23 @@ elif PHASE in ("aide", "aide-neu"):
     for e in (z.get("offen") or [])[:15]:
         print("    %-9s %s  (%s)" % (e.get("art"), e.get("pfad"), e.get("warum")))
     if z.get("zustand") == "offen":
-        st, r = ruf("/api/security/aide/uebernehmen", "POST", {"kennung": "0" * 16})
-        check("fremde Kennung: abgelehnt (409)", st == 409 and not r.get("ok"), "%s %s" % (st, str(r)[:200]))
+        # Seit Befund Q6 (2026-12-14) nur mit Freigabe-Code – den prueft der Broker,
+        # und ihn kennt nur die Authenticator-App des Betreibers. Ohne Code: 403.
+        for kennung_ in ("0" * 16, z.get("kennung")):
+            st, r = ruf("/api/security/aide/uebernehmen", "POST", {"kennung": kennung_})
+            check("ohne Freigabe-Code abgewiesen (403 nachweis_fehlt)",
+                  st == 403 and r.get("grund") == "nachweis_fehlt", "%s %s" % (st, str(r)[:200]))
+        # Bewusst KEIN falscher Code: jeder zaehlt am Server als Fehlversuch und
+        # sperrt nach FEHL_MAX die Root-Freigaben. "Ohne Code" zaehlt nicht.
+        e0 = next((e for e in z.get("offen") or [] if e.get("id")), None)
+        if e0:
+            st, r = ruf("/api/security/aide/eintrag-uebernehmen", "POST",
+                        {"kennung": z.get("kennung"), "eintrag": e0["id"]})
+            check("Einzeluebernahme ohne Code abgewiesen (403 nachweis_fehlt)",
+                  st == 403 and r.get("grund") == "nachweis_fehlt", "%s %s" % (st, str(r)[:200]))
         st, d3 = ruf("/api/security/updates")
         check("danach weiter offen", ((d3.get("aide") or {}).get("zustand") or {}).get("zustand") == "offen")
-        st, r = ruf("/api/security/aide/uebernehmen", "POST", {"kennung": z.get("kennung")})
-        check("gesehene Kennung: uebernommen", st == 200 and r.get("ok"), "%s %s" % (st, str(r)[:200]))
-        st, d4 = ruf("/api/security/updates")
-        z4 = (d4.get("aide") or {}).get("zustand") or {}
-        check("Zustand nennt den Uebernehmenden", z4.get("zustand") == "uebernommen" and bool(z4.get("uebernommen_von"))
-              and z4.get("uebernommen_von") != "automatisch", str(z4.get("uebernommen_von")))
+        print("  Uebernahme selbst: nur ueber die Oberflaeche mit Freigabe-Code (nicht automatisiert)")
 
 elif PHASE == "neustart":
     st, r = ruf("/api/security/updates/neustart", "POST", {"dienst": "dbus.service"})

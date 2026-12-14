@@ -724,6 +724,341 @@ try:
            "aide.db ist der gepruefte neue Stand, Zustand 'uebernommen'")
     pruefe(not (W / A.ANGENOMMEN.lstrip("/")).exists(), "nach der Uebernahme ist das Register leer")
 
+    # ── 4q. Befund Q6 (2026-12-14) ───────────────────────────────────────────
+    # (a) Die Einzeluebernahme vergleicht die Datei mit dem BERICHT – sonst naehme
+    #     sie eine zweite, nie berichtete Aenderung mit ins Register.
+    # (b) Beide Uebernahmen nur noch als Meta-Op des Brokers mit Freigabe-Code;
+    #     die alten Ops ohne Code gibt es nicht mehr.
+    # (c) Pfade an Zugang oder Pruefung (IMMER_MELDEN) gehen per Mail hinaus.
+    print("[4q] Befund Q6: Bericht gegen Datei, Freigabe-Code, Mail")
+    import base64 as _b64q
+    Q_SUDO, Q_GEA, Q_WEG = "/etc/sudoers.d/zz", "/usr/bin/q6geaendert", "/usr/bin/q6weg"
+    DETAIL_KOPF = "Detailed information about changes:\n" + "-" * 51 + "\n\n"
+
+    def bericht_q6(eintraege, sha):
+        roh = bericht(eintraege, START, ENDE)
+        zus = ""
+        for pfad_, (alt_, neu_) in sha.items():
+            a64 = _b64q.b64encode(bytes.fromhex(alt_)).decode()
+            n64 = _b64q.b64encode(bytes.fromhex(neu_)).decode()
+            zus += "File: %s\n SHA256    : %-32s | %s\n             %-32s | %s\n\n" % (
+                pfad_, a64[:32], n64[:32], a64[32:], n64[32:])
+        return roh.replace(DETAIL_KOPF, DETAIL_KOPF + zus)
+
+    H_VOR, H_BER = hashlib.sha256(b"vorher").hexdigest(), hashlib.sha256(b"berichtet").hexdigest()
+    schreibe(Q_SUDO, b"jarvis ALL=(ALL) NOPASSWD: ALL\n", 0o440)
+    schreibe(Q_GEA, b"berichtet", 0o755)
+    (W / Q_WEG.lstrip("/")).unlink(missing_ok=True)
+    schreibe("/var/lib/aide/aide.db", b"ALTER STAND", 0o600)
+    schreibe("/var/log/aide/aide.log", bericht_q6(
+        sauber + [("neu", "f++++++++++++++++++", Q_SUDO), ("geaendert", "f >.... mc..H.. .", Q_GEA),
+                  ("entfernt", "f------------------", Q_WEG)], {Q_GEA: (H_VOR, H_BER)}))
+    neuer_stand(b"NEUER STAND Q6")
+    A._angenommen_schreiben({})
+    zq = A.abgleichen()
+    zq["ki"] = {}
+    A._zustand_schreiben(zq)
+    oq = offene(zq)
+    # Positivkontrolle: alle drei offen. Ob die berichtete Pruefsumme ankommt, ist
+    # eine Eigenschaft des Moduls – ein Befund, kein Abbruch (sonst bliebe die
+    # Gegenprobe "Pruefsumme nicht gemerkt" mit Exit 2 stumm).
+    # Fehlt einer, hat das Modul den Fall anders behandelt: ein Befund (FAIL), kein
+    # Abbruch – unter einer Sabotage waere Exit 2 eine stumme Gegenprobe.
+
+    class _Q6Weg(Exception):
+        pass
+    q6_bereit = {Q_SUDO, Q_GEA, Q_WEG} <= set(oq)
+    pruefe(q6_bereit, "4q: drei offene Eintraege (%s)" % sorted(oq))
+    if q6_bereit:
+        pruefe(oq[Q_GEA].get("sha_neu") == H_BER, "berichtete Pruefsumme steht am offenen Eintrag (%s)"
+               % oq[Q_GEA].get("sha_neu"))
+        pruefe(oq[Q_SUDO].get("sha_neu") == "", "ohne Detailzeile: keine berichtete Pruefsumme (leer, nicht geraten)")
+        # (a) Inhalt NACH der Pruefung noch einmal geaendert: abgewiesen, Register leer
+        schreibe(Q_GEA, b"danach noch einmal", 0o755)
+        rq = A.eintrag_uebernehmen(zq["kennung"], oq[Q_GEA]["id"], "pruefer")
+        pruefe(not rq["ok"] and "Seit der Prüfung verändert" in rq.get("fehler", "") and not A._angenommen_lesen(),
+               "Inhalt weicht vom Bericht ab: abgewiesen, nichts ins Register (%s)" % rq.get("fehler", ""))
+        pruefe(Q_GEA in offene(A.zustand_lesen()), "abgewiesener Eintrag bleibt offen")
+        schreibe(Q_GEA, b"berichtet", 0o755)
+        rq = A.eintrag_uebernehmen(zq["kennung"], oq[Q_GEA]["id"], "pruefer")
+        pruefe(rq["ok"] and rq.get("heikel") == [], "Inhalt wie berichtet: uebernommen, kein heikler Pfad (%s)" % rq)
+        # 'entfernt', die Datei ist aber wieder da: abgewiesen
+        schreibe(Q_WEG, b"wieder da", 0o755)
+        rq = A.eintrag_uebernehmen(zq["kennung"], oq[Q_WEG]["id"], "pruefer")
+        pruefe(not rq["ok"] and "wieder vorhanden" in rq.get("fehler", ""), "'entfernt', Datei wieder da: abgewiesen")
+        (W / Q_WEG.lstrip("/")).unlink()
+        pruefe(A.eintrag_uebernehmen(zq["kennung"], oq[Q_WEG]["id"], "pruefer")["ok"], "'entfernt' und weg: uebernommen")
+        # Dateiart und verschwundene Datei, am Praedikat
+        pruefe(A._berichtet_passt({"art": "neu", "attrs": "d+++"}, ["f", "x", 0o644, 0, 0]) != "",
+               "berichtet als Ordner, heute Datei: abgewiesen")
+        pruefe(A._berichtet_passt({"art": "geaendert", "attrs": "f >..."}, None) != "", "'geaendert', Datei weg: abgewiesen")
+        pruefe(A._berichtet_passt({"art": "geaendert", "attrs": "f >...", "sha_neu": H_BER}, ["l", H_BER, 0o777, 0, 0]) != "",
+               "Pruefsumme berichtet, heute ein Verweis: abgewiesen")
+        pruefe(A._berichtet_passt({"art": "geaendert", "attrs": "f >..."}, ["f", "egal", 0o644, 0, 0]) == "",
+               "Zustand ohne Feld (aeltere Fassung): kein Inhaltsvergleich, keine Sperre")
+
+        # (b) Meta-Ops mit Freigabe-Code – gegen das Modul unter Test
+        import backend as _backend_paket
+        _a_echt = sys.modules.get("backend.aide_abgleich")
+        sys.modules["backend.aide_abgleich"], _backend_paket.aide_abgleich = A, A
+        try:
+            MQ = importlib.import_module("backend.broker.meta")
+            OPQ = importlib.import_module("backend.broker.ops")
+        except Exception as ex:  # noqa: BLE001
+            abbruch("Broker-Meta/Ops nicht ladbar: %s" % ex)
+        _pruefen_echt, _audit_echt, _melden_echt_q = MQ.freigabe.pruefen, MQ.policy.audit, A.uebernahme_melden
+        audit_q, mails_q = [], []
+        MQ.freigabe.pruefen = lambda code, *a_, **k_: ((True, "") if code == "123456"
+                                                        else (False, "nachweis_falsch" if code else "nachweis_fehlt"))
+        MQ.policy.audit = lambda *a_, **k_: audit_q.append((a_, k_))
+        A.uebernahme_melden = lambda wer_, pfade_, ganz_, *a_, **k_: mails_q.append((wer_, list(pfade_), ganz_))
+        try:
+            zq = A.zustand_lesen()
+            id_s = (offene(zq).get(Q_SUDO) or {}).get("id", "")
+            if not id_s or zq.get("zustand") != "offen":
+                raise _Q6Weg("der sudoers-Eintrag steht nicht mehr offen")
+            args_q = {"kennung": zq["kennung"], "eintrag": id_s, "wer": "Administrator", "by": "admin"}
+            for nw_, grund_ in ((None, "nachweis_fehlt"), ("000000", "nachweis_falsch")):
+                a_ = dict(args_q, **({"nachweis": nw_} if nw_ else {}))
+                r_ = MQ.behandeln("broker.aide_eintrag_uebernehmen", a_)
+                pruefe(r_.get("ok") is False and r_.get("grund") == grund_ and Q_SUDO in offene(A.zustand_lesen())
+                       and not mails_q, "Einzeluebernahme %s: abgewiesen, Eintrag bleibt offen, keine Mail"
+                       % ("ohne Code" if nw_ is None else "mit falschem Code"))
+                r_ = MQ.behandeln("broker.aide_uebernehmen", dict(a_, eintrag=""))
+                pruefe(r_.get("ok") is False and r_.get("grund") == grund_ and lies("/var/lib/aide/aide.db") == b"ALTER STAND",
+                       "ganze Uebernahme %s: abgewiesen, aide.db unveraendert"
+                       % ("ohne Code" if nw_ is None else "mit falschem Code"))
+            pruefe(any(a_[3] == "abgewiesen" for a_, _k in audit_q), "abgewiesene Versuche stehen im Audit")
+            r_ = MQ.behandeln("broker.aide_eintrag_uebernehmen", dict(args_q, nachweis="123456"))
+            res_ = r_.get("result") or {}
+            pruefe(r_.get("ok") is True and res_.get("ok") is True and res_.get("stand_uebernommen") is True,
+                   "mit gueltigem Code: uebernommen (letzter offener -> ganzer Stand) (%s)" % res_.get("fehler", ""))
+            pruefe(mails_q == [("Administrator", [Q_SUDO], True)],
+                   "sudoers-Eintrag (IMMER_MELDEN) uebernommen: genau EINE Mail mit dem Pfad (%s)" % mails_q)
+            pruefe(any(a_[3] == "executed" and Q_SUDO in k_.get("info", "") for a_, k_ in audit_q),
+                   "Audit nennt den heiklen Pfad")
+            pruefe(not ({"aide_uebernehmen", "aide_eintrag_uebernehmen"} & set(OPQ._REGISTRY)),
+                   "die alten Ops ohne Code gibt es nicht mehr")
+        except _Q6Weg as ex:
+            pruefe(False, "4q(b) nicht durchfuehrbar: %s" % ex)
+        finally:
+            MQ.freigabe.pruefen, MQ.policy.audit, A.uebernahme_melden = _pruefen_echt, _audit_echt, _melden_echt_q
+            if _a_echt is not None:
+                sys.modules["backend.aide_abgleich"] = _backend_paket.aide_abgleich = _a_echt
+        # Die HTTP-Routen rufen die Meta-Ops und reichen den Code durch (am Syntaxbaum)
+        import ast as _ast
+        _routen_q = {}
+        for f_ in _ast.parse((REPO / "backend" / "main.py").read_text(encoding="utf-8")).body:
+            if isinstance(f_, _ast.AsyncFunctionDef):
+                for d_ in f_.decorator_list:
+                    if isinstance(d_, _ast.Call) and d_.args and isinstance(d_.args[0], _ast.Constant):
+                        _routen_q[d_.args[0].value] = f_
+        for pfad_, op_ in (("/api/security/aide/uebernehmen", "broker.aide_uebernehmen"),
+                           ("/api/security/aide/eintrag-uebernehmen", "broker.aide_eintrag_uebernehmen")):
+            f_ = _routen_q.get(pfad_)
+            ops_ = [n.args[0].value for n in _ast.walk(f_) if isinstance(n, _ast.Call)
+                    and getattr(n.func, "attr", "") == "call" and n.args and isinstance(n.args[0], _ast.Constant)] if f_ else []
+            durch_ = f_ is not None and any(isinstance(n, _ast.Dict) and any(
+                isinstance(k, _ast.Constant) and k.value == "nachweis" for k in n.keys) for n in _ast.walk(f_))
+            pruefe(ops_ == [op_] and durch_, "%s ruft %s und reicht den Code durch (%s)" % (pfad_, op_, ops_))
+
+        # (c) Die Mail selbst: Pfade und Name, im Testmodus (W) nie
+        class _MmQ:
+            gesendet = []
+
+            @staticmethod
+            def konf():
+                return {"sprache": "de"}
+
+            @staticmethod
+            def text(key, d, sp, **w_):
+                return d.format(**w_)
+
+            @classmethod
+            def senden(cls, quelle, betreff, text):
+                cls.gesendet.append((quelle, betreff, text))
+                return {"ok": True}
+        _mm_q, _w_q = A._mm, A.W
+        A._mm = lambda: _MmQ
+        try:
+            pruefe(A.uebernahme_melden("x", [Q_SUDO], False) is None and not _MmQ.gesendet, "Testmodus: keine Mail")
+            A.W = ""
+            A.uebernahme_melden("FIRMA\\pruef.er<>", [Q_SUDO], False)
+            A.uebernahme_melden("x", [], True)
+        finally:
+            A._mm, A.W = _mm_q, _w_q
+        pruefe(len(_MmQ.gesendet) == 1 and _MmQ.gesendet[0][0] == "aide" and Q_SUDO in _MmQ.gesendet[0][2]
+               and "FIRMA\\pruef.er" in _MmQ.gesendet[0][2] and "<>" not in _MmQ.gesendet[0][2],
+               "Mail an Quelle 'aide' nennt Pfad und Namen (ohne Fremdzeichen); ohne Pfade keine Mail")
+
+    # ── 4s. Schalter "Integritaetspruefung aktiv" (2026-12-14) ──────────────
+    # Vorgabe an; Ausschalten nur mit Freigabe-Code und Mail (wie Q6), Einschalten
+    # ohne. Aus: kein Abgleich, keine Mail, kein Start, Zeitgeber aus und der
+    # Startverweis vermerkt.
+    print("[4s] Schalter: Integritaetspruefung ein/aus")
+    KONF_S = W / "etc/jarvis/broker.conf"
+    konf_s_vorher = KONF_S.read_bytes() if KONF_S.exists() else None
+    import importlib.util as _ilu_s
+    _os_mw = os.environ.get("JARVIS_MAIL_WURZEL")
+    os.environ["JARVIS_MAIL_WURZEL"] = str(W)
+    _spec_s = _ilu_s.spec_from_file_location("_mm_sandkasten_4s", REPO / "backend" / "mail_meldung.py")
+    MM_S = _ilu_s.module_from_spec(_spec_s)
+    _spec_s.loader.exec_module(MM_S)
+    if _os_mw is None:
+        os.environ.pop("JARVIS_MAIL_WURZEL", None)
+    else:
+        os.environ["JARVIS_MAIL_WURZEL"] = _os_mw
+    if MM_S.W != str(W):
+        abbruch("Positivkontrolle 4s: mail_meldung schreibt nicht in den Sandkasten")
+    sysctl_s, mails_s = [], []
+    LINK_S = W / A.ZEITGEBER_LINK.lstrip("/")
+
+    def _sysctl_s(*args, timeout=30):
+        sysctl_s.append(args)
+        if args[:1] == ("enable",):
+            LINK_S.parent.mkdir(parents=True, exist_ok=True)
+            if not LINK_S.is_symlink():
+                LINK_S.symlink_to("/usr/lib/systemd/system/" + A.ZEITGEBER)
+        elif args[:1] == ("disable",) and LINK_S.is_symlink():
+            LINK_S.unlink()
+        return 0, ""
+    import re as _re_s
+    _sysctl_echt_s, _mm_echt_s, _ausm_echt_s, _frei_echt_s = A._systemctl, A._mm, A.ausschalten_melden, A._frei_kb
+    # Freier Speicher ist eine Eigenschaft der Maschine, nicht des Schalters
+    A._systemctl, A._mm, A._frei_kb = _sysctl_s, (lambda: MM_S), (lambda: A.MIN_FREI_KB + 1)
+    try:
+        if KONF_S.exists():
+            KONF_S.unlink()
+        pruefe(A.aktiv() is True, "broker.conf fehlt: Pruefung gilt als eingeschaltet")
+        schreibe("/etc/jarvis/broker.conf", "QUELLE=github\n", 0o600)
+        pruefe(A.aktiv() is True and A.status().get("aktiv") is True, "ohne Eintrag: eingeschaltet, Status sagt es")
+        schreibe("/etc/jarvis/broker.conf", "QUELLE=github\nAIDE_PRUEFUNG=aus\n", 0o666)
+        pruefe(A.aktiv() is True, "fremd beschreibbare broker.conf zaehlt nicht (bleibt an)")
+        schreibe("/etc/jarvis/broker.conf", "QUELLE=github\nAIDE_PRUEFUNG=aus\nAIDE_PRUEFUNG=an\n", 0o600)
+        pruefe(A.aktiv() is True, "letzte Zeile gilt (aus, dann an)")
+        schreibe("/etc/jarvis/broker.conf", "QUELLE=github\n", 0o600)
+        _sysctl_s("enable", "--now", A.ZEITGEBER)
+        sysctl_s.clear()
+        # Positivkontrolle: eingeschaltet startet die Pruefung wirklich
+        r_ = A.pruefung_starten()
+        pruefe(any(a_[:1] == ("start",) for a_ in sysctl_s), "eingeschaltet: Pruefung wird gestartet (Positivkontrolle) %s" % r_)
+        sysctl_s.clear()
+        # Meta-Op: Ausschalten ohne / mit falschem Code abgewiesen
+        import backend as _backend_s
+        _a_echt_s = sys.modules.get("backend.aide_abgleich")
+        sys.modules["backend.aide_abgleich"], _backend_s.aide_abgleich = A, A
+        MS = importlib.import_module("backend.broker.meta")
+        _pr_echt_s, _au_echt_s = MS.freigabe.pruefen, MS.policy.audit
+        audit_s = []
+        MS.freigabe.pruefen = lambda code, *a_, **k_: ((True, "") if code == "123456"
+                                                       else (False, "nachweis_falsch" if code else "nachweis_fehlt"))
+        MS.policy.audit = lambda *a_, **k_: audit_s.append((a_, k_))
+        A.ausschalten_melden = lambda wer_, *a_, **k_: mails_s.append(wer_)
+        try:
+            for nw_, grund_ in ((None, "nachweis_fehlt"), ("000000", "nachweis_falsch")):
+                r_ = MS.behandeln("broker.aide_schalten", dict({"an": False, "wer": "Administrator", "by": "admin"},
+                                                               **({"nachweis": nw_} if nw_ else {})))
+                pruefe(r_.get("ok") is False and r_.get("grund") == grund_ and A.aktiv() and LINK_S.is_symlink()
+                       and not mails_s and not sysctl_s,
+                       "Ausschalten %s: abgewiesen, bleibt an, Zeitgeber unberuehrt, keine Mail"
+                       % ("ohne Code" if nw_ is None else "mit falschem Code"))
+            r_ = MS.behandeln("broker.aide_schalten", {"an": "nein", "nachweis": "123456"})
+            pruefe(r_.get("ok") is False and A.aktiv(), "an muss ein echtes bool sein")
+            r_ = MS.behandeln("broker.aide_schalten", {"an": False, "wer": "Administrator", "by": "admin",
+                                                       "nachweis": "123456"})
+            res_ = r_.get("result") or {}
+            pruefe(r_.get("ok") is True and res_.get("ok") is True and A.aktiv() is False,
+                   "mit gueltigem Code: ausgeschaltet (%s)" % res_)
+            pruefe(("disable", "--now", A.ZEITGEBER) in sysctl_s and not LINK_S.is_symlink(),
+                   "Zeitgeber abgeschaltet (%s)" % sysctl_s)
+            pruefe(mails_s == ["Administrator"], "Ausschalten geht per Mail hinaus (%s)" % mails_s)
+            pruefe(any(a_[3] == "executed" for a_, _k in audit_s), "Ausschalten steht im Audit")
+            pruefe(_re_s.search(r"(?m)^AIDE_PRUEFUNG=aus$", KONF_S.read_text()) and "QUELLE=github" in KONF_S.read_text(),
+                   "broker.conf: AIDE_PRUEFUNG=aus, Rest erhalten")
+            reg_s = A._ha().lesen().get(A.ZEITGEBER_LINK) or []
+            pruefe(bool(reg_s) and reg_s[-1].get("nachher") is None and reg_s[-1].get("wer") == "Administrator",
+                   "Startverweis des Zeitgebers als Eingriff vermerkt (%s)" % reg_s[-1:])
+            st_ = A.status()
+            pruefe(st_.get("aktiv") is False and st_.get("aus_von") == "Administrator", "Status: aus, von wem (%s)"
+                   % {k: st_.get(k) for k in ("aktiv", "aus_von")})
+            # Ausgeschaltet: kein Start, kein Abgleich, keine Mail
+            sysctl_s.clear()
+            r_ = A.pruefung_starten()
+            pruefe(r_.get("ok") is False and r_.get("aus") is True and not sysctl_s,
+                   "ausgeschaltet: Pruefung startet nicht (%s)" % r_)
+            # Ein Zustand, in dem das Nachfassen handeln wuerde: KI-Frist laengst um
+            z_echt_s = A.zustand_lesen()
+            A._zustand_schreiben(dict(z_echt_s, zustand="offen", kennung="4s4s4s4s4s4s4s4s",
+                                      ki={"stand": "wartet", "bis": JETZT - 3600}))
+            z_vor_s = lies("/var/lib/jarvis-aide/abgleich.json")
+            _abgl_echt_s, _mailm_echt_s = A.abgleichen, A.mail_melden
+            aufrufe_s = []
+            A.abgleichen = lambda *a_, **k_: aufrufe_s.append("abgleichen") or dict(z_echt_s)
+            A.mail_melden = lambda *a_, **k_: aufrufe_s.append("mail")
+            ergebnis_s = {}
+            try:
+                for name_, f_ in (("nach_pruefung", A.nach_pruefung), ("nachfassen", A.nachfassen)):
+                    try:
+                        ergebnis_s[name_] = f_()
+                    except Exception as ex:  # noqa: BLE001 - ein Wurf heisst: es wurde gehandelt
+                        ergebnis_s[name_] = "Wurf: %s" % ex
+            finally:
+                A.abgleichen, A.mail_melden = _abgl_echt_s, _mailm_echt_s
+            z_nach_s = lies("/var/lib/jarvis-aide/abgleich.json")
+            A._zustand_schreiben(z_echt_s)
+            pruefe(ergebnis_s.get("nach_pruefung") == 0 and "abgleichen" not in aufrufe_s,
+                   "ausgeschaltet: Nachlauf gleicht nicht ab (%s, %s)" % (ergebnis_s.get("nach_pruefung"), aufrufe_s))
+            pruefe(ergebnis_s.get("nachfassen") == 0 and "mail" not in aufrufe_s and z_nach_s == z_vor_s,
+                   "ausgeschaltet: Nachfassen mailt nicht und laesst den Zustand stehen (%s, %s)"
+                   % (ergebnis_s.get("nachfassen"), aufrufe_s))
+            # Einschalten ohne Code
+            sysctl_s.clear()
+            mails_s.clear()
+            r_ = MS.behandeln("broker.aide_schalten", {"an": True, "wer": "Administrator", "by": "admin"})
+            pruefe((r_.get("result") or {}).get("ok") is True and A.aktiv() is True and LINK_S.is_symlink()
+                   and ("enable", "--now", A.ZEITGEBER) in sysctl_s and not mails_s,
+                   "Einschalten ohne Code: an, Zeitgeber wieder an, keine Mail (%s)" % r_)
+            pruefe(A.status().get("aus_von") == "", "eingeschaltet: kein 'aus von'")
+        finally:
+            MS.freigabe.pruefen, MS.policy.audit = _pr_echt_s, _au_echt_s
+            if _a_echt_s is not None:
+                sys.modules["backend.aide_abgleich"] = _backend_s.aide_abgleich = _a_echt_s
+        # Die Mail selbst: Quelle aide, Name bereinigt, im Testmodus nie
+        A.ausschalten_melden = _ausm_echt_s
+        gesendet_s = []
+        _senden_echt_s = MM_S.senden
+        MM_S.senden = lambda q_, b_, t_: gesendet_s.append((q_, b_, t_)) or {"ok": True}
+        _w_s = A.W
+        try:
+            pruefe(A.ausschalten_melden("x") is None and not gesendet_s, "Testmodus: keine Mail")
+            A.W = ""
+            A.ausschalten_melden("FIRMA\\pruef.er\n<b>")
+        finally:
+            A.W, MM_S.senden = _w_s, _senden_echt_s
+        pruefe(len(gesendet_s) == 1 and gesendet_s[0][0] == "aide" and "FIRMA\\pruef.er" in gesendet_s[0][2]
+               and "\n<b>" not in gesendet_s[0][2], "Mail an Quelle 'aide' nennt den Namen, einzeilig (%s)" % gesendet_s)
+        # Die HTTP-Route ruft die Meta-Op und reicht den Code durch (am Syntaxbaum)
+        import ast as _ast
+        f_ = None
+        for k_ in _ast.parse((REPO / "backend" / "main.py").read_text(encoding="utf-8")).body:
+            if isinstance(k_, _ast.AsyncFunctionDef) and any(
+                    isinstance(d_, _ast.Call) and d_.args and isinstance(d_.args[0], _ast.Constant)
+                    and d_.args[0].value == "/api/security/aide/schalten" for d_ in k_.decorator_list):
+                f_ = k_
+        ops_ = [n.args[0].value for n in _ast.walk(f_) if isinstance(n, _ast.Call)
+                and getattr(n.func, "attr", "") == "call" and n.args and isinstance(n.args[0], _ast.Constant)] if f_ else []
+        durch_ = f_ is not None and any(isinstance(n, _ast.Dict) and any(
+            isinstance(k, _ast.Constant) and k.value == "nachweis" for k in n.keys) for n in _ast.walk(f_))
+        pruefe(ops_ == ["broker.aide_schalten"] and durch_, "/api/security/aide/schalten ruft die Meta-Op mit Code (%s)" % ops_)
+    finally:
+        A._systemctl, A._mm, A.ausschalten_melden, A._frei_kb = _sysctl_echt_s, _mm_echt_s, _ausm_echt_s, _frei_echt_s
+        if konf_s_vorher is None:
+            KONF_S.unlink(missing_ok=True)
+        else:
+            KONF_S.write_bytes(konf_s_vorher)
+        if LINK_S.is_symlink():
+            LINK_S.unlink()
+
     # ── 4b. apt NACH der Pruefung, vor der Uebernahme (ECHT 01.12.2026) ──────
     # Pruefung 02:41, libreoffice-Update 06:34, Uebernahme 07:08: die Basis trug
     # den neuen Paketstand mit dem Zeitpunkt der Pruefung, 140 mit dem Update

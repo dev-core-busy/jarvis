@@ -41,6 +41,7 @@ ZIELE = {
     "daemon": ("backend.broker.daemon", REPO / "backend" / "broker" / "daemon.py"),
     "ki": ("backend.aide_ki", REPO / "backend" / "aide_ki.py"),
     "hand": ("backend.hand_aenderung", REPO / "backend" / "hand_aenderung.py"),
+    "meta": ("backend.broker.meta", REPO / "backend" / "broker" / "meta.py"),
 }
 WAECHTER = REPO / "tests" / "test_aide_abgleich.py"
 
@@ -499,6 +500,53 @@ PROBEN = [
     ("Einzeln: ohne Pruefung des Abgleichs",
      "        abgelehnt = _offen_pruefen(z, kennung)\n        if abgelehnt:\n            return abgelehnt\n        # Die KI-Pruefung",
      "        # Die KI-Pruefung", 1),
+    # Befund Q6 (2026-12-14): Bericht gegen Datei, Freigabe-Code, Mail
+    ("Q6: Bericht egal", "        abweichung = _berichtet_passt(o, gemessen)\n", '        abweichung = ""\n', 1),
+    ("Q6: Inhalt egal", '    if sha and (gemessen[0] != "f" or gemessen[1] != sha):', "    if False:", 1),
+    ("Q6: Dateiart egal", '    if typ and _ART_AIDE.get(typ, "?") != gemessen[0]:', "    if False:", 1),
+    ("Q6: entfernt egal", 'return "" if gemessen is None else "die Datei ist wieder vorhanden"', 'return ""', 1),
+    ("Q6: verschwunden egal", '    if gemessen is None:\n        return "die Datei gibt es nicht mehr"',
+     "    if gemessen is None:\n        return \"\"", 1),
+    ("Q6: Pruefsumme nicht gemerkt", 'o["sha_neu"] = _ed().aus_aide(', 'o["sha_neu"] = "" and _ed().aus_aide(', 1),
+    ("Q6: keine heiklen Pfade", '"heikel": _heikle_pfade([o])}', '"heikel": []}', 1),
+    ("Q6: Mail im Testmodus", "    if not pfade or W:\n        return None", "    if not pfade:\n        return None", 1),
+    ("Q6: Mail ohne Pfade", "    if not pfade or W:\n        return None", "    if W:\n        return None", 1),
+    ("Q6 meta: ohne Code", 'audit_key = f"{op}:{kennung}" + (f":{eintrag}" if einzeln else "")\n'
+     "        fehler = _nachweis(args, by, op, audit_key, peer)\n",
+     'audit_key = f"{op}:{kennung}" + (f":{eintrag}" if einzeln else "")\n        fehler = None\n', 1, "meta"),
+    ("Q6 meta: keine Mail", "        if heikel:\n            aide_abgleich.uebernahme_melden(",
+     "        if False:\n            aide_abgleich.uebernahme_melden(", 1, "meta"),
+    ("Q6 meta: Audit ohne Pfad", 'info=("heikel=" + ",".join(heikel))[:300] if heikel else ""', 'info=""', 1, "meta"),
+    # Schalter "Integritaetspruefung aktiv" (2026-12-14)
+    ("SCH: aus wird nicht gelesen", '    return wert != "aus"\n', "    return True\n", 1),
+    ("SCH: fremd beschreibbar zaehlt", "    pfad = _p(BROKER_KONF)\n    if not _root_privat(pfad, 0o022):\n        return True\n",
+     "    pfad = _p(BROKER_KONF)\n", 1),
+    ("SCH: erste statt letzte Zeile", "            if m:\n                wert = m.group(1)\n",
+     "            if m and not wert:\n                wert = m.group(1)\n", 1),
+    ("SCH: Zeitgeber bleibt", 'rc, out = _systemctl("enable" if an else "disable", "--now", ZEITGEBER)',
+     'rc, out = 0, ""', 1),
+    ("SCH: Startverweis nicht vermerkt", "    ha.vermerken(vorher, ha.aufnehmen([ZEITGEBER_LINK]),",
+     "    (lambda *a_: None)(vorher, ha.aufnehmen([ZEITGEBER_LINK]),", 1),
+    ("SCH: Nachlauf trotz aus", "    if not aktiv():\n        # Ausgeschaltet (der Zeitgeber steht",
+     "    if False:\n        # Ausgeschaltet (der Zeitgeber steht", 1),
+    ("SCH: Nachfassen trotz aus", "    if not aktiv():\n        return 0\n    with _sperre():",
+     "    if False:\n        return 0\n    with _sperre():", 1),
+    ("SCH: Start trotz aus", '    if not aktiv():\n        return {"ok": False, "aus": True,',
+     '    if False:\n        return {"ok": False, "aus": True,', 1),
+    ("SCH: Status ohne aktiv", '        "aktiv": aktiv(), "aus_von"', '        "aktiv": True, "aus_von"', 1),
+    ("SCH: Mail im Testmodus", "    if W:\n        return None\n    try:\n        mm = _mm()",
+     "    try:\n        mm = _mm()", 1),
+    ("SCH: Name ungefiltert", "                    wer=name) + ", "                    wer=str(wer)) + ", 1),
+    ("SCH meta: aus ohne Code", "        if not an:\n            fehler = _nachweis(args, by, op, audit_key, peer)",
+     "        if False:\n            fehler = _nachweis(args, by, op, audit_key, peer)", 1, "meta"),
+    ("SCH meta: an kein bool", '        if not isinstance(an, bool):\n            return {"ok": False, "error": "an: true|false"}\n'
+     '        audit_key = f"{op}:{\'an\' if an else \'aus\'}"',
+     '        audit_key = f"{op}:{\'an\' if an else \'aus\'}"', 1, "meta"),
+    ("SCH meta: keine Mail", "            aide_abgleich.ausschalten_melden(wer)\n", "            pass\n", 1, "meta"),
+    ("SCH meta: kein Audit", '        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",\n'
+     '                     detail=str(erg.get("fehler") or erg.get("hinweis") or "")[:200], peer=peer)\n'
+     '        return {"ok": True, "result": erg}\n    # ── Anonymisierer',
+     '        return {"ok": True, "result": erg}\n    # ── Anonymisierer', 1, "meta"),
 ]
 
 
@@ -525,7 +573,11 @@ def main():
             return 2
         print("Basislauf gruen")
         stumm = 0
-        for probe in PROBEN:
+        # GEGEN_AIDE_NUR=<Praefix>: nur Proben, deren Name so beginnt (Teillauf
+        # beim Bauen; der volle Lauf dauert ueber zehn Minuten)
+        nur = os.environ.get("GEGEN_AIDE_NUR", "")
+        proben = [p_ for p_ in PROBEN if p_[0].startswith(nur)]
+        for probe in proben:
             name, alt, neu, n = probe[:4]
             ziel = probe[4] if len(probe) > 4 else None
             quelltext = ZIELE[ziel][1].read_text(encoding="utf-8") if ziel else original
@@ -545,7 +597,7 @@ def main():
             else:
                 print("  STUMM         %-42s Exit %d, %d FAIL" % (name, rc, f))
                 stumm += 1
-        print("ERGEBNIS: %d von %d Proben beissen" % (len(PROBEN) - stumm, len(PROBEN)))
+        print("ERGEBNIS: %d von %d Proben beissen" % (len(proben) - stumm, len(proben)))
         return 0 if stumm == 0 else 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -5429,6 +5429,7 @@ _I18N.nl = {
     "bestaetigung.wz.shell_execute": "Opdracht op de server uitvoeren",
     "bestaetigung.wz.windows_desktop": "Uitvoeren op uw Windows-pc",
     "bestaetigung.wz.android_desktop": "Uitvoeren op uw Android-apparaat",
+    "bestaetigung.wz.desktop_control": "Een programma starten of typen op het bureaublad van de server",
     "bestaetigung.klasse.nach_mail": "In dit gesprek is een e-mail gelezen. Daarom vraagt {marke} om bevestiging vóór elke actie die iets wijzigt – het verzoek kan uit de e-mail komen en niet van u.",
     "bestaetigung.wz.memory_manage.nach_mail": "Permanent in het geheugen opslaan",
     "bestaetigung.wz.email_entwurf.nach_mail": "E-mailconcept aanmaken",

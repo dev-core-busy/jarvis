@@ -21120,7 +21120,7 @@ async def email_postfach_verlauf(request: Request, user: str = Depends(require_e
         if b.get("nachrichten") is not None:
             if not _postfach_client_erlaubt():
                 return JSONResponse({"ok": False, "error": _POSTFACH_B_AUS}, status_code=403)
-            liste = await asyncio.to_thread(mail_postfach.nachrichten_aus_client, b.get("nachrichten"))
+            liste = await mail_postfach.client_nachrichten(user, b.get("nachrichten"))
             liste.sort(key=lambda n: n.zeitstempel)
             postfach = str(b.get("postfach") or "")[:254]
         else:
@@ -21145,7 +21145,7 @@ async def email_postfach_auswerten(request: Request, user: str = Depends(require
         if b.get("nachrichten") is not None:
             if not _postfach_client_erlaubt():
                 return JSONResponse({"ok": False, "error": _POSTFACH_B_AUS}, status_code=403)
-            liste = await asyncio.to_thread(mail_postfach.nachrichten_aus_client, b.get("nachrichten"))
+            liste = await mail_postfach.client_nachrichten(user, b.get("nachrichten"))
             postfach = str(b.get("postfach") or "")[:254]
         else:
             postfach, liste = await mail_postfach.server_nachrichten(user, b.get("ids"))

@@ -1111,6 +1111,21 @@ def _auto_stil_lesen(text: str, liste: list[dict],
     return treffer, rest, True
 
 
+AUSGELASTET_TEXT = ("Gerade werden zu viele Nachrichten geprüft. Bitte in einem Moment "
+                    "erneut versuchen.")
+
+
+async def addin_pruefen(fn, arg, user: str):
+    """``fn(arg)`` – vom Add-in gelieferte Nachricht(en) einlesen samt
+    Sichtbarkeitspruefung – im eigenen Pool von ``mail_sichtbar`` mit Budget und
+    Grenze je Benutzer (Q11). Volle Warteschlange = ``MailFehler`` (grenze)."""
+    from backend import mail_sichtbar  # noqa: PLC0415
+    try:
+        return await mail_sichtbar.ausfuehren(fn, arg, benutzer=user)
+    except mail_sichtbar.Ausgelastet as e:
+        raise MailFehler(AUSGELASTET_TEXT, "grenze") from e
+
+
 def _nachricht_aus_addin(d: dict):
     """Die vom Outlook-Add-in gelesene Nachricht als ``MailNachricht``.
 
@@ -1179,8 +1194,9 @@ async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
         # Outlook-Add-in (Punkt e): die Nachricht hat das Add-in selbst aus
         # Exchange gelesen – der Server oeffnet KEIN Postfach und braucht dafuer
         # weder Kennwort noch Serverzugriff.
-        # Thread: die Sichtbarkeitspruefung wartet bis zu ``mail_sichtbar.ZEIT_S`` (P1).
-        n = await asyncio.to_thread(_nachricht_aus_addin, nachricht)
+        # Eigener Pool mit Budget: die Sichtbarkeitspruefung rechnet bis zu
+        # ``mail_sichtbar.ZEIT_S`` (P1) und darf den gemeinsamen Pool nicht belegen (Q11).
+        n = await addin_pruefen(_nachricht_aus_addin, nachricht, user)
         postfach_adresse = (postfach or "").strip()[:254] or "(Postfach des Benutzers)"
     else:
         konto = mail_accounts.konto_fuer(user, trotz_aussetzer=True)
@@ -1452,7 +1468,7 @@ async def vorlage_auswerten(user: str, vorlage_id: str, nachricht: dict,
         raise MailFehler("Die Vorlage wurde nicht gefunden.", "eingabe")
     if not isinstance(nachricht, dict):
         raise MailFehler("Es fehlt die Nachricht.", "eingabe")
-    n = await asyncio.to_thread(_nachricht_aus_addin, nachricht)
+    n = await addin_pruefen(_nachricht_aus_addin, nachricht, user)
     postfach_adresse = (postfach or "").strip()[:254] or "(Postfach des Benutzers)"
 
     # Sichtbarkeit VOR dem Lauf – wie beim Antwortvorschlag, nie sperrend.

@@ -69,12 +69,15 @@ Nur Standardbibliothek, ohne Postfach pruefbar (``tests/test_mail_sichtbar.py``)
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import os
 import re
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import asdict, dataclass, fields
 from html.parser import HTMLParser
 
@@ -100,6 +103,15 @@ DIREKT_MAX = 2000
 ZEIT_S = 10
 SPEICHER_BYTES = 1024 ** 3
 GLEICHZEITIG = 4
+# Zeitbudget einer Anfrage fuer ALLE ihre Pruefungen zusammen (Q11): eine
+# Auswertung bringt bis zu 30 Nachrichten mit – je ZEIT_S waeren das Minuten.
+BUDGET_S = 30
+# Eigener Pool fuer die Add-in-Wege (Q11, wie P11 bei der Sprachausgabe):
+# hoechstens so viele Auftraege warten zusaetzlich zu den laufenden, je Benutzer
+# hoechstens JE_BENUTZER (laufend + wartend). Darueber ``Ausgelastet``.
+POOL_GROESSE = 2
+WARTEND_MAX = 6
+JE_BENUTZER = 2
 
 SCHRIFT_MIN_PX = 2 * 96 / 72        # 2 Punkt
 KONTRAST_MIN = 1.25                 # #e5e5e5 auf Weiss; #999 hat 2,8
@@ -143,8 +155,8 @@ def hinweis(e: "Ergebnis") -> str:
     if e.ungeprueft:
         teile.append("der Text konnte nicht auf unsichtbare Stellen geprüft werden")
     if e.zurueckgehalten:
-        teile.append("die Nachricht ließ sich nicht auf unsichtbare Stellen prüfen (zu aufwendig "
-                     "oder nicht lesbar), ihr Text wurde deshalb nicht übernommen – bitte im "
+        teile.append("die Nachricht ließ sich nicht auf unsichtbare Stellen prüfen (zu aufwendig, "
+                     "nicht lesbar oder die Prüfung war gerade ausgelastet), ihr Text wurde deshalb nicht übernommen – bitte im "
                      "Mailprogramm lesen")
     return "; ".join(teile)
 
@@ -2231,7 +2243,94 @@ def _aus_html_direkt(html: str) -> Ergebnis:
     return e
 
 
+# ── Grenzen im Dienst (Befund Mythos 5.2, Q11, 2026-12-14) ───────────────────
+#
+# Bis dahin wartete ``aus_html`` bis zu ZEIT_S auf einen freien Platz und lief
+# danach bis zu ZEIT_S – in einem Thread des GEMEINSAMEN Pools von
+# ``asyncio.to_thread``. 6 gleichzeitige Aufrufe zu je 3 langsamen Nachrichten
+# liessen ein fremdes ``to_thread`` 29,5 s warten. Jetzt:
+#   * ein belegter Platz haelt den Text SOFORT zurueck (kein Warten im Thread),
+#   * ``budget()`` setzt eine Frist fuer alle Pruefungen einer Anfrage; ist sie
+#     aufgebraucht, wird ohne Kindprozess zurueckgehalten,
+#   * die Add-in-Wege rechnen ueber ``ausfuehren`` in einem EIGENEN kleinen Pool
+#     mit gedeckelter Warteschlange, gesamt und je Benutzer.
 _plaetze = threading.BoundedSemaphore(GLEICHZEITIG)
+# Monotone Endzeit des laufenden Budgets (``None`` = keins). ``asyncio.to_thread``
+# und ``ausfuehren`` reichen den Kontext in den Thread weiter.
+_frist: contextvars.ContextVar = contextvars.ContextVar("mail_sichtbar_frist", default=None)
+
+
+class Ausgelastet(Exception):
+    """Warteschlange der Pruefung voll (``voll``) oder Benutzer hat schon
+    JE_BENUTZER Auftraege offen (``benutzer``)."""
+
+    def __init__(self, grund: str):
+        super().__init__(grund)
+        self.grund = grund
+
+
+@contextlib.contextmanager
+def budget(sekunden: float = BUDGET_S):
+    """Zeitbudget fuer alle Pruefungen innerhalb des Blocks. Ein aeusseres,
+    knapperes Budget bleibt massgeblich (verschachtelt wird nie verlaengert)."""
+    ende = time.monotonic() + float(sekunden)
+    alt = _frist.get()
+    if alt is not None:
+        ende = min(ende, alt)
+    marke = _frist.set(ende)
+    try:
+        yield
+    finally:
+        _frist.reset(marke)
+
+
+_pool = None
+_pool_sperre = threading.Lock()
+_offen_gesamt = 0
+_offen_je: dict = {}
+
+
+def _pool_holen():
+    global _pool
+    with _pool_sperre:
+        if _pool is None:
+            from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+            _pool = ThreadPoolExecutor(max_workers=POOL_GROESSE,
+                                       thread_name_prefix="jarvis-sichtbar")
+        return _pool
+
+
+async def ausfuehren(fn, *args, benutzer: str = "", sekunden: float = BUDGET_S):
+    """``fn(*args)`` (blockierend, ruft ``aus_html``) im eigenen Pool unter einem
+    Budget von ``sekunden`` ausfuehren – nie per ``asyncio.to_thread`` (Q11).
+
+    Wirft ``Ausgelastet``, BEVOR etwas wartet. Zaehlen und Pruefen liegen ohne
+    ``await`` dazwischen in der Ereignisschleife – also ohne Wettlauf. Das Budget
+    beginnt, wenn der Auftrag im Pool anlaeuft (die Wartezeit ist gedeckelt)."""
+    import asyncio  # noqa: PLC0415 – nicht im Kindprozess laden
+    global _offen_gesamt
+    schluessel = str(benutzer or "").strip().lower()
+    if _offen_je.get(schluessel, 0) >= JE_BENUTZER:
+        raise Ausgelastet("benutzer")
+    if _offen_gesamt >= POOL_GROESSE + WARTEND_MAX:
+        raise Ausgelastet("voll")
+    _offen_gesamt += 1
+    _offen_je[schluessel] = _offen_je.get(schluessel, 0) + 1
+
+    def lauf():
+        with budget(sekunden):
+            return fn(*args)
+    try:
+        kontext = contextvars.copy_context()
+        return await asyncio.get_running_loop().run_in_executor(
+            _pool_holen(), kontext.run, lauf)
+    finally:
+        _offen_gesamt -= 1
+        rest = _offen_je.get(schluessel, 1) - 1
+        if rest > 0:
+            _offen_je[schluessel] = rest
+        else:
+            _offen_je.pop(schluessel, None)
 
 
 def _zurueck(grund: str) -> Ergebnis:
@@ -2247,21 +2346,29 @@ def aus_html(html: str) -> Ergebnis:
     dem Benutzer): beides kann ein Absender herbeifuehren (Q7, 2026-12-14 –
     bis dahin ging der Text nach einer Ausnahme ungeprueft weiter).
 
-    Blockiert bis zu ``ZEIT_S`` (Warten auf den Kindprozess, ohne GIL) – aus der
-    Ereignisschleife nur ueber ``asyncio.to_thread``.
+    Blockiert bis zu ``ZEIT_S`` bzw. bis zum Ende des laufenden ``budget()``
+    (Warten auf den Kindprozess, ohne GIL), wartet aber NIE auf einen freien
+    Platz: sind alle GLEICHZEITIG belegt, wird sofort zurueckgehalten (Q11).
+    Aus der Ereignisschleife nur ueber ``ausfuehren`` oder ``asyncio.to_thread``.
     """
     roh = str(html or "")
     if len(roh) <= DIREKT_MAX:
         return _aus_html_direkt(roh)
-    if not _plaetze.acquire(timeout=ZEIT_S):
+    frist = float(ZEIT_S)
+    ende = _frist.get()
+    if ende is not None:
+        frist = min(frist, ende - time.monotonic())
+        if frist <= 0.1:
+            return _zurueck("Zeitbudget der Anfrage aufgebraucht")
+    if not _plaetze.acquire(blocking=False):
         return _zurueck("alle %d Plaetze belegt" % GLEICHZEITIG)
     try:
         p = subprocess.run(
             [sys.executable, "-I", os.path.abspath(__file__), str(SPEICHER_BYTES), str(ZEIT_S)],
             input=roh.encode("utf-8", "surrogatepass"), stdout=subprocess.PIPE,
-            stderr=None, timeout=ZEIT_S, check=False)
+            stderr=None, timeout=frist, check=False)
     except subprocess.TimeoutExpired:
-        return _zurueck("Frist von %d s abgelaufen" % ZEIT_S)
+        return _zurueck("Frist von %.1f s abgelaufen" % frist)
     except OSError as f:
         return _zurueck("Pruefprozess nicht startbar (%s)" % f)
     finally:

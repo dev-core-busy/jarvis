@@ -46,6 +46,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 
+from backend import mail_sichtbar
 from backend.mail_client import MailFehler
 
 # ── Deckel ──────────────────────────────────────────────────────────────────
@@ -340,6 +341,14 @@ def nachrichten_aus_client(liste) -> list:
     if not raus:
         raise MailFehler("Es fehlen die Nachrichten.", "eingabe")
     return raus
+
+
+async def client_nachrichten(user: str, liste) -> list:
+    """``nachrichten_aus_client`` im eigenen Pool der Sichtbarkeitspruefung, mit
+    Zeitbudget fuer alle Nachrichten zusammen und Grenze je Benutzer (Q11) – nie
+    per ``asyncio.to_thread``."""
+    from backend.mail_runner import addin_pruefen  # noqa: PLC0415
+    return await addin_pruefen(nachrichten_aus_client, liste, user)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -826,7 +835,9 @@ async def server_verlauf(user: str, gespraech: str) -> tuple:
     if not g:
         raise MailFehler("Es fehlt die Gesprächskennung.", "eingabe")
     konto, c = _client(user)
-    with c:
+    # Budget fuer alle Sichtbarkeitspruefungen des Verlaufs (Q11); der Kontext
+    # reist mit ``to_thread`` in den Thread.
+    with c, mail_sichtbar.budget():
         liste = await asyncio.to_thread(c.verlauf, g, VERLAUF_MAX)
     if not liste:
         raise MailFehler("Zu diesem Gespräch wurden keine Nachrichten gefunden.", "nicht_da")
@@ -838,7 +849,7 @@ async def server_nachrichten(user: str, ids: list) -> tuple:
         raise MailFehler("Es fehlen die Nachrichten.", "eingabe")
     konto, c = _client(user)
     raus = []
-    with c:
+    with c, mail_sichtbar.budget():
         for i in [str(x)[:400] for x in ids if x][:AUSWAHL_MAX]:
             raus.append(await asyncio.to_thread(c.lesen, i, ""))
     return konto.adresse, raus

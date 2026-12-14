@@ -71,6 +71,13 @@ PFAD_PAKET = "/erweiterung/jira/jira.crx"
 RSA_BITS = 3072
 MAX_SYMBOL = 64 * 1024
 MAX_NUMMER = 65535          # Grenze je Teil einer Chrome-Version
+# Befund Q14 (2026-12-14): Marke, Farbe und Symbole liefert der Dienst. Wechselt er
+# sie im Kreis, entsteht je Aufruf ein Paket mit der naechsten Nummer – nach 65.535
+# (rund 22 Minuten) gab es kein Update mehr. Deshalb hoechstens BAU_JE_TAG Neubauten
+# in 24 Stunden (aufbrauchen dauert damit Jahre), und eine neue Fassung der Quelle
+# (hoeherer Stamm) beginnt wieder bei 1 – x.y.(z+1).1 ist neuer als x.y.z.N.
+BAU_JE_TAG = 30
+BAU_FENSTER_S = 24 * 3600
 
 _ADRESSE = re.compile(r"^https://(?P<host>[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?)(?::(?P<port>\d{1,5}))?$")
 _VERSION = re.compile(r"^\d{1,5}(?:\.\d{1,5}){0,2}$")
@@ -332,6 +339,20 @@ def aus() -> dict:
                                         "bekommen aber keine Updates."))
 
 
+def _stamm3(stamm: str) -> tuple[int, int, int]:
+    """"1.2" -> (1, 2, 0); Unlesbares -> (0, 0, 0)."""
+    try:
+        t = [int(x) for x in str(stamm).split(".")[:3]]
+    except ValueError:
+        return (0, 0, 0)
+    return tuple((t + [0, 0, 0])[:3])
+
+
+def _stamm_von(d: dict) -> str:
+    """Stamm des zuletzt gebauten Pakets: die ersten drei Teile seiner Version."""
+    return ".".join(str(d.get("version") or "").split(".")[:3])
+
+
 def bauen(marke, akzent, symbole) -> dict:
     """Paket aus der root-eigenen Quelle bauen und signieren, wenn sich der
     Inhalt geaendert hat. ``neu`` in der Antwort sagt, ob etwas entstand."""
@@ -359,11 +380,20 @@ def bauen(marke, akzent, symbole) -> dict:
                 raise Fehler(Meldung("schluessel_anders",
                                      "Der Signierschlüssel passt nicht zur vergebenen Kennung {kennung}",
                                      kennung=d["kennung"]))
-            nummer = int(d.get("nummer") or 0) + 1
+            jetzt = time.time()
+            bauten = sorted(t for t in (d.get("bauten") or []) if isinstance(t, (int, float))
+                            and jetzt - BAU_FENSTER_S < t <= jetzt + 60)
+            if len(bauten) >= BAU_JE_TAG:
+                frei = bauten[len(bauten) - BAU_JE_TAG] + BAU_FENSTER_S
+                raise Fehler(Meldung("gedrosselt", "In den letzten 24 Stunden wurde die Erweiterung {anzahl}-mal "
+                                     "neu gebaut – der nächste Bau ist in {minuten} Minuten möglich",
+                                     anzahl=BAU_JE_TAG, minuten=max(1, int((frei - jetzt) // 60) + 1)))
+            stamm3 = _stamm3(stamm)
+            nummer = (1 if _stamm3(_stamm_von(d)) < stamm3 else int(d.get("nummer") or 0) + 1)
             if nummer > MAX_NUMMER:
                 raise Fehler(Meldung("version", "Die Version der Erweiterung ist ungültig: {version}",
                                      version=str(nummer)))
-            m["version"] = ".".join((stamm.split(".") + ["0", "0"])[:3]) + ".%d" % nummer
+            m["version"] = ".".join(str(t) for t in stamm3) + ".%d" % nummer
             dateien["manifest.json"] = json.dumps(m, ensure_ascii=False, indent=2).encode()
             crx = crx3(_packen(dateien), der,
                        lambda roh: _openssl(["dgst", "-sha256", "-sign", str(_p(SCHLUESSEL)), "-binary"], roh))
@@ -372,6 +402,7 @@ def bauen(marke, akzent, symbole) -> dict:
             # liefert dann nichts aus) – nie eine Version ohne Paket.
             _schreiben(PAKET, crx, 0o644)
             d.update({"inhalt": h.hexdigest(), "nummer": nummer, "version": m["version"],
+                      "bauten": [*bauten, jetzt][-BAU_JE_TAG:],
                       "sha256": hashlib.sha256(crx).hexdigest(), "gebaut": int(time.time()),
                       "marke": m["name"]})
             _merken(d)

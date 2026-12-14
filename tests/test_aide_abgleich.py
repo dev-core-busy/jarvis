@@ -1303,6 +1303,49 @@ try:
     with ED.schreibt(W / "etc/jarvis/anders.conf"):
         (W / "etc/jarvis/anders.conf").write_text("y\n")
     pruefe("/etc/jarvis/anders.conf" not in ED.lesen(), "Datei ausserhalb der Liste wird nicht vermerkt")
+    # Befund Q14: stand() liest vor/nach jeder broker.*-Op certs/server.key im Ordner des
+    # Dienstes – eine FIFO liess den Broker haengen, /dev/zero den Speicher volllaufen
+    import threading as _th
+
+    def _mit_frist(f, *a):
+        erg = []
+        t = _th.Thread(target=lambda: erg.append(f(*a)), daemon=True)
+        t.start()
+        t.join(5)
+        return erg[0] if erg else "HAENGT"
+    SK = W / "opt/jarvis/certs/server.key"
+    SK.parent.mkdir(parents=True, exist_ok=True)
+    SK.write_bytes(b"schluessel\n")
+    pruefe(_mit_frist(ED.sha, SK) == hashlib.sha256(b"schluessel\n").hexdigest(),
+           "Q14 Positivkontrolle: regulaere Datei ergibt ihre Pruefsumme")
+    pruefe(_mit_frist(ED.sha, W / "fehlt.key") is None, "Q14: fehlende Datei = None")
+    SK.unlink()
+    os.mkfifo(SK)
+    pruefe(_mit_frist(ED.sha, SK) == ED.UNGEEIGNET, "Q14: FIFO haengt nicht, gilt als ungeeignet")
+    pruefe(isinstance(_mit_frist(ED.stand), dict), "Q14: stand() mit FIFO kehrt zurueck")
+    pruefe(not ED.vermerken(SK, None, ED.UNGEEIGNET) and "/opt/jarvis/certs/server.key" not in ED.lesen(),
+           "Q14: Uebergang zu ungeeignet wird nie vermerkt")
+    pruefe(not ED.erklaert("/opt/jarvis/certs/server.key", None, ED.UNGEEIGNET),
+           "Q14: ungeeignet ist nie erklaert")
+    pruefe(not ED.erklaert_entfernt("/opt/jarvis/certs/server.key"), "Q14: FIFO gilt nicht als entfernt")
+    SK.unlink()
+    if Path("/dev/zero").is_char_device():
+        SK.symlink_to("/dev/zero")
+        pruefe(_mit_frist(ED.sha, SK) == ED.UNGEEIGNET, "Q14: Verweis auf /dev/zero wird nicht gelesen")
+        SK.unlink()
+    ziel = W / "ziel.key"
+    ziel.write_bytes(b"anderswo\n")
+    SK.symlink_to(ziel)
+    pruefe(_mit_frist(ED.sha, SK) == ED.UNGEEIGNET, "Q14: Verweis wird nicht verfolgt")
+    SK.unlink()
+    with open(SK, "wb") as f_:
+        f_.truncate(ED.MAX_GROESSE + 1)
+    pruefe(_mit_frist(ED.sha, SK) == ED.UNGEEIGNET, "Q14: zu grosse Datei wird nicht gelesen")
+    with open(SK, "wb") as f_:
+        f_.truncate(ED.MAX_GROESSE)
+    pruefe(_mit_frist(ED.sha, SK) not in (None, ED.UNGEEIGNET, "HAENGT"), "Q14: genau die Grenze wird gelesen")
+    SK.unlink()
+    ziel.unlink()
     # Die echten Schreibstellen: Policy, Freigabe-Zustand, Meta-Ops des Daemons
     POL = importlib.import_module("backend.broker.policy")
     FRG = importlib.import_module("backend.broker.freigabe")

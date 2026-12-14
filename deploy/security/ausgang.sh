@@ -39,8 +39,10 @@
 #               (bei icmp Pflicht).
 #     ziele     IPv4-Adressen/Netze und DNS-Namen, kommagetrennt; "*" = jedes Ziel.
 #               "alle ... *" wird abgewiesen: das waere kein Filter mehr.
-#               Namen duerfen "*" enthalten ("*.beispiel.de" = alles darunter, nicht
-#               beispiel.de selbst); die letzten beiden Teile muessen fest sein,
+#               Namen duerfen "*" enthalten ("*.beispiel.de" = die Namen eine Ebene
+#               darunter: a.beispiel.de, nicht a.b.beispiel.de und nicht beispiel.de
+#               selbst; "*" laeuft nie ueber einen Punkt, Befund Q14 – passt() in
+#               backend/ausgang_namen.py); die letzten beiden Teile muessen fest sein,
 #               sonst gaebe ein Muster Namen frei, die jeder registrieren kann.
 #
 # NAMEN: nftables kennt nur Adressen. Je Name entsteht eine Menge (n_<kennung>), die

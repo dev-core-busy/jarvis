@@ -2,8 +2,9 @@
 """Waechter: Ausgangsfilter nach DNS-Namen (backend/ausgang_namen.py + ausgang.sh).
 
 Zusagen:
-  [1] Muster: ``*`` trifft beliebig viele Zeichen, auch ueber Punkte; nie den Namen
-      ohne Vorsatz, nie einen fremden mit gleichem Ende.
+  [1] Muster: ``*`` trifft beliebig viele Zeichen INNERHALB eines Namensteils, nie
+      ueber einen Punkt (Befund Q14); nie den Namen ohne Vorsatz, nie einen fremden
+      mit gleichem Ende.
   [2] DNS-Antworten: Adressen zaehlen nur, wenn sie ueber CNAMEs am GEFRAGTEN Namen
       haengen; Anfragen, Fehler, kaputte Pakete, Verweisschleifen und Namensteile mit
       fremden Zeichen ergeben nichts und werfen nicht. TCP-Nachrichten werden ueber
@@ -89,7 +90,9 @@ def a(name, ip, **k):
 # Was der nachgebaute DNS-Server kennt
 ZONE = {
     "api.beispiel.de": [a("api.beispiel.de", ZIEL)],
-    "a.b.beispiel.de": [rr("a.b.beispiel.de", 5, qn("cdn.anderswo.test")), a("cdn.anderswo.test", ZIEL2)],
+    "cdn.beispiel.de": [rr("cdn.beispiel.de", 5, qn("x.y.anderswo.test")), rr("x.y.anderswo.test", 5, qn("cdn.anderswo.test")),
+                        a("cdn.anderswo.test", ZIEL2)],
+    "a.b.beispiel.de": [a("a.b.beispiel.de", ZIEL3)],
     "fest.firma.local": [a("fest.firma.local", ZIEL3)],
     "fremd.test": [a("fremd.test", ZIEL3)],
     "beispiel.de": [a("beispiel.de", ZIEL3)],
@@ -257,7 +260,8 @@ def innen():
         check("freigegebener Name, noch nie gefragt: Adresse zu", not verbindet(ZIEL))
         check("nach der Abfrage gelingt der ERSTE Verbindungsaufbau", frage("api.beispiel.de") and verbindet(ZIEL))
         check("nur der freigegebene Port", not verbindet(ZIEL, 80))
-        check("CNAME: der GEFRAGTE Name zaehlt, ueber mehrere Ebenen", frage("a.b.beispiel.de") and verbindet(ZIEL2))
+        check("CNAME: der GEFRAGTE Name zaehlt, ueber mehrere Ebenen", frage("cdn.beispiel.de") and verbindet(ZIEL2))
+        check("Q14: zwei Namensteile vor dem festen Teil: zu", frage("a.b.beispiel.de") and not verbindet(ZIEL3))
         check("anderer Name: zu", frage("fremd.test") and not verbindet(ZIEL3))
         check("*.beispiel.de trifft beispiel.de nicht", frage("beispiel.de") and not verbindet(ZIEL3))
         # Dauerlauf: viele Abfragen hintereinander bleiben nicht haengen
@@ -280,7 +284,7 @@ def innen():
               frage("api.beispiel.de", nr=4242) and not verbindet(ZIEL))
         check("Antwort eines nicht eingetragenen Servers kommt an, schaltet aber nichts frei",
               frage("api.beispiel.de", FREMD) and not verbindet(ZIEL))
-        check("Antwort ueber TCP in zwei Segmenten: freigeschaltet", frage("a.b.beispiel.de", tcp=True) and verbindet(ZIEL2))
+        check("Antwort ueber TCP in zwei Segmenten: freigeschaltet", frage("cdn.beispiel.de", tcp=True) and verbindet(ZIEL2))
 
         print("[4c] Neuladen und Ausfall", flush=True)
         frage("api.beispiel.de")
@@ -289,7 +293,7 @@ def innen():
               merk.is_file() and stat.S_IMODE(merk.stat().st_mode) == 0o600)
         gemerkt = json.loads(merk.read_text())["ips"] if merk.is_file() else {}
         check("gefragte Namen stehen bei der Adresse", "api.beispiel.de" in gemerkt.get(ZIEL, {})
-              and "a.b.beispiel.de" in gemerkt.get(ZIEL2, {}), gemerkt)
+              and "cdn.beispiel.de" in gemerkt.get(ZIEL2, {}), gemerkt)
         check("nur Name und Zeiten, kein Benutzer",
               all(len(v) == 2 for n in gemerkt.values() for v in n.values()) and set(gemerkt) <= {ZIEL, ZIEL2, ZIEL3}, gemerkt)
         check("ohne Dienst bleibt offen, was die Frist hat", verbindet(ZIEL))
@@ -370,7 +374,10 @@ def rechnen():
     for muster, name, soll in [
         ("api.beispiel.de", "api.beispiel.de", True), ("api.beispiel.de", "xapi.beispiel.de", False),
         ("api.beispiel.de", "apixbeispiel.de", False), ("*.beispiel.de", "a.beispiel.de", True),
-        ("*.beispiel.de", "a.b.beispiel.de", True), ("*.beispiel.de", "beispiel.de", False),
+        ("*.beispiel.de", "a.b.beispiel.de", False), ("*.beispiel.de", "beispiel.de", False),
+        ("*.azure.com", "meinvm.westeurope.cloudapp.azure.com", False), ("*.azure.com", "portal.azure.com", True),
+        ("a*.beispiel.de", "ab.c.beispiel.de", False), ("a*b.beispiel.de", "a.x.b.beispiel.de", False),
+        ("*.*.beispiel.de", "a.b.beispiel.de", True), ("*.*.beispiel.de", "a.beispiel.de", False),
         ("*.beispiel.de", "boesebeispiel.de", False), ("*.beispiel.de", "a.beispiel.de.boese.test", False),
         ("api-*.eu.beispiel.de", "api-7.eu.beispiel.de", True), ("api-*.eu.beispiel.de", "web.eu.beispiel.de", False),
     ]:

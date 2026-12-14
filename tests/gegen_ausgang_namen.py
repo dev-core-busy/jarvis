@@ -29,7 +29,8 @@ VARIABLE = {NAMEN: "JARVIS_AUSGANG_NAMEN_PRUEFLING", SKRIPT: "JARVIS_AUSGANG_PRU
 # (Datei, Name, alt, neu)
 VERFAELSCHUNGEN = [
     (NAMEN, "Punkt im Muster beliebig", 're.escape(t) for t in muster', 't for t in muster'),
-    (NAMEN, "Muster ohne Ende", 're.fullmatch(".*".join', 're.match(".*".join'),
+    (NAMEN, "Muster ohne Ende", 're.fullmatch("[^.]*".join', 're.match("[^.]*".join'),
+    (NAMEN, "Q14: * laeuft ueber Punkte", 're.fullmatch("[^.]*".join', 're.fullmatch(".*".join'),
     (NAMEN, "fremde Adressen zaehlen mit", 'if name in kette and brauchbar(ip)', 'if brauchbar(ip)'),
     (NAMEN, "CNAME-Kette wird nicht verfolgt", '    for _ in verweise:\n        kette |=', '    for _ in []:\n        kette |='),
     (NAMEN, "unbrauchbare Adressen", 'if name in kette and brauchbar(ip)', 'if name in kette'),

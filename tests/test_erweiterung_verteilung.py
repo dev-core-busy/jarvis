@@ -231,6 +231,39 @@ check("kaputter Stand: alles verweigert, Datei bleibt", E.einrichten(BASIS, "").
       and E.bauen("F", "", {}).get("code") == "stand_kaputt" and E.status().get("ok") is False and STAND.read_text() == "{kaputt")
 STAND.write_text(heil)
 
+print("[3b] Versionsnummer nicht aufbrauchbar (Befund Q14)")
+
+
+def stand_setzen(**felder):
+    d = json.loads(STAND.read_text())
+    d.update(felder)
+    STAND.write_text(json.dumps(d))
+
+
+stand_setzen(bauten=[])
+vor_v = version()
+ok_n = sum(E.bauen(("Contoso", "Fabrikam")[i % 2], "", {}).get("neu") is True for i in range(E.BAU_JE_TAG + 5))
+r = E.bauen("Anders", "", {})
+check("Positivkontrolle: ohne Grenze baute jeder Wechsel neu", vor_v.endswith(".6") and ok_n >= 1, (vor_v, ok_n))
+check(f"Kreislauf zweier Marken: hoechstens {E.BAU_JE_TAG} Bauten in 24 Stunden", ok_n == E.BAU_JE_TAG, ok_n)
+nach_v = version()
+check("danach abgewiesen mit Wartezeit, Paket und Version bleiben", r.get("ok") is False and r.get("code") == "gedrosselt"
+      and 1380 <= int(r.get("werte", {}).get("minuten", 0)) <= 1441 and version() == nach_v, r)
+alt = time.time() - E.BAU_FENSTER_S - 5
+stand_setzen(bauten=[alt] * E.BAU_JE_TAG)
+check("Bauten aelter als 24 Stunden zaehlen nicht", E.bauen("Wieder", "", {}).get("neu") is True)
+d = json.loads(STAND.read_text())
+stand_setzen(bauten=[time.time() + 3600] * E.BAU_JE_TAG)
+check("Zeitstempel aus der Zukunft zaehlen nicht", E.bauen("Zukunft", "", {}).get("neu") is True)
+n_vor = json.loads(STAND.read_text())["nummer"]
+stand_setzen(bauten=[], version="0.0.0.%d" % n_vor)
+E.bauen("Neuer Stamm", "", {})
+check("hoeherer Stamm der Quelle: Nummer beginnt wieder bei 1", version() == qm["version"] + ".1"
+      and json.loads(STAND.read_text())["nummer"] == 1, version())
+E.bauen("Gleicher Stamm", "", {})
+check("gleicher Stamm: Nummer laeuft weiter", version() == qm["version"] + ".2", version())
+stand_setzen(bauten=[])
+
 print("[4] Schluessel")
 pem = SCHL.read_bytes()
 check("0600, Stand und Paket lesbar fuer den Dienst", stat.S_IMODE(SCHL.stat().st_mode) == 0o600

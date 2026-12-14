@@ -529,7 +529,7 @@ function posts(s) { return s.aufrufe.filter(a => a.methode === 'POST' && a.pfad 
 
     console.log('\n── 6f. DNS-Namen');
     for (const [muster, name, soll] of [
-        ['api.beispiel.de', 'api.beispiel.de', true], ['api.beispiel.de', 'apixbeispiel.de', false], ['*.beispiel.de', 'a.b.beispiel.de', true],
+        ['api.beispiel.de', 'api.beispiel.de', true], ['api.beispiel.de', 'apixbeispiel.de', false], ['*.beispiel.de', 'a.beispiel.de', true], ['*.beispiel.de', 'a.b.beispiel.de', false], ['*.azure.com', 'vm.westeurope.cloudapp.azure.com', false],
         ['*.beispiel.de', 'beispiel.de', false], ['*.beispiel.de', 'a.beispiel.de.boese.test', false], ['jarvis*', 'jarvis_sandbox', true], ['jarvis*', 'xjarvis', false],
     ]) check('Muster ' + muster + ' / ' + name + ' -> ' + soll, R.musterTrifft(muster, name) === soll);
     const TN = Object.assign({}, T0, { namen: ['api.beispiel.de', 'cdn.anderswo.test'] });

@@ -471,6 +471,12 @@ PROBEN = [
      'if str(stand.get("commit", ""))[:12] == k.get("baum_info"):', 1),
     # ── andere Module ──
     ("Register: Kette ab beliebigem Stand", "    gesehen, offen = {alt}, [alt]", "    gesehen, offen = set(kanten), list(kanten)", 1, "ed"),
+    ("Q14: Verweise verfolgt", "os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC", "os.O_PATH | os.O_CLOEXEC", 1, "ed"),
+    ("Q14: jede Dateiart gelesen", "if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_GROESSE:",
+     "if st.st_size > MAX_GROESSE and stat.S_ISREG(st.st_mode):", 1, "ed"),
+    # beide Deckel in einem Zug (der zweite faengt eine Datei, die nach fstat waechst)
+    ("Q14: Groesse ungedeckelt", "> MAX_GROESSE:", "> (1 << 62):", 2, "ed"),
+    ("Q14: ungeeignet vermerkt", " or not _darf() or UNGEEIGNET in (vorher, nachher):", " or not _darf():", 1, "ed"),
     ("Register: Uebergang nicht vermerkt", "        vermerken(pfad, vorher, sha(pfad))", "        pass", 1, "ed"),
     ("Register: jede Datei",
      '    if s in PFADE:\n        return s\n    kopf, _, name = s.rpartition("/")\n'

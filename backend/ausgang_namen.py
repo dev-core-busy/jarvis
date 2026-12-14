@@ -91,9 +91,17 @@ def menge_zu(muster: str) -> str:
 
 
 def passt(muster: str, name: str) -> bool:
-    """``*`` steht fuer beliebig viele Zeichen, auch Punkte: ``*.beispiel.de`` trifft
-    ``a.beispiel.de`` und ``a.b.beispiel.de``, nicht ``beispiel.de``."""
-    return re.fullmatch(".*".join(re.escape(t) for t in muster.split("*")), name) is not None
+    """``*`` steht fuer beliebig viele Zeichen INNERHALB eines Namensteils:
+    ``*.beispiel.de`` trifft ``a.beispiel.de``, nicht ``a.b.beispiel.de`` und nicht
+    ``beispiel.de``.
+
+    Befund Q14 (2026-12-14, Rest von P20c): lief ``*`` ueber Punkte, gab
+    ``*.azure.com`` auch ``meinvm.westeurope.cloudapp.azure.com`` frei – Namen, die
+    jeder Kunde des Anbieters anlegt. Die Liste oeffentlicher Endungen kennt solche
+    Unterbereiche nur zum Teil (auf DEV/ECHT: ``cloudapp.azure.com`` fehlt), die
+    Pruefung in ausgang.sh allein reicht also nicht. Gleich in ``musterTrifft``
+    (ausgangsfilter.js)."""
+    return re.fullmatch("[^.]*".join(re.escape(t) for t in muster.split("*")), name) is not None
 
 
 def mengen_lesen(text: str) -> dict[str, str]:

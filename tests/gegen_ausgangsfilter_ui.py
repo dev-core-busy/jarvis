@@ -59,7 +59,8 @@ VERFAELSCHUNGEN = {
     "'*' als Benutzer ist nicht alle": (" && !/^\\*+$/.test(r.benutzer)", ""),
     # DNS-Namen
     "Muster: Punkt als beliebiges Zeichen": ("return t.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');", "return t;"),
-    "Muster ohne Ende": (".join('.*') + '$').test(name)", ".join('.*')).test(name)"),
+    "Muster ohne Ende": (".join('[^.]*') + '$').test(name)", ".join('[^.]*')).test(name)"),
+    "Q14: * laeuft ueber Punkte": (".join('[^.]*') + '$').test(name)", ".join('.*') + '$').test(name)"),
     "Name deckt ab, obwohl nicht gefragt": ("return (namen || []).some(", "return !namen || !namen.length || namen.some("),
     "Grossschreibung im Ziel trifft nicht": ("function nameNormal(ziel) { return ziel.toLowerCase().replace(/\\.$/, ''); }", "function nameNormal(ziel) { return ziel; }"),
     "Muster ueber eine ganze Endung angeboten": ("return t.length >= 3 ?", "return t.length >= 2 ?"),
@@ -85,7 +86,9 @@ VERFAELSCHUNGEN = {
     "Ports nicht gruppiert": ("            if (!g) { aus.push(", "            if (true) { aus.push("),
     "Gruppe trennt Benutzer nicht": ("JSON.stringify([t.art, t.uid, t.proto", "JSON.stringify([t.art, t.proto"),
     "Anzahl nicht summiert": ("            g.anzahl += t.anzahl;\n", ""),
-    "gespeicherte Freigaben nicht zusammengefasst": ("            z.zeilen = zusammenfassen(z.zeilen);\n", ""),
+    # Anker mit der Zeile davor: dieselbe Zuweisung steht seit der KI-Analyse auch beim Uebernehmen
+    "gespeicherte Freigaben nicht zusammengefasst": ("            var z = zerlegen(d && d.text);\n            z.zeilen = zusammenfassen(z.zeilen);\n",
+                                                     "            var z = zerlegen(d && d.text);\n"),
     "Notiz geht beim Zusammenfassen unter": ("r.proto, r.ziele, r.notiz || '']", "r.proto, r.ziele]"),
     "Ueberlappende Ports bleiben stehen": ("if (l && p[0] <= l[1])", "if (l && p[0] === l[0])"),
     # Name zur Zieladresse als Tooltip
@@ -124,7 +127,9 @@ VERFAELSCHUNGEN = {
     "Zuruecksetzen fragt wieder nach dem Code": ("            if (knopf) knopf.disabled = true;\n            self._ergebnis('laeuft', T('af.warnung_laeuft'",
                                                  "            if (window.prompt('') === null) return;\n            if (knopf) knopf.disabled = true;\n            self._ergebnis('laeuft', T('af.warnung_laeuft'"),
     "nach dem Zuruecksetzen nicht neu geladen": ("                      return self.warnungLaden();\n", ""),
-    "Badge nach dem Zuruecksetzen nicht nachgezogen": ("                      self._zahnrad();\n                      return", "                      return"),
+    # Anker mit dem Rueckgabewert: seit "Liste leeren" (5d6ea127) steht derselbe Aufruf vor "return self.laden()"
+    "Badge nach dem Zuruecksetzen nicht nachgezogen": ("                      self._zahnrad();\n                      return self.warnungLaden();",
+                                                       "                      return self.warnungLaden();"),
     "Badge nach dem Speichern nicht nachgezogen": ("                      if (aktion !== 'pruefen') self._zahnrad();\n", ""),
     "Ruecksetzung beim Speichern immer behauptet": ("(d.entfernt > 0 ?", "(true ?"),
     # udp/tcp und Liste leeren (2026-12-06)
@@ -134,8 +139,9 @@ VERFAELSCHUNGEN = {
     "udp/tcp deckt nichts ab": ("return freigabe === eintrag || (freigabe === 'udp/tcp' && (eintrag === 'tcp' || eintrag === 'udp'));", "return freigabe === eintrag;"),
     "udp/tcp deckt alles ab": ("(freigabe === 'udp/tcp' && (eintrag === 'tcp' || eintrag === 'udp'))", "freigabe === 'udp/tcp'"),
     "Leeren ohne Rueckfrage": ("            if (!window.confirm(T('af.leeren_frage'", "            if (false && !window.confirm(T('af.leeren_frage'"),
-    "nach dem Leeren nicht neu geladen": ("                      self._ergebnis('ok', T('af.leeren_ok', 'Die Liste ist geleert.'), 'af-leeren-result');\n                      return self.laden();\n",
-                                          "                      self._ergebnis('ok', T('af.leeren_ok', 'Die Liste ist geleert.'), 'af-leeren-result');\n"),
+    # seit 5d6ea127 steht der Zahnrad-Abgleich (mit Kommentar) zwischen Meldung und Neuladen
+    "nach dem Leeren nicht neu geladen": ("                      self._zahnrad();\n                      return self.laden();\n",
+                                          "                      self._zahnrad();\n"),
     "Leeren-Fehler verschluckt": ("                  self._ergebnis('fehler', self._fehlerText(d), 'af-leeren-result');\n", ""),
     "Vermerk zum Leeren fehlt": ("            this._geleertZeigen(d);\n            // Schalter", "            // Schalter"),
     "Leertext ignoriert das Leeren": ("var leer = d.geleert && d.geleert.ts >", "var leer = false && d.geleert.ts >"),

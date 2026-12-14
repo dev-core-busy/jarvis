@@ -168,11 +168,12 @@
         return aus;
     }
 
-    // "*" = beliebig viele Zeichen, wie passt() in ausgang_namen.py
+    // "*" = beliebig viele Zeichen innerhalb EINES Namensteils (kein Punkt),
+    // wie passt() in ausgang_namen.py (Befund Q14)
     function musterTrifft(muster, name) {
         return new RegExp('^' + String(muster).split('*').map(function (t) {
             return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        }).join('.*') + '$').test(name);
+        }).join('[^.]*') + '$').test(name);
     }
     function istName(ziel) { return /[a-z]/i.test(ziel); }
     function nameNormal(ziel) { return ziel.toLowerCase().replace(/\.$/, ''); }

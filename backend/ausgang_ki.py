@@ -273,7 +273,7 @@ Zeilenformat (genau so, ein Leerzeichen zwischen den Feldern):
   erlaube|blockiere <benutzer|alle> <tcp|udp|udp/tcp|icmp> <ports|-> <ziele|*>
 ports: "443" oder "80,443" oder "8000-8100", "-" = alle (bei icmp immer "-").
 ziele: Adressen, Netze (192.0.2.0/24) oder DNS-Namen, durch Komma getrennt, "*" = alle; in Namen darf vorne \
-"*." stehen. benutzer "jarvis*" = alle Konten, die mit jarvis beginnen. Blockaden stehen hinter allen \
+"*." stehen und gilt fuer genau eine Ebene darunter ("*.beispiel.de" trifft a.beispiel.de, nicht a.b.beispiel.de). benutzer "jarvis*" = alle Konten, die mit jarvis beginnen. Blockaden stehen hinter allen \
 Freigaben und nehmen nichts weg, was freigegeben ist.
 
 Du bekommst: die Zeilen mit Nummer und die Zahl NEUER Verbindungen je Zeile seit "zaehler_seit" \

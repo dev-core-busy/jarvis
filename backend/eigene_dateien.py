@@ -38,6 +38,7 @@ import fcntl
 import hashlib
 import json
 import os
+import stat
 import sys
 import time
 from contextlib import contextmanager
@@ -131,13 +132,54 @@ def _darf() -> bool:
     return bool(W) or os.geteuid() == 0
 
 
+# Befund Q14 (2026-12-14): ``stand()`` laeuft vor und nach JEDER broker.*-Op und liest
+# dabei auch /opt/jarvis/certs/server.key – ein Ordner des Dienstes. Mit einer FIFO an
+# der Stelle blieb ``open`` haengen (nach acht Aufrufen hingen alle Meta-Ops: 2FA,
+# Freigaben), mit einem Verweis auf /dev/zero lief der Speicher voll. Deshalb: ohne
+# Verweise, nur regulaere Dateien (das Geraet wird nie geoeffnet, erst O_PATH, dann
+# ueber /proc/self/fd neu), Groesse gedeckelt.
+MAX_GROESSE = 16 * 1024 * 1024
+# Steht dort etwas, das keine regulaere Datei ist (Verweis, FIFO, Geraet, zu gross):
+# ein Wert, den keine Pruefsumme von AIDE je trifft – erklaert wird damit nichts, und
+# als "entfernt" gilt der Pfad auch nicht.
+UNGEEIGNET = "ungeeignet"
+
+
 def sha(pfad) -> str | None:
-    """sha256 (hex) der Datei oder None, wenn sie nicht existiert/lesbar ist."""
+    """sha256 (hex) der Datei, None wenn sie nicht existiert/lesbar ist,
+    ``UNGEEIGNET`` fuer alles ausser einer regulaeren Datei bis ``MAX_GROESSE``."""
     try:
-        with open(pfad, "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()
+        weg = os.open(pfad, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
         return None
+    try:
+        st = os.fstat(weg)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_GROESSE:
+            return UNGEEIGNET
+        try:
+            fd = os.open("/proc/self/fd/%d" % weg, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        except OSError:
+            return None
+        try:
+            st2 = os.fstat(fd)
+            if (st2.st_dev, st2.st_ino) != (st.st_dev, st.st_ino) or not stat.S_ISREG(st2.st_mode):
+                return UNGEEIGNET
+            h, gelesen = hashlib.sha256(), 0
+            while True:
+                stueck = os.read(fd, 1 << 20)
+                if not stueck:
+                    return h.hexdigest()
+                gelesen += len(stueck)
+                # bewusst zweimal gedeckelt: die Datei kann nach fstat noch wachsen
+                if gelesen > MAX_GROESSE:
+                    return UNGEEIGNET
+                h.update(stueck)
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    finally:
+        os.close(weg)
 
 
 @contextmanager
@@ -175,7 +217,9 @@ def vermerken(pfad, vorher: str | None, nachher: str | None) -> bool:
     """Einen Uebergang aufnehmen. True = aufgenommen. Wirft nie."""
     try:
         name = _norm(pfad)
-        if name is None or vorher == nachher or not _darf():
+        # Ein Uebergang von/zu UNGEEIGNET erklaerte sonst eine FIFO, die der Dienst
+        # waehrend einer Op an die Stelle gelegt hat – nie vermerken
+        if name is None or vorher == nachher or not _darf() or UNGEEIGNET in (vorher, nachher):
             return False
         jetzt = time.time()
         with _sperre():

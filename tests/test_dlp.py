@@ -301,8 +301,10 @@ pruefe(len(_ws.gesendet) == 2 and "Sommer2026" not in repr(_ws.gesendet),
 _wd = _WS()
 _ns["_dlp_ws_einhaengen"](_wd)
 _ns["_ws_client_types"][id(_wd)] = "windows_desktop"
-asyncio.run(_wd.send_json({"type": "type_text", "text": "Passwort: Sommer2026!"}))
-pruefe("Sommer2026" in repr(_wd.gesendet), "Desktop-Client (tippt in Anmeldemasken) bleibt ausgenommen")
+# Echte Form wie in tools/windows_desktop.py bzw. android_desktop.py (GeraeteVerbindungen.senden)
+asyncio.run(_wd.send_json({"type": "desktop_command", "action": "type", "text": "Passwort: Sommer2026!",
+                           "request_id": "ab12cd34"}))
+pruefe("Sommer2026" in repr(_wd.gesendet), "Steuerbefehl an den Desktop-Client (tippt in Anmeldemasken) bleibt ausgenommen")
 
 print("[C2] HTTP-Antworten")
 pruefe(dlp.http_pfad_pruefen("/api/chat/shared-history") and dlp.http_pfad_pruefen("/api/email/messages")
@@ -576,6 +578,115 @@ _uc = [n for n in ast.walk(_main_baum) if isinstance(n, ast.AsyncFunctionDef) an
 pruefe(bool(_uc) and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "_dlp_ws_einhaengen"
                          and len(c.args) >= 2 for c in ast.walk(_uc[0])),
        "Benutzer-Chat haengt die DLP mit dem Konto der Verbindung ein")
+
+# ── Befund Mythos 5.2 Q13 (2026-12-14): Ausnahmen liessen Klartext durch ─────
+print("[Q13a] Schreibweisen zwischen Stichwort und Wert")
+dlp._zuruecksetzen_fuer_test()
+Q13W = "wertGeheim42"
+for roh in ("**Kennwort:** " + Q13W, "**Passwort**: " + Q13W, "| Kennwort | " + Q13W + " |",
+            "| Konto | Kennwort | " + Q13W + " |", "The password is " + Q13W, "the token is: " + Q13W,
+            "Kennwort (neu): " + Q13W, "`password`: " + Q13W, "mysql -u root -p" + Q13W,
+            "mysqldump --single-transaction -u bert -p" + Q13W + " db"):
+    t, n = dlp.schwaerzen(roh, betrachter="")
+    pruefe(n == 1 and Q13W not in t and M in t, "geschwaerzt: %r -> %r" % (roh, t))
+# Gegenrichtung: keine Aussage, keine Spaltenueberschrift, keine Pipe, kein fremdes -p
+for roh in ("Das Kennwort ist abgelaufen.", "The password is incorrect", "password is too short",
+            "| Token | Anzahl |\n|---|---|\n| a | 3 |", "| Passwort | Gültig bis |\n| :--- | --- |",
+            "echo $token | grep x", "mkdir -p /srv/daten", "ssh -p2222 host", "mysql -h db -u root -p"):
+    pruefe(dlp.schwaerzen(roh, betrachter="")[1] == 0, "bleibt stehen: %r" % roh)
+
+print("[Q13b] dlp.baum: data:-Adressen, lange base64-Ketten, Tiefe, Schluessel")
+_png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+pruefe(dlp.ist_daten("data:image/png;base64," + _png), "echte data:-Adresse gilt als Daten (Positivkontrolle)")
+pruefe(dlp.ist_daten("IMAGE_BASE64:/tmp/jarvis_screenshots/a.png|" + _png), "echte Bildmarke gilt als Daten")
+pruefe(dlp.ist_daten("A" * 5000), "lange base64-Kette gilt als Daten")
+for roh in ("data: Kennwort: " + Q13W, "data:text/plain,Kennwort: " + Q13W,
+            "data:image/png;base64," + _png + " Kennwort: " + Q13W,
+            "A" * 5000 + " Kennwort: " + Q13W, "png," + "A" * 5000 + "\nKennwort: " + Q13W,
+            "IMAGE_BASE64:Kennwort: " + Q13W + "|" + _png):
+    neu, n = dlp.baum({"r": roh}, betrachter="")
+    pruefe(n >= 1 and Q13W not in repr(neu), "geschwaerzt: %r…" % roh[:40])
+_tief = _knoten = []
+for _i in range(dlp.MAX_TIEFE + 10):
+    _neu_k = []
+    _knoten.append(_neu_k)
+    _knoten = _neu_k
+_knoten.append("Kennwort: " + Q13W)
+neu, n = dlp.baum(_tief, betrachter="")
+pruefe(n >= 1 and Q13W not in repr(neu) and M in repr(neu), "jenseits der Tiefe steht die Marke")
+neu, n = dlp.baum([[[{"x": 1}]]], betrachter="")
+pruefe(n == 0 and neu == [[[{"x": 1}]]], "flacher Baum bleibt unveraendert")
+neu, n = dlp.baum({"Kennwort: " + Q13W: 1, "harmlos": 2}, betrachter="")
+pruefe(n == 1 and Q13W not in repr(neu) and neu.get("harmlos") == 2, "dict-Schluessel werden geschwaerzt (%r)" % neu)
+
+print("[Q13c] HTTP: grosse Antworten gehen nicht ungeprueft hinaus")
+pruefe(dlp.ANTWORT_HART > dlp.ANTWORT_MAX, "harte Grenze liegt ueber der Thread-Grenze")
+_mw3 = [n for n in ast.walk(_main_baum) if isinstance(n, ast.AsyncFunctionDef) and n.name == "_dlp_antworten"]
+_rueck = [r for r in ast.walk(_mw3[0]) if isinstance(r, ast.Return)] if _mw3 else []
+# Jeder fruehe Ausstieg gibt die UNVERAENDERTE Antwort zurueck – erlaubt nur fuer
+# Pfad-/Typ-Ausnahmen (erste if-Abfrage), nicht fuer die Groesse.
+_ohne = [r.lineno for r in _rueck if isinstance(r.value, ast.Name) and r.value.id == "response"]
+_streaming = [c for c in ast.walk(_mw3[0]) if isinstance(c, ast.Call)
+              and getattr(c.func, "id", "") == "StreamingResponse"] if _mw3 else []
+pruefe(bool(_mw3) and len(_ohne) == 1 and not _streaming,
+       "Middleware reicht nur bei der Pfad-/Typ-Ausnahme unveraendert durch, nie wegen der Groesse (%s)" % _ohne)
+pruefe(bool(_mw3) and any(isinstance(c, ast.Attribute) and c.attr == "ANTWORT_HART" for c in ast.walk(_mw3[0]))
+       and any(isinstance(c, ast.Attribute) and c.attr == "to_thread" for c in ast.walk(_mw3[0])),
+       "Middleware: grosse Antworten im Thread geschwaerzt, ueber der harten Grenze zurueckgehalten")
+
+print("[Q13d] WebSocket: Ausnahme haengt am Nachrichtentyp, nicht am gemeldeten Client-Typ")
+_wf = _WS()
+_ns["_dlp_ws_einhaengen"](_wf)
+_ns["_ws_client_types"][id(_wf)] = "android"      # selbst gemeldet per "register"
+asyncio.run(_wf.send_json({"type": "response", "message": "Kennwort: " + Q13W}))
+asyncio.run(_wf.send_text('{"type": "desktop_command", "text": "Kennwort: %s"}' % Q13W))
+pruefe(len(_wf.gesendet) == 2 and Q13W not in repr(_wf.gesendet),
+       "Verbindung mit client_type=android: Anzeige und Text bleiben geschwaerzt")
+_wg = _WS()
+_ns["_dlp_ws_einhaengen"](_wg)
+asyncio.run(_wg.send_json({"type": "desktop_command", "text": "Kennwort: " + Q13W}))
+pruefe(Q13W not in repr(_wg.gesendet), "desktop_command an eine Browser-Verbindung wird geschwaerzt")
+
+print("[Q13e] Anonymisierer: Bildmarke traegt keinen freien Text")
+try:
+    _anon_src = (ROOT / "backend/anonymisierer.py").read_text(encoding="utf-8")
+    _anon_baum = ast.parse(_anon_src)
+    _bild = [n for n in _anon_baum.body if isinstance(n, ast.Assign)
+             and any(isinstance(t, ast.Name) and t.id == "_BILD_RE" for t in n.targets)]
+    _bild_ns = {"re": __import__("re")}
+    exec(compile(ast.Module(body=_bild, type_ignores=[]), "anon_ausschnitt", "exec"), _bild_ns)
+    _bre = _bild_ns["_BILD_RE"]
+except Exception as e:  # noqa: BLE001
+    abbruch("_BILD_RE aus anonymisierer.py nicht ladbar: %s" % e)
+pruefe(bool(_bre.fullmatch("IMAGE_BASE64:/tmp/jarvis_screenshots/a.png|" + _png)),
+       "Bildmarke mit echtem Pfad passt (Positivkontrolle)")
+pruefe(not _bre.fullmatch("IMAGE_BASE64:Kennwort ist " + Q13W + ", IBAN DE02…|" + _png),
+       "Bildmarke mit freiem Text im Pfadteil passt NICHT (geht durch die Maskierung)")
+pruefe(not _bre.fullmatch("IMAGE_BASE64:/" + "a" * 300 + "|" + _png), "Pfadteil hoechstens 255 Zeichen")
+
+print("[Q13f] Bezeichner, Spalten unter Kennwort-Ueberschrift, weitere Kennwort-Schalter")
+dlp._zuruecksetzen_fuer_test()
+for roh in ("__password__ = " + Q13W, "db_password = " + Q13W, "MYSQL_PWD=" + Q13W,
+            "PGPASSWORD=" + Q13W + " psql -h db", "export SSHPASS=" + Q13W,
+            "sshpass -p " + Q13W + " ssh host", "sshpass -p" + Q13W + " ssh host",
+            "ldapsearch -x -D cn=admin -w " + Q13W + " -b dc=firma", "redis-cli -a " + Q13W + " ping",
+            "curl -u admin:" + Q13W + " https://beispiel.de", "curl --user='admin:" + Q13W + "' x",
+            "wget --http-user=admin:" + Q13W + " x", "smbclient //srv/x -U bert%" + Q13W):
+    t, n = dlp.schwaerzen(roh, betrachter="")
+    pruefe(n == 1 and Q13W not in t, "geschwaerzt: %r -> %r" % (roh, t))
+_tab = ("| Benutzer | Kennwort |\n|----------|----------|\n| bert | " + Q13W + " |\n| anna | **"
+        + Q13W + "x** |\n\nDanach Fliesstext | mit Strich")
+t, n = dlp.schwaerzen(_tab, betrachter="")
+pruefe(n == 2 and Q13W not in t and "bert" in t and "anna" in t and "Benutzer" in t and "Fliesstext" in t,
+       "Spalte unter 'Kennwort' je Zeile geschwaerzt, Nachbarspalte und Folgetext bleiben (%r)" % t)
+t, n = dlp.schwaerzen("Benutzer | Passwort (neu)\n--- | ---\nbert | " + Q13W, betrachter="")
+pruefe(n == 1 and Q13W not in t, "Tabelle ohne Randstriche, Ueberschrift mit Zusatz")
+for roh in ("input_token = 512", "max_pin: 3", "password_hash = abcdef", "TOKEN_LIMIT = 4000",
+            "ldapsearch -x -W -D cn=admin", "ldapsearch -x -D cn=admin -W uid=bert cn",
+            "ldapmodify -a -f/srv/ldif/neu.ldif", "curl -u admin https://beispiel.de", "sshpass -p", "bypass = True",
+            "| Name | Wert |\n|---|---|\n| x | yyy |",
+            "| Token | Bedeutung |\n|---|---|\n| Eingabe | an das Modell geschickt |\n| Ausgabe | Antwort |"):
+    pruefe(dlp.schwaerzen(roh, betrachter="")[1] == 0, "bleibt stehen: %r" % roh)
 
 print("ERGEBNIS: %d OK, %d FAIL" % (OK, FAIL))
 sys.exit(1 if FAIL else 0)

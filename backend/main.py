@@ -349,34 +349,47 @@ async def _dlp_antworten(request: Request, call_next):
             or not response.headers.get("content-type", "").lower().startswith("application/json")
             or response.headers.get("content-encoding")):
         return response
-    laenge = response.headers.get("content-length")
-    if laenge and laenge.isdigit() and int(laenge) > _dlp_http.ANTWORT_MAX:
-        return response
+    # Befund Q13: grosse Antworten gehen NICHT mehr ungeprueft hinaus – bis
+    # ANTWORT_HART im Thread geschwaerzt, darueber zurueckgehalten.
     teile, menge, quelle = [], 0, response.body_iterator.__aiter__()
+    zu_gross = False
     async for teil in quelle:
         teil = teil if isinstance(teil, bytes) else teil.encode("utf-8")
-        teile.append(teil)
         menge += len(teil)
-        if menge > _dlp_http.ANTWORT_MAX:
-            async def _rest(anfang=teile, rest=quelle):
-                for t_ in anfang:
-                    yield t_
-                async for t_ in rest:
-                    yield t_
-            return StreamingResponse(_rest(), status_code=response.status_code,
-                                     headers=dict(response.headers.items()), media_type=response.media_type)
-    roh = b"".join(teile)
-    try:
-        # Betrachter = angemeldetes Konto DIESER Anfrage (Befund Q10): fremde
-        # hinterlegte Kennwoerter gelten hier nicht, sonst ist jede Route, die
-        # Eingaben zurueckgibt, ein Kennwort-Orakel. Ohne Anmeldung: niemand.
-        neu = _dlp_http.antwort(roh, pfad, betrachter=_zugriffs_log.angemeldet_als())
-    except Exception as e:  # noqa: BLE001 - eine kaputte Schwaerzung darf nichts ungeprueft durchlassen
-        print(f"[DLP] Antwort {pfad} nicht pruefbar: {e}", flush=True)
-        neu = json.dumps({"error": "Antwort zurückgehalten (Data Loss Protection)."}).encode("utf-8")
+        if menge > _dlp_http.ANTWORT_HART:
+            zu_gross = True
+            _schliessen = getattr(quelle, "aclose", None)
+            if _schliessen is not None:
+                try:
+                    await _schliessen()
+                except Exception:  # noqa: BLE001 - der Rest wird ohnehin verworfen
+                    pass
+            break
+        teile.append(teil)
+    status = response.status_code
+    if zu_gross:
+        teile = []
+        print(f"[DLP] Antwort {pfad} über {_dlp_http.ANTWORT_HART} Bytes zurückgehalten", flush=True)
+        _dlp_http.melden("http-zu-gross", 1, ["zurueckgehalten"])
+        neu = json.dumps({"error": _dlp_http.ZURUECKGEHALTEN}).encode("utf-8")
+        status = 502
+    else:
+        roh = b"".join(teile)
+        try:
+            # Betrachter = angemeldetes Konto DIESER Anfrage (Befund Q10): fremde
+            # hinterlegte Kennwoerter gelten hier nicht, sonst ist jede Route, die
+            # Eingaben zurueckgibt, ein Kennwort-Orakel. Ohne Anmeldung: niemand.
+            wer = _zugriffs_log.angemeldet_als()
+            if len(roh) > _dlp_http.ANTWORT_MAX:
+                neu = await asyncio.to_thread(_dlp_http.antwort, roh, pfad, wer)
+            else:
+                neu = _dlp_http.antwort(roh, pfad, betrachter=wer)
+        except Exception as e:  # noqa: BLE001 - eine kaputte Schwaerzung darf nichts ungeprueft durchlassen
+            print(f"[DLP] Antwort {pfad} nicht pruefbar: {e}", flush=True)
+            neu = json.dumps({"error": _dlp_http.ZURUECKGEHALTEN}).encode("utf-8")
     inhalt = roh if neu is None else neu
     kopf = [(k, v) for k, v in response.raw_headers if k.lower() != b"content-length"]
-    antwort_neu = Response(content=inhalt, status_code=response.status_code, background=response.background)
+    antwort_neu = Response(content=inhalt, status_code=status, background=response.background)
     antwort_neu.raw_headers = kopf + [(b"content-length", str(len(inhalt)).encode())]
     return antwort_neu
 
@@ -34539,7 +34552,8 @@ def _dlp_ws_einhaengen(ws, betrachter=None) -> None:
     geht geschwaerzt hinaus. Ersetzt die Methoden der Instanz statt einer Huelle:
     ``id(ws)`` ist hier ueberall Schluessel und bleibt so gleich. Desktop-Clients
     (Windows/Android) bekommen Steuerbefehle; ein Kennwort, das der Agent dort in
-    eine Anmeldemaske tippt, darf nicht zur Marke werden – sie sind ausgenommen.
+    eine Anmeldemaske tippt, darf nicht zur Marke werden – NUR diese Befehle
+    (``desktop_command``) sind ausgenommen, nicht die Verbindung (Befund Q13).
 
     ``betrachter``: Funktion ohne Argument, die das Konto DIESER Verbindung nennt
     (Vorgabe: ``_ws_usernames``). Befund Q10: geschwaerzt wird fuer den Empfaenger
@@ -34551,17 +34565,22 @@ def _dlp_ws_einhaengen(ws, betrachter=None) -> None:
         def betrachter():
             return _ws_usernames.get(id(ws), "")
 
-    def _browser() -> bool:
-        return _ws_client_types.get(id(ws), "browser") not in ("windows_desktop", "android")
+    def _ausgenommen(data) -> bool:
+        # Befund Q13: den Client-Typ meldet der Client per "register" SELBST – ein
+        # Browser mit client_type="android" schaltete so die Schwaerzung seiner
+        # ganzen Anzeige ab. Ausgenommen ist nur noch der Steuerbefehl an einen
+        # registrierten Desktop-Client (``desktop_command``, gesendet ueber
+        # ``GeraeteVerbindungen.senden`` an den Client des Lauf-Akteurs).
+        return (isinstance(data, dict) and data.get("type") == "desktop_command"
+                and _ws_client_types.get(id(ws), "browser") in ("windows_desktop", "android"))
 
     async def send_json(data, mode: str = "text"):
-        if _browser():
+        if not _ausgenommen(data):
             data, _n = _dlp.baum(data, "chat", betrachter=betrachter() or "")
         return await roh_json(data, mode)
 
     async def send_text(data: str):
-        if _browser():
-            data, _n = _dlp.baum(data, "chat", betrachter=betrachter() or "")
+        data, _n = _dlp.baum(data, "chat", betrachter=betrachter() or "")
         return await roh_text(data)
 
     ws.send_json = send_json

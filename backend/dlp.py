@@ -398,27 +398,45 @@ def text(t, kanal: str = "", betrachter=None):
 
 
 _DATEN_PRUEFLAENGE = 4096
-_DATEN_PRAEFIX = re.compile(r"^[A-Za-z0-9_./;-]{1,40}[:,]")
+# Befund Mythos 5.2 Q13 (2026-12-14): bis dahin galt JEDE Zeichenkette mit
+# "data:" am Anfang als Binaerdaten (auch ein Werkzeugergebnis "data: Kennwort: …"),
+# und bei langen Zeichenketten wurden nur die ersten 4.096 Zeichen angesehen – Text
+# dahinter ging ungeprueft hinaus. Jetzt muss die GANZE Zeichenkette passen.
+_DATEN_ADRESSE = re.compile(r"data:[A-Za-z0-9.+/-]{1,64}(?:;[A-Za-z0-9.+=-]{1,64}){0,4};base64,"
+                            r"[A-Za-z0-9+/=\r\n]*")
+_DATEN_BILD = re.compile(r"IMAGE_BASE64:[\w./\\-]{0,255}\|[A-Za-z0-9+/=\r\n]+")
+_DATEN_PRAEFIX = re.compile(r"[A-Za-z0-9_./;-]{1,40}[:,]")
 _BASE64 = re.compile(r"[A-Za-z0-9+/=_\-\r\n]+")
 
 
 def ist_daten(s: str) -> bool:
     """Binaerdaten als Text (base64-Bild, Audio, data:-Adresse): kein Lesetext.
-    Ein Token-Muster (``AKIA…``) traefe darin zufaellig und zerstoerte das Bild."""
+    Ein Token-Muster (``AKIA…``) traefe darin zufaellig und zerstoerte das Bild.
+    Nur, wenn die GANZE Zeichenkette aus Kopf und base64 besteht (Q13)."""
     if s.startswith("data:"):
-        return True
+        return bool(_DATEN_ADRESSE.fullmatch(s))
+    if s.startswith("IMAGE_BASE64:"):
+        return bool(_DATEN_BILD.fullmatch(s))
     if len(s) <= _DATEN_PRUEFLAENGE:
         return False
-    kopf = s[:_DATEN_PRUEFLAENGE]
-    # Kurzes Praefix ("IMAGE_BASE64:", "png,") darf davor stehen, danach NUR
-    # base64-Zeichen – minifiziertes JSON ohne Leerzeichen ist Lesetext.
-    m = _DATEN_PRAEFIX.match(kopf)
-    return bool(_BASE64.fullmatch(kopf[m.end():] if m else kopf))
+    # Kurzes Praefix ("png,") darf davor stehen, danach NUR base64-Zeichen bis
+    # zum Ende – minifiziertes JSON ohne Leerzeichen ist Lesetext.
+    m = _DATEN_PRAEFIX.match(s)
+    return bool(_BASE64.fullmatch(s, m.end() if m else 0))
+
+
+# Tiefer verschachtelt wird nicht geprueft, sondern ersetzt (Q13: vorher ging
+# alles ab Ebene 31 ungeprueft hinaus).
+MAX_TIEFE = 30
 
 
 def baum(obj, kanal: str = "", _tiefe: int = 0, betrachter=None):
-    """(Kopie mit allen Zeichenketten geschwaerzt, Anzahl) – fuer Werkzeugargumente, JSON."""
-    if _tiefe > 30:
+    """(Kopie mit allen Zeichenketten geschwaerzt, Anzahl) – fuer Werkzeugargumente, JSON.
+    Auch die SCHLUESSEL von dicts (Q13: ``{"Kennwort: X": 1}``). Was tiefer als
+    ``MAX_TIEFE`` liegt, wird als Ganzes durch ``MARKE`` ersetzt."""
+    if _tiefe > MAX_TIEFE:
+        if isinstance(obj, (str, dict, list, tuple)):
+            return MARKE, 1
         return obj, 0
     if _tiefe == 0:
         betrachter = _betrachter(betrachter)   # einmal je Baum, nicht je Zeichenkette
@@ -432,6 +450,9 @@ def baum(obj, kanal: str = "", _tiefe: int = 0, betrachter=None):
     if isinstance(obj, dict):
         neu, n = {}, 0
         for k, v in obj.items():
+            if isinstance(k, str) and not ist_daten(k):
+                k, m = schwaerzen(k, "", betrachter)
+                n += m
             neu[k], m = baum(v, "", _tiefe + 1, betrachter)
             n += m
     elif isinstance(obj, (list, tuple)):
@@ -500,7 +521,12 @@ AUSNAHMEN_HTTP = re.compile(
     r"^/api/(?:secret/|login|auth/|verify-token|change-password|agent/keys|settings/agentkey"
     r"|profiles/[^/]+/key|dienstzugang/|admin/|broker/|security/|settings(?:/|$)"
     r"|[^/]+/admin(?:/|$)|[^/]+/account(?:/|$)|wissensgraph/zugang)")
+# Bis ANTWORT_MAX wird im Event-Loop geschwaerzt, darueber in einem Thread (der
+# Loop bleibt fuer andere Anfragen frei). Ueber ANTWORT_HART wird die Antwort
+# zurueckgehalten (Q13: vorher ging alles ueber 8 MB ungeprueft hinaus).
 ANTWORT_MAX = 8 * 1024 * 1024
+ANTWORT_HART = 64 * 1024 * 1024
+ZURUECKGEHALTEN = "Antwort zurückgehalten (Data Loss Protection)."
 
 
 def http_pfad_pruefen(pfad: str) -> bool:

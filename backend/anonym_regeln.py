@@ -160,14 +160,178 @@ _GEHEIM_PRAEFIX = re.compile(
     # "eyJ" neu an und las bis zum Ende – 3,3 s)
     r"|(?<![\w\-])eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"
 )
-# Schluessel=Wert: maskiert wird nur der WERT (Gruppe "w").
+# Schluessel=Wert: maskiert wird nur der WERT (Gruppe "w"), Trenner in Gruppe "t".
+# Befund Mythos 5.2 Q13 (2026-12-14): uebliche Schreibweisen gingen im Klartext
+# durch – "**Kennwort:** W" (Markdown), "| Kennwort | W |" (Tabelle),
+# "Kennwort (neu): W" (Zusatz in Klammern), "The password is W". Zwischen Stichwort
+# und Trenner stehen deshalb Auszeichnungszeichen und EIN kurzer Klammerzusatz,
+# hinter dem Trenner nochmals Auszeichnungszeichen. Alle Quantoren gedeckelt
+# (LAUFZEIT oben); die zwei ``\s*`` trennt der Pflicht-Trenner.
+# Grenze um das Stichwort: kein Buchstabe und keine Ziffer, der Unterstrich zaehlt
+# NICHT als Wortzeichen – sonst fielen "__password__ = W", "db_password = W",
+# "MYSQL_PWD=W" durch (``\b`` sieht im Unterstrich ein Wortzeichen). Dazu die
+# Umgebungsvariablen, deren Name das Stichwort ohne Trenner traegt.
 _GEHEIM_SCHLUESSEL = re.compile(
-    r"(?i)\b(?:passwor[dt]|kennwort|passwd|pwd|pw|pass|passphrase|secret|geheimnis|"
+    r"(?i)(?<![^\W_])(?:passwor[dt]|kennwort|passwd|pwd|pw|pass|passphrase|secret|geheimnis|"
     r"client[_-]?secret|api[_-]?key|apikey|access[_-]?key|auth[_-]?token|token|"
-    r"private[_-]?key|pin)\b"
-    r"[\"']?\s*(?:[:=]|=>|\bist\b|\blautet\b)\s*"
+    r"private[_-]?key|pin|pgpassword|sshpass|smbpass)(?![^\W_])"
+    r"[\"'*_`~]{0,4}(?:[ \t]{1,3}\([^()\n]{1,24}\))?[\"'*_`~]{0,4}"
+    r"\s*(?P<t>[:=|]|=>|(?:\bist\b|\bis\b|\blautet\b)(?:[ \t]{0,3}:)?)[*_`~]{0,4}\s*"
     r"(?P<w>\"[^\"\n]{3,}\"|'[^'\n]{3,}'|[^\s\"',;]{3,})"
 )
+# Hinter "ist"/"is" steht oft eine Aussage statt eines Werts ("Kennwort ist
+# abgelaufen", "password is incorrect") – dort gilt nur ein Wert, der mehr als
+# Kleinbuchstaben traegt (Satzzeichen am Ende zaehlen nicht).
+_AUSSAGE_TRENNER = frozenset(("ist", "is"))
+# Kopfzeile einer Markdown-Tabelle: unter ihr steht die Trennzeile "|---|---|";
+# "| Token | Anzahl |" ist eine Spaltenueberschrift, kein Wert.
+_TABELLEN_TRENNZEILE = re.compile(r"[ \t]{0,8}\|?[ \t]{0,8}:?-{3,}")
+# Kennwort direkt am Schalter: "mysql -u root -pGEHEIM" (auch mysqldump/-admin,
+# mariadb). Nur an diese Programme gebunden – "-pXYZ" heisst anderswo anderes
+# (mkdir -p, ssh -p2222). Suche hoechstens 200 Zeichen hinter dem Programmnamen.
+_GEHEIM_SCHALTER = re.compile(
+    r"(?i)\b(?:mysql(?:dump|admin|import|check)?|mariadb(?:-dump|-admin)?)\b"
+    r"[^\n|;&]{0,200}?(?<!\S)-p(?P<w>[^\s\"',;]{3,})"
+)
+# Weitere Programme mit Kennwort am Schalter, je an den Programmnamen gebunden und
+# hoechstens 200 bzw. 300 Zeichen dahinter (wie oben):
+#   sshpass -p W / -pW · ldapsearch & Co. -w W (klein – "-W" fragt nach) ·
+#   redis-cli -a W (bei ldapmodify heisst "-a" "hinzufuegen") · curl/wget
+#   -u benutzer:W, --user=benutzer:W · smbclient & Co. -U benutzer%W.
+_WERT = r"(?P<w>[^\s\"',;]{3,})"
+_SCHALTER_MUSTER = (
+    _GEHEIM_SCHALTER,
+    re.compile(r"(?i)\bsshpass\b[^\n|;&]{0,200}?(?<!\S)-p[ \t]?" + _WERT),
+    re.compile(r"(?i)\bldap(?:search|modify|add|delete|passwd|whoami|compare|modrdn|exop)\b"
+               r"[^\n|;&]{0,200}?(?<!\S)(?-i:-w)[ \t]?" + _WERT),
+    re.compile(r"(?i)\bredis-cli\b[^\n|;&]{0,200}?(?<!\S)(?-i:-a)[ \t]?" + _WERT),
+    re.compile(r"(?i)\b(?:curl|wget)\b[^\n|;&]{0,300}?(?<!\S)(?:-u|--user|--http-user)(?:[ \t]{1,3}|=)?"
+               r"[\"']?[^\s:\"']{1,64}:(?P<w>[^\s\"',;]{3,})"),
+    re.compile(r"(?i)\b(?:smbclient|rpcclient|smbcacls|smbget|smbmap|smbtree|winexe|net)\b"
+               r"[^\n|;&]{0,200}?(?<!\S)(?:-U|--user(?:name)?)(?:[ \t]{1,3}|=)"
+               r"[\"']?[^\s%\"']{1,64}%(?P<w>[^\s\"',;]{3,})"),
+)
+
+# Spaltenwerte unter einer Kennwort-Ueberschrift (Markdown-Tabelle):
+#   | Benutzer | Kennwort |
+#   |----------|----------|
+#   | bert     | W        |
+# Gefunden ueber die Trennzeile (je Zeilenanfang einmal angesetzt, linear); die
+# Kopfzeile darueber nennt die Spalten, jede Datenzeile darunter wird gelesen,
+# bis eine Zeile keinen Zellenstrich mehr traegt.
+_TRENNZEILE_ANFANG = re.compile(r"(?m)^[ \t]{0,8}\|?[ \t]{0,8}:?-{3,}")
+_TRENNZEILE_ZEICHEN = frozenset("|-: \t")
+_KOPF_STICHWORT = re.compile(
+    r"(?i)(?:passwor[dt]|kennwort|passwd|pwd|pw|pass|passphrase|secret|geheimnis|"
+    r"client[_ -]?secret|api[_ -]?key|apikey|access[_ -]?key|auth[_ -]?token|token|"
+    r"private[_ -]?key|pin|zugangsdaten[_ -]?kennwort)"
+    r"(?:[ \t]{1,3}\([^()\n]{1,24}\))?")
+_ZELLE_RAND = " \t*_`~"
+TABELLE_MAX_ZEILEN = 2000
+
+
+def _zellen(text: str, a: int, e: int) -> list[tuple[int, int]]:
+    """Zellen der Zeile ``text[a:e]`` als (start, ende), ohne fuehrenden/
+    schliessenden Strich."""
+    zeile = text[a:e]
+    teile, pos = [], 0
+    i = zeile.find("|")
+    while i >= 0:
+        teile.append((a + pos, a + i))
+        pos = i + 1
+        i = zeile.find("|", pos)
+    teile.append((a + pos, e))
+    if zeile.lstrip().startswith("|"):
+        teile = teile[1:]
+    if zeile.rstrip().endswith("|") and teile:
+        teile = teile[:-1]
+    return teile
+
+
+def tabellen_werte(text: str) -> list[tuple[int, int]]:
+    """Bereiche der Zellen in Spalten mit Kennwort-Ueberschrift."""
+    if "|" not in text or "---" not in text:
+        return []
+    raus: list[tuple[int, int]] = []
+    belegt_bis = 0      # jede Zeile wird hoechstens EINMAL als Datenzeile gelesen
+    for m in _TRENNZEILE_ANFANG.finditer(text):
+        z_a = m.start()
+        if z_a < belegt_bis:
+            continue
+        z_e = text.find("\n", z_a)
+        z_e = len(text) if z_e < 0 else z_e
+        if "|" not in text[z_a:z_e] or not set(text[z_a:z_e]) <= _TRENNZEILE_ZEICHEN:
+            continue
+        if z_a == 0:
+            continue
+        k_e = z_a - 1
+        k_a = text.rfind("\n", 0, k_e) + 1
+        if "|" not in text[k_a:k_e]:
+            continue
+        spalten, nur_zeichenkette = [], set()
+        for i, (a, e) in enumerate(_zellen(text, k_a, k_e)):
+            kopf = text[a:e].strip(_ZELLE_RAND)
+            if _KOPF_STICHWORT.fullmatch(kopf):
+                spalten.append(i)
+                # "| Token | Bedeutung |" erklaert Woerter: unter "Token" zaehlt
+                # nur eine Zelle ohne Leerraum, die mehr als Buchstaben traegt
+                if kopf.lower().startswith("token"):
+                    nur_zeichenkette.add(i)
+        if not spalten:
+            continue
+        pos, n = z_e + 1, 0
+        while pos < len(text) and n < TABELLE_MAX_ZEILEN:
+            d_e = text.find("\n", pos)
+            d_e = len(text) if d_e < 0 else d_e
+            if "|" not in text[pos:d_e]:
+                break
+            zellen = _zellen(text, pos, d_e)
+            for i in spalten:
+                if i < len(zellen):
+                    a, e = zellen[i]
+                    while a < e and text[a] in _ZELLE_RAND:
+                        a += 1
+                    while e > a and text[e - 1] in _ZELLE_RAND:
+                        e -= 1
+                    if e - a < 3:
+                        continue
+                    if i in nur_zeichenkette:
+                        z = text[a:e]
+                        if any(c.isspace() for c in z) or z.isalpha():
+                            continue
+                    raus.append((a, e))
+            pos, n = d_e + 1, n + 1
+        belegt_bis = pos
+    return raus
+
+
+def _schluessel_wert_gilt(text: str, m: re.Match) -> bool:
+    """Ist der Treffer von ``_GEHEIM_SCHLUESSEL`` ein Wert (und keine Aussage
+    oder Spaltenueberschrift)?"""
+    t = m.group("t").lower()
+    # Stichwort als Teil eines Bezeichners ("max_token = 4000", "default_pin: 3"):
+    # eine reine Zahl ist dort eine Einstellung, kein Geheimnis.
+    if m.start() > 0 and text[m.start() - 1] == "_" and m.group("w").strip("\"'").isdigit():
+        return False
+    if t in _AUSSAGE_TRENNER:
+        w = m.group("w").rstrip(".,!?:;")
+        return any(not (c.isalpha() and c.islower()) for c in w)
+    if t == "|":
+        # Nur in einer Tabellenzelle ("| Kennwort | W |"): vor dem Stichwort steht
+        # ein Zellenstrich – "echo $token | grep x" ist eine Pipe, kein Wert.
+        i = m.start() - 1
+        while i >= 0 and m.start() - i <= 16 and text[i] in " \t*_`~":
+            i -= 1
+        if i < 0 or text[i] != "|":
+            return False
+        # Der Wert steht in DERSELBEN Zeile – sonst ist das Stichwort die letzte
+        # Spalte einer Kopfzeile (die Spalte darunter liest ``tabellen_werte``).
+        if "\n" in text[m.end("t"):m.start("w")]:
+            return False
+        nl = text.find("\n", m.end(), m.end() + 4096)
+        if nl >= 0 and _TABELLEN_TRENNZEILE.match(text, nl + 1):
+            return False
+    return True
 # Privater Schluessel: Anfangszeile, Ende hoechstens SCHLUESSEL_MAX dahinter.
 SCHLUESSEL_MAX = 16 * 1024
 _SCHLUESSEL_ANFANG = re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----")
@@ -338,8 +502,12 @@ def finden(text: str, kategorien=KATEGORIEN) -> list[Treffer]:
     if "geheimnis" in kat:
         for a, e in schluesselbloecke(text):
             roh.append(Treffer(a, e, "GEHEIMNIS"))
-        for rx in (_GEHEIM_PRAEFIX, _GEHEIM_SCHLUESSEL, _BEARER, _URL_KENNWORT):
+        for a, e in tabellen_werte(text):
+            roh.append(Treffer(a, e, "GEHEIMNIS"))
+        for rx in (_GEHEIM_PRAEFIX, _GEHEIM_SCHLUESSEL, *_SCHALTER_MUSTER, _BEARER, _URL_KENNWORT):
             for m in rx.finditer(text):
+                if rx is _GEHEIM_SCHLUESSEL and not _schluessel_wert_gilt(text, m):
+                    continue
                 dazu(m, "GEHEIMNIS")
     if "finanz" in kat:
         for m in _IBAN.finditer(text):

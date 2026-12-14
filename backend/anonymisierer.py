@@ -594,8 +594,10 @@ async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
 # die GANZE Zeichenkette eine Bildmarke sein: base64 ohne Leerraum, dessen
 # Anfang als Rasterbild dekodiert. Formen wie im Code erzeugt:
 # ``IMAGE_BASE64:<pfad>|<b64>`` (screenshot.py) und ``data:image/<typ>;base64,<b64>``.
+# Q13 (2026-12-14): der Pfadteil war freier Text bis 1.024 Zeichen – dort ging
+# Klartext auch bei Pflicht hinaus. Jetzt nur Pfadzeichen, hoechstens 255.
 _BILD_RE = re.compile(
-    r"(?:IMAGE_BASE64:[^|\n]{0,1024}\||data:image/[a-z0-9.+-]{1,32};base64,)"
+    r"(?:IMAGE_BASE64:[\w./\\-]{0,255}\||data:image/[a-z0-9.+-]{1,32};base64,)"
     r"(?P<b64>[A-Za-z0-9+/]{16,}={0,2})", re.IGNORECASE)
 _BILD_KOEPFE = (b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"RIFF", b"BM", b"II*\x00", b"MM\x00*",
                 b"\x00\x00\x01\x00")

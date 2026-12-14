@@ -29,21 +29,26 @@ def _decode_body(payload) -> str:
     """Sichtbarer Text einer Nachricht (``backend/mail_sichtbar.py``).
 
     Gibt es einen HTML-Teil, gilt nur er – den zeigt das Mailprogramm; der
-    Nur-Text-Teil daneben darf etwas voellig anderes enthalten. Bei mehreren
-    HTML-Teilen gilt der LETZTE, wie im Mailprogramm (P9)."""
+    Nur-Text-Teil daneben darf etwas voellig anderes enthalten. Welcher Teil
+    der Rumpf ist, entscheidet ``mail_sichtbar.darstellung`` (P9, Q8)."""
     from backend import mail_sichtbar
-    funde = {"text/plain": "", "text/html": ""}
 
-    def _sammeln(teil, tiefe=0):
-        art = str(teil.get("mimeType") or "").lower()
-        daten = (teil.get("body") or {}).get("data", "")
-        if art in funde and daten and (art == "text/html" or not funde[art]) \
-                and not teil.get("filename"):
-            funde[art] = base64.urlsafe_b64decode(daten).decode("utf-8", errors="replace")
-        for t in (teil.get("parts") or []) if tiefe < 20 else []:
-            _sammeln(t, tiefe + 1)
+    def _kopf(teil, name):
+        for h in teil.get("headers") or []:
+            if str(h.get("name", "")).lower() == name:
+                return str(h.get("value", ""))
+        return ""
 
-    _sammeln(payload or {})
+    def _inhalt(teil):
+        daten = ((teil or {}).get("body") or {}).get("data", "")
+        return base64.urlsafe_b64decode(daten).decode("utf-8", errors="replace") if daten else ""
+
+    # Derselbe Rumpf wie im Mailprogramm, dieselbe Regel wie bei IMAP (Q8).
+    h, t = mail_sichtbar.darstellung(
+        payload or {}, lambda x: x.get("mimeType"), lambda x: x.get("parts") or [],
+        lambda x: bool(x.get("filename")) or _kopf(x, "content-disposition").strip().lower()
+        .startswith("attachment"))
+    funde = {"text/html": _inhalt(h), "text/plain": _inhalt(t)}
     e = (mail_sichtbar.aus_html(funde["text/html"]) if funde["text/html"].strip()
          else mail_sichtbar.aus_text(funde["text/plain"]))
     hinweis = mail_sichtbar.hinweis(e)

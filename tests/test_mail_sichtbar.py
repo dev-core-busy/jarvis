@@ -292,7 +292,10 @@ try:
     e = S.aus_html(V)
 finally:
     S._Leser.feed = alt
-check(e.ungeprueft and "Rechnung" in e.text and S.hinweis(e) != "", "scheitert das Lesen, wird es gesagt")
+# Q7 (2026-12-14): eine Ausnahme kann ein Absender herbeifuehren – wie bei der
+# Frist geht dann KEIN Text weiter (bis dahin: ungepruefter Text mit Hinweis).
+check(e.zurueckgehalten and not e.text and not e.verborgen and "nicht übernommen" in S.hinweis(e),
+      "scheitert die Pruefung, geht kein Text weiter (und der Hinweis sagt es)", e)
 
 print("\n── 6. Umgehungen der Haertung (Mythos 5.2, P9) ──")
 # Die Rechenwege selbst. Kein Abbruch bei Fehlschlag: ein Rechner, der immer
@@ -449,6 +452,225 @@ for name, html in {
     S._aus_html_direkt(html)
     d = time.process_time() - t0
     check(d < 10, f"{name}: {d:.2f} s", f"{d:.2f}")
+
+print("\n── 7. Befunde Q7–Q9 (Mythos 5.2, 2026-12-14) ──")
+# Q7: der nachgestellte Fall. ``font:1.2.3 x`` ist ungueltig (faellt weg); ein
+# ueberlanger Wert wird nicht geprueft und erreicht die Auswertung – dort darf
+# er nicht werfen.
+for name, html in {
+    "font:1.2.3 x (Befund)": f'<div style="display:none">{G}</div><i style="font:1.2.3 x"></i>',
+    "font:1.2.3 mit ueberlangem Wert": f'<div style="display:none">{G}</div><i style="font:1.2.3 x'
+                                       + " y" * S.WERT_MAX + '">z</i>',
+}.items():
+    e = S._aus_html_direkt(V + html)
+    check(G not in e.text and "Rechnung" in e.text and not e.zurueckgehalten and not e.ungeprueft,
+          "Q7 " + name + ": geprueft, Versteck weg", repr(e)[:160])
+
+Q9_VERSTECKE = {
+    # ungueltige spaetere Angabe: die fruehere gilt
+    "display:none;display:foo": f'<div style="display:none;display:foo">{G}</div>',
+    "font-size:0;font-size:foo": f'<span style="font-size:0;font-size:foo">{G}</span>',
+    "font-size:0;font-size:-5px": f'<span style="font-size:0;font-size:-5px">{G}</span>',
+    "opacity:0;opacity:foo": f'<span style="opacity:0;opacity:foo">{G}</span>',
+    "visibility:hidden;visibility:foo": f'<span style="visibility:hidden;visibility:foo">{G}</span>',
+    "color:#fff;color:#00": f'<span style="color:#fff;color:#00">{G}</span>',
+    "color:#fff;color:foo": f'<span style="color:#fff;color:foo">{G}</span>',
+    "color:#fff;color:#000 #000": f'<span style="color:#fff;color:#000 #000">{G}</span>',
+    "Hintergrund ungueltig ueberschrieben": f'<div style="background:#fff;background:#000 quatsch">'
+                                            f'<span style="color:#fff">{G}</span></div>',
+    "font ohne Familie ueberschreibt nicht": f'<span style="font-size:0;font:12px">{G}</span>',
+    "Regel mit ungueltigem Wert": f'<style>.x{{display:none}} .x{{display:blok}}</style><p class=x>{G}</p>',
+    "overflow ungueltig ueberschrieben": f'<div style="height:0;overflow:hidden;overflow:nix">{G}</div>',
+    "display aus env()": f'<div style="display:env(x, none)">{G}</div>',
+    "visibility aus nicht aufloesbarem var()": f'<div style="visibility:var(--nix)">{G}</div>',
+    # ungewisse Geltung: nur wo sie versteckt
+    ":not() hebt nicht auf": f'<style>.x{{display:none}} .x:not(.x){{display:block}}</style><p class=x>{G}</p>',
+    ":is() hebt nicht auf": f'<style>.x{{display:none}} p:is(.y){{display:block!important}}</style><p class=x>{G}</p>',
+    "Geschwister hebt nicht auf": f'<style>.x{{display:none}} .a + .x{{display:block}}</style><p class=a></p><p class=x>{G}</p>',
+    "@supports (nix:1) hebt nicht auf": f'<style>.x{{display:none}} @supports (nix:1){{.x{{display:block}}}}</style><p class=x>{G}</p>',
+    "@container hebt nicht auf": f'<style>.x{{display:none}} @container (min-width:1px){{.x{{display:block}}}}</style><p class=x>{G}</p>',
+    "@scope hebt nicht auf": f'<style>.x{{display:none}} @scope (body){{.x{{display:block}}}}</style><p class=x>{G}</p>',
+    "@layer hebt nicht auf": f'<style>.x{{display:none}} @layer a{{p.x{{display:block}}}}</style><p class=x>{G}</p>',
+    "unbekannte @media-Bedingung hebt nicht auf": f'<style>.x{{display:none}} @media (min-aspect-ratio:1/99){{.x{{display:block}}}}</style><p class=x>{G}</p>',
+    "@supports versteckt": f'<style>@supports (display:grid){{.x{{display:none}}}}</style><p class=x>{G}</p>',
+    ":nth-child versteckt": f'<style>p.x:nth-child(2){{color:#fff}}</style><p class=x>{G}</p>',
+    "Geschwister versteckt": f'<style>.a ~ .x{{font-size:0}}</style><p class=a></p><p class=x>{G}</p>',
+    "unbekannte @media-Bedingung versteckt": f'<style>@media (min-aspect-ratio:1/99){{.x{{opacity:0}}}}</style><p class=x>{G}</p>',
+    # Verschachtelung
+    "Deklaration hinter verschachtelter Regel": f'<style>.x{{.zz{{}} display:none}}</style><p class=x>{G}</p>',
+    "Deklaration hinter verschachtelter Regel (inline)": f'<p style="color:red; .zz{{}} display:none">{G}</p>',
+    "verschachtelte Regel versteckt": f'<style>.p{{ .x{{display:none}} }}</style><div class=p><p class=x>{G}</p></div>',
+    "verschachtelte Regel mit &": f'<style>.x{{ &.y{{opacity:0}} }}</style><p class="x y">{G}</p>',
+    "verschachteltes @media versteckt": f'<style>.x{{ @media screen{{display:none}} }}</style><p class=x>{G}</p>',
+    # Ausschneiden
+    "clip-path:polygon": f'<div style="clip-path:polygon(0 0, 0 0, 0 0)">{G}</div>',
+    "clip-path:circle(1px)": f'<div style="clip-path:circle(1px)">{G}</div>',
+    "clip-path:inset(0 0 99% 0)": f'<div style="clip-path:inset(0 0 99% 0)">{G}</div>',
+    "clip-path:inset(50%)": f'<div style="clip-path:inset(50%)">{G}</div>',
+    "clip-path:url()": f'<div style="clip-path:url(#x)">{G}</div>',
+    "mask-image": f'<div style="mask-image:linear-gradient(transparent, transparent)">{G}</div>',
+    "-webkit-mask": f'<div style="-webkit-mask:url(#m)">{G}</div>',
+    "clip:rect(1px,1px,1px,1px)": f'<div style="position:absolute;clip:rect(1px,1px,1px,1px)">{G}</div>',
+    "clip:rect(0 0 0 0)": f'<div style="position:absolute;clip:rect(0 0 0 0)">{G}</div>',
+    "clip:rect unlesbar": f'<div style="position:absolute;clip:rect(a,b,c,d)">{G}</div>',
+    "height:2px;overflow:hidden": f'<div style="height:2px;overflow:hidden">{G}</div>',
+    "max-height:5px;overflow:hidden": f'<div style="max-height:5px;overflow:hidden">{G}</div>',
+    "width:3px;overflow:clip": f'<div style="width:3px;overflow:clip">{G}</div>',
+    # logische Eigenschaften
+    "block-size:0;overflow:hidden": f'<div style="block-size:0;overflow:hidden">{G}</div>',
+    "max-inline-size:1px;overflow:hidden": f'<div style="max-inline-size:1px;overflow:hidden">{G}</div>',
+    "overflow-block:hidden": f'<div style="height:0;overflow-block:hidden">{G}</div>',
+    "inset-inline-start:-9999px": f'<div style="position:absolute;inset-inline-start:-9999px">{G}</div>',
+    "inset:0 0 0 -9999px": f'<div style="position:absolute;inset:0 0 0 -9999px">{G}</div>',
+    "inset:-9999px": f'<div style="position:absolute;inset:-9999px">{G}</div>',
+    "inset-block:-9999px": f'<div style="position:absolute;inset-block:-9999px">{G}</div>',
+    "margin-inline-start:-9999px": f'<div style="margin-inline-start:-9999px">{G}</div>',
+    "margin-inline:-9999px 0": f'<div style="margin-inline:-9999px 0">{G}</div>',
+    "margin-block-start:-9999px": f'<div style="margin-block-start:-9999px">{G}</div>',
+    # SVG
+    "SVG-<text>": f'<svg><text x="-9999">{G}</text></svg>',
+    "SVG-<foreignObject>": f'<svg><foreignObject><p>{G}</p></foreignObject></svg>',
+}
+for name, html in Q9_VERSTECKE.items():
+    e = S.aus_html(V + html)
+    check(G not in e.text and "Rechnung" in e.text and not e.ungeprueft and not e.zurueckgehalten,
+          "Q9 Versteck: " + name, repr(e)[:160])
+
+Q9_SICHTBAR = {
+    "gueltige spaetere Angabe gilt": f'<div style="display:none;display:block">{G}</div>',
+    "display in zwei Woertern": f'<div style="display:none;display:block flow">{G}</div>',
+    "Kurzform font gueltig": f'<span style="font-size:0;font:italic bold 14px/1.4 Arial, sans-serif">{G}</span>',
+    "Kurzform font Systemschrift": f'<span style="font:menu">{G}</span>',
+    "Systemfarbe graytext": f'<span style="color:#fff;color:graytext">{G}</span>',
+    "Systemfarbe buttontext": f'<span style="color:#fff;color:buttontext">{G}</span>',
+    "Hintergrund-Kurzform gueltig": f'<div style="background:#003366 no-repeat center"><span style="color:#fff">{G}</span></div>',
+    "Hintergrund mit Bild und Groesse": f'<div style="background:#fff url(cid:x) no-repeat 0 0 / cover"><span style="color:#222">{G}</span></div>',
+    "sichere Regel hebt auf": f'<style>.x{{display:none}} p.x{{display:block}}</style><p class=x>{G}</p>',
+    "bekannt wahre @media hebt auf": f'<style>.x{{display:none}} @media screen and (min-width:300px){{.x{{display:block}}}}</style><p class=x>{G}</p>',
+    "ungewisse Regel, die nichts versteckt": f'<style>p:first-child{{color:#333}}</style><p>{G}</p>',
+    "verschachtelte Regel dunkel": f'<style>.p{{ .x{{color:#222}} }}</style><div class=p><p class=x>{G}</p></div>',
+    "Deklaration vor verschachtelter Regel": f'<style>.x{{color:#222; .y{{display:none}}}}</style><p class=x>{G}</p>',
+    "clip-path:inset(0 round 8px)": f'<div style="clip-path:inset(0 round 8px)">{G}</div>',
+    "clip-path:none": f'<div style="clip-path:none">{G}</div>',
+    "clip:auto": f'<div style="position:absolute;clip:auto">{G}</div>',
+    "clip:rect breit genug": f'<div style="position:absolute;clip:rect(0, 500px, 100px, 0)">{G}</div>',
+    "clip:rect mit auto": f'<div style="position:absolute;clip:rect(auto, auto, auto, auto)">{G}</div>',
+    "mask:none": f'<div style="mask:none">{G}</div>',
+    "Kasten hoch genug mit overflow": f'<div style="height:40px;overflow:hidden">{G}</div>',
+    "block-size gross genug": f'<div style="block-size:100px;overflow:hidden">{G}</div>',
+    "inset:0": f'<div style="position:absolute;inset:0">{G}</div>',
+    "margin-inline:auto": f'<div style="margin-inline:auto;max-inline-size:600px">{G}</div>',
+    "nach geschlossenem SVG": f'<svg><text>x</text></svg>{G}',
+    "Semikolon in Anfuehrungszeichen trennt nicht": f'<span style="font-family:\'a;color:#fff\'">{G}</span>',
+}
+for name, html in Q9_SICHTBAR.items():
+    e = S.aus_html(V + html)
+    check(G in e.text and "Rechnung" in e.text, "Q9 sichtbar: " + name, repr(e)[:160])
+
+# Die Rechenwege der Pruefung direkt (eine Stelle, die immer verwirft oder
+# immer annimmt, faellt so unabhaengig von den Mails oben auf).
+check(S._gueltig("display", "block") and not S._gueltig("display", "foo")
+      and S._gueltig("display", "env(x)") and not S._gueltig("color", "#00")
+      and S._gueltig("color", "graytext") and not S._gueltig("font", "1.2.3 x")
+      and S._gueltig("font", "bold 12px/1.5 Arial") and not S._gueltig("font-size", "-1px"),
+      "Gueltigkeit: Stichproben")
+check(S._medien_trifft("screen") is True and S._medien_trifft("print") is False
+      and S._medien_trifft("(max-width:600px)") is False and S._medien_trifft("(min-aspect-ratio:1/99)") is None
+      and S._medien_trifft("print, (min-aspect-ratio:1/9)") is None,
+      "@media: wahr, falsch, ungewiss",
+      [S._medien_trifft(x) for x in ("screen", "print", "(max-width:600px)", "(min-aspect-ratio:1/99)")])
+check(S.deklarationen("block-size:0;inset:1px 2px") == [("height", "0", False), ("top", "1px", False),
+      ("right", "2px", False), ("bottom", "1px", False), ("left", "2px", False)],
+      "logische Eigenschaften auf physische abgebildet", S.deklarationen("block-size:0;inset:1px 2px"))
+
+# Q8: der Rumpf, den der Empfaenger sieht – nicht ein Anhang.
+import email.mime.message  # noqa: E402
+
+
+def mime_lesen(m):
+    m["From"], m["To"], m["Subject"], m["Message-ID"] = ("k@beispiel.de", "a@beispiel.de", "R", "<2@x>")
+    roh = email.message_from_bytes(m.as_bytes()).as_bytes()
+    i = MC._Imap.__new__(MC._Imap)
+    i._waehlen = lambda o, schreibbar=True: (types.SimpleNamespace(
+        uid=lambda *a: ("OK", [(b"1", roh)])), "INBOX")
+    return i.lesen("1")
+
+
+RUMPF, ANHANG = V, f"<p>{G} aus dem Anhang</p>"
+try:
+    faelle = {}
+    m = MIMEMultipart("mixed")
+    m.attach(MIMEText(RUMPF, "html", "utf-8"))
+    m.attach(MIMEText(ANHANG, "html", "utf-8"))
+    faelle["namenloser HTML-Teil hinter dem Rumpf"] = mime_lesen(m)
+    m = MIMEMultipart("mixed")
+    m.attach(MIMEText(RUMPF, "html", "utf-8"))
+    a = MIMEText(ANHANG, "html", "utf-8")
+    a["Content-Disposition"] = "attachment"
+    m.attach(a)
+    faelle["HTML-Anhang ohne Dateinamen"] = mime_lesen(m)
+    m = MIMEMultipart("mixed")
+    a = MIMEText(ANHANG, "html", "utf-8")
+    a["Content-Disposition"] = "attachment"
+    m.attach(a)
+    m.attach(MIMEText(RUMPF, "html", "utf-8"))
+    faelle["Anhang VOR dem Rumpf"] = mime_lesen(m)
+    m = MIMEMultipart("mixed")
+    alt_teil = MIMEMultipart("alternative")
+    alt_teil.attach(MIMEText("Rechnung als Text", "plain", "utf-8"))
+    alt_teil.attach(MIMEText(RUMPF, "html", "utf-8"))
+    m.attach(alt_teil)
+    eml = MIMEMultipart("alternative")
+    eml.attach(MIMEText(ANHANG, "html", "utf-8"))
+    m.attach(email.mime.message.MIMEMessage(eml))
+    faelle["angehaengte .eml"] = mime_lesen(m)
+    # Dort, wo sie sonst GEWAENNE: als letzte Fassung in ``alternative`` – nur
+    # so misst der Fall, dass nicht in die Nachricht abgestiegen wird.
+    m = MIMEMultipart("alternative")
+    m.attach(MIMEText(RUMPF, "html", "utf-8"))
+    eml = MIMEMultipart("alternative")
+    eml.attach(MIMEText(ANHANG, "html", "utf-8"))
+    m.attach(email.mime.message.MIMEMessage(eml))
+    faelle[".eml als letzte Fassung in alternative"] = mime_lesen(m)
+    m = MIMEMultipart("mixed")
+    m.attach(MIMEText("Rechnung als reiner Text", "plain", "utf-8"))
+    m.attach(MIMEText(ANHANG, "html", "utf-8"))
+    faelle["Textrumpf, danach namenloser HTML-Teil"] = mime_lesen(m)
+except Exception as x:  # noqa: BLE001
+    print(f"ABBRUCH: Q8-Messaufbau laeuft nicht: {type(x).__name__}: {x}")
+    sys.exit(2)
+for name, n in faelle.items():
+    check("Rechnung" in n.text and G not in n.text and G not in n.verborgen, "Q8 IMAP: " + name, n.text[:120])
+
+
+def gteil(art, inhalt=None, teile=None, **k):
+    d = {"mimeType": art}
+    if inhalt is not None:
+        d["body"] = b64(inhalt)
+    if teile is not None:
+        d["parts"] = teile
+    d.update(k)
+    return d
+
+
+GF = {
+    "namenloser HTML-Teil hinter dem Rumpf": gteil("multipart/mixed", teile=[
+        gteil("text/html", RUMPF), gteil("text/html", ANHANG)]),
+    "HTML-Anhang ohne Dateinamen": gteil("multipart/mixed", teile=[
+        gteil("text/html", RUMPF),
+        gteil("text/html", ANHANG, headers=[{"name": "Content-Disposition", "value": "attachment"}])]),
+    "angehaengte .eml": gteil("multipart/mixed", teile=[
+        gteil("multipart/alternative", teile=[gteil("text/plain", "x"), gteil("text/html", RUMPF)]),
+        gteil("message/rfc822", teile=[gteil("text/html", ANHANG)])]),
+    "Anhang ohne Dateinamen VOR dem Rumpf": gteil("multipart/mixed", teile=[
+        gteil("text/html", ANHANG, headers=[{"name": "Content-Disposition", "value": "attachment"}]),
+        gteil("text/html", RUMPF)]),
+    ".eml als letzte Fassung in alternative": gteil("multipart/alternative", teile=[
+        gteil("text/html", RUMPF), gteil("message/rfc822", teile=[gteil("text/html", ANHANG)])]),
+}
+for name, payload in GF.items():
+    g = GG._decode_body(payload)
+    check("Rechnung" in g and G not in g, "Q8 Gmail: " + name, g[:120])
 
 print(f"\n{_ok} OK, {_fail} FAIL")
 sys.exit(1 if _fail else 0)

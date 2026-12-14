@@ -51,6 +51,19 @@ gilt bei einer Eigenschaft, die ueber Sichtbarkeit entscheidet, als UNSICHTBAR.
 Massstab bzw. Verschiebung ein; Inhalte, die kein Browser zeigt (``<rp>``,
 ``<meter>``, ``<progress>``, ``<desc>`` u. a. in SVG/MathML), gelten als stumm.
 
+WIE DER BROWSER VERWERFEN, IM ZWEIFEL VERSTECKEN (Befunde Mythos 5.2, Q7–Q9,
+2026-12-14): eine Ausnahme beim Pruefen gab den Text UNGEPRUEFT weiter – jetzt
+wird er zurueckgehalten wie bei der Frist. Eine ungueltige Angabe
+(``display:none;display:foo``) ueberschrieb die gueltige davor – jetzt wird sie
+verworfen (``_gueltig``). Regeln, deren Geltung das Modul nicht nachrechnet
+(``:not()``, Geschwister, ``@supports``/``@container``/``@scope``/``@layer``,
+unbekannte @media-Bedingungen, verschachtelte Regeln), galten immer und hoben
+so Verstecke auf – jetzt gelten sie nur, wo sie verstecken. Dazu: Deklarationen
+hinter einer verschachtelten Regel, logische Eigenschaften (``block-size``,
+``inset``), ``clip``/``clip-path``/Masken, eine Abschneidehoehe relativ zur
+Schrift und Text in SVG (stumm). Welcher MIME-Teil der Rumpf ist, entscheidet
+``darstellung`` (Anhaenge und angehaengte Nachrichten nie).
+
 Nur Standardbibliothek, ohne Postfach pruefbar (``tests/test_mail_sichtbar.py``).
 """
 
@@ -130,8 +143,9 @@ def hinweis(e: "Ergebnis") -> str:
     if e.ungeprueft:
         teile.append("der Text konnte nicht auf unsichtbare Stellen geprüft werden")
     if e.zurueckgehalten:
-        teile.append("die Nachricht war zu aufwendig auf unsichtbare Stellen zu prüfen, ihr Text "
-                     "wurde deshalb nicht übernommen – bitte im Mailprogramm lesen")
+        teile.append("die Nachricht ließ sich nicht auf unsichtbare Stellen prüfen (zu aufwendig "
+                     "oder nicht lesbar), ihr Text wurde deshalb nicht übernommen – bitte im "
+                     "Mailprogramm lesen")
     return "; ".join(teile)
 
 
@@ -188,8 +202,20 @@ for _z in (
         "mediumorchid ba55d3|orchid da70d6|violet ee82ee|plum dda0dd|thistle d8bfd8|fuchsia ff00ff|"
         "magenta ff00ff|hotpink ff69b4|deeppink ff1493|pink ffc0cb|lightpink ffb6c1|"
         "palevioletred db7093|mediumvioletred c71585|"
-        # Systemfarben, wie ein heller Arbeitsplatz sie zeigt (Outlook schreibt sie)
-        "window ffffff|windowtext 000000|canvas ffffff|canvastext 000000").split("|"):
+        # Systemfarben, wie ein heller Arbeitsplatz sie zeigt (Outlook schreibt sie).
+        # VOLLSTAENDIG (Q9): seit ungueltige Werte verworfen werden, waere eine
+        # fehlende Systemfarbe "ungueltig" – und die Angabe davor bliebe stehen.
+        "window ffffff|windowtext 000000|canvas ffffff|canvastext 000000|"
+        "buttonface f0f0f0|buttontext 000000|buttonborder 767676|field ffffff|fieldtext 000000|"
+        "graytext 6d6d6d|highlight 0078d7|highlighttext ffffff|linktext 0000ee|"
+        "visitedtext 551a8b|activetext ff0000|mark ffff00|marktext 000000|"
+        "selecteditem 0078d7|selecteditemtext ffffff|accentcolor 0078d7|accentcolortext ffffff|"
+        "activeborder ffffff|activecaption ffffff|appworkspace ffffff|background ffffff|"
+        "buttonhighlight f0f0f0|buttonshadow f0f0f0|captiontext 000000|inactiveborder ffffff|"
+        "inactivecaption ffffff|inactivecaptiontext 6d6d6d|infobackground ffffff|"
+        "infotext 000000|menu ffffff|menutext 000000|scrollbar ffffff|threeddarkshadow 767676|"
+        "threedface f0f0f0|threedhighlight 767676|threedlightshadow 767676|"
+        "threedshadow 767676|windowframe 767676").split("|"):
     _n, _h = _z.split()
     _NAMEN[_n] = tuple(int(_h[_i:_i + 2], 16) for _i in (0, 2, 4)) + (1.0,)
 
@@ -646,7 +672,169 @@ _EIGENSCHAFTEN = {
     "max-width", "overflow", "overflow-x", "overflow-y", "position", "left", "top", "right",
     "bottom", "text-indent", "margin", "margin-left", "margin-top", "clip", "clip-path",
     "transform", "filter", "content-visibility", "-webkit-text-fill-color", "white-space",
-    "zoom", "scale", "translate", "rotate"}
+    "zoom", "scale", "translate", "rotate",
+    # Masken schneiden wie clip-path (Q9)
+    "mask", "mask-image", "-webkit-mask", "-webkit-mask-image"}
+
+# Logische Eigenschaften (Q9): ``block-size:0;overflow:hidden`` versteckt wie
+# ``height:0``. Abgebildet fuer waagrechte Schrift; die Schwellen gelten in beide
+# Richtungen gleich (Breite wie Hoehe, links wie rechts), eine andere
+# Schreibrichtung aendert das Urteil deshalb nicht.
+_LOGISCH = {
+    "block-size": "height", "inline-size": "width", "max-block-size": "max-height",
+    "max-inline-size": "max-width", "inset-block-start": "top", "inset-block-end": "bottom",
+    "inset-inline-start": "left", "inset-inline-end": "right",
+    "margin-block-start": "margin-top", "margin-inline-start": "margin-left",
+    "overflow-block": "overflow-y", "overflow-inline": "overflow-x"}
+# Kurzformen: Wert-Stuecke -> physische Eigenschaften (wie bei ``margin``).
+_KURZ = {
+    "inset": ("top", "right", "bottom", "left"),
+    "inset-block": ("top", "bottom"), "inset-inline": ("left", "right"),
+    "margin-block": ("margin-top",), "margin-inline": ("margin-left",)}
+
+_GLOBAL = {"inherit", "initial", "unset", "revert", "revert-layer"}
+_ZAHL = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?")
+_DISPLAY = {
+    "none", "contents", "block", "inline", "inline-block", "flex", "inline-flex", "grid",
+    "inline-grid", "table", "inline-table", "table-row-group", "table-header-group",
+    "table-footer-group", "table-row", "table-cell", "table-column-group", "table-column",
+    "table-caption", "list-item", "flow", "flow-root", "run-in", "ruby", "ruby-base",
+    "ruby-text", "ruby-base-container", "ruby-text-container", "math", "-webkit-box",
+    "-webkit-inline-box", "-ms-flexbox", "-ms-inline-flexbox", "-ms-grid", "-moz-box"}
+_GROESSEN_WORT = {"auto", "min-content", "max-content", "fit-content", "stretch",
+                  "-webkit-fill-available", "-moz-available", "-webkit-min-content",
+                  "-webkit-max-content", "-moz-min-content", "-moz-max-content"}
+_UEBERLAUF = {"visible", "hidden", "clip", "scroll", "auto", "overlay"}
+_WEISSRAUM = {"normal", "pre", "nowrap", "pre-wrap", "pre-line", "break-spaces", "collapse",
+              "preserve", "preserve-breaks", "preserve-spaces", "wrap", "discard",
+              "trim-inner", "discard-before", "discard-after"}
+_KASTEN = {"margin-box", "border-box", "padding-box", "content-box", "fill-box", "stroke-box",
+           "view-box"}
+_SCHRIFT_SYSTEM = {"caption", "icon", "menu", "message-box", "small-caption", "status-bar"}
+_SCHRIFT_VOR = {"normal", "italic", "oblique", "small-caps", "bold", "bolder", "lighter",
+                "ultra-condensed", "extra-condensed", "condensed", "semi-condensed",
+                "semi-expanded", "expanded", "extra-expanded", "ultra-expanded"}
+_GRUND_WORT = {"none", "left", "right", "top", "bottom", "center", "repeat", "repeat-x",
+               "repeat-y", "no-repeat", "space", "round", "scroll", "fixed", "local", "auto",
+               "cover", "contain", "border-box", "padding-box", "content-box", "text", "/", ","}
+
+
+def _ist_laenge(w: str, negativ: bool = True) -> bool:
+    px = laenge(w, 16.0, 100.0)
+    return px is not None and (negativ or px >= 0)
+
+
+def _ist_zahl(w: str, prozent: bool = True) -> bool:
+    if prozent and w.endswith("%"):
+        w = w[:-1]
+    return bool(_ZAHL.fullmatch(w))
+
+
+def _schrift_kurz_gueltig(w: str) -> bool:
+    """``font``: ``[stil variante gewicht breite] groesse[/zeile] familie`` oder
+    eine Systemschrift."""
+    if w in _SCHRIFT_SYSTEM:
+        return True
+    t = _stuecke(re.sub(r"\s*/\s*", "/", w))
+    for i, x in enumerate(t):
+        groesse, _, zeile = x.partition("/")
+        if groesse in _GROESSEN or groesse in ("smaller", "larger") \
+                or ((not _ZAHL.fullmatch(groesse) or float(groesse) == 0) and _ist_laenge(groesse, False)):
+            if zeile and not (zeile == "normal" or _ist_zahl(zeile) or _ist_laenge(zeile, False)):
+                return False
+            return i + 1 < len(t)          # dahinter muss eine Familie stehen
+        if not (x in _SCHRIFT_VOR or (_ZAHL.fullmatch(x) and 1 <= float(x) <= 1000)
+                or _winkel(x) is not None and x[-1:].isalpha()):
+            return False
+    return False
+
+
+def _grund_gueltig(w: str) -> bool:
+    """``background``-Kurzform: jedes Stueck muss ein Baustein sein, eine Farbe
+    hoechstens einmal und nur in der letzten Ebene."""
+    ebenen = [e for e in re.split(r",(?![^(]*\))", w)]
+    for n, ebene in enumerate(ebenen):
+        farben = 0
+        for x in _stuecke(ebene.replace("/", " / ")):
+            if x in _GRUND_WORT or "(" in x or _ist_laenge(x):
+                continue
+            if x == "currentcolor" or farbe(x) is not None:
+                farben += 1
+                if farben > 1 or n < len(ebenen) - 1:
+                    return False
+                continue
+            return False
+    return True
+
+
+def _gueltig(n: str, w: str) -> bool:
+    """Ist der Wert fuer die Eigenschaft gueltig? Ein Browser VERWIRFT eine
+    ungueltige Deklaration – die fruehere bleibt stehen (Q9: mit
+    ``display:none;display:foo`` galt die zweite, und der Text als sichtbar).
+
+    Werte mit einer Funktion (``calc()``, ``env()``, unbekannte) gelten hier als
+    gueltig: die Auswertung darunter behandelt, was sie nicht ausrechnen kann,
+    als unsichtbar – verworfen haette sie eine versteckende Angabe davor
+    wieder freigegeben UND eine gueltige versteckende uebergangen."""
+    if not w:
+        return False
+    if w in _GLOBAL or "(" in w:
+        return True
+    t = w.split()
+    if n == "display":
+        return 0 < len(t) <= 3 and all(x in _DISPLAY for x in t)
+    if n == "visibility":
+        return w in ("visible", "hidden", "collapse")
+    if n == "opacity":
+        return _ist_zahl(w)
+    if n == "font-size":
+        return w in _GROESSEN or w in ("smaller", "larger", "math") or _ist_laenge(w, False)
+    if n == "font":
+        return _schrift_kurz_gueltig(w)
+    if n in ("color", "-webkit-text-fill-color", "background-color"):
+        return w == "currentcolor" or farbe(w) is not None
+    if n == "background":
+        return _grund_gueltig(w)
+    if n == "background-image":
+        return w == "none"
+    if n == "mso-hide":
+        return w in ("all", "none")
+    if n in ("height", "width", "max-height", "max-width"):
+        return w in _GROESSEN_WORT or (w == "none" and n.startswith("max-")) or _ist_laenge(w, False)
+    if n == "overflow":
+        return 0 < len(t) <= 2 and all(x in _UEBERLAUF for x in t)
+    if n in ("overflow-x", "overflow-y"):
+        return w in _UEBERLAUF
+    if n == "position":
+        return w in ("static", "relative", "absolute", "fixed", "sticky", "-webkit-sticky")
+    if n in ("left", "top", "right", "bottom", "margin-left", "margin-top"):
+        return w == "auto" or _ist_laenge(w)
+    if n == "margin":
+        return 0 < len(t) <= 4 and all(x == "auto" or _ist_laenge(x) for x in t)
+    if n == "text-indent":
+        return sum(1 for x in t if _ist_laenge(x)) == 1 \
+            and all(_ist_laenge(x) or x in ("hanging", "each-line") for x in t)
+    if n == "clip":
+        return w == "auto"
+    if n == "clip-path":
+        return w == "none" or all(x in _KASTEN for x in t)
+    if n in ("transform", "filter"):
+        return w == "none"
+    if n == "content-visibility":
+        return w in ("visible", "hidden", "auto")
+    if n == "white-space":
+        return all(x in _WEISSRAUM for x in t)
+    if n == "zoom":
+        return w in ("normal", "reset") or (_ist_zahl(w) and not w.startswith("-"))
+    if n == "scale":
+        return w == "none" or (0 < len(t) <= 3 and all(_ist_zahl(x) for x in t))
+    if n == "translate":
+        return w == "none" or (0 < len(t) <= 3 and all(_ist_laenge(x) for x in t))
+    if n == "rotate":
+        return w == "none" or (0 < len(t) <= 4 and _winkel(t[-1]) is not None
+                               and all(x in ("x", "y", "z") or _ist_zahl(x, False) for x in t[:-1]))
+    # Masken: jede Angabe ausser ``none`` versteckt ohnehin.
+    return True
 
 
 def _entkommen(css: str) -> str:
@@ -661,25 +849,60 @@ def _entkommen(css: str) -> str:
     return re.sub(r"\\(?:([0-9a-fA-F]{1,6})\s?|([^\n]))", h, css) if "\\" in css else css
 
 
-def deklarationen(css: str) -> list:
-    """``[(name, wert, wichtig)]`` aus einem Deklarationsblock."""
-    raus = []
-    css = _entkommen(re.sub(r"/\*.*?(?:\*/|\Z)", "", str(css or ""), flags=re.S))
-    # Am Semikolon trennen, aber nicht in Klammern (url(data:…;base64,…)).
-    tiefe, teil, teile = 0, [], []
-    for c in css:
-        if c == "(":
+def _rumpf_zerlegen(css: str):
+    """``([deklaration, …], [(kopf, rumpf), …])`` – ein Block wie der Browser
+    ihn liest: am Semikolon getrennt, aber nicht in Klammern oder Anfuehrungs-
+    zeichen; ein ``{…}``-Block darin ist eine VERSCHACHTELTE Regel (CSS Nesting)
+    mit dem Text seit dem letzten ``;`` als Kopf. Was danach steht, ist wieder
+    eine Deklaration (Q9: ``.x{.y{} display:none}`` – bis dahin las das Modul
+    ``.y{} display`` als Namen und verwarf die Angabe). Ein Durchgang, linear."""
+    teile, innen, anfang, i, tiefe, zeichen, n = [], [], 0, 0, 0, "", len(css)
+    while i < n:
+        c = css[i]
+        if c == "\\":
+            i += 2
+            continue
+        if zeichen:
+            if c == zeichen or c == "\n":
+                zeichen = ""
+        elif c in "\"'":
+            zeichen = c
+        elif c == "(":
             tiefe += 1
         elif c == ")":
             tiefe = max(0, tiefe - 1)
-        if c == ";" and not tiefe:
-            teile.append("".join(teil))
-            teil = []
-        else:
-            teil.append(c)
-    teile.append("".join(teil))
+        elif c == ";" and not tiefe:
+            teile.append(css[anfang:i])
+            anfang = i + 1
+        elif c == "{" and not tiefe:
+            kopf, ebene, j = css[anfang:i], 1, i + 1
+            while j < n and ebene:
+                if css[j] == "{":
+                    ebene += 1
+                elif css[j] == "}":
+                    ebene -= 1
+                j += 1
+            innen.append((kopf.strip(), css[i + 1:j - 1] if not ebene else css[i + 1:]))
+            anfang = i = j
+            tiefe = 0
+            continue
+        elif c == "}":
+            teile.append(css[anfang:i])
+            anfang = i + 1
+        i += 1
+    teile.append(css[anfang:])
+    return teile, innen
+
+
+def deklarationen(css: str) -> list:
+    """``[(name, wert, wichtig)]`` aus einem Deklarationsblock – nur gueltige
+    Angaben (eine ungueltige verwirft der Browser, die fruehere gilt weiter),
+    logische Eigenschaften auf die physischen abgebildet (Q9)."""
+    raus = []
+    css = re.sub(r"/\*.*?(?:\*/|\Z)", "", str(css or ""), flags=re.S)
+    teile, _ = _rumpf_zerlegen(css)
     for t in teile:
-        n, trenner, w = t.partition(":")
+        n, trenner, w = _entkommen(t).partition(":")
         n = n.strip()
         # Eigene Eigenschaften unterscheiden Gross- und Kleinschreibung (P9):
         # ``--A`` und ``--a`` sind zwei Namen, zusammengelegt waere die Reihenfolge
@@ -687,59 +910,128 @@ def deklarationen(css: str) -> list:
         eigene = n.startswith("--") and len(n) <= 64
         if not eigene:
             n = n.lower()
-        if not trenner or not (eigene or n in _EIGENSCHAFTEN):
+        if not trenner or not (eigene or n in _EIGENSCHAFTEN or n in _LOGISCH or n in _KURZ):
             continue
         w = w.strip()
         # ``!important`` steht am Ende; nur dort suchen, dann den Wert deckeln (P1).
         wichtig = bool(_WICHTIG.search(w[-40:]))
         if wichtig:
             w = _WICHTIG.sub("", w[-40:]).join((w[:-40], ""))
-        w = " ".join(w[:WERT_MAX * 4].split())[:WERT_MAX]
-        # Mit ``var()`` bleibt die Schreibweise bis zum Einsetzen (Namen!).
-        if not eigene and "var(" not in w.lower():
-            w = w.lower()
+        w = " ".join(w[:WERT_MAX * 4].split())
+        # Ein gekuerzter Wert ist nicht mehr pruefbar – er gilt (die Auswertung
+        # liest ihn im Zweifel als unsichtbar); verworfen liesse er die Angabe
+        # davor stehen, die der Browser ueberschrieben hat.
+        gekuerzt = len(w) > WERT_MAX
+        w = w[:WERT_MAX]
+        # Mit ``var()`` bleibt die Schreibweise bis zum Einsetzen (Namen!) – und
+        # gueltig ist sie bis dahin immer (der Browser prueft erst beim Einsetzen).
+        if eigene or "var(" in w.lower():
+            if n in _KURZ:
+                raus += [(x, "unklar()", wichtig) for x in _KURZ[n]] if "var(" in w.lower() else []
+                continue
+            raus.append((_LOGISCH.get(n, n), w, wichtig))
+            continue
+        w = w.lower()
+        if n in _KURZ:
+            st = _stuecke(w)
+            ziele = _KURZ[n]
+            if w in _GLOBAL:
+                raus += [(x, w, wichtig) for x in ziele]
+                continue
+            if not st or len(st) > (4 if n == "inset" else 2) or not (
+                    gekuerzt or all(x == "auto" or _ist_laenge(x) or "(" in x for x in st)):
+                continue
+            if n == "inset":
+                # wie ``margin``: oben rechts unten links
+                st = {1: st * 4, 2: st * 2, 3: st + st[1:2], 4: st}[len(st)]
+            elif len(st) == 1:
+                st = st * 2
+            raus += [(x, v, wichtig) for x, v in zip(ziele, st)]
+            continue
+        n = _LOGISCH.get(n, n)
+        if not gekuerzt and not _gueltig(n, w):
+            continue
+        if n == "font":
+            # Die Kurzform SETZT die Schriftgroesse – als ``font-size`` abgelegt
+            # bleibt die Reihenfolge zu einem ``font-size`` davor/danach erhalten.
+            g = "13px" if w in _SCHRIFT_SYSTEM else _schrift_groesse(w)
+            if g is not None:
+                n, w = "font-size", g
         raus.append((n, w, wichtig))
     return raus
 
 
+def _schrift_groesse(w: str):
+    """Das Groessen-Stueck der Kurzform ``font`` – ``None``, wenn keines dasteht.
+    Reine Zahlen davor sind das Gewicht (400)."""
+    for t in _stuecke(re.sub(r"\s*/\s*", "/", w)):
+        if "(" not in t:
+            t = t.split("/", 1)[0]
+        if re.fullmatch(r"\d+(?:\.\d+)?", t) and float(t):
+            continue
+        if _schrift(t, 16.0) is not None:
+            return t
+    return None
+
+
 _MEDIEN_ZAHL = re.compile(r"^(min|max)-(?:device-)?(width|height)\s*:\s*(.+)$")
+# Bedingungen, die an einem gewoehnlichen Arbeitsplatz sicher (nicht) gelten.
+_MEDIEN_JA = re.compile(r"^(?:orientation\s*:\s*landscape|prefers-color-scheme\s*:\s*light|"
+                        r"(?:any-)?hover\s*:\s*hover|(?:any-)?pointer\s*:\s*fine|color|"
+                        r"prefers-reduced-motion\s*:\s*no-preference)$")
+_MEDIEN_NEIN = re.compile(r"^(?:prefers-color-scheme\s*:\s*dark|orientation\s*:\s*portrait)$")
 
 
-def _medien_trifft(abfrage: str) -> bool:
-    """Gilt der @media-Block an einem gewoehnlichen Arbeitsplatz?
+def _medien_trifft(abfrage: str):
+    """Gilt der @media-Block an einem gewoehnlichen Arbeitsplatz? ``True``,
+    ``False`` oder ``None`` (ungewiss).
 
     Die uebliche Verwendung in Mails ist "schmales Telefon" oder "dunkles
     Farbschema" – beides gilt hier nicht. Eine Bedingung, die das Modul nicht
-    kennt, gilt als erfuellt: sonst waere ``@media (min-aspect-ratio:1/99)`` das
-    Versteck.
+    kennt, macht den Block UNGEWISS (Q9): seine Regeln gelten nur, wo sie
+    verstecken. Bis dahin galt sie als erfuellt – dann waere ein Block, den
+    der Browser nie anwendet, der Weg gewesen, ein Versteck aufzuheben.
     """
+    gesamt = False
     for zweig in abfrage.lower().split(","):
         z = zweig.strip()
         nicht = z.startswith("not ")
         z = re.sub(r"^(?:not|only)\s+", "", z)
         trifft = True
         art = re.match(r"^[a-z-]+", z)
-        if art and art.group(0) not in ("all", "screen"):
+        if art and art.group(0) not in ("all", "screen", "and"):
             trifft = False
+        if re.search(r"\bor\b|\bnot\s*\(", z):
+            trifft = None if trifft else trifft
         for bed in re.findall(r"\(([^()]*)\)", z):
+            if trifft is False:
+                break
             b = bed.strip()
             m = _MEDIEN_ZAHL.match(b)
             if m:
                 px = laenge(m.group(3), 16.0)
-                if px is not None:
+                if px is None:
+                    trifft = None
+                else:
                     ist = _FENSTER[m.group(2)]
-                    trifft = trifft and (ist >= px if m.group(1) == "min" else ist <= px)
-            elif re.match(r"^prefers-color-scheme\s*:\s*dark$", b) \
-                    or re.match(r"^orientation\s*:\s*portrait$", b):
+                    if not (ist >= px if m.group(1) == "min" else ist <= px):
+                        trifft = False
+            elif _MEDIEN_NEIN.match(b):
                 trifft = False
-        if trifft != nicht:
+            elif not _MEDIEN_JA.match(b):
+                trifft = None
+        if trifft is not None and nicht:
+            trifft = not trifft
+        if trifft is True:
             return True
-    return False
+        if trifft is None:
+            gesamt = None
+    return gesamt
 
 
 _TEIL = re.compile(r"""(?P<art>[.#])(?P<name>[\w\u0080-\uffff-]+)
                      |\[(?P<attr>[^\]]*)\]
-                     |(?P<pseudo>::?[\w-]+(?:\([^)]*\))?)
+                     |(?P<pseudo>::?[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)
                      |(?P<tag>\*|[\w-]+)""", re.X)
 # Zustaende, die beim blossen Ansehen nicht gelten, und erzeugte Inhalte.
 _PSEUDO_NIE = re.compile(r"^::|^:(?:hover|focus|active|visited|before|after|first-letter|"
@@ -749,10 +1041,11 @@ _ATTR_TEST = re.compile(r"""^\s*([\w-]+)\s*(?:([~|^$*]?=)\s*["']?(.*?)["']?\s*(?
 
 class _Glied:
     """Ein zusammengesetzter Auswahl-Teil (``td.mail#x[data-y]``)."""
-    __slots__ = ("tag", "kennung", "klassen", "attr", "nie")
+    __slots__ = ("tag", "kennung", "klassen", "attr", "nie", "ungewiss")
 
     def __init__(self, roh: str):
         self.tag, self.kennung, self.klassen, self.attr, self.nie = "", "", [], [], False
+        self.ungewiss = False
         pos = 0
         while pos < len(roh):
             m = _TEIL.match(roh, pos)
@@ -773,8 +1066,10 @@ class _Glied:
             elif m.group("pseudo"):
                 if _PSEUDO_NIE.match(m.group("pseudo")):
                     self.nie = True
-                # Uebrige (:nth-child, :not …) gelten als erfuellt – im Zweifel
-                # unsichtbar.
+                # Uebrige (:nth-child, :not …) rechnet das Modul nicht nach: die
+                # Regel ist UNGEWISS und gilt nur, wo sie versteckt (Q9 –
+                # ``.x:not(.x){display:block}`` hob bis dahin ein Versteck auf).
+                self.ungewiss = True
             elif m.group("tag") != "*":
                 self.tag = m.group("tag").lower()
 
@@ -818,6 +1113,44 @@ def _auswahl_kuerzen(auswahl: str) -> str:
     return letztes if 0 < len(letztes) <= AUSWAHL_MAX else "*"
 
 
+def _paare(css: str):
+    """``(kopf, rumpf)`` je Block einer Regelliste."""
+    pos = 0
+    while pos < len(css):
+        auf = css.find("{", pos)
+        if auf < 0:
+            return
+        kopf = css[pos:auf]
+        # ``@import …;`` / ``@charset …;`` vor dem Block gehoeren nicht zum Kopf
+        kopf = kopf.rsplit(";", 1)[-1].strip()
+        tiefe, zu = 1, auf + 1
+        while zu < len(css) and tiefe:
+            if css[zu] == "{":
+                tiefe += 1
+            elif css[zu] == "}":
+                tiefe -= 1
+            zu += 1
+        pos = zu
+        yield kopf, (css[auf + 1:zu - 1] if not tiefe else css[auf + 1:])
+
+
+def _verschachteln(eltern: list, kopf: str) -> list:
+    """Auswahl einer verschachtelten Regel: ``&`` steht fuer die aeussere, ohne
+    ``&`` ist sie ein Nachfahre. Naeherung (``&`` ist eigentlich ``:is()``) –
+    die Regel gilt ohnehin nur als UNGEWISS."""
+    raus = []
+    for innen in kopf.split(","):
+        innen = innen.strip()
+        if not innen:
+            continue
+        for aussen in eltern:
+            raus.append(_auswahl_kuerzen(innen.replace("&", aussen) if "&" in innen
+                                         else aussen + " " + innen))
+            if len(raus) >= REGELN_MAX:
+                return raus
+    return raus
+
+
 class _Regeln:
     """Die ``<style>``-Regeln einer Nachricht, nach ihrem letzten Glied abgelegt."""
 
@@ -829,51 +1162,66 @@ class _Regeln:
 
     def einlesen(self, css: str) -> None:
         css = re.sub(r"/\*.*?(?:\*/|\Z)", "", css, flags=re.S)
-        self._bloecke(css.replace("<!--", " ").replace("-->", " "), 0)
+        self._bloecke(css.replace("<!--", " ").replace("-->", " "), 0, False)
 
-    def _bloecke(self, css: str, ebene: int) -> None:
-        pos = 0
+    def _bloecke(self, css: str, ebene: int, ungewiss: bool) -> None:
         # Ende erst, wenn ``_ablegen`` den Ueberlauf VERMERKT hat – vorher fiel
         # der Rest still weg (P9).
-        while pos < len(css) and not self.voll:
-            auf = css.find("{", pos)
-            if auf < 0:
+        for kopf, rumpf in _paare(css):
+            if self.voll:
                 return
-            kopf = css[pos:auf]
-            # ``@import …;`` / ``@charset …;`` vor dem Block gehoeren nicht zum Kopf
-            kopf = kopf.rsplit(";", 1)[-1].strip()
-            tiefe, zu = 1, auf + 1
-            while zu < len(css) and tiefe:
-                if css[zu] == "{":
-                    tiefe += 1
-                elif css[zu] == "}":
-                    tiefe -= 1
-                zu += 1
-            rumpf = css[auf + 1:zu - 1] if not tiefe else css[auf + 1:]
-            pos = zu
-            if kopf.startswith("@"):
-                name = re.match(r"^@([\w-]+)\s*", kopf)
-                art = name.group(1).lower() if name else ""
-                if ebene < 4 and (art in ("supports", "layer", "container", "scope")
-                                  or (art == "media" and _medien_trifft(kopf[name.end():]))):
-                    self._bloecke(rumpf, ebene + 1)
-                continue
-            deks = deklarationen(rumpf)
-            if not deks:
-                continue
-            for auswahl in kopf.split(","):
+            self._eintrag(kopf, rumpf, ebene, ungewiss, None)
+
+    def _eintrag(self, kopf: str, rumpf: str, ebene: int, ungewiss: bool, eltern) -> None:
+        """Ein Block: @-Regel oder Stilregel (``eltern``: Auswahl der aeusseren
+        Regel bei Verschachtelung)."""
+        if kopf.startswith("@"):
+            name = re.match(r"^@([\w-]+)\s*", kopf)
+            art = name.group(1).lower() if name else ""
+            if art == "media":
+                gilt = _medien_trifft(kopf[name.end():])
+                if gilt is False:
+                    return
+                ungewiss = ungewiss or gilt is None
+            elif art in ("supports", "layer", "container", "scope"):
+                # Bedingung bzw. Rang (``@layer`` verliert gegen Regeln ohne
+                # Ebene) rechnet das Modul nicht nach – UNGEWISS (Q9).
+                ungewiss = True
+            else:
+                return
+            if ebene >= 4:
+                return
+            if eltern is None:
+                self._bloecke(rumpf, ebene + 1, ungewiss)
+            else:
+                self._regel(eltern, rumpf, ebene + 1, ungewiss)
+            return
+        if eltern is None:
+            auswahlen = [_auswahl_kuerzen(_entkommen(a)) for a in kopf.split(",")]
+        else:
+            auswahlen, ungewiss = _verschachteln(eltern, _entkommen(kopf)), True
+        self._regel(auswahlen, rumpf, ebene, ungewiss)
+
+    def _regel(self, auswahlen: list, rumpf: str, ebene: int, ungewiss: bool) -> None:
+        deks = deklarationen(rumpf)
+        if deks:
+            for auswahl in auswahlen:
                 if self.voll:
                     return
-                self._ablegen(_auswahl_kuerzen(_entkommen(auswahl)), deks)
+                self._ablegen(auswahl, deks, ungewiss)
+        if ebene >= 4:
+            return
+        for kopf, innen in _rumpf_zerlegen(rumpf)[1]:
+            if self.voll:
+                return
+            self._eintrag(kopf, innen, ebene + 1, ungewiss, auswahlen)
 
-    def _ablegen(self, auswahl: str, deks: list) -> None:
+    def _ablegen(self, auswahl: str, deks: list, ungewiss: bool = False) -> None:
         # Gezaehlt wird JEDE Auswahl, nicht jeder Block (P1: eine Liste aus
         # 100.000 Selektoren in einem Block belegte 235 MB).
         if self.anzahl >= REGELN_MAX:
             self.voll = True
             return
-        # ``+`` und ``~`` werden wie ein gewoehnlicher Abstand OHNE Vorfahren-
-        # Pruefung behandelt (der Stapel kennt keine Geschwister).
         stuecke = re.sub(r"\s*([>+~])\s*(?![^\[]*\])", r" \1 ", auswahl).split()
         glieder, verb = [], ""
         for s in stuecke:
@@ -884,16 +1232,19 @@ class _Regeln:
             verb = ""
         if not glieder or glieder[-1][1].nie:
             return
+        # ``+`` und ``~`` prueft der Stapel nicht (er kennt keine Geschwister):
+        # die Regel ist UNGEWISS (Q9).
+        ungewiss = ungewiss or any(g.ungewiss or v in ("+", "~") for v, g in glieder)
         self.anzahl += 1
         letztes = glieder[-1][1]
         schluessel = ("#" + letztes.kennung if letztes.kennung
                       else "." + letztes.klassen[0] if letztes.klassen
                       else letztes.tag or "*")
         gewicht = tuple(sum(x) for x in zip(*(g.gewicht() for _, g in glieder)))
-        self.ablage.setdefault(schluessel, []).append((gewicht, self.anzahl, glieder, deks))
+        self.ablage.setdefault(schluessel, []).append((gewicht, self.anzahl, glieder, deks, ungewiss))
 
     def fuer(self, tag: str, attrs: dict, vorfahren: list) -> list:
-        """Passende Regeln als ``[(gewicht, folge, deklarationen)]``."""
+        """Passende Regeln als ``[(gewicht, folge, deklarationen, ungewiss)]``."""
         if not self.anzahl:
             return []
         schluessel = ["*", tag] + ["." + k for k in dict.fromkeys(attrs.get("class", "").split())]
@@ -904,9 +1255,9 @@ class _Regeln:
             self.schritte += len(self.ablage.get(s, ()))
             if self.schritte > SCHRITTE_MAX:
                 raise _ZuAufwendig()
-            for gewicht, folge, glieder, deks in self.ablage.get(s, ()):
+            for gewicht, folge, glieder, deks, ungewiss in self.ablage.get(s, ()):
                 if glieder[-1][1].trifft(tag, attrs) and self._kette(glieder, vorfahren):
-                    raus.append((gewicht, folge, deks))
+                    raus.append((gewicht, folge, deks, ungewiss))
         return raus
 
     def _kette(self, glieder: list, vorfahren: list) -> bool:
@@ -916,6 +1267,7 @@ class _Regeln:
         for n in range(len(glieder) - 1, 0, -1):
             verb, oben = glieder[n][0], glieder[n - 1][1]
             if verb in ("+", "~"):
+                # Ab hier ungeprueft – die Regel ist als UNGEWISS abgelegt.
                 return True
             if verb == ">":
                 if i < 0 or not oben.trifft(vorfahren[i].tag, vorfahren[i].attrs):
@@ -1332,9 +1684,12 @@ def _anwenden(eltern: _Zustand, tag: str, attrs: dict, stil: dict) -> _Zustand:
     def s(name: str) -> str:
         return stil.get(name, "")
 
-    if s("display") == "none" or s("mso-hide") == "all" or s("content-visibility") == "hidden":
+    # Ein Funktionswert (``env()``, ``unklar()`` aus einem nicht aufloesbaren
+    # ``var()``) ist hier nicht berechenbar – im Zweifel unsichtbar (Q9).
+    if s("display") == "none" or s("mso-hide") == "all" or s("content-visibility") == "hidden" \
+            or any(_unberechenbar(s(n)) for n in ("display", "mso-hide", "content-visibility")):
         z.weg = True
-    if s("visibility") in ("hidden", "collapse"):
+    if s("visibility") in ("hidden", "collapse") or _unberechenbar(s("visibility")):
         z.sichtbar = False
     elif s("visibility") in ("visible", "initial"):
         z.sichtbar = True
@@ -1346,17 +1701,12 @@ def _anwenden(eltern: _Zustand, tag: str, attrs: dict, stil: dict) -> _Zustand:
         _filter(z, s("filter"))
 
     if s("font"):
-        # ``font: <stil> <groesse>/<zeile> <familie>`` – das erste Stueck, das
-        # eine Groesse ist. Reine Zahlen sind das Gewicht (400).
-        for t in _stuecke(s("font")):
-            if "(" not in t:
-                t = t.split("/", 1)[0]
-            if re.fullmatch(r"[\d.]+", t) and float(t or 0):
-                continue
-            g = _schrift(t, eltern.schrift)
-            if g is not None:
-                z.schrift = g
-                break
+        # Nur noch, was ``deklarationen`` nicht abbilden konnte (``var()``,
+        # ueberlange Werte): ``font: <stil> <groesse>/<zeile> <familie>``.
+        t = _schrift_groesse(s("font"))
+        g = _schrift(t, eltern.schrift) if t is not None else None
+        if g is not None:
+            z.schrift = g
     if s("font-size"):
         g = _schrift(s("font-size"), eltern.schrift)
         if g is not None:
@@ -1385,11 +1735,15 @@ def _anwenden(eltern: _Zustand, tag: str, attrs: dict, stil: dict) -> _Zustand:
                 z.farbe = _UNKLAR
 
     em = z.schrift
-    ueber = " ".join((s("overflow"), s("overflow-x"), s("overflow-y"))).split()
-    if any(u in _ABGESCHNITTEN for u in ueber):
+    # Ein Kasten, in den keine halbe Zeile passt, zeigt keinen lesbaren Text –
+    # die Schwelle haengt an der Schrift (Q9: ``height:2px;overflow:hidden``
+    # lag ueber dem festen 1 px).
+    schwelle = max(1.01, em * 0.5)
+    ueber = _stuecke(" ".join((s("overflow"), s("overflow-x"), s("overflow-y"))))
+    if any(u in _ABGESCHNITTEN or _unberechenbar(u) for u in ueber):
         for name in ("height", "max-height", "width", "max-width"):
             px = laenge(s(name), em, 1000.0) if s(name) else None
-            if (px is not None and px <= 1.01) or (px is None and _unberechenbar(s(name))):
+            if (px is not None and px < schwelle) or (px is None and _unberechenbar(s(name))):
                 z.weg = True
     rand = _stuecke(s("margin"))
     # Linker Rand aus der Kurzform: 1 Wert = alle, 2/3 = zweiter, 4 = vierter.
@@ -1398,7 +1752,7 @@ def _anwenden(eltern: _Zustand, tag: str, attrs: dict, stil: dict) -> _Zustand:
     # schieben mit positiven Werten nach links bzw. oben hinaus (P9).
     kandidaten = [(s("text-indent"), True), (s("margin-left"), True), (s("margin-top"), False),
                   (links_rand, True)] + [(w, False) for w in rand]
-    if s("position") in ("absolute", "fixed", "relative"):
+    if s("position") in ("absolute", "fixed", "relative") or _unberechenbar(s("position")):
         kandidaten += [(s("left"), True), (s("top"), False), (s("right"), True), (s("bottom"), False)]
         for name in ("right", "bottom"):
             px = laenge(s(name), em, 1000.0) if s(name) else None
@@ -1414,14 +1768,71 @@ def _anwenden(eltern: _Zustand, tag: str, attrs: dict, stil: dict) -> _Zustand:
             continue
         if px <= WEIT_WEG_PX or (rechts and px >= WEIT_RECHTS_PX):
             z.weg = True
-    if re.match(r"rect\(\s*0(?:px)?[\s,]+[01](?:px)?[\s,]+[01](?:px)?[\s,]+0", s("clip")):
+    if _clip_versteckt(s("clip"), em, schwelle) or _clip_pfad_versteckt(s("clip-path"), em):
         z.weg = True
-    if re.match(r"(?:inset\(\s*(?:[5-9]\d|100)%|circle\(\s*0)", s("clip-path")):
+    if any(s(n) and s(n) not in ("none",) and s(n) not in _GLOBAL
+           for n in ("mask", "mask-image", "-webkit-mask", "-webkit-mask-image")):
+        # Eine Maske kann jeden Teil ausblenden; ob sie Text stehen laesst,
+        # rechnet das Modul nicht nach (Q9).
         z.weg = True
     if s("transform"):
         _transform(z, s("transform"), em)
     _einzel_transform(z, stil, em)
     return z
+
+
+def _clip_versteckt(w: str, em: float, schwelle: float) -> bool:
+    """``clip:rect(oben, rechts, unten, links)`` – bleibt weniger als die
+    Schwelle sichtbar? (Q9: ``rect(1px,1px,1px,1px)`` passte nicht ins alte
+    Muster.) Unlesbar = versteckt."""
+    if not w or w == "auto" or w in _GLOBAL:
+        return False
+    m = re.fullmatch(r"rect\((.*)\)", w)
+    if not m:
+        return True
+    t = [x for x in re.split(r"[\s,]+", m.group(1).strip()) if x]
+    if len(t) != 4:
+        return True
+    werte = []
+    for x in t:
+        if x == "auto":
+            werte.append(None)
+            continue
+        px = laenge(x, em, 0.0)
+        if px is None:
+            return True
+        werte.append(px)
+    oben, rechts, unten, links = werte
+    hoehe = float("inf") if unten is None else unten - (oben or 0.0)
+    breite = float("inf") if rechts is None else rechts - (links or 0.0)
+    return hoehe < schwelle or breite < schwelle
+
+
+def _clip_pfad_versteckt(w: str, em: float) -> bool:
+    """``clip-path``: nur ``none``, Kastennamen und ein ``inset()`` mit kaum
+    Rand gelten als sichtbar. Jede andere Form (``polygon``, ``circle``,
+    ``url()`` …) kann den Text ausschneiden – das rechnet das Modul nicht nach
+    (Q9), also unsichtbar."""
+    if not w or w == "none" or w in _GLOBAL or all(x in _KASTEN for x in w.split()):
+        return False
+    m = re.fullmatch(r"inset\((.*)\)(?:\s+[a-z-]+)?", w)
+    if not m:
+        return True
+    werte = _stuecke(m.group(1).split(" round ")[0])
+    if not 0 < len(werte) <= 4:
+        return True
+    for x in werte:
+        if x.endswith("%") and "(" not in x:
+            try:
+                if float(x[:-1]) > 5:
+                    return True
+            except ValueError:
+                return True
+            continue
+        px = laenge(x, em, 0.0)
+        if px is None or px > 4:
+            return True
+    return False
 
 
 def _deckkraft(w: str) -> float:
@@ -1536,13 +1947,13 @@ class _Leser(HTMLParser):
         self.pfade: dict[tuple, tuple] = {}
 
     # -- Stil -----------------------------------------------------------
-    def _stil(self, tag: str, attrs: dict, vorfahren: list) -> dict:
-        """Kaskade: Regeln nach Gewicht und Folge, dann inline, dann !important."""
-        treffer = sorted(self.regeln.fuer(tag, attrs, vorfahren), key=lambda r: (r[0], r[1]))
-        eigene = deklarationen(attrs.get("style", "")) if attrs.get("style") else []
+    @staticmethod
+    def _kaskade(treffer: list, eigene: list) -> dict:
+        """Regeln nach Gewicht und Folge, dann inline, dann !important."""
         stil: dict[str, str] = {}
+        treffer = sorted(treffer, key=lambda r: (r[0], r[1]))
         for wichtig in (False, True):
-            for _, _, deks in treffer:
+            for _, _, deks, _ in treffer:
                 for n, w, i in deks:
                     if i == wichtig:
                         stil[n] = w
@@ -1551,6 +1962,30 @@ class _Leser(HTMLParser):
                     stil[n] = w
         return stil
 
+    def _zustand(self, eltern: _Zustand, tag: str, attrs: dict, vorfahren: list) -> _Zustand:
+        """Zustand eines Elements. Regeln mit UNGEWISSER Geltung (``:not()``,
+        Geschwister, ``@supports``, ``@layer``, unbekannte @media-Bedingung,
+        Verschachtelung) gelten nur, wo sie den Text verstecken (Q9): bis dahin
+        galten sie immer – und eine Regel, die der Browser nie anwendet, hob
+        ein Versteck auf. Geprueft wird jede ungewisse Regel einzeln zu den
+        sicheren dazu."""
+        treffer = self.regeln.fuer(tag, attrs, vorfahren)
+        eigene = deklarationen(attrs["style"]) if attrs.get("style") else []
+        sicher = [t for t in treffer if not t[3]]
+        z = _anwenden(eltern, tag, attrs, self._kaskade(sicher, eigene))
+        if not z.text_sichtbar():
+            return z
+        for u in treffer:
+            if not u[3]:
+                continue
+            self.regeln.schritte += 50
+            if self.regeln.schritte > SCHRITTE_MAX:
+                raise _ZuAufwendig()
+            z2 = _anwenden(eltern, tag, attrs, self._kaskade(sicher + [u], eigene))
+            if not z2.text_sichtbar():
+                return z2
+        return z
+
     def _rechnen(self, i: int) -> None:
         """Zustand des Elements an Stelle ``i`` aus seinem Elternteil."""
         e = self.stapel[i]
@@ -1558,8 +1993,8 @@ class _Leser(HTMLParser):
         schluessel = (oben.pfad if oben else 0, e.tag, tuple(e.attrs.items()))
         da = self.pfade.get(schluessel)
         if da is None:
-            z = _anwenden(oben.zustand if oben else self.grund, e.tag, e.attrs,
-                          self._stil(e.tag, e.attrs, self.stapel[:i]))
+            z = self._zustand(oben.zustand if oben else self.grund, e.tag, e.attrs,
+                              self.stapel[:i])
             da = self.pfade[schluessel] = (len(self.pfade) + 1, z)
         e.pfad, e.zustand = da
 
@@ -1627,8 +2062,7 @@ class _Leser(HTMLParser):
             a.setdefault((n or "").lower(), "" if w is None else str(w))
         if t in ("html", "body"):
             # Nie auf den Stapel: ihr Ende-Tag beendet im Browser nichts.
-            stil = self._stil(t, a, [])
-            self.grund = _anwenden(self.grund, t, a, stil)
+            self.grund = self._zustand(self.grund, t, a, [])
             self.pfade.clear()
             self._neu_rechnen(0)
             return
@@ -1724,7 +2158,11 @@ class _Leser(HTMLParser):
             # ``<template>``, ``<video>`` …: nichts davon wird angezeigt.
             self._verstecken(text)
             return
-        if self.zu_tief or not z.text_sichtbar():
+        # Text in SVG (``<text>``, ``<foreignObject>``) zeichnet der Browser mit
+        # eigenen Regeln (``fill``, ``x``/``y``, ``font-size``-Attribut) – das
+        # rechnet das Modul nicht nach: stumm (Q9). Mailprogramme zeigen SVG
+        # ohnehin selten.
+        if self.zu_tief or not z.text_sichtbar() or self.offen.get("svg"):
             if zaehlen:
                 self._verstecken(text)
             return
@@ -1753,28 +2191,6 @@ def _glaetten(t: str) -> str:
     t = re.sub(r"[ \t\f\v]+", " ", t)
     t = re.sub(r" ?\n ?", "\n", t)
     return re.sub(r"\n{3,}", "\n\n", t).strip()
-
-
-def _grob(roh: str) -> str:
-    """Text ohne Pruefung, in LINEARER Zeit (``<[^>]+>`` und ``.*?</\\1>``
-    liefen bei vielen offenen ``<`` quadratisch)."""
-    import html as _h
-    raus, pos, klein = [], 0, roh.lower()
-    while True:
-        m = re.compile(r"<(script|style|head)\b").search(klein, pos)
-        if not m:
-            raus.append(roh[pos:])
-            break
-        raus.append(roh[pos:m.start()])
-        ende = klein.find("</" + m.group(1), m.end())
-        if ende < 0:
-            break
-        pos = klein.find(">", ende)
-        pos = len(roh) if pos < 0 else pos + 1
-    t = " ".join(raus)
-    t = re.sub(r"(?i)<\s*(br|/p|/div|/tr)\s*/?>", "\n", t)
-    t = re.sub(r"<[^<>]*>", " ", t).replace("<", " ")
-    return _glaetten(_h.unescape(t))
 
 
 def _aus_html_direkt(html: str) -> Ergebnis:
@@ -1806,10 +2222,12 @@ def _aus_html_direkt(html: str) -> Ergebnis:
         e.weg = leser.weg + n
         e.verborgen = _glaetten(" ".join(leser.verborgen))[:VERBORGEN_MAX]
     except Exception as f:  # noqa: BLE001
-        print("[Mail] Sichtbarkeit nicht pruefbar (%s: %s) – Text ohne Pruefung."
-              % (type(f).__name__, f), flush=True)
-        e.text, e.weg = zeichen_saeubern(_grob(roh))
-        e.ungeprueft = True
+        # Wie bei abgelaufener Frist: KEIN Text (Befund Mythos 5.2, Q7,
+        # 2026-12-14). Eine Ausnahme kann ein Absender herbeifuehren
+        # (``font:1.2.3 x`` liess ``float()`` werfen) – mit einem Rueckfall auf
+        # den ungeprueften Text waere sie der Weg, Verstecktes ans Modell zu
+        # bringen.
+        return _zurueck("Pruefung gescheitert (%s: %s)" % (type(f).__name__, f))
     return e
 
 
@@ -1824,12 +2242,10 @@ def _zurueck(grund: str) -> Ergebnis:
 def aus_html(html: str) -> Ergebnis:
     """Sichtbarer Text einer HTML-Nachricht. Wirft nicht.
 
-    Scheitert das Lesen, kommt der Text OHNE Pruefung zurueck (``ungeprueft``,
-    Grund im Journal): eine Mail, die sich gar nicht lesen laesst, ist fuer den
-    Benutzer der groessere Schaden – und der Hinweis sagt es. Braucht die
-    Pruefung laenger als ``ZEIT_S``, kommt KEIN Text zurueck
-    (``zurueckgehalten``): das kann ein Absender herbeifuehren, ein Scheitern
-    beim Lesen nicht.
+    Scheitert die Pruefung oder braucht sie laenger als ``ZEIT_S``, kommt KEIN
+    Text zurueck (``zurueckgehalten``, Grund im Journal, der Hinweis sagt es
+    dem Benutzer): beides kann ein Absender herbeifuehren (Q7, 2026-12-14 –
+    bis dahin ging der Text nach einer Ausnahme ungeprueft weiter).
 
     Blockiert bis zu ``ZEIT_S`` (Warten auf den Kindprozess, ohne GIL) – aus der
     Ereignisschleife nur ueber ``asyncio.to_thread``.
@@ -1857,6 +2273,46 @@ def aus_html(html: str) -> Ergebnis:
         return Ergebnis(**{f.name: d[f.name] for f in fields(Ergebnis)})
     except (ValueError, KeyError, TypeError) as f:
         return _zurueck("Antwort des Pruefprozesses unlesbar (%s)" % f)
+
+
+def darstellung(teil, art, kinder, anhang, tiefe: int = 0):
+    """``(html_teil, text_teil)`` – den Rumpf, den ein Mailprogramm ZEIGT (Q8,
+    Mythos 5.2, 2026-12-14). Fuer IMAP (``email.message``) und Gmail (JSON)
+    dieselbe Regel; ``art``/``kinder``/``anhang`` lesen den jeweiligen Teil.
+
+    - Anhaenge (``Content-Disposition: attachment`` oder Dateiname) zaehlen nie.
+    - In eine angehaengte Nachricht (``message/rfc822``) wird nicht abgestiegen.
+    - Nur in ``multipart/alternative`` gilt die LETZTE Fassung (HTML vor Text);
+      in ``mixed`` und allen anderen der ERSTE Teil, der einen Rumpf traegt,
+      in ``related`` die Wurzel (erster Teil).
+    Bis dahin gewann jeder HTML-Teil ohne Dateinamen – ein namenloser HTML-
+    Anhang oder eine angehaengte .eml ersetzte den Rumpf, den der Empfaenger
+    sieht."""
+    if teil is None or tiefe > 20 or anhang(teil):
+        return None, None
+    a = str(art(teil) or "").lower()
+    if a == "text/html":
+        return teil, None
+    if a == "text/plain":
+        return None, teil
+    if not a.startswith("multipart/"):
+        return None, None
+    k = list(kinder(teil) or [])
+    if a == "multipart/alternative":
+        text = None
+        for t in reversed(k):
+            h, x = darstellung(t, art, kinder, anhang, tiefe + 1)
+            if h is not None:
+                return h, None
+            text = text or x
+        return None, text
+    if a == "multipart/related":
+        k = k[:1]
+    for t in k:
+        h, x = darstellung(t, art, kinder, anhang, tiefe + 1)
+        if h is not None or x is not None:
+            return h, x
+    return None, None
 
 
 def aus_text(text: str) -> Ergebnis:

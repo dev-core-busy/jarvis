@@ -1397,42 +1397,33 @@ class _Imap:
     @staticmethod
     def _koerper(msg) -> tuple[str, str, list[str]]:
         """``(html, text, anhangsnamen)`` – welcher Teil gilt, entscheidet
-        ``_text_setzen``.
+        ``_text_setzen``; WELCHER HTML-/Textteil der Rumpf ist,
+        ``mail_sichtbar.darstellung`` (Q8): Anhaenge und angehaengte Nachrichten
+        nie, die letzte Fassung nur innerhalb von ``multipart/alternative``."""
+        from backend import mail_sichtbar
+        anhaenge = []
+        for teil in msg.walk():
+            if teil.get_content_maintype() != "multipart" and teil.get_filename():
+                anhaenge.append(_Imap._dec(teil.get_filename()))
 
-        Bei mehreren HTML-Teilen gilt der LETZTE (P9, Mythos 5.2): in
-        ``multipart/alternative`` zeigt ein Mailprogramm die letzte Fassung, die
-        es darstellen kann – mit dem ersten las das Modul eine andere Mail als
-        der Empfaenger."""
-        text, html, anhaenge = "", "", []
-        if msg.is_multipart():
-            for teil in msg.walk():
-                if teil.get_content_maintype() == "multipart":
-                    continue
-                name = teil.get_filename()
-                if name:
-                    anhaenge.append(_Imap._dec(name))
-                    continue
-                typ = teil.get_content_type()
-                try:
-                    roh = teil.get_payload(decode=True) or b""
-                    inhalt = roh.decode(teil.get_content_charset() or "utf-8", "replace")
-                except Exception:  # noqa: BLE001
-                    continue
-                if typ == "text/plain" and not text:
-                    text = inhalt
-                elif typ == "text/html":
-                    html = inhalt
-        else:
+        def inhalt(teil) -> str:
+            if teil is None:
+                return ""
             try:
-                roh = msg.get_payload(decode=True) or b""
-                inhalt = roh.decode(msg.get_content_charset() or "utf-8", "replace")
+                roh = teil.get_payload(decode=True) or b""
+                return roh.decode(teil.get_content_charset() or "utf-8", "replace")
             except Exception:  # noqa: BLE001
-                inhalt = ""
-            if msg.get_content_type() == "text/html":
-                html = inhalt
-            else:
-                text = inhalt
-        return html, text, anhaenge
+                return ""
+
+        if msg.is_multipart():
+            h, t = mail_sichtbar.darstellung(
+                msg, lambda x: x.get_content_type(),
+                lambda x: x.get_payload() if x.is_multipart() else [],
+                lambda x: bool(x.get_filename()) or x.get_content_disposition() == "attachment")
+            return inhalt(h), inhalt(t), anhaenge
+        if msg.get_content_type() == "text/html":
+            return inhalt(msg), "", anhaenge
+        return "", inhalt(msg), anhaenge
 
     # ── Schreiben ───────────────────────────────────────────────────────────
     def _smtp(self):

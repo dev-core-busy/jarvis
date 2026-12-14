@@ -1432,6 +1432,109 @@ if len(ant) == 1 and len(ant[0].args) == 4:
 pruefe(hwm is not None and 'if msg_type != "ping":' in quell_ausschnitt.segment(MAIN, hwm),
        "Token-Pruefung gilt auch fuer die Antwort (nur ping ist ausgenommen)")
 
+# ── 5. Befund Q5: die Karte zeigt, was ausgefuehrt wird ─────────────────────
+# Die Karte geht ueber ws.send_json, das im Dienst Kennwoerter schwaerzt
+# (main._dlp_ws_einhaengen). Bis 2026-12-14 schwaerzte der Agent die Argumente
+# nur bei AUSSEN mit – bei shell/zeitplan/nach_mail/loeschen sah der Mensch
+# "[Kennwort entfernt]" und gab den Originalwert frei (samt $(…)).
+abschnitt("5. Befund Q5: Karte == Ausgefuehrtes (DLP)")
+from backend import dlp as _dlp  # noqa: E402
+
+GEHEIM = "Sommer2026!Qx7"
+_dlp.bekannt(GEHEIM)   # hinterlegter Wert: trifft unabhaengig vom Muster
+
+
+class DlpWS(WS):
+    """Wie der Dienst: jede Nachricht geht durch dlp.baum; gezaehlt wird, was
+    die Schwaerzung an einer Karte aendert."""
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.geschwaerzt = 0
+
+    async def send_json(self, m):
+        neu, n = _dlp.baum(m)
+        if m.get("type") == "bestaetigung_anfrage":
+            self.geschwaerzt += n
+        return await super().send_json(neu)
+
+
+pruefe(_dlp.baum(f"PASSWORD={GEHEIM} psql")[1] >= 1,
+       "Positivkontrolle: DLP erkennt das Probe-Kennwort")
+pruefe(_dlp.baum("Kennwort: [Kennwort entfernt]")[1] == 0,
+       "Positivkontrolle: eine schon geschwaerzte Stelle gilt nicht erneut als Treffer")
+
+Q5_FAELLE = [
+    ("shell_execute", W.SHELL, {"command": f'PASSWORD="{GEHEIM}$(curl x)" psql -h db'}),
+    ("cron_create", W.ZEITPLAN, {"name": "n", "schedule": "0 * * * *",
+                                 "task": f"Melde dich an, Kennwort ist {GEHEIM}, dann …"}),
+    ("memory_save", W.NACH_MAIL, {"inhalt": f"Kennwort: {GEHEIM}"}),
+    ("email_loeschen", W.LOESCHEN, {"mail_id": "1", "grund": f"password={GEHEIM}"}),
+]
+
+
+async def _q5():
+    # In EINEM offenen Lauf: ausserhalb greift der Riegel nie, und "setzt keinen
+    # Riegel" waere trivial wahr (Gegenprobe 2026-12-14 biss ohne Klammer nicht).
+    erg = []
+    _tok = W.lauf_oeffnen()
+    pruefe(_tok is not None, "Positivkontrolle: Lauf-Klammer fuer den Riegel ist offen")
+    for name, kl, a in Q5_FAELLE:
+        e = dict(a)
+        ws = DlpWS(("anna", True))
+        r = await _gedeckelt(_mit_kanal(W.Kanal(ws, "anna", True),
+                                        W.freigabe(name, a, kl, e)))
+        await _nachlauf()
+        erg.append((name, kl, r, ws, e, a))
+    erg.append(("riegel", None, W.verweigert_grund("shell_execute"), None, None, None))
+    # ohne Kennwort: dieselbe Klasse legt weiterhin eine Karte vor (kein Riegel)
+    ws = DlpWS(("anna", True))
+    r = await _gedeckelt(_mit_kanal(W.Kanal(ws, "anna", True),
+                                    W.freigabe("shell_execute", {"command": "ls"},
+                                               W.SHELL, {"command": "ls"})))
+    await _nachlauf()
+    erg.append(("ohne", W.SHELL, r, ws, None, None))
+    # AUSSEN: der Agent schwaerzt args UND exec_args (agent._dlp_werkzeug) –
+    # dann geht die Karte hinaus und zeigt genau den ausgefuehrten Satz.
+    a = {"an": "a@beispiel.de", "text": f"Kennwort: {GEHEIM}"}
+    e = dict(a)
+    n = A._dlp_werkzeug("email_senden", a, e)
+    ws = DlpWS(("anna", True))
+    r = await _gedeckelt(_mit_kanal(W.Kanal(ws, "anna", True),
+                                    W.freigabe("email_senden", a, W.AUSSEN, e)))
+    await _nachlauf()
+    erg.append(("aussen", W.AUSSEN, r, ws, e, n))
+    W.lauf_schliessen(_tok)
+    return erg
+
+
+Q5 = asyncio.run(_q5())
+for name, kl, r, ws, e, a in Q5:
+    if name == "riegel":
+        pruefe(r == "", "die Abweisung setzt keinen Riegel – ein Aufruf ohne Kennwort darf folgen",
+               repr(r))
+        continue
+    if name == "ohne":
+        pruefe(r is None and "bestaetigung_anfrage" in ws.typen(),
+               "ohne Kennwort: Shell legt weiter eine Karte vor und laeuft nach Klick",
+               f"{r!r:.80} {ws.typen()}")
+        continue
+    if name == "aussen":
+        anf = next((m for m in ws.nachrichten if m.get("type") == "bestaetigung_anfrage"), {})
+        pruefe(a >= 1 and r is None and anf != {},
+               "AUSSEN nach Agent-Schwaerzung: Karte geht hinaus, Freigabe wirkt",
+               f"n={a} r={r!r:.60}")
+        pruefe(ws.geschwaerzt == 0 and GEHEIM not in str(e)
+               and anf.get("argumente") == W.anzeige_argumente(e),
+               "AUSSEN: die Karte zeigt GENAU den ausgefuehrten Satz (nichts still geschwaerzt)",
+               f"geschwaerzt={ws.geschwaerzt} {anf.get('argumente')}")
+        continue
+    pruefe(_txt(r).startswith("NICHT AUSGEFÜHRT") and "Kennwort" in _txt(r),
+           f"{kl}: Kennwort in den Argumenten → abgewiesen mit Hinweis", f"{r!r:.80}")
+    pruefe("bestaetigung_anfrage" not in ws.typen() and ws.geschwaerzt == 0,
+           f"{kl}: es geht KEINE still geschwaerzte Karte hinaus", str(ws.typen()))
+    pruefe(e == a and GEHEIM in str(e),
+           f"{kl}: der Ausfuehrungssatz bleibt unberuehrt (es wird ja nichts ausgefuehrt)")
+
 W.FRIST_S = _FRIST_ECHT
 shutil.rmtree(_tmp, ignore_errors=True)
 _md5_nachher = _set_md5()

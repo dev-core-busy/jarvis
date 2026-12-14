@@ -1049,6 +1049,23 @@ def hinweis_ohne_freigabe(name: str, quelle: "str | None") -> str:
             "Nenne das im Ergebnis. Versuche die Aktion NICHT auf anderem Weg.")
 
 
+def hinweis_geheimnis_in_karte(name: str) -> str:
+    return (f"NICHT AUSGEFÜHRT: Die Argumente von '{name}' enthalten ein Kennwort oder "
+            "Geheimnis. Die Bestätigungskarte zeigt Kennwörter nie an – freigeben kann der "
+            "Benutzer aber nur, was er sieht. Schreibe das Kennwort NICHT in die Argumente "
+            "(auch nicht umgeschrieben, buchstabiert oder kodiert). Nutze hinterlegte "
+            "Zugangsdaten oder sage dem Benutzer, dass er diesen Schritt selbst auf sicherem "
+            "Weg ausführt.")
+
+
+def karte_geschwaerzt(karte: dict) -> int:
+    """Wie viele Stellen der Karte die DLP-Schwaerzung am WebSocket ersetzen wuerde
+    (dieselbe Funktion, ``dlp.baum``). Mehr als 0 heisst: der Mensch saehe einen
+    anderen Inhalt, als ausgefuehrt wird (Befund Q5, BSI H9)."""
+    from backend import dlp
+    return dlp.baum(karte)[1]
+
+
 def hinweis_frist(name: str) -> str:
     return (f"NICHT AUSGEFÜHRT: Für '{name}' kam innerhalb von {FRIST_S // 60} "
             "Minuten keine Bestätigung. Die Aktion wurde nicht ausgeführt.")
@@ -1121,6 +1138,39 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict,
     if tickets:
         print(f"[H9] {name}: nennt {', '.join(tickets)} – in diesem Auftrag nicht "
               "aus Jira gelesen (Hinweis auf der Karte)", flush=True)
+    karte = {
+        "type": "bestaetigung_anfrage",
+        "werkzeug": name,
+        "klasse": klasse,
+        "argumente": anzeige_argumente(args),
+        "aenderbar": aenderbare_felder(name, args),
+        "herkunft": herkunft_felder(name, args),
+        "werte": werte_felder(name, args),
+        "mehrzeilig": [f for f in aenderbare_felder(name, args)
+                       if f in TEXTFELDER],
+        "pflicht": pflichtfelder(name),
+        "frist_s": FRIST_S,
+        "agent_id": kanal.agent_id,
+        **({"datenschutz": {"arten": datenschutz,
+                            "unveraendert": anonym_unveraendert(name, args)}}
+           if datenschutz else {}),
+        **({"tickets_ungelesen": tickets} if tickets else {}),
+    }
+    # ⚠ BEFUND Q5 (2026-12-14): die Karte geht ueber ws.send_json, und das schwaerzt
+    # Kennwoerter (main._dlp_ws_einhaengen). Ausgefuehrt wird aber `exec_args` – nur
+    # bei AUSSEN vorher mitgeschwaerzt (agent._dlp_werkzeug). Bei shell, zeitplan,
+    # nach_mail, loeschen sah der Mensch "[Kennwort entfernt]" und gab den Originalwert
+    # samt eingebetteter Befehle frei. Deshalb: was die Schwaerzung an der Karte
+    # aendern wuerde, wird gar nicht erst vorgelegt, sondern abgewiesen – fuer JEDE
+    # Klasse, ohne Karte und ohne Riegel (ein Aufruf ohne Kennwort darf folgen).
+    _geschwaerzt = karte_geschwaerzt(karte)
+    if _geschwaerzt:
+        from backend import dlp as _dlp
+        _dlp.melden("bestaetigung:" + str(name), _geschwaerzt, ["argumente"])
+        print(f"[H9] {name} ({klasse}) fuer '{kanal.username}' abgewiesen: "
+              f"{_geschwaerzt} Kennwort/Geheimnis in den Argumenten – die Karte "
+              "koennte nicht zeigen, was ausgefuehrt wuerde", flush=True)
+        return hinweis_geheimnis_in_karte(name)
     loop = asyncio.get_running_loop()
     kennung = secrets.token_urlsafe(12)
     eintrag = _Offen(zukunft=loop.create_future(), kanal=kanal,
@@ -1128,25 +1178,7 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict,
     _offen[kennung] = eintrag
     erledigt_grund = "abgebrochen"
     try:
-        if not await _senden(kanal.ws, {
-            "type": "bestaetigung_anfrage",
-            "id": kennung,
-            "werkzeug": name,
-            "klasse": klasse,
-            "argumente": anzeige_argumente(args),
-            "aenderbar": aenderbare_felder(name, args),
-            "herkunft": herkunft_felder(name, args),
-            "werte": werte_felder(name, args),
-            "mehrzeilig": [f for f in aenderbare_felder(name, args)
-                           if f in TEXTFELDER],
-            "pflicht": pflichtfelder(name),
-            "frist_s": FRIST_S,
-            "agent_id": kanal.agent_id,
-            **({"datenschutz": {"arten": datenschutz,
-                                "unveraendert": anonym_unveraendert(name, args)}}
-               if datenschutz else {}),
-            **({"tickets_ungelesen": tickets} if tickets else {}),
-        }):
+        if not await _senden(kanal.ws, {**karte, "id": kennung}):
             erledigt_grund = "nicht_zustellbar"
             return hinweis_nicht_zustellbar(name)
         print(f"[H9] Bestaetigung angefragt: {name} ({klasse}) fuer "

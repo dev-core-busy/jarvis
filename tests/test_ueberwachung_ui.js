@@ -80,6 +80,9 @@ faelle = [
     e(kern=k(I)),
     e(kern=k(AD % (1001, 1001), AD % (0, 0)), ausgang_sperre=True),
     e(kern=k(DF, DG), dienst_freigabe=["192.0.2.0/24"]),
+    e(fehlgeschlagen=["run-p1-i2.service"], einheiten={
+        "run-p1-i2.service": {"kurzlebig": True, "agent_neustart": True, "gestartet": 1, "befehl": "x"},
+        "sentinelone.service": {"aktiv": True, "aktiv_seit": 2, "aktiv_uhr": int(J) - 60}}),
 ]
 bf = []
 for f in faelle:

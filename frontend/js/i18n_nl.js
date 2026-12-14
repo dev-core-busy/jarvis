@@ -4963,6 +4963,7 @@ _I18N.nl = {
     "ue.unit_jarvis_ueberwachung": "Servermonitoring",
     "ue.unit_whatsapp_bridge": "WhatsApp-koppeling",
     "ue.art_units_failed": "Services met fouten: {units}.",
+    "ue.art_agent_neustart": "De virusscanner SentinelOne is opnieuw gestart ({zuletzt}) en draait weer – niets te doen.",
     "ue.art_platz": "Nog slechts {prozent} % vrij op {pfad}.",
     "ue.art_platz_fehler": "De vrije ruimte op {pfad} kon niet worden gemeten.",
     "ue.art_zert_ablauf": "Het servercertificaat verloopt op {ablauf} (nog {tage} dagen).",

@@ -410,6 +410,84 @@ pruefe(ids(s) == {"dienst:a.service": "alarm", "dienst:e.service": "alarm"},
        "aktiviert und nicht aktiv = Alarm; startend, beim Neustart (deactivating), abgeschaltet, nicht installiert = nichts (%s)" % ids(s))
 s, _ = ue.auswerten(eingabe(fehlgeschlagen=["x.timer", "y.service"]), {}, KONF, JETZT)
 pruefe(ids(s) == {"failed": "warnung"}, "Units im Zustand failed: Warnung")
+
+# Einheiten von systemd-run (ECHT 14.12.2026): Form von `systemctl show --timestamp=unix`,
+# gemessen mit systemd 257. Die Passphrase hier ist erfunden.
+print("[3a] Kurzlebige Einheiten (systemd-run)")
+LU, GEHEIM = "run-p231003-i231303.service", "0000aaaa-1111-2222-3333-444455556666"
+
+
+def schau(unit, argv, start=1000, transient="yes", aktiv="failed"):
+    return ("ExecMainStartTimestampMonotonic=%d\nExecStart={ path=%s ; argv[]=%s ; ignore_errors=no ; "
+            "start_time=[@1797247889] ; stop_time=[@1797247894] ; pid=231004 ; code=exited ; status=1 }\n"
+            "Id=%s\nActiveState=%s\nActiveEnterTimestamp=\nActiveEnterTimestampMonotonic=0\nTransient=%s\n"
+            % (start, argv.split()[0], argv, unit, aktiv, transient))
+
+
+def agent(seit=2000, aktiv="active"):
+    return ("ExecMainStartTimestampMonotonic=%d\nId=sentinelone.service\nActiveState=%s\n"
+            "ActiveEnterTimestamp=@%d\nActiveEnterTimestampMonotonic=%d\nTransient=no\n" % (seit, aktiv, int(JETZT) - 300, seit))
+
+
+S1 = "/opt/sentinelone/bin/sentinelctl control restart --passphrase " + GEHEIM
+
+
+def mit(*bloecke, units=(LU,)):
+    e = ue.einheiten_lesen("\n".join(bloecke))
+    return ue.auswerten(eingabe(fehlgeschlagen=list(units), einheiten=e), {}, KONF, JETZT)
+
+
+s, m = mit(schau(LU, S1), agent())
+pruefe(ids(s) == {"agent_neustart": "info"} and not m,
+       "SentinelOne hat sich neu gestartet und laeuft: Hinweis, keine Meldung (%s)" % ids(s))
+b = next((b for b in s["befunde"] if b["art"] == "agent_neustart"), {"werte": {}})
+pruefe(b["werte"].get("zuletzt") == int(JETZT) - 300, "Hinweis nennt den Start des Agenten")
+for was, bl in (("Agent lief schon vorher (abgewiesener Versuch)", (schau(LU, S1), agent(seit=500))),
+                ("Agent laeuft nicht", (schau(LU, S1), agent(aktiv="failed"))),
+                ("Zustand des Agenten unbekannt", (schau(LU, S1),)),
+                ("anderes Programm gleichen Namens", (schau(LU, S1.replace("/opt/sentinelone/bin", "/tmp")), agent())),
+                ("anderer Unterbefehl", (schau(LU, S1.replace("restart", "stop")), agent())),
+                ("keine systemd-run-Einheit", (schau(LU, S1, transient="no"), agent()))):
+    s, m = mit(*bl)
+    pruefe(ids(s) == {"failed": "warnung"} and len(m) == 1, "%s: bleibt Warnung (%s)" % (was, ids(s)))
+    pruefe(GEHEIM not in json.dumps([s, m]) and "passphrase" not in json.dumps([s, m]),
+           "%s: Passphrase steht weder im Zustand noch in der Meldung" % was)
+s, m = mit(schau(LU, S1), agent(seit=500))
+pruefe(any("%s (sentinelctl control restart …)" % LU in t for _, t in m), "Warnung nennt den Befehl (%s)" % m)
+s, m = mit(schau(LU, S1), agent(), units=(LU, "y.service"))
+pruefe(ids(s) == {"agent_neustart": "info", "failed": "warnung"} and LU not in json.dumps(m),
+       "eine andere gescheiterte Unit daneben bleibt Warnung")
+pruefe(GEHEIM not in json.dumps(ue.einheiten_lesen(schau(LU, S1))), "schon die gelesenen Angaben tragen kein Argument")
+for argv, soll in ((["/usr/bin/apt-get", "update"], "apt-get update"),
+                   (["/usr/bin/mysqldump", "-phunter"], "mysqldump …"),
+                   (["/x/tool", "login", "geheimwort"], "tool login …"),
+                   (["/x/htpasswd", "geheimwort"], "htpasswd …"),
+                   (["/x/tool", "set", "password", "geheimwort"], "tool set password …"),
+                   (["/x/tool", "Geheim1"], "tool …"),
+                   (["/x/tool", "TOKEN=abc", "start"], "tool …"),
+                   (["/x/tool", "a", "bb", "geheimwort"], "tool …"),
+                   ([], "")):
+    ist = ue.befehl_kurz(argv)
+    pruefe(ist == soll, "Befehl gekuerzt: %s -> %r" % (argv, ist))
+
+# Der Sammler fragt nur bei systemd-run-Namen nach, und immer auch den Agenten
+_echt, aufrufe = ue._befehl, []
+ue._befehl = lambda argv, timeout=30: (aufrufe.append(argv), (0, schau(LU, S1) + "\n" + agent()))[1]
+try:
+    e1, e2 = ue._einheiten(["y.service", "run-p1.service.bak"]), ue._einheiten(["y.service", LU])
+finally:
+    ue._befehl = _echt
+pruefe(e1 == {} and len(aufrufe) == 1, "gewoehnliche Units loesen keine Nachfrage aus")
+pruefe(aufrufe and aufrufe[0][-3:] == ["--", LU, "sentinelone.service"] and "--timestamp=unix" in aufrufe[0]
+       and set(e2) == {LU, "sentinelone.service"}, "Nachfrage umfasst Einheit und Agent (%s)" % aufrufe)
+_sam = next(n for n in baum.body if isinstance(n, ast.FunctionDef) and n.name == "sammeln")
+pruefe(any(isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_einheiten" for n in ast.walk(_sam)),
+       "sammeln() liest die Einheiten")
+for sp, wort in (("de", "Virenschutz"), ("en", "antivirus"), ("fr", "antivirus"), ("nl", "virusscanner")):
+    s, _ = mit(schau(LU, S1), agent())
+    t = mm.befund_text(s["befunde"][0], sp)
+    pruefe(wort in t and "{" not in t, "Text %s aus der Vorlage (%s)" % (sp, t))
+
 dienste_vorgabe = set(ue.VORGABE["DIENSTE"].split())
 pruefe({"jarvis.service", "jarvis-broker.service", "jarvis-firewall.service", "jarvis-egress.service",
         "jarvis-ausgang.service", "ausgangsfilter.service",

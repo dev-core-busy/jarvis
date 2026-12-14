@@ -4962,6 +4962,7 @@ _I18N.fr = {
     "ue.unit_jarvis_ueberwachung": "Surveillance du serveur",
     "ue.unit_whatsapp_bridge": "Connexion WhatsApp",
     "ue.art_units_failed": "Services en erreur : {units}.",
+    "ue.art_agent_neustart": "L'antivirus SentinelOne a été redémarré ({zuletzt}) et fonctionne à nouveau – rien à faire.",
     "ue.art_platz": "Seulement {prozent} % d'espace libre sur {pfad}.",
     "ue.art_platz_fehler": "L'espace libre sur {pfad} n'a pas pu être mesuré.",
     "ue.art_zert_ablauf": "Le certificat du serveur expire le {ablauf} ({tage} jours restants).",

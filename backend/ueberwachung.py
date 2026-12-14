@@ -4,7 +4,11 @@
 WAS GEPRUEFT WIRD (alle 5 Minuten, jarvis-ueberwachung.timer, als root)
 ----------------------------------------------------------------------
 * Dienste: eine aktivierte Unit (``is-enabled`` = enabled), die nicht laeuft,
-  ist ein ALARM; jede Unit im Zustand ``failed`` eine WARNUNG.
+  ist ein ALARM; jede Unit im Zustand ``failed`` eine WARNUNG. Eine Einheit von
+  ``systemd-run`` heisst nur ``run-p231003-i231303`` – dort steht der Befehl
+  dabei, OHNE Argumente (``befehl_kurz``). Hat SentinelOne sich selbst neu
+  gestartet (Speichergrenze) und laeuft wieder, ist es ein Hinweis
+  (``agent_neu_gestartet``, ECHT 2026-12-14).
 * Freier Platz auf ``/`` und ``/var/log`` (je Dateisystem einmal): unter
   ``PLATZ_WARNUNG`` % eine Warnung, unter ``PLATZ_ALARM`` % ein Alarm.
 * Ablauf des Server-Zertifikats: hoechstens 30 Tage = Warnung, hoechstens
@@ -156,6 +160,13 @@ VORGABE = {
     "SANDBOX_PRAEFIX": "jarvis_sandbox",
 }
 
+# Von systemd-run vergebene Namen (ohne --unit): sie sagen nichts ueber den Vorgang
+_LAUF_NAME = re.compile(r"run-(?:p\d+-i\d+|u\d+|r[0-9a-f]{8,32})\.(?:service|scope)")
+AGENT_UNIT = "sentinelone.service"
+AGENT_BEFEHL = "/opt/sentinelone/bin/sentinelctl"
+_WORT = re.compile(r"[a-z][a-z\-]{1,19}")
+_GEHEIM_WORT = re.compile(r"pass|secret|token|key|cred|pwd|pw$|auth|login|geheim|kennwort")
+
 STUFEN = ("ok", "info", "warnung", "alarm")
 # Zustaende von ``systemctl is-active``, die kein Ausfall sind
 UEBERGANG = ("active", "activating", "deactivating", "reloading", "refreshing")
@@ -207,6 +218,78 @@ def _befehl(argv: list[str], timeout: int = 30) -> tuple[int, str]:
         return p.returncode, p.stdout
     except (OSError, subprocess.TimeoutExpired) as e:
         return 99, str(e)
+
+
+def befehl_kurz(argv: list[str]) -> str:
+    """Programmname und hoechstens zwei schlichte Unterbefehle, sonst nichts.
+
+    Der SentinelOne-Agent ruft ``sentinelctl control restart --passphrase <wert>``
+    auf (ECHT 2026-12-14). Der Zustand ist fuer den Dienstbenutzer lesbar und geht
+    in Mail und Journal – deshalb wird nicht geschwaerzt, sondern nur uebernommen,
+    was sicher kein Wert ist: Schluss beim ersten Argument, das kein einfaches
+    kleingeschriebenes Wort ist, und nach jedem Wort, dem ein Geheimnis folgt."""
+    if not argv:
+        return ""
+    name = re.sub(r"[^\w.+\-]", "", argv[0].rsplit("/", 1)[-1])[:40]
+    aus = [name]
+    for wort in argv[1:3]:
+        if _GEHEIM_WORT.search(aus[-1].lower()) or not _WORT.fullmatch(wort):
+            break
+        aus.append(wort)
+    return " ".join(aus) + (" …" if len(argv) > len(aus) else "")
+
+
+def einheiten_lesen(text: str) -> dict[str, dict]:
+    """Ausgabe von ``systemctl show`` fuer mehrere Units (Bloecke, Leerzeile
+    dazwischen) -> {Id: Angaben}. Die Argumente verlassen diese Funktion nie."""
+    aus: dict[str, dict] = {}
+    for block in text.split("\n\n"):
+        f: dict[str, str] = {}
+        for zeile in block.splitlines():
+            k, trenner, v = zeile.partition("=")
+            if trenner:
+                f.setdefault(k, v)
+        if not f.get("Id"):
+            continue
+        m = re.search(r"\bargv\[\]=(.*?) ; ignore_errors=", f.get("ExecStart", ""))
+        argv = m.group(1).split() if m else []
+
+        def zahl(k: str) -> int:
+            w = f.get(k, "").lstrip("@")
+            return int(w) if w.isdigit() else 0
+        aus[f["Id"]] = {"kurzlebig": f.get("Transient") == "yes",
+                        "befehl": befehl_kurz(argv),
+                        "agent_neustart": argv[:3] == [AGENT_BEFEHL, "control", "restart"],
+                        "aktiv": f.get("ActiveState") == "active",
+                        "gestartet": zahl("ExecMainStartTimestampMonotonic"),
+                        "aktiv_seit": zahl("ActiveEnterTimestampMonotonic"),
+                        "aktiv_uhr": zahl("ActiveEnterTimestamp")}
+    return aus
+
+
+def _einheiten(units: list[str]) -> dict[str, dict]:
+    """Angaben zu den kurzlebigen Units und – zum Vergleich – zum Agenten."""
+    lauf_units = [u for u in units if _LAUF_NAME.fullmatch(u)][:50]
+    if not lauf_units:
+        return {}
+    argv = ["systemctl", "show", "--timestamp=unix"]
+    for k in ("Id", "Transient", "ExecStart", "ActiveState", "ExecMainStartTimestampMonotonic",
+              "ActiveEnterTimestampMonotonic", "ActiveEnterTimestamp"):
+        argv += ["-p", k]
+    rc, out = _befehl(argv + ["--"] + lauf_units + [AGENT_UNIT])
+    return einheiten_lesen(out) if rc == 0 else {}
+
+
+def agent_neu_gestartet(unit: str, einheiten: dict[str, dict]) -> bool:
+    """Hat der Befehl dieser gescheiterten Unit den Agenten wirklich neu gestartet?
+
+    ``sentinelctl`` endet dabei mit Fehler, weil der Agent, mit dem es spricht,
+    sich gerade beendet. Verlangt ist, dass der Agent laeuft UND erst NACH dem
+    Befehl gestartet wurde: ein abgewiesener Versuch (falsche Passphrase) laesst
+    den alten Agenten laufen und bleibt eine Warnung."""
+    e, agent = einheiten.get(unit) or {}, einheiten.get(AGENT_UNIT) or {}
+    return bool(e.get("kurzlebig") and e.get("agent_neustart") and agent.get("aktiv")
+                and 0 < e.get("gestartet", 0) < agent.get("aktiv_seit", 0))
 
 
 def _journal(argv: list[str], cursor: str) -> tuple[list[dict], str]:
@@ -409,6 +492,7 @@ def sammeln(konf: dict, vorher: dict) -> dict:
     rc, out = _befehl(["systemctl", "list-units", "--state=failed", "--no-legend", "--plain", "--all"])
     if rc == 0:
         eing["fehlgeschlagen"] = [z.split()[0] for z in out.splitlines() if z.split()]
+    eing["einheiten"] = _einheiten(eing["fehlgeschlagen"])
     for pfad in konf["PFADE"].split():
         try:
             st = os.statvfs(pfad)
@@ -543,7 +627,20 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
             befunde.append(_befund("dienst:" + unit, "dienst_aus", "alarm",
                                    "%s ist aktiviert, laeuft aber nicht (%s)" % (unit, z.get("active") or "?"),
                                    unit=unit, zustand=z.get("active", "")))
-    fehl = sorted(set(eing.get("fehlgeschlagen") or []))
+    einheiten = eing.get("einheiten") or {}
+    fehl, neustarts = [], 0
+    for unit in sorted(set(eing.get("fehlgeschlagen") or [])):
+        if agent_neu_gestartet(unit, einheiten):
+            neustarts += 1
+            continue
+        # Der Name einer systemd-run-Einheit sagt nichts – der Befehl schon
+        befehl = (einheiten.get(unit) or {}).get("befehl") if _LAUF_NAME.fullmatch(unit) else ""
+        fehl.append("%s (%s)" % (unit, befehl) if befehl else unit)
+    if neustarts:
+        uhr = einheiten[AGENT_UNIT].get("aktiv_uhr") or jetzt
+        befunde.append(_befund("agent_neustart", "agent_neustart", "info",
+                               "Der Virenschutz SentinelOne wurde neu gestartet (%s) und laeuft wieder" % _uhr(uhr),
+                               anzahl=neustarts, zuletzt=uhr))
     if fehl:
         befunde.append(_befund("failed", "units_failed", "warnung",
                                "Units im Zustand failed: %s" % ", ".join(fehl), units=fehl))

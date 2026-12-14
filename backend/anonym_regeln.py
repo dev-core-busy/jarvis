@@ -131,11 +131,24 @@ def sv_nummer_gueltig(roh: str) -> bool:
 
 # ── Muster ──────────────────────────────────────────────────────────────────
 
+# LAUFZEIT (Befund Mythos 5.2, Q1, 2026-12-14 – nach N2, P1/P4/P13 zum dritten Mal):
+# die DLP laeuft synchron ueber jede API-Antwort, jede WebSocket-Nachricht und jedes
+# Werkzeugergebnis und haelt dabei den GIL – ein quadratisches Muster legt den ganzen
+# Dienst still (448 KB "-----BEGIN PRIVATE KEY-----" ohne END = 60 s). Regeln fuer
+# jedes Muster hier, geprueft in tests/test_anonym_regeln_laufzeit.py ueber ALLE
+# Muster dieses Moduls:
+#   * kein offener Quantor, der an JEDER Stelle eines Laufs neu ansetzt und bis zu
+#     dessen Ende liest – Beginn per Rueckschau auf den Laufanfang binden oder deckeln;
+#   * nie zwei Leerraum-Quantoren hintereinander mit optionalem Zeichen dazwischen
+#     (``\s*[:=]?\s*`` probiert jede Aufteilung eines Leerraums: quadratisch),
+#     sondern ``\s*(?:[:=]\s*)?``;
+#   * Bloecke mit Anfangs- und Endmarke (Schluessel) per str.find, nicht per ``+?``.
+
 # Geheimnisse mit bekanntem Praefix (Auswahl nach dem Regelsatz von gitleaks,
-# MIT-Lizenz). Der GANZE Treffer ist das Geheimnis.
+# MIT-Lizenz). Der GANZE Treffer ist das Geheimnis. Private Schluessel stehen
+# NICHT hier, sondern in ``schluesselbloecke`` (Q1).
 _GEHEIM_PRAEFIX = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----"
-    r"|\bAKIA[0-9A-Z]{16}\b"
+    r"\bAKIA[0-9A-Z]{16}\b"
     r"|\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b"
     r"|\bgithub_pat_[A-Za-z0-9_]{60,}\b"
     r"|\bglpat-[A-Za-z0-9_\-]{20,}\b"
@@ -143,7 +156,9 @@ _GEHEIM_PRAEFIX = re.compile(
     r"|\bsk-(?:ant-|proj-|live-)?[A-Za-z0-9_\-]{20,}\b"
     r"|\b(?:sk|rk)_live_[A-Za-z0-9]{20,}\b"
     r"|\bAIza[0-9A-Za-z_\-]{35}\b"
-    r"|\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"
+    # JWT: nur am Anfang eines Laufs (Q1: "eyJaaaaaaaa-" x 16.000 setzte an jedem
+    # "eyJ" neu an und las bis zum Ende – 3,3 s)
+    r"|(?<![\w\-])eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"
 )
 # Schluessel=Wert: maskiert wird nur der WERT (Gruppe "w").
 _GEHEIM_SCHLUESSEL = re.compile(
@@ -153,6 +168,45 @@ _GEHEIM_SCHLUESSEL = re.compile(
     r"[\"']?\s*(?:[:=]|=>|\bist\b|\blautet\b)\s*"
     r"(?P<w>\"[^\"\n]{3,}\"|'[^'\n]{3,}'|[^\s\"',;]{3,})"
 )
+# Privater Schluessel: Anfangszeile, Ende hoechstens SCHLUESSEL_MAX dahinter.
+SCHLUESSEL_MAX = 16 * 1024
+_SCHLUESSEL_ANFANG = re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----")
+_SCHLUESSEL_ENDE = re.compile(r"-----END [A-Z ]{0,40}PRIVATE KEY-----")
+# Ohne Ende (abgeschnittene Ausgabe): der base64-Rumpf hinter der Anfangszeile
+_SCHLUESSEL_RUMPF = re.compile(r"[A-Za-z0-9+/=\s]{0,%d}" % SCHLUESSEL_MAX)
+
+
+def schluesselbloecke(text: str) -> list[tuple[int, int]]:
+    """Bereiche privater Schluessel (PEM). Linear: Anfangs- und Endzeilen je
+    EINMAL gesucht, je Anfang das naechste Ende per bisect (Q1 – das fruehere
+    ``BEGIN…[\\s\\S]+?…END`` las ohne END von jedem BEGIN bis zum Textende).
+    Liegt kein Ende innerhalb von ``SCHLUESSEL_MAX``, gilt die Anfangszeile samt
+    folgendem base64-Rumpf als Schluessel – ein abgeschnittener Schluessel ist
+    trotzdem einer."""
+    if "-----BEGIN " not in text:
+        return []
+    enden = [(m.start(), m.end()) for m in _SCHLUESSEL_ENDE.finditer(text)]
+    starts = [a for a, _e in enden]
+    raus: list[tuple[int, int]] = []
+    belegt_bis = 0
+    i = text.find("-----BEGIN ")
+    while i >= 0:
+        m = _SCHLUESSEL_ANFANG.match(text, i)
+        if m and m.start() >= belegt_bis:
+            k = bisect.bisect_left(starts, m.end())
+            if k < len(enden) and enden[k][0] - m.end() <= SCHLUESSEL_MAX:
+                ende = enden[k][1]
+            else:
+                ende = _SCHLUESSEL_RUMPF.match(text, m.end()).end()
+                # Leerraum am Ende gehoert nicht zum Schluessel
+                while ende > m.end() and text[ende - 1].isspace():
+                    ende -= 1
+            raus.append((m.start(), ende))
+            belegt_bis = ende
+        i = text.find("-----BEGIN ", i + 1)
+    return raus
+
+
 _BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+(?P<w>[A-Za-z0-9_\-\.=+/]{12,})")
 # Kennwort in einer Adresse: scheme://benutzer:KENNWORT@host
 # Linear (Befund Mythos 5.2, P4, 2026-12-07): ein Versuch begann an JEDER Stelle eines
@@ -173,14 +227,14 @@ _KARTE = re.compile(r"(?<!\d)(?:\d[ \-]?){12,18}\d(?!\d)")
 _STEUER_ID = re.compile(r"(?<!\d)[1-9]\d(?:\s?\d{3}){3}(?!\d)")
 _KVNR = re.compile(r"\b[A-Z]\d{9}\b")
 _SV = re.compile(r"\b\d{2}\s?\d{6}\s?[A-Z]\s?\d{3}\b")
-_BIC = re.compile(r"(?i)\b(?:bic|swift)(?:[\s\-]?code)?\s*[:=]?\s*(?P<w>[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b")
+_BIC = re.compile(r"(?i)\b(?:bic|swift)(?:[\s\-]?code)?\s*(?:[:=]\s*)?(?P<w>[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b")
 _AUSWEIS = re.compile(
-    r"(?i)\b(?:personalausweis|ausweis|reisepass|pass)(?:[\s\-]?(?:nr|nummer|no))?\.?\s*[:=]?\s*"
+    r"(?i)\b(?:personalausweis|ausweis|reisepass|pass)(?:[\s\-]?(?:nr|nummer|no))?\.?\s*(?:[:=]\s*)?"
     r"(?P<w>[CFGHJKLMNPRTVWXYZ][CFGHJKLMNPRTVWXYZ0-9]{8}\d?)\b")
 _DATUM = r"(?:\d{1,2}\.\s?\d{1,2}\.\s?(?:19|20)?\d{2}|(?:19|20)\d{2}-\d{2}-\d{2})"
 _GEBURT = re.compile(
     r"(?i)\b(?:geb\.|geboren(?:\s+am)?|geburtsdatum|geburtstag|date of birth|dob|born)"
-    r"\s*[:=]?\s*(?P<w>" + _DATUM + r")")
+    r"\s*(?:[:=]\s*)?(?P<w>" + _DATUM + r")")
 # Datum DIREKT neben einem Namen gilt als Geburtsdatum (ECHT 2026-12-11: "fuer und
 # von <Name>, <Datum>" ging im Klartext an das Modell und per Mail hinaus –
 # ``_GEBURT`` verlangt ein Stichwort). Zwischen Name und Datum duerfen nur Trenner
@@ -253,7 +307,7 @@ _STRASSE = re.compile(
 # Namen ueber eine Anrede/Rolle: der Name SELBST ist der Treffer.
 _ANREDE_NAME = re.compile(
     r"\b(?:Herrn?|Frau|Dr\.|Prof\.|Patient(?:in)?|Klient(?:in)?|Mandant(?:in)?|"
-    r"Bewohner(?:in)?|Versicherte[rn]?|Mr\.|Mrs\.|Ms\.)\s*:?\s+"
+    r"Bewohner(?:in)?|Versicherte[rn]?|Mr\.|Mrs\.|Ms\.)(?:\s*:)?\s+"
     r"(?:(?:Dr\.|Prof\.)\s+)?"
     r"(?P<w>[A-ZÄÖÜ][a-zäöüß]+(?:[\s\-][A-ZÄÖÜ][a-zäöüß]+){0,2})")
 
@@ -282,6 +336,8 @@ def finden(text: str, kategorien=KATEGORIEN) -> list[Treffer]:
             roh.append(Treffer(a, e, art))
 
     if "geheimnis" in kat:
+        for a, e in schluesselbloecke(text):
+            roh.append(Treffer(a, e, "GEHEIMNIS"))
         for rx in (_GEHEIM_PRAEFIX, _GEHEIM_SCHLUESSEL, _BEARER, _URL_KENNWORT):
             for m in rx.finditer(text):
                 dazu(m, "GEHEIMNIS")

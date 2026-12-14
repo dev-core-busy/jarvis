@@ -136,6 +136,8 @@ for wert, name in ((None, "Feld fehlt"), ("", "leer"), (" , ", "nur Trenner")):
         check(False, f"{name}: kein Serverzugriff")
     except mc.MailFehler as e:
         check(str(e) == ma.SERVER_ZUGRIFF_TEXT, f"{name}: kein Serverzugriff", str(e))
+    except Exception as e:  # noqa: BLE001 – ein Wurf ist ein FAIL, kein Abbruch
+        check(False, f"{name}: kein Serverzugriff", repr(e))
 auswahl("FIRMA\\M.Mustermann, e.beispiel@firma.local, wa:+491701234")
 check(ma.server_zugriff_liste() == ["m.mustermann", "e.beispiel"],
       "Auswahl normalisiert, Kanal-Kennung verworfen", str(ma.server_zugriff_liste()))
@@ -150,12 +152,27 @@ check(ma.konto_info("m.mustermann").get("server_zugriff") is True
 auswahl("")
 _aufrufe = []
 _orig = ma.entschluesseln
-ma.entschluesseln = lambda x: (_aufrufe.append(1), _orig(x))[1]
+
+
+def _zaehlend(*args, **kwargs):
+    """Echte Signatur (``gespeichert, eigentuemer=None``) – eine schmalere
+    Attrappe warf TypeError, sobald die Schranke fehlte, und der Waechter
+    endete ohne Bilanzzeile statt mit FAIL."""
+    _aufrufe.append(1)
+    return _orig(*args, **kwargs)
+
+
+ma.entschluesseln = _zaehlend
+_fremd = None
 try:
     ma.konto_fuer("m.mustermann")
 except mc.MailFehler:
     pass
-ma.entschluesseln = _orig
+except Exception as e:  # noqa: BLE001 – ein Wurf ist ein FAIL, kein Abbruch
+    _fremd = e
+finally:
+    ma.entschluesseln = _orig
+check(_fremd is None, "konto_fuer ohne Auswahl wirft nur MailFehler", repr(_fremd))
 check(not _aufrufe, "ohne Auswahl wird kein Kennwort entschluesselt", str(len(_aufrufe)))
 
 # ═══════════════════════════════════════════════════════════════════════════

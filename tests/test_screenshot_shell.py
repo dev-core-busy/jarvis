@@ -20,7 +20,8 @@ Marke (das echte ``touch`` liegt weiter im PATH), ohne nicht.
   2. screenshot: region nur als vier nicht-negative Ganzzahlen;
   3. screenshot: Ersatzwege import und xwd+convert als Argumentliste, DISPLAY
      kommt an, die xwd-Zwischendatei wird entfernt;
-  4. desktop_control: Zahlen, Fenster-ID, Tasten, Texte; Zwischenablage ueber stdin;
+  4. desktop_control: Zahlen, Fenster-ID, Tasten (nur Tastennamen, kein
+     xdotool-Befehlsname – Befund Q12), Texte; Zwischenablage ueber stdin;
      Ersatzwege (frueher ``a 2>/dev/null || b``);
   5. Regel am Syntaxbaum: in beiden Dateien kein create_subprocess_shell,
      os.system/os.popen, shell=True oder ``sh -c``; jedes create_subprocess_exec
@@ -283,6 +284,16 @@ try:
                dict(action="minimize_window", window_id="-1"),
                dict(action="maximize_window", window_id="abc"),
                dict(action="key_press", keys="--window 1 ctrl+c"),
+               # Q12: xdotool kettet ab dem ersten Befehlsnamen weiter (auch
+               # gross geschrieben) – exec startete ein Programm. Die Woerter
+               # passen bewusst auf das Tastenmuster: nur die Befehlsnamen-
+               # Pruefung darf sie fangen (ein Pfad mit '/' fiele schon vorher).
+               dict(action="key_press", keys="ctrl+c exec id"),
+               dict(action="key_press", keys="ctrl+c EXEC id"),
+               dict(action="key_press", keys="Return Sleep 1"),
+               dict(action="key_press", key_combination="a type b"),
+               dict(action="key_press", keys=f"ctrl+c; {ANGRIFF}"),
+               dict(action="key_press", keys="ctrl+c\u00e4"),
                dict(action="focus_window", text="-x")):
         r = desk(**kw)
         check(f"abgewiesen ohne Programmstart: {kw}",
@@ -294,11 +305,11 @@ try:
     check("Zahlen als Text/float: geprueft und als Argumente",
           xd and xd[0]["argv"] == ["mousemove", "--sync", "12", "34", "sleep", "0.05", "click", "1"],
           str(xd))
-    r = desk(action="key_press", keys=f"ctrl+c; {ANGRIFF}")
+    r = desk(action="key_press", keys="ctrl+c shift+Tab Return KP_Enter")
     xd = nur("xdotool")
-    check("Tasten: jede ein eigenes Argument, keine Shell",
-          xd and xd[0]["argv"][:3] == ["key", "--clearmodifiers", "ctrl+c;"] and not MARKE.exists(),
-          str(xd))
+    check("Tasten: gueltige Namen, jede ein eigenes Argument",
+          xd and xd[0]["argv"] == ["key", "--clearmodifiers", "ctrl+c", "shift+Tab",
+                                   "Return", "KP_Enter"], str(xd))
     txt = f"'$({ANGRIFF})' -x"
     r = desk(action="type_text", text=txt)
     xd = nur("xdotool")

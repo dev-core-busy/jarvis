@@ -313,22 +313,28 @@ for _n in ("desktop_control", "browser_control", "browser_cdp"):
     haupt._tool_instances = [t for t in haupt._tool_instances if getattr(t, "name", "") != _n] + [_w]
 
 
-def werkzeug_lauf(name, *, user, privileged):
+def werkzeug_lauf(name, *, user, privileged, auftrag=False):
     stub = Stub([[fc(name, action="type_text")], [types.Part.from_text(text="ok")]])
     _halter["s"] = stub
     haupt.provider = stub
     haupt._user_histories.clear()
     WerkzeugAttrappe.aufrufe = []
-    LOOP.run_until_complete(haupt.run_task_headless("Tippe etwas", actor={
-        "user": user, "privileged": privileged, "internet": True}))
+    lauf = haupt.run_task_headless("Tippe etwas", actor={
+        "user": user, "privileged": privileged, "internet": True})
+    # desktop_control/type_text ist seit Befund Q12 bestaetigungspflichtig
+    # (SHELL): ohne Oberflaeche nur mit Freigabe des Auftrags.
+    LOOP.run_until_complete(W.mit_auftrag("Test-Auftrag", True, lauf) if auftrag else lauf)
     return list(WerkzeugAttrappe.aufrufe), stub.antworten
 
 
 for _n in ("desktop_control", "browser_control", "browser_cdp"):
-    auf, antw = werkzeug_lauf(_n, user="jarvis", privileged=True)
+    auf, antw = werkzeug_lauf(_n, user="jarvis", privileged=True, auftrag=True)
     pruefe(auf == [_n], f"Gegenkontrolle: Administrator darf {_n}", str(auf))
     auf, antw = werkzeug_lauf(_n, user="max.muster", privileged=False)
     pruefe(auf == [], f"Domain-Benutzer: {_n} wird NICHT ausgefuehrt", str(auf))
+auf, antw = werkzeug_lauf("desktop_control", user="jarvis", privileged=True)
+pruefe(auf == [], "Q12: desktop_control/type_text ohne Oberflaeche und ohne Auftrag "
+       "abgewiesen (auch fuer Administratoren)", str(auf))
 with haupt.actor_scope("max.muster", privileged=False):
     angebot = {t.name for t in haupt._llm_tools}
 pruefe(not angebot & {"desktop_control", "browser_control", "browser_cdp"},

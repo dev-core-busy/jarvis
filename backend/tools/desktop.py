@@ -23,6 +23,25 @@ def _get_env() -> dict:
 _ZAHL = re.compile(r"[+-]?\d{1,6}", re.ASCII)
 _FENSTER_ID = re.compile(r"0[xX][0-9a-fA-F]{1,8}|\d{1,10}", re.ASCII)
 _MAX_SCROLL = 100
+# Befund Mythos 5.2 Q12: ``xdotool key`` beendet die Tastenliste am ersten Wort,
+# das ein xdotool-BEFEHL ist (Vergleich ohne Gross-/Kleinschreibung), und fuehrt
+# ab dort weiter aus – ``keys="ctrl+c exec sh -c …"`` startete ein Programm
+# (auf Xvfb gemessen, auch mit ``EXEC``). Erlaubt sind deshalb nur Tastennamen
+# und Kombinationen aus [A-Za-z0-9_+] UND kein Wort, das ein Befehlsname ist.
+# Die Liste deckt xdotool 3.20160805 (``xdotool help``) und die Befehle neuerer
+# Fassungen ab (windowstate, windowquit, windowlower, getwindowclassname …).
+_TASTE = re.compile(r"[A-Za-z0-9_+]+", re.ASCII)
+_XDOTOOL_BEFEHLE = frozenset("""
+    behave behave_screen_edge click exec get_desktop get_desktop_for_window
+    get_desktop_viewport get_num_desktops getactivewindow getchildwindows
+    getdisplaygeometry getmouselocation getwindowclassname getwindowfocus
+    getwindowgeometry getwindowname getwindowpid help key keydown keyup
+    mousedown mousemove mousemove_relative mouseup search selectwindow
+    set_desktop set_desktop_for_window set_desktop_viewport set_num_desktops
+    set_window sleep type version windowactivate windowclose windowfocus
+    windowkill windowlower windowmap windowminimize windowmove windowquit
+    windowraise windowreparent windowsize windowstate windowunmap
+""".split())
 
 
 class _Ungueltig(ValueError):
@@ -44,6 +63,15 @@ def _zahl(wert, name: str, minimum: int | None = None) -> int:
     if abs(zahl) > 999_999 or (minimum is not None and zahl < minimum):
         raise _Ungueltig(f"'{name}' liegt außerhalb des erlaubten Bereichs.")
     return zahl
+
+
+def _taste(wort: str) -> str:
+    """Ein Tastenname/eine Kombination fuer ``xdotool key``, sonst Fehler."""
+    if not _TASTE.fullmatch(wort) or wort.lower() in _XDOTOOL_BEFEHLE:
+        raise _Ungueltig(
+            f"'{wort}' ist kein Tastenname (erlaubt: Buchstaben, Ziffern, "
+            "'_' und '+', z.B. ctrl+c).")
+    return wort
 
 
 def _fenster_id(wert) -> str:
@@ -248,7 +276,7 @@ class DesktopTool(BaseTool):
                 actual_keys = keys if keys else key_combination
                 if not actual_keys:
                     return "Fehler: Keine Taste in 'keys' oder 'key_combination' angegeben."
-                tasten = [_kein_schalter(t, "keys") for t in str(actual_keys).split()]
+                tasten = [_taste(t) for t in str(actual_keys).split()]
                 return await self._run(["xdotool", "key", "--clearmodifiers", *tasten])
 
             elif action == "move_mouse":

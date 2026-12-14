@@ -69,6 +69,19 @@ PROBEN = [
     ("scroll ungedeckelt", "desk",
      "                clicks = min(max(1, _zahl(amount, \"amount\")), _MAX_SCROLL)",
      "                clicks = max(1, _zahl(amount, \"amount\"))"),
+    # Befund Mythos 5.2 Q12
+    ("Tastennamen ungeprueft (Stand vor Q12)", "desk",
+     "                tasten = [_taste(t) for t in str(actual_keys).split()]",
+     "                tasten = [_kein_schalter(t, \"keys\") for t in str(actual_keys).split()]"),
+    ("xdotool-Befehlsnamen als Taste erlaubt", "desk",
+     "    if not _TASTE.fullmatch(wort) or wort.lower() in _XDOTOOL_BEFEHLE:",
+     "    if not _TASTE.fullmatch(wort):"),
+    ("Befehlsnamen nur in Kleinschreibung erkannt", "desk",
+     "    if not _TASTE.fullmatch(wort) or wort.lower() in _XDOTOOL_BEFEHLE:",
+     "    if not _TASTE.fullmatch(wort) or wort in _XDOTOOL_BEFEHLE:"),
+    ("Tastenmuster nur am Anfang geprueft (match statt fullmatch)", "desk",
+     "    if not _TASTE.fullmatch(wort) or",
+     "    if not _TASTE.match(wort) or"),
 ]
 
 

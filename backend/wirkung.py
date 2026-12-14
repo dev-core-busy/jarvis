@@ -143,6 +143,13 @@ TABELLE: dict[str, "str | Callable[[dict], str | None]"] = {
     # abgewiesen, Laeufe ohne Oberflaeche nur mit Freigabe des Auftrags.
     "windows_desktop": _je_aktion(shell_exec=SHELL, open_app=SHELL, type_text=SHELL),
     "android_desktop": _je_aktion(shell_exec=SHELL, launch_app=SHELL),
+    # Befund Mythos 5.2 Q12 (2026-12-14, Rest von P14): der Server-Desktop ist
+    # dieselbe Klasse – ``open_app`` startet jedes Programm (auch ``sh -c …``)
+    # als Dienstbenutzer ohne Sandbox, ``type_text``/``key_press`` tippen in ein
+    # offenes Terminal. Ohne Eintrag lief das unbestaetigt, auch von Fremdtext
+    # gelenkt.
+    "desktop_control": _je_aktion(open_app=SHELL, type_text=SHELL,
+                                  key_press=SHELL),
     # Eigene Datenbestaende
     "memory_manage": _je_aktion(delete=LOESCHEN),
     "knowledge_manage": _je_aktion(remove_folder=LOESCHEN),

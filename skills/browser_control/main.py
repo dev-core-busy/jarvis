@@ -102,6 +102,10 @@ class BrowserControlTool(BaseTool):
         try:
             if action == "open":
                 cmd = self.BROWSER_CMD
+                if str(url).lstrip().startswith("-"):
+                    # Befund Mythos 5.2 Q12: eine "URL" mit fuehrendem '-' waere
+                    # eine Browser-OPTION (z.B. --renderer-cmd-prefix=…).
+                    return f"Fehler: '{url}' ist keine Adresse."
                 if url:
                     cmd += f" {shlex.quote(url)}"
                 proc = await asyncio.create_subprocess_shell(

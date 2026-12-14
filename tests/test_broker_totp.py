@@ -461,9 +461,17 @@ p("_auth_state_schreiben existiert", fn_schreiben is not None)
 if fn_schreiben is not None:
     q = quell_ausschnitt.segment(ADMIN, fn_schreiben) or ""
     # Register: chmod MUSS nach chown kommen – ein chown loescht setgid.
+    # Am Syntaxbaum, nicht am Text (Teilstring "os.chown" steckt nicht in
+    # "os.fchown"). Seit Befund Q3 (2026-12-14) NUR am Deskriptor – ein chown am
+    # Pfad im dienst-eigenen data/ folgt einem Verweis (Wirkung: test_admin_verweise).
+    aufrufe = [(c.lineno, c.col_offset, ast.unparse(c.func)) for c in ast.walk(fn_schreiben)
+               if isinstance(c, ast.Call)]
+    zeile = {n: (l, sp) for l, sp, n in sorted(aufrufe, reverse=True)}
     p("der Eigentuemer von auth_state.json bleibt erhalten (sonst kann das Backend "
-      "die Datei nicht mehr schreiben)", "os.chown" in q)
-    p("chmod kommt NACH chown", q.index("os.chown") < q.index("os.chmod"))
+      "die Datei nicht mehr schreiben)", "os.fchown" in zeile)
+    p("fchmod kommt NACH fchown",
+      "os.fchown" in zeile and "os.fchmod" in zeile and zeile["os.fchown"] < zeile["os.fchmod"])
+    p("kein chown/chmod am Pfad", not ({"os.chown", "os.chmod", "os.lchown"} & set(zeile)))
 
 
 print(f"\n{ok} ok, {len(fehler)} Fehler")

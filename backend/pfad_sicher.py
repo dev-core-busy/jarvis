@@ -67,6 +67,15 @@ def _ordner_fd(teile, anlegen: bool = False) -> int:
         raise
 
 
+def ordner_oeffnen(pfad) -> int:
+    """O_PATH-Deskriptor auf den Ordner ``pfad`` – kein Teil darf ein Verweis sein.
+
+    Fuer root, der in einem Ordner des Dienstes schreibt (Befund Mythos 5.2 Q3):
+    Anlegen, Umbenennen und Rechte laufen danach nur noch relativ zu diesem
+    Deskriptor (``dir_fd``). Aufrufer schliesst."""
+    return _ordner_fd(_absolut(pfad).parts[1:])
+
+
 def _absolut(pfad) -> Path:
     p = Path(pfad)
     if not p.is_absolute():

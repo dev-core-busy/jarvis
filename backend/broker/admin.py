@@ -65,27 +65,62 @@ def _auth_state_datei():
 
 
 def _auth_state_lesen(datei) -> dict:
-    with open(datei, encoding="utf-8") as f:
-        return json.load(f)
+    """Liest ``auth_state.json``, ohne an irgendeiner Stelle einem Verweis zu folgen.
+
+    ``data/`` gehoert dem Dienst – auch mit Code-Schutz. Ein Verweis dort zeigte
+    root sonst eine beliebige Datei als Auth-State (Befund Mythos 5.2 Q3)."""
+    from backend import pfad_sicher
+    return json.loads(pfad_sicher.lesen(datei).decode("utf-8"))
 
 
 def _auth_state_schreiben(datei, daten: dict) -> None:
-    """Atomar und MIT ERHALTENEM EIGENTUEMER.
+    """Atomar, MIT ERHALTENEM EIGENTUEMER und ohne einem Verweis zu folgen.
 
     ⚠ Der Dienstbenutzer muss die Datei weiter schreiben koennen. Schreibt root
     sie neu an, gehoert sie danach root – die naechste 2FA-Aenderung des Backends
     scheitert dann still (Register: "Deploy gehoert dem Dienstbenutzer").
+
+    ⚠ Befund Mythos 5.2 Q3 (2026-12-14): bis dahin oeffnete root
+    ``<datei>.tmp`` mit O_CREAT|O_TRUNC am PFAD und rief danach ``os.chown`` am
+    Pfad. Der Ordner gehoert dem Dienst – ein Verweis an ``.tmp`` liess root ein
+    beliebiges Ziel mit JSON ueberschreiben und dem Dienstkonto uebergeben (= root).
+    Deshalb: Ordner Teil fuer Teil ohne Verweise oeffnen, Hilfsdatei mit
+    Zufallsnamen und O_EXCL|O_NOFOLLOW anlegen, Eigentuemer und Rechte NUR am
+    Deskriptor setzen, Umbenennen relativ zum Ordner-Deskriptor.
     """
-    st = os.stat(datei)
-    tmp = str(datei) + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    import secrets
+    import stat as _stat
+    from pathlib import Path
+    from backend import pfad_sicher
+    p = Path(datei)
+    ofd = pfad_sicher.ordner_oeffnen(p.parent)
+    tmp = None
     try:
-        os.write(fd, json.dumps(daten, ensure_ascii=False, indent=2).encode("utf-8"))
+        st = os.stat(p.name, dir_fd=ofd, follow_symlinks=False)
+        if not _stat.S_ISREG(st.st_mode):
+            raise PermissionError(f"{p} ist keine gewoehnliche Datei – nichts geschrieben")
+        tmp = f".{p.name}.{secrets.token_hex(8)}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     0o600, dir_fd=ofd)
+        try:
+            roh = json.dumps(daten, ensure_ascii=False, indent=2).encode("utf-8")
+            geschrieben = 0
+            while geschrieben < len(roh):
+                geschrieben += os.write(fd, roh[geschrieben:])
+            os.fsync(fd)
+            os.fchown(fd, st.st_uid, st.st_gid)
+            os.fchmod(fd, st.st_mode & 0o7777)   # NACH fchown – chown loescht setgid
+        finally:
+            os.close(fd)
+        os.replace(tmp, p.name, src_dir_fd=ofd, dst_dir_fd=ofd)
+        tmp = None
     finally:
-        os.close(fd)
-    os.chown(tmp, st.st_uid, st.st_gid)
-    os.chmod(tmp, st.st_mode & 0o7777)   # chmod NACH chown – chown loescht setgid
-    os.replace(tmp, datei)
+        if tmp is not None:
+            try:
+                os.unlink(tmp, dir_fd=ofd)
+            except OSError:
+                pass
+        os.close(ofd)
 
 
 def _konto_finden(users: dict, konto: str):

@@ -367,7 +367,10 @@ async def _dlp_antworten(request: Request, call_next):
                                      headers=dict(response.headers.items()), media_type=response.media_type)
     roh = b"".join(teile)
     try:
-        neu = _dlp_http.antwort(roh, pfad)
+        # Betrachter = angemeldetes Konto DIESER Anfrage (Befund Q10): fremde
+        # hinterlegte Kennwoerter gelten hier nicht, sonst ist jede Route, die
+        # Eingaben zurueckgibt, ein Kennwort-Orakel. Ohne Anmeldung: niemand.
+        neu = _dlp_http.antwort(roh, pfad, betrachter=_zugriffs_log.angemeldet_als())
     except Exception as e:  # noqa: BLE001 - eine kaputte Schwaerzung darf nichts ungeprueft durchlassen
         print(f"[DLP] Antwort {pfad} nicht pruefbar: {e}", flush=True)
         neu = json.dumps({"error": "Antwort zurückgehalten (Data Loss Protection)."}).encode("utf-8")
@@ -5855,7 +5858,8 @@ async def _uc_waechter(ws: WebSocket, token_str: str) -> None:
 async def userchat_ws(ws: WebSocket):
     """WebSocket-Endpoint für den User-zu-User-Chat."""
     await ws.accept()
-    _dlp_ws_einhaengen(ws)
+    _uc_konto = {"name": ""}   # Betrachter der DLP, gesetzt nach der Anmeldung
+    _dlp_ws_einhaengen(ws, lambda: _uc_konto["name"])
     username: str | None = None
     waechter: asyncio.Task | None = None
     try:
@@ -5885,6 +5889,7 @@ async def userchat_ws(ws: WebSocket):
             await ws.send_json({"type": "error", "message": "Nicht autorisiert"})
             await ws.close()
             return
+        _uc_konto["name"] = username
         if _user_must_change(username):
             await ws.send_json({"type": "error", "message": "Kennwort muss zuerst geaendert werden."})
             await ws.close()
@@ -34528,27 +34533,35 @@ async def _run_wa_task(task_text: str, sender: str, source_info: str, auto_reply
 from backend import ws_vorab as _ws_vorab  # noqa: E402
 
 
-def _dlp_ws_einhaengen(ws) -> None:
+def _dlp_ws_einhaengen(ws, betrachter=None) -> None:
     """Data Loss Protection (backend/dlp.py) an DIESER Verbindung: jede Nachricht an
     einen Browser – Antwort, Status, Werkzeugergebnis, Verlauf, Direktnachricht –
     geht geschwaerzt hinaus. Ersetzt die Methoden der Instanz statt einer Huelle:
     ``id(ws)`` ist hier ueberall Schluessel und bleibt so gleich. Desktop-Clients
     (Windows/Android) bekommen Steuerbefehle; ein Kennwort, das der Agent dort in
-    eine Anmeldemaske tippt, darf nicht zur Marke werden – sie sind ausgenommen."""
+    eine Anmeldemaske tippt, darf nicht zur Marke werden – sie sind ausgenommen.
+
+    ``betrachter``: Funktion ohne Argument, die das Konto DIESER Verbindung nennt
+    (Vorgabe: ``_ws_usernames``). Befund Q10: geschwaerzt wird fuer den Empfaenger
+    der Nachricht, nicht fuer den Lauf, der sie gerade sendet – Rundsendungen
+    laufen im Kontext eines anderen Benutzers. Vor der Anmeldung: niemand."""
     from backend import dlp as _dlp
     roh_json, roh_text = ws.send_json, ws.send_text
+    if betrachter is None:
+        def betrachter():
+            return _ws_usernames.get(id(ws), "")
 
     def _browser() -> bool:
         return _ws_client_types.get(id(ws), "browser") not in ("windows_desktop", "android")
 
     async def send_json(data, mode: str = "text"):
         if _browser():
-            data, _n = _dlp.baum(data, "chat")
+            data, _n = _dlp.baum(data, "chat", betrachter=betrachter() or "")
         return await roh_json(data, mode)
 
     async def send_text(data: str):
         if _browser():
-            data, _n = _dlp.baum(data, "chat")
+            data, _n = _dlp.baum(data, "chat", betrachter=betrachter() or "")
         return await roh_text(data)
 
     ws.send_json = send_json

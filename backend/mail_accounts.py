@@ -123,17 +123,34 @@ def verschluesseln(klartext: str) -> str:
     return _fernet().encrypt(klartext.encode("utf-8")).decode("ascii")
 
 
-def _dlp_bekannt(klar: str) -> None:
+def _dlp_bekannt(klar: str, eigentuemer: str | None = None) -> None:
     """Klartext bei backend.dlp anmelden (nur im Speicher); ein Fehler dort
-    darf das Entschluesseln nicht verhindern."""
+    darf das Entschluesseln nicht verhindern. ``eigentuemer``: das Konto, dem
+    der Zugang gehoert – geschwaerzt wird dann nur fuer IHN (Befund Q10: sonst
+    Kennwort-Orakel fuer alle anderen Benutzer). Jeder Aufruf von
+    ``entschluesseln`` in diesem Modul nennt ihn (Waechter test_dlp.py [Q10])."""
     try:
         from backend import dlp
-        dlp.bekannt(klar)
+        dlp.bekannt(klar, eigentuemer)
     except Exception:  # noqa: BLE001
         pass
 
 
-def entschluesseln(gespeichert: str) -> str:
+def _dlp_vergessen(eigentuemer: str | None = None) -> None:
+    """Zugang geaendert oder geloescht: die angemeldeten Werte dieses Kontos
+    abmelden (``None`` = die aller Konten). Ein Fehler dort darf das Speichern
+    nicht verhindern."""
+    try:
+        from backend import dlp
+        if eigentuemer is None:
+            dlp.vergessen_alle_eigentuemer()
+        else:
+            dlp.vergessen(eigentuemer)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def entschluesseln(gespeichert: str, eigentuemer: str | None = None) -> str:
     """Kennwort zurueckholen. Bei ungueltigem Wert: sprechender Fehler.
 
     Der haeufigste Fall ist eine verlorene/ersetzte Schluesseldatei (Restore aus
@@ -144,7 +161,7 @@ def entschluesseln(gespeichert: str) -> str:
         return ""
     try:
         klar = _fernet().decrypt(gespeichert.encode("ascii")).decode("utf-8")
-        _dlp_bekannt(klar)  # DLP: hinterlegtes Kennwort nie anzeigen/hinausgeben
+        _dlp_bekannt(klar, eigentuemer)  # DLP: hinterlegtes Kennwort nie anzeigen/hinausgeben
         return klar
     except MailFehler:
         raise
@@ -970,7 +987,7 @@ def klartext(user: str, feld: str = "passwort") -> tuple[str, str]:
     if not roh:
         return "", "Fuer dieses Postfach ist kein Kennwort gespeichert."
     try:
-        return entschluesseln(roh), ""
+        return entschluesseln(roh, norm_user(user)), ""
     except Exception as e:  # noqa: BLE001
         return "", f"Entschluesselung fehlgeschlagen: {e}"
 
@@ -1109,6 +1126,7 @@ def speichern(user: str, felder: dict) -> dict:
     k["geaendert"] = int(time.time())
     alle[un] = k
     _speichern(alle)
+    _dlp_vergessen(norm_user(user))  # DLP: alte Werte abmelden (Befund Q10)
     return konto_info(user)
 
 
@@ -1119,6 +1137,7 @@ def loeschen(user: str) -> bool:
         return False
     del alle[un]
     _speichern(alle)
+    _dlp_vergessen(norm_user(user))  # DLP: alte Werte abmelden (Befund Q10)
     return True
 
 
@@ -1323,7 +1342,7 @@ def konto_fuer(user: str, trotz_aussetzer: bool = False) -> MailKonto:
     return MailKonto(
         adresse=k.get("adresse", ""),
         benutzer=(k.get("benutzer") or "").strip(),
-        passwort=entschluesseln(k.get("pw_enc", "")),
+        passwort=entschluesseln(k.get("pw_enc", ""), un),
         kanal=(k.get("kanal") or c.get("kanal") or "auto"),
         ews_url=(c.get("ews_url") or "").strip(),
         autodiscover=_bool(c.get("autodiscover"), True),

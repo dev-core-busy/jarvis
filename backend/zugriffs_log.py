@@ -133,6 +133,21 @@ def vermerken(benutzer: str, angemeldet=None, sitzung: str = "") -> None:
         pass
 
 
+def angemeldet_als() -> str:
+    """Konto der laufenden Anfrage, ``""`` ohne Anmeldung. Fuer die DLP der
+    HTTP-Antworten (Befund Q10): sie schwaerzt hinterlegte Kennwoerter nur fuer
+    ihren Eigentuemer. Ohne Halter (ausgenommene Pfade) der Protokoll-Kontext,
+    den ``verify_token`` ebenfalls nachtraegt."""
+    h = _HALTER.get()
+    if isinstance(h, dict) and h.get("benutzer"):
+        return str(h["benutzer"])
+    try:
+        from backend import log_kontext as _lk
+        return str((_lk._kv.get() or {}).get("wer", "") or "")
+    except Exception:  # noqa: BLE001 - niemand angemeldet = nur Server-Geheimnisse
+        return ""
+
+
 def uebernehmen(**angaben) -> None:
     """Weitere Angaben der laufenden Anfrage (``admin``, ``vorgaenge``) – aus
     der Middleware des Sicherheitsprotokolls, die sie kennt."""

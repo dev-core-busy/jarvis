@@ -10,13 +10,33 @@ Konten, auch fuer Administratoren und im sensiblen Chat.
 
 WAS ALS GEHEIMNIS GILT
 ======================
-1. **Hinterlegte Werte** (exakt): jedes Kennwort, das ein Kontenmodul
-   entschluesselt (``mail_/jira_/confluence_/sap_/vemas_accounts``,
+1. **Hinterlegte Werte** (exakt, nur an Wortgrenzen): jedes Kennwort, das ein
+   Kontenmodul entschluesselt (``mail_/jira_/confluence_/sap_/vemas_accounts``,
    ``mount_credentials`` melden es per ``bekannt`` an), und jeder Wert mit
    geheimem Feldnamen in ``settings.json`` (``geheimnis_tresor.ist_geheimer_name``:
    LLM-Schluessel, AD-Bind-Kennwort, Agent-API-Keys, Skill-Zugaenge …). Damit
    faellt ein hinterlegtes Kennwort auch OHNE Stichwort davor auf. Die Werte
    liegen nur im Speicher dieses Prozesses – dort lagen sie ohnehin.
+
+   **Je Eigentuemer (Befund Mythos 5.2 Q10, 2026-12-14).** Bis dahin galt jeder
+   angemeldete Wert fuer ALLE Benutzer. Zwei Folgen: (a) Kennwort-Orakel – wer
+   ueber eine Route, die Eingaben zurueckgibt, 200.000 Kandidaten schickt, sieht
+   an der Marke, welcher das Postfach-/Laufwerkskennwort eines ANDEREN ist (ohne
+   AD-Sperrzaehler); (b) wer einen eigenen Zugang hinterlegen darf, macht mit einem
+   Alltagswort als "Kennwort" die Oberflaeche fuer alle unbrauchbar. Seitdem:
+   ``bekannt(wert, eigentuemer)`` – ein Wert MIT Eigentuemer wird nur geschwaerzt,
+   wenn der BETRACHTER dieser Eigentuemer ist. Global (ohne Eigentuemer) bleiben
+   nur Server-Geheimnisse: settings.json und die Kennwoerter der vom
+   Administrator eingerichteten Netzwerk-Freigaben.
+   Der Betrachter kommt je Engstelle: WebSocket = Konto der Verbindung, HTTP =
+   angemeldetes Konto der Anfrage (ohne Anmeldung: niemand = nur Server-
+   Geheimnisse), sonst der Auftraggeber des laufenden Laufs. Ist gar kein
+   Betrachter feststellbar (Hintergrundlauf ohne Auftraggeber), gelten ALLE
+   Werte – dort sieht kein Benutzer seine Eingabe zurueck, also kein Orakel,
+   und fail-closed gegen den Abfluss.
+   Beim Aendern oder Loeschen eines Zugangs meldet das Kontenmodul die Werte des
+   Eigentuemers ab (``vergessen``); der naechste Entschluesselungslauf meldet den
+   gueltigen wieder an.
 2. **Muster** aus ``anonym_regeln`` (Kategorie ``geheimnis``): private
    Schluessel, Tokens mit bekanntem Praefix (gitleaks), ``Kennwort: …``,
    ``password=…``, ``Bearer …``, ``scheme://benutzer:KENNWORT@host``.
@@ -57,6 +77,8 @@ Nur Standardbibliothek plus ``anonym_regeln`` (selbst nur Standardbibliothek).
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import re
 import threading
 import time
@@ -73,7 +95,20 @@ MAX_BEKANNT = 2000
 SETTINGS_FRIST_S = 30.0
 
 _lock = threading.Lock()
-_bekannt: dict[str, float] = {}          # Klartext -> zuletzt gesehen
+# (Eigentuemer, Klartext) -> zuletzt gesehen. Eigentuemer "" = Server-Geheimnis
+_bekannt: dict[tuple[str, str], float] = {}
+
+
+class _Alle:
+    """Betrachter "alle": kein Benutzer feststellbar – jeder Wert gilt."""
+
+    def __repr__(self):
+        return "dlp.ALLE"
+
+
+ALLE = _Alle()
+# Ausdruecklich gesetzter Betrachter fuer einen Abschnitt (``betrachter_als``)
+_betrachter_cv: contextvars.ContextVar = contextvars.ContextVar("jarvis_dlp_betrachter", default=None)
 _settings_cache: tuple[float, frozenset] = (0.0, frozenset())
 
 # Werte hinter "password =", die keine Werte sind, sondern Verweise/Platzhalter
@@ -138,18 +173,97 @@ def _form_treffer(text: str):
             yield a, e
 
 
-def bekannt(wert) -> None:
-    """Einen Klartext als Geheimnis anmelden (nur im Speicher)."""
+def norm_benutzer(name) -> str:
+    """Kontoname wie ``<bereich>_accounts.norm_user``: ohne Domaene/UPN, klein;
+    Kanal-Kennungen (``wa:…``) unangetastet."""
+    s = str(name or "").strip()
+    if not s or ":" in s:
+        return s.lower()
+    return s.split("@")[0].split("\\")[-1].strip().lower()
+
+
+def bekannt(wert, eigentuemer=None) -> None:
+    """Einen Klartext als Geheimnis anmelden (nur im Speicher).
+
+    ``eigentuemer``: Konto, dem der Wert gehoert – dann wird er nur fuer diesen
+    Betrachter geschwaerzt. Ohne (``None``/leer) ist er ein Server-Geheimnis und
+    gilt fuer alle. Kontenmodule mit Zugaengen JE BENUTZER geben ihn immer an."""
     if not isinstance(wert, str):
         return
     w = wert.strip()
     if len(w) < MIN_LAENGE or w.startswith("JGS1:"):
         return
+    e = norm_benutzer(eigentuemer)
     with _lock:
-        _bekannt[w] = time.time()
+        _bekannt[(e, w)] = time.time()
         if len(_bekannt) > MAX_BEKANNT:
             for k, _t in sorted(_bekannt.items(), key=lambda kv: kv[1])[: len(_bekannt) - MAX_BEKANNT]:
                 _bekannt.pop(k, None)
+
+
+def vergessen(eigentuemer) -> int:
+    """Alle angemeldeten Werte dieses Eigentuemers abmelden (Zugang geaendert oder
+    geloescht). Ein leerer Eigentuemer tut nichts – Server-Geheimnisse werden so
+    nicht abgemeldet. Rueckgabe: Anzahl."""
+    e = norm_benutzer(eigentuemer)
+    if not e:
+        return 0
+    with _lock:
+        weg = [k for k in _bekannt if k[0] == e]
+        for k in weg:
+            _bekannt.pop(k, None)
+    return len(weg)
+
+
+def vergessen_alle_eigentuemer() -> int:
+    """Alle Werte MIT Eigentuemer abmelden (Zugaenge aller Benutzer entfernt)."""
+    with _lock:
+        weg = [k for k in _bekannt if k[0]]
+        for k in weg:
+            _bekannt.pop(k, None)
+    return len(weg)
+
+
+@contextlib.contextmanager
+def betrachter_als(benutzer):
+    """``with dlp.betrachter_als(name):`` – Betrachter fuer diesen Abschnitt
+    ausdruecklich setzen (``""`` = niemand angemeldet, ``ALLE`` = alle Werte)."""
+    marke = _betrachter_cv.set(benutzer if benutzer is ALLE else norm_benutzer(benutzer))
+    try:
+        yield
+    finally:
+        _betrachter_cv.reset(marke)
+
+
+def _betrachter_aus_kontext():
+    """Wer sieht das Ergebnis? Ausdruecklich gesetzt > Auftraggeber des Laufs
+    (Agent-Actor, Werkzeugbenutzer, Sitzungskonto) > Protokoll-Kontext. Nichts
+    davon: ``ALLE`` (fail-closed gegen den Abfluss, kein Benutzer sieht zurueck)."""
+    v = _betrachter_cv.get()
+    if v is not None:
+        return v
+    try:
+        import sys as _sys
+        tv = _sys.modules.get("backend.token_verbrauch")
+        wer = tv._benutzer() if tv is not None else ""
+        if wer:
+            return norm_benutzer(wer)
+        lk = _sys.modules.get("backend.log_kontext")
+        wer = (lk._kv.get() or {}).get("wer", "") if lk is not None else ""
+        if wer:
+            return norm_benutzer(wer)
+    except Exception:  # noqa: BLE001 - im Zweifel alle Werte (strenger)
+        pass
+    return ALLE
+
+
+def _betrachter(b):
+    """``None`` = aus dem Kontext; sonst normiert bzw. ``ALLE``."""
+    if b is None:
+        return _betrachter_aus_kontext()
+    if b is ALLE:
+        return ALLE
+    return norm_benutzer(b)
 
 
 def _settings_werte() -> frozenset:
@@ -191,25 +305,52 @@ def _settings_werte() -> frozenset:
     return _settings_cache[1]
 
 
-def _alle_bekannten() -> list[str]:
+def _alle_bekannten(betrachter=ALLE) -> list[str]:
+    """Hinterlegte Werte, die fuer diesen Betrachter gelten: Server-Geheimnisse
+    immer, Werte mit Eigentuemer nur fuer ihn selbst (bei ``ALLE``: alle)."""
     with _lock:
-        werte = set(_bekannt)
+        schluessel = list(_bekannt)
+    if betrachter is ALLE:
+        werte = {w for _e, w in schluessel}
+    else:
+        werte = {w for e, w in schluessel if not e or (betrachter and e == betrachter)}
     werte |= _settings_werte()
     # Laengere zuerst: ein Wert, der einen anderen enthaelt, wird ganz geschwaerzt
     return sorted(werte, key=len, reverse=True)
 
 
-def treffer(text: str) -> list[tuple[int, int, str]]:
-    """Bereiche (start, ende, art) aller Geheimnisse in ``text``, ueberlappungsfrei."""
+def _wortzeichen(c: str) -> bool:
+    return c.isalnum()
+
+
+def _an_wortgrenze(text: str, a: int, e: int) -> bool:
+    """Steht der Fund ``text[a:e]`` fuer sich? Beginnt (endet) er mit einem
+    Buchstaben/einer Ziffer, darf davor (dahinter) keiner stehen – ein als
+    Kennwort hinterlegtes "freundlichen" trifft so nicht "unfreundlichen".
+    Satz- und Sonderzeichen sind Grenzen ("pw=Geheim1!", "user:Geheim1@host")."""
+    if _wortzeichen(text[a]) and a > 0 and _wortzeichen(text[a - 1]):
+        return False
+    if _wortzeichen(text[e - 1]) and e < len(text) and _wortzeichen(text[e]):
+        return False
+    return True
+
+
+def treffer(text: str, betrachter=None) -> list[tuple[int, int, str]]:
+    """Bereiche (start, ende, art) aller Geheimnisse in ``text``, ueberlappungsfrei.
+    ``betrachter``: wer das Ergebnis sieht (``None`` = aus dem Kontext)."""
     if not isinstance(text, str) or not text:
         return []
+    b = _betrachter(betrachter)
     roh: list[tuple[int, int, str]] = []
-    for w in _alle_bekannten():
+    for w in _alle_bekannten(b):
         if w in text:
             i = text.find(w)
             while i >= 0:
-                roh.append((i, i + len(w), "hinterlegt"))
-                i = text.find(w, i + len(w))
+                if _an_wortgrenze(text, i, i + len(w)):
+                    roh.append((i, i + len(w), "hinterlegt"))
+                    i = text.find(w, i + len(w))
+                else:
+                    i = text.find(w, i + 1)
     for t in _regeln.finden(text, ("geheimnis",)):
         wert = text[t.start:t.ende]
         # "[" ist Platzhalter: auch eine schon geschwaerzte Stelle ("Kennwort: [Kennwort entfernt]")
@@ -233,11 +374,11 @@ def treffer(text: str) -> list[tuple[int, int, str]]:
     return aus
 
 
-def schwaerzen(text, kanal: str = "") -> tuple:
+def schwaerzen(text, kanal: str = "", betrachter=None) -> tuple:
     """(geschwaerzter Text, Anzahl). Nicht-Text kommt unveraendert zurueck."""
     if not isinstance(text, str) or not text:
         return text, 0
-    bereiche = treffer(text)
+    bereiche = treffer(text, betrachter)
     if not bereiche:
         return text, 0
     teile, pos = [], 0
@@ -251,9 +392,9 @@ def schwaerzen(text, kanal: str = "") -> tuple:
     return "".join(teile), len(bereiche)
 
 
-def text(t, kanal: str = ""):
+def text(t, kanal: str = "", betrachter=None):
     """Kurzform: nur der geschwaerzte Text."""
-    return schwaerzen(t, kanal)[0]
+    return schwaerzen(t, kanal, betrachter)[0]
 
 
 _DATEN_PRUEFLAENGE = 4096
@@ -275,26 +416,28 @@ def ist_daten(s: str) -> bool:
     return bool(_BASE64.fullmatch(kopf[m.end():] if m else kopf))
 
 
-def baum(obj, kanal: str = "", _tiefe: int = 0):
+def baum(obj, kanal: str = "", _tiefe: int = 0, betrachter=None):
     """(Kopie mit allen Zeichenketten geschwaerzt, Anzahl) – fuer Werkzeugargumente, JSON."""
     if _tiefe > 30:
         return obj, 0
+    if _tiefe == 0:
+        betrachter = _betrachter(betrachter)   # einmal je Baum, nicht je Zeichenkette
     if isinstance(obj, str):
         if ist_daten(obj):
             return obj, 0
-        t, n = schwaerzen(obj, "")
+        t, n = schwaerzen(obj, "", betrachter)
         if n and kanal and _tiefe == 0:
             melden(kanal, n, ["text"])
         return t, n
     if isinstance(obj, dict):
         neu, n = {}, 0
         for k, v in obj.items():
-            neu[k], m = baum(v, "", _tiefe + 1)
+            neu[k], m = baum(v, "", _tiefe + 1, betrachter)
             n += m
     elif isinstance(obj, (list, tuple)):
         neu_l, n = [], 0
         for v in obj:
-            x, m = baum(v, "", _tiefe + 1)
+            x, m = baum(v, "", _tiefe + 1, betrachter)
             neu_l.append(x)
             n += m
         neu = type(obj)(neu_l) if isinstance(obj, tuple) else neu_l
@@ -305,8 +448,8 @@ def baum(obj, kanal: str = "", _tiefe: int = 0):
     return neu, n
 
 
-def enthaelt(t) -> bool:
-    return bool(isinstance(t, str) and t and treffer(t))
+def enthaelt(t, betrachter=None) -> bool:
+    return bool(isinstance(t, str) and t and treffer(t, betrachter))
 
 
 # ── Protokoll (nur Metadaten) ───────────────────────────────────────────────
@@ -365,14 +508,15 @@ def http_pfad_pruefen(pfad: str) -> bool:
     return pfad.startswith("/api/") and not AUSNAHMEN_HTTP.match(pfad)
 
 
-def antwort(roh: bytes, pfad: str = ""):
-    """JSON-Antwort schwaerzen: neue Bytes oder None (unveraendert)."""
+def antwort(roh: bytes, pfad: str = "", betrachter=None):
+    """JSON-Antwort schwaerzen: neue Bytes oder None (unveraendert).
+    ``betrachter``: angemeldetes Konto der Anfrage (``""`` = niemand)."""
     import json
     try:
         daten = json.loads(roh)
     except (ValueError, UnicodeDecodeError):
         return None
-    neu, n = baum(daten)
+    neu, n = baum(daten, betrachter=betrachter)
     if not n:
         return None
     melden("http:" + re.sub(r"/[0-9a-f-]{8,}|/\d+", "/…", pfad)[:80], n, ["antwort"])

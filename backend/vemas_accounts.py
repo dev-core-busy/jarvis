@@ -139,17 +139,34 @@ def verschluesseln(klartext: str) -> str:
     return _fernet().encrypt(klartext.encode("utf-8")).decode("ascii")
 
 
-def _dlp_bekannt(klar: str) -> None:
+def _dlp_bekannt(klar: str, eigentuemer: str | None = None) -> None:
     """Klartext bei backend.dlp anmelden (nur im Speicher); ein Fehler dort
-    darf das Entschluesseln nicht verhindern."""
+    darf das Entschluesseln nicht verhindern. ``eigentuemer``: das Konto, dem
+    der Zugang gehoert – geschwaerzt wird dann nur fuer IHN (Befund Q10: sonst
+    Kennwort-Orakel fuer alle anderen Benutzer). Jeder Aufruf von
+    ``entschluesseln`` in diesem Modul nennt ihn (Waechter test_dlp.py [Q10])."""
     try:
         from backend import dlp
-        dlp.bekannt(klar)
+        dlp.bekannt(klar, eigentuemer)
     except Exception:  # noqa: BLE001
         pass
 
 
-def entschluesseln(gespeichert: str) -> str:
+def _dlp_vergessen(eigentuemer: str | None = None) -> None:
+    """Zugang geaendert oder geloescht: die angemeldeten Werte dieses Kontos
+    abmelden (``None`` = die aller Konten). Ein Fehler dort darf das Speichern
+    nicht verhindern."""
+    try:
+        from backend import dlp
+        if eigentuemer is None:
+            dlp.vergessen_alle_eigentuemer()
+        else:
+            dlp.vergessen(eigentuemer)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def entschluesseln(gespeichert: str, eigentuemer: str | None = None) -> str:
     """Gibt bei einem unlesbaren Wert einen LEEREN String zurueck.
 
     Fail-safe in Richtung "nicht nutzbar": ein Zugang, dessen Kennwort sich
@@ -160,7 +177,7 @@ def entschluesseln(gespeichert: str) -> str:
         return ""
     try:
         klar = _fernet().decrypt(gespeichert.encode("ascii")).decode("utf-8")
-        _dlp_bekannt(klar)  # DLP: hinterlegtes Kennwort nie anzeigen/hinausgeben
+        _dlp_bekannt(klar, eigentuemer)  # DLP: hinterlegtes Kennwort nie anzeigen/hinausgeben
         return klar
     except VemasKontoFehler:
         raise
@@ -292,6 +309,7 @@ def kennwoerter_entfernen() -> int:
             n += 1
     if n:
         _speichern(alle)
+        _dlp_vergessen()  # DLP: alte Werte abmelden (Befund Q10)
     return n
 
 
@@ -308,6 +326,7 @@ def alle_entfernen() -> int:
     n = len(alle)
     if n or KONTEN_DATEI.exists():
         _speichern({})
+        _dlp_vergessen()  # DLP: alte Werte abmelden (Befund Q10)
     _SITZUNG.clear()
     return n
 
@@ -482,7 +501,7 @@ def klartext(user: str, feld: str) -> tuple[str, str]:
     roh = str(k.get(f + "_enc") or "").strip()
     if not roh:
         return "", "In diesem Feld ist nichts gespeichert."
-    wert = entschluesseln(roh)
+    wert = entschluesseln(roh, norm_user(user))
     if not wert:
         return "", ("Der gespeicherte Wert liess sich nicht entschluesseln "
                     "(Schluesseldatei getauscht?). Bitte neu eintragen.")
@@ -615,6 +634,7 @@ def speichern(user: str, felder: dict) -> dict:
     k["geaendert"] = int(time.time())
     alle[un] = k
     _speichern(alle)
+    _dlp_vergessen(norm_user(user))  # DLP: alte Werte abmelden (Befund Q10)
     if sitzung_neu:
         # Erst NACH allen Pruefungen: ein abgelehntes Speichern meldet nicht an.
         _sitzung_setzen(un, sitzung_neu)
@@ -628,6 +648,7 @@ def loeschen(user: str) -> bool:
         return False
     del alle[un]
     _speichern(alle)
+    _dlp_vergessen(norm_user(user))  # DLP: alte Werte abmelden (Befund Q10)
     sitzung_beenden(un)
     return True
 
@@ -723,7 +744,7 @@ def _kein_zugang(un: str, hinweis: str) -> dict:
             "benutzer": un, "ausgesetzt": False}
 
 
-def _cfg_aus_zugang(k: dict) -> dict:
+def _cfg_aus_zugang(k: dict, un: str = "") -> dict:
     """Baut die ``VemasClient``-Konfiguration aus dem gespeicherten Zugang.
 
     Reihenfolge ist Absicht: Anmeldedaten aus dem Benutzer-Datensatz, ALLES
@@ -741,7 +762,7 @@ def _cfg_aus_zugang(k: dict) -> dict:
             c[f] = s.get(f, "")
     else:
         for f in GEHEIMFELDER:
-            c[f] = entschluesseln(k.get(f + "_enc", ""))
+            c[f] = entschluesseln(k.get(f + "_enc", ""), un or norm_user(k.get("benutzer_norm") or ""))
     return c
 
 
@@ -802,7 +823,7 @@ def aufloesen(user: str | None = None, trotz_aussetzer: bool = False) -> dict:
                     % int(k.get("anmeldefehler", 0) or 0))
             else:
                 try:
-                    cfg = _cfg_aus_zugang(k)
+                    cfg = _cfg_aus_zugang(k, un)
                 except VemasKontoFehler as e:
                     hinweis = "%s Es gilt vorerst der gemeinsame Zugang." % e
                 else:
@@ -858,7 +879,7 @@ def _aufloesen_kachel(un: str, trotz_aussetzer: bool) -> dict:
                             % (int(k.get("anmeldefehler", 0) or 0), ANMELDEN_TEXT))
     if not _sitzung_holen(un):
         return _kein_zugang(un, "Fuer VEMAS ist eine Anmeldung noetig. " + ANMELDEN_TEXT)
-    c = VemasClient(_cfg_aus_zugang(k))
+    c = VemasClient(_cfg_aus_zugang(k, un))
     if not c.configured:
         return _kein_zugang(un, "Es ist keine VEMAS-Serveradresse hinterlegt – "
                                 "wende dich an einen Administrator.")
@@ -919,7 +940,7 @@ def idp_kennwort_ziel(user: str, wert: str) -> dict:
     unveraendert = False
     if not kachel_pflicht() and (k.get("password_enc") or "").strip():
         try:
-            unveraendert = entschluesseln(k["password_enc"]) == wert
+            unveraendert = entschluesseln(k["password_enc"], un) == wert
         except Exception:  # noqa: BLE001
             unveraendert = False
     return {"feld": "password", "benutzer": benutzer, "unveraendert": unveraendert}

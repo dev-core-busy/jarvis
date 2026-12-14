@@ -277,7 +277,7 @@ import asyncio  # noqa: E402
 _fn = [n for n in _main_baum.body if isinstance(n, ast.FunctionDef) and n.name == "_dlp_ws_einhaengen"]
 if not _fn:
     abbruch("_dlp_ws_einhaengen fehlt in main.py")
-_ns = {"_ws_client_types": {}}
+_ns = {"_ws_client_types": {}, "_ws_usernames": {}}
 exec(compile(ast.Module(body=[_fn[0]], type_ignores=[]), "main_ausschnitt", "exec"), _ns)
 
 
@@ -449,6 +449,133 @@ for _f in ast.walk(_ag):
                             for b in _nx.body for x in ast.walk(b))):
                 _gefunden = True
 pruefe(_gefunden, "agent.py: Ergebnis-Schwaerzung zaehlt und stellt bei Treffern den Hinweis voran")
+
+
+# ── Teil Q10: hinterlegte Werte gelten nur fuer ihren Eigentuemer ──────────────
+# Befund Mythos 5.2 Q10 (2026-12-14): jeder angemeldete Klartext galt fuer ALLE
+# Benutzer – Kennwort-Orakel (Kandidatenliste ueber eine Route, die Eingaben
+# zurueckgibt) und Alltagswort als "Kennwort" schwaerzt die Oberflaeche aller.
+print("[Q10a] Eigentuemer und Betrachter")
+dlp._zuruecksetzen_fuer_test()
+# Werte OHNE Kennwortgestalt: sonst schwaerzt die Form-Regel (Teil A5) sie fuer
+# jeden Betrachter, und die Probe maesse die Form statt des Eigentuemers.
+ANNA_PW = "sonnenblume42"
+if any(dlp._kennwortartig(w) for w in (ANNA_PW, "laufwerk2026srv", "kand000001x")):
+    abbruch("Probewerte haben Kennwortgestalt – die Form-Regel verdeckte die Eigentuemer-Pruefung")
+dlp.bekannt(ANNA_PW, "FIRMA\\Anna")
+# Positivkontrolle: fuer den Eigentuemer (andere Schreibweise) greift es
+pruefe(dlp.schwaerzen("Wert " + ANNA_PW, betrachter="anna@firma.local")[1] == 1,
+       "Positivkontrolle: Eigentuemer (normiert) sieht seinen Wert geschwaerzt")
+pruefe(dlp.schwaerzen("Wert " + ANNA_PW, betrachter="bert")[1] == 0,
+       "ein ANDERER Betrachter: fremdes hinterlegtes Kennwort wird nicht geschwaerzt")
+pruefe(dlp.schwaerzen("Wert " + ANNA_PW, betrachter="")[1] == 0,
+       "niemand angemeldet: fremdes hinterlegtes Kennwort wird nicht geschwaerzt")
+pruefe(dlp.schwaerzen("Wert " + ANNA_PW, betrachter=dlp.ALLE)[1] == 1, "ALLE: jeder Wert gilt")
+pruefe(dlp.schwaerzen("Wert " + ANNA_PW)[1] == 1,
+       "ohne feststellbaren Betrachter (Hintergrund) gelten alle Werte (fail-closed)")
+with dlp.betrachter_als("bert"):
+    pruefe(dlp.schwaerzen("Wert " + ANNA_PW)[1] == 0, "Betrachter aus dem Kontext (bert)")
+with dlp.betrachter_als("anna"):
+    pruefe(dlp.schwaerzen("Wert " + ANNA_PW)[1] == 1, "Betrachter aus dem Kontext (anna)")
+pruefe(dlp.schwaerzen("Bind mit AdBind#Geheim77", betrachter="bert")[1] == 1
+       and dlp.schwaerzen("Bind mit AdBind#Geheim77", betrachter="")[1] == 1,
+       "Server-Geheimnis (settings.json) gilt fuer jeden Betrachter")
+dlp.bekannt("laufwerk2026srv")           # ohne Eigentuemer: Server-Geheimnis (Netzwerk-Freigabe)
+pruefe(dlp.schwaerzen("x Laufw3rk#Srv", betrachter="bert")[1] == 1, "Wert ohne Eigentuemer gilt global")
+
+print("[Q10b] Orakel nachgestellt")
+_kand = ["kand%06dx" % i for i in range(20000)]
+_kand.insert(12345, ANNA_PW)
+_echo = " ".join(_kand)
+_t_b, _n_b = dlp.schwaerzen(_echo, betrachter="bert")
+pruefe(_n_b == 0 and ANNA_PW in _t_b, "bert: in 20.000 Kandidaten verraet keine Marke annas Kennwort")
+_t_a, _n_a = dlp.schwaerzen(_echo, betrachter="anna")
+pruefe(_n_a == 1 and ANNA_PW not in _t_a, "anna selbst: ihr Wert wird geschwaerzt (Positivkontrolle der Probe)")
+import json as _jq  # noqa: E402
+_roh = _jq.dumps({"echo": "Wert " + ANNA_PW}).encode()
+pruefe(dlp.antwort(_roh, "/api/x", betrachter="bert") is None
+       and dlp.antwort(_roh, "/api/x", betrachter="anna") is not None,
+       "HTTP-Antwort: nur fuer den Eigentuemer geschwaerzt")
+
+print("[Q10c] Wortgrenzen")
+dlp._zuruecksetzen_fuer_test()
+dlp.bekannt("freundlichen", "carla")
+pruefe(dlp.schwaerzen("Mit freundlichen Gruessen", betrachter="carla")[1] == 1,
+       "Positivkontrolle: freistehendes Wort trifft")
+pruefe(dlp.schwaerzen("ein unfreundlichen Ton, freundlichenX", betrachter="carla")[1] == 0,
+       "innerhalb eines Wortes trifft es nicht")
+dlp.bekannt(ANNA_PW, "anna")
+for _roh in ("pw=" + ANNA_PW + "&x=1", "user:" + ANNA_PW + "@host", "(" + ANNA_PW + ")", ANNA_PW):
+    pruefe(dlp.schwaerzen(_roh, betrachter="anna")[1] == 1, "Satz-/Sonderzeichen sind Grenzen: %s" % _roh)
+pruefe(dlp.schwaerzen("x" + ANNA_PW, betrachter="anna")[1] == 0,
+       "Buchstabe direkt davor: kein hinterlegter Treffer mitten im Wort")
+
+print("[Q10d] Abmelden beim Aendern/Loeschen")
+dlp._zuruecksetzen_fuer_test()
+dlp.bekannt(ANNA_PW, "anna")
+dlp.bekannt("laufwerk2026srv")
+pruefe(dlp.vergessen("ANNA@firma.local") == 1 and dlp.schwaerzen(ANNA_PW, betrachter="anna")[1] == 0,
+       "vergessen(eigentuemer) meldet seine Werte ab")
+pruefe(dlp.vergessen("") == 0 and dlp.schwaerzen("laufwerk2026srv", betrachter="bert")[1] == 1,
+       "vergessen('') laesst Server-Geheimnisse stehen")
+dlp.bekannt(ANNA_PW, "anna")
+pruefe(dlp.vergessen_alle_eigentuemer() == 1 and dlp.schwaerzen("laufwerk2026srv", betrachter="bert")[1] == 1
+       and dlp.schwaerzen(ANNA_PW, betrachter="anna")[1] == 0, "vergessen_alle_eigentuemer: nur Werte mit Eigentuemer")
+
+print("[Q10e] WebSocket: geschwaerzt fuer den EMPFAENGER der Verbindung")
+dlp._zuruecksetzen_fuer_test()
+dlp.bekannt(ANNA_PW, "anna")
+_wa, _wb, _w0 = _WS(), _WS(), _WS()
+for _w in (_wa, _wb, _w0):
+    _ns["_dlp_ws_einhaengen"](_w)
+_ns["_ws_usernames"][id(_wa)] = "anna"
+_ns["_ws_usernames"][id(_wb)] = "bert"
+# Gesendet wird aus einem Lauf von bert (Rundsendung) – massgeblich ist die Verbindung
+with dlp.betrachter_als("bert"):
+    for _w in (_wa, _wb, _w0):
+        asyncio.run(_w.send_json({"message": "Wert " + ANNA_PW}))
+pruefe(ANNA_PW not in repr(_wa.gesendet), "Verbindung von anna: ihr Wert geschwaerzt (auch im Lauf eines anderen)")
+pruefe(ANNA_PW in repr(_wb.gesendet), "Verbindung von bert: annas Wert bleibt (kein Orakel)")
+pruefe(ANNA_PW in repr(_w0.gesendet), "nicht angemeldete Verbindung: niemand")
+_wu = _WS()
+_konto = {"name": ""}
+_ns["_dlp_ws_einhaengen"](_wu, lambda: _konto["name"])
+_konto["name"] = "anna"
+asyncio.run(_wu.send_text("Wert " + ANNA_PW))
+pruefe(ANNA_PW not in repr(_wu.gesendet), "ausdruecklicher Betrachter (Benutzer-Chat) wird befolgt")
+
+print("[Q10f] Regeln am Syntaxbaum: Eigentuemer an jeder Anmeldung, Abmelden, Betrachter")
+KONTEN_JE_BENUTZER = ("mail_accounts", "jira_accounts", "vemas_accounts", "sap_accounts", "confluence_accounts")
+for _mod in KONTEN_JE_BENUTZER:
+    _b = ast.parse((ROOT / ("backend/%s.py" % _mod)).read_text(encoding="utf-8"))
+    _aufrufe = [n for n in ast.walk(_b) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                and n.func.id == "entschluesseln"]
+    pruefe(bool(_aufrufe), "%s: Aufrufe von entschluesseln gefunden (Positivkontrolle)" % _mod)
+    _ohne = [n.lineno for n in _aufrufe if len(n.args) < 2 and not any(k.arg == "eigentuemer" for k in n.keywords)]
+    pruefe(not _ohne, "%s: jeder entschluesseln-Aufruf nennt den Eigentuemer %s" % (_mod, _ohne or ""))
+    _ent = [n for n in _b.body if isinstance(n, ast.FunctionDef) and n.name == "entschluesseln"]
+    _bek = [c for f in _ent for c in ast.walk(f) if isinstance(c, ast.Call)
+            and isinstance(c.func, ast.Name) and c.func.id == "_dlp_bekannt"]
+    pruefe(bool(_bek) and all(len(c.args) >= 2 and isinstance(c.args[1], ast.Name) and c.args[1].id == "eigentuemer"
+                              for c in _bek), "%s: entschluesseln reicht den Eigentuemer an die DLP" % _mod)
+    _hb = [n for n in _b.body if isinstance(n, ast.FunctionDef) and n.name == "_dlp_bekannt"]
+    pruefe(bool(_hb) and any(isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "bekannt" and len(c.args) >= 2
+                             for c in ast.walk(_hb[0])), "%s: _dlp_bekannt gibt den Eigentuemer an dlp.bekannt" % _mod)
+    for _fn in ("speichern", "loeschen"):
+        _f = [n for n in _b.body if isinstance(n, ast.FunctionDef) and n.name == _fn]
+        if _mod == "confluence_accounts" and _fn == "speichern":
+            _f = [n for n in _b.body if isinstance(n, ast.FunctionDef) and n.name == "_speichern_unter_sperre"]
+        pruefe(bool(_f) and any(isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+                                and c.func.id == "_dlp_vergessen" for c in ast.walk(_f[0])),
+               "%s.%s meldet die alten Werte ab" % (_mod, _fn))
+_mw2 = [n for n in ast.walk(_main_baum) if isinstance(n, ast.AsyncFunctionDef) and n.name == "_dlp_antworten"]
+pruefe(bool(_mw2) and any(isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "antwort"
+                          and any(k.arg == "betrachter" for k in c.keywords) for c in ast.walk(_mw2[0])),
+       "HTTP-Middleware nennt den Betrachter (angemeldetes Konto der Anfrage)")
+_uc = [n for n in ast.walk(_main_baum) if isinstance(n, ast.AsyncFunctionDef) and n.name == "userchat_ws"]
+pruefe(bool(_uc) and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "_dlp_ws_einhaengen"
+                         and len(c.args) >= 2 for c in ast.walk(_uc[0])),
+       "Benutzer-Chat haengt die DLP mit dem Konto der Verbindung ein")
 
 print("ERGEBNIS: %d OK, %d FAIL" % (OK, FAIL))
 sys.exit(1 if FAIL else 0)

@@ -76,7 +76,11 @@ def verschluesseln(klartext: str) -> str:
 
 def _dlp_bekannt(klar: str) -> None:
     """Klartext bei backend.dlp anmelden (nur im Speicher); ein Fehler dort
-    darf das Entschluesseln nicht verhindern."""
+    darf das Entschluesseln nicht verhindern.
+
+    Bewusst OHNE Eigentuemer (Befund Q10): die Netzwerk-Freigaben richtet der
+    Administrator fuer den Server ein – ihr Kennwort ist ein Server-Geheimnis
+    und wird fuer jeden Betrachter geschwaerzt, wie die aus settings.json."""
     try:
         from backend import dlp
         dlp.bekannt(klar)

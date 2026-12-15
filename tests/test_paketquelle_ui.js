@@ -61,7 +61,7 @@ async function seite(status, antwort) {
     const f = function (url, opt) {
         const a = { url: String(url), methode: (opt && opt.method) || 'GET', body: opt && opt.body ? JSON.parse(opt.body) : null };
         s.aufrufe.push(a);
-        const inhalt = a.methode === 'GET' ? s.stand : s.antwort;
+        const inhalt = a.methode === 'GET' ? s.stand : (s.folge && s.folge.length ? s.folge.shift() : s.antwort);
         const r = { ok: true, json: () => Promise.resolve(inhalt) };
         return a.methode === 'POST' && s.halten ? new Promise(x => { s.halten.los = () => x(r); }) : Promise.resolve(r);
     };
@@ -190,6 +190,43 @@ async function seite(status, antwort) {
     check('Positivkontrolle: die Sonde steckt im Schluessel', PRIV.indexOf('SONDE') > 0);
     check('Erfolg: Meldung, alle Schluesselfelder geleert', /eingerichtet/.test(s.text('pq-result')) && ['pq-schluessel', 'pq-ca', 'pq-zert', 'pq-privat'].every(id => s.el(id).value === ''));
     check('Client-Schluessel steht danach nirgends mehr', irgendwo().indexOf('SONDE') < 0, 'gefunden');
+    s.w.close();
+
+    console.log('── 3b. Pruef-Bestaetigung: nach Pruefung mit Code speichern ohne zweiten Code');
+    s = await seite(stand(AN));
+    s.setze('pq-url', 'https://neu.beispiel.de');
+    s.antwort = { ok: true, code: 'probe_ok', werte: { n: 2 }, pruefschein: 'SCHEIN1' };
+    await s.klick('pq-pruefen');
+    check('Schein: Pruefung neuer Angaben mit Code, Hinweis auf 10 Minuten', s.w.__codeFragen === 1 && /10 Minuten/.test(s.text('pq-result')), s.text('pq-result'));
+    s.aufrufe.length = 0; s.w.__codeFragen = 0; s.w.__fragen = [];
+    s.antwort = { ok: true, code: 'gespeichert', meldung: 'roh' };
+    await s.klick('pq-speichern');
+    let b = (s.posts()[0] || { body: {} }).body;
+    check('Schein: Speichern derselben Angaben schickt den Schein, fragt keinen Code', s.posts().length === 1 && b.pruefschein === 'SCHEIN1'
+          && !('nachweis' in b) && s.w.__codeFragen === 0, JSON.stringify(b).slice(0, 160));
+    check('Schein: die Rueckfrage vor dem Einrichten bleibt', s.w.__fragen.length === 1);
+    s.setze('pq-url', 'https://neu.beispiel.de'); s.aufrufe.length = 0; s.w.__codeFragen = 0;
+    await s.klick('pq-speichern');
+    b = (s.posts()[0] || { body: {} }).body;
+    check('Schein: nur einmal – danach wieder mit Code', s.w.__codeFragen === 1 && b.nachweis === '123456' && !b.pruefschein, JSON.stringify(b).slice(0, 160));
+    s.setze('pq-url', 'https://neu.beispiel.de');
+    s.antwort = { ok: true, code: 'probe_ok', werte: { n: 2 }, pruefschein: 'SCHEIN2' };
+    await s.klick('pq-pruefen');
+    s.setze('pq-node', 'node nodistro main'); s.aufrufe.length = 0; s.w.__codeFragen = 0;
+    s.antwort = { ok: true, code: 'gespeichert', meldung: 'roh' };
+    await s.klick('pq-speichern');
+    b = (s.posts()[0] || { body: {} }).body;
+    check('Schein: nach geaendertem Feld nicht vorgelegt, Code verlangt', s.w.__codeFragen === 1 && b.nachweis === '123456' && !b.pruefschein, JSON.stringify(b).slice(0, 160));
+    s.setze('pq-url', 'https://neu.beispiel.de'); s.setze('pq-node', '');
+    s.antwort = { ok: true, code: 'probe_ok', werte: { n: 2 }, pruefschein: 'SCHEIN3' };
+    await s.klick('pq-pruefen');
+    s.aufrufe.length = 0; s.w.__codeFragen = 0; s.w.__fragen = [];
+    s.folge = [{ ok: false, grund: 'nachweis_fehlt', error: 'Freigabe-Code fehlt' }, { ok: true, code: 'gespeichert', meldung: 'roh' }];
+    await s.klick('pq-speichern'); await warte(30);
+    const bs = s.posts().map(a => a.body);
+    check('Schein: vom Broker abgewiesen – einmal mit Code nachgefragt, ohne zweite Rueckfrage',
+          bs.length === 2 && bs[0].pruefschein === 'SCHEIN3' && !bs[1].pruefschein && bs[1].nachweis === '123456'
+          && s.w.__codeFragen === 1 && s.w.__fragen.length === 1 && /eingerichtet/.test(s.text('pq-result')), JSON.stringify(bs).slice(0, 240));
     s.w.close();
 
     console.log('── 4. Ausschalten');

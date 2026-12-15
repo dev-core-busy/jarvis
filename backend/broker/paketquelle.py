@@ -62,7 +62,9 @@ import os
 import re
 import shutil
 import subprocess
+import secrets
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -637,6 +639,52 @@ def hat_eingaben(args: dict) -> bool:
     """True, wenn die Anfrage irgendetwas vom Hinterlegten Abweichendes mitbringt."""
     return (any(args.get(f) for f in EINGABE_FELDER)
             or any(args.get(f + "_entfernen") is True for f in ("ca", "zert", "privat")))
+
+
+# ── Pruef-Bestaetigung ─────────────────────────────────────────────────────
+# Wer neue Angaben mit Freigabe-Code geprueft hat, darf GENAU diese Angaben danach
+# einmal ohne zweiten Code speichern (sonst zwei Codes fuer einen Vorgang). Der Schein
+# lebt nur im Speicher des Brokers, gilt einmal, PRUEFSCHEIN_S Sekunden lang, fuer den
+# Benutzer, der geprueft hat, und fuer den Abdruck aller Eingaben – ein geaendertes
+# Feld, ein anderer Benutzer oder ein zweiter Versuch braucht wieder den Code.
+PRUEFSCHEIN_S = 600
+_PRUEFSCHEIN_MAX = 8
+_scheine: dict[str, tuple[float, str]] = {}
+_scheine_sperre = threading.Lock()
+
+
+def eingaben_abdruck(args: dict, wer: str) -> str:
+    """SHA256 ueber Benutzer und alle Eingabefelder (auch die Entfernen-Schalter)."""
+    teile = {f: args.get(f) or "" for f in EINGABE_FELDER}
+    teile.update({f + "_entfernen": args.get(f + "_entfernen") is True for f in ("ca", "zert", "privat")})
+    roh = json.dumps({"wer": str(wer), "eingaben": teile}, sort_keys=True, ensure_ascii=True)
+    return hashlib.sha256(roh.encode()).hexdigest()
+
+
+def pruefschein_ausstellen(args: dict, wer: str) -> str:
+    """Nach einer Pruefung MIT Freigabe-Code: Schein fuer genau diese Eingaben."""
+    jetzt = time.monotonic()
+    schein = secrets.token_urlsafe(24)
+    with _scheine_sperre:
+        for k in [k for k, (ablauf, _) in _scheine.items() if ablauf <= jetzt]:
+            del _scheine[k]
+        while len(_scheine) >= _PRUEFSCHEIN_MAX:
+            del _scheine[min(_scheine, key=lambda k: _scheine[k][0])]
+        _scheine[schein] = (jetzt + PRUEFSCHEIN_S, eingaben_abdruck(args, wer))
+    return schein
+
+
+def pruefschein_einloesen(schein, args: dict, wer: str) -> bool:
+    """True genau dann, wenn der Schein gilt und zu Benutzer und Eingaben passt. Ein
+    vorgelegter Schein ist danach verbraucht – auch wenn er nicht passte."""
+    if not isinstance(schein, str) or not schein:
+        return False
+    with _scheine_sperre:
+        eintrag = _scheine.pop(schein, None)
+    if not eintrag:
+        return False
+    ablauf, abdruck = eintrag
+    return time.monotonic() < ablauf and secrets.compare_digest(abdruck, eingaben_abdruck(args, wer))
 
 
 def pruefen_hinterlegt() -> dict:

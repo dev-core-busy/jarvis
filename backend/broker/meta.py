@@ -337,7 +337,10 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
             return {"ok": False, "meldung": f"Unbekannte Aktion: {aktion[:40]}"}
         audit_key = f"{op}:{aktion}"
         nur_hinterlegt = aktion == "pruefen" and not paketquelle.hat_eingaben(args)
-        if not nur_hinterlegt:
+        # Speichern genau der Eingaben, die eben MIT Code geprueft wurden: der Pruefschein
+        # ersetzt den zweiten Code (einmal, kurz, an Benutzer und Eingaben gebunden)
+        mit_schein = aktion == "speichern" and paketquelle.pruefschein_einloesen(args.get("pruefschein"), args, by)
+        if not nur_hinterlegt and not mit_schein:
             fehler = _nachweis(args, by, op, audit_key, peer)
             if fehler:
                 return fehler
@@ -345,11 +348,15 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
             erg = paketquelle.pruefen_hinterlegt()
         elif aktion == "pruefen":
             erg = paketquelle.pruefen(args)
+            if erg.get("ok"):
+                erg["pruefschein"] = paketquelle.pruefschein_ausstellen(args, by)
         elif aktion == "speichern":
             erg = paketquelle.speichern(args)
         else:
             erg = paketquelle.aus()
         url = ("(hinterlegt)" if nur_hinterlegt else str(args.get("url") or "")[:120]) if aktion != "aus" else ""
+        if mit_schein:
+            url += " (geprueft mit Freigabe-Code)"
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
                      detail=(url + " " + str(erg.get("meldung", ""))).strip()[:200], peer=peer)
         return erg

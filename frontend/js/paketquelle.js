@@ -229,20 +229,35 @@
                 || !!(b.schluessel || b.ca || b.zert || b.privat);
         },
 
-        senden: function (aktion) {
+        // Abdruck der Eingaben fuer den Pruefschein: Speichern ohne zweiten Code nur
+        // mit genau dem, was eben mit Code geprueft wurde (der Broker prueft dasselbe).
+        _abdruck: function (b) {
+            var c = Object.assign({}, b);
+            delete c.aktion; delete c.nachweis; delete c.pruefschein;
+            return JSON.stringify(c);
+        },
+
+        senden: function (aktion, ohneFrage) {
             var self = this;
             var body = this._body(aktion);
             function zurueck() { self.zeigen(self._stand); }
             var mitCode = aktion !== 'pruefen' || this._neueAngaben(body);
             if (aktion === 'pruefen' && !mitCode) body = { aktion: 'pruefen' };
+            var schein = aktion === 'speichern' && this._schein && this._schein.abdruck === this._abdruck(body)
+                ? this._schein.wert : '';
+            if (aktion !== 'pruefen') this._schein = null;   // einmal vorgelegt = verbraucht
             if (mitCode) {
                 var frage = aktion === 'aus'
                     ? T('pq.frage_aus', 'Zentralen Spiegel abschalten? Die vorherigen Paketquellen gelten danach wieder.')
                     : T('pq.frage_speichern', 'Spiegel einrichten? Alle anderen Paketquellen werden abgeschaltet (gesichert, beim Ausschalten zurückgelegt).');
-                if (aktion !== 'pruefen' && !window.confirm(frage)) { zurueck(); return Promise.resolve(); }
-                var code = window.Fernzugang._code();
-                if (code === null) { zurueck(); return Promise.resolve(); }
-                body.nachweis = code;
+                if (aktion !== 'pruefen' && !ohneFrage && !window.confirm(frage)) { zurueck(); return Promise.resolve(); }
+                if (schein) {
+                    body.pruefschein = schein;
+                } else {
+                    var code = window.Fernzugang._code();
+                    if (code === null) { zurueck(); return Promise.resolve(); }
+                    body.nachweis = code;
+                }
             }
             var knoepfe = [$('pq-an'), $('pq-pruefen'), $('pq-speichern')].filter(Boolean);
             knoepfe.forEach(function (b) { b.disabled = true; });
@@ -256,8 +271,14 @@
                 body: JSON.stringify(body)
             }).then(function (r) { return r.json().catch(function () { return {}; }); })
               .then(function (d) {
+                  // Schein abgelaufen oder nicht angenommen: einmal mit Code nachfragen
+                  if (schein && d && !d.ok && d.grund) return 'nochmal';
                   var text = self.meldungText(d);
                   if (d && d.ok) {
+                      if (aktion === 'pruefen' && d.pruefschein) {
+                          self._schein = { wert: String(d.pruefschein), abdruck: self._abdruck(body) };
+                          text += ' ' + T('pq.schein_hinweis', 'Speichern innerhalb von 10 Minuten braucht keinen zweiten Code.');
+                      }
                       self._ergebnis('ok', text);
                       if (aktion !== 'pruefen') {
                           // Der Client-Schluessel geht nur hinein: nach dem Senden aus dem Dokument
@@ -269,8 +290,9 @@
                   }
               })
               .catch(function (e) { self._ergebnis('fehler', T('pq.fehler', 'Fehlgeschlagen') + ': ' + (e && e.message || e)); })
-              .then(function () {
+              .then(function (weiter) {
                   knoepfe.forEach(function (b) { b.disabled = false; });
+                  if (weiter === 'nochmal') return self.senden(aktion, true);
                   return self.laden();
               });
         }

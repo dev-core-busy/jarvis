@@ -209,6 +209,11 @@ Ablage nicht in Ordnung), wird **nicht** eingespielt; die Meldung am Update nenn
   bei **gestopptem** Dienst (nur noch der Unterschied) – erst dieser Stand ist in sich stimmig.
 - Sensible Ablagen (Schalter „sensible Daten“) werden nie gesichert.
 - `broker.conf`: `RUECKWEG=aus` schaltet die Sicherung ab, `RUECKWEG_ANZAHL=1..9` (Vorgabe 3).
+- Mindesthaltedauer `RUECKWEG_HALTEN=0..99` Tage (Vorgabe 7): ein Stand, der jünger ist, fällt nie,
+  auch wenn es mehr als `RUECKWEG_ANZAHL` gibt – die Grenze setzt dann der Platz (ohne Platz wird
+  nicht eingespielt). Sicherungen, die der Dienst selbst anfordert, sind bis zum eingespielten
+  Update vorläufig; mehr als eine Bestätigung binnen 24 Stunden geht als Mail (Meldungsart
+  „Sicherheit“) hinaus.
 - AIDE nimmt die Ablage aus (`/etc/aide/aide.conf.d/96_jarvis_rueckweg`, schreibt der Broker).
 
 **Zurück auf den vorigen Stand** (als root, auf der Konsole):

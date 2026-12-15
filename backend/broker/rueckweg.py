@@ -24,6 +24,14 @@ WAS GESCHIEHT
      Update (``bestaetigen``), wenn der Code wirklich auf einen Nachfahren des gesicherten
      Stands gewechselt ist; erst dann faellt der aelteste Stand. Von den vorlaeufigen
      bleibt nur der juengste.
+  2c. Mindesthaltedauer (``RUECKWEG_HALTEN`` Tage, Vorgabe 7): ein fester Stand, der
+     juenger ist, faellt nie – auch nicht, wenn es mehr als ``RUECKWEG_ANZAHL`` gibt.
+     Ohne Code-Schutz koennte ein uebernommener Dienst eigene Nachfahren-Commits anlegen
+     und so Bestaetigungen erzwingen; er muesste damit jetzt Tage warten, statt mit ein
+     paar Neustarts den Stand vor einem echten Update zu verdraengen. Die Obergrenze
+     setzt der Platz (``_platz_pruefen``: ohne Platz wird nicht eingespielt).
+     Mehr als eine Bestaetigung binnen 24 Stunden geht als Mail hinaus (Quelle
+     "sicherheit").
   3. Zurueck (``zurueck``, Befehl ``jarvis-rueckweg``): Dienst stoppen, Programm auf
      den gesicherten Commit setzen (signiert geprueft), auf Wunsch ``data/`` auf den
      gesicherten Stand – vorher wird der jetzige Stand selbst gesichert –, Broker und
@@ -156,10 +164,27 @@ def staende(a: Path | None = None) -> list[dict]:
     return erg
 
 
-def aufraeumen(a: Path, anzahl: int, behalten: set[str] = frozenset()) -> list[str]:
+def _fest_seit(d: dict) -> int:
+    """Seit wann ein Stand fest ist: angelegt bzw. bestaetigt, das Spaetere."""
+    try:
+        return max(int(d.get("zeit") or 0), int(d.get("bestaetigt") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def halten_s(k: dict | None = None) -> int:
+    """Mindesthaltedauer fester Staende in Sekunden (``RUECKWEG_HALTEN`` Tage)."""
+    try:
+        return int((k or cs.konf())["RUECKWEG_HALTEN"]) * 86400
+    except (KeyError, ValueError):
+        return 7 * 86400
+
+
+def aufraeumen(a: Path, anzahl: int, behalten: set[str] = frozenset(), halten: int = 0) -> list[str]:
     """Nur die letzten ``anzahl`` festen Staende bleiben – und was gerade gebraucht wird.
     Vorlaeufige (vom Dienst angefordert, noch kein Update gefolgt) zaehlen nicht mit und
     verdraengen keinen festen; von ihnen bleibt nur der juengste (Befund Q14).
+    ``halten`` (Sekunden): ein fester Stand, der juenger ist, bleibt in jedem Fall.
     Reste abgebrochener Laeufe (``.<name>.neu``) fallen immer."""
     weg = []
     for n in os.listdir(a):
@@ -167,8 +192,10 @@ def aufraeumen(a: Path, anzahl: int, behalten: set[str] = frozenset()) -> list[s
             cs._weg(a / n)
     alle = staende(a)
     vorlaeufig = [d["name"] for d in alle if d.get("vorlaeufig")]
-    fest = [d["name"] for d in alle if not d.get("vorlaeufig")]
-    for n in vorlaeufig[:-1] + fest[:max(0, len(fest) - anzahl)]:
+    fest = [d for d in alle if not d.get("vorlaeufig")]
+    grenze = time.time() - halten
+    alt = [d["name"] for d in fest[:max(0, len(fest) - anzahl)] if _fest_seit(d) < grenze]
+    for n in vorlaeufig[:-1] + alt:
         if n not in behalten:
             cs._weg(a / n)
             weg.append(n)
@@ -194,7 +221,8 @@ def _platz_pruefen(a: Path, mit_vorgaenger: bool) -> None:
     frei = shutil.disk_usage(a).free
     if frei < noetig:
         raise Fehler(f"Zu wenig Platz für die Sicherung vor dem Update: frei {frei // 1024 ** 2} MB, "
-                     f"nötig etwa {noetig // 1024 ** 2} MB ({a})")
+                     f"nötig etwa {noetig // 1024 ** 2} MB ({a}). Sicherungsstände der letzten "
+                     f"{halten_s() // 86400} Tage bleiben immer erhalten (RUECKWEG_HALTEN).")
 
 
 def _sensible_ablagen() -> list[str]:
@@ -505,7 +533,7 @@ def sichern(vorher: str = "", wer: str = "", art: str = "update", gestoppt: bool
     except BaseException:
         cs._weg(neu)
         raise
-    weg = aufraeumen(a, int(k["RUECKWEG_ANZAHL"]), behalten={name, *behalten})
+    weg = aufraeumen(a, int(k["RUECKWEG_ANZAHL"]), behalten={name, *behalten}, halten=halten_s(k))
     _sag(f"[Rückweg] Sicherung {name} angelegt ({round(time.monotonic() - t0, 1)} s)"
          + (f", entfernt: {', '.join(weg)}" if weg else ""))
     return {"ok": True, "name": name}
@@ -549,10 +577,43 @@ def bestaetigen(name: str) -> bool:
     d.pop("vorlaeufig", None)
     d.update(bestaetigt=int(time.time()), nach=jetzt)
     _stand_schreiben(a / name, d)
-    weg = aufraeumen(a, int(cs.konf()["RUECKWEG_ANZAHL"]), behalten={name})
+    k = cs.konf()
+    weg = aufraeumen(a, int(k["RUECKWEG_ANZAHL"]), behalten={name}, halten=halten_s(k))
     _sag(f"[Rückweg] {name} als Stand vor dem Update {vorher[:8]} -> {jetzt[:8]} bestätigt"
          + (f", entfernt: {', '.join(weg)}" if weg else ""))
+    tag = [x for x in staende(a) if int(x.get("bestaetigt") or 0) > time.time() - 86400]
+    if len(tag) > 1:
+        _haeufung_melden(tag, halten_s(k) // 86400)
     return True
+
+
+def _haeufung_melden(tag: list[dict], tage: int) -> None:
+    """Mehr als eine Bestaetigung binnen 24 Stunden: Mail (Quelle "sicherheit"). Zwei
+    echte Updates an einem Tag sind moeglich – ebenso ein Dienst, der aeltere Staende
+    verdraengen will. Wirft nie."""
+    zeilen = "\n".join(f"  {x['name']}: {str(x.get('vorher', ''))[:8]} -> {str(x.get('nach', ''))[:8]}"
+                       for x in tag)
+    _sag(f"[Rückweg] {len(tag)} Bestätigungen binnen 24 Stunden:\n{zeilen}")
+    try:
+        _mail(len(tag), zeilen, tage)
+    except Exception as e:  # noqa: BLE001 – die Meldung darf den Neustart nicht stoeren
+        _sag(f"[Rückweg] Mail nicht verschickt: {e}")
+
+
+def _mail(anzahl: int, zeilen: str, tage: int) -> None:
+    """Verschickt ueber backend/mail_meldung.py (root, Broker-Kopie)."""
+    if os.geteuid() != 0:
+        return
+    from backend import mail_meldung as mm
+    sp = mm.konf().get("sprache", "de")
+    mm.senden("sicherheit",
+              mm.text("mvm.rueckweg_haeufung_betreff", "Rückweg: mehrere Updates binnen 24 Stunden", sp),
+              mm.text("mvm.rueckweg_haeufung_text",
+                      "Binnen 24 Stunden wurden {anzahl} Updates eingespielt und ihre Sicherungsstände "
+                      "bestätigt:\n\n{staende}\n\nWenn Sie diese Updates nicht eingespielt haben, kann der "
+                      "Dienst versucht haben, ältere Sicherungen zu verdrängen. Sicherungsstände der letzten "
+                      "{tage} Tage bleiben in jedem Fall erhalten (jarvis-rueckweg liste).",
+                      sp, anzahl=anzahl, staende=zeilen, tage=tage) + "\n")
 
 
 def neustart(name: str) -> int:

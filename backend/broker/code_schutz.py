@@ -116,9 +116,12 @@ def konf() -> dict:
               "REPO": r"https://[A-Za-z0-9./_-]+|git@github\.com:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.git",
               "SCHLUESSEL": r"/[A-Za-z0-9._/-]+", "CODE_SCHUTZ": r"an|aus",
               # Update mit Rueckweg (backend/broker/rueckweg.py): Sicherung vor jedem Update, wie viele bleiben
-              "RUECKWEG": r"an|aus", "RUECKWEG_ANZAHL": r"[1-9]"}
+              "RUECKWEG": r"an|aus", "RUECKWEG_ANZAHL": r"[1-9]",
+              # Mindesthaltedauer fester Staende in Tagen (0 = nur die Anzahl zaehlt)
+              "RUECKWEG_HALTEN": r"[0-9]{1,2}"}
     erg = {"QUELLE": "github", "SSH_443": "0", "BRANCH": "master", "SCHLUESSEL": "", "CODE_SCHUTZ": "aus",
-           "REPO": "https://github.com/dev-core-busy/jarvis.git", "RUECKWEG": "an", "RUECKWEG_ANZAHL": "3"}
+           "REPO": "https://github.com/dev-core-busy/jarvis.git", "RUECKWEG": "an", "RUECKWEG_ANZAHL": "3",
+           "RUECKWEG_HALTEN": "7"}
     if not root_privat(KONF, 0o022):
         return erg
     for zeile in KONF.read_text(encoding="utf-8", errors="replace").splitlines():

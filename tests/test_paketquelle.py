@@ -391,6 +391,39 @@ check("Q14: ohne Code und ohne hinterlegten Spiegel: Hinweis, apt nicht gefragt"
       r.get("ok") is False and r.get("code") == "nichts_hinterlegt" and apt_log() == vor, r)
 KONF.write_text(konf_vor)
 check("unbekannte Aktion: abgewiesen", op("loeschen").get("ok") is False)
+# Pruef-Bestaetigung: nach Pruefung MIT Code genau diese Eingaben einmal ohne zweiten Code speichern
+r = op("pruefen")
+S1 = r.get("pruefschein")
+check("Schein: Pruefung mit Code stellt einen Pruefschein aus", r.get("ok") is True and isinstance(S1, str) and len(S1) >= 24, r)
+vor = baum()
+r = op("speichern", None, pruefschein=S1, node="anders")
+check("Schein: geaenderte Eingabe – Code verlangt, nichts geaendert", r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
+r = op("speichern", None, pruefschein=S1)
+check("Schein: nach einem Fehlversuch verbraucht", r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
+S2 = op("pruefen").get("pruefschein")
+r = meta.behandeln("broker.paketquelle", dict(BASIS, aktion="speichern", by="mallory", pruefschein=S2))
+check("Schein: anderer Benutzer – Code verlangt", r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
+r = op("speichern", None, pruefschein="x" * 32)
+check("Schein: erfundener Schein – Code verlangt", r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
+schein_frist = pq.PRUEFSCHEIN_S
+pq.PRUEFSCHEIN_S = -1
+S3 = op("pruefen").get("pruefschein")
+pq.PRUEFSCHEIN_S = schein_frist
+r = op("speichern", None, pruefschein=S3)
+check("Schein: abgelaufen – Code verlangt", r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
+S4 = op("pruefen").get("pruefschein")
+r = op("pruefen", None, pruefschein=S4)
+check("Schein: gilt nicht fuer eine Pruefung ohne Code", r.get("grund") == "nachweis_fehlt", r)
+r = op("speichern", None, pruefschein=S4)
+check("Schein: Speichern genau der geprueften Eingaben ohne zweiten Code",
+      r.get("ok") is True and pq.konf()["an"], r.get("meldung"))
+r = op("speichern", None, pruefschein=S4)
+check("Schein: einmal eingeloest, danach verbraucht", r.get("grund") == "nachweis_fehlt", r)
+for _ in range(pq._PRUEFSCHEIN_MAX + 3):
+    pq.pruefschein_ausstellen(BASIS, "admin")
+check("Schein: der Speicher bleibt begrenzt", len(pq._scheine) <= pq._PRUEFSCHEIN_MAX, len(pq._scheine))
+r = meta.behandeln("broker.paketquelle", {"aktion": "pruefen", "by": "admin", "url": "", "quellen": [], "node": ""})
+check("Schein: Probe des Hinterlegten (ohne Code) stellt keinen aus", r.get("ok") is True and "pruefschein" not in r, r)
 r = op("speichern")
 check("speichern mit Code", r.get("ok") is True and pq.konf()["an"], r.get("meldung"))
 vor = apt_log()
@@ -410,6 +443,9 @@ check("Audit nennt Speichern, Aus und Abweisung", {("broker.paketquelle:speicher
                                                    ("broker.paketquelle:speichern", "abgewiesen")} <= {(e.get("key"), e.get("decision")) for e in audit}, audit[-4:])
 check("Audit ohne Schluessel und Zertifikate", schluessel_im_audit == [], schluessel_im_audit[:1])
 check("Audit nennt die Adresse", any(URL in str(e.get("detail", "")) for e in audit if e.get("key") == "broker.paketquelle:speichern"))
+check("Schein: Audit vermerkt das Speichern mit Pruefschein",
+      any(e.get("key") == "broker.paketquelle:speichern" and e.get("decision") == "executed"
+          and "(geprueft mit Freigabe-Code)" in str(e.get("detail", "")) for e in audit), audit[-6:])
 check("Q14: Audit trennt Probe des Hinterlegten von abgewiesener Probe mit Eingaben",
       any(e.get("key") == "broker.paketquelle:pruefen" and e.get("decision") == "executed"
           and str(e.get("detail", "")).startswith("(hinterlegt)") for e in audit)
@@ -464,6 +500,11 @@ check("Benutzer vom Server, nicht aus dem Rumpf", args.get("by") == "admin", arg
 check("nur Text geht durch (Zahl, Objekt, 'ja' fallen weg)", args["quellen"] == ["debian trixie main"] and args["schluessel"] == ""
       and "ca_entfernen" not in args and args.get("zert_entfernen") is True, args)
 check("Code und Schluessel kommen an", args["nachweis"] == "123456" and args["privat"] == K1)
+a = endpunkt({"aktion": "speichern", "pruefschein": "  s" * 40}, {"ok": True, "meldung": "x"})
+check("Schein: der Endpunkt reicht den Pruefschein durch (Text, begrenzt)",
+      ruf[-1][1].get("pruefschein") == ("  s" * 40)[:64].strip(), ruf[-1][1].get("pruefschein"))
+a = endpunkt({"aktion": "speichern", "pruefschein": {"kein": "text"}}, {"ok": True, "meldung": "x"})
+check("Schein: kein Text – leer", ruf[-1][1].get("pruefschein") == "", ruf[-1][1].get("pruefschein"))
 check("langer Vorgang: Wartezeit reicht fuer Probe + Update", to >= pq.PROBE_TIMEOUT + pq.UPDATE_TIMEOUT, to)
 a = endpunkt({"aktion": "speichern", "url": "x" * 5000, "schluessel": "y" * 600000}, {"ok": False, "meldung": "kaputt"})
 o, args, to = ruf[-1]

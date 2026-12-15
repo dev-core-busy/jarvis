@@ -10,6 +10,8 @@ als Ordner aufgehoben. Der Rueckweg ist benannt."):
   [3] Aufbewahrung: nur RUECKWEG_ANZAHL Staende, ``behalten`` schuetzt, Reste fallen.
   [5b] Befund Q14: vom Dienst angeforderte Staende sind vorlaeufig und verdraengen nichts,
        bis ein echtes Update sie bestaetigt; die Op sichert unter der Sperre.
+  [5c] Mindesthaltedauer: feste Staende juenger als RUECKWEG_HALTEN Tage fallen nie;
+       mehr als eine Bestaetigung binnen 24 Stunden geht als Mail (Quelle sicherheit).
   [4] Abgeschaltet / zu wenig Platz / fremde Ablage: keine Sicherung, kein Rest.
   [5] Abschluss bei gestopptem Dienst: genau einmal, nur frisch; Neustart startet immer wieder.
   [6] Zurueck: Programm auf den Commit, Dienst gestoppt/Broker+Dienst gestartet; mit Daten:
@@ -68,7 +70,7 @@ JARVIS.mkdir(parents=True)
 (TMP / "opt").chmod(0o755)
 for p in ("usr/local/sbin", "etc/aide/aide.conf.d"):
     (WURZEL / p).mkdir(parents=True)
-KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\n")
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
 KONF.chmod(0o644)
 GENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t",
         "GIT_AUTHOR_EMAIL": "t@beispiel.de", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@beispiel.de"}
@@ -242,7 +244,7 @@ check("Stand gilt jetzt als bei gestopptem Dienst gesichert", (R._stand_lesen(S2
 
 # ── 3. Aufbewahrung ──────────────────────────────────────────────────────────
 print("3. Aufbewahrung")
-KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=2\n")
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=2\nRUECKWEG_HALTEN=0\n")
 (ABLAGE / ".20990101-000000-abcdef01.neu").mkdir()
 time.sleep(1.1)
 e3 = still(R.sichern, A)
@@ -254,7 +256,7 @@ e4 = still(R.sichern, A, behalten={e2["name"]})
 namen = [x["name"] for x in R.staende()]
 # ANZAHL=2 heisst sonst: e2 faellt. Mit behalten bleibt er, und die zwei juengsten dazu.
 check("behalten schuetzt einen alten Stand", namen == [e2["name"], e3["name"], e4["name"]], namen)
-KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\n")
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
 
 # ── 4. Keine Sicherung ───────────────────────────────────────────────────────
 print("4. Abgeschaltet, kein Platz, fremde Ablage")
@@ -267,7 +269,7 @@ except R.Fehler as e:
     aus = {"ok": False, "error": str(e)}
 check("RUECKWEG=aus: nichts gesichert, ok", aus == {"ok": True, "aus": True}
       and sorted(os.listdir(ABLAGE)) == vorher, aus)
-KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\n")
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
 echt_usage = shutil.disk_usage
 R.shutil.disk_usage = lambda p: types.SimpleNamespace(free=10)
 try:
@@ -358,7 +360,7 @@ finally:
 print("5b. Vom Dienst angeforderte Staende (Befund Q14)")
 for s_ in R.staende():
     cs._weg(ABLAGE / s_["name"])
-KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\n")
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
 for _ in range(3):
     time.sleep(1.1)
     still(R.sichern, A)
@@ -472,6 +474,103 @@ check("Q14: Op des Dienstes sichert vorlaeufig und unter der Sperre", erg.get("o
 for s_ in R.staende():
     cs._weg(ABLAGE / s_["name"])
 
+# ── 5c. Mindesthaltedauer und Mail bei gehaeuften Bestaetigungen ─────────────
+print("5c. Mindesthaltedauer, Mail bei mehreren Bestaetigungen binnen 24 Stunden")
+for s_ in R.staende():
+    cs._weg(ABLAGE / s_["name"])
+git("checkout", "-q", "-B", "master", A)
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=2\n")
+check("Haltedauer: ohne Eintrag gilt die Vorgabe 7 Tage", cs.konf().get("RUECKWEG_HALTEN") == "7"
+      and R.halten_s() == 7 * 86400, cs.konf())
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=2\nRUECKWEG_HALTEN=7\n")
+H = []
+for _ in range(3):
+    time.sleep(1.1)
+    H.append(still(R.sichern, A)["name"])
+namen = [x["name"] for x in R.staende()]
+check("Haltedauer: drei junge feste Staende bleiben trotz ANZAHL=2", namen == H, namen)
+d = R._stand_lesen(ABLAGE / H[0])
+d["zeit"] = int(time.time()) - 8 * 86400
+R._stand_schreiben(ABLAGE / H[0], d)
+d = R._stand_lesen(ABLAGE / H[1])
+d["zeit"], d["bestaetigt"] = int(time.time()) - 8 * 86400, int(time.time()) - 3600
+R._stand_schreiben(ABLAGE / H[1], d)
+time.sleep(1.1)
+H.append(still(R.sichern, A)["name"])
+namen = [x["name"] for x in R.staende()]
+check("Haltedauer: ein Stand ueber der Frist faellt (Positivkontrolle der Aufbewahrung)", H[0] not in namen, namen)
+check("Haltedauer: angelegt vor 8 Tagen, aber vor einer Stunde bestaetigt: bleibt", H[1] in namen, namen)
+check("Haltedauer: die jungen bleiben", all(n in namen for n in H[2:]), namen)
+# Der Angriff aus Befund Q14 ohne Code-Schutz: der Dienst legt Nachfahren an und laesst
+# vier Mal bestaetigen. Der echte Stand vor dem Update (ECHT_STAND) muss bleiben.
+for s_ in R.staende():
+    cs._weg(ABLAGE / s_["name"])
+time.sleep(1.1)
+ECHT_STAND = still(R.sichern, A)["name"]
+d = R._stand_lesen(ABLAGE / ECHT_STAND)
+d["bestaetigt"] = int(time.time()) - 2 * 86400      # vor zwei Tagen: zaehlt nicht zu den 24 Stunden
+R._stand_schreiben(ABLAGE / ECHT_STAND, d)
+MAILS = []
+R_mail = R._mail
+R._mail = lambda anzahl, zeilen, tage: MAILS.append((anzahl, zeilen, tage))
+try:
+    best = []
+    for i in range(4):
+        time.sleep(1.1)
+        v = still(R.sichern, R.kopf(), vom_dienst=True)["name"]
+        (JARVIS / "backend/main.py").write_text(f"print('nachfahre {i}')\n")
+        commit(f"nachfahre {i}")
+        best.append(still(R.bestaetigen, v))
+        if i == 0:
+            check("Mail: eine Bestaetigung allein meldet nichts", MAILS == [], MAILS)
+finally:
+    R._mail = R_mail
+namen = [x["name"] for x in R.staende()]
+check("Messaufbau: alle vier Bestaetigungen gingen durch", best == [True] * 4, best)
+check("Q14-Rest: vier erzwungene Bestaetigungen verdraengen den echten Stand nicht", ECHT_STAND in namen, namen)
+check("Mail: ab der zweiten Bestaetigung binnen 24 Stunden je eine Mail", [m[0] for m in MAILS] == [2, 3, 4], MAILS)
+check("Mail: nennt Staende und Haltedauer", MAILS and MAILS[-1][2] == 7 and "->" in MAILS[-1][1], MAILS[-1:])
+# Der echte Versandweg: Quelle "sicherheit", Texte aus mvm.*
+import backend as _pkg  # noqa: E402
+GESENDET = []
+_fake = types.SimpleNamespace(konf=lambda: {"sprache": "de"},
+                              text=lambda key, vorgabe, sp, **w: key + "|" + vorgabe.format(**w),
+                              senden=lambda q, b, t: GESENDET.append((q, b, t)))
+_alt_mod, _alt_attr = sys.modules.get("backend.mail_meldung"), getattr(_pkg, "mail_meldung", None)
+_alt_uid = R.os.geteuid
+sys.modules["backend.mail_meldung"] = _fake
+_pkg.mail_meldung = _fake
+R.os.geteuid = lambda: 0
+try:
+    R._mail(2, "  x: a -> b", 7)
+finally:
+    R.os.geteuid = _alt_uid
+    if _alt_mod is not None:
+        sys.modules["backend.mail_meldung"] = _alt_mod
+    else:
+        sys.modules.pop("backend.mail_meldung", None)
+    if _alt_attr is not None:
+        _pkg.mail_meldung = _alt_attr
+    else:
+        delattr(_pkg, "mail_meldung")
+check("Mail: geht ueber die Quelle sicherheit mit den Texten mvm.rueckweg_haeufung_*",
+      len(GESENDET) == 1 and GESENDET[0][0] == "sicherheit"
+      and GESENDET[0][1].startswith("mvm.rueckweg_haeufung_betreff|")
+      and GESENDET[0][2].startswith("mvm.rueckweg_haeufung_text|") and "  x: a -> b" in GESENDET[0][2], GESENDET)
+echt_usage = shutil.disk_usage
+R.shutil.disk_usage = lambda p: types.SimpleNamespace(free=10)
+try:
+    still(R.sichern, R.kopf())
+    check("zu wenig Platz: Grund nennt die Haltedauer", False)
+except R.Fehler as e:
+    check("zu wenig Platz: Grund nennt die Haltedauer", "RUECKWEG_HALTEN" in str(e), e)
+finally:
+    R.shutil.disk_usage = echt_usage
+for s_ in R.staende():
+    cs._weg(ABLAGE / s_["name"])
+git("checkout", "-q", "-B", "master", A)
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
+
 # ── 6. Zurueck ───────────────────────────────────────────────────────────────
 print("6. Zurueck auf den vorigen Stand")
 for s in R.staende():
@@ -498,7 +597,7 @@ check("Dienst gestoppt, Broker neu, Dienst gestartet – in dieser Folge",
       DIENST)
 check("Rueckweg im Stand vermerkt", (R._stand_lesen(ABLAGE / eu["name"]) or {}).get("zurueck", [{}])[-1].get("von") == B)
 git("merge", "-q", "--ff-only", B)
-KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=1\n")
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=1\nRUECKWEG_HALTEN=0\n")
 # Der Dienst ersetzt vor dem Zuruecksetzen einen Ordner durch einen Verweis nach draussen
 shutil.rmtree(DATA / "logs")
 os.symlink(DRAUSSEN, DATA / "logs")
@@ -516,7 +615,7 @@ check("… und der Zielstand ueberlebt die Aufbewahrung (ANZAHL=1)", (ABLAGE / e
 # Sensible Ablagen stehen in keiner Sicherung; data/ = Sicherung heisst also: weg (sie
 # fielen ohnehin nach Frist). Kein Weg holt sie aus einer Sicherung zurueck.
 check("sensible Ablage kommt mit dem Zuruecksetzen nicht wieder", not (DATA / "documents/geheim.pdf").exists())
-KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\n")
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
 # Fremd signiert: Anker eingerichtet, der Zielcommit traegt keine gueltige Signatur
 git("merge", "-q", "--ff-only", B)
 (JARVIS / "backend/main.py").write_text("print('unsigniert')\n")

@@ -4,6 +4,10 @@
 Verfaelscht wird eine KOPIE von backend/ samt Waechter in einem Wegwerf-Ordner – der
 Arbeitsbaum bleibt unberuehrt. Je Probe genau eine Zusage aus dem Kopf des Waechters.
 Exit 0 = jede Verfaelschung erkannt, 1 = mindestens eine nicht, 2 = konnte nicht laufen.
+
+Der Arbeitsbaum wird nur EINMAL am Anfang in eine Momentaufnahme kopiert; danach darf man dort
+weiterarbeiten. Proben laufen parallel (GEGEN_RUECKWEG_PARALLEL, Vorgabe 4).
+Teillauf: GEGEN_RUECKWEG_NUR=haltedauer,mail (Teile des Probennamens); --liste nennt die Namen.
 """
 # Schreibschutz: kein Zurueckschreiben ueber fremde Aenderungen (Pflicht fuer
 # jeden Harness). Regeln und Vorfall in tests/lib/schreibschutz.py.
@@ -17,10 +21,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 RW, UM, META = "backend/broker/rueckweg.py", "backend/update_manager.py", "backend/broker/meta.py"
+ZEITGRENZE, VORGABE_PARALLEL = 600, 4
 CS, ED = "backend/broker/code_schutz.py", "backend/eigene_dateien.py"
 PROBEN = [
     (RW, "ohne harte Verweise (jeder Stand kostet data/ ganz)", "        elif _gleich(st, _lstat(name, v)):", "        elif False:"),
@@ -74,9 +81,9 @@ PROBEN = [
     (ED, "Befehl nicht im AIDE-Register", '"/usr/local/sbin/jarvis-rueckweg", ', ""),
     # Befund Q14: der Dienst darf echte Update-Staende nicht verdraengen
     (RW, "Q14: vorlaeufige zaehlen wie feste",
-     '    vorlaeufig = [d["name"] for d in alle if d.get("vorlaeufig")]\n    fest = [d["name"] for d in alle if not d.get("vorlaeufig")]',
-     '    vorlaeufig = []\n    fest = [d["name"] for d in alle]'),
-    (RW, "Q14: alle vorlaeufigen bleiben liegen", "    for n in vorlaeufig[:-1] + fest[", "    for n in [] + fest["),
+     '    vorlaeufig = [d["name"] for d in alle if d.get("vorlaeufig")]\n    fest = [d for d in alle if not d.get("vorlaeufig")]',
+     '    vorlaeufig = []\n    fest = list(alle)'),
+    (RW, "Q14: alle vorlaeufigen bleiben liegen", "    for n in vorlaeufig[:-1] + alt:", "    for n in [] + alt:"),
     (RW, "Q14: Stand des Dienstes nicht als vorlaeufig vermerkt", '**({"vorlaeufig": True} if vom_dienst else {})})', "})"),
     (RW, "Q14: Bestaetigung ohne Update", "    if not _SHA.match(jetzt) or jetzt == vorher \\\n", "    if False \\\n"),
     (RW, "Q14: Bestaetigung auch rueckwaerts",
@@ -84,7 +91,7 @@ PROBEN = [
      '            or False:'),
     (RW, "Q14: Bestaetigung ohne Signaturpruefung", "    cs.signatur_pruefen(PROJECT_ROOT, jetzt)     # falsche Signatur wirft\n", ""),
     (RW, "Q14: Bestaetigung verdraengt nichts",
-     '    weg = aufraeumen(a, int(cs.konf()["RUECKWEG_ANZAHL"]), behalten={name})\n    _sag(f"[Rückweg] {name} als Stand',
+     '    weg = aufraeumen(a, int(k["RUECKWEG_ANZAHL"]), behalten={name}, halten=halten_s(k))\n    _sag(f"[Rückweg] {name} als Stand',
      '    weg = []\n    _sag(f"[Rückweg] {name} als Stand'),
     (RW, "Q14: Neustart bestaetigt nicht", "        with cs.sperre():\n            bestaetigen(name)\n", "        pass\n"),
     (RW, "Q14: Neustart bestaetigt ohne Sperre", "        with cs.sperre():\n            bestaetigen(name)\n", "        if True:\n            bestaetigen(name)\n"),
@@ -94,53 +101,173 @@ PROBEN = [
     (META, "Q14: Op sichert endgueltig", "rueckweg.sichern(wer=_angabe(by), vom_dienst=True)", "rueckweg.sichern(wer=_angabe(by))"),
     (META, "Q14: Op sichert ohne Sperre", "                with rueckweg.cs.sperre():\n                    erg = rueckweg.sichern(",
      "                if True:\n                    erg = rueckweg.sichern("),
+    # Mindesthaltedauer und Mail bei gehaeuften Bestaetigungen (offener Rest aus Q14)
+    (RW, "Haltedauer: Aufraeumen ignoriert die Frist",
+     "fest[:max(0, len(fest) - anzahl)] if _fest_seit(d) < grenze]", "fest[:max(0, len(fest) - anzahl)]]"),
+    (RW, "Haltedauer: Bestaetigung zaehlt nicht als fest seit",
+     'max(int(d.get("zeit") or 0), int(d.get("bestaetigt") or 0))', 'int(d.get("zeit") or 0)'),
+    (CS, "Haltedauer: Vorgabe 0 statt 7 Tage", '"RUECKWEG_HALTEN": "7"}', '"RUECKWEG_HALTEN": "0"}'),
+    (RW, "Haltedauer: Sichern raeumt ohne Frist",
+     "behalten={name, *behalten}, halten=halten_s(k))", "behalten={name, *behalten})"),
+    (RW, "Haltedauer: Bestaetigen raeumt ohne Frist",
+     'behalten={name}, halten=halten_s(k))\n    _sag(f"[Rückweg] {name} als Stand',
+     'behalten={name})\n    _sag(f"[Rückweg] {name} als Stand'),
+    (RW, "Mail: keine Meldung bei gehaeuften Bestaetigungen", "    if len(tag) > 1:\n", "    if False:\n"),
+    (RW, "Mail: schon die erste Bestaetigung meldet", "    if len(tag) > 1:\n", "    if len(tag) > 0:\n"),
+    (RW, "Mail: Fenster nicht auf 24 Stunden begrenzt",
+     'int(x.get("bestaetigt") or 0) > time.time() - 86400]', 'int(x.get("bestaetigt") or 0) > 0]'),
+    (RW, "Mail: falsche Quelle", '    mm.senden("sicherheit",', '    mm.senden("system",'),
+    (RW, "Platzmeldung ohne Hinweis auf die Haltedauer", "Tage bleiben immer erhalten (RUECKWEG_HALTEN).", "Tage."),
 ]
+
+
 
 
 def lauf(wurzel: Path):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    p = subprocess.run([sys.executable, str(wurzel / "tests/test_rueckweg.py")], capture_output=True,
-                       text=True, timeout=600, env=env)
+    try:
+        p = subprocess.run([sys.executable, str(wurzel / "tests/test_rueckweg.py")], capture_output=True,
+                           text=True, timeout=ZEITGRENZE, env=env)
+    except subprocess.TimeoutExpired:
+        return None, "", f"Zeitgrenze {ZEITGRENZE} s ueberschritten"
     return p.returncode, p.stdout, p.stderr
 
 
-def kopie(ziel: Path) -> None:
-    shutil.copytree(REPO / "backend", ziel / "backend", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+def kopie(quelle: Path, ziel: Path) -> None:
+    shutil.copytree(quelle / "backend", ziel / "backend", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     (ziel / "tests").mkdir()
-    shutil.copyfile(REPO / "tests/test_rueckweg.py", ziel / "tests/test_rueckweg.py")
+    shutil.copyfile(quelle / "tests/test_rueckweg.py", ziel / "tests/test_rueckweg.py")
+
+
+def auswahl():
+    """Teillauf: GEGEN_RUECKWEG_NUR=teil1,teil2 waehlt Proben, deren Name einen Teil enthaelt
+    (Gross-/Kleinschreibung egal). Fehlt die Variable, laufen alle. Trifft ein Teil nichts, ist
+    das ein Tippfehler und KEIN gruener Teillauf -> None (Exit 2)."""
+    roh = os.environ.get("GEGEN_RUECKWEG_NUR", "").strip()
+    if not roh:
+        return list(range(len(PROBEN)))
+    teile = [t.strip().lower() for t in roh.split(",") if t.strip()]
+    leer = [t for t in teile if not any(t in p[1].lower() for p in PROBEN)]
+    if leer:
+        print(f"ABBRUCH: GEGEN_RUECKWEG_NUR trifft keine Probe: {', '.join(leer)} (Namen: --liste)")
+        return None
+    return [i for i, p in enumerate(PROBEN) if any(t in p[1].lower() for t in teile)]
+
+
+def parallel():
+    """Anzahl gleichzeitiger Laeufe: GEGEN_RUECKWEG_PARALLEL, Vorgabe 4, hoechstens CPU-Zahl.
+    Jeder Lauf hat eigene Kopie und eigenes mkdtemp im Waechter – nichts wird geteilt."""
+    roh = os.environ.get("GEGEN_RUECKWEG_PARALLEL", "").strip() or str(VORGABE_PARALLEL)
+    if not roh.isdigit() or int(roh) < 1:
+        print(f"ABBRUCH: GEGEN_RUECKWEG_PARALLEL={roh!r} ist keine Zahl >= 1")
+        return None
+    return min(int(roh), os.cpu_count() or 1)
+
+
+def verfaelschen(quelle: Path, i: int) -> dict:
+    """Wendet Probe i auf die Momentaufnahme an (nur im Speicher). Liefert {datei: text}
+    oder wirft ValueError, wenn eine Stelle nicht genau einmal vorkommt."""
+    datei, name, alt, neu = PROBEN[i]
+    text = (quelle / datei).read_text(encoding="utf-8")
+    for a, n in zip(*((alt, neu) if isinstance(alt, list) else ([alt], [neu]))):
+        if text.count(a) != 1:
+            raise ValueError(f"Stelle fuer '{name}' nicht eindeutig ({text.count(a)}x)")
+        text = text.replace(a, n)
+    return {datei: text}
+
+
+def probe(quelle: Path, d: Path, i: int):
+    w = d / f"p{i}"
+    try:
+        kopie(quelle, w)
+        for datei, text in verfaelschen(quelle, i).items():
+            (w / datei).write_text(text, encoding="utf-8")
+        return lauf(w)
+    finally:
+        shutil.rmtree(w, ignore_errors=True)
+
+
+def bewerten(rc, aus):
+    # Biss = Bilanz UND eine inhaltliche FAIL-Zeile. Ein Absturz (ABGEBROCHEN) zaehlt nicht.
+    fails = aus.count("  FAIL ")
+    return rc == 1 and "ERGEBNIS:" in aus and fails > 0, fails
 
 
 def main():
+    if "--liste" in sys.argv[1:]:
+        for _, name, _, _ in PROBEN:
+            print(name)
+        return 0
+    nummern, n_par = auswahl(), parallel()
+    if nummern is None or n_par is None:
+        return 2
+    start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="gegen-rueckweg-") as d:
-        basis = Path(d) / "basis"
-        kopie(basis)
-        rc, aus, _ = lauf(basis)
-        if rc != 0:
-            print(f"ABBRUCH: Basislauf nicht gruen (rc={rc})\n{aus[-800:]}")
-            return 2
-        print("Basislauf gruen.")
-        nicht = 0
-        for i, (datei, name, alt, neu) in enumerate(PROBEN):
-            w = Path(d) / f"p{i}"
-            kopie(w)
-            text = (w / datei).read_text(encoding="utf-8")
-            for a, n in zip(*((alt, neu) if isinstance(alt, list) else ([alt], [neu]))):
-                if text.count(a) != 1:
-                    print(f"ABBRUCH: Stelle fuer '{name}' nicht eindeutig ({text.count(a)}x)")
-                    return 2
-                text = text.replace(a, n)
-            (w / datei).write_text(text, encoding="utf-8")
-            rc, aus, fehler = lauf(w)
-            # Biss = Bilanz UND eine inhaltliche FAIL-Zeile. Ein Absturz (ABGEBROCHEN) zaehlt nicht.
-            fails = aus.count("  FAIL ")
-            gut = rc == 1 and "ERGEBNIS:" in aus and fails > 0
-            nicht += not gut
-            print(f"  {'✓' if gut else '✗'} {name}: {'erkannt' if gut else 'NICHT erkannt'} "
-                  f"(rc={rc}, {fails} FAIL{', abgebrochen' if 'ABGEBROCHEN' in aus else ''})"
-                  + ("" if gut else "\n" + aus[-300:] + "\n" + fehler[-600:]))
-            shutil.rmtree(w, ignore_errors=True)
-    print(f"\n{len(PROBEN) - nicht}/{len(PROBEN)} erkannt")
+        d = Path(d)
+        # Der Arbeitsbaum wird genau EINMAL gelesen – danach darf man dort wieder arbeiten.
+        quelle = d / "quelle"
+        kopie(REPO, quelle)
+        # Alle Stellen VOR dem langen Lauf pruefen: ein mehrdeutiger Anker bricht sofort ab,
+        # nicht nach einer Stunde.
+        for i in nummern:
+            try:
+                verfaelschen(quelle, i)
+            except ValueError as e:
+                print(f"ABBRUCH: {e}")
+                return 2
+        print(f"Momentaufnahme steht, Arbeitsbaum frei. {len(nummern)} von {len(PROBEN)} Proben, "
+              f"{n_par} parallel.", flush=True)
+        ergebnisse, basis_gut, wartend = {}, None, []
+        with ThreadPoolExecutor(max_workers=n_par) as pool:
+            # Basislauf laeuft im selben Pool mit; ist er rot, wird alles Ausstehende verworfen.
+            auftraege = {pool.submit(lauf_basis, quelle, d): None}
+            auftraege.update({pool.submit(probe, quelle, d, i): i for i in nummern})
+            fertig = 0
+            for f in as_completed(auftraege):
+                i = auftraege[f]
+                try:
+                    rc, aus, fehler = f.result()
+                except Exception as e:  # Kopieren gescheitert o. ae. – ist kein Biss
+                    rc, aus, fehler = None, "", f"{type(e).__name__}: {e}"
+                if i is None:
+                    basis_gut = rc == 0
+                    if not basis_gut:
+                        for g in auftraege:
+                            g.cancel()
+                        print(f"ABBRUCH: Basislauf nicht gruen (rc={rc})\n{aus[-800:]}\n{fehler[-400:]}")
+                        return 2
+                    print("Basislauf gruen.", flush=True)
+                    zeilen, wartend = wartend, []
+                else:
+                    gut, fails = bewerten(rc, aus)
+                    ergebnisse[i] = gut
+                    zeilen = [(i, gut, rc, fails, aus, fehler)]
+                    # Ohne gruenen Basislauf ist kein Ergebnis deutbar: bis dahin zurueckhalten.
+                    if basis_gut is None:
+                        wartend += zeilen
+                        continue
+                for j, gut, rc, fails, aus, fehler in zeilen:
+                    fertig += 1
+                    print(f"  [{fertig}/{len(nummern)}] {'✓' if gut else '✗'} {PROBEN[j][1]}: "
+                          f"{'erkannt' if gut else 'NICHT erkannt'} "
+                          f"(rc={rc}, {fails} FAIL{', abgebrochen' if 'ABGEBROCHEN' in aus else ''})"
+                          + ("" if gut else "\n" + aus[-300:] + "\n" + fehler[-600:]), flush=True)
+    nicht = [PROBEN[i][1] for i in nummern if not ergebnisse.get(i)]
+    dauer = int(time.monotonic() - start)
+    teil = "" if len(nummern) == len(PROBEN) else f" (Teillauf, {len(PROBEN)} gesamt)"
+    print(f"\n{len(nummern) - len(nicht)}/{len(nummern)} erkannt{teil}, {dauer // 60} min {dauer % 60} s")
+    for name in nicht:
+        print(f"  NICHT erkannt: {name}")
     return 1 if nicht else 0
+
+
+def lauf_basis(quelle: Path, d: Path):
+    w = d / "basis"
+    try:
+        kopie(quelle, w)
+        return lauf(w)
+    finally:
+        shutil.rmtree(w, ignore_errors=True)
 
 
 if __name__ == "__main__":

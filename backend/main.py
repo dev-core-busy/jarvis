@@ -12706,7 +12706,7 @@ def _paketquelle_args(body: dict, aktion: str, user: str) -> dict:
     else:
         quellen = _t("quellen", 4000)
     args = {"aktion": aktion, "by": user, "nachweis": _t("nachweis", 12).strip(),
-            "url": _t("url", 300), "quellen": quellen, "node": _t("node", 200),
+            "pruefschein": _t("pruefschein", 64).strip(), "url": _t("url", 300), "quellen": quellen, "node": _t("node", 200),
             "schluessel": _t("schluessel", 262144), "ca": _t("ca", 16384),
             "zert": _t("zert", 16384), "privat": _t("privat", 16384)}
     for feld in ("ca_entfernen", "zert_entfernen", "privat_entfernen"):

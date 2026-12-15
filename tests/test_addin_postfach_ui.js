@@ -493,7 +493,7 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
     /* ═══ C5. Häufige Antworten im Reiter Nachricht (2026-12-15) ══════════
        Reihenfolge: Häufige Antworten → Stil → Hinweis → Dreieck vor dem Satz
        „Es wird nichts gesendet …“. Gewaehlt wird die KENNUNG, vorausgewaehlt
-       die Standard-Antwort; gepflegt im Reiter Antwort-Stil. */
+       die Standard-Antwort; gepflegt im Reiter Vorlagen (bis 2026-12-15 „Antwort-Stil“). */
     console.log('\nC5. Häufige Antworten');
     const ANTW = [{ id: 'a1', name: 'Rückruf', text: 'Wir rufen zurück.', standard: false },
                   { id: 'a2', name: 'Urlaub', text: 'Bin im Urlaub.', standard: true }];
@@ -536,10 +536,10 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
     await sicher(async () => {
         const { w, posts } = await baueFenster({ wege: {}, antworten: [] });
         const sel = $(w, 'ad-reply-antwort');
-        check(!!sel && sel.options.length === 1 && /Antwort-Stil/.test(sel.parentNode.textContent),
+        check(!!sel && sel.options.length === 1 && /Vorlagen/.test(sel.parentNode.textContent),
             'ohne Antworten: Pulldown mit „frei formulieren“ und Hinweis auf den Reiter');
         reiter(w, 'stile');
-        check(/Noch keine Antwort/.test(($(w, 'ad-antworten') || {}).textContent || ''), 'Reiter Antwort-Stil: leere Liste');
+        check(/Noch keine Antwort/.test(($(w, 'ad-antworten') || {}).textContent || ''), 'Reiter Vorlagen: leere Liste');
         $(w, 'ad-antwort-neu').click();
         check(!!$(w, 'ad-a-name') && !!$(w, 'ad-a-text') && !!$(w, 'ad-a-std'), 'Formular wie bei den Stilen (Name, Text, Standard)');
         $(w, 'ad-a-name').value = 'Zusage'; $(w, 'ad-a-text').value = 'Wir liefern Freitag.'; $(w, 'ad-a-std').checked = true;
@@ -556,6 +556,49 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         reiter(w, 'mail');
         check(($(w, 'ad-reply-antwort') || {}).value === 'a1', 'neue Standard-Antwort ist im Nachrichten-Reiter vorausgewählt');
         await sleep(250); w.close();
+    });
+
+    /* ═══ C6. Reiter Vorlagen: drei Klapp-Container (2026-12-15) ══════════
+       Stile, haeufige Antworten und Signaturen stehen fest im HTML als
+       <details>, Vorgabe ZU; der Zustand teilt sich den Speicher mit dem
+       Reiter Nachricht und wird beim Start wiederhergestellt. */
+    console.log('\nC6. Reiter Vorlagen');
+    const VNAMEN = ['vorl_stile', 'vorl_antworten', 'vorl_sigs'];
+    {   // Rueckfalltext im Markup (sichtbar vor dem ersten applyLang)
+        const m = /<button[^>]*data-tab="stile"[^>]*>([^<]*)<\/button>/.exec(TASKPANE);
+        check(!!m && m[1].trim() === 'Vorlagen', 'Rueckfalltext im Markup heisst „Vorlagen“', m ? m[1] : 'Knopf fehlt');
+    }
+    const vk = (w, n) => w.document.querySelector('.ad-pane[data-pane="stile"] details.ad-klapp[data-klapp="' + n + '"]');
+    await sicher(async () => {
+        const { w } = await baueFenster({ wege: {}, antworten: [] });
+        const tab = w.document.querySelector('.ad-tab[data-tab="stile"]');
+        check(!!tab && tab.textContent.trim() === 'Vorlagen', 'Reiter heisst „Vorlagen“', tab ? tab.textContent : 'fehlt');
+        const pane = w.document.querySelector('.ad-pane[data-pane="stile"]');
+        const alle = pane ? Array.from(pane.querySelectorAll('details.ad-klapp')).map((d) => d.getAttribute('data-klapp')) : [];
+        check(JSON.stringify(alle) === JSON.stringify(VNAMEN), 'drei Klapp-Container in fester Folge', JSON.stringify(alle));
+        check(VNAMEN.every((n) => vk(w, n) && !vk(w, n).open), 'Vorgabe: alle zugeklappt');
+        const drin = (n, ids) => { const d = vk(w, n); return !!d && ids.every((id) => !!$(w, id) && d.querySelector('.ad-klapp-inhalt').contains($(w, id))); };
+        check(drin('vorl_stile', ['ad-stile', 'ad-stil-neu', 'ad-stil-status', 'ad-help-styles']), 'Stile liegen im Container „vorl_stile“');
+        check(drin('vorl_antworten', ['ad-antworten', 'ad-antwort-neu', 'ad-antwort-status', 'ad-help-answers']), 'Häufige Antworten liegen im Container „vorl_antworten“');
+        check(drin('vorl_sigs', ['ad-sigs', 'ad-sig-neu', 'ad-sig-import', 'ad-sig-status', 'ad-help-sigs']), 'Signaturen liegen im Container „vorl_sigs“');
+        check(pane && pane.querySelectorAll(':scope > .ad-h').length === 0, 'keine Ueberschrift ausserhalb eines Containers');
+        const d = vk(w, 'vorl_antworten');
+        d.open = true; d.dispatchEvent(new w.Event('toggle'));
+        check((gespeichert(w) || {}).vorl_antworten === true, 'Aufklappen wird gespeichert', w.localStorage.getItem('jarvis_addin_klapp'));
+        d.open = false; d.dispatchEvent(new w.Event('toggle'));
+        check(!('vorl_antworten' in (gespeichert(w) || {})), 'Zuklappen wird gespeichert');
+        // ⓘ in einer zugeklappten Kopfzeile oeffnet den Container mit der Erklaerung
+        const info = vk(w, 'vorl_sigs').querySelector('summary .ad-info');
+        info.click();
+        check(vk(w, 'vorl_sigs').open && $(w, 'ad-help-sigs').classList.contains('is-open'),
+            'ⓘ im zugeklappten Container klappt ihn auf und zeigt die Erklaerung');
+        await sleep(100); w.close();
+    });
+    await sicher(async () => {
+        const { w } = await baueFenster({ wege: {}, antworten: [], klapp: JSON.stringify({ vorl_sigs: true, antwort: true }) });
+        check(vk(w, 'vorl_sigs') && vk(w, 'vorl_sigs').open, 'gespeicherter Zustand wird beim Start wiederhergestellt');
+        check(vk(w, 'vorl_stile') && !vk(w, 'vorl_stile').open && !vk(w, 'vorl_antworten').open, 'nicht gemerkte Container bleiben zu');
+        await sleep(100); w.close();
     });
 
     console.log('\n' + (fail ? '✗' : '✓') + ' ' + ok + ' bestanden, ' + fail + ' fehlgeschlagen');

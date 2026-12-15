@@ -132,12 +132,13 @@ Benutzerdefinierte App → Manifestdatei hochladen*.
 Im Menüband einer geöffneten E-Mail erscheint die Gruppe mit dem Knopf
 **„&lt;Marke&gt; E-Mail"**. **Beim ersten Öffnen meldet man sich einmal an** –
 denselben Daten wie im Browser. Ab dann meldet sich das Fenster von selbst an
-(siehe Abschnitt 5.1). Danach vier Reiter:
+(siehe Abschnitt 5.1). Danach diese Reiter:
 
 | Reiter | Inhalt |
 |---|---|
 | **Nachricht** | Betreff und Absender der markierten Mail, **Auswerten** mit einer Vorlage (Abschnitt 5.2), **Antwort vorschlagen** (Abschnitt 5.3), Auswahl einer aktiven Regel, **Jetzt verarbeiten** |
 | **Regeln** | Regeln anlegen, ändern, pausieren, Testlauf, löschen – vollständig wie in `/email` |
+| **Vorlagen** | Stile, häufige Antworten und Signaturen – je ein aufklappbarer Bereich (Vorgabe zu, der Zustand wird gemerkt) |
 | **Postfach** | eigene Zugangsdaten, Ordner, Verbindungstest |
 | **Protokoll** | die letzten Läufe mit Ergebnis |
 
@@ -245,7 +246,7 @@ muss.
 
 Was sich nie ändert – Signatur, Sie/Du, „keine Preise oder Termine zusagen",
 gewünschte Länge – gehört nicht in das Hinweis-Feld, das man pro Mail neu tippt.
-Dafür gibt es **benannte Stile** (Reiter *Postfach*, ebenso in `/email`): so viele,
+Dafür gibt es **benannte Stile** (Reiter *Vorlagen*, ebenso in `/email`): so viele,
 wie gebraucht werden – etwa „Förmlich", „Locker", „Kurz & knapp". Einer davon ist
 der **Standard** (Marke ●); er gilt überall dort, wo nichts anderes gewählt ist.
 
@@ -282,6 +283,18 @@ gewinnt das Speziellere. Ein leeres Textfeld heißt hier wirklich „kein Text"
 Beim Senden läuft **kein Sprachmodell mehr**: der Text geht so hinaus, wie er im
 Feld steht. Der Empfänger ergibt sich aus der beantworteten Nachricht und kann
 nicht überschrieben werden. Jeder Versand steht im **Protokoll**.
+
+### Häufige Antworten
+
+Wiederkehrende Antworten („Rückruf zugesagt“, „Abwesend bis …“) legt man im Reiter
+**Vorlagen** unter **Häufige Antworten** an – Name, Antworttext und auf Wunsch die
+Markierung **Standard** (●). Im Reiter **Nachricht** steht darüber ein eigenes
+Pulldown direkt über dem Stil: die gewählte Antwort gibt den **Inhalt** vor, der Stil
+weiterhin die **Form**. Die KI übernimmt die Aussagen, ergänzt keine Zusagen und passt
+nur Anrede und Bezug auf die Nachricht an. Gesendet wird nichts – der Vorschlag
+erscheint zuerst. Die Standard-Antwort ist nur im Pulldown **vorausgewählt**; wer
+„– frei formulieren –“ wählt, bekommt einen Vorschlag wie bisher. Die häufigen
+Antworten lassen sich derzeit nur im Add-in pflegen, nicht in `/email`.
 
 ### Format: HTML oder Text – und warum es kein Rich-Text gibt
 
@@ -332,7 +345,7 @@ Das ist der ganze Grund für die Trennung: eine Signatur trägt Pflichtangaben �
 Rechtsform, Registergericht, Geschäftsführung, Umsatzsteuer-Id. Ein Modell, das
 sie „mitschreibt", formuliert sie um, und bei einer Regel liest niemand gegen.
 
-Gepflegt werden Signaturen im Reiter **Antworten** (ebenso in `/email` unter
+Gepflegt werden Signaturen im Reiter **Vorlagen** (ebenso in `/email` unter
 *Mein Postfach*), so viele wie gebraucht – etwa „Standard", „Kurz", „Englisch".
 Eine davon ist der **Standard** (Marke ●) und gilt überall, wo nichts anderes
 gewählt ist. Je Signatur gibt es zwei Felder:

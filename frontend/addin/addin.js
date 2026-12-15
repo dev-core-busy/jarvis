@@ -802,6 +802,18 @@
         });
     }
 
+    /* Reiter Vorlagen (2026-12-15): Stile, haeufige Antworten und Signaturen
+       stehen fest im HTML als Klapp-Container. Der gemerkte Zustand wird
+       einmal beim Start gesetzt (das HTML traegt nie `open`, Vorgabe zu). */
+    function vorlagenKlapp() {
+        var pane = document.querySelector('.ad-pane[data-pane="stile"]');
+        if (!pane) return;
+        pane.querySelectorAll('details.ad-klapp[data-klapp]').forEach(function (d) {
+            d.open = klappOffen(d.getAttribute('data-klapp'));
+        });
+        klappBinden(pane);
+    }
+
     function auswertungBlock() {
         return klappBlock('auswerten', T('addin.eval_head', 'Auswerten'), auswertungInhalt());
     }
@@ -925,6 +937,10 @@
             var kasten = document.getElementById(knopf.getAttribute('data-help') || '');
             if (!kasten) return;
             var offen = kasten.classList.toggle('is-open');
+            /* Der ⓘ sitzt in der Kopfzeile eines Klapp-Containers: die Erklaerung
+               steht in dessen Inhalt und waere zugeklappt unsichtbar. */
+            var klapp = kasten.closest && kasten.closest('details.ad-klapp');
+            if (offen && klapp && !klapp.open) klapp.open = true;
             knopf.setAttribute('aria-expanded', offen ? 'true' : 'false');
         });
     }
@@ -934,6 +950,7 @@
         if (binde._fertig) return;
         binde._fertig = true;
         askBinden();
+        vorlagenKlapp();
         document.querySelectorAll('.ad-tab').forEach(function (b) {
             b.addEventListener('click', function () { reiter(b.getAttribute('data-tab')); });
         });
@@ -1218,7 +1235,7 @@
                 '</label><select id="ad-reply-antwort">' + antwortOptionen(antwortVorauswahl()) +
                 '</select>' + (_antworten.length ? '' : '<span class="ad-hint">' +
                     esc(T('addin.reply_answer_empty',
-                        'Vorbereitete Antworten legst du im Reiter „Antwort-Stil“ an.')) + '</span>') +
+                        'Vorbereitete Antworten legst du im Reiter „Vorlagen“ an.')) + '</span>') +
                 '</div>');
             // Ohne Stile gibt es kein Stil-Pulldown.
             if (_stile.length) {

@@ -99,4 +99,21 @@ internal static class Marken
         }
         return SystemColors.ControlText;
     }
+
+    /// <summary>Lesbare Schrift auf einer Flaeche in Hausfarbe: Weiss oder
+    /// Schwarz, je nachdem, welches den hoeheren Kontrast ergibt (relative
+    /// Leuchtdichte nach WCAG). Eine helle Hausfarbe bekaeme sonst weisse
+    /// Schrift, die niemand lesen kann.</summary>
+    public static Color SchriftAuf(Color flaeche)
+    {
+        static double Kanal(int c)
+        {
+            double v = c / 255.0;
+            return v <= 0.03928 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+        }
+        double l = 0.2126 * Kanal(flaeche.R) + 0.7152 * Kanal(flaeche.G) + 0.0722 * Kanal(flaeche.B);
+        double gegenWeiss = 1.05 / (l + 0.05);
+        double gegenSchwarz = (l + 0.05) / 0.05;
+        return gegenWeiss >= gegenSchwarz ? Color.White : Color.Black;
+    }
 }

@@ -2127,7 +2127,7 @@ _I18N.nl = {
     "update.sched_never": "Uit",
     "update.sched_daily": "Dagelijks (03:00)",
     "update.sched_weekly": "Wekelijks (ma 03:00)",
-    "update.applying": "⏳ Bijwerken…",
+    "update.applying": "Bijwerken…",
     "update.in_progress": "Update bezig – {marke} wordt daarna opnieuw gestart…",
     "update.success": "✅ Update geslaagd. Opnieuw verbinden over 5 s…",
     "update.error": "Fout: {msg}",

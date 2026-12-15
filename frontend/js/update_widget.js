@@ -302,6 +302,7 @@
         if (window.JarvisKopf) window.JarvisKopf.merke('update', null);
         var btn = document.getElementById('upd-apply-btn');
         if (btn) { btn.disabled = true; btn.textContent = T('update.applying'); }
+        kreiselZeigen(btn);
         if (body) {
             var info = document.createElement('p');
             info.className = 'kb-hint';
@@ -338,10 +339,38 @@
                         err.textContent = T('update.error', { msg: d.error || d.detail || T('update.unknown_error') });
                         body.prepend(err); body.scrollTop = 0;
                     }
+                    kreiselEntfernen();
                     if (btn) { btn.disabled = false; btn.textContent = T('update.apply_btn'); }
                 }
             })
-            .catch(function () { if (btn) { btn.disabled = false; btn.textContent = T('update.apply_btn'); } });
+            .catch(function () {
+                kreiselEntfernen();
+                if (btn) { btn.disabled = false; btn.textContent = T('update.apply_btn'); }
+            });
+    }
+
+    /* Laufender Vorgang = drehender Kreis (Vereinbarung), hier rot und LINKS
+       neben dem Knopf. Die Fusszeile stapelt senkrecht - deshalb kommen Kreis
+       und Knopf gemeinsam in eine Zeile. */
+    function kreiselZeigen(btn) {
+        if (!btn || !btn.parentNode || document.getElementById('upd-apply-zeile')) return;
+        var zeile = document.createElement('div');
+        zeile.id = 'upd-apply-zeile';
+        zeile.className = 'upd-apply-zeile';
+        var kreis = document.createElement('span');
+        kreis.className = 'jv-pkg-spin ist-rot';
+        kreis.setAttribute('aria-hidden', 'true');
+        btn.parentNode.insertBefore(zeile, btn);
+        zeile.appendChild(kreis);
+        zeile.appendChild(btn);
+    }
+
+    function kreiselEntfernen() {
+        var zeile = document.getElementById('upd-apply-zeile');
+        if (!zeile) return;
+        var btn = document.getElementById('upd-apply-btn');
+        if (btn) zeile.parentNode.insertBefore(btn, zeile);
+        zeile.parentNode.removeChild(zeile);
     }
 
     function saveSchedule(val) {

@@ -133,11 +133,32 @@ internal sealed class LoginWindow : Form
         Button? idpKnopf = null;
         if (mitIdp)
         {
+            // ⚠ HAUSFARBE + GROESSE EINES REGULAEREN KNOPFS (gemeldet 2026-12-15:
+            // „SSO-Knopf nicht deutlich genug zu erkennen"). Der Systemknopf war
+            // grau wie jedes andere Bedienelement – die Hauptaktion der Maske
+            // ging darin unter. Jetzt flach in der Akzentfarbe, Hoehe wie
+            // Anmelden/Abbrechen (28), Breite aus dem Text, mindestens 110.
+            var akzent = Marken.AkzentFarbe(settings.Akzent);
+            if (akzent == SystemColors.ControlText) { akzent = SystemColors.Highlight; }
             idpKnopf = new Button
             {
-                Text = Texte.IdpKnopf, AutoSize = true, Height = 32,
-                Dock = DockStyle.Fill, DialogResult = DialogResult.Yes,
+                Text = Texte.IdpKnopf, AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(110, 28),
+                Padding = new Padding(14, 0, 14, 0),
+                Margin = new Padding(0, 4, 0, 4),
+                Anchor = AnchorStyles.Left,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = akzent,
+                ForeColor = Marken.SchriftAuf(akzent),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                UseVisualStyleBackColor = false,
+                DialogResult = DialogResult.Yes,
             };
+            idpKnopf.FlatAppearance.BorderSize = 0;
+            idpKnopf.FlatAppearance.MouseOverBackColor = ControlPaint.Dark(akzent, 0.08f);
+            idpKnopf.FlatAppearance.MouseDownBackColor = ControlPaint.Dark(akzent, 0.18f);
             AddVoll(layout, idpKnopf);
             _zeigen = new LinkLabel
             {

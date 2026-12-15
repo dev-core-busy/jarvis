@@ -2126,7 +2126,7 @@ _I18N.fr = {
     "update.sched_never": "Désactivée",
     "update.sched_daily": "Quotidienne (03:00)",
     "update.sched_weekly": "Hebdomadaire (lun. 03:00)",
-    "update.applying": "⏳ Mise à jour…",
+    "update.applying": "Mise à jour…",
     "update.in_progress": "Mise à jour en cours – {marke} redémarrera ensuite…",
     "update.success": "✅ Mise à jour réussie. Reconnexion dans 5 s…",
     "update.error": "Erreur : {msg}",

@@ -396,6 +396,44 @@ const gleich = () => new Promise((r) => setImmediate(r));
         pruefe(n === 2, "'update.nacharbeit' genau zweimal (DE+EN) mit {dateien}", String(n));
     }
 
+    abschnitt('6. Laufendes Update: roter Kreis LINKS vom Knopf, keine Sanduhr');
+    {
+        const w = starte(2, true, { ok: false, error: 'kaputt' });
+        // Anwenden haengt, bis der Test die Antwort freigibt - sonst ist der
+        // laufende Zustand schon vorbei, bevor er gemessen wird.
+        let freigeben = null;
+        const roh = w.fetch;
+        w.fetch = (u) => (String(u).indexOf('/api/update/apply') === 0
+            ? new Promise((r) => { freigeben = r; })
+            : roh(u));
+        for (let i = 0; i < 6; i++) await gleich();
+        const btn = w.document.getElementById('upd-apply-btn');
+        if (!btn) { console.log('ABBRUCH: kein Anwenden-Knopf'); process.exit(2); }
+        pruefe(!w.document.querySelector('.jv-pkg-spin'), 'vor dem Klick kein Kreis (Positivkontrolle)');
+        btn.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        for (let i = 0; i < 3; i++) await gleich();
+        if (!freigeben) { console.log('ABBRUCH: Anwenden wurde nicht abgerufen'); process.exit(2); }
+        const kreis = w.document.querySelector('.jv-pkg-spin');
+        pruefe(!!kreis, 'waehrend des Updates steht ein drehender Kreis');
+        pruefe(!!kreis && kreis.classList.contains('ist-rot'), '... in der roten Fassung');
+        pruefe(!!kreis && kreis.nextElementSibling === btn, '... unmittelbar LINKS vom Update-Knopf');
+        pruefe(btn.textContent.indexOf('⏳') < 0, '... und der Knopf traegt keine Sanduhr');
+        freigeben({ ok: true, json: () => Promise.resolve({ ok: false, error: 'kaputt' }) });
+        for (let i = 0; i < 6; i++) await gleich();
+        pruefe(!w.document.querySelector('.jv-pkg-spin'), 'nach Fehler ist der Kreis wieder weg');
+        pruefe(!!w.document.querySelector('#upd-foot > #upd-apply-btn'),
+               '... und der Knopf steht wieder direkt in der Fusszeile');
+        w.close();
+        // Sanduhr in KEINER Sprache (DE/EN in i18n.js, FR, NL)
+        for (const p of ['frontend/js/i18n.js', 'frontend/js/i18n_fr.js', 'frontend/js/i18n_nl.js']) {
+            const zeilen = lies(p).split('\n').filter((z) => /['"]update\.applying['"]/.test(z));
+            pruefe(zeilen.length > 0 && zeilen.every((z) => z.indexOf('⏳') < 0),
+                   p + ': update.applying ohne Sanduhr', zeilen.join(' | '));
+        }
+        pruefe(/^\.jv-pkg-spin\.ist-rot \{[^}]*var\(--danger\)/m.test(lies('frontend/css/theme.css')),
+               'theme.css: rote Fassung des Kreises aus --danger');
+    }
+
     console.log('\n' + ok + ' OK, ' + fail + ' FAIL');
     process.exit(fail ? 1 : 0);
 })();

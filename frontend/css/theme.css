@@ -1263,6 +1263,8 @@ body:not(.light) .jv-erh-fehler { color: var(--danger); }
     animation: jv-pkg-spin 0.7s linear infinite;
 }
 @keyframes jv-pkg-spin { to { transform: rotate(360deg); } }
+/* Rote Fassung des Kreises (z. B. Update laeuft, Update-Pill). */
+.jv-pkg-spin.ist-rot { border-color: rgba(var(--danger-rgb), 0.25); border-top-color: var(--danger); }
 .jv-pkg-cve-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
 .jv-pkg-cve-btn {
     background: rgba(var(--accent-rgb), .14);

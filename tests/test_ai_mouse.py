@@ -5088,6 +5088,29 @@ check("Einstellungen ohne Kennwort und ohne Einrichtung fuehren in die Maske",
 # (g) Die Maske: Knopf oben, Kennwort als Notweg, Hoehe aus dem Inhalt.
 check("der Firmenkonto-Knopf schliesst mit DialogResult.Yes",
       "DialogResult = DialogResult.Yes" in _lw35 and "Firmenkonto => DialogResult == DialogResult.Yes" in _lw35)
+# (g2) Firmenkonto-Knopf in Hausfarbe und in der Groesse eines regulaeren
+# Knopfs (gemeldet 2026-12-15: „nicht deutlich genug zu erkennen").
+_idp_anf = _lw35.find("var akzent = Marken.AkzentFarbe(")
+_idp_end = _lw35.find("AddVoll(layout, idpKnopf);", _idp_anf + 1)
+_idp_blk = _lw35[_idp_anf:_idp_end] if 0 <= _idp_anf < _idp_end else ""
+_anm_m = re.search(r"var anmelden = new Button\s*\{[^}]*?Width = (\d+), Height = (\d+)", _lw35)
+if not _idp_blk or not _anm_m:
+    print("ABBRUCH: Firmenkonto-Knopf oder Anmelden-Knopf in LoginWindow.cs nicht gefunden")
+    sys.exit(2)
+_min_m = re.search(r"MinimumSize = new Size\((\d+), (\d+)\)", _idp_blk)
+check("Firmenkonto-Knopf: Mindestgroesse = Groesse des Anmelden-Knopfs",
+      _min_m is not None and _min_m.group(1) == _anm_m.group(1) and _min_m.group(2) == _anm_m.group(2))
+check("Firmenkonto-Knopf: keine eigene, abweichende Hoehe mehr",
+      re.search(r"\bHeight = \d+", _idp_blk) is None)
+check("Firmenkonto-Knopf: Flaeche in der Hausfarbe (AkzentFarbe aus den Einstellungen)",
+      "Marken.AkzentFarbe(settings.Akzent)" in _idp_blk and "BackColor = akzent," in _idp_blk
+      and "FlatStyle = FlatStyle.Flat," in _idp_blk and "UseVisualStyleBackColor = false," in _idp_blk)
+check("Firmenkonto-Knopf: Schrift nach Kontrast zur Hausfarbe",
+      "ForeColor = Marken.SchriftAuf(akzent)," in _idp_blk)
+_mk35 = cs_nackt((_SRC35 / "Ui" / "Marken.cs").read_text(encoding="utf-8"))
+check("Marken.SchriftAuf waehlt Weiss oder Schwarz nach Kontrast",
+      "public static Color SchriftAuf(Color flaeche)" in _mk35
+      and "gegenWeiss >= gegenSchwarz ? Color.White : Color.Black" in _mk35)
 check("eingeklappt: Kennwortzeilen verborgen, Enter startet das Firmenkonto",
       re.search(r"if \(eingeklappt\)\s*\{\s*KennwortZeigen\(false\);\s*AcceptButton = idpKnopf;", _lw35) is not None)
 check("eingeklappt nur bei IdP + Modus fallback und nicht nach einem Fehlschlag",

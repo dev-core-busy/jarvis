@@ -51,6 +51,10 @@
     border-top:1px solid var(--border,rgba(255,255,255,.12));background:var(--bg-secondary,#111827); }
 .update-dropdown-foot:empty { display:none; }
 .update-dropdown-foot .upd-auto-row { border-top:none;padding:0; }
+/* Laufendes Update: roter Kreis links, Knopf fuellt den Rest. */
+.upd-apply-zeile { display:flex;align-items:center;gap:8px; }
+.upd-apply-zeile .jv-pkg-spin { margin-right:0;flex:0 0 auto;width:16px;height:16px; }
+.upd-apply-zeile > button { flex:1 1 auto; }
 
 .upd-status-row { display:flex;align-items:center;gap:8px;font-size:0.82rem; }
 .upd-dot { width:8px;height:8px;border-radius:50%;flex-shrink:0; }

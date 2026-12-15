@@ -214,6 +214,11 @@ Ablage nicht in Ordnung), wird **nicht** eingespielt; die Meldung am Update nenn
   nicht eingespielt). Sicherungen, die der Dienst selbst anfordert, sind bis zum eingespielten
   Update vorläufig; mehr als eine Bestätigung binnen 24 Stunden geht als Mail (Meldungsart
   „Sicherheit“) hinaus.
+- Bestätigt wird ein solcher Stand nur, wenn der neue Programmstand genau der aktuelle Stand
+  von `BRANCH` auf GitHub ist und noch keinen Stand bestätigt hat. root fragt GitHub dafür selbst
+  (`git ls-remote` mit `REPO`, Deploy Key und Host-Anker aus `broker.conf`), nicht über das
+  Repository des Dienstes. Ist GitHub nicht erreichbar, bleibt der Stand vorläufig. Mit
+  `QUELLE=lokal` (Entwicklungsserver) entfällt der Abgleich.
 - AIDE nimmt die Ablage aus (`/etc/aide/aide.conf.d/96_jarvis_rueckweg`, schreibt der Broker).
 
 **Zurück auf den vorigen Stand** (als root, auf der Konsole):

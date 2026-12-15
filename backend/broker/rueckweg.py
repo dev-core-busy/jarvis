@@ -32,6 +32,13 @@ WAS GESCHIEHT
      setzt der Platz (``_platz_pruefen``: ohne Platz wird nicht eingespielt).
      Mehr als eine Bestaetigung binnen 24 Stunden geht als Mail hinaus (Quelle
      "sicherheit").
+  2d. Abgleich mit GitHub (Befund Q14, A2): bestaetigt wird nur, wenn der neue Stand
+     genau die Spitze von ``BRANCH`` auf GitHub ist und noch keinen Stand bestaetigt hat.
+     root fragt die Spitze selbst ab (``git ls-remote``), mit ``REPO`` aus der root-eigenen
+     broker.conf und ohne den Baum des Dienstes anzufassen. Eigene Nachfahren-Commits des
+     Dienstes liegen nicht auf GitHub, und mit echten Commits kommt er auf hoechstens eine
+     Bestaetigung je Push. Nicht erreichbar = bleibt vorlaeufig. Entwicklungsserver
+     (``QUELLE=lokal``) haben keine Bezugsquelle: dort entfaellt der Abgleich.
   3. Zurueck (``zurueck``, Befehl ``jarvis-rueckweg``): Dienst stoppen, Programm auf
      den gesicherten Commit setzen (signiert geprueft), auf Wunsch ``data/`` auf den
      gesicherten Stand – vorher wird der jetzige Stand selbst gesichert –, Broker und
@@ -573,6 +580,10 @@ def bestaetigen(name: str) -> bool:
             or _git("merge-base", "--is-ancestor", vorher, jetzt, still=True).returncode != 0:
         _sag(f"[Rückweg] {name} bleibt vorläufig: kein Update von {vorher[:8]} auf {jetzt[:8]}")
         return False
+    grund = _herkunft_grund(jetzt, a)
+    if grund:
+        _sag(f"[Rückweg] {name} bleibt vorläufig: {grund}")
+        return False
     cs.signatur_pruefen(PROJECT_ROOT, jetzt)     # falsche Signatur wirft
     d.pop("vorlaeufig", None)
     d.update(bestaetigt=int(time.time()), nach=jetzt)
@@ -585,6 +596,40 @@ def bestaetigen(name: str) -> bool:
     if len(tag) > 1:
         _haeufung_melden(tag, halten_s(k) // 86400)
     return True
+
+
+def github_spitze(k: dict) -> str:
+    """Spitze von ``BRANCH`` auf GitHub. root fragt selbst: Adresse, Schluessel und
+    Host-Anker aus der root-eigenen broker.conf (``cs.git_umgebung``), nie aus der
+    ``.git/config`` des Dienstes; kein Repository, Arbeitsverzeichnis "/". Wirft."""
+    ref = f"refs/heads/{k['BRANCH']}"
+    r = cs._befehl(["git", *cs.GIT_SICHER, "ls-remote", "--refs", "--", k["REPO"], ref],
+                   umg=cs.git_umgebung(k), cwd="/", timeout=60, still=True)
+    zeilen = [z.split("\t") for z in r.stdout.splitlines() if z.strip()]
+    if r.returncode != 0 or len(zeilen) != 1 or len(zeilen[0]) != 2 \
+            or not _SHA.match(zeilen[0][0]) or zeilen[0][1] != ref:
+        raise Fehler("Der Stand auf GitHub ist nicht lesbar (git ls-remote): "
+                     + (r.stderr or r.stdout or "keine Antwort").strip()[-200:])
+    return zeilen[0][0]
+
+
+def _herkunft_grund(jetzt: str, a: Path) -> str:
+    """Abgleich mit GitHub (Punkt 2d). Leer = in Ordnung, sonst der Grund, warum der Stand
+    vorlaeufig bleibt."""
+    k = cs.konf()
+    if k["QUELLE"] == "lokal":
+        _sag("[Rückweg] Entwicklungsserver (QUELLE=lokal): kein Abgleich mit GitHub")
+        return ""
+    frueher = next((x["name"] for x in staende(a) if x.get("nach") == jetzt), "")
+    if frueher:
+        return f"der Stand {jetzt[:8]} hat schon {frueher} bestätigt"
+    try:
+        spitze = github_spitze(k)
+    except Fehler as e:
+        return str(e)
+    if spitze != jetzt:
+        return f"{jetzt[:8]} ist nicht der Stand auf GitHub ({k['BRANCH']}: {spitze[:8]})"
+    return ""
 
 
 def _haeufung_melden(tag: list[dict], tage: int) -> None:

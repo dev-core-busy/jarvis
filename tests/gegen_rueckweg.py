@@ -117,6 +117,21 @@ PROBEN = [
     (RW, "Mail: Fenster nicht auf 24 Stunden begrenzt",
      'int(x.get("bestaetigt") or 0) > time.time() - 86400]', 'int(x.get("bestaetigt") or 0) > 0]'),
     (RW, "Mail: falsche Quelle", '    mm.senden("sicherheit",', '    mm.senden("system",'),
+    # Abgleich mit GitHub (Befund Q14, A2)
+    (RW, "GitHub: Bestaetigung ohne Abgleich", "    grund = _herkunft_grund(jetzt, a)\n", "    grund = ''\n"),
+    (RW, "GitHub: Spitze nicht verglichen", "    if spitze != jetzt:\n", "    if False:\n"),
+    (RW, "GitHub: ein Stand bestaetigt beliebig oft",
+     'frueher = next((x["name"] for x in staende(a) if x.get("nach") == jetzt), "")', 'frueher = ""'),
+    (RW, "GitHub: nicht erreichbar zaehlt als bestanden", "    except Fehler as e:\n        return str(e)\n",
+     "    except Fehler as e:\n        return ''\n"),
+    (RW, "GitHub: Abgleich auch ohne Bezugsquelle uebersprungen", '    if k["QUELLE"] == "lokal":\n', "    if True:\n"),
+    (RW, "GitHub: Adresse aus der git-Konfiguration des Dienstes",
+     '"ls-remote", "--refs", "--", k["REPO"], ref]', '"ls-remote", "--refs", "--", "origin", ref]'),
+    (RW, "GitHub: Abfrage im Baum des Dienstes",
+     'umg=cs.git_umgebung(k), cwd="/", timeout=60', 'umg=cs.git_umgebung(k), cwd=PROJECT_ROOT, timeout=60'),
+    (RW, "GitHub: Abfrage ohne Broker-Umgebung", 'umg=cs.git_umgebung(k), cwd="/"', 'umg=None, cwd="/"'),
+    (RW, "GitHub: Antwort mit mehreren Zeilen genommen", "len(zeilen) != 1 or ", "not zeilen or "),
+    (RW, "GitHub: Zweig der Antwort nicht geprueft", " or zeilen[0][1] != ref:", ":"),
     (RW, "Platzmeldung ohne Hinweis auf die Haltedauer", "Tage bleiben immer erhalten (RUECKWEG_HALTEN).", "Tage."),
 ]
 

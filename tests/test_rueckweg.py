@@ -12,6 +12,9 @@ als Ordner aufgehoben. Der Rueckweg ist benannt."):
        bis ein echtes Update sie bestaetigt; die Op sichert unter der Sperre.
   [5c] Mindesthaltedauer: feste Staende juenger als RUECKWEG_HALTEN Tage fallen nie;
        mehr als eine Bestaetigung binnen 24 Stunden geht als Mail (Quelle sicherheit).
+  [5d] Abgleich mit GitHub (A2): bestaetigt nur die Spitze von BRANCH auf GitHub, jeder Stand
+       hoechstens einmal; root fragt mit REPO aus broker.conf, ohne den Baum des Dienstes;
+       nicht erreichbar = vorlaeufig; QUELLE=lokal ohne Abgleich.
   [4] Abgeschaltet / zu wenig Platz / fremde Ablage: keine Sicherung, kein Rest.
   [5] Abschluss bei gestopptem Dienst: genau einmal, nur frisch; Neustart startet immer wieder.
   [6] Zurueck: Programm auf den Commit, Dienst gestoppt/Broker+Dienst gestartet; mit Daten:
@@ -142,6 +145,10 @@ DIENST = []
 R._dienst = lambda aktion, *e, still=False: (DIENST.append((aktion, *e)),
                                              subprocess.CompletedProcess([], 0, "inactive", ""))[1]
 R._gesund = lambda: True
+# Abgleich mit GitHub (A2): in allen Abschnitten ausser 5d ist der neue Stand die Spitze
+# (das Update holt sie). 5d misst den Abgleich selbst und die echte Abfrage.
+ECHT_SPITZE = R.github_spitze
+R.github_spitze = lambda k: R.kopf()
 # Reserve (1 GB) haengt sonst am freien Platz DIESES Rechners (/tmp als tmpfs: 941 MB frei,
 # Abbruch). Die Platzpruefung selbst misst Abschnitt 4 mit free=10.
 R.RESERVE = 1024 * 1024
@@ -405,7 +412,10 @@ except R.Fehler as e:
     erg = str(e)
 check("Q14: mit Anker bestaetigt ein unsignierter Stand nicht", erg is not True
       and (R._stand_lesen(ABLAGE / str(va)) or {}).get("vorlaeufig") is True, erg)
+# B hat oben schon bestaetigt (A2: hoechstens einmal) – ein neuer signierter Stand
 git("checkout", "-q", "-B", "master", B)
+(JARVIS / "backend/main.py").write_text("print('q14 signiert')\n")
+commit("q14 signiert")
 check("Q14: Positivkontrolle: signierter Nachfahre mit Anker bestaetigt", still(R.bestaetigen, va) is True)
 cs.SIGNERS = TMP / "keine_signers"
 git("checkout", "-q", "-B", "master", A)
@@ -413,6 +423,8 @@ git("checkout", "-q", "-B", "master", A)
 time.sleep(1.1)
 vn = still(R.sichern, A, vom_dienst=True).get("name")
 git("checkout", "-q", "-B", "master", B)
+(JARVIS / "backend/main.py").write_text("print('q14 neustart')\n")
+commit("q14 neustart")
 R_absch = R.abschliessen
 R.abschliessen = lambda n: True
 SPERRE_BEIM_BEST = []
@@ -566,6 +578,116 @@ except R.Fehler as e:
     check("zu wenig Platz: Grund nennt die Haltedauer", "RUECKWEG_HALTEN" in str(e), e)
 finally:
     R.shutil.disk_usage = echt_usage
+for s_ in R.staende():
+    cs._weg(ABLAGE / s_["name"])
+git("checkout", "-q", "-B", "master", A)
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
+
+# ── 5d. Abgleich mit GitHub (Befund Q14, A2) ─────────────────────────────────
+print("5d. Abgleich mit GitHub vor der Bestaetigung")
+SPITZE, GEFRAGT = [B], []
+
+
+def _spitze(k):
+    GEFRAGT.append(dict(k))
+    if isinstance(SPITZE[0], Exception):
+        raise SPITZE[0]
+    return SPITZE[0]
+
+
+def vorl(n):
+    return (R._stand_lesen(ABLAGE / str(n)) or {}).get("vorlaeufig") is True
+
+
+R.github_spitze = _spitze
+try:
+    time.sleep(1.1)
+    g1 = still(R.sichern, A, vom_dienst=True).get("name")
+    git("checkout", "-q", "-B", "master", B)
+    check("A2: Positivkontrolle: Update auf die Spitze von GitHub bestaetigt", still(R.bestaetigen, g1) is True
+          and len(GEFRAGT) == 1 and GEFRAGT[-1:] == [cs.konf()], GEFRAGT)
+    time.sleep(1.1)
+    g2 = still(R.sichern, B, vom_dienst=True).get("name")
+    (JARVIS / "backend/main.py").write_text("print('eigener nachfahre')\n")
+    EIGEN = commit("eigener nachfahre")
+    check("A2: eigener Nachfahre des Dienstes (nicht auf GitHub): keine Bestaetigung",
+          still(R.bestaetigen, g2) is False and vorl(g2), R._stand_lesen(ABLAGE / str(g2)))
+    git("checkout", "-q", "-B", "master", A)
+    time.sleep(1.1)
+    g3 = still(R.sichern, A, vom_dienst=True).get("name")
+    git("checkout", "-q", "-B", "master", B)
+    vorher_n = len(GEFRAGT)
+    check("A2: ein Stand bestaetigt hoechstens einmal (B hat schon bestaetigt)",
+          still(R.bestaetigen, g3) is False and vorl(g3), R._stand_lesen(ABLAGE / str(g3)))
+    check("A2: … ohne GitHub zu fragen", len(GEFRAGT) == vorher_n, GEFRAGT[vorher_n:])
+    git("checkout", "-q", "-B", "master", EIGEN)
+    SPITZE[:] = [R.Fehler("GitHub nicht erreichbar")]
+    check("A2: GitHub nicht erreichbar: bleibt vorlaeufig", still(R.bestaetigen, g3) is False and vorl(g3))
+    SPITZE[:] = [EIGEN]
+    check("A2: Positivkontrolle: derselbe Stand bestaetigt, sobald er die Spitze ist",
+          still(R.bestaetigen, g3) is True and not vorl(g3))
+    # Entwicklungsserver: keine Bezugsquelle, kein Abgleich
+    KONF.write_text("QUELLE=lokal\nCODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
+    time.sleep(1.1)
+    g4 = still(R.sichern, EIGEN, vom_dienst=True).get("name")
+    (JARVIS / "backend/main.py").write_text("print('lokal')\n")
+    commit("lokal")
+    SPITZE[:] = [B]
+    vorher_n = len(GEFRAGT)
+    check("A2: QUELLE=lokal: bestaetigt ohne Abgleich", still(R.bestaetigen, g4) is True and len(GEFRAGT) == vorher_n,
+          GEFRAGT[vorher_n:])
+finally:
+    R.github_spitze = lambda k: R.kopf()
+
+# Die echte Abfrage: root fragt selbst, mit REPO aus broker.conf, ohne den Baum des Dienstes
+KONF.write_text("CODE_SCHUTZ=an\nREPO=https://github.com/beispiel/jarvis.git\nBRANCH=haupt\n")
+BEF, ANTWORT = [], [(0, f"{B}\trefs/heads/haupt\n")]
+_bef_alt = R.cs._befehl
+
+
+def _bef(argv, **kw):
+    BEF.append(([str(a) for a in argv], kw))
+    return subprocess.CompletedProcess(argv, ANTWORT[0][0], ANTWORT[0][1], "")
+
+
+def spitze_oder_fehler():
+    try:
+        return ECHT_SPITZE(cs.konf())
+    except R.Fehler as e:
+        return "FEHLER " + str(e)
+
+
+R.cs._befehl = _bef
+try:
+    erg = spitze_oder_fehler()
+    argv, kw = BEF[-1] if BEF else ([], {})
+    check("A2: Spitze per git ls-remote, Adresse und Zweig aus broker.conf", erg == B and argv[:1] == ["git"]
+          and "ls-remote" in argv and argv[-2:] == ["https://github.com/beispiel/jarvis.git", "refs/heads/haupt"],
+          (erg, argv))
+    check("A2: … ohne Repository des Dienstes (kein -C, kein runuser, Verzeichnis /)",
+          "-C" not in argv and "runuser" not in argv and kw.get("cwd") == "/", (argv, kw.get("cwd")))
+    check("A2: … mit der Umgebung des Brokers (keine fremde git-Konfiguration)",
+          (kw.get("umg") or {}).get("GIT_CONFIG_GLOBAL") == "/dev/null"
+          and (kw.get("umg") or {}).get("GIT_CONFIG_NOSYSTEM") == "1", kw.get("umg"))
+    for titel, antwort in (("Fehlercode", (128, "")), ("zwei Zeilen", (0, f"{B}\trefs/heads/haupt\n{A}\trefs/heads/haupt\n")),
+                           ("anderer Zweig", (0, f"{B}\trefs/heads/master\n")), ("leer", (0, "")),
+                           ("kein Commit", (0, "zzz\trefs/heads/haupt\n"))):
+        ANTWORT[:] = [antwort]
+        erg = spitze_oder_fehler()
+        check(f"A2: unlesbare Antwort ({titel}) wirft", str(erg).startswith("FEHLER "), erg)
+    # ssh-Adresse ohne Deploy Key: Grund statt Absturz, der Stand bleibt vorlaeufig
+    KONF.write_text("CODE_SCHUTZ=an\nREPO=git@github.com:beispiel/jarvis.git\n")
+    BEF.clear()
+    R.github_spitze = ECHT_SPITZE
+    try:
+        grund = R._herkunft_grund(A, ABLAGE)     # A hat nie bestaetigt
+    except Exception as e:  # noqa: BLE001
+        grund = "WURF " + repr(e)
+    finally:
+        R.github_spitze = lambda k: R.kopf()
+    check("A2: ssh ohne Deploy Key: Grund, kein Wurf, keine Abfrage", "Deploy Key" in str(grund) and not BEF, (grund, BEF))
+finally:
+    R.cs._befehl = _bef_alt
 for s_ in R.staende():
     cs._weg(ABLAGE / s_["name"])
 git("checkout", "-q", "-B", "master", A)

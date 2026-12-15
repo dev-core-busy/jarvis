@@ -3157,7 +3157,10 @@ check("die DE=EN-Ausnahme ist eingetragen und begruendet",
 _amjs24 = (ROOT / "frontend" / "js" / "ai_mouse.js").read_text(encoding="utf-8")
 check("die Kachel hat einen Platz fuer die Version", 'id="am-version"' in _amhtml)
 check("er steht beim Download-Knopf",
-      'id="am-version"' in _nach24(_amhtml, 'class="ja-dl"', 700))
+      # Anker ist der Download-Kasten selbst, nicht das ERSTE `ja-dl`: seit
+      # „AI-Maus installieren" an letzter Stelle steht (2026-12-15), ist das
+      # erste `ja-dl` der Knopf „Neue Frage".
+      'id="am-version"' in _nach24(_amhtml, 'id="am-dl-box"', 700))
 # ⚠ KEINE abgetippte Zahl im Markup: sie wuerde driften, und dann behauptet die
 #   Kachel einen Stand, den das ZIP nicht hat.
 check("die Zahl steht NICHT im Markup",

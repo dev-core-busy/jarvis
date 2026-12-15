@@ -83,6 +83,22 @@
             background: var(--bg-secondary); padding: 16px 18px; margin-bottom: 16px; }
         .xp-card h2 { font-size: 1rem; font-weight: 600; margin-bottom: 8px; }
         .xp-card p { color: var(--text-secondary); line-height: 1.6; font-size: .86rem; }
+        /* Klapp-Container: Bauform der AI-Maus (`.ja-card-head`/`.ja-caret`,
+           jira_addon.css). Die Seite laedt jira_addon.css nicht, deshalb steht
+           das Verhalten hier; die Klassennamen sind dieselben, damit die
+           zentrale Hover-Regel in theme.css (Container-Kopfzeilen) greift. */
+        .xp-card .ja-card-head { display: flex; align-items: center;
+            justify-content: space-between; gap: 10px; cursor: pointer;
+            user-select: none; min-height: 32px; }
+        .xp-card .ja-card-head:focus-visible { outline: 2px solid var(--accent);
+            outline-offset: 3px; border-radius: 6px; }
+        .xp-card .ja-card-head h2 { margin-bottom: 0; }
+        .xp-card .ja-caret { color: var(--text-muted); font-size: .8rem;
+            flex: 0 0 auto; transition: transform .15s; }
+        .xp-card.is-zu .ja-caret { transform: rotate(-90deg); }
+        .xp-card.is-zu .ja-card-body { display: none; }
+        /* Abstand am KOERPER – an der Kopfzeile bliebe er zugeklappt als Luecke. */
+        .xp-card .ja-card-body { padding-top: 8px; }
 
         /* Zustands-Pille: `align-self` ist Pflicht, sonst wird sie im
            senkrechten Flex-Container ueber die ganze Breite gezogen und sieht
@@ -221,12 +237,16 @@
 
     <p class="xp-lead" data-i18n-html="xp.lead">Der Assistent arbeitet <b>in Excel</b>: du öffnest ein Fenster neben deiner Tabelle, stellst dort deine Frage und bekommst eine Antwort – oder einen Änderungsvorschlag, den du vor dem Schreiben Zelle für Zelle siehst. Damit das geht, muss das Add-in einmalig in dein Excel eingebunden werden.</p>
 
-    <div class="xp-card" id="xp-dl-card">
+    <div class="xp-card" id="xp-dl-card" data-klapp="holen">
         <!-- ZWEI SICH AUSSCHLIESSENDE FAELLE, gesteuert von excel_portal.js:
              hat die Administration einen Katalog-Pfad hinterlegt, ist der
              Download der falsche Weg (der Benutzer laedt eine zweite Kopie
              herunter, die niemand aktualisiert). Dann steht hier der Pfad. -->
-        <h2 id="xp-get-head" data-i18n="xp.get_head">1. Add-in holen</h2>
+        <div class="ja-card-head" role="button" tabindex="0" aria-expanded="true">
+            <h2 id="xp-get-head" data-i18n="xp.get_head">1. Add-in holen</h2>
+            <span class="ja-caret" aria-hidden="true">&#9662;</span>
+        </div>
+        <div class="ja-card-body">
 
         <div id="xp-dl-block">
             <p data-i18n="xp.get_text">Lade die Manifest-Datei herunter und lege sie in einen Ordner, den du in Excel als Katalog einträgst. Falls deine Administration das bereits für alle eingerichtet hat, kannst du diesen Schritt überspringen – dann findest du den Assistenten direkt unter „Add-Ins“.</p>
@@ -246,10 +266,15 @@
                 <span class="xp-hint" id="xp-pfad-status"></span>
             </div>
         </div>
+        </div>
     </div>
 
-    <div class="xp-card">
-        <h2 data-i18n="xp.steps_head">2. In Excel einbinden</h2>
+    <div class="xp-card" data-klapp="einbinden">
+        <div class="ja-card-head" role="button" tabindex="0" aria-expanded="true">
+            <h2 data-i18n="xp.steps_head">2. In Excel einbinden</h2>
+            <span class="ja-caret" aria-hidden="true">&#9662;</span>
+        </div>
+        <div class="ja-card-body">
         <!-- GEMELDET AUS DEM ECHTEN BETRIEB (2026-08-24, Office 365): "es wird
              kein Netzlaufwerk angeboten, nur der Store". Zutreffend – der neue
              Knopf "Add-Ins" im Menueband oeffnet zuerst den Store; der Reiter
@@ -294,10 +319,15 @@
         <p class="xp-hint" data-i18n-html="xp.desk_note">Fehlt der Reiter <b>FREIGEGEBENER ORDNER</b> weiterhin, ist der Katalog nicht angekommen: Pfad ohne <b>Katalog hinzufügen</b> eingetragen, <b>Im Menü anzeigen</b> nicht angekreuzt, Excel nicht neu gestartet – oder es war kein Netzwerkpfad.</p>
         <p class="xp-hint" style="margin-top:10px;" data-i18n-html="xp.trust_note"><b>Meldet Office, es könne dem Add-in nicht vertrauen?</b> Dann passt die Adresse im Manifest nicht zum Sicherheitszertifikat des Servers – das kannst du nicht selbst beheben. Wende dich an die Administration; sie muss das Manifest über den richtigen Servernamen erzeugen oder das Zertifikat nachziehen.</p>
         <p class="xp-hint" style="margin-top:10px;" data-i18n-html="xp.steps_note"><b>Zur Anmeldung:</b> Das Fenster in Excel hat einen eigenen Speicher – eine Anmeldung im Browser gilt dort nicht. Du meldest dich einmal im Fenster an, danach bleibt es angemeldet.</p>
+        </div>
     </div>
 
-    <div class="xp-card">
-        <h2 data-i18n="xp.use_head">3. Was du fragen kannst</h2>
+    <div class="xp-card" data-klapp="fragen">
+        <div class="ja-card-head" role="button" tabindex="0" aria-expanded="true">
+            <h2 data-i18n="xp.use_head">3. Was du fragen kannst</h2>
+            <span class="ja-caret" aria-hidden="true">&#9662;</span>
+        </div>
+        <div class="ja-card-body">
         <ul class="xp-facts" data-i18n-html="xp.use_list">
             <li>„Was fällt an Spalte D auf?“ – der Assistent sieht den Aufbau deiner Blätter und deine aktuelle Markierung.</li>
             <li>„Trage in G2:G40 die Marge aus Netto und Einkauf ein“ – du bekommst einen Vorschlag mit altem und neuem Inhalt je Zelle und entscheidest, ob er übernommen wird.</li>
@@ -305,6 +335,7 @@
             <li>„Prüf die Summenzeile auf Fehler.“</li>
         </ul>
         <p class="xp-hint" style="margin-top:10px;" data-i18n-html="xp.use_note"><b>Es wird nie ohne deine Bestätigung geschrieben.</b> Und passt etwas doch nicht: <b>Strg+Z</b> in Excel holt die Änderung zurück – auch mehrere Schritte weit. In <i>Excel im Web</i> ist das nicht zugesichert; dort prüfe jeden Vorschlag lieber vorher.</p>
+        </div>
     </div>
 </div>
 
@@ -327,9 +358,9 @@
 <script src="/static/js/syspackages.js?v=32"></script>
 <script src="/static/js/sysload.js?v=13"></script>
 <script src="/static/js/fusszeile.js?v=1"></script>
-<script src="/static/js/i18n.js?v=649"></script>
-<script src="/static/js/i18n_fr.js?v=123"></script>
-<script src="/static/js/i18n_nl.js?v=107"></script>
+<script src="/static/js/i18n.js?v=650"></script>
+<script src="/static/js/i18n_fr.js?v=124"></script>
+<script src="/static/js/i18n_nl.js?v=108"></script>
 <script src="/static/js/seite_breit.js?v=1"></script>
 <script src="/static/js/theme.js?v=3"></script>
 <script src="/static/js/branding.js?v=31"></script>
@@ -340,7 +371,7 @@
      Anwesenheitsliste bis zu zwei Minuten als "online" stehen. -->
 <script src="/static/js/sessions.js?v=12"></script>
 <script src="/static/js/logo_home.js?v=2"></script>
-<script src="/static/js/excel_portal.js?v=6"></script>
+<script src="/static/js/excel_portal.js?v=7"></script>
 <script src="/static/js/settings_btn.js?v=20"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist).
      Der Ein/Aus-Schalter haengt sich VOR #btn-theme-toggle – deshalb muss der

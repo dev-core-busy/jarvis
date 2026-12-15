@@ -226,7 +226,68 @@
             });
     }
 
+    // ── Aufklappbare Container ──────────────────────────────────────────────
+    //
+    // Bauform aus /ai-maus (`ai_mouse.js::klappInit`). Gespeichert werden die
+    // ZUGEKLAPPTEN: die Vorgabe fuer einen neuen Benutzer ist „alles offen",
+    // und ein spaeter ergaenzter Container ist automatisch offen statt still
+    // versteckt.
+    var KLAPP_SPEICHER = 'jarvis_excel_zu';
+
+    function klappZustand() {
+        try {
+            var roh = JSON.parse(localStorage.getItem(KLAPP_SPEICHER) || '[]');
+            return Array.isArray(roh) ? roh.filter(function (x) { return typeof x === 'string'; }) : [];
+        } catch (e) {
+            // Ein kaputter Speicherstand darf nicht dazu fuehren, dass gar
+            // nichts mehr aufklappt.
+            return [];
+        }
+    }
+
+    function klappMerken(liste) {
+        try { localStorage.setItem(KLAPP_SPEICHER, JSON.stringify(liste)); }
+        catch (e) { /* privater Modus: der Zustand gilt dann nur fuer diese Seite */ }
+    }
+
+    function klappSetzen(karte, zu) {
+        karte.classList.toggle('is-zu', !!zu);
+        var kopf = karte.querySelector('.ja-card-head');
+        if (kopf) { kopf.setAttribute('aria-expanded', zu ? 'false' : 'true'); }
+    }
+
+    function klappUmschalten(karte) {
+        var id = karte.getAttribute('data-klapp');
+        var zu = !karte.classList.contains('is-zu');
+        klappSetzen(karte, zu);
+        var liste = klappZustand().filter(function (x) { return x !== id; });
+        if (zu) { liste.push(id); }
+        klappMerken(liste);
+    }
+
+    function klappInit() {
+        var zu = klappZustand();
+        document.querySelectorAll('.xp-card[data-klapp]').forEach(function (karte) {
+            var kopf = karte.querySelector('.ja-card-head');
+            if (!kopf) { return; }
+            klappSetzen(karte, zu.indexOf(karte.getAttribute('data-klapp')) >= 0);
+            kopf.addEventListener('click', function (ev) {
+                // Ein Knopf in der Kopfzeile darf den Container nicht zuklappen.
+                if (ev.target.closest('button, input, label, a, select, textarea')) { return; }
+                klappUmschalten(karte);
+            });
+            // role="button": Enter und Leertaste muessen wirken.
+            kopf.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') {
+                    ev.preventDefault();
+                    klappUmschalten(karte);
+                }
+            });
+        });
+    }
+
     function start() {
+        klappInit();
         // Sprache SOFORT merken, nicht erst beim ersten Zeichnen: `applyLang()`
         // laeuft ebenfalls beim Seitenaufbau und feuert dabei
         // `jarvis-lang-changed`. Mit leerem `_lang` gaelte das als Wechsel und

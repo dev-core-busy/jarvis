@@ -98,57 +98,6 @@
             </div>
         </section>
 
-        <section class="ja-card" data-klapp="holen">
-            <div class="ja-card-head" role="button" tabindex="0" aria-expanded="true">
-                <h2 data-i18n="aimouse.get_h">Anwendung holen</h2>
-                <span class="ja-caret" aria-hidden="true">&#9662;</span>
-            </div>
-            <div class="ja-card-body">
-
-            <p data-i18n="aimouse.get_p">Das Paket enthält die fertige Anwendung.
-                Marke und Serveradresse dieses Hauses sind darin eingebaut – beim
-                ersten Start trägst du nur deine Zugangsdaten ein. Keine
-                Installation, keine Administratorrechte.</p>
-            <!-- Bauform des Jira-Zugangs (`.ja-dl` + `.ja-btn ja-btn-haupt`) –
-                 Vorgabe 2026-09-09. `.btn-primary` ist ein Formular-Knopf mit
-                 `width: 100%`, der hier die ganze Zeile gefressen haette. -->
-            <!-- ⚠ DIE FREIGABE-ZEILE WIRD GERENDERT, NICHT VORGEHALTEN: ob sie
-                 erscheint, haengt an einer Einstellung (`freigabe_pfad` aus
-                 `health`), und der Pfad ist Fremdeingabe – er wird
-                 ausschliesslich per `textContent` gesetzt. Im Markup stuende
-                 er als zweite Fassung und wuerde driften. -->
-            <div id="am-freigabe"></div>
-            <div class="ja-dl" id="am-dl-box">
-                <button type="button" class="ja-btn ja-btn-haupt" id="am-download"
-                        data-i18n="aimouse.get_btn">Paket herunterladen</button>
-                <!-- Die Version des Pakets. Sie wird aus `health` GEFUELLT und
-                     steht bewusst nicht im Markup: eine abgetippte Zahl waere
-                     eine zweite Fassung und wuerde driften – dann behauptet die
-                     Kachel einen Stand, den das ZIP nicht hat. Ohne Angabe
-                     bleibt sie leer (siehe `downloadKnopfSetzen`). -->
-                <span id="am-version" class="ja-note"></span>
-            </div>
-            <div id="am-download-msg" class="ja-note"></div>
-
-                <h3 data-i18n="aimouse.install_h">Einrichten</h3>
-
-            <ol class="ja-steps">
-                <li data-i18n-html="aimouse.install_1">Das ZIP entpacken und alle Dateien in
-                    <em>einen</em> Ordner kopieren, zum Beispiel
-                    <code>%LOCALAPPDATA%\AiMouse</code>.</li>
-                <li data-i18n-html="aimouse.install_2"><code>AiMouse.exe</code> starten. Das
-                    Symbol erscheint im Infobereich neben der Uhr – Windows 11 versteckt
-                    neue Symbole hinter dem Pfeil <code>^</code>; zieh es heraus, damit es
-                    sichtbar bleibt.</li>
-                <li data-i18n-html="aimouse.install_3">Beim ersten Rahmen fragt die Anwendung
-                    nach Benutzername und Kennwort – dieselben wie hier im Portal.</li>
-                <li data-i18n-html="aimouse.install_4">Für den automatischen Start in
-                    AI-Maus die Einstellung „Mit Windows starten“ einschalten (Symbol im
-                    Infobereich → Einstellungen).</li>
-            </ol>
-            </div>
-        </section>
-
         <!-- Die Fragen des Aufklapp-Menues. Sie lagen bis 2026-09-09 als
              prompts.json neben der Exe; jetzt hier, damit sie dem BENUTZER
              folgen und nicht dem Rechner. -->
@@ -211,6 +160,57 @@
             <div id="am-bereiche"></div>
             </div>
         </section>
+
+        <section class="ja-card" data-klapp="holen">
+            <div class="ja-card-head" role="button" tabindex="0" aria-expanded="true">
+                <h2 data-i18n="aimouse.get_h">AI-Maus installieren</h2>
+                <span class="ja-caret" aria-hidden="true">&#9662;</span>
+            </div>
+            <div class="ja-card-body">
+
+            <p data-i18n="aimouse.get_p">Das Paket enthält die fertige Anwendung.
+                Marke und Serveradresse dieses Hauses sind darin eingebaut – beim
+                ersten Start trägst du nur deine Zugangsdaten ein. Keine
+                Installation, keine Administratorrechte.</p>
+            <!-- Bauform des Jira-Zugangs (`.ja-dl` + `.ja-btn ja-btn-haupt`) –
+                 Vorgabe 2026-09-09. `.btn-primary` ist ein Formular-Knopf mit
+                 `width: 100%`, der hier die ganze Zeile gefressen haette. -->
+            <!-- ⚠ DIE FREIGABE-ZEILE WIRD GERENDERT, NICHT VORGEHALTEN: ob sie
+                 erscheint, haengt an einer Einstellung (`freigabe_pfad` aus
+                 `health`), und der Pfad ist Fremdeingabe – er wird
+                 ausschliesslich per `textContent` gesetzt. Im Markup stuende
+                 er als zweite Fassung und wuerde driften. -->
+            <div id="am-freigabe"></div>
+            <div class="ja-dl" id="am-dl-box">
+                <button type="button" class="ja-btn ja-btn-haupt" id="am-download"
+                        data-i18n="aimouse.get_btn">Paket herunterladen</button>
+                <!-- Die Version des Pakets. Sie wird aus `health` GEFUELLT und
+                     steht bewusst nicht im Markup: eine abgetippte Zahl waere
+                     eine zweite Fassung und wuerde driften – dann behauptet die
+                     Kachel einen Stand, den das ZIP nicht hat. Ohne Angabe
+                     bleibt sie leer (siehe `downloadKnopfSetzen`). -->
+                <span id="am-version" class="ja-note"></span>
+            </div>
+            <div id="am-download-msg" class="ja-note"></div>
+
+                <h3 data-i18n="aimouse.install_h">Einrichten</h3>
+
+            <ol class="ja-steps">
+                <li data-i18n-html="aimouse.install_1">Das ZIP entpacken und alle Dateien in
+                    <em>einen</em> Ordner kopieren, zum Beispiel
+                    <code>%LOCALAPPDATA%\AiMouse</code>.</li>
+                <li data-i18n-html="aimouse.install_2"><code>AiMouse.exe</code> starten. Das
+                    Symbol erscheint im Infobereich neben der Uhr – Windows 11 versteckt
+                    neue Symbole hinter dem Pfeil <code>^</code>; zieh es heraus, damit es
+                    sichtbar bleibt.</li>
+                <li data-i18n-html="aimouse.install_3">Beim ersten Rahmen fragt die Anwendung
+                    nach Benutzername und Kennwort – dieselben wie hier im Portal.</li>
+                <li data-i18n-html="aimouse.install_4">Für den automatischen Start in
+                    AI-Maus die Einstellung „Mit Windows starten“ einschalten (Symbol im
+                    Infobereich → Einstellungen).</li>
+            </ol>
+            </div>
+        </section>
     </main>
 </div>
 
@@ -234,9 +234,9 @@
 <script src="/static/js/sysload.js?v=13"></script>
 <script src="/static/js/theme.js?v=3"></script>
 <script src="/static/js/fusszeile.js?v=1"></script>
-<script src="/static/js/i18n.js?v=649"></script>
-<script src="/static/js/i18n_fr.js?v=123"></script>
-<script src="/static/js/i18n_nl.js?v=107"></script>
+<script src="/static/js/i18n.js?v=650"></script>
+<script src="/static/js/i18n_fr.js?v=124"></script>
+<script src="/static/js/i18n_nl.js?v=108"></script>
 <script src="/static/js/seite_breit.js?v=1"></script>
 <script src="/static/js/branding.js?v=31"></script>
 <script src="/static/js/sessions.js?v=12"></script>

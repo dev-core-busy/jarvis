@@ -51,11 +51,13 @@ setTimeout(()=>{
   c('nur die EIGENE hat einen Loeschknopf ('+del+')',del===1);
   // ⚠ VIER AUFKLAPPBARE CONTAINER (Vorgabe 2026-09-09) – und GENAU vier:
   // „Grenzen" und „Einrichten" sind keine eigenen Karten mehr, sondern ans
-  // Ende von „Was AI Mouse macht" bzw. „Anwendung holen" gewandert.
+  // Ende von „Was AI Mouse macht" bzw. „AI-Maus installieren" gewandert.
+  // „AI-Maus installieren" (data-klapp="holen") steht seit 2026-12-15 an
+  // LETZTER Stelle (Vorgabe Betreiber).
   const karten=[...w.document.querySelectorAll('.ja-card[data-klapp]')];
   c('es sind vier Klapp-Container ('+karten.length+')',karten.length===4);
-  c('und zwar die richtigen',
-    karten.map(k=>k.getAttribute('data-klapp')).join(',')==='was,holen,fragen,bereiche');
+  c('und zwar die richtigen, "holen" zuletzt',
+    karten.map(k=>k.getAttribute('data-klapp')).join(',')==='was,fragen,bereiche,holen');
   c('jeder hat eine klickbare Kopfzeile',
     karten.every(k=>{const h=k.querySelector('.ja-card-head');
       return !!h&&h.getAttribute('role')==='button'&&h.getAttribute('tabindex')==='0';}));

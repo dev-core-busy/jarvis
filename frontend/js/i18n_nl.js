@@ -7016,6 +7016,7 @@ _I18N.nl = {
     "addin.reply_answer_used": "Veelgebruikt antwoord",
     "mail.answers_head": "Veelgebruikte antwoorden",
     "mail.answers_hint_short": "Voorbereide antwoordteksten – kies er een op het tabblad „Bericht” en de AI past hem aan het bericht aan.",
+    "mail.answers_hint": "Voorbereide antwoordteksten voor de Outlook-invoegtoepassing – kies er bij het antwoorden een op het tabblad „Bericht” en de AI past hem aan het bericht aan. Het is dezelfde lijst als op het tabblad „Sjablonen” van de invoegtoepassing.",
     "mail.help_answers": "Een veelgebruikt antwoord bepaalt de inhoud, de stijl blijft de vorm bepalen. De AI neemt de uitspraken over, voegt geen toezeggingen toe en past alleen de aanhef en de verwijzing naar het bericht aan. Er wordt niets verzonden – u ziet het voorstel eerst. Het standaardantwoord (●) is in de keuzelijst voorgeselecteerd.",
     "mail.answers_none": "Nog geen antwoord aangemaakt.",
     "mail.answer_new": "Nieuw antwoord",

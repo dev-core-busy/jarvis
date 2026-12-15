@@ -7015,6 +7015,7 @@ _I18N.fr = {
     "addin.reply_answer_used": "Réponse fréquente",
     "mail.answers_head": "Réponses fréquentes",
     "mail.answers_hint_short": "Textes de réponse préparés – choisissez-en un dans l’onglet « Message » et l’IA l’adapte au message.",
+    "mail.answers_hint": "Textes de réponse préparés pour le complément Outlook – lorsque vous répondez, choisissez-en un dans l’onglet « Message » et l’IA l’adapte au message. C’est la même liste que dans l’onglet « Modèles » du complément.",
     "mail.help_answers": "Une réponse fréquente fixe le contenu, le style continue de fixer la forme. L’IA reprend ses affirmations, n’ajoute aucun engagement et n’adapte que la formule d’appel et la référence au message. Rien n’est envoyé – vous voyez d’abord la proposition. La réponse par défaut (●) est présélectionnée dans la liste.",
     "mail.answers_none": "Aucune réponse créée pour l’instant.",
     "mail.answer_new": "Nouvelle réponse",

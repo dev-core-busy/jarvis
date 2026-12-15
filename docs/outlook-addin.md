@@ -293,8 +293,9 @@ Pulldown direkt über dem Stil: die gewählte Antwort gibt den **Inhalt** vor, d
 weiterhin die **Form**. Die KI übernimmt die Aussagen, ergänzt keine Zusagen und passt
 nur Anrede und Bezug auf die Nachricht an. Gesendet wird nichts – der Vorschlag
 erscheint zuerst. Die Standard-Antwort ist nur im Pulldown **vorausgewählt**; wer
-„– frei formulieren –“ wählt, bekommt einen Vorschlag wie bisher. Die häufigen
-Antworten lassen sich derzeit nur im Add-in pflegen, nicht in `/email`.
+„– frei formulieren –“ wählt, bekommt einen Vorschlag wie bisher. Gepflegt wird
+dieselbe Liste auch in der Kachel **E-Mail** (`/email`, Karte „Häufige Antworten“
+zwischen Stilen und Signaturen) – dafür braucht es weder Kennwort noch Serverzugriff.
 
 ### Format: HTML oder Text – und warum es kein Rich-Text gibt
 

@@ -411,6 +411,29 @@
             </div>
         </div>
 
+        <!-- ═══ Haeufige Antworten (2026-12-15) ═══
+             Dieselbe Liste wie im Add-in-Reiter "Vorlagen" (Endpunkte
+             /api/email/answers). Gewaehlt wird sie nur im Add-in beim Antwort-
+             vorschlag – diese Karte ist die Verwaltung, wie bei den Stilen.
+             Sie braucht weder Kennwort noch Serverzugriff. -->
+        <div class="em-card" data-klapp="answers">
+            <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
+                <h2 data-i18n="mail.answers_head">Häufige Antworten</h2>
+                <span class="em-caret" aria-hidden="true">&#9662;</span>
+            </div>
+            <div class="em-card-body">
+                <p class="em-hint"><span data-i18n="mail.answers_hint">Vorbereitete Antworttexte für das Outlook-Add-in – beim Antworten wählst du dort im Reiter „Nachricht“ einen aus, und die KI passt ihn an die Nachricht an. Es ist dieselbe Liste wie im Add-in-Reiter „Vorlagen“.</span> <button type="button" class="em-info" data-help="em-help-answers" aria-expanded="false"
+                    data-i18n-title="mail.help" title="Erklärung anzeigen">&#9432;</button></p>
+                <div class="em-help" id="em-help-answers" data-i18n="mail.help_answers">Eine häufige Antwort gibt den Inhalt vor, der Stil weiterhin die Form. Die KI übernimmt die Aussagen, ergänzt keine Zusagen und passt nur Anrede und Bezug auf die Nachricht an. Gesendet wird nichts – du siehst den Vorschlag zuerst. Die Standard-Antwort (●) ist im Pulldown vorausgewählt.</div>
+                <div id="em-antworten-list" style="margin-top:10px;"></div>
+                <div class="em-row">
+                    <button class="em-btn" id="em-antwort-neu" data-i18n="mail.answer_new">Neue Antwort</button>
+                    <span class="em-status" id="em-antwort-status"></span>
+                </div>
+                <div id="em-antwort-edit" class="hidden"></div>
+            </div>
+        </div>
+
         <!-- ═══ Signaturen ═══
              Eigene Karte, NEBEN den Stilen und nicht in ihnen: die WIRKUNG ist
              verschieden - ein Stil geht als Anweisung in den Auftrag, eine
@@ -584,16 +607,16 @@
 <script src="/static/js/syspackages.js?v=32"></script>
 <script src="/static/js/sysload.js?v=13"></script>
 <script src="/static/js/fusszeile.js?v=1"></script>
-<script src="/static/js/i18n.js?v=647"></script>
-<script src="/static/js/i18n_fr.js?v=121"></script>
-<script src="/static/js/i18n_nl.js?v=105"></script>
+<script src="/static/js/i18n.js?v=648"></script>
+<script src="/static/js/i18n_fr.js?v=122"></script>
+<script src="/static/js/i18n_nl.js?v=106"></script>
 <script src="/static/js/seite_breit.js?v=1"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
 <script src="/static/js/theme.js?v=3"></script>
 <script src="/static/js/branding.js?v=31"></script>
 <script src="/static/js/sessions.js?v=12"></script>
 <script src="/static/js/logo_home.js?v=2"></script>
-<script src="/static/js/email_portal.js?v=23"></script>
+<script src="/static/js/email_portal.js?v=24"></script>
 <script src="/static/js/settings_btn.js?v=20"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist).
      Der Ein/Aus-Schalter haengt sich VOR #btn-theme-toggle – deshalb muss der

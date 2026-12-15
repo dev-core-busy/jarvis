@@ -50,7 +50,10 @@ const rel = (p) => path.relative(ROOT, p);
 // Auch die HTML-ENTITIES, nicht nur die Zeichen. GEMELDET 2026-08-19: in
 // `tracks.js` stand `&#10005;` am Loeschen-Knopf – der Waechter war blind
 // dafuer und meldete nichts, obwohl die Regel verletzt war.
-const KREUZE = /[×✕✖⨯🗙]|&times;|&#215;|&#x?2715;?|&#10005;|&#10006;/iu;
+// Und die JS-ESCAPES (`'\u2715'`): GEFUNDEN 2026-12-15 – in email_portal.js
+// standen zwei Loeschknoepfe als `\u2715`, dieser Waechter und die Pruefung
+// in test_email_ui.js („kein ✕ mehr“) suchten nur das Zeichen und waren gruen.
+const KREUZE = /[×✕✖⨯🗙]|&times;|&#215;|&#x?2715;?|&#10005;|&#10006;|\\u(?:2715|2716|00d7|2a2f)\b|\\u\{1f5d9\}/iu;
 // Loesch-Woerter in Beschriftungen. Bewusst ENG: "clear" allein trifft sonst
 // CSS-Eigenschaften und "close" enthaelt kein Loeschen.
 const LOESCHWORT = /l[oö]sch|entfern|delete|remove|deinstall|uninstall|widerruf|purge|leeren/i;

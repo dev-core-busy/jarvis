@@ -44,6 +44,8 @@
     var _stilEdit = null;    // welcher Stil ist offen ('neu' = neuer Stil)
     var _signaturen = [];    // benannte Signaturen des Postfachs
     var _sigEdit = null;     // welche Signatur ist offen ('neu' = neue)
+    var _antworten = [];     // haeufige Antworten (gewaehlt im Add-in)
+    var _antwortEdit = null; // welche Antwort ist offen ('neu' = neue)
     // Auswertungs-Vorlagen des Outlook-Add-ins (/api/email/vorlagen): gemeinsame
     // (nur Admins aendern) + eigene, dazu der persoenliche Standard (Stern).
     var _vorl = { global: [], eigene: [], darf_global: false, standard: '' };
@@ -234,6 +236,8 @@
         zeichneStile();
         _signaturen = k.signaturen || [];
         zeichneSignaturen();
+        _antworten = k.antworten || [];
+        zeichneAntworten();
         var fmt = $('em-format');
         // Leer in der Datei heisst "keine Vorgabe" - und die ist seit
         // 2026-08-26 HTML. Das Pulldown kennt keinen leeren Eintrag: hier wird
@@ -430,7 +434,7 @@
                 '<button class="em-icon-btn" data-act="edit" title="' +
                 esc(T('common.edit', 'Bearbeiten')) + '">' + JarvisIcons.pencil() + '</button>' +
                 '<button class="em-icon-btn is-danger" data-act="del" title="' +
-                esc(T('common.delete', 'Löschen')) + '">\u2715</button>' +
+                esc(T('common.delete', 'Löschen')) + '">' + JarvisIcons.trash() + '</button>' +
                 '</div></div></div>';
         }).join('');
         box.querySelectorAll('.em-icon-btn').forEach(function (b) {
@@ -572,6 +576,151 @@
             .catch(function (e2) { melde('em-stil-status', e2.message, 'fehler'); });
     }
 
+    /* ── Haeufige Antworten (2026-12-15) ─────────────────────────────── */
+    /* Nachbau der Stil-Verwaltung mit eigenen Endpunkten (/api/email/answers),
+       dieselbe Liste wie im Add-in-Reiter "Vorlagen". Gewaehlt wird eine
+       Antwort nur im Add-in; der Server holt dort den Text selbst aus dieser
+       Liste (die Kennung reist, nie der Text). Anders als beim ersten Stil wird
+       die erste Antwort NICHT von selbst Standard - der Standard ist nur die
+       Vorauswahl im Pulldown, und die soll niemand ungefragt bekommen. */
+    function zeichneAntworten() {
+        var box = $('em-antworten-list');
+        if (!box) return;
+        antwortFormularHeim();
+        if (!_antworten.length) {
+            box.innerHTML = '<div class="em-empty">' + esc(T('mail.answers_none',
+                'Noch keine Antwort angelegt.')) + '</div>';
+            return;
+        }
+        box.innerHTML = _antworten.map(function (e) {
+            var vorschau = (e.text || '').replace(/\s+/g, ' ').slice(0, 110);
+            return '<div class="em-stil-card' + (e.standard ? ' is-std' : '') +
+                '" data-antwort="' + esc(e.id) + '">' +
+                '<div class="em-stil-row"><div class="em-stil-main">' +
+                '<div class="em-stil-name">' + esc(e.name) +
+                (e.standard ? '<span class="em-stil-badge">\u25CF ' +
+                    esc(T('mail.style_default', 'Standard')) + '</span>' : '') + '</div>' +
+                '<div class="em-stil-meta">' + (vorschau ? esc(vorschau) :
+                    esc(T('mail.style_empty', '(kein Text hinterlegt)'))) + '</div>' +
+                '</div><div class="em-stil-acts">' +
+                (e.standard ? '' : '<button class="em-icon-btn" data-act="std" title="' +
+                    esc(T('mail.style_make_default', 'Als Standard setzen')) + '">\u25CB</button>') +
+                '<button class="em-icon-btn" data-act="edit" title="' +
+                esc(T('common.edit', 'Bearbeiten')) + '">' + JarvisIcons.pencil() + '</button>' +
+                '<button class="em-icon-btn is-danger" data-act="del" title="' +
+                esc(T('common.delete', 'Löschen')) + '">' + JarvisIcons.trash() + '</button>' +
+                '</div></div></div>';
+        }).join('');
+        box.querySelectorAll('.em-icon-btn').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var karte = b.closest('.em-stil-card');
+                var id = karte.getAttribute('data-antwort');
+                var act = b.getAttribute('data-act');
+                if (act === 'edit') oeffneAntwortFormular(id, karte);
+                else if (act === 'del') loescheAntwort(id);
+                else if (act === 'std') antwortStandard(id);
+            });
+        });
+        if (_antwortEdit && _antwortEdit !== 'neu') {
+            var k = box.querySelector('.em-stil-card[data-antwort="' + _antwortEdit + '"]');
+            if (k) k.appendChild($('em-antwort-edit'));
+        }
+    }
+
+    var _antwortHeim = null;
+    function antwortFormularHeim() {
+        var f = $('em-antwort-edit');
+        if (!f) return;
+        if (!_antwortHeim) _antwortHeim = f.parentNode;
+        if (f.parentNode !== _antwortHeim) _antwortHeim.appendChild(f);
+    }
+
+    function schliesseAntwortFormular() {
+        _antwortEdit = null;
+        var f = $('em-antwort-edit');
+        if (!f) return;
+        antwortFormularHeim();
+        f.innerHTML = '';
+        f.className = 'hidden';
+    }
+
+    function oeffneAntwortFormular(id, karte) {
+        var f = $('em-antwort-edit');
+        if (!f) return;
+        if (_antwortEdit === (id || 'neu')) { schliesseAntwortFormular(); return; }
+        if (!_antwortHeim) _antwortHeim = f.parentNode;
+        _antwortEdit = id || 'neu';
+        var e = id ? (_antworten.filter(function (x) { return x.id === id; })[0] || {}) : {};
+        var g = (_status && _status.grenzen) || {};
+        var textMax = g.antwort_text_max || g.stil_text_max || 6000;
+        f.className = id ? 'em-stil-edit' : '';
+        f.innerHTML =
+            '<div class="em-field" style="margin-top:12px;"><label>'
+            + T('mail.answer_name', 'Name der Antwort') + '</label>'
+            + '<input data-tabfill type="text" id="em-a-name" maxlength="' + (g.stil_name_max || 60)
+            + '" placeholder="' + esc(T('mail.answer_name_ph', 'z. B. Rückruf zugesagt')) + '"></div>'
+            + '<div class="em-field" style="margin-top:10px;"><label>'
+            + T('mail.answer_text', 'Antworttext') + '</label>'
+            + '<textarea id="em-a-text" rows="8" maxlength="' + textMax
+            + '" data-tabfill-nein="beschreibt, was hineingehoert – kein Wert" placeholder="'
+            + esc(T('mail.answer_text_ph', 'Was die Antwort inhaltlich sagen soll')) + '"></textarea>'
+            + '<span class="em-hint"><span id="em-a-count"></span></span></div>'
+            + '<div class="em-field" style="margin-top:10px;"><label>'
+            + '<input type="checkbox" id="em-a-std" style="width:auto;margin-right:8px;">'
+            + T('mail.answer_is_default', 'Im Pulldown vorauswählen')
+            + '</label></div>'
+            + '<div class="em-row"><button class="em-btn em-btn-primary" id="em-a-save">'
+            + (id ? T('common.save', 'Speichern') : T('mail.answer_create', 'Antwort anlegen'))
+            + '</button><button class="em-btn" id="em-a-cancel">'
+            + T('common.cancel', 'Abbrechen') + '</button>'
+            + '<span class="em-status" id="em-a-status"></span></div>';
+        $('em-a-name').value = e.name || '';
+        $('em-a-text').value = e.text || '';
+        $('em-a-std').checked = !!e.standard;
+        zaehlerBinden($('em-a-text'), $('em-a-count'), textMax);
+        $('em-a-save').addEventListener('click', function () { speichereAntwort(id); });
+        $('em-a-cancel').addEventListener('click', schliesseAntwortFormular);
+        if (karte) karte.appendChild(f); else antwortFormularHeim();
+        $('em-a-name').focus();
+    }
+
+    function speichereAntwort(id) {
+        var daten = {
+            name: (($('em-a-name') || {}).value || '').trim(),
+            text: (($('em-a-text') || {}).value || ''),
+            standard: !!(($('em-a-std') || {}).checked)
+        };
+        melde('em-a-status', T('common.saving', 'Speichere…'));
+        var p = id ? sende('/api/email/answers/' + encodeURIComponent(id), 'PUT', daten)
+            : sende('/api/email/answers', 'POST', daten);
+        return p.then(function (d) {
+            _antworten = d.antworten || [];
+            schliesseAntwortFormular();
+            zeichneAntworten();
+            melde('em-antwort-status', '✓ ' + T('mail.answer_saved', 'Antwort gespeichert.'), 'ok');
+        }).catch(function (e) { melde('em-a-status', e.message, 'fehler'); });
+    }
+
+    function antwortStandard(id) {
+        return sende('/api/email/answers/' + encodeURIComponent(id), 'PUT', { standard: true })
+            .then(function (d) { _antworten = d.antworten || []; zeichneAntworten(); })
+            .catch(function (e) { melde('em-antwort-status', e.message, 'fehler'); });
+    }
+
+    function loescheAntwort(id) {
+        var e = _antworten.filter(function (x) { return x.id === id; })[0] || {};
+        if (!window.confirm(T('mail.answer_del_confirm', 'Diese Antwort wirklich löschen?')
+            + '\n\n' + (e.name || ''))) return Promise.resolve();
+        return sende('/api/email/answers/' + encodeURIComponent(id), 'DELETE')
+            .then(function (d) {
+                _antworten = d.antworten || [];
+                if (_antwortEdit === id) schliesseAntwortFormular();
+                zeichneAntworten();
+                melde('em-antwort-status', T('mail.answer_deleted', 'Antwort entfernt.'), 'ok');
+            })
+            .catch(function (e2) { melde('em-antwort-status', e2.message, 'fehler'); });
+    }
+
     /* ── Signaturen ───────────────────────────────────────────────────── */
     /* Eigene Endpunkte (/api/email/signatures), gespiegelt an den Stilen.
        Der Unterschied liegt in der WIRKUNG, nicht in der Bedienung: ein Stil
@@ -607,7 +756,7 @@
                 '<button class="em-icon-btn" data-act="edit" title="' +
                 esc(T('common.edit', 'Bearbeiten')) + '">' + JarvisIcons.pencil() + '</button>' +
                 '<button class="em-icon-btn is-danger" data-act="del" title="' +
-                esc(T('common.delete', 'Löschen')) + '">\u2715</button>' +
+                esc(T('common.delete', 'Löschen')) + '">' + JarvisIcons.trash() + '</button>' +
                 '</div></div></div>';
         }).join('');
         box.querySelectorAll('.em-icon-btn').forEach(function (b) {
@@ -1593,6 +1742,11 @@
         var stilNeu = $('em-stil-neu');
         if (stilNeu) stilNeu.addEventListener('click', function () {
             oeffneStilFormular(null, null);
+        });
+        // Eigene Variable (Register: geteilte `var` in Closures).
+        var antwortNeu = $('em-antwort-neu');
+        if (antwortNeu) antwortNeu.addEventListener('click', function () {
+            oeffneAntwortFormular(null, null);
         });
         // Eigene Variable, nicht `stilNeu` weiterverwenden: eine geteilte `var`
         // sieht beim Klick den zuletzt zugewiesenen Wert (Register).

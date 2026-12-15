@@ -186,6 +186,24 @@ function bauePortal(opt) {
             konto.stile = konto.stile.filter(e => e.id !== id);
             return gib({ ok: true, stile: konto.stile });
         }
+        if (pfad === '/api/email/answers' && o.method === 'POST') {
+            konto.antworten = (konto.antworten || []).concat([
+                { id: 'a-neu', name: body.name, text: body.text, standard: !!body.standard }]);
+            return gib({ ok: true, antworten: konto.antworten });
+        }
+        if (/\/api\/email\/answers\/[^/]+$/.test(pfad) && o.method === 'PUT') {
+            const id = pfad.split('/').pop();
+            konto.antworten = (konto.antworten || []).map(e => e.id === id ? Object.assign({}, e, body) : e);
+            if (body.standard) {
+                konto.antworten = konto.antworten.map(e => Object.assign({}, e, { standard: e.id === id }));
+            }
+            return gib({ ok: true, antworten: konto.antworten });
+        }
+        if (/\/api\/email\/answers\/[^/]+$/.test(pfad) && o.method === 'DELETE') {
+            const id = pfad.split('/').pop();
+            konto.antworten = (konto.antworten || []).filter(e => e.id !== id);
+            return gib({ ok: true, antworten: konto.antworten });
+        }
         if (pfad === '/api/email/account' && o.method === 'POST') {
             if (opt.acctFehler) return gib({ ok: false, error: opt.acctFehler }, 400);
             konto = Object.assign({}, konto, body, { passwort_gesetzt: true });
@@ -931,8 +949,10 @@ function baueReiter(opt) {
     // ✕ gibt es in dieser Datei folgerichtig nicht mehr.
     pruefe(PORTAL_JS.indexOf('JarvisIcons.trash()') > -1,
         'der Loeschen-Knopf holt den Muelleimer aus dem zentralen Modul');
-    pruefe(PORTAL_JS.indexOf('✕') === -1,
-        'kein ✕ mehr in email_portal.js (es war der Loeschknopf)');
+    // Auch als JS-Escape: bis 2026-12-15 standen zwei Loeschknoepfe (Stile,
+    // Signaturen) als '\u2715' im Code, und die Zeichensuche war gruen.
+    pruefe(PORTAL_JS.indexOf('✕') === -1 && !/\\u2715/i.test(PORTAL_JS),
+        'kein ✕ mehr in email_portal.js, auch nicht als \\u2715 (es war der Loeschknopf)');
 }
 
 /* ═══════════════════════════════════════════════════════════════════════ */
@@ -1336,6 +1356,9 @@ abschnitt('6. Stile fuer Antworten (mehrere benannte Vorgaben)');
     pruefe(karten[0].querySelector('[data-act="std"]') === null &&
         karten[1].querySelector('[data-act="std"]') !== null,
         'nur der Nicht-Standard bietet "Als Standard setzen" an');
+    pruefe(Array.from(karten).every(k => !!k.querySelector('[data-act="del"] .jv-ico-trash') &&
+        k.querySelector('[data-act="del"]').textContent.indexOf('✕') < 0),
+        'Stil-Karten: Loeschen mit Muelleimer, nicht mit ✕');
 
     // Anlegen: der Knopf oeffnet das Formular, Speichern sendet POST.
     d.getElementById('em-stil-neu').click();
@@ -1488,6 +1511,102 @@ abschnitt('7. Sicherheits-Erklaerung (was der Bediener tun muss)');
     pruefe(kasten.classList.contains('is-open'), 'ein Klick klappt ihn auf');
     knopf.click();
     pruefe(!kasten.classList.contains('is-open'), 'ein zweiter klappt ihn zu');
+    w.close();
+}
+
+/* ═══════════════════════════════════════════════════════════════════════ */
+abschnitt('6c. Haeufige Antworten (Kachel, 2026-12-15)');
+/* Dieselbe Liste wie im Add-in-Reiter Vorlagen, eigene Endpunkte
+   /api/email/answers. Die Karte steht zwischen Stilen und Signaturen. */
+{
+    const ANTW = [
+        { id: 'a1', name: 'Rückruf zugesagt', text: 'Wir rufen zurück.', standard: true },
+        { id: 'a2', name: '<img src=x onerror=alert(1)>', text: 'Urlaub bis Montag.' }];
+    const { w, rufe } = bauePortal({ konto: Object.assign({}, KONTO, { antworten: ANTW }) });
+    await warte(90);
+    const d = w.document;
+    // Absturzfest: fehlt ein Element, wird die Pruefung rot statt der Lauf abzubrechen.
+    const el = (id) => d.getElementById(id) || { value: '', checked: false, click() {}, contains() { return false; } };
+    const klick = (sel) => { const x = d.querySelector(sel); if (x) x.click(); return !!x; };
+    const karte = d.querySelector('.em-card[data-klapp="answers"]');
+    pruefe(!!karte && !!d.getElementById('em-antworten-list') && karte.contains(d.getElementById('em-antworten-list')),
+        'Positivkontrolle: Karte „Häufige Antworten“ mit Liste vorhanden');
+    const ordnung = Array.from(d.querySelectorAll('.em-card[data-klapp]')).map(k => k.getAttribute('data-klapp'));
+    pruefe(ordnung.indexOf('styles') > -1 && ordnung.indexOf('answers') === ordnung.indexOf('styles') + 1 &&
+        ordnung.indexOf('sigs') === ordnung.indexOf('answers') + 1,
+        'die Karte steht zwischen Stilen und Signaturen', ordnung.join(','));
+    const karten = d.querySelectorAll('#em-antworten-list .em-stil-card');
+    pruefe(karten.length === 2, 'beide Antworten stehen in der Liste', String(karten.length));
+    pruefe(karten.length === 2 && d.querySelector('#em-antworten-list img') === null &&
+        karten[1].textContent.indexOf('<img src=x') > -1,
+        'der Name wird maskiert (Freitext des Benutzers, als Text sichtbar statt als Element)');
+    pruefe(karten.length === 2 && karten[0].textContent.indexOf('Standard') > -1 &&
+        karten[0].querySelector('[data-act="std"]') === null && karten[1].querySelector('[data-act="std"]') !== null,
+        'Standard an Zeichen und Text erkennbar, nur der andere bietet „Als Standard“');
+    pruefe(karten.length === 2 && !!karten[1].querySelector('[data-act="del"] .jv-ico-trash') &&
+        !!karten[1].querySelector('[data-act="edit"] .jv-ico-pencil'),
+        'Löschen mit Mülleimer, Bearbeiten mit Stift');
+
+    el('em-antwort-neu').click();
+    pruefe(!!d.getElementById('em-a-name') && !!d.getElementById('em-a-text') && !!d.getElementById('em-a-std'),
+        'der Knopf öffnet das Formular (Name, Text, Vorauswahl)');
+    pruefe(d.getElementById('em-a-std') && d.getElementById('em-a-std').checked === false,
+        'eine neue Antwort ist NICHT von selbst vorausgewählt');
+    el('em-a-name').value = 'Zusage';
+    el('em-a-text').value = 'Wir liefern Freitag.';
+    el('em-a-std').checked = true;
+    const v1 = rufe.length;
+    el('em-a-save').click();
+    await warte(60);
+    const post = rufe.slice(v1).filter(r => r.methode === 'POST' && r.url.indexOf('/api/email/answers') === 0)[0];
+    pruefe(!!post && post.body.name === 'Zusage' && post.body.text === 'Wir liefern Freitag.' && post.body.standard === true,
+        'Anlegen sendet Name, Text und Vorauswahl an /api/email/answers');
+    pruefe(d.querySelectorAll('#em-antworten-list .em-stil-card').length === 3 && !d.getElementById('em-a-name'),
+        'die Liste zeigt die neue Antwort sofort, das Formular ist zu');
+
+    klick('.em-stil-card[data-antwort="a2"] [data-act="edit"]');
+    const k2 = d.querySelector('.em-stil-card[data-antwort="a2"]');
+    pruefe(el('em-a-name').value.indexOf('<img') === 0 && !!k2 && k2.contains(d.getElementById('em-antwort-edit')),
+        'Bearbeiten füllt das Formular und öffnet es an der Karte');
+    el('em-a-text').value = 'Urlaub bis Dienstag.';
+    const v2 = rufe.length;
+    el('em-a-save').click();
+    await warte(60);
+    const put = rufe.slice(v2).filter(r => r.methode === 'PUT')[0];
+    pruefe(!!put && put.url.indexOf('/api/email/answers/a2') === 0 && put.body.text === 'Urlaub bis Dienstag.',
+        'Ändern geht per PUT an die eigene Kennung');
+
+    const v3 = rufe.length;
+    klick('.em-stil-card[data-antwort="a2"] [data-act="std"]');
+    await warte(60);
+    const std = rufe.slice(v3).filter(r => r.methode === 'PUT')[0];
+    pruefe(!!std && std.url.indexOf('/api/email/answers/a2') === 0 && Object.keys(std.body).join() === 'standard',
+        'der Standard-Knopf sendet ausschliesslich {standard:true}');
+
+    const v4 = rufe.length;
+    klick('.em-stil-card[data-antwort="a1"] [data-act="del"]');
+    await warte(60);
+    const del = rufe.slice(v4).filter(r => r.methode === 'DELETE')[0];
+    pruefe(!!del && del.url.indexOf('/api/email/answers/a1') === 0 &&
+        !d.querySelector('.em-stil-card[data-antwort="a1"]'), 'Löschen geht an den eigenen Endpunkt und entfernt die Karte');
+    w.close();
+}
+{
+    const { w, rufe } = bauePortal({ konto: Object.assign({}, KONTO, { antworten: [] }), confirm: false });
+    await warte(90);
+    pruefe(w.document.querySelector('#em-antworten-list .em-empty') !== null,
+        'ohne Antworten steht ein Hinweis da');
+    w.close();
+}
+{
+    const { w, rufe } = bauePortal({ konto: Object.assign({}, KONTO, {
+        antworten: [{ id: 'a1', name: 'X', text: 'y' }] }), confirm: false });
+    await warte(90);
+    const v = rufe.length;
+    const da = w.document.querySelector('.em-stil-card[data-antwort="a1"] [data-act="del"]');
+    if (da) da.click();
+    await warte(60);
+    pruefe(!!da && !rufe.slice(v).some(r => r.methode === 'DELETE'), 'abgelehnte Rückfrage löscht nichts');
     w.close();
 }
 

@@ -48,6 +48,11 @@ VERFAELSCHUNGEN = {
     "Sperre ohne drop": ('policy="drop"; praefix="$PRAEFIX_DROP"', 'policy="accept"; praefix="$PRAEFIX_DROP"'),
     "Vorgabe sperre statt protokoll": ('MODUS="protokoll"\nREGELN=()', 'MODUS="sperre"\nREGELN=()'),
     "alle mit * erlaubt": ('[[ "$benutzer" != "alle" || "$ziele" != "*" ]] ||', 'true ||'),
+    # Befund Q14: ein Netz kuerzer als /8 wirkt wie "*"
+    "alle mit 0.0.0.0/0 erlaubt": ('if [[ "$benutzer" == "alle" && ",$ziele," =~ /[0-7], ]]; then', 'if false; then'),
+    "Grenze nur /0 statt kuerzer als /8": ('=~ /[0-7], ]]; then', '=~ /0, ]]; then'),
+    "Grenze zu weit (/8 abgewiesen)": ('=~ /[0-7], ]]; then', '=~ /[0-8], ]]; then'),
+    "Netzpruefung auch fuer einzelne Konten": ('if [[ "$benutzer" == "alle" && ",$ziele," =~', 'if [[ ",$ziele," =~'),
     "uid-Bindung fehlt": ('echo "meta skuid $uid "', 'echo ""'),
     "Portpruefung fehlt": ('    [[ "$p" == "-" ]] && return 0\n', '    return 0\n'),
     "Zielpruefung fehlt": ('|| fehler "Ziel ungueltig (Adresse, Netz oder Name): $teil"', '|| true'),

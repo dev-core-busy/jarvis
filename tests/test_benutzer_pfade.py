@@ -114,6 +114,24 @@ check(f"Kanal-Kennung mit Backslash bleibt ganz ({norm_user('api:dom\\quelle')!r
       norm_user("api:dom\\quelle") == "api:dom\\quelle")
 check("wa/tg unterscheiden sich", kteile[3] != kteile[4])
 
+# Kanal gegen Konto (Befund Q14, Rest von P5): ein KONTO darf nie den Pfadteil eines Kanals
+# bekommen – sonst liest ``api_alice`` Gedaechtnis und Chats der API-Quelle ``api:alice``.
+from backend.benutzer import ist_pfad_teil  # noqa: E402
+check("Positivkontrolle: der Kanal behaelt seinen bisherigen Pfadteil (Bestand bleibt lesbar)",
+      pfad_teil("api:alice") == "api_alice" and pfad_teil("wa:49") == "wa_49" and pfad_teil("tg:7") == "tg_7")
+for konto in ("api_alice", "API_Alice", "firma\\api_alice", "api_alice@firma.local", "api alice", "api.alice"):
+    k = sicher(pfad_teil, konto)
+    check(f"Konto {konto!r} trifft keinen Kanal-Pfadteil (-> {k!r})",
+          isinstance(k, str) and k not in {pfad_teil(c) for c in ("api:alice", "api:alice x", "api:alice_x")}
+          and not any(k.startswith(c + "_") for c in ("api", "wa", "tg")))
+for konto, kanal in (("wa_49", "wa:49"), ("tg_7", "tg:7")):
+    check(f"auch {konto!r} gegen {kanal!r}", pfad_teil(konto) != pfad_teil(kanal))
+check("gewoehnliche Konten unveraendert (kein Umzug)", pfad_teil("apix") == "apix" and pfad_teil("api") == "api"
+      and pfad_teil("m.api_x") == "m.api_x")
+check("ist_pfad_teil: Kanal-Eintrag und Konto-Eintrag gelten, Rohform nicht",
+      ist_pfad_teil("api_alice") and ist_pfad_teil("~api_alice") and ist_pfad_teil("m.mustermann")
+      and not ist_pfad_teil("api_Alice") and not ist_pfad_teil("firma\\x"))
+
 # Traversal: das Ergebnis darf NIE einen Pfadwechsel ausloesen.
 for boes in ["../../etc/passwd", "..", ".", "/etc/passwd", "..\\..\\x", "a/../b", ""]:
     t = sicher(pfad_teil, boes)
@@ -586,10 +604,16 @@ try:
 
     print("\n=== 5. Unzuordenbares wird GEMELDET, nicht geraten ===")
     (G / "memory_voelligUnbekannt_X.json").write_text("{}", encoding="utf-8")
+    (G / "memory_api_q14-quelle.json").write_text("{}", encoding="utf-8")
     b3 = mig.finde()
     check("unbekannter Eintrag wird als unzuordenbar gemeldet",
           any(e == "voelligUnbekannt_X" for _, e in b3.unzuordenbar))
     check("unbekannter Eintrag wird NICHT angefasst", not b3.vorgaenge)
+    # Q14/P5: ein richtig benannter Kanal-Eintrag ist kein „unzuordenbar"
+    check(f"richtig benannte Kanal-Ablage gilt nicht als unzuordenbar und bleibt ({b3.unzuordenbar})",
+          (G / "memory_api_q14-quelle.json").exists()
+          and not any("api_q14-quelle" in e for _, e in b3.unzuordenbar)
+          and not any("q14" in str(v.quelle) for v in b3.vorgaenge))
 finally:
     shutil.rmtree(sandkasten, ignore_errors=True)
 

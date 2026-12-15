@@ -86,7 +86,20 @@ MIN_FREI = 8 * 1024 ** 3
 # Arbeitsordner), eine Seite unter ``frontend/`` oder ``node_modules`` wurden root-eigen
 # uebernommen. ``vendor/`` (dotnet, Tika) und die Clippy-Figur stehen aus Lizenzgruenden nicht
 # im Repo; root fuehrt sie nie aus (Grenze im Modulkopf).
-BLEIBT = ("vendor/", "frontend/vendor/clippy/")
+BLEIBT = ("vendor/",)
+# Figuren des Assistenten (Befund Q14, Rest von P15): bis 2026-12-15 blieb alles unter
+# ``frontend/vendor/clippy/`` ungeprueft und wurde root-eigen – der BROWSER fuehrt ``agent.js``
+# aus, ein eingeschleustes Skript dort ueberlebte damit den Schutz. Bleiben darf nur eine Datei
+# ``agents/<Name>/<FIGUR_DATEIEN>`` mit bekannter sha256: die Clippy-Figur fest, weitere Figuren
+# ueber ``FIGUREN_SHA256=<sha256>,…`` in broker.conf (nur Abdruecke, kein Name im Repo).
+FIGUREN = "frontend/vendor/clippy/"
+FIGUR_DATEIEN = ("agent.js", "map.png", "sounds-mp3.js", "sounds-ogg.js")
+FIGUREN_FEST = frozenset({
+    "d583546a74d9c1d29d7b014e1537169ed9a3e6bd386f9b6220eda88d3a974dad",  # Clippy/agent.js
+    "880b63ac4d3fa84c78eceb02674c9eaedae032b2d85887539a7f6d107e5801e9",  # Clippy/map.png
+    "a5f8a2e510cd71efe3ddb22a6fdce1951de849b1d82fc906adc2d59b46d3a36a",  # Clippy/sounds-mp3.js
+    "e05350731f58fe58bc350b32dc1a2cde0d014ec43f45f3db2a33f326706ac3cb",  # Clippy/sounds-ogg.js
+})
 # Werden beim Einschalten frisch geholt bzw. neu gebaut, nie geprueft uebernommen
 NEU_GEBAUT = (".git", "venv")
 
@@ -118,10 +131,12 @@ def konf() -> dict:
               # Update mit Rueckweg (backend/broker/rueckweg.py): Sicherung vor jedem Update, wie viele bleiben
               "RUECKWEG": r"an|aus", "RUECKWEG_ANZAHL": r"[1-9]",
               # Mindesthaltedauer fester Staende in Tagen (0 = nur die Anzahl zaehlt)
-              "RUECKWEG_HALTEN": r"[0-9]{1,2}"}
+              "RUECKWEG_HALTEN": r"[0-9]{1,2}",
+              # Weitere erlaubte Figuren-Dateien (FIGUREN), je sha256, durch Komma getrennt
+              "FIGUREN_SHA256": r"[0-9a-f]{64}(,[0-9a-f]{64})*"}
     erg = {"QUELLE": "github", "SSH_443": "0", "BRANCH": "master", "SCHLUESSEL": "", "CODE_SCHUTZ": "aus",
            "REPO": "https://github.com/dev-core-busy/jarvis.git", "RUECKWEG": "an", "RUECKWEG_ANZAHL": "3",
-           "RUECKWEG_HALTEN": "7"}
+           "RUECKWEG_HALTEN": "7", "FIGUREN_SHA256": ""}
     if not root_privat(KONF, 0o022):
         return erg
     for zeile in KONF.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -196,10 +211,38 @@ def _befehl(argv: list, *, still: bool = False, timeout: int = 120, umg: dict | 
 # root-git laeuft deshalb grundsaetzlich ohne beides.
 GIT_SICHER = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 
+# Befund Q14 (Rest von P3): Filter-Treiber (``filter.<name>.clean/smudge/process``)
+# fuehren beim Auschecken, ``git archive`` und ``git add`` Befehle aus. git selbst weist
+# einen Baum ab, dessen ORDNER einem anderen Konto gehoert ("dubious ownership") –
+# gehoert aber nur ``.git/config`` (oder eine eingebundene Datei) dem Dienst, lief der
+# Filter als root (DEV 15.12.2026 nachgestellt). Vor jedem root-git wird deshalb jeder
+# konfigurierte Treiber abgeschaltet; das Lesen der Konfiguration fuehrt nichts aus.
+_TREIBER = r"^filter\..+\.(clean|smudge|process)$"
+_GIT_BASIS = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LANG": "C.UTF-8",
+              "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
+
+
+def treiber_aus(wurzel) -> list[str]:
+    """``-c``-Schalter, die jeden Filter-Treiber der Konfiguration von ``wurzel`` abschalten
+    (leerer Befehl = kein Filter; ``required`` laesst git dann abbrechen statt laufen)."""
+    try:
+        r = subprocess.run(["git", *GIT_SICHER, "-C", str(wurzel), "config", "--null", "--name-only",
+                            "--get-regexp", _TREIBER], capture_output=True, timeout=30, env=dict(_GIT_BASIS))
+    except (OSError, subprocess.SubprocessError):
+        return []
+    treiber = sorted({n.rsplit(".", 1)[0] for n in r.stdout.decode("utf-8", "replace").split("\0")
+                      if n.startswith("filter.") and n.count(".") >= 2})
+    aus = []
+    for name in treiber:
+        for schluessel in ("clean", "smudge", "process"):
+            aus += ["-c", f"{name}.{schluessel}="]
+    return aus
+
 
 def _git(*args, wurzel: Path | None = None, still: bool = False, timeout: int = 120,
          umg: dict | None = None) -> subprocess.CompletedProcess:
-    return _befehl(["git", *GIT_SICHER, "-C", wurzel or PROJECT_ROOT, *args], still=still, timeout=timeout,
+    w = wurzel or PROJECT_ROOT
+    return _befehl(["git", *GIT_SICHER, *treiber_aus(w), "-C", w, *args], still=still, timeout=timeout,
                    umg=umg or git_umgebung())
 
 
@@ -637,14 +680,44 @@ def _bleibt(rel: str) -> bool:
 
 
 def _ueber_erlaubtem(rel: str) -> bool:
-    """Liegt unter diesem Ordner etwas aus der Positivliste oder eine Ausnahme? Dann wird er
-    durchlaufen statt als Ganzes aussortiert (``frontend/vendor`` ueber der Clippy-Figur)."""
-    return any(a.startswith(rel + "/") for a in (*BLEIBT, *cs.AUSNAHMEN))
+    """Liegt unter diesem Ordner etwas aus der Positivliste, eine Ausnahme oder der Figuren-Ordner?
+    Dann wird er durchlaufen statt als Ganzes aussortiert (``frontend/vendor`` ueber den Figuren)."""
+    return (rel + "/").startswith(FIGUREN) or any(a.startswith(rel + "/") for a in (*BLEIBT, *cs.AUSNAHMEN, FIGUREN))
 
 
-def fremde_dateien(verf: set[str]) -> list[str]:
+def figuren_erlaubt(k: dict | None = None) -> frozenset[str]:
+    return FIGUREN_FEST | {s for s in (k if k is not None else konf()).get("FIGUREN_SHA256", "").split(",") if s}
+
+
+def _figur_ok(rel: str, erlaubt: frozenset[str]) -> bool:
+    """Bekannte Figuren-Datei? Form ``agents/<Name>/<Datei>``, echte Datei (kein Verweis),
+    sha256 bekannt. Gelesen ohne Verweise; zu dem Zeitpunkt gehoert der Baum schon root."""
+    if not rel.startswith(FIGUREN):
+        return False
+    teile = rel[len(FIGUREN):].split("/")
+    if len(teile) != 3 or teile[0] != "agents" or teile[2] not in FIGUR_DATEIEN \
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", teile[1]):
+        return False
+    try:
+        fd = os.open(PROJECT_ROOT / rel, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return False
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return False
+        h = hashlib.sha256()
+        while block := os.read(fd, 1 << 20):
+            h.update(block)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return h.hexdigest() in erlaubt
+
+
+def fremde_dateien(verf: set[str], figuren: frozenset[str] | None = None) -> list[str]:
     """Alles Unversionierte im ganzen Baum – ausser ``.git``, ``venv``, den Ausnahmen des
-    Dienstes und der Positivliste ``BLEIBT``.
+    Dienstes, der Positivliste ``BLEIBT`` und bekannten Figuren-Dateien (``_figur_ok``).
 
     Ein Ordner ohne versionierte Datei steht als EIN Eintrag da (``node_modules``, eine
     fremde venv, ein Paketordner) und wird nicht durchlaufen; Verweise werden nie verfolgt.
@@ -655,6 +728,7 @@ def fremde_dateien(verf: set[str]) -> list[str]:
         while p and p not in mit_code:
             mit_code.add(p)
             p = os.path.dirname(p)
+    erlaubt = figuren if figuren is not None else figuren_erlaubt()
     erg = []
     for d, unter, dateien in os.walk(PROJECT_ROOT):
         rel_d = os.path.relpath(d, PROJECT_ROOT)
@@ -673,7 +747,7 @@ def fremde_dateien(verf: set[str]) -> list[str]:
         unter[:] = weiter
         for f in sorted(dateien):
             rel = vor + f
-            if rel not in verf and not cs.ist_ausnahme(rel) and not _bleibt(rel):
+            if rel not in verf and not cs.ist_ausnahme(rel) and not _bleibt(rel) and not _figur_ok(rel, erlaubt):
                 erg.append(rel)
     return erg
 

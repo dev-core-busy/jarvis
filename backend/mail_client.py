@@ -151,6 +151,10 @@ class MailNachricht:
     hinweis: str = ""
     # Der entfernte Text – nur fuer Pruefungen im Server, NIE an ein Modell.
     verborgen: str = field(default="", repr=False)
+    # Wurde der GANZE Rumpf gelesen (sichtbar + verborgen)? Nur dann laesst sich das
+    # Original vor einer Weiterleitung auf Kennwoerter pruefen (Befund Q14). Gesetzt nur
+    # von ``_text_setzen``; jede andere Herkunft gilt als nicht geprueft.
+    vollstaendig: bool = field(default=False, repr=False)
 
     def kurz(self, text_max: int = 4000) -> dict:
         """Fuer die Uebergabe an das Modell bzw. die Oberflaeche."""
@@ -202,6 +206,9 @@ def _text_setzen(n: "MailNachricht", html: str, text: str) -> None:
     n.text = e.text
     n.hinweis = mail_sichtbar.hinweis(e)
     n.verborgen = e.verborgen
+    # Zurueckgehalten (kein Text), gekuerzt (nur der Anfang) oder Verborgenes an der
+    # Grenze abgeschnitten: ein Teil des Rumpfs blieb ungelesen
+    n.vollstaendig = not (e.zurueckgehalten or e.gekuerzt or len(e.verborgen) >= mail_sichtbar.VERBORGEN_MAX)
     n.betreff = mail_sichtbar.zeichen_saeubern(n.betreff)[0]
     n.von_name = mail_sichtbar.zeichen_saeubern(n.von_name)[0]
 
@@ -1865,10 +1872,15 @@ class MailClient:
             original = self.lesen(msg_id)
         except Exception:  # noqa: BLE001 - nicht pruefbar = nicht weiterleiten
             original = None
-        if original is None:
+        # Weitergeleitet wird das GANZE Original (serverseitig, samt verstecktem Text). Bis
+        # 2026-12-15 wurde nur der sichtbare Text geprueft – bei einer zurueckgehaltenen Mail
+        # also NICHTS (Befund Q14), und ``html`` gibt es an der Nachricht gar nicht.
+        if original is None or not getattr(original, "vollstaendig", False):
+            if original is not None:
+                dlp.melden("mail:weiterleiten", 1, ["ungeprueft"])
             raise MailFehler("Weiterleiten verweigert: die Nachricht lässt sich vorher nicht auf "
                              "Kennwörter prüfen (Data Loss Protection).", "eingabe")
-        inhalt = " ".join(str(getattr(original, f, "") or "") for f in ("betreff", "text", "html"))
+        inhalt = " ".join(str(getattr(original, f, "") or "") for f in ("betreff", "text", "verborgen"))
         if dlp.enthaelt(inhalt):
             dlp.melden("mail:weiterleiten", 1, ["verweigert"])
             raise MailFehler("Weiterleiten verweigert: die Nachricht enthält ein Kennwort oder "

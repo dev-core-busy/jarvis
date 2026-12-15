@@ -78,4 +78,20 @@ def pfad_teil(name: str, fallback: str = "anonymous") -> str:
     # Pfadwechsel).
     if not out or set(out) <= {"."}:
         return fallback
+    # Kanal gegen Konto (Befund Q14, Rest von P5): aus ``api:alice`` wird ``api_alice`` – genau
+    # der Pfadteil eines Kontos namens ``api_alice``, das damit Gedaechtnis und Chats der
+    # API-Quelle laese. Die Kanal-Ablagen bleiben, wie sie sind (DEV: 7 Gedaechtnisdateien);
+    # ein KONTO, dessen Pfadteil wie ein Kanal anfinge, bekommt ein ``~`` davor – ein Zeichen,
+    # das sonst nie entsteht (gemessen 15.12.: auf DEV und ECHT gibt es kein solches Konto).
+    if ":" not in s and any(out.startswith(p[:-1] + "_") for p in _KANAL_PRAEFIXE):
+        out = "~" + out
     return out
+
+
+def ist_pfad_teil(eintrag: str, fallback: str = "anonymous") -> bool:
+    """Ist ``eintrag`` so, wie ``pfad_teil`` ihn fuer IRGENDEINEN Namen bildet? Ein Kanal-Eintrag
+    (``api_alice``) ist kein Konto-Pfadteil mehr, aber der richtige Pfadteil von ``api:alice``."""
+    if pfad_teil(eintrag, fallback) == eintrag:
+        return True
+    return any(eintrag.startswith(p[:-1] + "_") and pfad_teil(p + eintrag[len(p):], fallback) == eintrag
+               for p in _KANAL_PRAEFIXE)

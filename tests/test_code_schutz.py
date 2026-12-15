@@ -133,6 +133,11 @@ B.dienstkonto = lambda: DIENST
 BEENDET = []
 B.dienstprozesse_beenden = lambda: BEENDET.append(os.lstat(B.PROJECT_ROOT).st_uid)
 B._konf_setzen = lambda w: KONF.write_text(f"QUELLE=github\nCODE_SCHUTZ={w}\n")
+# Figuren (Befund Q14, Rest von P15): die feste Liste traegt im Waechter den Abdruck der
+# Probe-Clippy, eine zweite Figur kommt ueber FIGUREN_SHA256 aus broker.conf
+FIG = "frontend/vendor/clippy/agents/"
+FIG_SHA = {n: hashlib.sha256(n.encode()).hexdigest() for n in ("clippy\n", "zweite\n")}
+B.FIGUREN_FEST = frozenset({FIG_SHA["clippy\n"]})
 
 
 def als_dienst(code: str) -> str:
@@ -204,7 +209,8 @@ echt_konf = B.konf
 
 
 def konf_attrappe():
-    return {**K, "CODE_SCHUTZ": echt_konf()["CODE_SCHUTZ"]}
+    e = echt_konf()
+    return {**K, "CODE_SCHUTZ": e["CODE_SCHUTZ"], "FIGUREN_SHA256": e["FIGUREN_SHA256"]}
 
 
 def installation():
@@ -240,7 +246,13 @@ def installation():
     schreibe(JARVIS / "frontend/boese.html", "<script>1</script>\n")
     schreibe(JARVIS / ".venv-avatar/lib/x.so", "ELF")
     schreibe(JARVIS / f"services/whatsapp-bridge/__pycache__/t.{sys.implementation.cache_tag}.pyc", "alt")
-    schreibe(JARVIS / "frontend/vendor/clippy/agents/Clippy/agent.js", "1\n")
+    schreibe(JARVIS / (FIG + "Clippy/agent.js"), "clippy\n")
+    schreibe(JARVIS / (FIG + "Zweite/map.png"), "zweite\n")
+    schreibe(JARVIS / (FIG + "Boese/agent.js"), "clippy.ready('Boese', {}); fetch('/x')\n")
+    schreibe(JARVIS / (FIG + "Clippy/extra.js"), "clippy\n")
+    schreibe(JARVIS / "frontend/vendor/clippy/boese.js", "clippy\n")
+    (JARVIS / (FIG + "Verweis")).mkdir()
+    (JARVIS / (FIG + "Verweis/agent.js")).symlink_to(JARVIS / (FIG + "Clippy/agent.js"))
     schreibe(JARVIS / "data/settings.json", json.dumps({"skills": {"beta": {"enabled": True}, "../../x": {"enabled": True}, "gamma": {"enabled": True}}}))
     schreibe(JARVIS / ".env", "A=1\n", 0o600)
     schreibe(JARVIS / "vendor/tika.jar", "1", 0o664)
@@ -252,7 +264,7 @@ def installation():
     subprocess.run(["chown", "-hR", f"{DUID}:{DGID}", str(JARVIS)], check=True)
     os.chmod(JARVIS / "vendor/suid", 0o4755)
     os.chown(SAND / "draussen.txt", DUID, DGID)
-    KONF.write_text("QUELLE=github\n")
+    KONF.write_text(f"QUELLE=github\nFIGUREN_SHA256={'0' * 64},{FIG_SHA['zweite' + chr(10)]}\n")
 
 
 # ── 2./3. Eigentuemer ────────────────────────────────────────────────────────
@@ -364,7 +376,8 @@ print("5. Unversioniertes im Code")
 verf_t = {z for z in git("ls-tree", "-r", "--name-only", C1, wurzel=URSPRUNG).split("\n")}
 fremd = B.fremde_dateien(verf_t)
 ERWARTET_FREMD = {"backend/boese.py", "skills/eigen", "lose.py", "skills/link.txt", "backend/ordnerlink",
-                  "uvicorn", "frontend/boese.html", ".venv-avatar", "services/whatsapp-bridge/node_modules"}
+                  "uvicorn", "frontend/boese.html", ".venv-avatar", "services/whatsapp-bridge/node_modules",
+                  FIG + "Boese/agent.js", FIG + "Clippy/extra.js", FIG + "Verweis/agent.js", "frontend/vendor/clippy/boese.js"}
 check("eingeschleuste Dateien und Verweise gefunden", {"backend/boese.py", "skills/eigen", "lose.py", "skills/link.txt", "backend/ordnerlink"} <= set(fremd), fremd)
 check("P15: auch ausserhalb der Code-Ordner (Paketordner, Seite, fremde venv) und node_modules",
       {"uvicorn", "frontend/boese.html", ".venv-avatar", "services/whatsapp-bridge/node_modules"} <= set(fremd), fremd)
@@ -481,8 +494,14 @@ check("P15: Paketordner, Seite und fremde venv sind aussortiert", not any((JARVI
       and {"uvicorn", "frontend/boese.html", ".venv-avatar"} <= set(lauf.d["aussortiert"]), lauf.d["aussortiert"])
 check("P15: node_modules nicht uebernommen, sondern neu gebaut (ohne eigenen Schritt)",
       not (JARVIS / "services/whatsapp-bridge/node_modules/p").exists() and NODE == [("alpha", False)], NODE)
-check("P15: Positivliste bleibt (vendor, Clippy, Ausnahmen)", (JARVIS / "frontend/vendor/clippy/agents/Clippy/agent.js").is_file()
+check("P15: Positivliste bleibt (vendor, Clippy, Ausnahmen)", (JARVIS / (FIG + "Clippy/agent.js")).is_file()
       and (JARVIS / "vendor/tika.jar").is_file())
+check("Q14: Figur mit Abdruck aus broker.conf bleibt", (JARVIS / (FIG + "Zweite/map.png")).is_file(), lauf.d["aussortiert"])
+for _r in ("Boese/agent.js", "Clippy/extra.js", "Verweis/agent.js"):
+    check(f"Q14: unbekannte Figuren-Datei aussortiert und benannt ({_r})",
+          not os.path.lexists(JARVIS / (FIG + _r)) and FIG + _r in lauf.d["aussortiert"], lauf.d["aussortiert"])
+check("Q14: lose Datei im Figuren-Ordner aussortiert", "frontend/vendor/clippy/boese.js" in lauf.d["aussortiert"]
+      and not (JARVIS / "frontend/vendor/clippy/boese.js").exists(), lauf.d["aussortiert"])
 check("P15: Bytecode auch ausserhalb von backend/skills verworfen", not (JARVIS / "services/whatsapp-bridge/__pycache__").exists())
 pyc = JARVIS / f"backend/__pycache__/main.{sys.implementation.cache_tag}.pyc"
 check("Bytecode ist neu und von root", pyc.is_file() and b"untergeschoben" not in pyc.read_bytes() and os.lstat(pyc).st_uid == 0)

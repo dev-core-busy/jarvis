@@ -38,7 +38,8 @@
 #     ports     "443" oder "22,443" oder "8000-8100"; "-" = alle Ports
 #               (bei icmp Pflicht).
 #     ziele     IPv4-Adressen/Netze und DNS-Namen, kommagetrennt; "*" = jedes Ziel.
-#               "alle ... *" wird abgewiesen: das waere kein Filter mehr.
+#               "alle ... *" wird abgewiesen: das waere kein Filter mehr – ebenso
+#               "alle" mit einem Netz kuerzer als /8 (z. B. 0.0.0.0/0).
 #               Namen duerfen "*" enthalten ("*.beispiel.de" = die Namen eine Ebene
 #               darunter: a.beispiel.de, nicht a.b.beispiel.de und nicht beispiel.de
 #               selbst; "*" laeuft nie ueber einen Punkt, Befund Q14 – passt() in
@@ -224,6 +225,11 @@ _laden() {
         # Auch bei blockiere: alles eines Protokolls still zu verwerfen waere der
         # Sperrmodus ohne Protokoll – dafuer gibt es MODUS=sperre
         [[ "$benutzer" != "alle" || "$ziele" != "*" ]] || fehler "Zeile $nr: 'alle' mit Ziel '*' waere kein Filter"
+        # Ein Netz kuerzer als /8 wirkt wie "*" (Befund Q14: 0.0.0.0/0 ging durch) –
+        # dieselbe Grenze wie ALLES_UNTER in backend/ausgang_ki.py
+        if [[ "$benutzer" == "alle" && ",$ziele," =~ /[0-7], ]]; then
+            fehler "Zeile $nr: 'alle' mit einem Netz kuerzer als /8 waere kein Filter"
+        fi
         _ports_pruefen "$ports"
         _ziele_lesen "$ziele"
         wer=""

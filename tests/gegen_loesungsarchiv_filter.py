@@ -29,6 +29,10 @@ TF, TL = "tests/test_loesungsarchiv_filter.py", "tests/test_loesungsarchiv.py"
 
 PROBEN = [
     ("Titel gilt als Name", FI, TF, "(?!(?:Dr|Prof|Dipl|Priv|Med)\\b)", ""),
+    # Q14 (2026-12-15): Titelkette gedeckelt
+    ("Titelkette wieder ungedeckelt (quadratisch)", FI, TF, "_TITEL_MAX = 6\n_PERSON_RE = re.compile(\n    r\"\\b(?P<vor>(?:(?:Herrn?|Frau|Hr\\.)(?: +\" + _TITEL + r\"){0,%d}|(?:Prof\\.|Dr\\.|PD)(?: *\" % _TITEL_MAX\n    + _TITEL + r\"){0,%d}))\" % _TITEL_MAX +",
+     "_TITEL_MAX = 6\n_PERSON_RE = re.compile(\n    r\"\\b(?P<vor>(?:(?:Herrn?|Frau|Hr\\.)(?: +\" + _TITEL + r\")*|(?:Prof\\.|Dr\\.|PD)(?: *\"\n    + _TITEL + r\")*))\" +"),
+    ("Titelkette zu knapp gedeckelt", FI, TF, "_TITEL_MAX = 6\n", "_TITEL_MAX = 3\n"),
     ("Platzhalternamen werden ersetzt", FI, TF, 'if eins in _KEIN_NAME or (zwei or "")', 'if (zwei or "")'),
     ("Mustermann hinter Vorname wird ersetzt", FI, TF, ' or (zwei or "").split(" ")[-1] in _PLATZHALTER', ""),
     ("jedes Nicht-Namenswort dahinter schuetzt den Namen", FI, TF, "in _PLATZHALTER:", "in _KEIN_NAME:"),
@@ -118,9 +122,18 @@ PROBEN = [
 ]
 
 
-def lauf(baum: Path, test: str) -> tuple[int, int]:
-    r = subprocess.run([sys.executable, str(baum / test)], cwd=baum, capture_output=True, text=True,
-                       timeout=300, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+# Frist je Lauf: die Laufzeit-Proben (P4) brauchen mit zurueckgedrehtem Fix rund 300 s
+# CPU – die alte Frist von 300 s riss knapp, und der Harness brach mit einem Traceback ab
+# (Q14, 2026-12-15). Eine Ueberschreitung ist kein Biss, aber auch kein Absturz.
+FRIST_S = 900
+
+
+def lauf(baum: Path, test: str) -> tuple[int | None, int]:
+    try:
+        r = subprocess.run([sys.executable, str(baum / test)], cwd=baum, capture_output=True, text=True,
+                           timeout=FRIST_S, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+    except subprocess.TimeoutExpired:
+        return None, -1
     m = re.search(r"Ergebnis: (\d+)/(\d+)", r.stdout)
     return r.returncode, (int(m.group(2)) - int(m.group(1)) if m else -1)
 

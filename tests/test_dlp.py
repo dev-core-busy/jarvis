@@ -336,12 +336,16 @@ class _Kanal:
     def __init__(self):
         self.aufrufe = []
         self.original = ""
+        self.html = ""
 
     def __getattr__(self, op):
         def f(*a, **kw):
             self.aufrufe.append((op, a, kw))
             if op == "lesen":
-                return mc.MailNachricht(text=self.original)
+                # Wie die echten Kanaele: Rumpf ueber _text_setzen (setzt auch ``vollstaendig``)
+                n = mc.MailNachricht()
+                mc._text_setzen(n, self.html, self.original)
+                return n
             return "ok"
         return f
 
@@ -367,6 +371,41 @@ pruefe(_verw and not [x for x in _k.aufrufe if x[0] == "weiterleiten"],
 _k.original = "Termin morgen um 10"
 _c.weiterleiten("id2", ["a@beispiel.de"], "fyi")
 pruefe(bool([x for x in _k.aufrufe if x[0] == "weiterleiten"]), "Positivkontrolle: harmlose Mail wird weitergeleitet")
+
+
+def _weitergeleitet(html, text="", sichtbar=None):
+    """Wird eine Nachricht weitergeleitet? ``sichtbar``: Ersatz fuer mail_sichtbar.aus_html."""
+    from backend import mail_sichtbar as _ms
+    _k.aufrufe.clear()
+    _k.html, _k.original = html, text
+    alt = _ms.aus_html
+    if sichtbar is not None:
+        _ms.aus_html = sichtbar
+    try:
+        _c.weiterleiten("id3", ["a@beispiel.de"], "fyi")
+    except mc.MailFehler:
+        pass
+    finally:
+        _ms.aus_html, _k.html = alt, ""
+    return bool([x for x in _k.aufrufe if x[0] == "weiterleiten"])
+
+
+# Befund Q14: weitergeleitet wird das GANZE Original – geprueft werden muss es auch ganz
+from backend import mail_sichtbar as _ms  # noqa: E402
+pruefe(_weitergeleitet("<p>Termin morgen</p><p>um 10</p>"), "Positivkontrolle: harmlose HTML-Mail wird weitergeleitet")
+pruefe(not _weitergeleitet('<p>Termin morgen</p><div style="display:none">Neues Kennwort: Sommer2026!</div>'),
+       "Q14: Kennwort im VERSTECKTEN Text verhindert die Weiterleitung")
+pruefe(not _weitergeleitet("<p>x</p>", sichtbar=lambda h: _ms.Ergebnis(zurueckgehalten=True)),
+       "Q14: zurueckgehaltene Mail (Text nicht pruefbar) wird nicht weitergeleitet")
+pruefe(not _weitergeleitet("<p>x</p>", sichtbar=lambda h: _ms.Ergebnis(text="Termin", gekuerzt=True)),
+       "Q14: nur angelesene (gekuerzte) Mail wird nicht weitergeleitet")
+pruefe(not _weitergeleitet("<p>x</p>", sichtbar=lambda h: _ms.Ergebnis(text="Termin", verborgen="v" * _ms.VERBORGEN_MAX)),
+       "Q14: abgeschnittener versteckter Text gilt als nicht geprueft")
+pruefe(_weitergeleitet("<p>x</p>", sichtbar=lambda h: _ms.Ergebnis(text="Termin", verborgen="v" * (_ms.VERBORGEN_MAX - 1))),
+       "Positivkontrolle: versteckter Text knapp unter der Grenze gilt als geprueft")
+import dataclasses as _dc  # noqa: E402
+pruefe("vollstaendig" in {f.name for f in _dc.fields(mc.MailNachricht)}
+       and not mc.MailNachricht().vollstaendig, "Q14: eine Nachricht ohne _text_setzen gilt als nicht geprueft")
 
 print("[C4] Jira")
 try:

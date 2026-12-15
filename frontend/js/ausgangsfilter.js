@@ -847,7 +847,8 @@
         // von einem INTERNEN Modell, jede Zeile vom Skript geprueft. Gespeichert
         // wird hier nie: "In die Tabelle uebernehmen" ersetzt nur die Bearbeitung,
         // angewandt wird wie immer mit Freigabe-Code. Je gueltigem Vorschlag ein
-        // Kaestchen (vorbelegt an); eine Teilauswahl baut und prueft der Server.
+        // Kaestchen (vorbelegt an, ausser bei Freigaben, die etwas oeffnen); eine
+        // Teilauswahl baut und prueft der Server.
         _kiWahl: {},
 
         kiAnalyse: function () {
@@ -865,7 +866,10 @@
                 .then(function (d) {
                     self._ki = d;
                     self._kiWahl = {};
-                    ((d && d.vorschlaege) || []).forEach(function (v) { if (v.gueltig) self._kiWahl[v.nr] = true; });
+                    // Vorab angehakt nur, was nichts Neues oeffnet (Befund Q14): eine neue
+                    // oder erweiterte Freigabe waehlt der Administrator selbst. Fehlt die
+                    // Angabe (alter Server), ist nichts vorab angehakt.
+                    ((d && d.vorschlaege) || []).forEach(function (v) { if (v.gueltig && v.oeffnet === false) self._kiWahl[v.nr] = true; });
                     self._kiZeigen(d);
                     self._kiLaeuft = false;
                     if (knopf) knopf.disabled = false;

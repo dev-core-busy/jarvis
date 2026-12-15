@@ -340,6 +340,32 @@ check("unbekannte Nutzung: Entfernen mindestens mittel",
       ki.vorschlaege_anwenden(TEXT, [{"aktion": "entfernen", "zeile": 4}], status(zaehler_zur_konf=False))[0][0]["risiko"]
       in ("mittel", "hoch"))
 
+# Befund Q14: ein Netz kuerzer als /8 gilt wie "*"; was etwas oeffnet, ist markiert
+q0, _ = ki.vorschlaege_anwenden(TEXT, [{"aktion": "hinzufuegen", "neu": "erlaube jarvis tcp 1-65535 0.0.0.0/0",
+                                        "risiko": "niedrig"},
+                                       {"aktion": "hinzufuegen", "neu": "erlaube jarvis tcp 443 0.0.0.0/1"},
+                                       {"aktion": "hinzufuegen", "neu": "erlaube jarvis tcp 443 172.16.0.0/8"}], status())
+check("Q14: neue Freigabe auf 0.0.0.0/0 ist hoch (wie *)", len(q0) == 3 and q0[0]["gueltig"] and q0[0]["risiko"] == "hoch",
+      str(q0[:1]))
+check("Q14: auch /1 ist hoch", len(q0) == 3 and q0[1]["risiko"] == "hoch", str(q0[1:2]))
+check("Q14: Positivkontrolle: /8 bleibt mittel (Grenze nicht zu weit)", len(q0) == 3 and q0[2]["risiko"] == "mittel",
+      str(q0[2:]))
+check("Q14: breite() wertet /0 auf der Zielachse wie *",
+      ki.breite(ki.zeile_lesen("erlaube jarvis tcp 443 0.0.0.0/0"))["ziel"] == 3
+      and ki.breite(ki.zeile_lesen("erlaube jarvis tcp 443 10.0.0.0/8"))["ziel"] == 2)
+QT = "MODUS=sperre\nerlaube jarvis tcp 22 0.0.0.0/0\nerlaube jarvis tcp 443 10.0.0.0/8\n"
+qb = ki.befunde(dict(broker.freigaben_lesen(QT), text=QT, zaehler_zur_konf=False), JETZT)
+check("Q14: Befund ziel_alle bei 0.0.0.0/0, nicht breites_netz", "ziel_alle" in arten(qb, 2)
+      and "breites_netz" not in arten(qb, 2), str(qb))
+check("Q14: 0.0.0.0/0 auf Port 22 gilt als Internet ausser 443", "internet_nicht_443" in arten(qb, 2), str(qb))
+check("Q14: Positivkontrolle: /8 bleibt breites_netz, nicht ziel_alle", "breites_netz" in arten(qb, 3)
+      and "ziel_alle" not in arten(qb, 3), str(qb))
+check("Q14: oeffnet = neue/erweiterte Freigabe (6, 7, Blockade -> Freigabe)",
+      v[6].get("oeffnet") is True and v[7].get("oeffnet") is True and bool(bb) and bb[0].get("oeffnet") is True,
+      str([v[6].get("oeffnet"), v[7].get("oeffnet"), bb and bb[0].get("oeffnet")]))
+check("Q14: oeffnet NICHT bei Entfernen, Verengen, Blockade (1, 4, 5, 12)",
+      all(v[n].get("oeffnet") is False for n in (1, 4, 5, 12)), str([v[n].get("oeffnet") for n in (1, 4, 5, 12)]))
+
 # ── [5] Neuer Text ─────────────────────────────────────────────────────────
 print("[5] Neuer Text nur aus gueltigen Vorschlaegen")
 neu = ki.text_bauen(TEXT, vs)

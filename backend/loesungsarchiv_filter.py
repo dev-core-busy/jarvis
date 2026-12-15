@@ -67,8 +67,14 @@ Frau Titel Anrede Watson Web""".split())
 _PLATZHALTER = frozenset("Name Namen Nachname Muster Mustermann Musterfrau".split())
 
 _TITEL = r"(?:Prof\.|Dr\.|PD|Priv\.-Doz\.|Dipl\.-[A-Z][a-zä]+\.|med\.|dent\.|rer\.|nat\.|h\.\s?c\.)"
+# ⚠ DIE TITELKETTE IST GEDECKELT (Befund Q14, 2026-12-15): mit ``*`` frass sie ab JEDEM
+# „Dr." alle folgenden Titel und setzte nach dem Fehlschlag an der naechsten Stelle neu an –
+# quadratisch (``Dr. `` x 10.000 = 28 s, die Eingabe sind Modellausgaben). Mehr als
+# ``_TITEL_MAX`` Titel hintereinander traegt kein Name („Prof. Dr. med. Dr. h. c.").
+_TITEL_MAX = 6
 _PERSON_RE = re.compile(
-    r"\b(?P<vor>(?:(?:Herrn?|Frau|Hr\.)(?: +" + _TITEL + r")*|(?:Prof\.|Dr\.|PD)(?: *" + _TITEL + r")*))"
+    r"\b(?P<vor>(?:(?:Herrn?|Frau|Hr\.)(?: +" + _TITEL + r"){0,%d}|(?:Prof\.|Dr\.|PD)(?: *" % _TITEL_MAX
+    + _TITEL + r"){0,%d}))" % _TITEL_MAX +
     r" +" + _ZUSATZ + r"(?P<eins>" + _NAME + r"|[A-Z]\.(?= +[A-ZÄÖÜ][a-zäöüß]))"
     r"(?: +(?P<zwei>" + _ZUSATZ + _NAME + r"))?(?:/" + _NAME + r")*")
 

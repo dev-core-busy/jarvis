@@ -65,6 +65,9 @@ VERFAELSCHUNGEN = [
      "            box.innerHTML = h;\n            box.style.display = '';\n            this._kiKnopfStand();\n",
      "            box.innerHTML = h;\n            box.style.display = '';\n            this._kiKnopfStand();\n"
      "            box.querySelectorAll('input.af-ki-wahl').forEach(function (c) { c.checked = true; });\n"),
+    # Befund Q14: was etwas oeffnet, ist nicht vorab angehakt
+    ("Vorauswahl auch fuer neue Freigaben", "if (v.gueltig && v.oeffnet === false) self._kiWahl", "if (v.gueltig) self._kiWahl"),
+    ("Vorauswahl bei fehlender Angabe", "if (v.gueltig && v.oeffnet === false) self._kiWahl", "if (v.gueltig && v.oeffnet !== true) self._kiWahl"),
 ]
 
 

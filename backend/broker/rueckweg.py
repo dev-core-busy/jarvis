@@ -472,7 +472,7 @@ def _code_ablegen(rev: str, ziel: Path) -> None:
     entpackt root mit dem Filter "data" (keine absoluten Pfade, kein Verlassen des
     Ordners, keine Geraete, keine setuid-Bits)."""
     r = subprocess.run(
-        ["git", *cs.GIT_SICHER, "-C", str(PROJECT_ROOT), "archive", "--format=tar", rev]
+        ["git", *cs.GIT_SICHER, *cs.treiber_aus(PROJECT_ROOT), "-C", str(PROJECT_ROOT), "archive", "--format=tar", rev]
         if _schutz_an() else
         ["runuser", "-u", cs.dienstkonto().pw_name, "--", "git", *cs.GIT_SICHER, "-C", str(PROJECT_ROOT),
          "archive", "--format=tar", rev],

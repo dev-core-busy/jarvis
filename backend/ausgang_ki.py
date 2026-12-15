@@ -81,6 +81,20 @@ def _netz(ziel: str):
         return None
 
 
+# Ein Netz kuerzer als /8 gilt wie "*" (Befund Q14): 0.0.0.0/0 wurde als "breites
+# Netz" nur "mittel" gewertet, waehrend "*" "hoch" war – und mit zwei /1 ginge
+# dasselbe in zwei Zeilen. ausgang.sh weist "alle" mit einem solchen Netz ab wie mit "*".
+ALLES_UNTER = 8
+
+
+def _wie_alle(ziel: str) -> bool:
+    """Ziel "*" oder ein Netz kuerzer als /ALLES_UNTER."""
+    if ziel == "*":
+        return True
+    n = _netz(ziel)
+    return n is not None and n.prefixlen < ALLES_UNTER
+
+
 def _ist_name(ziel: str) -> bool:
     return bool(re.search(r"[A-Za-z]", ziel)) and _netz(ziel) is None
 
@@ -91,7 +105,7 @@ def breite(f: dict) -> dict:
     wer = 3 if b == "alle" else (1 if "*" in b else 0)
     ziel = 0
     for z in str(f.get("ziele", "")).split(","):
-        if z == "*":
+        if _wie_alle(z):
             ziel = 3
             continue
         n = _netz(z)
@@ -230,16 +244,16 @@ def befunde(st: dict, jetzt: float | None = None) -> list[dict]:
             ziele = str(f.get("ziele") or "").split(",")
             if f.get("benutzer") == "alle":
                 aus.append({"art": "alle_benutzer", "zeile": nr, "text": text})
-            if "*" in ziele:
+            if any(_wie_alle(z) for z in ziele):
                 aus.append({"art": "ziel_alle", "zeile": nr, "text": text})
             for z in ziele:
                 netz = _netz(z)
-                if netz is not None and netz.prefixlen < 24 and z != "*":
+                if netz is not None and netz.prefixlen < 24 and not _wie_alle(z):
                     aus.append({"art": "breites_netz", "zeile": nr, "wert": z, "text": text})
             if f.get("ports") == "-" and f.get("proto") != "icmp":
                 aus.append({"art": "alle_ports", "zeile": nr, "text": text})
             if (f.get("proto") in ("tcp", "udp/tcp") and f.get("ports") not in ("443", "-")
-                    and ("*" in ziele or any(_ist_name(z) for z in ziele))):
+                    and (any(_wie_alle(z) for z in ziele) or any(_ist_name(z) for z in ziele))):
                 aus.append({"art": "internet_nicht_443", "zeile": nr, "wert": f.get("ports"), "text": text})
             if namen_aktiv:
                 for z in ziele:
@@ -475,6 +489,10 @@ def vorschlaege_anwenden(text: str, roh: list[dict], st: dict) -> tuple[list[dic
         vom_modell = v.get("risiko") if v.get("risiko") in RISIKEN else "niedrig"
         e["risiko"] = max(rechnung, vom_modell, key=RISIKEN.index)
         e["genutzt"] = genutzt
+        # Oeffnet der Vorschlag etwas Neues? Dann ist er in der Oberflaeche NICHT
+        # vorab angehakt (Befund Q14) – eine neue Freigabe waehlt der Administrator selbst.
+        e["oeffnet"] = bool(neu is not None and neu["wort"] == "erlaube"
+                            and _weiter(neu, alt if aktion == "ersetzen" else None))
     return aus, text_bauen(text, aus)
 
 

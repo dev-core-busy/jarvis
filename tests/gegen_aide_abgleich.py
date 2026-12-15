@@ -506,6 +506,13 @@ PROBEN = [
     ("Einzeln: ohne Pruefung des Abgleichs",
      "        abgelehnt = _offen_pruefen(z, kennung)\n        if abgelehnt:\n            return abgelehnt\n        # Die KI-Pruefung",
      "        # Die KI-Pruefung", 1),
+    # Befund Q14: Groessen-Zweig des AppArmor-Cache nur bei belegtem Kernelwechsel
+    ("Q14: Kernelwechsel nicht verlangt",
+     '    if os.path.dirname(pfad) not in k.get("neu_im_bericht", ()):\n        return None     # kein Kernelwechsel',
+     '    if False:\n        return None     # kein Kernelwechsel', 1),
+    ("Q14: neu_im_bericht nimmt alle Pfade", '    return frozenset(e.get("pfad", "") for e in eintraege if e.get("art") == "neu")',
+     '    return frozenset(e.get("pfad", "") for e in eintraege)', 1),
+    ("Q14: Abgleich setzt neu_im_bericht nicht", '    k["neu_im_bericht"] = _neu_im_bericht(b["eintraege"])\n', "", 1),
     # Befund Q6 (2026-12-14): Bericht gegen Datei, Freigabe-Code, Mail
     ("Q6: Bericht egal", "        abweichung = _berichtet_passt(o, gemessen)\n", '        abweichung = ""\n', 1),
     ("Q6: Inhalt egal", '    if sha and (gemessen[0] != "f" or gemessen[1] != sha):', "    if False:", 1),

@@ -2204,7 +2204,8 @@ try:
 
     def kk9d():
         # frischer Kontext je Fall: der Cache-Ordner wird je Abgleich gemerkt
-        return dict(kk9c, basis=dict(BAS9C, versionen={"lo-common": "26.8", "nr-pkg": "1.0"}), dpkg_seit_basis=True)
+        return dict(kk9c, basis=dict(BAS9C, versionen={"lo-common": "26.8", "nr-pkg": "1.0"}), dpkg_seit_basis=True,
+                    neu_im_bericht=frozenset({K_ORDNER}))
 
     def g9d(art, pfad, typ="f", kk=None):
         attrs = {"neu": typ + "++++++++++++++++++", "geaendert": typ + " >b... mc..H.. ."}[art]
@@ -2258,6 +2259,35 @@ try:
     cache_k(uebersetzung(NR_TXT) + b"0" * 36 + b"\n", pfad=NR_CACHE)
     pruefe("Uebersetzung nicht reproduzierbar" in (g9d("neu", NR_CACHE) or ""),
            "Kernel: nicht reproduzierbare Uebersetzung mit passender Groesse erklaert (%r)" % g9d("neu", NR_CACHE))
+    # Befund Q14: ohne Beleg fuer einen Kernelwechsel (Ordner im Bericht NEU) gilt der Groessen-Zweig nicht
+    ohne_wechsel = dict(kk9d(), neu_im_bericht=frozenset())
+    pruefe(g9d("neu", NR_CACHE, kk=ohne_wechsel) is None,
+           "Q14: nicht reproduzierbar, aber Ordner nicht neu im Bericht (kein Kernelwechsel) – NICHT erklaert")
+    pruefe(g9d("geaendert", NR_CACHE, kk=ohne_wechsel) is None,
+           "Q14: geaenderte Cache-Datei ohne Kernelwechsel mit passender Groesse – NICHT erklaert")
+    fehlt = dict(kk9d())
+    fehlt.pop("neu_im_bericht", None)
+    pruefe(g9d("neu", NR_CACHE, kk=fehlt) is None, "Q14: ohne Angabe zum Bericht nichts erklaert (fail-closed)")
+    cache_k(uebersetzung(PROF_TXT), pfad=K_CACHE)
+    pruefe((g9d("geaendert", K_CACHE, kk=ohne_wechsel) or "").startswith("AppArmor-Cache"),
+           "Q14: Positivkontrolle: nachgerechnete Uebersetzung bleibt auch ohne Kernelwechsel erklaert")
+    pruefe(A._neu_im_bericht([{"art": "neu", "pfad": "/a"}, {"art": "geaendert", "pfad": "/b"},
+                              {"art": "entfernt", "pfad": "/c"}]) == {"/a"},
+           "Q14: _neu_im_bericht nimmt nur die NEUEN Pfade")
+    import ast as _ast, inspect as _inspect
+    import textwrap as _tw
+    _baum = _ast.parse(_tw.dedent(_inspect.getsource(A.abgleichen)))
+    _zuw, _schleife = None, None
+    for _n in _ast.walk(_baum):
+        if (isinstance(_n, _ast.Assign) and len(_n.targets) == 1 and isinstance(_n.targets[0], _ast.Subscript)
+                and _ast.unparse(_n.targets[0]) == "k['neu_im_bericht']"
+                and _ast.unparse(_n.value) == "_neu_im_bericht(b['eintraege'])"):
+            _zuw = _n.lineno
+        if (isinstance(_n, _ast.For) and any(isinstance(c, _ast.Call) and getattr(c.func, "id", "") == "einteilen"
+                                             for c in _ast.walk(_n))):
+            _schleife = _n.lineno if _schleife is None else min(_schleife, _n.lineno)
+    pruefe(_zuw is not None and _schleife is not None and _zuw < _schleife,
+           "Q14: abgleichen setzt neu_im_bericht aus dem Bericht VOR der Einteilung (Zeile %r < %r)" % (_zuw, _schleife))
     cache_k(uebersetzung(NR_TXT) + b"0" * 4000, pfad=NR_CACHE)
     pruefe(g9d("neu", NR_CACHE) is None, "Kernel: nicht reproduzierbar, Groesse weicht ueber 1 % ab – NICHT erklaert")
     cache_k(uebersetzung(PROF_TXT)[:-1] + b"X", pfad=K_CACHE)

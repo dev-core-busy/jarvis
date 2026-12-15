@@ -59,8 +59,8 @@ function analyse(teil) {
         befunde: [{ art: 'ungenutzt', zeile: 3, wert: 50, text: 'erlaube _apt tcp 443 *' },
                   { art: 'verwurf', zeile: null, wert: 12, text: 'jarvis tcp 8443 → 1 dienst.beispiel.de' }],
         vorschlaege: [
-            { nr: 1, aktion: 'entfernen', zeile: 3, alt: 'erlaube _apt tcp 443 *', neu: '', grund: 'ungenutzt', gueltig: true, fehler: '', risiko: 'niedrig' },
-            { nr: 2, aktion: 'hinzufuegen', zeile: null, alt: '', neu: 'erlaube jarvis tcp 8443 dienst.beispiel.de', grund: '<b>Verwurf</b>', gueltig: true, fehler: '', risiko: 'mittel' },
+            { nr: 1, aktion: 'entfernen', zeile: 3, alt: 'erlaube _apt tcp 443 *', neu: '', grund: 'ungenutzt', gueltig: true, fehler: '', risiko: 'niedrig', oeffnet: false },
+            { nr: 2, aktion: 'hinzufuegen', zeile: null, alt: '', neu: 'erlaube jarvis tcp 8443 dienst.beispiel.de', grund: '<b>Verwurf</b>', gueltig: true, fehler: '', risiko: 'mittel', oeffnet: false },
             { nr: 3, aktion: 'hinzufuegen', zeile: null, alt: '', neu: 'erlaube nix tcp 1 a.de', grund: 'x', gueltig: false, fehler: 'skript', meldung: 'Benutzer unbekannt', risiko: 'hoch' }],
         neu_text: NEU, neu_gueltig: true, neu_fehler: '', ki_fehler: ''
     }, teil || {});
@@ -260,6 +260,25 @@ const zeilenText = (w) => w.Ausgangsfilter._rechnen.zusammensetzen(w.Ausgangsfil
     check('Analyse dem Server unbekannt: Meldung, Tabelle bleibt',
           r1 === false && box(s.w).textContent.indexOf('neu analysieren') >= 0 && zeilenText(s.w).indexOf('8443') < 0);
     check('danach Knopf wieder frei', knopf().disabled === false);
+    s.w.close();
+
+    console.log('\n── 3c. Vorauswahl: was etwas oeffnet, ist nicht angehakt (Befund Q14)');
+    const vs3c = analyse().vorschlaege.map(v => Object.assign({}, v));
+    vs3c[1].oeffnet = true;
+    s = await seite(analyse({ vorschlaege: vs3c }));
+    await s.w.Ausgangsfilter.kiAnalyse();
+    check('Positivkontrolle: oeffnet nichts -> vorab angehakt', !!k1() && k1().checked === true);
+    check('neue Freigabe (oeffnet) -> NICHT vorab angehakt', !!k2() && k2().checked === false);
+    check('… Uebernehmen nimmt nur das Angehakte', JSON.stringify(s.w.Ausgangsfilter._kiGewaehlt()) === '[1]',
+          JSON.stringify(s.w.Ausgangsfilter._kiGewaehlt()));
+    k2().click();
+    check('… von Hand anhakbar', k2().checked === true && JSON.stringify(s.w.Ausgangsfilter._kiGewaehlt()) === '[1,2]');
+    s.w.close();
+    const vsAlt = analyse().vorschlaege.map(v => { const c = Object.assign({}, v); delete c.oeffnet; return c; });
+    s = await seite(analyse({ vorschlaege: vsAlt }));
+    await s.w.Ausgangsfilter.kiAnalyse();
+    check('Angabe fehlt (alter Server): nichts vorab angehakt', !!k1() && k1().checked === false && k2().checked === false
+          && knopf().disabled === true);
     s.w.close();
 
     console.log('\n── 4. Fehler');

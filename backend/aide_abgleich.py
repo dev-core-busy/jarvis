@@ -1517,7 +1517,10 @@ def _aa_profil_paket(name: str, k: dict) -> str | None:
 # nicht reproduzierbar (DEV: lightdm-guest-session, usr.bin.evince – zweimal
 # uebersetzt, zwei Ergebnisse). Dort gilt die Datei nur, wenn sich zwei
 # Uebersetzungen nachweislich selbst unterscheiden und ihre Groesse um
-# hoechstens 1 % von der Uebersetzung abweicht (evince: 544 von 4,2 MB).
+# hoechstens 1 % von der Uebersetzung abweicht (evince: 544 von 4,2 MB) – und
+# NUR, wenn der Ordner des laufenden Kernels im selben Bericht NEU ist (Befund
+# Q14: ohne diesen Beleg fuer einen Kernelwechsel erklaerte der Zweig jede
+# geaenderte Cache-Datei mit passender Groesse, jederzeit).
 # GRENZE: fuer diese Profile ist der Inhalt nicht belegt, nur plausibel.
 APPARMOR_PARSER = "/usr/sbin/apparmor_parser"
 _AA_ORDNER = re.compile(r"^/var/cache/apparmor/[0-9a-f]{8}\.[0-9]+$")
@@ -1559,6 +1562,8 @@ def _aa_uebersetzt(pfad: str, name: str, k: dict) -> str | None:
         return None
     if a == ist:
         return "AppArmor-Cache des Profils aus %s (neuer Kernel, Uebersetzung nachgerechnet)" % paket
+    if os.path.dirname(pfad) not in k.get("neu_im_bericht", ()):
+        return None     # kein Kernelwechsel belegt: nur die nachgerechnete Uebersetzung zaehlt
     b = _aa_parser(["-QK", "-S", profil])
     if not b or b == a:
         return None
@@ -2076,6 +2081,12 @@ def _serverlauf(art: str, typ: str, pfad: str, k: dict) -> str | None:
     if typ == "f" and art != "entfernt" and pfad.startswith((AUDIT_REGELN, "/var/log/audit/")):
         return _audit_erklaert(art, pfad, k)
     return _einheit_erklaert(art, typ, pfad, k)
+
+
+def _neu_im_bericht(eintraege: list) -> frozenset:
+    """Pfade, die der Bericht als NEU fuehrt (Beleg fuer einen Kernelwechsel beim
+    AppArmor-Cache, ``_aa_uebersetzt``)."""
+    return frozenset(e.get("pfad", "") for e in eintraege if e.get("art") == "neu")
 
 
 def _aimouse_quelle_signiert(eintraege: list, k: dict) -> bool:
@@ -2685,6 +2696,7 @@ def abgleichen() -> dict:
     kb = k.get("kopie") or {}
     if kb:
         z["kopie"] = kb.get("info") or ("nicht verwendet: " + str(kb.get("grund", "")))
+    k["neu_im_bericht"] = _neu_im_bericht(b["eintraege"])
     k["aimouse_quelle_signiert"] = _aimouse_quelle_signiert(b["eintraege"], k)
     offen, z["vermerkt"], z["ki_frei"], urteile = [], [], [], _ki_urteile_lesen()
     z["angenommen"], angenommen = [], _angenommen_lesen()

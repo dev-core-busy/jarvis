@@ -107,6 +107,16 @@ VERFAELSCHUNGEN = [
      '    text_neu = text_bauen(basis, teil)\n', '    text_neu = text_bauen(basis, vorschlaege)\n'),
     (KI, "Analyse speichert selbst",
      '{"aktion": "pruefen", "by": user, "text": text}', '{"aktion": "speichern", "by": user, "text": text}'),
+    # Befund Q14: /0 wie "*", Vorauswahl nur ohne Oeffnen
+    (KI, "Netz kuerzer als /8 nicht wie *", "    return n is not None and n.prefixlen < ALLES_UNTER\n",
+     "    return False\n"),
+    (KI, "Grenze zu weit (/8 wie *)", "ALLES_UNTER = 8\n", "ALLES_UNTER = 9\n"),
+    (KI, "breite() ohne /0", "        if _wie_alle(z):\n            ziel = 3", '        if z == "*":\n            ziel = 3'),
+    (KI, "Befund ziel_alle nur fuer *", "            if any(_wie_alle(z) for z in ziele):\n",
+     '            if "*" in ziele:\n'),
+    (KI, "/0 auch als breites Netz gemeldet", "netz.prefixlen < 24 and not _wie_alle(z):", 'netz.prefixlen < 24 and z != "*":'),
+    (KI, "oeffnet immer falsch", '        e["oeffnet"] = bool(neu is not None', '        e["oeffnet"] = False and bool(neu is not None'),
+    (KI, "oeffnet auch fuer Blockaden", 'and neu["wort"] == "erlaube"\n                            and _weiter(', 'and _weiter('),
 ]
 
 

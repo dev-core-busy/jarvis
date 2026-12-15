@@ -133,6 +133,30 @@ for name, t in {"a-": "a-" * 40_000, "a.": "a." * 40_000, "Ab-": "Ab-" * 26_000,
     f.saeubern(t)
     d = time.process_time() - t0
     check(f"saeubern {name!r} x {len(t)}: {d:.2f} s", d < 2, f"{d:.2f}")
+
+
+# Q14 (2026-12-15): die Titelkette in ``_PERSON_RE`` lief quadratisch (``Dr. `` x 10.000 = 28 s).
+# Gemessen wird der FAKTOR bei vierfacher Laenge (linear ~4, quadratisch ~16), je Laenge das
+# Minimum aus fuenf Laeufen – keine feste Sekundenzahl.
+def _rechenzeit(text):
+    beste = None
+    for _ in range(5):
+        t0 = time.process_time()
+        f.saeubern(text)
+        d = time.process_time() - t0
+        beste = d if beste is None else min(beste, d)
+    return max(beste, 1e-4)
+
+
+for muster in ("Dr. ", "Herr Prof. "):
+    kurz_, lang_ = _rechenzeit(muster * 1_500), _rechenzeit(muster * 6_000)
+    check(f"Titelkette {muster!r}: vierfache Laenge kostet {lang_ / kurz_:.1f}-fach (hoechstens 8)",
+          lang_ / kurz_ < 8, f"{kurz_:.3f} s -> {lang_:.3f} s")
+treffer("person", "Bitte Herr Prof. Dr. med. Dr. h. c. PD Beispiel anrufen", ["Beispiel"])
+treffer("person", "Bitte Dr. med. dent. rer. nat. h.c. Prof. PD Beispiel anrufen", ["Beispiel"])
+# Sechs Titel ohne Stelle, an der der Ausdruck neu ansetzen kann (kein Prof./Dr./PD darin):
+# nur diese Kette misst die Deckelung selbst
+treffer("person", "Bitte Frau Dipl.-Ing. med. dent. rer. nat. h.c. Beispiel anrufen", ["Beispiel"])
 treffer("mail", "Bitte an max.muster@klinik-x.de, danke", ["max.muster@klinik-x.de"])
 treffer("kennwort", "Das Admin-Passwort: Abc#1234 gilt", ["Abc#1234"], ["Admin-Passwort"])
 

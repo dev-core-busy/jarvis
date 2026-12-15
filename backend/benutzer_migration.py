@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from backend.benutzer import _KANAL_PRAEFIXE, norm_user, pfad_teil
+from backend.benutzer import _KANAL_PRAEFIXE, ist_pfad_teil, norm_user, pfad_teil
 
 PROJECT_ROOT = Path(__file__).parent.parent
 DATA = PROJECT_ROOT / "data"
@@ -443,7 +443,7 @@ def finde() -> Befund:
                 praefix_verdacht = any(
                     e.lower().startswith(pre) and len(e) > len(pre)
                     for pre in b.praefixe)
-                if pfad_teil(e, a.fallback) != e:
+                if not ist_pfad_teil(e, a.fallback):
                     b.unzuordenbar.append((a.name, e))
                 elif praefix_verdacht:
                     b.unzuordenbar.append(

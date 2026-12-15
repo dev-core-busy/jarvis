@@ -717,7 +717,7 @@ if not 0 < a < e:
 for rc, soll in ((3, True), (0, False), (1, False)):
     log = SAND / "chown.log"
     log.write_text("")
-    stub = (f'CODE_DIR={PAKET}; JARVIS_DIR={JARVIS}\npython3() {{ return {rc}; }}\nchown() {{ echo "$@" >> {log}; }}\n'
+    stub = (f'CODE_DIR={PAKET}; JARVIS_DIR={JARVIS}\npython3() {{ return {rc}; }}\ncode_py() {{ return {rc}; }}\nchown() {{ echo "$@" >> {log}; }}\n'
             'systemctl() { echo dienst; }\nid() { return 0; }\nfind() { echo x; }\n')
     subprocess.run(["bash", "-c", stub + roh[a:e]], capture_output=True)
     check(f"Code-Schutz meldet {rc}: chown auf den Dienst {'laeuft' if soll else 'unterbleibt'}", ("-R" in log.read_text()) is soll, log.read_text())

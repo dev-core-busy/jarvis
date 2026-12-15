@@ -70,7 +70,8 @@ MODULE=(
 
 # Der Interpreter, den `shell_execute` per `python3 <datei>` startet – nicht der
 # des venv. Über PATH aufgelöst, damit das Skript dieselbe Datei prüft, die der
-# Agent später ausführt.
+# Agent später ausführt. Jeder Aufruf mit -I (Befund Q2): als root ohne -I stünde
+# das Arbeitsverzeichnis vorn in sys.path, eine json.py dort liefe als root.
 PY="$(command -v python3 || true)"
 if [[ -z "$PY" ]]; then
     echo "✗ python3 nicht gefunden – Abbruch." >&2
@@ -81,15 +82,15 @@ fi
 # und andere Rechte, ein Import kann allein daran scheitern. Ohne ihn (Systeme
 # ohne getrennten Betrieb) genügt der eigene Kontext.
 if id "$SANDBOX_USER" &>/dev/null && [[ "$(id -u)" == "0" ]]; then
-    pruefe() { runuser -u "$SANDBOX_USER" -- "$PY" -c "import $1" 2>/dev/null; }
+    pruefe() { runuser -u "$SANDBOX_USER" -- "$PY" -I -c "import $1" 2>/dev/null; }
     ALS="als $SANDBOX_USER"
 else
-    pruefe() { "$PY" -c "import $1" 2>/dev/null; }
+    pruefe() { "$PY" -I -c "import $1" 2>/dev/null; }
     ALS="als $(id -un)"
 fi
 
 echo "Interpreter der Agent-Shell: $PY  (geprüft $ALS)"
-echo "$("$PY" -V 2>&1)"
+echo "$("$PY" -I -V 2>&1)"
 echo
 
 FEHLEND_PIP=()
@@ -126,19 +127,19 @@ fi
 # numpy-Stand VOR der Installation festhalten. pandas/matplotlib bringen eine
 # numpy-Anforderung mit; wird die vorhandene (apt-)Version ersetzt, muss man das
 # SEHEN – auf einer VM ohne AVX/SSE4.2 ist ein numpy-Sprung nicht harmlos.
-NUMPY_VOR="$("$PY" -c 'import numpy; print(numpy.__version__)' 2>/dev/null || echo '-')"
+NUMPY_VOR="$("$PY" -I -c 'import numpy; print(numpy.__version__)' 2>/dev/null || echo '-')"
 
 echo "Installiere: ${FEHLEND_PIP[*]}"
 # --break-system-packages ist auf Debian 13 nötig (EXTERNALLY-MANAGED) und der
 # auf diesem Server bereits etablierte Weg: lxml, python-pptx und XlsxWriter
 # liegen genau so in /usr/local/lib/python3*/dist-packages.
-if ! "$PY" -m pip install --break-system-packages "${FEHLEND_PIP[@]}"; then
+if ! "$PY" -I -m pip install --break-system-packages "${FEHLEND_PIP[@]}"; then
     echo "✗ pip install fehlgeschlagen." >&2
     exit 3
 fi
 echo
 
-NUMPY_NACH="$("$PY" -c 'import numpy; print(numpy.__version__)' 2>/dev/null || echo '-')"
+NUMPY_NACH="$("$PY" -I -c 'import numpy; print(numpy.__version__)' 2>/dev/null || echo '-')"
 if [[ "$NUMPY_VOR" != "$NUMPY_NACH" ]]; then
     echo "⚠ numpy wurde verändert: $NUMPY_VOR → $NUMPY_NACH"
     echo "  Auf Maschinen ohne AVX/SSE4.2 (die DEV-VM) prüfen, dass numpy noch lädt."

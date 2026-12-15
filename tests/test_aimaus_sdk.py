@@ -297,6 +297,7 @@ else:
         kopf = f'''CODE_DIR={d}; JARVIS_DIR={d}; AIMOUSE_BUILD={d}/bau.sh
 sleep() {{ [ "$1" = 0 ] || echo "pause $1" >> {d}/p; }}
 python3() {{ echo "sdk $*" >> {d}/p; R=$(head -1 {d}/rcs); sed -i 1d {d}/rcs; return $R; }}
+code_py() {{ python3 -m "$@"; }}
 runuser() {{ case "$*" in *--pruefen) echo pruefen >> {d}/p; return {pruefen_rc};; esac; echo "bau $2" >> {d}/p; }}
 '''
         _run(["bash", "-c", kopf + m[1]], capture_output=True, text=True, timeout=60)

@@ -43,7 +43,7 @@ PROBEN = [
     ("sdk", "Schalter wirkungslos", 'if os.environ.get("JARVIS_AIMOUSE_SDK_AUTO", "1") == "0":', "if False:"),
     ("start", "Bau vor dem SDK", '            [ "$SDK_RC" = "0" ] || [ "$SDK_RC" = "3" ] && break\n', "            break\n"),
     ("start", "wiederholt auch ohne Zustaendigkeit", '[ "$SDK_RC" = "0" ] || [ "$SDK_RC" = "3" ] && break', '[ "$SDK_RC" = "0" ] && break'),
-    ("start", "SDK-Schritt fehlt", "python3 -m backend.broker.aimaus_sdk)", "true)"),
+    ("start", "SDK-Schritt fehlt", "code_py backend.broker.aimaus_sdk)", "true)"),
     ("um", "neue Liste ohne Broker-Neustart", '                 "deploy/ai_mouse_pruefsummen.txt",\n', ""),
     ("aide", "Pruefsumme egal", "if ist and beleg.get(innen) == ist else None", "if ist else None"),
     ("aide", "Entferntes immer erklaert", 'if beleg is not None and c[was + "_neu"] and innen not in beleg else None', "if beleg is not None else None"),

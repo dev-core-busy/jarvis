@@ -110,7 +110,9 @@ for rel in ("start_jarvis_root.sh", "start_jarvis.sh"):
               if re.match(r"^\s*(\S*/)?x11vnc\s", z) or re.search(r"(^|[;&|]\s*)x11vnc\s+-", z.strip())]
     check("%s ruft x11vnc nicht selbst auf" % rel, not direkt, direkt[:3])
     check("%s startet ueber vnc-starten" % rel,
-          "python3 -m backend.desktop_control vnc-starten" in code)
+          # start_jarvis_root.sh startet Module isoliert ueber code_py (Befund Q2)
+          ("code_py " if rel == "start_jarvis_root.sh" else "python3 -m ")
+          + "backend.desktop_control vnc-starten" in code)
 
 RUN = ohne_sh_kommentare((ROOT / "run.sh").read_text(encoding="utf-8"))
 m = re.search(r'if \[ "\$\(id -u\)" = "0" \]; then\n(.*?)\n\s*else\n', RUN, re.S)

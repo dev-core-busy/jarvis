@@ -150,7 +150,7 @@ chown root:root "$ROOT_KEY" "$ROOT_KEY.pub"; chmod 0600 "$ROOT_KEY"; chmod 0644 
 printf '%s\n' "$GITHUB_HOSTKEY" > "$KNOWN.tmp" && chown root:root "$KNOWN.tmp" \
     && chmod 0644 "$KNOWN.tmp" && mv "$KNOWN.tmp" "$KNOWN" || fehler "Host-Anker nicht schreibbar"
 
-python3 - "$KONF" "$REPO" "$ROOT_KEY" "$PORT443" <<'PYEOF' || fehler "$KONF nicht schreibbar"
+/usr/bin/python3 -I - "$KONF" "$REPO" "$ROOT_KEY" "$PORT443" <<'PYEOF' || fehler "$KONF nicht schreibbar"
 import os, sys
 konf, repo, key, p443 = sys.argv[1:5]
 alt = open(konf).read().splitlines() if os.path.exists(konf) else []
@@ -177,7 +177,7 @@ K="$H/.ssh/jarvis_deploy"
 [ -f "$K" ] || ssh-keygen -q -t ed25519 -N "" -C "jarvis-update@$NAME" -f "$K"
 printf '%s\n' "$HOSTKEY" > "$H/.ssh/github_known_hosts"
 CFG="$H/.ssh/config"; [ -f "$CFG" ] || : > "$CFG"; chmod 0600 "$CFG"
-python3 - "$CFG" "$K" "$H/.ssh/github_known_hosts" "$P443" <<'PY'
+/usr/bin/python3 -I - "$CFG" "$K" "$H/.ssh/github_known_hosts" "$P443" <<'PY'
 import re, sys
 cfg, key, kh, p443 = sys.argv[1:5]
 a = "# >>> jarvis-deploy-key (deploy_key_einrichten.sh)"

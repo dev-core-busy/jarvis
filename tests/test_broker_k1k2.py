@@ -410,9 +410,12 @@ check("AI-Mouse-Bauskript nur als Dienstbenutzer",
       bool(aimouse) and all("runuser -u jarvis" in z for z in aimouse))
 schluss = [z for z in code_zeilen if z.strip().startswith("exec ") and "broker.daemon" in z]
 check("Broker mit System-Python gestartet", bool(schluss) and schluss[-1].strip().startswith("exec /usr/bin/python3"))
-idx_cd = max((i for i, z in enumerate(code_zeilen) if z.strip() == 'cd "$CODE_DIR"'), default=-1)
+idx_cd = max((i for i, z in enumerate(code_zeilen) if z.strip().startswith('cd "$CODE_DIR"')), default=-1)
 idx_exec = max((i for i, z in enumerate(code_zeilen) if "broker.daemon" in z), default=-1)
-check("... und aus dem Code-Verzeichnis (sys.path[0])", 0 <= idx_cd < idx_exec)
+check("... im Code-Verzeichnis gestartet (Arbeitsverzeichnis der Kinder)", 0 <= idx_cd < idx_exec)
+# Befund Q2: isoliert, `backend` ausdruecklich aus dem Code-Verzeichnis (nicht ueber sys.path[0])
+check("... isoliert (-I) mit dem Code-Verzeichnis als Suchpfad",
+      bool(schluss) and " -I " in schluss[-1] and '"$CODE_DIR" backend.broker.daemon' in schluss[-1])
 
 inst = (ROOT / "deploy" / "security" / "broker_installieren.sh").read_text(encoding="utf-8")
 git_zeilen = [z for z in inst.splitlines() if re.search(r'\bgit\s', z) and not z.lstrip().startswith("#")

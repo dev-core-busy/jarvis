@@ -51,7 +51,7 @@ PROBEN = [
     ("Aufraeumen fremder Eigentuemer", DC,
      ' and t[2] in ("root", VNC_BENUTZER) and t[5] == "0":\n', ' and t[5] == "0":\n'),
     ("Broker-Start raeumt nicht auf", SJ,
-     "(cd \"$CODE_DIR\" && python3 -m backend.desktop_control shm-aufraeumen) \\\n",
+     "(cd \"$CODE_DIR\" && code_py backend.desktop_control shm-aufraeumen) \\\n",
      "(cd \"$CODE_DIR\" && true backend.desktop_control) \\\n"),
 ]
 

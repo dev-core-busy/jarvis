@@ -27,7 +27,23 @@ if [ -z "${JARVIS_DIR:-}" ]; then
     if [ "$CODE_DIR" = "$BROKER_INSTALL_DIR" ]; then JARVIS_DIR="/opt/jarvis"; else JARVIS_DIR="$CODE_DIR"; fi
 fi
 export JARVIS_DIR
-cd "$JARVIS_DIR"
+# NICHT in den Projektbaum wechseln (Befund Q2, 2026-12-15): `python3 -c`, `-`
+# und `-m` setzen das Arbeitsverzeichnis an den Anfang von sys.path. Eine
+# json.py des Dienstbenutzers in /opt/jarvis liefe sonst beim naechsten
+# Broker-Start als root. Jede Stelle unten nennt ihre Pfade absolut.
+cd / || exit 1
+
+# Python als root NUR isoliert (-I: weder Arbeitsverzeichnis noch PYTHON*-Umgebung
+# noch Benutzer-site im Suchpfad). `-I -m backend…` findet das Paket nicht mehr
+# (ECHT 11./12.12.2026 beim Rueckweg gesehen) – deshalb setzt CODE_PY_START den
+# Broker-Code (root-eigene Kopie) AUSDRUECKLICH als einzigen Zusatz in sys.path
+# und startet das Modul wie `-m` (runpy, __name__ == "__main__").
+CODE_PY_START='import runpy, sys
+sys.path.insert(0, sys.argv[1]); modul = sys.argv[2]; sys.argv = [modul] + sys.argv[3:]
+runpy.run_module(modul, run_name="__main__", alter_sys=True)'
+code_py() {   # $1 = Modul unter backend/, Rest = Argumente
+    /usr/bin/python3 -I -c "$CODE_PY_START" "$CODE_DIR" "$@"
+}
 
 if [ "$(id -u)" != "0" ]; then
     echo "FEHLER: start_jarvis_root.sh muss als root laufen (jarvis-broker.service)." >&2
@@ -89,7 +105,7 @@ fi
 if [ "${JARVIS_BROKER_NACHINSTALL:-0}" != "1" ] && [ "$CODE_DIR" = "$BROKER_INSTALL_DIR" ] \
         && [ -f "$BROKER_INSTALL_DIR/$INSTALLER_REL" ] && [ -f "$BROKER_INSTALL_DIR/STAND" ]; then
     INST_SHA="$(sha256sum "$BROKER_INSTALL_DIR/$INSTALLER_REL" 2>/dev/null | cut -c1-16)"
-    INST_VERMERK="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("installer",""))' \
+    INST_VERMERK="$(/usr/bin/python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1])).get("installer",""))' \
                     "$BROKER_INSTALL_DIR/STAND" 2>/dev/null)"
     if [ -n "$INST_SHA" ] && [ "$INST_SHA" != "$INST_VERMERK" ]; then
         echo "[Broker] Installer hat sich geaendert (${INST_VERMERK:-ohne Vermerk} -> $INST_SHA) – Kopie wird nachgebaut."
@@ -161,7 +177,7 @@ fi
 # 0d. Verwaiste Shared-Memory-Segmente abraeumen (hart beendetes x11vnc laesst
 # je 42 liegen; bei 4096 startet x11vnc nicht mehr – DEV/ECHT 2026-10-05).
 # Nur root-eigene, nicht angehaengte Segmente mit totem Erzeuger.
-(cd "$CODE_DIR" && python3 -m backend.desktop_control shm-aufraeumen) \
+(cd "$CODE_DIR" && code_py backend.desktop_control shm-aufraeumen) \
     || echo "[Broker] WARNUNG: SHM-Aufraeumen fehlgeschlagen." >&2
 
 # 1. Display-Erkennung (Prioritaet: LightDM :1, dann :0, dann :10)
@@ -250,7 +266,7 @@ fi
 # Abschaltbar mit JARVIS_KONSOLE_SPERREN=0.
 if [ "${JARVIS_KONSOLE_SPERREN:-1}" != "0" ] && [ ! -e /run/jarvis-konsole-gesperrt ] \
         && systemctl is-enabled lightdm >/dev/null 2>&1; then
-    (cd "$CODE_DIR" && python3 -m backend.desktop_control konsole-sperren) &
+    (cd "$CODE_DIR" && code_py backend.desktop_control konsole-sperren) &
 fi
 
 # 4. Bereinigung alter Locks + Xvfb-Fallback nur bei :10
@@ -332,7 +348,7 @@ fi
 # x11vnc nicht mehr selbst auf (eine zweite Startstelle haette die Haertung
 # beim naechsten Umzug wieder umgangen, siehe harden_vnc.sh 2026-08-11).
 _vnc_start() {   # $1 = Display, $2 = Cookie-Datei (optional)
-    (cd "$CODE_DIR" && python3 -m backend.desktop_control vnc-starten "$@")
+    (cd "$CODE_DIR" && code_py backend.desktop_control vnc-starten "$@")
 }
 
 # Altbestand: eine fremde Unit x11vnc.service mit User=root (auf DEV von Hand
@@ -350,7 +366,7 @@ fi
 # Laeuft x11vnc noch als root (Stand vor dem Umbau), wird er umgestellt.
 if pgrep -u root -x x11vnc >/dev/null; then
     echo "[VNC] x11vnc laeuft als root – wird beendet und als jarvis-vnc neu gestartet."
-    (cd "$CODE_DIR" && python3 -m backend.desktop_control vnc-beenden)
+    (cd "$CODE_DIR" && code_py backend.desktop_control vnc-beenden)
 fi
 
 # Selbstheilung: Laeuft x11vnc (nur) auf dem leeren Xvfb :10, obwohl lightdm
@@ -463,7 +479,7 @@ fi
 # backend/broker/code_schutz.py gerade (--halten, Exit 3 = Schutz ist aus).
 CODE_SCHUTZ_RC=3
 if [ -f "$CODE_DIR/backend/broker/code_schutz.py" ]; then
-    (cd "$CODE_DIR" && JARVIS_PROJECT_ROOT="$JARVIS_DIR" python3 -m backend.broker.code_schutz --halten)
+    (cd "$CODE_DIR" && JARVIS_PROJECT_ROOT="$JARVIS_DIR" code_py backend.broker.code_schutz --halten)
     CODE_SCHUTZ_RC=$?
     [ "$CODE_SCHUTZ_RC" = "0" ] || [ "$CODE_SCHUTZ_RC" = "3" ] \
         || echo "[Code-Schutz] WARNUNG: Eigentuemer nicht geradegezogen (rc=$CODE_SCHUTZ_RC)." >&2
@@ -675,7 +691,7 @@ if [ "${JARVIS_AIMOUSE_AUTO:-1}" != "0" ] && [ -f "$AIMOUSE_BUILD" ] && id jarvi
     (
         for PAUSE in 0 600 3600 21600; do
             sleep "$PAUSE"
-            (cd "$CODE_DIR" && JARVIS_PROJECT_ROOT="$JARVIS_DIR" python3 -m backend.broker.aimaus_sdk)
+            (cd "$CODE_DIR" && JARVIS_PROJECT_ROOT="$JARVIS_DIR" code_py backend.broker.aimaus_sdk)
             SDK_RC=$?
             [ "$SDK_RC" = "0" ] || [ "$SDK_RC" = "3" ] && break
         done
@@ -764,7 +780,7 @@ if [ "${JARVIS_EGRESS_AUTOFIX:-1}" != "0" ] && command -v nft >/dev/null 2>&1; t
             if [ -n "$NACKT" ]; then
                 echo "[Egress] Die laufende Sperre enthaelt ein 'drop' ohne Benutzerbindung – ziehe nach (SMB/NFS waeren sonst tot)."
                 # System-Python aus dem Broker-Code, nicht das venv des Dienstes (K1).
-                AUSGABE="$(cd "$CODE_DIR" && JARVIS_PROJECT_ROOT="$JARVIS_DIR" /usr/bin/python3 -c 'from backend import egress_guard as e; r=e.setup(); print("OK" if r.get("ok") else "FEHLER"); [print(" ", s["name"], "ok" if s["ok"] else "FEHLER", s.get("detail","")[:120]) for s in r.get("steps",[])]' 2>&1)"
+                AUSGABE="$(cd "$CODE_DIR" && JARVIS_PROJECT_ROOT="$JARVIS_DIR" /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from backend import egress_guard as e; r=e.setup(); print("OK" if r.get("ok") else "FEHLER"); [print(" ", s["name"], "ok" if s["ok"] else "FEHLER", s.get("detail","")[:120]) for s in r.get("steps",[])]' "$CODE_DIR" 2>&1)"
                 RC=$?
                 printf '%s\n' "$AUSGABE" | sed 's/^/[Egress] /'
                 # ⚠ MASSGEBLICH IST DER ZUSTAND, NICHT DER RUECKGABEWERT: ein
@@ -808,8 +824,8 @@ fi
 echo "Starte Root-Broker (Code: $CODE_DIR, Daten: $JARVIS_DIR)..."
 export JARVIS_BROKER_GROUP="${JARVIS_BROKER_GROUP:-jarvis}"
 export JARVIS_PROJECT_ROOT="$JARVIS_DIR"
-# System-Python (root-eigen) und das Arbeitsverzeichnis im Broker-Code: `-m`
-# setzt das Arbeitsverzeichnis an den Anfang von sys.path – in /opt/jarvis
-# gestartet, kaeme `backend` wieder aus dem Baum des Dienstbenutzers.
-cd "$CODE_DIR"
-exec /usr/bin/python3 -m backend.broker.daemon
+# System-Python (root-eigen), isoliert, `backend` ausdruecklich aus der Kopie
+# (CODE_PY_START, Befund Q2). Das Arbeitsverzeichnis bleibt der Broker-Code:
+# Kindprozesse des Brokers erben es.
+cd "$CODE_DIR" || exit 1
+exec /usr/bin/python3 -I -c "$CODE_PY_START" "$CODE_DIR" backend.broker.daemon

@@ -188,7 +188,7 @@ if ende is None:
 block = "\n".join(zeilen[start:ende + 1])
 check("(Positivkontrolle) Block enthaelt den Aufruf", "konsole-sperren" in block)
 check("Merkerpfad im Skript == KONSOLE_GESPERRT_MERKER", str(dc.KONSOLE_GESPERRT_MERKER) in block)
-ex = skript.find("exec /usr/bin/python3 -m backend.broker.daemon")
+ex = skript.find('"$CODE_DIR" backend.broker.daemon')
 check("Block steht VOR dem exec des Brokers", 0 <= skript.find(block) < ex if ex >= 0 else False)
 
 with tempfile.TemporaryDirectory() as td:
@@ -197,7 +197,8 @@ with tempfile.TemporaryDirectory() as td:
     probe = block.replace(str(dc.KONSOLE_GESPERRT_MERKER), merker)
     kopf = (f'CODE_DIR={td}\n'
             f'systemctl() {{ [ "$1 $2" = "is-enabled lightdm" ] && return ${{LDM:-0}}; return 1; }}\n'
-            f'python3() {{ echo "$*" >> {protokoll}; }}\n')
+            f'python3() {{ echo "$*" >> {protokoll}; }}\n'
+            f'code_py() {{ echo "$*" >> {protokoll}; }}\n')
 
     def bash(env_extra):
         if os.path.exists(protokoll):

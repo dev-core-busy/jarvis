@@ -151,7 +151,7 @@ _netze_aus_konf() {
             6\ *) _v6+=("${zeile#6 }") ;;
             *)    echo "$schluessel ungueltig: $zeile" >&2; exit 1 ;;
         esac
-    done < <(python3 -c '
+    done < <(/usr/bin/python3 -I -c '
 import ipaddress, sys
 for t in sys.argv[1:]:
     try:
@@ -208,7 +208,7 @@ _dienst_sitzung_pruefen() {
     [ "$DIENST_BEGRENZT" = "1" ] && [ "$DIENST_MODUS" = "sperren" ] || return 0
     local client="${JARVIS_EIGENE_ADRESSE:-}"
     [ -n "$client" ] || return 0
-    if python3 -c '
+    if /usr/bin/python3 -I -c '
 import ipaddress, sys
 ip = ipaddress.ip_address(sys.argv[1])
 if ip.is_loopback or getattr(ip, "ipv4_mapped", None) and ip.ipv4_mapped.is_loopback:
@@ -234,7 +234,7 @@ _ssh_sitzung_pruefen() {
     local sitzung="${SSH_CONNECTION:-}" client
     client="${sitzung%% *}"
     [ -n "$client" ] || return 0
-    if python3 -c '
+    if /usr/bin/python3 -I -c '
 import ipaddress, sys
 ip = ipaddress.ip_address(sys.argv[1])
 sys.exit(0 if any(ip in ipaddress.ip_network(n, strict=False) for n in sys.argv[2:]) else 1)
@@ -269,7 +269,7 @@ _fw_eingerichtet() {
 # leer (= SSH aus allen Netzen). Nur Ziffern, Hex, Punkt, Doppelpunkt, Schraegstrich
 # kommen heraus – der Wert landet in broker.conf und in nft-Regeln.
 _netze_normieren() {
-    python3 -c '
+    /usr/bin/python3 -I -c '
 import ipaddress, sys
 aus = []
 for t in sys.argv[1].replace(",", " ").split():

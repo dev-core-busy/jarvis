@@ -118,8 +118,30 @@ while [ $# -gt 0 ]; do
     esac
 done
 [[ "$QUELLE" =~ ^(github|lokal)$ ]] || { echo "--quelle github|lokal" >&2; exit 2; }
-PY="$(command -v python3 || true)"
-[ -n "$PY" ] || fehler "python3 fehlt"
+# Fester Interpreter und IMMER mit -I (Befund Q2, 2026-12-15): ohne -I steht bei
+# `-c`, `-` und `-m` das Arbeitsverzeichnis vorn in sys.path – aus /opt/jarvis
+# aufgerufen, liefe eine json.py des Dienstbenutzers hier als root. Das Paket
+# `backend` kommt deshalb ausdruecklich ueber sys.argv[1] in den Suchpfad.
+PY=/usr/bin/python3
+[ -x "$PY" ] || fehler "$PY fehlt"
+
+# Root-Konsole fuer Freigaben (liegt ausserhalb von $ZIEL, zeigt hinein).
+# Auch bei unveraendertem Broker-Code (Exit 3) – sonst wirkte eine geaenderte
+# Fassung der Konsole (Befund Q2: -I) erst mit der naechsten Code-Aenderung
+# (DEV 15.12.2026 gesehen). Geschrieben wird nur bei Abweichung.
+admin_bin_schreiben() {
+    cat > "$ADMIN_BIN.tmp" <<EOF
+#!/bin/sh
+# Erzeugt von broker_installieren.sh – Freigaben der Root-Operationen verwalten.
+cd "$ZIEL" || exit 1
+exec $PY -I -c 'import runpy, sys; sys.path.insert(0, sys.argv[1]); modul = sys.argv[2]; sys.argv = [modul] + sys.argv[3:]; runpy.run_module(modul, run_name="__main__", alter_sys=True)' "$ZIEL" backend.broker.admin "\$@"
+EOF
+    if cmp -s "$ADMIN_BIN.tmp" "$ADMIN_BIN" && [ "$(stat -c '%u %a' "$ADMIN_BIN" 2>/dev/null)" = "0 755" ]; then
+        rm -f "$ADMIN_BIN.tmp"
+        return 0
+    fi
+    chown root:root "$ADMIN_BIN.tmp" && chmod 0755 "$ADMIN_BIN.tmp" && mv "$ADMIN_BIN.tmp" "$ADMIN_BIN"
+}
 
 # ── Quelle bereitstellen ────────────────────────────────────────────────────
 # quelle_holen: signierten Stand nach $CACHE holen und pruefen. Liefert 1 mit
@@ -266,8 +288,8 @@ find "$NEU/deploy" -name '*.sh' -exec chmod 0755 {} +
 # OHNE Bytecode: die .pyc-Dateien landeten sonst in $NEU und im Hash darunter –
 # jeder Lauf hielte den Stand fuer neu (auf DEV gemessen, 2026-09-29).
 if ! ( cd "$NEU" && env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin PYTHONDONTWRITEBYTECODE=1 JARVIS_PROJECT_ROOT="$JARVIS_DIR" \
-        "$PY" -c 'import backend.broker.daemon, backend.broker.admin, backend.broker.ops' ) >/dev/null 2>&1; then
-    FEHL="$(cd "$NEU" && env -i PATH=/usr/sbin:/usr/bin PYTHONDONTWRITEBYTECODE=1 JARVIS_PROJECT_ROOT="$JARVIS_DIR" "$PY" -c 'import backend.broker.daemon' 2>&1 | tail -3)"
+        "$PY" -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import backend.broker.daemon, backend.broker.admin, backend.broker.ops' "$NEU" ) >/dev/null 2>&1; then
+    FEHL="$(cd "$NEU" && env -i PATH=/usr/sbin:/usr/bin PYTHONDONTWRITEBYTECODE=1 JARVIS_PROJECT_ROOT="$JARVIS_DIR" "$PY" -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import backend.broker.daemon' "$NEU" 2>&1 | tail -3)"
     rm -rf "$NEU"; fehler "Neuer Stand laedt nicht mit $PY: $FEHL"
 fi
 
@@ -276,11 +298,11 @@ fi
 # 27.11.2026) – der AIDE-Abgleich rechnet ihn nach (aide_abgleich._kopie_hash).
 HASH="$(cd "$NEU" && find . -type f ! -path '*/__pycache__/*' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
 ALT_HASH=""
-[ -f "$ZIEL/STAND" ] && ALT_HASH="$("$PY" -c 'import json,sys;print(json.load(open(sys.argv[1])).get("hash",""))' "$ZIEL/STAND" 2>/dev/null)"
+[ -f "$ZIEL/STAND" ] && ALT_HASH="$("$PY" -I -c 'import json,sys;print(json.load(open(sys.argv[1])).get("hash",""))' "$ZIEL/STAND" 2>/dev/null)"
 if [ -n "$ALT_HASH" ] && [ "$ALT_HASH" = "$HASH" ]; then
     # Inhalt gleich: nur den Installer-Vermerk nachtragen, sonst liefe der
     # Abgleich in 0c bei jedem Start erneut an.
-    "$PY" - "$ZIEL/STAND" "$INSTALLER_SHA" <<'PYEOF' 2>/dev/null || true
+    "$PY" -I - "$ZIEL/STAND" "$INSTALLER_SHA" <<'PYEOF' 2>/dev/null || true
 import json, sys
 pfad, sha = sys.argv[1:3]
 d = json.load(open(pfad))
@@ -289,11 +311,12 @@ if d.get("installer") != sha:
     json.dump(d, open(pfad, "w"), ensure_ascii=False, indent=1)
 PYEOF
     rm -rf "$NEU"
+    admin_bin_schreiben || meldung "WARNUNG: Root-Konsole $ADMIN_BIN nicht erneuert"
     meldung "aktuell ($QUELLE${COMMIT:+ ${COMMIT:0:10}}, $HASH)"
     exit 3
 fi
 
-"$PY" - "$NEU/STAND" "$QUELLE" "$COMMIT" "$HASH" "$REPO" "$BRANCH" "$SRC" "$INSTALLER_SHA" <<'PYEOF'
+"$PY" -I - "$NEU/STAND" "$QUELLE" "$COMMIT" "$HASH" "$REPO" "$BRANCH" "$SRC" "$INSTALLER_SHA" <<'PYEOF'
 import json, sys, time
 ziel, quelle, commit, h, repo, branch, src, installer = sys.argv[1:9]
 json.dump({"quelle": quelle, "commit": commit, "hash": h, "installer": installer,
@@ -308,14 +331,7 @@ rm -rf "$ZIEL.alt"
 mv "$NEU" "$ZIEL" || { [ -d "$ZIEL.alt" ] && mv "$ZIEL.alt" "$ZIEL"; fehler "Tausch gescheitert"; }
 rm -rf "$ZIEL.alt"
 
-# Root-Konsole fuer Freigaben (liegt ausserhalb von $ZIEL, zeigt hinein)
-cat > "$ADMIN_BIN.tmp" <<EOF
-#!/bin/sh
-# Erzeugt von broker_installieren.sh – Freigaben der Root-Operationen verwalten.
-cd "$ZIEL" || exit 1
-exec "$PY" -m backend.broker.admin "\$@"
-EOF
-chown root:root "$ADMIN_BIN.tmp" && chmod 0755 "$ADMIN_BIN.tmp" && mv "$ADMIN_BIN.tmp" "$ADMIN_BIN"
+admin_bin_schreiben || fehler "Root-Konsole $ADMIN_BIN nicht schreibbar"
 
 meldung "installiert nach $ZIEL ($QUELLE${COMMIT:+ ${COMMIT:0:10}}, $HASH)"
 exit 0

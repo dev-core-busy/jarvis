@@ -61,7 +61,7 @@ PROBEN = [
     ("VNC-Segmente nicht aufgeraeumt", DC,
      't[2] in ("root", VNC_BENUTZER)', 't[2] == "root"'),
     ("Startskript ruft x11vnc wieder selbst", SJ,
-     '    (cd "$CODE_DIR" && python3 -m backend.desktop_control vnc-starten "$@")\n',
+     '    (cd "$CODE_DIR" && code_py backend.desktop_control vnc-starten "$@")\n',
      '    x11vnc -localhost -display "$1" -auth guess -shared -forever -nopw -bg -quiet -rfbport 5900\n'),
     ("fremde root-Unit bleibt", SJ,
      "    systemctl disable --now x11vnc.service >/dev/null 2>&1 \\\n",

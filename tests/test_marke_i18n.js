@@ -82,6 +82,7 @@ const AUSNAHMEN = {
     'fwdoc.b15':                        'Dienstname jarvis-egress.service',
     'af.hinweis':                       'Beispielmuster jarvis* fuer die Linux-Konten jarvis und jarvis_sandbox',
     'plv.st_neustart':                  'Befehlsname jarvis-datendisk (root-Konsole, broker/datendisk.py BEFEHL)',
+    'mvm.rueckweg_haeufung_text':       'Befehlsname jarvis-rueckweg (root-Konsole, broker/rueckweg.py)',
 };
 
 /* Nicht-DOM-Senken: dort wirkt der TreeWalker von branding.js nicht. */

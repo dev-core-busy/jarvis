@@ -119,3 +119,17 @@ tests/test_paketquelle_ui.js:private-key:39
 tests/test_dlp.py:generic-api-key:45
 tests/test_dlp.py:generic-api-key:95
 tests/test_dlp.py:generic-api-key:268
+# 2026-12-15: CI "leaks found: 4" seit 14.12. Fundstellen lokal nachgerechnet
+# (Regeln private-key, curl-auth-user je Hunk wie `git log -p -U0`), nicht mit
+# gitleaks selbst – 5 Kandidaten fuer 4 Funde, alle eingetragen.
+# Commit 19ea15a5 (DLP-Muster linear, Befund Q1): Kommentar und Sonden des
+# Laufzeit-Waechters – Kopfzeile "-----BEGIN PRIVATE KEY-----" OHNE Rumpf bzw.
+# mit Fuellzeichen; die Regel reicht ueber Zeilen bis zum naechsten "KEY-----".
+tests/test_anonym_regeln_laufzeit.py:private-key:7
+tests/test_anonym_regeln_laufzeit.py:private-key:318
+tests/test_anonym_regeln_laufzeit.py:private-key:359
+# Commit 3d38180b (DLP-Ausnahmen, Befund Q13): Kommentar "curl/wget -u benutzer:W"
+# und die Sonde "curl -u admin:" + Q13W im Waechter – erfundene Werte, die das
+# Schwaerzen messen.
+backend/anonym_regeln.py:curl-auth-user:199
+tests/test_dlp.py:curl-auth-user:673

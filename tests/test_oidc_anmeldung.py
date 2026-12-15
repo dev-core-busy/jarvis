@@ -491,7 +491,9 @@ def _ziel_mit(mod, zugang, *, kachel=False, **patch):
     alt = {n: getattr(mod, n) for n in ("_laden", "kachel_pflicht", "entschluesseln")}
     mod._laden = lambda: {"m.muster": dict(zugang)} if zugang is not None else {}
     mod.kachel_pflicht = lambda cfg=None: kachel
-    mod.entschluesseln = lambda t: t[4:] if str(t).startswith("ENC:") else "?"
+    # Echte Signatur (seit Befund Q10 mit Eigentuemer) – eine Attrappe mit EINEM
+    # Argument warf, und "unveraendert" blieb still False.
+    mod.entschluesseln = lambda t, eigentuemer=None: t[4:] if str(t).startswith("ENC:") else "?"
     alt_p = {n: getattr(mod, n) for n in patch}
     for n, f in patch.items():
         setattr(mod, n, f)

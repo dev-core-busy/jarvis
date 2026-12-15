@@ -1611,6 +1611,64 @@ abschnitt('6c. Haeufige Antworten (Kachel, 2026-12-15)');
 }
 
 /* ═══════════════════════════════════════════════════════════════════════ */
+abschnitt('6d. Reihenfolge wie im Add-in, Gruppe „Vorlagen“ (2026-12-15)');
+/* Die Folge der Karten richtet sich nach den Reitern des Add-ins, die
+   Reihenfolge der Reiter wird aus taskpane.html GELESEN (nicht abgetippt).
+   Reiter ohne Gegenstueck in /email (Suche) entfallen; die Installation
+   des Add-ins steht als einmaliger Schritt am Ende. */
+{
+    const TP = require('fs').readFileSync(require('path').join(ROOT, 'frontend/addin/taskpane.html'), 'utf8');
+    const reiter = (TP.match(/class="ad-tab[^"]*" data-tab="([a-z]+)"/g) || [])
+        .map(s => s.replace(/.*data-tab="([a-z]+)".*/, '$1'));
+    const ZU = { mail: 'vorlagen', rules: 'rules', stile: 'antwortvorlagen', acct: 'acct', log: 'log' };
+    const soll = reiter.filter(r => ZU[r]).map(r => ZU[r]).concat(['addin']);
+    pruefe(reiter.length >= 5 && soll.length === 6,
+        'Positivkontrolle: Reiter des Add-ins gelesen', reiter.join(','));
+    const { w } = bauePortal();
+    await warte(90);
+    const d = w.document;
+    const oben = Array.from(d.querySelectorAll('.em-card[data-klapp]'))
+        .filter(k => !k.parentElement.closest('.em-card')).map(k => k.getAttribute('data-klapp'));
+    pruefe(oben.join() === soll.join(), 'die Karten folgen den Reitern des Add-ins',
+        oben.join(',') + ' / soll ' + soll.join(','));
+    const gruppe = d.querySelector('.em-card[data-klapp="antwortvorlagen"]');
+    const innen = gruppe ? Array.from(gruppe.querySelectorAll('.em-card[data-klapp]'))
+        .map(k => k.getAttribute('data-klapp')) : [];
+    pruefe(innen.join() === 'styles,answers,sigs',
+        '„Vorlagen“ fasst Stile, häufige Antworten und Signaturen zusammen (wie im Add-in)', innen.join(','));
+    const titel = gruppe && gruppe.querySelector(':scope > .em-card-head h2');
+    pruefe(!!titel && titel.getAttribute('data-i18n') === 'addin.tab_stile' && /Vorlagen/.test(titel.textContent),
+        'der Titel ist derselbe Schluessel wie der Add-in-Reiter');
+
+    // Klappen: die Unterkarte klappt nur sich selbst, die Gruppe nur sich selbst.
+    const sty = d.querySelector('.em-card[data-klapp="styles"]');
+    const kopfSty = sty && sty.querySelector(':scope > .em-card-head');
+    if (kopfSty) kopfSty.click();
+    pruefe(!!sty && sty.classList.contains('is-zu') && gruppe && !gruppe.classList.contains('is-zu'),
+        'Klick auf die Unterkarte klappt nur sie zu, nicht die Gruppe');
+    const zu1 = JSON.parse(w.localStorage.getItem('jarvis_email_zu') || '[]');
+    pruefe(zu1.indexOf('styles') > -1 && zu1.indexOf('antwortvorlagen') < 0,
+        'gemerkt wird die Unterkarte, nicht die Gruppe', JSON.stringify(zu1));
+    if (kopfSty) kopfSty.click();
+    const kopfGr = gruppe && gruppe.querySelector(':scope > .em-card-head');
+    if (kopfGr) kopfGr.click();
+    pruefe(!!gruppe && gruppe.classList.contains('is-zu') && !sty.classList.contains('is-zu') &&
+        kopfGr.getAttribute('aria-expanded') === 'false' &&
+        sty.querySelector(':scope > .em-card-head').getAttribute('aria-expanded') === 'true',
+        'Klick auf die Gruppe klappt nur sie zu, die Unterkarten behalten ihren Zustand');
+    w.close();
+}
+{
+    // CSS: der zugeklappte Zustand darf nur die EIGENEN Kinder treffen –
+    // ohne Kindkombinator verschwaenden mit der Gruppe auch die Koerper
+    // der Unterkarten beim Aufklappen nicht wieder (Zustand je Karte).
+    const css = MAIL_HTML.slice(MAIL_HTML.indexOf('<style>'), MAIL_HTML.indexOf('</style>'));
+    pruefe(/\.em-card\.is-zu\s*>\s*\.em-card-body\s*\{[^}]*display:\s*none/.test(css) &&
+        !/\.em-card\.is-zu\s+\.em-card-body/.test(css),
+        'zugeklappt blendet nur den EIGENEN Koerper aus (Kindkombinator)');
+}
+
+/* ═══════════════════════════════════════════════════════════════════════ */
 console.log('\n' + '='.repeat(62));
 console.log('  ' + ok + ' OK, ' + fail + ' FAIL');
 console.log('='.repeat(62));

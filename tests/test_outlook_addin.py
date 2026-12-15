@@ -580,7 +580,8 @@ for kopf in re.findall(r'<div class="em-card-head"[^>]*>(.*?)</div>', EMAILHTML,
     pruefe(kopf.index("<h2") < kopf.index("em-caret"),
            "in der Kopfzeile steht der Titel VOR dem Pfeil")
 
-pruefe(re.search(r"\.em-card\.is-zu\s+\.em-card-body\s*\{[^}]*display:\s*none", EMAILHTML),
+# Seit den Unterkarten in "Vorlagen" (2026-12-15) mit Kindkombinator `>`.
+pruefe(re.search(r"\.em-card\.is-zu\s*>\s*\.em-card-body\s*\{[^}]*display:\s*none", EMAILHTML),
        "zugeklappt blendet den Koerper aus")
 pruefe("klappInit" in PORTALJS and "jarvis_email_zu" in PORTALJS,
        "die Logik ist verdrahtet und merkt sich den Zustand")

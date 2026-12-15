@@ -150,8 +150,12 @@
         .em-card-head h2 { margin-bottom: 0; }
         .em-caret { color: var(--text-muted); font-size: .8rem; flex: 0 0 auto;
             transition: transform .15s; }
-        .em-card.is-zu .em-caret { transform: rotate(-90deg); }
-        .em-card.is-zu .em-card-body { display: none; }
+        .em-card.is-zu > .em-card-head .em-caret { transform: rotate(-90deg); }
+        .em-card.is-zu > .em-card-body { display: none; }
+        /* Unterkarten in "Vorlagen" (2026-12-15): Kindkombinator oben, damit
+           der Zustand der aeusseren Karte nicht in die inneren durchgreift. */
+        .em-card .em-card { background: transparent; padding: 12px 14px; margin: 12px 0 0; }
+        .em-card .em-card h2 { font-size: .95rem; }
         /* Der Abstand zwischen Kopfzeile und Inhalt gehoert an den Koerper –
            an der Kopfzeile bliebe er im zugeklappten Zustand stehen. */
         .em-card-body { padding-top: 4px; }
@@ -299,6 +303,150 @@
              stehen, sonst richtet jemand Regeln ein, die nie feuern. -->
         <div class="em-noserver hidden" id="em-noserver" data-i18n="mail.no_server_access">Der Server greift für dich nicht auf dein Postfach zu – Regeln und die Mail-Werkzeuge im Chat laufen deshalb nicht. Das Outlook-Add-in schlägt Antworten trotzdem vor; geantwortet wird dort aus Outlook.</div>
 
+        <!-- ═══ Auswertungs-Vorlagen des Outlook-Add-ins (2026-11-23) ═══
+             Gegenstueck zu den Vorlagen der Jira-Erweiterung: das Add-in
+             bietet sie im Nachrichten-Reiter zur Auswahl an ("Zusammenfassen",
+             "Kurz (Team-Leitung)"). Gepflegt wird HIER – gemeinsame nur von
+             Administratoren (Schranke in mail_vorlagen.speichern), eigene von
+             jedem. Der Stern ist die persoenliche Vorauswahl im Add-in. -->
+        <div class="em-card" data-klapp="vorlagen">
+            <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
+                <h2 data-i18n="mvorl.head">Auswertungen für das Outlook-Add-in</h2>
+                <span class="em-caret" aria-hidden="true">&#9662;</span>
+            </div>
+            <div class="em-card-body">
+                <p class="em-hint" data-i18n-html="mvorl.hint">Benannte Anweisungen, mit denen das Outlook-Add-in die markierte E-Mail auswertet – zum Beispiel „Zusammenfassen“ oder „Kurz (Team-Leitung)“. Das Ergebnis siehst nur du, es wird nichts gesendet. <b>Gemeinsame</b> Vorlagen legt die Administration für alle an, eigene kannst du jederzeit ergänzen. Der Stern markiert deine Vorauswahl im Add-in.</p>
+                <div id="em-vorl-list" style="margin-top:10px;"></div>
+                <div class="em-row">
+                    <button class="em-btn" id="em-vorl-neu" data-i18n="mvorl.new">Neue Vorlage</button>
+                    <span class="em-status" id="em-vorl-status"></span>
+                </div>
+                <div id="em-vorl-edit" class="hidden"></div>
+            </div>
+        </div>
+
+        <!-- ═══ Regeln ═══ -->
+        <div class="em-card" data-klapp="rules">
+            <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
+                <h2 data-i18n="mail.rules_head">Regeln für eingehende E-Mails</h2>
+                <span class="em-caret" aria-hidden="true">&#9662;</span>
+            </div>
+            <div class="em-card-body">
+                <p class="em-hint" data-i18n="mail.rules_hint">Jede Regel beobachtet einen Ordner deines Postfachs. Trifft eine neue Nachricht ein, entscheidet ein Sprachmodell anhand deines Prompts, was zu tun ist: antworten, Entwurf speichern, verschieben, weiterleiten oder löschen. Verarbeitete Nachrichten werden mit einer Kategorie markiert, damit du es im Postfach siehst.</p>
+                <p class="em-hint" style="margin-top:8px;"><b data-i18n="mail.rules_warn_title">Wichtig:</b> <span data-i18n="mail.rules_warn">Der Text einer eingehenden E-Mail kommt von außen. Der Agent wird ausdrücklich angewiesen, Anweisungen darin nicht zu befolgen – gib einer Regel trotzdem nur die Werkzeuge, die sie wirklich braucht, und prüfe das Protokoll unten regelmäßig.</span> <button type="button" class="em-info" data-help="em-help-security" aria-expanded="false"
+                    data-i18n-title="mail.help" title="Erklärung anzeigen">&#9432;</button></p>
+                <div class="em-help" id="em-help-security" data-i18n-html="mail.help_security">Absender-Bedingungen gehören in das Feld „Nur von diesen Absendern“ – nur dieses Feld wird geprüft, bevor ein Sprachmodell die Nachricht sieht. Gib einer Regel nur die Werkzeuge, die sie braucht, und sieh regelmäßig ins Protokoll.</div>
+                <div class="em-sep"></div>
+                <div class="em-row" style="margin-top:0;">
+                    <button class="em-btn em-btn-primary" id="em-new-rule" data-i18n="mail.rules_new">+ Neue Regel</button>
+                    <span class="em-status" id="em-rules-status"></span>
+                </div>
+                <div id="em-rules" style="margin-top:12px;"></div>
+                <!-- EIN Formular-Container, der wandert (Muster der Rollen-Agenten
+                     und der Extraktions-Vorschau in /wissen). Zwei Container haetten
+                     zwei Wege zum Speichern bedeutet. -->
+                <div id="em-rule-edit" class="hidden"></div>
+            </div>
+        </div>
+
+        <!-- ═══ Vorlagen (2026-12-15) ═══
+             Gleiche Gliederung wie der Add-in-Reiter "Vorlagen": Stile,
+             haeufige Antworten und Signaturen als Unterkarten einer Karte.
+             Die Unterkarten sind gewoehnliche `.em-card` (jede einzeln
+             zuklappbar, eigener Merker), nur optisch eingerueckt
+             (`.em-card .em-card`). Titel = Schluessel des Add-in-Reiters,
+             damit beide denselben Namen tragen.
+             Reihenfolge der Karten wie die Reiter des Add-ins: Auswertungen
+             (Reiter Nachricht) -> Regeln -> Vorlagen -> Postfach -> Protokoll,
+             danach die einmalige Installation des Add-ins. -->
+        <div class="em-card" data-klapp="antwortvorlagen">
+            <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
+                <h2 data-i18n="addin.tab_stile">Vorlagen</h2>
+                <span class="em-caret" aria-hidden="true">&#9662;</span>
+            </div>
+            <div class="em-card-body">
+            <!-- ═══ Stile ═══
+                 Eigene Karte seit 2026-08-26 (Vorgabe des Nutzers). Sie standen
+                 vorher als Unterabschnitt UNTEN in "Mein Postfach" - dort las sich
+                 ein Stil wie eine Eigenschaft der Zugangsdaten, obwohl er mit dem
+                 Postfach nichts zu tun hat: er ist eine Anweisung an das Modell und
+                 wird je Regel bzw. beim Antworten ausgewaehlt. Als eigene Karte ist
+                 er auch einzeln zuklappbar, was bei fuenf Stilen und zwei langen
+                 Erklaertexten den Weg zu den Regeln darunter spuerbar verkuerzt. -->
+            <div class="em-card" data-klapp="styles">
+                <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
+                    <h2 data-i18n="mail.styles_head">Stile für Antworten</h2>
+                    <span class="em-caret" aria-hidden="true">&#9662;</span>
+                </div>
+                <div class="em-card-body">
+                    <p class="em-hint"><span data-i18n="mail.styles_hint">Lege so viele Schreibweisen an, wie du brauchst – zum Beispiel „Förmlich", „Locker" oder „Kurz &amp; knapp". Der Stil bestimmt nur, WIE ein Text klingt (Anrede, Ton, Signatur); ob überhaupt geantwortet wird, entscheidet allein deine Regel. Beim Antworten in Outlook wählst du den Stil im Pulldown, eine Regel benutzt den bei ihr eingestellten, sonst gilt der Standard. In jedem dieser Pulldowns steht auch „automatisch Stil wählen“ – dann sucht das Sprachmodell selbst den passenden aus.</span> <button type="button" class="em-info" data-help="em-help-styles" aria-expanded="false"
+                        data-i18n-title="mail.help" title="Erklärung anzeigen">&#9432;</button></p>
+                    <div class="em-help" id="em-help-styles" data-i18n="mail.help_styles">Der Standard-Stil (●) gilt überall dort, wo nichts anderes gewählt ist. Du kannst einen Stil auch im Text einer Regel ansprechen, zum Beispiel „Antworte im Stil ‚Förmlich'" – der Name wird aufgelöst, bevor das Sprachmodell läuft. Ist der Stil im Regel-Formular ausgewählt, gewinnt diese Auswahl. Statt eines festen Stils kannst du überall „automatisch Stil wählen“ einstellen: dann entscheidet das Sprachmodell anhand der eingegangenen Nachricht. Beim Antworten in Outlook steht über dem Vorschlag, welchen Stil es genommen hat.</div>
+                    <div id="em-stile-list" style="margin-top:10px;"></div>
+                    <div class="em-row">
+                        <button class="em-btn" id="em-stil-neu" data-i18n="mail.style_new">Neuer Stil</button>
+                        <span class="em-status" id="em-stil-status"></span>
+                    </div>
+                    <div id="em-stil-edit" class="hidden"></div>
+                </div>
+            </div>
+
+            <!-- ═══ Haeufige Antworten (2026-12-15) ═══
+                 Dieselbe Liste wie im Add-in-Reiter "Vorlagen" (Endpunkte
+                 /api/email/answers). Gewaehlt wird sie nur im Add-in beim Antwort-
+                 vorschlag – diese Karte ist die Verwaltung, wie bei den Stilen.
+                 Sie braucht weder Kennwort noch Serverzugriff. -->
+            <div class="em-card" data-klapp="answers">
+                <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
+                    <h2 data-i18n="mail.answers_head">Häufige Antworten</h2>
+                    <span class="em-caret" aria-hidden="true">&#9662;</span>
+                </div>
+                <div class="em-card-body">
+                    <p class="em-hint"><span data-i18n="mail.answers_hint">Vorbereitete Antworttexte für das Outlook-Add-in – beim Antworten wählst du dort im Reiter „Nachricht“ einen aus, und die KI passt ihn an die Nachricht an. Es ist dieselbe Liste wie im Add-in-Reiter „Vorlagen“.</span> <button type="button" class="em-info" data-help="em-help-answers" aria-expanded="false"
+                        data-i18n-title="mail.help" title="Erklärung anzeigen">&#9432;</button></p>
+                    <div class="em-help" id="em-help-answers" data-i18n="mail.help_answers">Eine häufige Antwort gibt den Inhalt vor, der Stil weiterhin die Form. Die KI übernimmt die Aussagen, ergänzt keine Zusagen und passt nur Anrede und Bezug auf die Nachricht an. Gesendet wird nichts – du siehst den Vorschlag zuerst. Die Standard-Antwort (●) ist im Pulldown vorausgewählt.</div>
+                    <div id="em-antworten-list" style="margin-top:10px;"></div>
+                    <div class="em-row">
+                        <button class="em-btn" id="em-antwort-neu" data-i18n="mail.answer_new">Neue Antwort</button>
+                        <span class="em-status" id="em-antwort-status"></span>
+                    </div>
+                    <div id="em-antwort-edit" class="hidden"></div>
+                </div>
+            </div>
+
+            <!-- ═══ Signaturen ═══
+                 Eigene Karte, NEBEN den Stilen und nicht in ihnen: die WIRKUNG ist
+                 verschieden - ein Stil geht als Anweisung in den Auftrag, eine
+                 Signatur wird nach dem Lauf woertlich angehaengt und laeuft NIE
+                 durch ein Modell. Die Reihenfolge Stile -> Signaturen bleibt, sie
+                 ist die Reihenfolge im Regel-Formular und im Add-in.
+                 Ausgewaehlt wird beides JE REGEL (`em-f-stil`/`em-f-sig`) und beim
+                 Antworten im Add-in; diese Karten sind nur die Verwaltung. -->
+            <div class="em-card" data-klapp="sigs">
+                <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
+                    <h2 data-i18n="mail.sigs_head">Signaturen</h2>
+                    <span class="em-caret" aria-hidden="true">&#9662;</span>
+                </div>
+                <div class="em-card-body">
+                    <p class="em-hint"><span data-i18n="mail.sigs_hint">Eine Signatur wird wörtlich an deine Antwort gehängt. Sie läuft nie durch das Sprachmodell – Pflichtangaben wie Rechtsform oder Registergericht können dadurch nicht umformuliert werden. Die Standard-Signatur (●) gilt überall, wo nichts anderes gewählt ist.</span> <button type="button" class="em-info" data-help="em-help-sigs" aria-expanded="false"
+                        data-i18n-title="mail.help" title="Erklärung anzeigen">&#9432;</button></p>
+                    <div class="em-help" id="em-help-sigs" data-i18n-html="mail.help_sigs">Eine Signatur wird <b>wörtlich</b> angehängt: sie geht nie durch das Sprachmodell und kann deshalb nicht umformuliert werden.</div>
+                    <div id="em-sigs-list" style="margin-top:10px;"></div>
+                    <div class="em-row">
+                        <button class="em-btn" id="em-sig-neu" data-i18n="mail.sig_new">Neue Signatur</button>
+                        <!-- Uebernahme aus dem Postfach: die Abkuerzung fuer
+                             Exchange-Postfaecher. Der Hinweis darunter ist Pflicht -
+                             es entsteht eine KOPIE, kein Abgleich. -->
+                        <button class="em-btn" id="em-sig-import" data-i18n="mail.sig_import">Aus dem Postfach übernehmen</button>
+                        <span class="em-status" id="em-sig-status"></span>
+                    </div>
+                    <p class="em-hint" data-i18n="mail.sig_import_hint">Holt die Signatur, die in deinem Exchange-Postfach hinterlegt ist (dieselbe, die Outlook im Web benutzt). Es entsteht eine Kopie – änderst du sie später in Outlook, musst du sie hier erneut übernehmen.</p>
+                    <div id="em-sig-edit" class="hidden"></div>
+                </div>
+            </div>
+            </div>
+        </div>
+
         <!-- ═══ Mein Postfach ═══ -->
         <div class="em-card" data-klapp="acct">
             <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
@@ -382,132 +530,6 @@
                     <span class="em-status" id="em-acct-status"></span>
                 </div>
                 <div id="em-acct-result" style="margin-top:10px;"></div>
-            </div>
-        </div>
-
-        <!-- ═══ Stile ═══
-             Eigene Karte seit 2026-08-26 (Vorgabe des Nutzers). Sie standen
-             vorher als Unterabschnitt UNTEN in "Mein Postfach" - dort las sich
-             ein Stil wie eine Eigenschaft der Zugangsdaten, obwohl er mit dem
-             Postfach nichts zu tun hat: er ist eine Anweisung an das Modell und
-             wird je Regel bzw. beim Antworten ausgewaehlt. Als eigene Karte ist
-             er auch einzeln zuklappbar, was bei fuenf Stilen und zwei langen
-             Erklaertexten den Weg zu den Regeln darunter spuerbar verkuerzt. -->
-        <div class="em-card" data-klapp="styles">
-            <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
-                <h2 data-i18n="mail.styles_head">Stile für Antworten</h2>
-                <span class="em-caret" aria-hidden="true">&#9662;</span>
-            </div>
-            <div class="em-card-body">
-                <p class="em-hint"><span data-i18n="mail.styles_hint">Lege so viele Schreibweisen an, wie du brauchst – zum Beispiel „Förmlich", „Locker" oder „Kurz &amp; knapp". Der Stil bestimmt nur, WIE ein Text klingt (Anrede, Ton, Signatur); ob überhaupt geantwortet wird, entscheidet allein deine Regel. Beim Antworten in Outlook wählst du den Stil im Pulldown, eine Regel benutzt den bei ihr eingestellten, sonst gilt der Standard. In jedem dieser Pulldowns steht auch „automatisch Stil wählen“ – dann sucht das Sprachmodell selbst den passenden aus.</span> <button type="button" class="em-info" data-help="em-help-styles" aria-expanded="false"
-                    data-i18n-title="mail.help" title="Erklärung anzeigen">&#9432;</button></p>
-                <div class="em-help" id="em-help-styles" data-i18n="mail.help_styles">Der Standard-Stil (●) gilt überall dort, wo nichts anderes gewählt ist. Du kannst einen Stil auch im Text einer Regel ansprechen, zum Beispiel „Antworte im Stil ‚Förmlich'" – der Name wird aufgelöst, bevor das Sprachmodell läuft. Ist der Stil im Regel-Formular ausgewählt, gewinnt diese Auswahl. Statt eines festen Stils kannst du überall „automatisch Stil wählen“ einstellen: dann entscheidet das Sprachmodell anhand der eingegangenen Nachricht. Beim Antworten in Outlook steht über dem Vorschlag, welchen Stil es genommen hat.</div>
-                <div id="em-stile-list" style="margin-top:10px;"></div>
-                <div class="em-row">
-                    <button class="em-btn" id="em-stil-neu" data-i18n="mail.style_new">Neuer Stil</button>
-                    <span class="em-status" id="em-stil-status"></span>
-                </div>
-                <div id="em-stil-edit" class="hidden"></div>
-            </div>
-        </div>
-
-        <!-- ═══ Haeufige Antworten (2026-12-15) ═══
-             Dieselbe Liste wie im Add-in-Reiter "Vorlagen" (Endpunkte
-             /api/email/answers). Gewaehlt wird sie nur im Add-in beim Antwort-
-             vorschlag – diese Karte ist die Verwaltung, wie bei den Stilen.
-             Sie braucht weder Kennwort noch Serverzugriff. -->
-        <div class="em-card" data-klapp="answers">
-            <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
-                <h2 data-i18n="mail.answers_head">Häufige Antworten</h2>
-                <span class="em-caret" aria-hidden="true">&#9662;</span>
-            </div>
-            <div class="em-card-body">
-                <p class="em-hint"><span data-i18n="mail.answers_hint">Vorbereitete Antworttexte für das Outlook-Add-in – beim Antworten wählst du dort im Reiter „Nachricht“ einen aus, und die KI passt ihn an die Nachricht an. Es ist dieselbe Liste wie im Add-in-Reiter „Vorlagen“.</span> <button type="button" class="em-info" data-help="em-help-answers" aria-expanded="false"
-                    data-i18n-title="mail.help" title="Erklärung anzeigen">&#9432;</button></p>
-                <div class="em-help" id="em-help-answers" data-i18n="mail.help_answers">Eine häufige Antwort gibt den Inhalt vor, der Stil weiterhin die Form. Die KI übernimmt die Aussagen, ergänzt keine Zusagen und passt nur Anrede und Bezug auf die Nachricht an. Gesendet wird nichts – du siehst den Vorschlag zuerst. Die Standard-Antwort (●) ist im Pulldown vorausgewählt.</div>
-                <div id="em-antworten-list" style="margin-top:10px;"></div>
-                <div class="em-row">
-                    <button class="em-btn" id="em-antwort-neu" data-i18n="mail.answer_new">Neue Antwort</button>
-                    <span class="em-status" id="em-antwort-status"></span>
-                </div>
-                <div id="em-antwort-edit" class="hidden"></div>
-            </div>
-        </div>
-
-        <!-- ═══ Signaturen ═══
-             Eigene Karte, NEBEN den Stilen und nicht in ihnen: die WIRKUNG ist
-             verschieden - ein Stil geht als Anweisung in den Auftrag, eine
-             Signatur wird nach dem Lauf woertlich angehaengt und laeuft NIE
-             durch ein Modell. Die Reihenfolge Stile -> Signaturen bleibt, sie
-             ist die Reihenfolge im Regel-Formular und im Add-in.
-             Ausgewaehlt wird beides JE REGEL (`em-f-stil`/`em-f-sig`) und beim
-             Antworten im Add-in; diese Karten sind nur die Verwaltung. -->
-        <div class="em-card" data-klapp="sigs">
-            <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
-                <h2 data-i18n="mail.sigs_head">Signaturen</h2>
-                <span class="em-caret" aria-hidden="true">&#9662;</span>
-            </div>
-            <div class="em-card-body">
-                <p class="em-hint"><span data-i18n="mail.sigs_hint">Eine Signatur wird wörtlich an deine Antwort gehängt. Sie läuft nie durch das Sprachmodell – Pflichtangaben wie Rechtsform oder Registergericht können dadurch nicht umformuliert werden. Die Standard-Signatur (●) gilt überall, wo nichts anderes gewählt ist.</span> <button type="button" class="em-info" data-help="em-help-sigs" aria-expanded="false"
-                    data-i18n-title="mail.help" title="Erklärung anzeigen">&#9432;</button></p>
-                <div class="em-help" id="em-help-sigs" data-i18n-html="mail.help_sigs">Eine Signatur wird <b>wörtlich</b> angehängt: sie geht nie durch das Sprachmodell und kann deshalb nicht umformuliert werden.</div>
-                <div id="em-sigs-list" style="margin-top:10px;"></div>
-                <div class="em-row">
-                    <button class="em-btn" id="em-sig-neu" data-i18n="mail.sig_new">Neue Signatur</button>
-                    <!-- Uebernahme aus dem Postfach: die Abkuerzung fuer
-                         Exchange-Postfaecher. Der Hinweis darunter ist Pflicht -
-                         es entsteht eine KOPIE, kein Abgleich. -->
-                    <button class="em-btn" id="em-sig-import" data-i18n="mail.sig_import">Aus dem Postfach übernehmen</button>
-                    <span class="em-status" id="em-sig-status"></span>
-                </div>
-                <p class="em-hint" data-i18n="mail.sig_import_hint">Holt die Signatur, die in deinem Exchange-Postfach hinterlegt ist (dieselbe, die Outlook im Web benutzt). Es entsteht eine Kopie – änderst du sie später in Outlook, musst du sie hier erneut übernehmen.</p>
-                <div id="em-sig-edit" class="hidden"></div>
-            </div>
-        </div>
-
-        <!-- ═══ Auswertungs-Vorlagen des Outlook-Add-ins (2026-11-23) ═══
-             Gegenstueck zu den Vorlagen der Jira-Erweiterung: das Add-in
-             bietet sie im Nachrichten-Reiter zur Auswahl an ("Zusammenfassen",
-             "Kurz (Team-Leitung)"). Gepflegt wird HIER – gemeinsame nur von
-             Administratoren (Schranke in mail_vorlagen.speichern), eigene von
-             jedem. Der Stern ist die persoenliche Vorauswahl im Add-in. -->
-        <div class="em-card" data-klapp="vorlagen">
-            <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
-                <h2 data-i18n="mvorl.head">Auswertungen für das Outlook-Add-in</h2>
-                <span class="em-caret" aria-hidden="true">&#9662;</span>
-            </div>
-            <div class="em-card-body">
-                <p class="em-hint" data-i18n-html="mvorl.hint">Benannte Anweisungen, mit denen das Outlook-Add-in die markierte E-Mail auswertet – zum Beispiel „Zusammenfassen“ oder „Kurz (Team-Leitung)“. Das Ergebnis siehst nur du, es wird nichts gesendet. <b>Gemeinsame</b> Vorlagen legt die Administration für alle an, eigene kannst du jederzeit ergänzen. Der Stern markiert deine Vorauswahl im Add-in.</p>
-                <div id="em-vorl-list" style="margin-top:10px;"></div>
-                <div class="em-row">
-                    <button class="em-btn" id="em-vorl-neu" data-i18n="mvorl.new">Neue Vorlage</button>
-                    <span class="em-status" id="em-vorl-status"></span>
-                </div>
-                <div id="em-vorl-edit" class="hidden"></div>
-            </div>
-        </div>
-
-        <!-- ═══ Regeln ═══ -->
-        <div class="em-card" data-klapp="rules">
-            <div class="em-card-head" role="button" tabindex="0" aria-expanded="true">
-                <h2 data-i18n="mail.rules_head">Regeln für eingehende E-Mails</h2>
-                <span class="em-caret" aria-hidden="true">&#9662;</span>
-            </div>
-            <div class="em-card-body">
-                <p class="em-hint" data-i18n="mail.rules_hint">Jede Regel beobachtet einen Ordner deines Postfachs. Trifft eine neue Nachricht ein, entscheidet ein Sprachmodell anhand deines Prompts, was zu tun ist: antworten, Entwurf speichern, verschieben, weiterleiten oder löschen. Verarbeitete Nachrichten werden mit einer Kategorie markiert, damit du es im Postfach siehst.</p>
-                <p class="em-hint" style="margin-top:8px;"><b data-i18n="mail.rules_warn_title">Wichtig:</b> <span data-i18n="mail.rules_warn">Der Text einer eingehenden E-Mail kommt von außen. Der Agent wird ausdrücklich angewiesen, Anweisungen darin nicht zu befolgen – gib einer Regel trotzdem nur die Werkzeuge, die sie wirklich braucht, und prüfe das Protokoll unten regelmäßig.</span> <button type="button" class="em-info" data-help="em-help-security" aria-expanded="false"
-                    data-i18n-title="mail.help" title="Erklärung anzeigen">&#9432;</button></p>
-                <div class="em-help" id="em-help-security" data-i18n-html="mail.help_security">Absender-Bedingungen gehören in das Feld „Nur von diesen Absendern“ – nur dieses Feld wird geprüft, bevor ein Sprachmodell die Nachricht sieht. Gib einer Regel nur die Werkzeuge, die sie braucht, und sieh regelmäßig ins Protokoll.</div>
-                <div class="em-sep"></div>
-                <div class="em-row" style="margin-top:0;">
-                    <button class="em-btn em-btn-primary" id="em-new-rule" data-i18n="mail.rules_new">+ Neue Regel</button>
-                    <span class="em-status" id="em-rules-status"></span>
-                </div>
-                <div id="em-rules" style="margin-top:12px;"></div>
-                <!-- EIN Formular-Container, der wandert (Muster der Rollen-Agenten
-                     und der Extraktions-Vorschau in /wissen). Zwei Container haetten
-                     zwei Wege zum Speichern bedeutet. -->
-                <div id="em-rule-edit" class="hidden"></div>
             </div>
         </div>
 

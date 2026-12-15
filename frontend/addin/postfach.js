@@ -157,8 +157,8 @@
     function verlaufBlock() {
         if (!A) return '';
         var o = A.office();
-        var t = ['<div class="ad-sep"></div>',
-            '<div class="ad-h">' + esc(T('addin.vl_head', 'Gesprächsverlauf')) + '</div>'];
+        // Trennlinie und Ueberschrift setzt addin.js (Klapp-Container).
+        var t = [];
         if (!weg()) {
             t.push('<div class="ad-empty">' + esc(keinWegText()) + '</div>');
             return t.join('');

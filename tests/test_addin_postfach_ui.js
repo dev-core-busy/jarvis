@@ -208,8 +208,10 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         const w = dom.window;
         sitzungLaden(w);
         w.localStorage.setItem('jarvis_token', 'T');
+        if (o.klapp !== undefined) w.localStorage.setItem('jarvis_addin_klapp', o.klapp);
         const KONTO = { vorhanden: true, adresse: 'a@beispiel.de', aktiv: true, kanal: 'ews', passwort_gesetzt: true,
-            stile: [{ id: 's1', name: 'Förmlich', text: 'x', standard: true }], signaturen: [], server_zugriff: !!(o.wege && o.wege.server) };
+            stile: [{ id: 's1', name: 'Förmlich', text: 'x', standard: true }], signaturen: [], server_zugriff: !!(o.wege && o.wege.server),
+            antworten: o.antworten || [] };
         const posts = [];
         w.fetch = (u, opt) => {
             const pfad = String(u).split('?')[0];
@@ -230,6 +232,16 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
                 { gespraech: 'CONV1', betreff: 'Offen', anzahl: 2, ungelesen: 1, letzte: { id: 'M1', von: 'k@beispiel.de', datum: '' } }] });
             if (pfad === '/api/email/postfach/filter') return gib({ ok: true, beschreibung: 'Text „Angebot“',
                 kriterien: { text: 'Angebot', ordner: '' } });
+            if (pfad === '/api/email/answers' && opt && opt.method === 'POST') {
+                const neu = { id: 'a' + (KONTO.antworten.length + 1), name: b.name, text: b.text, standard: !!b.standard };
+                KONTO.antworten = KONTO.antworten.map((x) => Object.assign({}, x, { standard: neu.standard ? false : x.standard }))
+                    .concat([neu]);
+                return gib({ ok: true, antworten: KONTO.antworten });
+            }
+            if (pfad === '/api/email/reply/preview') {
+                const a = (KONTO.antworten || []).filter((x) => x.id === b.antwort)[0];
+                return gib({ ok: true, text: 'Guten Tag', an: 'x@beispiel.de', stil: '', antwort: a ? a.name : '' });
+            }
             if (pfad === '/api/email/entwurf') {
                 return gib(o.entwurf || { ok: true, modus: b.modus, text: b.modus === 'betreff' ? 'Neuer Betreff' : 'Hallo <script>x</script>\n\nZweiter Absatz',
                     stil: 'Förmlich', stil_quelle: 'feld', stil_hinweis: '' });
@@ -420,6 +432,129 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         await warte(() => log.eingefuegt.length > 0);
         const e = log.eingefuegt[0] || {};
         check(e.opt && e.opt.coercionType === 'text' && e.d.indexOf('<p>') < 0, 'Nur-Text-Nachricht: Einfügen als Text, ohne HTML');
+        await sleep(250); w.close();
+    });
+
+    /* ═══ C4. Klapp-Container im Reiter Nachricht (2026-12-15) ═══════════
+       Auswerten, Gespraechsverlauf, Antwort vorschlagen und Mit einer Regel
+       verarbeiten sind je ein <details>, Vorgabe ZU; der Zustand bleibt im
+       localStorage und ueberlebt das Neuzeichnen des Reiters. */
+    console.log('\nC4. Klapp-Container');
+    const NAMEN = ['auswerten', 'verlauf', 'antwort', 'regel'];
+    const klapp = (w, n) => w.document.querySelector('#ad-msg-box details.ad-klapp[data-klapp="' + n + '"]');
+    const gespeichert = (w) => { try { return JSON.parse(w.localStorage.getItem('jarvis_addin_klapp') || '{}'); } catch (e) { return null; } };
+    await sicher(async () => {
+        const { w } = await baueFenster({ wege: { client: false, server: true } });
+        check(!!$(w, 'ad-reply-make') && !!$(w, 'ad-vl-run'), 'Positivkontrolle: Nachrichten-Reiter mit Antwort und Verlauf');
+        const alle = Array.from(w.document.querySelectorAll('#ad-msg-box details.ad-klapp')).map((d) => d.getAttribute('data-klapp'));
+        check(JSON.stringify(alle) === JSON.stringify(NAMEN), 'vier Klapp-Container in fester Folge', JSON.stringify(alle));
+        check(NAMEN.every((n) => klapp(w, n) && !klapp(w, n).open), 'Vorgabe: alle zugeklappt');
+        check(NAMEN.every((n) => { const d = klapp(w, n); const s = d && d.querySelector(':scope > summary');
+            return !!s && s.textContent.trim().length > 0; }), 'jeder Container hat eine Kopfzeile (summary)');
+        const drin = (n, id) => { const d = klapp(w, n); return !!d && !!$(w, id) && d.contains($(w, id)); };
+        check(drin('auswerten', 'ad-eval-vorl'), 'Auswerten-Inhalt liegt im Container „auswerten“');
+        check(drin('verlauf', 'ad-vl-run'), 'Verlauf-Inhalt liegt im Container „verlauf“');
+        check(drin('antwort', 'ad-reply-make') && drin('antwort', 'ad-reply-status'), 'Antwort-Inhalt liegt im Container „antwort“');
+        {   // Ohne Regel steht dort der Hinweis „keine aktive Regel“ (bzw. kein Serverzugriff)
+            const inh = klapp(w, 'regel') && klapp(w, 'regel').querySelector('.ad-klapp-inhalt');
+            check(!!inh && !!inh.querySelector('.ad-empty, .ad-warn, #ad-run-msg') && inh.textContent.trim().length > 20,
+                'Regel-Inhalt liegt im Container „regel“', inh ? inh.textContent.slice(0, 80) : 'fehlt');
+        }
+        check(w.document.querySelectorAll('#ad-msg-box > .ad-h').length === 0, 'keine Ueberschrift mehr ausserhalb eines Containers');
+
+        // Aufklappen wird gespeichert und ueberlebt das Neuzeichnen
+        const d = klapp(w, 'antwort');
+        d.open = true; d.dispatchEvent(new w.Event('toggle'));
+        check((gespeichert(w) || {}).antwort === true, 'Aufklappen wird gespeichert', w.localStorage.getItem('jarvis_addin_klapp'));
+        const vlD = klapp(w, 'verlauf'); vlD.open = true;
+        $(w, 'ad-vl-run').click();   // Ergebnis zeichnet den Reiter neu
+        await warte(() => !!$(w, 'ad-vl-erg-text'));
+        check(!!$(w, 'ad-vl-erg-text') && klapp(w, 'antwort') !== d, 'Reiter wurde neu gezeichnet');
+        check(klapp(w, 'antwort').open, 'nach dem Neuzeichnen: Antwort bleibt offen');
+        check(!klapp(w, 'auswerten').open && !klapp(w, 'regel').open, 'nach dem Neuzeichnen: die anderen bleiben zu');
+        // Zuklappen loescht den Eintrag
+        const d2 = klapp(w, 'antwort');
+        d2.open = false; d2.dispatchEvent(new w.Event('toggle'));
+        check(gespeichert(w) && gespeichert(w).antwort === undefined, 'Zuklappen wird gespeichert');
+        await sleep(250); w.close();
+    });
+    await sicher(async () => {
+        const { w } = await baueFenster({ wege: { client: false, server: true }, klapp: JSON.stringify({ verlauf: true, regel: true }) });
+        check(!!klapp(w, 'verlauf') && klapp(w, 'verlauf').open && klapp(w, 'regel').open, 'gespeicherter Zustand wird beim Start angewandt');
+        check(!klapp(w, 'auswerten').open && !klapp(w, 'antwort').open, 'nicht Gespeichertes bleibt zu');
+        await sleep(250); w.close();
+    });
+    await sicher(async () => {
+        const { w } = await baueFenster({ wege: { client: false, server: true }, klapp: '[kaputt' });
+        check(NAMEN.every((n) => klapp(w, n) && !klapp(w, n).open), 'unlesbarer Speicher: alle zu, kein Absturz');
+        await sleep(250); w.close();
+    });
+
+    /* ═══ C5. Häufige Antworten im Reiter Nachricht (2026-12-15) ══════════
+       Reihenfolge: Häufige Antworten → Stil → Hinweis → Dreieck vor dem Satz
+       „Es wird nichts gesendet …“. Gewaehlt wird die KENNUNG, vorausgewaehlt
+       die Standard-Antwort; gepflegt im Reiter Antwort-Stil. */
+    console.log('\nC5. Häufige Antworten');
+    const ANTW = [{ id: 'a1', name: 'Rückruf', text: 'Wir rufen zurück.', standard: false },
+                  { id: 'a2', name: 'Urlaub', text: 'Bin im Urlaub.', standard: true }];
+    const vor = (a, b) => !!a && !!b && !!(a.compareDocumentPosition(b) & 4);
+    await sicher(async () => {
+        const { w, posts } = await baueFenster({ wege: {}, antworten: ANTW });
+        const sel = $(w, 'ad-reply-antwort'), stil = $(w, 'ad-reply-stil'), hint = $(w, 'ad-reply-hint'), los = $(w, 'ad-reply-make');
+        check(!!los && !!sel && !!stil && !!hint, 'Positivkontrolle: Pulldown, Stil, Hinweis und Dreieck stehen da');
+        check(vor(sel, stil) && vor(stil, hint) && vor(hint, los), 'Reihenfolge Häufige Antworten → Stil → Hinweis → Dreieck');
+        const lab = sel && w.document.querySelector('label[for="ad-reply-antwort"]');
+        check(!!lab && /Häufige Antworten/.test(lab.textContent), 'Beschriftung „Häufige Antworten“');
+        const satz = los && los.nextElementSibling;
+        check(!!satz && /Es wird nichts gesendet/.test(satz.textContent) && los.parentNode.classList.contains('ad-reply-los'),
+            'Dreieck steht direkt vor „Es wird nichts gesendet …“');
+        check(!!stil && !stil.parentNode.querySelector('#ad-reply-make'), 'das Dreieck steht nicht mehr am Stil-Pulldown');
+        check(!!sel && sel.value === 'a2', 'Standard-Antwort ist vorausgewählt', sel && sel.value);
+        check(!!sel && sel.options.length === 3 && sel.options[0].value === '', 'Optionen: frei formulieren + beide Antworten');
+        sel.value = 'a1'; sel.dispatchEvent(new w.Event('change'));
+        los.click();
+        await warte(() => posts.some((x) => x.pfad === '/api/email/reply/preview'));
+        const p = posts.filter((x) => x.pfad === '/api/email/reply/preview')[0];
+        check(!!p && p.b.antwort === 'a1', 'Vorschlag schickt die gewählte Kennung', p && JSON.stringify(p.b));
+        check(!!p && JSON.stringify(p.b).indexOf('Wir rufen zurück') < 0, 'der Antworttext geht NICHT im Rumpf mit');
+        await warte(() => !!$(w, 'ad-reply-text'));
+        check(/Häufige Antwort: Rückruf/.test(($(w, 'ad-msg-box') || {}).textContent || ''),
+            'Vorschlag nennt die verwendete Antwort (vom Server gemeldet)');
+        // Verwerfen → Wahl bleibt erhalten
+        if ($(w, 'ad-reply-drop')) $(w, 'ad-reply-drop').click();
+        await warte(() => !!$(w, 'ad-reply-antwort'));
+        check(($(w, 'ad-reply-antwort') || {}).value === 'a1', 'die Wahl überlebt das Neuzeichnen');
+        // frei formulieren
+        const s2 = $(w, 'ad-reply-antwort'); s2.value = ''; s2.dispatchEvent(new w.Event('change'));
+        const n0 = posts.length;
+        $(w, 'ad-reply-make').click();
+        await warte(() => posts.slice(n0).some((x) => x.pfad === '/api/email/reply/preview'));
+        const p2 = posts.slice(n0).filter((x) => x.pfad === '/api/email/reply/preview')[0];
+        check(!!p2 && p2.b.antwort === '', '„frei formulieren“ schickt eine leere Kennung');
+        await sleep(250); w.close();
+    });
+    await sicher(async () => {
+        const { w, posts } = await baueFenster({ wege: {}, antworten: [] });
+        const sel = $(w, 'ad-reply-antwort');
+        check(!!sel && sel.options.length === 1 && /Antwort-Stil/.test(sel.parentNode.textContent),
+            'ohne Antworten: Pulldown mit „frei formulieren“ und Hinweis auf den Reiter');
+        reiter(w, 'stile');
+        check(/Noch keine Antwort/.test(($(w, 'ad-antworten') || {}).textContent || ''), 'Reiter Antwort-Stil: leere Liste');
+        $(w, 'ad-antwort-neu').click();
+        check(!!$(w, 'ad-a-name') && !!$(w, 'ad-a-text') && !!$(w, 'ad-a-std'), 'Formular wie bei den Stilen (Name, Text, Standard)');
+        $(w, 'ad-a-name').value = 'Zusage'; $(w, 'ad-a-text').value = 'Wir liefern Freitag.'; $(w, 'ad-a-std').checked = true;
+        $(w, 'ad-a-save').click();
+        await warte(() => posts.some((x) => x.pfad === '/api/email/answers'));
+        const p = posts.filter((x) => x.pfad === '/api/email/answers')[0];
+        check(!!p && p.b.name === 'Zusage' && p.b.text === 'Wir liefern Freitag.' && p.b.standard === true,
+            'Anlegen geht an /api/email/answers mit Name, Text, Standard');
+        await warte(() => !!w.document.querySelector('#ad-antworten .ad-card[data-antwort="a1"]'));
+        const karte = w.document.querySelector('#ad-antworten .ad-card[data-antwort="a1"]');
+        check(!!karte && /Zusage/.test(karte.textContent), 'neue Antwort steht als Karte in der Liste');
+        check(!!karte && !!karte.querySelector('[data-act="del"] .jv-ico-trash') && !!karte.querySelector('[data-act="edit"] .jv-ico-pencil'),
+            'Karte: Bearbeiten (Stift) und Löschen (Mülleimer)');
+        reiter(w, 'mail');
+        check(($(w, 'ad-reply-antwort') || {}).value === 'a1', 'neue Standard-Antwort ist im Nachrichten-Reiter vorausgewählt');
         await sleep(250); w.close();
     });
 

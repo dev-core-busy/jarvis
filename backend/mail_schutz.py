@@ -318,7 +318,10 @@ def feld_pruefen(art: str, text: str = "", html: str = "",
                  eigene_adresse: str = "", cfg: dict | None = None) -> list[str]:
     """Gruende, warum ``text``/``html`` so nicht gespeichert werden darf.
 
-    ``art``: ``"regel"`` (Regel-Prompt), ``"stil"`` oder ``"signatur"``.
+    ``art``: ``"regel"`` (Regel-Prompt), ``"stil"``, ``"signatur"`` oder
+    ``"antwort"`` (haeufige Antwort: Inhalt einer Antwort, geht in den Auftrag –
+    deshalb wie Regel und Stil auf eingeschleuste Anweisungen geprueft; Adressen
+    und Zusagen darf sie enthalten, sie IST Inhalt).
     Leere Liste = in Ordnung. Wirft nie – die Aufrufer machen aus den Gruenden
     ihren eigenen Fehler (``RegelFehler`` bzw. ``MailFehler``).
     """
@@ -327,7 +330,7 @@ def feld_pruefen(art: str, text: str = "", html: str = "",
     voll = "\n".join(x for x in (str(text or ""), _html_zu_text(html)) if x)
     gruende = inhalt_befunde(voll, begriffe)
 
-    if art in ("regel", "stil"):
+    if art in ("regel", "stil", "antwort"):
         muster = _injektion(voll)
         if muster:
             gruende.append("Muster einer eingeschleusten Anweisung (%s)" % muster)
@@ -372,7 +375,7 @@ def feld_pruefen(art: str, text: str = "", html: str = "",
 def ablehnung(art: str, gruende: list[str]) -> str:
     """Ablehnungstext fuer die Oberflaeche – nennt den Weg, nicht nur den Grund."""
     was = {"regel": "Die Regel", "stil": "Der Stil",
-           "signatur": "Die Signatur"}.get(art, "Der Text")
+           "signatur": "Die Signatur", "antwort": "Die Antwort"}.get(art, "Der Text")
     return ("%s wurde nicht gespeichert (Schutz vor Datenabfluss): %s. "
             "Zugangsdaten und vertrauliche Angaben gehören nicht in gespeicherte "
             "Texte – sie gingen bei jedem Lauf bzw. mit jeder Mail mit."

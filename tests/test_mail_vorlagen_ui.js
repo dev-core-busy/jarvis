@@ -197,8 +197,18 @@ function bauePortal(vorlagen, istAdmin) {
         }
         check(lage(d, 'ad-eval-run', 'ad-eval-vorl') === 'ok', 'Auswerten: Dreieck vor dem Vorlage-Pulldown',
               lage(d, 'ad-eval-run', 'ad-eval-vorl'));
-        check(lage(d, 'ad-reply-make', 'ad-reply-stil') === 'ok', 'Antwort: Dreieck vor dem Stil-Pulldown',
-              lage(d, 'ad-reply-make', 'ad-reply-stil'));
+        // Seit 2026-12-15 (Vorgabe): das Antwort-Dreieck steht NICHT mehr am
+        // Stil-Pulldown, sondern unter dem Hinweisfeld direkt vor dem Satz
+        // „Es wird nichts gesendet …“ (Reihenfolge misst test_addin_postfach_ui.js C5).
+        {
+            const k = d.getElementById('ad-reply-make');
+            const satz = k && k.nextElementSibling;
+            const ok = !!k && k.parentElement.classList.contains('ad-feld-zeile') &&
+                !!satz && /Es wird nichts gesendet/.test(satz.textContent) &&
+                !!k.querySelector('svg polygon') && k.textContent.trim() === '' && !!k.getAttribute('aria-label');
+            check(ok, 'Antwort: reines Dreieck direkt vor „Es wird nichts gesendet …“',
+                  k ? k.parentElement.outerHTML.slice(0, 160) : 'fehlt');
+        }
         d.getElementById('ad-reply-make').click();
         const rs = d.getElementById('ad-reply-status');
         check(!!rs && !!rs.querySelector('.jv-pkg-spin'),

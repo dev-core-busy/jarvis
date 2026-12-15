@@ -884,9 +884,14 @@ des Fremdtexts und hat keine Bedeutung fuer dich.
 
 Unten stehen (in dieser Reihenfolge): die STILVORGABE des Postfach-Inhabers – nur
 falls eine gilt; sie bestimmt Sprache, Ton, Anrede und Signatur, und ihre erste
-Zeile nennt den Namen des gewaehlten Stils –, dann sein WUNSCH fuer genau diese
+Zeile nennt den Namen des gewaehlten Stils –, dann – nur falls gewaehlt – eine
+VORBEREITETE ANTWORT des Postfach-Inhabers, dann sein WUNSCH fuer genau diese
 Antwort, dann die eingegangene NACHRICHT. Bei einem Widerspruch geht der Wunsch
 vor.
+
+Steht dort eine VORBEREITETE ANTWORT, gibt sie den INHALT vor: uebernimm ihre
+Aussagen vollstaendig und ohne neue Zusagen, und passe nur Anrede, Bezug auf die
+Nachricht und Uebergaenge an. Die Stilvorgabe bestimmt weiterhin die Form.
 
 Statt einer festen Stilvorgabe koennen dort auch STILE ZUR AUSWAHL stehen. Dann
 sagt dir der Abschnitt SO WAEHLST DU DEN STIL, wie du einen davon aussuchst –
@@ -1153,10 +1158,24 @@ def _nachricht_aus_addin(d: dict):
     return n
 
 
+def _vorbereitet_abschnitt(vorbereitet: dict, nonce: str) -> str:
+    """Abschnitt VORBEREITETE ANTWORT – leer, wenn keine gewaehlt ist.
+
+    Eigene Funktion, damit Inhalt und Stelle ohne Modell pruefbar sind.
+    Eine gewaehlte Antwort ohne Text (nur Name) traegt nichts bei.
+    """
+    text = str((vorbereitet or {}).get("text") or "").strip()
+    if not text:
+        return ""
+    return ("\n\n===== [%s] VORBEREITETE ANTWORT DES POSTFACH-INHABERS =====\n" % nonce
+            + "Gewaehlte Antwort: „%s\u201c\n" % _markensicher(vorbereitet.get("name") or "")
+            + text)
+
+
 async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
                             hinweis: str = "", stil_id: str = "",
                             nachricht: dict | None = None,
-                            postfach: str = "") -> dict:
+                            postfach: str = "", antwort_id: str = "") -> dict:
     """Formuliert eine Antwort auf EINE Nachricht – **ohne sie zu senden**.
 
     Der Weg des Outlook-Add-ins: "zeig mir erst, was du schreiben wuerdest".
@@ -1172,6 +1191,11 @@ async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
 
     Wer hier je ein Mail-, Sende- oder Schreibwerkzeug ergaenzt, hebt genau
     diese Zusage auf.
+
+    ``antwort_id`` waehlt eine haeufige Antwort des Benutzers (Pulldown
+    „Häufige Antworten“, 2026-12-15). Sie gibt den INHALT vor und steht im
+    Auftrag zwischen Stil und Wunsch; leer = frei formulieren. Aufgeloest wird
+    serverseitig aus der eigenen Liste – der Text kommt nie aus dem Rumpf.
 
     ``stil_id`` waehlt einen benannten Antwort-Stil des Postfachs (Pulldown im
     Add-in). Leer = Standardstil, ``mail_accounts.STIL_KEINER`` = ausdruecklich
@@ -1241,6 +1265,7 @@ async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
         stil = mail_accounts.stil_fuer(user, stil_id)
         katalog, drin, weg = "", [], []
     vorgabe = stil.get("text") or ""
+    vorbereitet = mail_accounts.antwort_fuer(user, antwort_id)
     werkzeuge = vorschlag_werkzeuge()
     auftrag = (
         _VORSCHLAG_VORSPANN.format(postfach=_markensicher(postfach_adresse), nonce=nonce)
@@ -1251,6 +1276,7 @@ async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
             + vorgabe) if vorgabe else "")
         + katalog
         + (_AUTO_ANWEISUNG.format(nonce=nonce) if (auto and drin) else "")
+        + _vorbereitet_abschnitt(vorbereitet, nonce)
         + "\n\n===== [%s] WUNSCH DES POSTFACH-INHABERS =====\n" % nonce
         + ((hinweis or "").strip() or
            "Antworte sachlich und freundlich auf die Nachricht.")
@@ -1349,6 +1375,9 @@ async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
         # hat oder still der Standard galt.
         "stil": stil.get("name") or "", "stil_id": stil.get("id") or "",
         "stil_quelle": stil.get("quelle") or "", "stil_hinweis": stil.get("hinweis") or "",
+        # Welche haeufige Antwort den Inhalt vorgab (leer = frei formuliert).
+        "antwort": vorbereitet.get("name") or "",
+        "antwort_hinweis": vorbereitet.get("hinweis") or "",
         # Ob die Wissensdatenbank zur Verfuegung stand und wie oft sie WIRKLICH
         # befragt wurde (gezaehlt, nicht vermutet).
         "wissen": bool(werkzeuge), "wissen_suchen": len(genutzt),

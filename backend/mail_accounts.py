@@ -262,6 +262,14 @@ STIL_PROMPT_MIN = 3
 _ANFUEHRUNG = "\"'\u201e\u201c\u201d\u00ab\u00bb\u2018\u2019"
 
 
+# Haeufige Antworten (2026-12-15): vorbereitete Antworttexte, im Add-in per
+# Pulldown ueber dem Stil waehlbar. Ein Eintrag gibt den INHALT einer Antwort
+# vor, der Stil weiterhin die FORM. Gleiche Bauart und Grenzen wie die Stile
+# (Name eindeutig, ein Standard = Vorauswahl im Pulldown).
+MAX_ANTWORTEN = 30
+ANTWORT_NAME_MAX = STIL_NAME_MAX
+ANTWORT_TEXT_MAX = VORGABE_MAX
+
 # ── Signaturen (2026-08-26) ─────────────────────────────────────────────────
 #
 # BEWUSST GETRENNT VON DEN STILEN, obwohl das Stilfeld "Stil und Signatur"
@@ -331,7 +339,7 @@ def _leer(benutzer_norm: str) -> dict:
             "pw_enc": "", "kanal": "", "aktiv": True,
             "ordner_eingang": "", "ordner_entwuerfe": "", "ordner_gesendet": "",
             "stile": [], "antwort_vorgabe": "",
-            "signaturen": [], "antwort_format": "",
+            "signaturen": [], "antwort_format": "", "antworten": [],
             "angelegt": int(time.time()), "geaendert": 0,
             "letzter_erfolg": 0, "letzter_fehler": "",
             "anmeldefehler": 0, "ausgesetzt": False, "ausgesetzt_seit": 0,
@@ -662,6 +670,157 @@ def antwort_vorgabe(user: str) -> str:
     """
     e = stil_fuer(user)
     return e.get("text") or ""
+
+
+# ── Haeufige Antworten ─────────────────────────────────────────────────────
+#
+# Ein Eintrag: ``{"id", "name", "text", "standard"}``. Gepflegt wie die Stile
+# (eigene Endpunkte, Eintrag fuer Eintrag), gewaehlt im Add-in im Pulldown
+# „Häufige Antworten“. ``standard`` heisst nur: im Pulldown vorausgewaehlt.
+# Es gibt KEINE Erkennung aus einem Regel-Prompt und keinen Einsatz in einem
+# Regel-Lauf – der Text geht nur in einen Vorschlag, den ein Mensch liest.
+
+
+def _antwort_norm(roh) -> dict | None:
+    """Ein Eintrag aus der Datei – oder ``None``, wenn er unbrauchbar ist."""
+    if not isinstance(roh, dict):
+        return None
+    aid = str(roh.get("id") or "").strip()[:32]
+    name = str(roh.get("name") or "").strip()[:ANTWORT_NAME_MAX]
+    if not aid or not name:
+        return None
+    return {"id": aid, "name": name,
+            "text": str(roh.get("text") or "").strip()[:ANTWORT_TEXT_MAX],
+            "standard": bool(roh.get("standard"))}
+
+
+def _antworten_von(k: dict) -> list[dict]:
+    out, gesehen = [], set()
+    for roh in (k.get("antworten") or []):
+        e = _antwort_norm(roh)
+        if not e or e["id"] in gesehen:
+            continue
+        gesehen.add(e["id"])
+        out.append(e)
+        if len(out) >= MAX_ANTWORTEN:
+            break
+    schon = False
+    for e in out:
+        if e["standard"] and not schon:
+            schon = True
+        else:
+            e["standard"] = False
+    return out
+
+
+def antworten(user: str) -> list[dict]:
+    """Alle haeufigen Antworten des Benutzers. Fail-safe leer."""
+    try:
+        return _antworten_von(_laden().get(norm_user(user)) or {})
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _antworten_schreiben(un: str, liste: list[dict]) -> list[dict]:
+    alle = _laden()
+    k = alle.get(un) or _leer(un)
+    k["benutzer_norm"] = un
+    k["antworten"] = liste
+    k["geaendert"] = int(time.time())
+    alle[un] = k
+    _speichern(alle)
+    return _antworten_von(k)
+
+
+def _antwort_name_pruefen(nm: str, liste: list[dict], eigene_id: str = "") -> str:
+    nm = str(nm or "").strip()
+    if not nm:
+        raise MailFehler("Die Antwort braucht einen Namen.", "eingabe")
+    if len(nm) > ANTWORT_NAME_MAX:
+        raise MailFehler("Der Name ist zu lang (max. %d Zeichen)." % ANTWORT_NAME_MAX,
+                         "eingabe")
+    if any(e["name"].lower() == nm.lower() and e["id"] != eigene_id for e in liste):
+        raise MailFehler("Es gibt bereits eine Antwort mit dem Namen '%s'." % nm, "eingabe")
+    return nm
+
+
+def antwort_anlegen(user: str, name: str, text: str = "",
+                    standard: bool | None = None) -> list[dict]:
+    """Neue haeufige Antwort anlegen. Rueckgabe = die vollstaendige Liste.
+
+    Anders als beim ersten Stil wird die erste Antwort NICHT von selbst
+    Standard: sonst stuende jede Antwort ungefragt unter dieser Vorgabe.
+    """
+    un = norm_user(user)
+    if not un:
+        raise MailFehler("Kein Benutzer – die Antwort kann nicht zugeordnet werden.",
+                         "eingabe")
+    liste = antworten(user)
+    nm = _antwort_name_pruefen(name, liste)
+    if len(liste) >= MAX_ANTWORTEN:
+        raise MailFehler("Es sind hoechstens %d Antworten moeglich (vorhanden: %d)."
+                         % (MAX_ANTWORTEN, len(liste)), "eingabe")
+    txt = str(text or "").strip()[:ANTWORT_TEXT_MAX]
+    _schutz_pruefen(user, "antwort", txt)
+    eintrag = {"id": _stil_id(), "name": nm, "text": txt, "standard": bool(standard)}
+    liste.append(eintrag)
+    if eintrag["standard"]:
+        for e in liste:
+            e["standard"] = (e["id"] == eintrag["id"])
+    return _antworten_schreiben(un, liste)
+
+
+def antwort_aendern(user: str, antwort_id: str, felder: dict) -> list[dict]:
+    """Name/Text/Standard einer Antwort aendern. Unbekannte Kennung → Fehler."""
+    un = norm_user(user)
+    liste = antworten(user)
+    treffer = [e for e in liste if e["id"] == str(antwort_id or "").strip()]
+    if not treffer:
+        raise MailFehler("Antwort nicht gefunden.", "eingabe")
+    e = treffer[0]
+    felder = felder or {}
+    if "name" in felder:
+        e["name"] = _antwort_name_pruefen(felder.get("name"), liste, e["id"])
+    if "text" in felder:
+        neu_text = str(felder.get("text") or "").strip()[:ANTWORT_TEXT_MAX]
+        if neu_text != (e.get("text") or ""):
+            _schutz_pruefen(user, "antwort", neu_text)
+        e["text"] = neu_text
+    if "standard" in felder:
+        if felder.get("standard"):
+            for a in liste:
+                a["standard"] = (a["id"] == e["id"])
+        else:
+            e["standard"] = False
+    return _antworten_schreiben(un, liste)
+
+
+def antwort_loeschen(user: str, antwort_id: str) -> list[dict]:
+    """Antwort entfernen. Es rueckt kein Standard nach."""
+    un = norm_user(user)
+    liste = antworten(user)
+    rest = [e for e in liste if e["id"] != str(antwort_id or "").strip()]
+    if len(rest) == len(liste):
+        raise MailFehler("Antwort nicht gefunden.", "eingabe")
+    return _antworten_schreiben(un, rest)
+
+
+def antwort_fuer(user: str, antwort_id: str = "") -> dict:
+    """Die haeufige Antwort fuer DIESEN Vorschlag – nur bei ausdruecklicher Wahl.
+
+    Leer = keine (der Standard ist nur die Vorauswahl der Oberflaeche, er wirkt
+    hier nicht still). Rueckgabe IMMER ein dict ``{"id","name","text","hinweis"}``;
+    eine geloeschte Kennung ergibt keinen Text, aber einen ``hinweis``.
+    """
+    leer = {"id": "", "name": "", "text": "", "hinweis": ""}
+    wahl = str(antwort_id or "").strip()
+    if not wahl:
+        return leer
+    for e in antworten(user):
+        if e["id"] == wahl:
+            return {"id": e["id"], "name": e["name"], "text": e["text"], "hinweis": ""}
+    return dict(leer, hinweis="Die gewaehlte häufige Antwort gibt es nicht mehr – "
+                              "der Vorschlag wurde frei formuliert.")
 
 
 # ── Signaturen ──────────────────────────────────────────────────────────────
@@ -1020,6 +1179,8 @@ def konto_info(user: str) -> dict:
         "max_stile": MAX_STILE,
         "signaturen": _signaturen_von(k),
         "max_signaturen": MAX_SIGNATUREN,
+        "antworten": _antworten_von(k),
+        "max_antworten": MAX_ANTWORTEN,
         # Rohwert, NICHT aufgeloest: die Oberflaeche muss "nichts gewaehlt"
         # (leer = es gilt Text) von einer ausdruecklichen Wahl unterscheiden
         # koennen, sonst sieht die Vorgabe wie eine Entscheidung aus.

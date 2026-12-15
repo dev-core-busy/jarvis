@@ -121,6 +121,17 @@
         .ad-h { font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
         .ad-hint { color: var(--text-muted); font-size: 11.5px; line-height: 1.5; }
         .ad-sep { height: 1px; background: var(--border); margin: 10px 0; }
+        /* Klapp-Container im Reiter Nachricht (Vorgabe zu, Zustand gespeichert) */
+        .ad-klapp > summary.ad-h { cursor: pointer; list-style: none; display: flex;
+            align-items: center; gap: 6px; margin-bottom: 0; user-select: none; }
+        .ad-klapp > summary.ad-h::-webkit-details-marker { display: none; }
+        .ad-klapp > summary.ad-h::before { content: ''; width: 0; height: 0; flex: 0 0 auto;
+            border-style: solid; border-width: 4px 0 4px 6px;
+            border-color: transparent transparent transparent var(--text-muted);
+            transition: transform .15s; }
+        .ad-klapp[open] > summary.ad-h::before { transform: rotate(90deg); }
+        .ad-klapp > summary.ad-h:hover { color: var(--accent); }
+        .ad-klapp[open] > .ad-klapp-inhalt { margin-top: 6px; }
 
         /* ── Formularteile ── */
         .ad-field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 9px; }
@@ -180,6 +191,10 @@
            ihn auf die Hoehe des Pulldowns statt einer festen Zahl. */
         .ad-feld-zeile { display: flex; align-items: center; gap: 6px; }
         .ad-feld-zeile select { flex: 1 1 auto; min-width: 0; }
+        /* Start-Dreieck vor dem Hinweis „Es wird nichts gesendet …“ */
+        .ad-reply-los { margin-top: 6px; }
+        .ad-reply-los .ad-btn-start { align-self: center; }
+        .ad-reply-los .ad-hint { margin: 0; flex: 1 1 auto; }
         .ad-btn-start { flex: 0 0 auto; align-self: stretch; display: flex;
             align-items: center; justify-content: center; min-width: 30px; padding: 6px 8px; }
         .ad-link-btn { background: none; border: none; padding: 4px 0; margin-top: 4px;
@@ -474,6 +489,22 @@
                     data-i18n="mail.style_new">Neuer Stil</button>
             <p class="ad-status" id="ad-stil-status" style="margin-top:6px;"></p>
 
+            <!-- Haeufige Antworten (2026-12-15). Gleiche Bedienung wie die
+                 Stile; gewaehlt werden sie im Reiter Nachricht im Pulldown
+                 ueber dem Stil. Eine Antwort gibt den INHALT vor, der Stil die
+                 Form. -->
+            <div class="ad-sep"></div>
+            <div class="ad-h"><span data-i18n="mail.answers_head">Häufige Antworten</span>
+                <button type="button" class="ad-info" data-help="ad-help-answers" aria-expanded="false"
+                    data-i18n-title="mail.help" title="Erklärung anzeigen">&#9432;</button></div>
+            <p class="ad-hint" data-i18n="mail.answers_hint_short">Vorbereitete Antworttexte – im Reiter „Nachricht“ wählst du einen aus, und die KI passt ihn an die Nachricht an.</p>
+            <div class="ad-help" id="ad-help-answers" data-i18n="mail.help_answers">Eine häufige Antwort gibt den Inhalt vor, der Stil weiterhin die Form. Die KI übernimmt die Aussagen, ergänzt keine Zusagen und passt nur Anrede und Bezug auf die Nachricht an. Gesendet wird nichts – du siehst den Vorschlag zuerst. Die Standard-Antwort (●) ist im Pulldown vorausgewählt.</div>
+            <div id="ad-antworten" style="margin-top:8px;"></div>
+            <div id="ad-antwort-edit" class="hidden"></div>
+            <button class="ad-btn ad-btn-block" id="ad-antwort-neu" style="margin-top:8px;"
+                    data-i18n="mail.answer_new">Neue Antwort</button>
+            <p class="ad-status" id="ad-antwort-status" style="margin-top:6px;"></p>
+
             <!-- Signaturen (2026-08-26). Sie stehen NEBEN den Stilen und nicht
                  in ihnen: ein Stil ist eine Anweisung an das Modell, eine
                  Signatur ein fester Text, der hinter die fertige Antwort
@@ -622,9 +653,9 @@
 <script src="/static/js/icons.js?v=11"></script>
 <script src="/static/js/pwreveal.js?v=5"></script>
 <script src="/static/js/auswahlliste.js?v=1"></script>
-<script src="/static/js/i18n.js?v=645"></script>
-<script src="/static/js/i18n_fr.js?v=119"></script>
-<script src="/static/js/i18n_nl.js?v=103"></script>
+<script src="/static/js/i18n.js?v=646"></script>
+<script src="/static/js/i18n_fr.js?v=120"></script>
+<script src="/static/js/i18n_nl.js?v=104"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
 <script src="/static/js/theme.js?v=3"></script>
 <!-- Branding: setzt Markenfarben, Marken-Namen (.brand-app-name) und das
@@ -634,8 +665,8 @@
 <script src="/static/js/branding.js?v=31"></script>
 <script src="/static/js/office_idp.js?v=2"></script>
 <script src="/static/addin/ews.js?v=1"></script>
-<script src="/static/addin/postfach.js?v=4"></script>
+<script src="/static/addin/postfach.js?v=5"></script>
 <script src="/static/addin/verfassen.js?v=3"></script>
-<script src="/static/addin/addin.js?v=32"></script>
+<script src="/static/addin/addin.js?v=34"></script>
 </body>
 </html>

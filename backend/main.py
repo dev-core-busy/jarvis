@@ -2405,7 +2405,7 @@ _ACTION_DETAILS = [
     ("POST",   r"/api/email/reply/send",                "E-Mail · Antwort gesendet"),
     ("POST",   rf"/api/email/rules/{_ID}/run(_message)?", "E-Mail · Regel ausgeführt"),
     ("POST",   r"/api/email/rules",                     "E-Mail · Regel angelegt"),
-    ("POST",   r"/api/email/(signatures(/import)?|styles)", "E-Mail · Vorlage angelegt"),
+    ("POST",   r"/api/email/(signatures(/import)?|styles|answers)", "E-Mail · Vorlage angelegt"),
     ("POST",   r"/api/email/auswerten",                 "E-Mail · Nachricht ausgewertet"),
     ("POST",   r"/api/email/postfach/suche",            "E-Mail · Postfach durchsucht"),
     ("POST",   r"/api/email/postfach/(verlauf|auswerten)", "E-Mail · Nachrichten ausgewertet"),
@@ -20256,6 +20256,7 @@ async def email_status(lang: str = "de", user: str = Depends(require_email_acces
             "max_stile": mail_accounts.MAX_STILE,
             "stil_name_max": mail_accounts.STIL_NAME_MAX,
             "stil_text_max": mail_accounts.VORGABE_MAX,
+            "antwort_text_max": mail_accounts.ANTWORT_TEXT_MAX,
             "max_signaturen": mail_accounts.MAX_SIGNATUREN,
             "sig_name_max": mail_accounts.SIG_NAME_MAX,
             "sig_text_max": mail_accounts.SIG_TEXT_MAX,
@@ -20557,6 +20558,81 @@ async def email_signatures_del(sig_id: str, user: str = Depends(require_email_ac
     except MailFehler as f:
         return JSONResponse({"ok": False, "error": str(f)}, status_code=404)
     return JSONResponse({"ok": True, "signaturen": liste})
+
+
+@app.get("/api/email/answers")
+async def email_answers_get(user: str = Depends(require_email_access)):
+    """Eigene haeufige Antworten (Name + Text + Vorauswahl-Markierung).
+
+    Gleiche Bauart wie ``/api/email/styles``: eigene Endpunkte, Eintrag fuer
+    Eintrag gepflegt, nicht Teil des Postfach-Formulars.
+    """
+    from backend import mail_accounts
+    return JSONResponse({"ok": True, "antworten": mail_accounts.antworten(user),
+                         "max_antworten": mail_accounts.MAX_ANTWORTEN,
+                         "name_max": mail_accounts.ANTWORT_NAME_MAX,
+                         "text_max": mail_accounts.ANTWORT_TEXT_MAX})
+
+
+@app.post("/api/email/answers")
+async def email_answers_add(request: Request, user: str = Depends(require_email_access)):
+    """Neue haeufige Antwort anlegen."""
+    from backend import mail_accounts
+    from backend.mail_client import MailFehler
+    hinweis = _email_skill_hinweis()
+    if hinweis:
+        return JSONResponse(hinweis, status_code=400)
+    try:
+        body = await _json_objekt(request)
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+    try:
+        liste = await asyncio.to_thread(
+            mail_accounts.antwort_anlegen, user,
+            str((body or {}).get("name") or ""), str((body or {}).get("text") or ""),
+            bool((body or {}).get("standard")) if "standard" in (body or {}) else None)
+    except MailFehler as f:
+        return JSONResponse({"ok": False, "error": str(f)}, status_code=400)
+    return JSONResponse({"ok": True, "antworten": liste})
+
+
+@app.put("/api/email/answers/{antwort_id}")
+async def email_answers_set(antwort_id: str, request: Request,
+                            user: str = Depends(require_email_access)):
+    """Haeufige Antwort aendern – nur die eigenen (Kennung wird in der eigenen
+    Liste gesucht)."""
+    from backend import mail_accounts
+    from backend.mail_client import MailFehler
+    hinweis = _email_skill_hinweis()
+    if hinweis:
+        return JSONResponse(hinweis, status_code=400)
+    try:
+        body = await _json_objekt(request)
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+    erlaubt = {k: v for k, v in (body or {}).items() if k in ("name", "text", "standard")}
+    if not erlaubt:
+        return JSONResponse({"ok": False, "error": "Es wurde nichts zum Aendern "
+                                                   "uebergeben."}, status_code=400)
+    try:
+        liste = await asyncio.to_thread(mail_accounts.antwort_aendern, user,
+                                        antwort_id, erlaubt)
+    except MailFehler as f:
+        code = 404 if "nicht gefunden" in str(f).lower() else 400
+        return JSONResponse({"ok": False, "error": str(f)}, status_code=code)
+    return JSONResponse({"ok": True, "antworten": liste})
+
+
+@app.delete("/api/email/answers/{antwort_id}")
+async def email_answers_del(antwort_id: str, user: str = Depends(require_email_access)):
+    """Haeufige Antwort entfernen."""
+    from backend import mail_accounts
+    from backend.mail_client import MailFehler
+    try:
+        liste = await asyncio.to_thread(mail_accounts.antwort_loeschen, user, antwort_id)
+    except MailFehler as f:
+        return JSONResponse({"ok": False, "error": str(f)}, status_code=404)
+    return JSONResponse({"ok": True, "antworten": liste})
 
 
 @app.post("/api/email/test")
@@ -20877,10 +20953,13 @@ async def email_reply_preview(request: Request,
     hinw = str((body or {}).get("hinweis") or "").strip()[:500]
     # Gewaehlter Antwort-Stil (Pulldown). Leer = Standardstil, "-" = ohne Stil.
     stil_id = str((body or {}).get("stil") or "").strip()[:32]
+    # Gewaehlte haeufige Antwort (Pulldown ueber dem Stil). Nur die KENNUNG –
+    # der Text wird aus der eigenen Liste geholt, nie aus dem Rumpf.
+    antwort_id = str((body or {}).get("antwort") or "").strip()[:32]
     try:
         daten = await mail_runner.antwort_vorschlag(
             user, msg_id, ordner, hinw, stil_id, nachricht=nachricht,
-            postfach=str((body or {}).get("postfach") or ""))
+            postfach=str((body or {}).get("postfach") or ""), antwort_id=antwort_id)
     except mail_client.MailFehler as f:
         return JSONResponse({"ok": False, "error": str(f)}, status_code=400)
     except Exception as e:  # noqa: BLE001

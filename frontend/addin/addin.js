@@ -79,6 +79,10 @@
     var _stilEdit = null;    // welcher Stil ist offen ('neu' = neuer Stil)
     var _signaturen = [];    // benannte Signaturen des Postfachs
     var _sigEdit = null;     // welche Signatur ist offen ('neu' = neue)
+    var _antworten = [];     // haeufige Antworten (vorbereitete Antworttexte)
+    var _antwortEdit = null; // welche Antwort ist offen ('neu' = neue)
+    var _antwortWahl = null; // im Nachrichten-Reiter gewaehlt; null = noch
+                             // keine Wahl → die Standard-Antwort ist vorgewaehlt
     // Wahl in der Antwort-Vorschau. Beide leer = "Vorgabe des Postfachs";
     // '-' bei der Signatur heisst ausdruecklich KEINE. Der Unterschied ist
     // wichtig: leer faellt auf den Standard, '-' nicht.
@@ -760,10 +764,49 @@
             '<polygon points="6 4 20 12 6 20"/></svg></button>';
     }
 
+    /* Klapp-Container im Reiter Nachricht (Auswerten, Gespraechsverlauf,
+       Antwort vorschlagen, Mit einer Regel verarbeiten). Vorgabe ZU; der
+       Zustand je Bereich bleibt im localStorage. Gesperrter Speicher (iframe
+       in Outlook im Web, siehe Token) faellt auf den Arbeitsspeicher zurueck –
+       dann gilt er bis zum Schliessen des Fensters. Gelesen wird bei JEDEM
+       Zeichnen: `zeichneNachricht()` baut den Reiter oft neu auf, ein Zustand
+       nur im DOM ginge dabei verloren. */
+    var KLAPP_KEY = 'jarvis_addin_klapp';
+    var _klappRam = {};
+    function klappZustand() {
+        try {
+            var o = JSON.parse(localStorage.getItem(KLAPP_KEY) || '{}');
+            if (o && typeof o === 'object' && !Array.isArray(o)) return o;
+        } catch (e) { }
+        return _klappRam;
+    }
+    function klappOffen(name) { return klappZustand()[name] === true; }
+    function klappMerken(name, offen) {
+        var o = klappZustand();
+        if (offen) o[name] = true; else delete o[name];
+        _klappRam = o;
+        try { localStorage.setItem(KLAPP_KEY, JSON.stringify(o)); } catch (e) { }
+    }
+    function klappBlock(name, titel, inhalt) {
+        return '<div class="ad-sep"></div>' +
+            '<details class="ad-klapp" data-klapp="' + esc(name) + '"' +
+            (klappOffen(name) ? ' open' : '') + '>' +
+            '<summary class="ad-h">' + esc(titel) + '</summary>' +
+            '<div class="ad-klapp-inhalt">' + inhalt + '</div></details>';
+    }
+    function klappBinden(wurzel) {
+        (wurzel || document).querySelectorAll('details.ad-klapp[data-klapp]').forEach(function (d) {
+            d.addEventListener('toggle', function () {
+                klappMerken(d.getAttribute('data-klapp'), d.open);
+            });
+        });
+    }
+
     function auswertungBlock() {
+        return klappBlock('auswerten', T('addin.eval_head', 'Auswerten'), auswertungInhalt());
+    }
+    function auswertungInhalt() {
         var teile = [];
-        teile.push('<div class="ad-sep"></div>');
-        teile.push('<div class="ad-h">' + esc(T('addin.eval_head', 'Auswerten')) + '</div>');
         if (_vorlFehler) {
             teile.push('<div class="ad-warn">' + esc(_vorlFehler) + '</div>');
             return teile.join('');
@@ -950,6 +993,10 @@
         if (stilNeu) stilNeu.addEventListener('click', function () {
             oeffneStilFormular(null, null);
         });
+        var antwortNeu = $('ad-antwort-neu');
+        if (antwortNeu) antwortNeu.addEventListener('click', function () {
+            oeffneAntwortFormular(null, null);
+        });
         var sigNeu = $('ad-sig-neu');
         if (sigNeu) sigNeu.addEventListener('click', function () {
             oeffneSigFormular(null, null);
@@ -977,7 +1024,7 @@
         // fuelleKonto() belegt, das aus ladeStatus() heraus IMMER laeuft -
         // der Nachricht-Reiter baut sein Stil-Pulldown daraus, das darf
         // nicht davon abhaengen, ob jemand diesen Reiter geoeffnet hat.
-        if (name === 'stile') { zeichneStile(); zeichneSignaturen(); }
+        if (name === 'stile') { zeichneStile(); zeichneAntworten(); zeichneSignaturen(); }
         if (name === 'suche' && window.JarvisAddinPostfach) window.JarvisAddinPostfach.zeichne();
         window.scrollTo(0, 0);
     }
@@ -1089,14 +1136,16 @@
         // ── Gesprächsverlauf (postfach.js) ──
         // Direkt nach dem Auswerten: es ist dieselbe Frage („worum geht es?"),
         // nur ueber das ganze Gespraech statt ueber eine Nachricht.
-        if (window.JarvisAddinPostfach) teile.push(window.JarvisAddinPostfach.verlaufBlock());
+        if (window.JarvisAddinPostfach) {
+            var vl = window.JarvisAddinPostfach.verlaufBlock();
+            if (vl) teile.push(klappBlock('verlauf', T('addin.vl_head', 'Gesprächsverlauf'), vl));
+        }
 
         // ── Antwort vorschlagen ──
         // Steht VOR dem Regel-Block und haengt bewusst NICHT an einer Regel:
         // eine Antwort zu entwerfen ist der haeufigste Wunsch, und wer noch
         // keine Regel angelegt hat, soll ihn trotzdem haben.
-        teile.push('<div class="ad-sep"></div>');
-        teile.push('<div class="ad-h">' + esc(T('addin.reply_head', 'Antwort vorschlagen')) + '</div>');
+        var abAntwort = teile.length;
         if (_vorschlag) {
             teile.push('<p class="ad-hint">' + esc(T('addin.reply_check',
                 'Prüfe den Text – du kannst ihn hier ändern. Danach öffnest du die Antwort in Outlook und sendest sie dort.')) +
@@ -1109,7 +1158,14 @@
                     esc(_vorschlag.stil) +
                     (_vorschlag.stil_quelle === 'auto'
                         ? ' (' + esc(T('mail.style_auto_mark', 'automatisch')) + ')' : '')
-                    : '') + '</p>');
+                    : '') +
+                // Welche haeufige Antwort den Inhalt vorgab – vom SERVER gemeldet.
+                (_vorschlag.antwort ? ' · ' + esc(T('addin.reply_answer_used', 'Häufige Antwort')) +
+                    ': ' + esc(_vorschlag.antwort) : '') + '</p>');
+            if (_vorschlag.antwort_hinweis) {
+                teile.push('<div class="ad-warn" style="margin-top:6px;">' +
+                    esc(_vorschlag.antwort_hinweis) + '</div>');
+            }
             // Wissensdatenbank: nur wenn sie zur Verfuegung stand. Gezaehlt hat
             // der Server – "nicht nachgeschlagen" ist eine Auskunft, kein Fehler.
             if (_vorschlag.wissen) {
@@ -1153,32 +1209,41 @@
                 '<button class="ad-btn ad-btn-danger" id="ad-reply-drop">' +
                 esc(T('addin.reply_drop', 'Verwerfen')) + '</button></div>');
         } else {
+            // Reihenfolge (Vorgabe 2026-12-15): Häufige Antworten → Stil →
+            // Hinweis → Dreieck mit dem Satz „Es wird nichts gesendet …“.
+            // Erst WAS gesagt wird, dann WIE, dann der Zusatz fuer genau diese
+            // Antwort – und der Startknopf zuletzt, wo man nach dem Ausfuellen ist.
             teile.push('<div class="ad-field" style="margin-top:8px;">' +
-                '<label>' + esc(T('addin.reply_hint_label', 'Hinweis (optional)')) + '</label>' +
-                '<input type="text" id="ad-reply-hint" data-tabfill placeholder="' +
-                esc(T('addin.reply_hint_ph', 'z. B. freundlich absagen, Termin bestätigen')) +
-                '"></div>');
-            // Dreieck VOR dem Stil-Pulldown (wie beim Auswerten und im
-            // Jira-Add-in). Ohne Stile gibt es kein Pulldown – dann steht
-            // das Dreieck allein in der Zeile, die Funktion bleibt erreichbar.
-            var machen = startKnopf('ad-reply-make', T('addin.reply_make', 'Antwort vorschlagen'));
+                '<label for="ad-reply-antwort">' + esc(T('addin.reply_answer_pick', 'Häufige Antworten')) +
+                '</label><select id="ad-reply-antwort">' + antwortOptionen(antwortVorauswahl()) +
+                '</select>' + (_antworten.length ? '' : '<span class="ad-hint">' +
+                    esc(T('addin.reply_answer_empty',
+                        'Vorbereitete Antworten legst du im Reiter „Antwort-Stil“ an.')) + '</span>') +
+                '</div>');
+            // Ohne Stile gibt es kein Stil-Pulldown.
             if (_stile.length) {
                 teile.push('<div class="ad-field">' +
                     '<label for="ad-reply-stil">' + esc(T('mail.style_pick', 'Stil')) + '</label>' +
-                    '<div class="ad-feld-zeile">' + machen +
-                    '<select id="ad-reply-stil">' + stilOptionen(_stilWahl) + '</select></div></div>');
-            } else {
-                teile.push('<div class="ad-feld-zeile">' + machen + '</div>');
+                    '<select id="ad-reply-stil">' + stilOptionen(_stilWahl) + '</select></div>');
             }
-            teile.push('<p class="ad-hint" style="margin-top:6px;">' + esc(T('addin.reply_safe',
-                'Es wird nichts gesendet – du siehst den Text zuerst.')) + '</p>');
+            teile.push('<div class="ad-field">' +
+                '<label for="ad-reply-hint">' + esc(T('addin.reply_hint_label', 'Hinweis (optional)')) + '</label>' +
+                '<input type="text" id="ad-reply-hint" data-tabfill placeholder="' +
+                esc(T('addin.reply_hint_ph', 'z. B. freundlich absagen, Termin bestätigen')) +
+                '"></div>');
+            // Dreieck (wie beim Auswerten und im Jira-Add-in) direkt vor dem Satz.
+            teile.push('<div class="ad-feld-zeile ad-reply-los">' +
+                startKnopf('ad-reply-make', T('addin.reply_make', 'Antwort vorschlagen')) +
+                '<p class="ad-hint">' + esc(T('addin.reply_safe',
+                    'Es wird nichts gesendet – du siehst den Text zuerst.')) + '</p></div>');
         }
         teile.push('<p class="ad-status" id="ad-reply-status" style="margin-top:8px;"></p>');
+        teile.push(klappBlock('antwort', T('addin.reply_head', 'Antwort vorschlagen'),
+            teile.splice(abAntwort).join('')));
 
         // ── Regel auf diese Nachricht anwenden ──
         // Nur MIT Serverzugriff: der Lauf oeffnet das Postfach auf dem Server.
-        teile.push('<div class="ad-sep"></div>');
-        teile.push('<div class="ad-h">' + esc(T('addin.run_head', 'Mit einer Regel verarbeiten')) + '</div>');
+        var abRegel = teile.length;
         if (!serverZugriff()) {
             teile.push('<div class="ad-empty">' + esc(T('addin.no_server',
                 'Der Server greift für dich nicht auf das Postfach zu – Regeln, Postfach und Protokoll stehen nur mit freigegebenem Serverzugriff zur Verfügung. Antworten vorschlagen geht trotzdem.')) + '</div>');
@@ -1210,8 +1275,11 @@
             teile.push('<p class="ad-status" id="ad-run-status" style="margin-top:8px;"></p>');
             teile.push('<div id="ad-run-result"></div>');
         }
+        teile.push(klappBlock('regel', T('addin.run_head', 'Mit einer Regel verarbeiten'),
+            teile.splice(abRegel).join('')));
 
         box.innerHTML = teile.join('');
+        klappBinden(box);
         auswertungBinden();
         if (window.JarvisAddinPostfach) window.JarvisAddinPostfach.verlaufBinden();
         if ($('ad-run-msg')) $('ad-run-msg').addEventListener('click', verarbeiteNachricht);
@@ -1219,6 +1287,11 @@
         if ($('ad-reply-stil')) {
             $('ad-reply-stil').addEventListener('change', function () {
                 _stilWahl = this.value;
+            });
+        }
+        if ($('ad-reply-antwort')) {
+            $('ad-reply-antwort').addEventListener('change', function () {
+                _antwortWahl = this.value;
             });
         }
         if ($('ad-reply-text')) {
@@ -1280,18 +1353,21 @@
         melde('ad-reply-status', T('addin.reply_working', 'Formuliere eine Antwort…'), 'laeuft');
         var hinweis = (($('ad-reply-hint') || {}).value || '').trim();
         var stil = (($('ad-reply-stil') || {}).value || '');
+        // Nur die KENNUNG – den Text holt der Server aus der eigenen Liste.
+        var antwort = (($('ad-reply-antwort') || {}).value || '');
         // Punkt e: Inhalt aus Outlook, der Server oeffnet kein Postfach.
         nachrichtLesen()
             .then(function (n) {
                 return sende('/api/email/reply/preview', 'POST', {
                     nachricht: n, postfach: postfachAdresse(),
-                    hinweis: hinweis, stil: stil
+                    hinweis: hinweis, stil: stil, antwort: antwort
                 });
             })
             .then(function (d) {
                 _vorschlag = { text: d.text || '', an: d.an || '', betreff: d.betreff || '',
                                stil: d.stil || '', stil_hinweis: d.stil_hinweis || '',
                                stil_quelle: d.stil_quelle || '',
+                               antwort: d.antwort || '', antwort_hinweis: d.antwort_hinweis || '',
                                wissen: d.wissen === true,
                                wissen_suchen: Number(d.wissen_suchen) || 0 };
                 zeichneNachricht();
@@ -1928,6 +2004,182 @@
             esc(T('mail.style_opt_off', '– ohne Stil –')) + '</option>';
     }
 
+    /* ── Haeufige Antworten ───────────────────────────────────────────── */
+    /* Nachbau der Stil-Verwaltung (Vorgabe 2026-12-15): Liste mit Standard-
+       Markierung, Bearbeiten im Formular an der Karte, Loeschen mit
+       Rueckfrage. Eigene Endpunkte (/api/email/answers), jeder Knopf
+       speichert sofort. Der Standard ist nur die VORAUSWAHL im Pulldown des
+       Nachrichten-Reiters – der Server setzt nie still eine Antwort ein. */
+    function zeichneAntworten() {
+        var box = $('ad-antworten');
+        if (!box) return;
+        antwortFormularHeim();
+        if (!_antworten.length) {
+            box.innerHTML = '<div class="ad-empty">' + esc(T('mail.answers_none',
+                'Noch keine Antwort angelegt.')) + '</div>';
+            return;
+        }
+        box.innerHTML = _antworten.map(function (e) {
+            return '<div class="ad-card' + (e.standard ? ' is-std' : '') +
+                '" data-antwort="' + esc(e.id) + '"><div class="ad-card-row">' +
+                '<div class="ad-card-main"><div class="ad-card-name">' + esc(e.name) +
+                (e.standard ? '<span class="ad-badge">\u25CF ' +
+                    esc(T('mail.style_default', 'Standard')) + '</span>' : '') + '</div>' +
+                '<div class="ad-card-meta">' +
+                esc((e.text || '').replace(/\s+/g, ' ').slice(0, 70) ||
+                    T('mail.style_empty', '(kein Text hinterlegt)')) + '</div></div>' +
+                '<div class="ad-card-acts">' +
+                (e.standard ? '' : '<button class="ad-mini" data-act="std" title="' +
+                    esc(T('mail.answer_is_default', 'Im Pulldown vorauswählen')) + '">\u25CB</button>') +
+                '<button class="ad-mini" data-act="edit" title="' +
+                esc(T('common.edit', 'Bearbeiten')) + '">' + JarvisIcons.pencil() + '</button>' +
+                '<button class="ad-mini is-danger" data-act="del" title="' +
+                esc(T('common.delete', 'Löschen')) + '">' + JarvisIcons.trash() + '</button>' +
+                '</div></div></div>';
+        }).join('');
+        box.querySelectorAll('.ad-mini').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var karte = b.closest('.ad-card');
+                var id = karte.getAttribute('data-antwort');
+                var act = b.getAttribute('data-act');
+                if (act === 'edit') oeffneAntwortFormular(id, karte);
+                else if (act === 'del') loescheAntwort(id);
+                else if (act === 'std') antwortStandard(id);
+            });
+        });
+        if (_antwortEdit && _antwortEdit !== 'neu') {
+            var k = box.querySelector('.ad-card[data-antwort="' + _antwortEdit + '"]');
+            if (k) k.appendChild($('ad-antwort-edit'));
+        }
+    }
+
+    var _antwortHeim = null;
+    function antwortFormularHeim() {
+        var f = $('ad-antwort-edit');
+        if (!f) return;
+        if (!_antwortHeim) _antwortHeim = f.parentNode;
+        if (f.parentNode !== _antwortHeim) _antwortHeim.insertBefore(f, $('ad-antwort-neu'));
+    }
+
+    function schliesseAntwortFormular() {
+        _antwortEdit = null;
+        var f = $('ad-antwort-edit');
+        if (!f) return;
+        antwortFormularHeim();
+        f.innerHTML = '';
+        f.className = 'hidden';
+    }
+
+    function oeffneAntwortFormular(id, karte) {
+        var f = $('ad-antwort-edit');
+        if (!f) return;
+        if (_antwortEdit === (id || 'neu')) { schliesseAntwortFormular(); return; }
+        if (!_antwortHeim) _antwortHeim = f.parentNode;
+        _antwortEdit = id || 'neu';
+        var e = id ? (_antworten.filter(function (x) { return x.id === id; })[0] || {}) : {};
+        var g = (_status && _status.grenzen) || {};
+        var textMax = g.antwort_text_max || g.stil_text_max || 6000;
+        f.className = id ? 'ad-edit' : '';
+        f.innerHTML =
+            '<div class="ad-field" style="margin-top:8px;"><label for="ad-a-name">' +
+            esc(T('mail.answer_name', 'Name der Antwort')) + '</label>' +
+            '<input data-tabfill type="text" id="ad-a-name" maxlength="' + (g.stil_name_max || 60) +
+            '" value="' + esc(e.name || '') + '" placeholder="' +
+            esc(T('mail.answer_name_ph', 'z. B. Rückruf zugesagt')) + '"></div>' +
+            '<div class="ad-field"><label for="ad-a-text">' + esc(T('mail.answer_text', 'Antworttext')) +
+            '</label><textarea id="ad-a-text" rows="9" maxlength="' + textMax +
+            '" data-tabfill-nein="beschreibt, was hineingehoert – kein Wert" placeholder="' +
+            esc(T('mail.answer_text_ph', 'Was die Antwort inhaltlich sagen soll')) + '">' +
+            esc(e.text || '') + '</textarea>' +
+            '<span class="ad-hint"><span id="ad-a-count"></span></span></div>' +
+            '<label class="ad-check"><input type="checkbox" id="ad-a-std"' +
+            (e.standard ? ' checked' : '') + '><span>' +
+            esc(T('mail.answer_is_default', 'Im Pulldown vorauswählen')) +
+            '</span></label>' +
+            '<div class="ad-row"><button class="ad-btn ad-btn-primary" id="ad-a-save">' +
+            esc(id ? T('common.save', 'Speichern') : T('mail.answer_create', 'Antwort anlegen')) +
+            '</button><button class="ad-btn" id="ad-a-cancel">' +
+            esc(T('common.cancel', 'Abbrechen')) + '</button></div>' +
+            '<p class="ad-status" id="ad-a-status" style="margin-top:6px;"></p>';
+        zaehlerBinden($('ad-a-text'), $('ad-a-count'), textMax);
+        $('ad-a-save').addEventListener('click', function () { speichereAntwort(id); });
+        $('ad-a-cancel').addEventListener('click', schliesseAntwortFormular);
+        if (karte) karte.appendChild(f); else antwortFormularHeim();
+        try { f.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e2) { }
+    }
+
+    function antwortenUebernehmen(a) {
+        _antworten = a.antworten || [];
+        zeichneAntworten();
+        zeichneNachricht();      // das Pulldown im Nachrichten-Reiter haengt daran
+    }
+
+    function speichereAntwort(id) {
+        var d = {
+            name: (($('ad-a-name') || {}).value || '').trim(),
+            text: (($('ad-a-text') || {}).value || ''),
+            standard: !!(($('ad-a-std') || {}).checked)
+        };
+        melde('ad-a-status', T('common.saving', 'Speichert…'), 'laeuft');
+        var p = id ? sende('/api/email/answers/' + encodeURIComponent(id), 'PUT', d)
+            : sende('/api/email/answers', 'POST', d);
+        p.then(function (a) {
+            schliesseAntwortFormular();
+            antwortenUebernehmen(a);
+            melde('ad-antwort-status', T('mail.answer_saved', 'Antwort gespeichert.'), 'ok');
+        }).catch(function (e) {
+            if (String(e.message) !== '401') melde('ad-a-status', e.message, 'fehler');
+        });
+    }
+
+    function antwortStandard(id) {
+        sende('/api/email/answers/' + encodeURIComponent(id), 'PUT', { standard: true })
+            .then(antwortenUebernehmen)
+            .catch(function (e) {
+                if (String(e.message) !== '401') melde('ad-antwort-status', e.message, 'fehler');
+            });
+    }
+
+    function loescheAntwort(id) {
+        var e = _antworten.filter(function (x) { return x.id === id; })[0] || {};
+        frage(T('mail.answer_del_confirm', 'Diese Antwort wirklich löschen?') +
+              '\n\n' + (e.name || ''), T('common.delete', 'Löschen'), true)
+            .then(function (ja) { if (ja) loescheAntwortJetzt(id); });
+    }
+
+    function loescheAntwortJetzt(id) {
+        sende('/api/email/answers/' + encodeURIComponent(id), 'DELETE')
+            .then(function (a) {
+                if (_antwortEdit === id) schliesseAntwortFormular();
+                if (_antwortWahl === id) _antwortWahl = null;
+                antwortenUebernehmen(a);
+                melde('ad-antwort-status', T('mail.answer_deleted', 'Antwort entfernt.'), 'ok');
+            })
+            .catch(function (e2) {
+                if (String(e2.message) !== '401') melde('ad-antwort-status', e2.message, 'fehler');
+            });
+    }
+
+    /* Vorauswahl im Pulldown: die eigene Wahl, solange es sie gibt; sonst die
+       Standard-Antwort; sonst "frei formulieren" (Wert ""). */
+    function antwortVorauswahl() {
+        var gibt = function (id) {
+            return _antworten.some(function (e) { return e.id === id; });
+        };
+        if (_antwortWahl === '' || (_antwortWahl && gibt(_antwortWahl))) return _antwortWahl;
+        var std = _antworten.filter(function (e) { return e.standard; })[0];
+        return std ? std.id : '';
+    }
+
+    function antwortOptionen(gewaehlt) {
+        return '<option value=""' + (gewaehlt ? '' : ' selected') + '>' +
+            esc(T('addin.reply_answer_none', '– frei formulieren –')) + '</option>' +
+            _antworten.map(function (e) {
+                return '<option value="' + esc(e.id) + '"' + (gewaehlt === e.id ? ' selected' : '') +
+                    '>' + esc(e.name) + (e.standard ? ' *' : '') + '</option>';
+            }).join('');
+    }
+
     /* ── Signaturen ───────────────────────────────────────────────────── */
     /* Gespiegelt an den Stilen - bewusst, damit sich beide gleich bedienen.
        Der UNTERSCHIED liegt nicht in der Oberflaeche, sondern in der Wirkung:
@@ -2266,6 +2518,8 @@
         // also auch aktualisiert werden, waehrend jemand tippt.
         _signaturen = k.signaturen || [];
         zeichneSignaturen();
+        _antworten = k.antworten || [];
+        zeichneAntworten();
         // Nur belegen, wenn der Benutzer nicht gerade tippt – sonst
         // ueberschriebe ein Statuslauf die Eingabe.
         if (document.activeElement && document.activeElement.closest &&

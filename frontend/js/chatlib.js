@@ -87,6 +87,14 @@
         // 2026-10-18): _E laesst " und ' stehen – aus ![x](https://a" onerror=…)
         // wurden so weitere Attribute am <img> (in jsdom nachgestellt).
         const _A = s => String(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        // Fuer ADRESSEN in href/src zusaetzlich das "&" (Befund Q14, Rest von
+        // P16): der Browser loest Zeichenreferenzen im Attribut auf, bevor er die
+        // Adresse liest – aus "/&#92;fremd" wurde "/\\fremd", also ein fremder
+        // Server, waehrend Rueckfrage und Bildsperre die Schreibweise MIT
+        // "&#92;" als eigenen Pfad werteten. Mit "&amp;" sieht der Browser
+        // genau die Zeichen, die hier geprueft wurden. Nicht fuer bereits
+        // maskierten Text (title, alt) – dort stuende "&amp;amp;".
+        const _U = s => _A(String(s).replace(/&/g, '&amp;'));
 
         // UTF-8-String -> base64 (fuer die Chart-Spec im data-Attribut, ohne
         // deprecated unescape; Sonderzeichen stoeren so die Token-Ersetzung nicht)
@@ -241,7 +249,7 @@
             const url = _withToken('/api/knowledge/netzquelle?netz=' + encodeURIComponent(roh));
             const tip = escapeHtml(_tt('media.netz_hint',
                 'Öffnet die Datei aus der Wissensdatenbank · Original:') + ' ' + roh);
-            return `<a href="${url}" target="_blank" rel="noopener noreferrer" `
+            return `<a href="${_U(url)}" target="_blank" rel="noopener noreferrer" `
                  + `class="jv-netzquelle" title="${_A(tip)}">${rein}</a>` + schwanz;
         }
 
@@ -286,12 +294,12 @@
                     const hinweis = escapeHtml(_tt('media.ext_img',
                         'Externes Bild – wird nicht automatisch geladen. Klick öffnet es in einem neuen Tab.'));
                     const titel = alt || escapeHtml(_tt('media.ext_img_label', 'Externes Bild'));
-                    return _hold(`<a href="${_A(raw)}" target="_blank" rel="noopener noreferrer" `
+                    return _hold(`<a href="${_U(raw)}" target="_blank" rel="noopener noreferrer" `
                          + `class="chat-img-extern jv-ext" title="${_A(hinweis)}">${titel}</a>`
                          + ` <span class="chat-img-extern-hinweis">(${hinweis})</span>`);
                 }
                 const safe = _withToken(raw);
-                return _hold(`<img src="${_A(safe)}" alt="${_A(alt)}" class="chat-img" loading="lazy" `
+                return _hold(`<img src="${_U(safe)}" alt="${_A(alt)}" class="chat-img" loading="lazy" `
                      // BSI H4: kein onload mehr - der Capture-Listener oben
                      // (document, 'load') ruft __jarvisImgScroll fuer img.chat-img.
                      + `style="max-width:100%;border-radius:10px;margin:6px 0;display:block;">`);
@@ -306,7 +314,7 @@
                 // je Seite stimmt oder nicht, ist schlimmer als keine.
                 const tip = escapeHtml(_tt('media.chip_hint',
                     'Klick = herunterladen · Ziehen = in Explorer/Outlook'));
-                return _hold(`<a href="${_A(_withToken(url))}" download class="chat-doc-dl" title="${_A(tip)}">`
+                return _hold(`<a href="${_U(_withToken(url))}" download class="chat-doc-dl" title="${_A(tip)}">`
                            + `${_DL_SVG}<span>${safe}</span></a>`);
             };
             // Markdown-Form [label](/api/documents/..)
@@ -341,7 +349,7 @@
                     && /^https?:\/\/|^\//i.test(raw) ? _withToken(raw) : '#';
                 // Fremde Ziele fragen vor dem Oeffnen nach (linkwarnung.js) –
                 // entschieden an der AUFGELOESTEN Adresse, nicht an ihrer Schreibweise.
-                return `<a href="${_A(safe)}" target="_blank" rel="noopener noreferrer"`
+                return `<a href="${_U(safe)}" target="_blank" rel="noopener noreferrer"`
                      + `${_fremdesZiel(safe) ? ' class="jv-ext"' : ''}>${tit}</a>`;
             });
 
@@ -356,7 +364,7 @@
             t = t.replace(/(https?:\/\/[^\s<>"{}|\\^`[\]]+|www\.[a-zA-Z0-9][^\s<>"{}|\\^`[\]]*)/gi, (url) => {
                 const raw = url.replace(/&amp;/g, '&');
                 const href = /^www\./i.test(raw) ? 'https://' + raw : raw;
-                return `<a href="${_A(href)}" target="_blank" rel="noopener noreferrer" class="jv-ext">${url}</a>`;
+                return `<a href="${_U(href)}" target="_blank" rel="noopener noreferrer" class="jv-ext">${url}</a>`;
             });
             // Nackte Netzwerkpfade – NACH _protect(<a>), damit ein bereits
             // gebauter Link nicht ein zweites Mal verlinkt wird.

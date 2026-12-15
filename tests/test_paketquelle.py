@@ -17,7 +17,8 @@ Zusagen:
   [5] ``aus`` legt die Originale byte-gleich zurueck – ausser, wo seitdem von Hand
       geaendert wurde (bleibt und wird genannt). Doppeltes Speichern verliert das
       Original nicht.
-  [6] Meta-Op: speichern/aus nur mit Freigabe-Code, pruefen ohne; Audit ohne Geheimnisse.
+  [6] Meta-Op: speichern/aus nur mit Freigabe-Code, pruefen ohne Code nur das Hinterlegte
+      (Befund Q14: neue Angaben pruefen nur mit Code); Audit ohne Geheimnisse.
   [7] Endpunkt (am Syntaxbaum aus main.py geschnitten): Admin-Schranke, no-store, nur
       Text und begrenzt an den Broker, Grund eines falschen Codes kommt durch.
   [8] Zusammenspiel: apt_upgrades nimmt GENAU das geschriebene Muster als "nur
@@ -203,7 +204,8 @@ def leer_run():
 
 # ── [1] Eingaben ─────────────────────────────────────────────────────────────
 print("[1] Eingaben")
-for u, gut in ((URL, True), (URL + "/", True), ("https://spiegel.beispiel.de:8443/repo", True), ("http://192.0.2.1", True),
+for u, gut in ((URL, True), (URL + "/", True), ("https://spiegel.beispiel.de:8443/repo", True), ("http://192.0.2.1", False),
+               ("http://spiegel.beispiel.de", False), ("HTTP://spiegel.beispiel.de", False),
                ("https://a@spiegel.beispiel.de", False), ("https://spiegel.beispiel.de/../x", False), ("ftp://x.de", False),
                ("https://x.de/?a=b", False), ("https://x.de\nURIs: https://boese.de", False), ("https://x.de:70000", False), ("", False)):
     _url, _h, f = pq.url_pruefen(u)
@@ -221,7 +223,7 @@ for name, aenderung, code in (("ohne Schluessel", {"schluessel": ""}, "schluesse
                               ("Zertifikat ohne Schluessel", {"privat": ""}, "mtls_halb"),
                               ("fremder Schluessel", {"privat": K2}, "mtls_passt_nicht"),
                               ("Schluessel mit Kennwort", {"privat": KENC}, "privat_kennwort"),
-                              ("Zertifikat ueber http", {"url": "http://spiegel.beispiel.de"}, "mtls_ohne_https"),
+                              ("Adresse ueber http (Q14)", {"url": "http://spiegel.beispiel.de", "ca": "", "zert": "", "privat": ""}, "url_ungueltig"),
                               ("kein PEM", {"ca": "hallo"}, "ca_ungueltig")):
     vor = apt_log()
     r = pq.pruefen(dict(BASIS, **aenderung))
@@ -365,11 +367,39 @@ for a in ("speichern", "aus"):
     check(f"{a} ohne Code: abgewiesen, nichts geaendert", r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
 r = op("speichern", "000000")
 check("speichern mit falschem Code: abgewiesen", r.get("ok") is False and r.get("grund") and not pq.konf()["an"], r)
+# Befund Q14: ohne Code nur das Hinterlegte – jede Eingabe verlangt den Code
+vor = apt_log()
 r = op("pruefen", None)
-check("pruefen ohne Code", r.get("ok") is True and r.get("code") == "probe_ok", r)
+check("Q14: pruefen MIT Eingaben ohne Code: abgewiesen, apt nicht gefragt",
+      r.get("grund") == "nachweis_fehlt" and apt_log() == vor, r)
+for feld in ("url", "quellen", "node", "schluessel", "ca", "zert", "privat"):   # eigene Liste, nicht die des Prueflings
+    wert = BASIS.get(feld) or "debian trixie main"
+    r = meta.behandeln("broker.paketquelle", {"aktion": "pruefen", "by": "admin", feld: wert})
+    check(f"Q14: schon '{feld}' allein verlangt den Code", r.get("grund") == "nachweis_fehlt" and apt_log() == vor, r)
+for feld in ("ca", "zert", "privat"):
+    r = meta.behandeln("broker.paketquelle", {"aktion": "pruefen", "by": "admin", feld + "_entfernen": True})
+    check(f"Q14: '{feld}_entfernen' verlangt den Code", r.get("grund") == "nachweis_fehlt" and apt_log() == vor, r)
+r = op("pruefen", "000000")
+check("Q14: pruefen mit Eingaben und falschem Code: abgewiesen", r.get("ok") is False and r.get("grund") and apt_log() == vor, r)
+r = op("pruefen")
+check("pruefen mit Eingaben und Code", r.get("ok") is True and r.get("code") == "probe_ok", r)
+konf_vor = KONF.read_text()
+KONF.write_text('QUELLE="github"\n')
+vor = apt_log()
+r = meta.behandeln("broker.paketquelle", {"aktion": "pruefen", "by": "admin", "url": "", "quellen": [], "node": ""})
+check("Q14: ohne Code und ohne hinterlegten Spiegel: Hinweis, apt nicht gefragt",
+      r.get("ok") is False and r.get("code") == "nichts_hinterlegt" and apt_log() == vor, r)
+KONF.write_text(konf_vor)
 check("unbekannte Aktion: abgewiesen", op("loeschen").get("ok") is False)
 r = op("speichern")
 check("speichern mit Code", r.get("ok") is True and pq.konf()["an"], r.get("meldung"))
+vor = apt_log()
+r = meta.behandeln("broker.paketquelle", {"aktion": "pruefen", "by": "admin", "url": "", "quellen": [], "node": "",
+                                          "schluessel": "", "ca": "", "zert": "", "privat": ""})
+neu = apt_log()[len(vor):]
+check("Q14: pruefen ohne Code prueft das Hinterlegte (Adresse und Zertifikat von der Platte)",
+      r.get("ok") is True and r.get("code") == "probe_ok" and len(neu) == 1
+      and f"Acquire::https::{HOST}::SslCert=" in neu[0], (r.get("code"), neu))
 st = meta.behandeln("broker.paketquelle_status", {})
 check("Status-Op ohne Code", st.get("ok") is True and st.get("an") is True)
 r = op("aus")
@@ -380,6 +410,10 @@ check("Audit nennt Speichern, Aus und Abweisung", {("broker.paketquelle:speicher
                                                    ("broker.paketquelle:speichern", "abgewiesen")} <= {(e.get("key"), e.get("decision")) for e in audit}, audit[-4:])
 check("Audit ohne Schluessel und Zertifikate", schluessel_im_audit == [], schluessel_im_audit[:1])
 check("Audit nennt die Adresse", any(URL in str(e.get("detail", "")) for e in audit if e.get("key") == "broker.paketquelle:speichern"))
+check("Q14: Audit trennt Probe des Hinterlegten von abgewiesener Probe mit Eingaben",
+      any(e.get("key") == "broker.paketquelle:pruefen" and e.get("decision") == "executed"
+          and str(e.get("detail", "")).startswith("(hinterlegt)") for e in audit)
+      and ("broker.paketquelle:pruefen", "abgewiesen") in {(e.get("key"), e.get("decision")) for e in audit}, audit[-6:])
 
 # ── [7] Endpunkte ────────────────────────────────────────────────────────────
 print("[7] Endpunkte")
@@ -534,10 +568,14 @@ abgl, server = aufrufe(dm, "lynis_abgleichen"), aufrufe(dm, "start_unix_server")
 stand, verm = aufrufe(dm, "stand"), aufrufe(dm, "stand_vermerken")
 check("Broker-Start ruft lynis_abgleichen, bevor er Auftraege annimmt",
       len(abgl) == 1 and server and abgl[0].lineno < server[0].lineno, [n.lineno for n in abgl])
-check("... mit Stand davor und Vermerk danach (AIDE-Register)",
+tries = [t for t in ast.walk(dm) if isinstance(t, ast.Try) and any(a in list(ast.walk(t)) for a in abgl)]
+# Stand und Vermerk im SELBEN try wie der Abgleich: ein Vermerk eines spaeteren Blocks
+# (Rueckweg) zaehlt nicht – mit ihm blieb die Gegenprobe "vermerkt nicht" stumm
+stand = [n for t in tries[:1] for n in aufrufe(t, "stand")]
+verm = [n for t in tries[:1] for n in aufrufe(t, "stand_vermerken")]
+check("... mit Stand davor und Vermerk danach (AIDE-Register), im selben Block",
       abgl and stand and verm and stand[0].lineno < abgl[0].lineno < verm[0].lineno,
       ([n.lineno for n in stand], [n.lineno for n in verm]))
-tries = [t for t in ast.walk(dm) if isinstance(t, ast.Try) and any(a in list(ast.walk(t)) for a in abgl)]
 check("... in einem try (ein Fehler haelt den Broker nicht auf)", bool(tries) and all(t.handlers for t in tries))
 
 shutil.rmtree(SK, ignore_errors=True)

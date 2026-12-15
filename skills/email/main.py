@@ -135,18 +135,26 @@ class EmailListeTool(_Base):
         nur_unge = bool(kwargs.get("nur_ungelesen"))
         suche = str(kwargs.get("suche") or "").strip()
 
+        ausgegeben: list = []
+
         def _tun(c: MailClient):
             mails = c.liste(ordner=ordner, limit=limit, nur_ungelesen=nur_unge, suche=suche)
             if not mails:
                 return "Keine Nachrichten gefunden."
             zeilen = ["%d Nachricht(en):" % len(mails)]
             for m in mails:
+                ausgegeben.append(m.id)
                 zeilen.append("- [%s] %s | von %s | %s%s%s" % (
                     m.id, m.datum or "?", m.von or "?", m.betreff or "(kein Betreff)",
                     " 📎" if m.hat_anhaenge else "",
                     " (ungelesen)" if m.ungelesen else ""))
             return "\n".join(zeilen)
-        return await self._mit_client(_tun)
+        erg = await self._mit_client(_tun)
+        # F-25/Q14: nur diese Kennungen ueberleben spaeter im Platzhalter des Verlaufs
+        # (gemerkt hier im Lauf, nicht im Thread – dort fehlt die Lauf-Marke womoeglich)
+        from backend import wirkung
+        wirkung.kennungen_merken(ausgegeben)
+        return erg
 
 
 # Antwort von email_lesen fuer eine als Manipulationsversuch erkannte Nachricht.
@@ -292,6 +300,8 @@ class EmailZusammenfassenTool(_Base):
             return "❌ Zusammenfassung fehlgeschlagen: %s" % scrub_secrets(str(e) or type(e).__name__)
         if not text:
             return "❌ Das Sprachmodell hat keine Zusammenfassung geliefert. Bitte erneut versuchen."
+        from backend import wirkung
+        wirkung.kennungen_merken([m.id for m in mails])     # F-25/Q14: die Quellenliste unten
         # F-25: erkannte Manipulationsversuche merken – email_lesen holt deren
         # Wortlaut danach nicht von sich aus nach.
         from backend import mail_verdacht

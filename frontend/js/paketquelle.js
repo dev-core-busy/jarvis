@@ -6,7 +6,9 @@
  * Client-Zertifikat). Regeln: backend/broker/paketquelle.py.
  *
  *  - "Pruefen" laedt die Paketlisten NUR gegen den Spiegel in ein Wegwerf-
- *    Verzeichnis – am System aendert sich nichts, kein Freigabe-Code.
+ *    Verzeichnis – am System aendert sich nichts. Ohne Freigabe-Code nur fuer das
+ *    Hinterlegte; mit geaenderten Angaben fragt es nach dem Code (Befund Q14: root
+ *    legte sonst einer frei gewaehlten Adresse das Client-Zertifikat vor).
  *  - "Speichern und anwenden" prueft dasselbe und richtet erst danach ein; alle
  *    anderen Quellen werden abgeschaltet (gesichert, beim Ausschalten zurueck).
  *  - Leere Felder behalten den hinterlegten Wert. Der Client-Schluessel geht nur
@@ -217,15 +219,27 @@
             return b;
         },
 
+        // Weicht das Formular vom Hinterlegten ab? Dann braucht auch "Pruefen" den
+        // Code (der Broker entscheidet genauso – hier nur, damit nicht erst eine
+        // Abweisung kommt). Gleich = nur die Aktion schicken, der Broker nimmt das Hinterlegte.
+        _neueAngaben: function (b) {
+            var d = this._stand || {};
+            return b.url !== (d.url || '') || b.node !== (d.node || '')
+                || b.quellen.join('\n') !== (d.quellen || []).join('\n')
+                || !!(b.schluessel || b.ca || b.zert || b.privat);
+        },
+
         senden: function (aktion) {
             var self = this;
             var body = this._body(aktion);
             function zurueck() { self.zeigen(self._stand); }
-            if (aktion !== 'pruefen') {
+            var mitCode = aktion !== 'pruefen' || this._neueAngaben(body);
+            if (aktion === 'pruefen' && !mitCode) body = { aktion: 'pruefen' };
+            if (mitCode) {
                 var frage = aktion === 'aus'
                     ? T('pq.frage_aus', 'Zentralen Spiegel abschalten? Die vorherigen Paketquellen gelten danach wieder.')
                     : T('pq.frage_speichern', 'Spiegel einrichten? Alle anderen Paketquellen werden abgeschaltet (gesichert, beim Ausschalten zurückgelegt).');
-                if (!window.confirm(frage)) { zurueck(); return Promise.resolve(); }
+                if (aktion !== 'pruefen' && !window.confirm(frage)) { zurueck(); return Promise.resolve(); }
                 var code = window.Fernzugang._code();
                 if (code === null) { zurueck(); return Promise.resolve(); }
                 body.nachweis = code;

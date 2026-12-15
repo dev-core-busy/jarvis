@@ -92,7 +92,11 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms));
         'Positivkontrolle: ein Tab nach "/" wird vor dem Aufloesen gestrichen');
     const TUECKISCH = ['/\\boese.example/a', '/\t/boese.example/a', '/\r/boese.example/a', '/\t\\boese.example/a',
         '\\/boese.example/a', '/\u0001/boese.example/a', '//boese.example/a', 'https://boese.example/a',
-        ORT + '/wissen', '/wissen', '/api/documents/x.zip'];
+        ORT + '/wissen', '/wissen', '/api/documents/x.zip',
+        // Befund Q14 (Rest von P16): Zeichenreferenzen loest der Browser im Attribut auf
+        '/&#92;boese.example/a', '/&#47;boese.example/a?d=geheim', '/&#x5C;boese.example/a', '&#47;/boese.example/a',
+        '/&bsol;boese.example/a', '/&sol;boese.example/a', '/&#9;/boese.example/a', '/&Tab;/boese.example/a',
+        '/&#0092;boese.example/a'];
     let geprueft = 0;
     for (const z of TUECKISCH) {
         for (const md of ['[x](' + z + ')', '![x](' + z + ')']) {
@@ -108,6 +112,17 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms));
         }
     }
     check(geprueft >= TUECKISCH.length, 'Positivkontrolle: es entstanden Links/Bilder (' + geprueft + ')');
+    // Q14: eine Zeichenreferenz bleibt Text – der Browser sieht genau die geprueften Zeichen
+    w.document.getElementById('m').innerHTML = w.JarvisChatLib.renderMarkdown('![x](/&#47;boese.example/p.png?d=1)');
+    const q14bild = w.document.querySelector('#m img');
+    check(!q14bild || q14bild.getAttribute('src').indexOf('/&#47;boese.example') === 0,
+        'Q14: "/&#47;host" als Bild wird nicht zu "//host"', q14bild && q14bild.getAttribute('src'));
+    const q14link = zeige(w, '[x](/&#92;boese.example/a)');
+    check(!!q14link && q14link.getAttribute('href') === '/&#92;boese.example/a',
+        'Q14: "/&#92;host" als Link bleibt Text, kein Rueckstrich', q14link && q14link.getAttribute('href'));
+    const und = zeige(w, '[x](/wissen?a=1&b=2)');
+    check(!!und && und.getAttribute('href') === '/wissen?a=1&b=2' && !und.classList.contains('jv-ext'),
+        'Q14: ein "&" in einer eigenen Adresse kommt unveraendert an', und && und.getAttribute('href'));
     const eigen = zeige(w, '[x](/wissen)');
     check(!!eigen && eigen.getAttribute('href') === '/wissen' && !eigen.classList.contains('jv-ext'),
         'eigener relativer Pfad bleibt ein Link ohne Rueckfrage');

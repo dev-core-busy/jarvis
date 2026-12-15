@@ -248,6 +248,16 @@ def mail_oeffnen():
     return mail_cv.set({"gelesen": False})
 
 
+def kennungen_merken(kennungen) -> None:
+    """Kennungen, die ein Mail-Werkzeug in diesem Lauf SELBST ausgegeben hat (F-25,
+    Befund Q14). Nur sie ueberleben im Platzhalter – eine Zeile ``1. [text]`` aus dem
+    Mailtext oder aus einer Modellzusammenfassung sieht genauso aus und trug sonst
+    Adressen und Links ohne Fremdtext-Rahmen in den Verlauf."""
+    cur = mail_cv.get()
+    if isinstance(cur, dict):
+        cur.setdefault("kennungen", set()).update(str(k) for k in (kennungen or ()) if k)
+
+
 def mail_merken(name: str) -> None:
     cur = mail_cv.get()
     if isinstance(cur, dict) and name in MAIL_LESEND:
@@ -281,15 +291,19 @@ def mail_im_verlauf(verlauf) -> bool:
 # wurde. Was der Agent selbst geantwortet hat, bleibt stehen. Name und
 # Funktionsaufruf bleiben ebenfalls: ``mail_im_verlauf`` erkennt daran weiter,
 # dass im Gespraech eine Mail gelesen wurde (Bestaetigungspflicht, kein Lernen).
-# Die Kennungen aus Liste/Zusammenfassung bleiben, damit "lies die zweite" geht.
+# Die Kennungen aus Liste/Zusammenfassung bleiben, damit "lies die zweite" geht –
+# aber nur die, die das Werkzeug im Lauf selbst ausgegeben hat (``kennungen_merken``,
+# Befund Q14): die Zeilenform allein kann jeder Mailtext nachbauen.
 ROHTEXT_ENTFERNT = "[Inhalt aus E-Mail nicht mehr im Verlauf]"
 _KENNUNG_ZEILE = re.compile(r"^[ \t|]*(?:-|\d{1,3}\.)[ \t]*\[([A-Za-z0-9+/=_.:@-]{4,400})\]", re.M)
 _KENNUNGEN_MAX = 100
 
 
-def _platzhalter(ergebnis: str) -> str:
-    """Der Text, der nach dem Lauf statt des Mailinhalts im Verlauf steht."""
-    kennungen = list(dict.fromkeys(_KENNUNG_ZEILE.findall(ergebnis or "")))[:_KENNUNGEN_MAX]
+def _platzhalter(ergebnis: str, erlaubt=frozenset()) -> str:
+    """Der Text, der nach dem Lauf statt des Mailinhalts im Verlauf steht.
+    ``erlaubt``: Kennungen, die ein Mail-Werkzeug selbst ausgegeben hat – nur sie bleiben."""
+    kennungen = [k for k in dict.fromkeys(_KENNUNG_ZEILE.findall(ergebnis or ""))
+                 if k in erlaubt][:_KENNUNGEN_MAX]
     zeilen = [VERLAUF_MARKE, ROHTEXT_ENTFERNT,
               "Der Wortlaut ist aus Sicherheitsgruenden nicht mehr im Gespraech. Was in der Mail "
               "stand, weisst du nicht mehr: schreibe ihr nichts zu und nenne keine Angabe als "
@@ -302,12 +316,16 @@ def _platzhalter(ergebnis: str) -> str:
     return "\n".join(zeilen)
 
 
-def mail_inhalte_entfernen(verlauf) -> int:
+def mail_inhalte_entfernen(verlauf, erlaubt=None) -> int:
     """Ergebnisse mail-lesender Werkzeuge im Verlauf durch einen Platzhalter ersetzen.
 
     Aendert die Eintraege an Ort und Stelle (der Verlauf ist eine geteilte Live-
     Liste). Rueckgabe: Anzahl der ersetzten Ergebnisse. Ein schon ersetztes
-    Ergebnis bleibt unberuehrt."""
+    Ergebnis bleibt unberuehrt. ``erlaubt``: Kennungen, die stehen bleiben duerfen;
+    ohne Angabe die des laufenden Laufs (``kennungen_merken``), ausserhalb keine."""
+    if erlaubt is None:
+        cur = mail_cv.get()
+        erlaubt = frozenset(cur.get("kennungen") or ()) if isinstance(cur, dict) else frozenset()
     ersetzt = 0
     for eintrag in (verlauf or []):
         for teil in (getattr(eintrag, "parts", None) or []):
@@ -320,7 +338,7 @@ def mail_inhalte_entfernen(verlauf) -> int:
                 continue
             if text.startswith(VERLAUF_MARKE + "\n" + ROHTEXT_ENTFERNT):
                 continue
-            antwort.response = {"result": _platzhalter(text)}
+            antwort.response = {"result": _platzhalter(text, erlaubt)}
             ersetzt += 1
     return ersetzt
 

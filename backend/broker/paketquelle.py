@@ -101,7 +101,9 @@ MAX_QUELLEN = 20
 MAX_PEM = 16 * 1024
 MAX_PGP = 256 * 1024     # Debians Archivschluessel allein: 75 KB als ASCII
 
-_URL = re.compile(r"^https?://(?P<host>[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)"
+# Nur https (Befund Q14): ueber http haengt die Antwort des Spiegels an jedem
+# Netzwerkgeraet dazwischen, und die Probe laeuft als root.
+_URL = re.compile(r"^https://(?P<host>[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)"
                   r"(?::(?P<port>\d{1,5}))?(?P<pfad>(?:/[A-Za-z0-9._~-]+)*)/?$")
 _PFAD = re.compile(r"^[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*$")
 _WORT = re.compile(r"^[A-Za-z0-9._~-]{1,64}$")
@@ -605,8 +607,6 @@ def _eingaben(args: dict) -> tuple[dict | None, Meldung | None]:
         return None, Meldung("mtls_halb", "Client-Zertifikat und Client-Schlüssel gehören zusammen – beide oder keines.")
     if werte["zert"] and not _passt(werte["zert"], werte["privat"]):
         return None, Meldung("mtls_passt_nicht", "Der Client-Schlüssel gehört nicht zum Client-Zertifikat.")
-    if (werte["ca"] or werte["zert"]) and not url.startswith("https://"):
-        return None, Meldung("mtls_ohne_https", "Zertifikate gelten nur für eine https-Adresse.")
     return werte, None
 
 
@@ -627,8 +627,30 @@ def _probe_meldung(pr: dict) -> Meldung:
 
 # ── Aktionen ─────────────────────────────────────────────────────────────────
 
+# Felder, die eine Probe auf etwas anderes als das Hinterlegte richten (Befund Q14):
+# root ruft dann eine frei gewaehlte Adresse ab und legt ihr das hinterlegte
+# Client-Zertifikat vor. Mit einem davon braucht auch "pruefen" den Freigabe-Code.
+EINGABE_FELDER = ("url", "quellen", "node", "schluessel", "ca", "zert", "privat")
+
+
+def hat_eingaben(args: dict) -> bool:
+    """True, wenn die Anfrage irgendetwas vom Hinterlegten Abweichendes mitbringt."""
+    return (any(args.get(f) for f in EINGABE_FELDER)
+            or any(args.get(f + "_entfernen") is True for f in ("ca", "zert", "privat")))
+
+
+def pruefen_hinterlegt() -> dict:
+    """Probe NUR mit der hinterlegten Konfiguration – der Weg ohne Freigabe-Code."""
+    k = konf()
+    if not k["url"]:
+        return antwort(False, Meldung("nichts_hinterlegt",
+                                      "Es ist noch kein Spiegel hinterlegt. Neue Angaben prüfen braucht den Freigabe-Code."))
+    return pruefen({"url": k["url"], "quellen": k["quellen"], "node": k["node"]})
+
+
 def pruefen(args: dict) -> dict:
-    """Probe mit den Eingaben (leere Felder = hinterlegte Werte). Schreibt nichts."""
+    """Probe mit den Eingaben (leere Felder = hinterlegte Werte). Schreibt nichts.
+    Mit Eingaben nur nach Freigabe-Code (meta.py); ohne ueber ``pruefen_hinterlegt``."""
     w, f = _eingaben(args)
     if f:
         return antwort(False, f)

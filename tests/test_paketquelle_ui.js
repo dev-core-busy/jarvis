@@ -68,7 +68,8 @@ async function seite(status, antwort) {
     w.fetch = f; global.fetch = f;
     w.__confirm = true; w.__prompt = '12 34 56'; w.__fragen = [];
     w.confirm = (t) => { w.__fragen.push(t); return w.__confirm; };
-    w.prompt = () => w.__prompt;
+    w.__codeFragen = 0;
+    w.prompt = () => { w.__codeFragen++; return w.__prompt; };
     w.eval(lies('js/fernzugang.js'));
     w.eval(fs.readFileSync(MODUL, 'utf-8'));
     await w.PaketQuelle.onShow(); await warte();
@@ -141,11 +142,34 @@ async function seite(status, antwort) {
     s.antwort = { ok: true, code: 'probe_ok', werte: { n: 2 }, meldung: 'roh' };
     await s.klick('pq-pruefen');
     const p = s.posts()[0] || { body: {} };
-    check('Pruefen: ohne Rueckfrage und ohne Code', s.posts().length === 1 && s.w.__fragen.length === 0 && !('nachweis' in p.body), JSON.stringify(p.body).slice(0, 200));
+    // Befund Q14: neue Angaben pruefen nur mit Freigabe-Code (Bestaetigung bleibt aus)
+    check('Q14: Pruefen neuer Angaben: ohne Rueckfrage, aber mit Code', s.posts().length === 1 && s.w.__fragen.length === 0
+          && s.w.__codeFragen === 1 && p.body.nachweis === '123456', JSON.stringify(p.body).slice(0, 200));
     check('Pruefen: Adresse getrimmt, Quellen als Liste, Schluessel mit', p.body.aktion === 'pruefen' && p.body.url === 'https://spiegel.beispiel.de'
           && JSON.stringify(p.body.quellen) === JSON.stringify(['debian trixie main', 'debian-security trixie-security main']) && p.body.privat === PRIV);
     check('Meldung aus der Kennung, Werte eingesetzt', /alle 2 Quellen sind signiert/.test(s.text('pq-result')), s.text('pq-result'));
     check('nach dem Pruefen bleibt der Schluessel im Feld (noch nicht gespeichert)', s.el('pq-privat').value === PRIV);
+    s.w.__prompt = null; s.aufrufe.length = 0;
+    await s.klick('pq-pruefen');
+    check('Q14: Code-Abfrage abgebrochen: nichts gesendet', s.posts().length === 0);
+    s.w.close();
+
+    console.log('── 2b. Pruefen des Hinterlegten (Befund Q14)');
+    s = await seite(stand(AN), { ok: true, code: 'probe_ok', werte: { n: 2 } });
+    await s.klick('pq-pruefen');
+    check('unveraendertes Formular: nur die Aktion, ohne Code und ohne Felder',
+          JSON.stringify(s.posts().map(a => a.body)) === JSON.stringify([{ aktion: 'pruefen' }]) && s.w.__codeFragen === 0,
+          JSON.stringify(s.posts().map(a => a.body)));
+    const FELD = [['pq-url', 'https://boese.beispiel.de'], ['pq-quellen', 'debian trixie main'], ['pq-node', 'node nodistro main'],
+                  ['pq-schluessel', 'PGP'], ['pq-ca', 'CA'], ['pq-zert', 'Z'], ['pq-privat', PRIV]];
+    for (const [id, wert] of FELD) {
+        const alt = s.el(id).value;
+        s.setze(id, wert); s.aufrufe.length = 0; s.w.__codeFragen = 0;
+        await s.klick('pq-pruefen');
+        const b = (s.posts()[0] || { body: {} }).body;
+        check('Q14: geaendertes ' + id + ' verlangt den Code', s.w.__codeFragen === 1 && b.nachweis === '123456' && 'url' in b, JSON.stringify(b).slice(0, 120));
+        s.setze(id, alt);
+    }
     s.w.close();
 
     console.log('── 3. Speichern');

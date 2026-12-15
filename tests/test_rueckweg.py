@@ -8,6 +8,8 @@ als Ordner aufgehoben. Der Rueckweg ist benannt."):
   [2] Zweiter Stand teilt Unveraendertes per hartem Verweis, Geaendertes nicht – und ein
       Abgleich aendert den vorigen Stand nie mit.
   [3] Aufbewahrung: nur RUECKWEG_ANZAHL Staende, ``behalten`` schuetzt, Reste fallen.
+  [5b] Befund Q14: vom Dienst angeforderte Staende sind vorlaeufig und verdraengen nichts,
+       bis ein echtes Update sie bestaetigt; die Op sichert unter der Sperre.
   [4] Abgeschaltet / zu wenig Platz / fremde Ablage: keine Sicherung, kein Rest.
   [5] Abschluss bei gestopptem Dienst: genau einmal, nur frisch; Neustart startet immer wieder.
   [6] Zurueck: Programm auf den Commit, Dienst gestoppt/Broker+Dienst gestartet; mit Daten:
@@ -352,6 +354,124 @@ try:
 finally:
     R.cs._befehl = echt_befehl
 
+# ── 5b. Vorlaeufige Staende (Befund Q14) ────────────────────────────────────
+print("5b. Vom Dienst angeforderte Staende (Befund Q14)")
+for s_ in R.staende():
+    cs._weg(ABLAGE / s_["name"])
+KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\n")
+for _ in range(3):
+    time.sleep(1.1)
+    still(R.sichern, A)
+FEST = [x["name"] for x in R.staende()]
+if len(FEST) != 3 or R.kopf() != A:
+    abbruch(f"Messaufbau 5b: drei feste Staende auf A erwartet: {FEST} {R.kopf()[:8]}")
+VORL = []
+for _ in range(4):                       # mehr Aufrufe, als RUECKWEG_ANZAHL Staende erlaubt
+    time.sleep(1.1)
+    VORL.append(still(R.sichern, A, vom_dienst=True).get("name"))
+namen = [x["name"] for x in R.staende()]
+check("Q14: vier Sicherungen des Dienstes verdraengen keinen festen Stand", all(n in namen for n in FEST), namen)
+check("Q14: von den vorlaeufigen bleibt nur der juengste", [n for n in namen if n not in FEST] == VORL[-1:], (namen, VORL))
+check("Q14: der Stand ist als vorlaeufig vermerkt", (R._stand_lesen(ABLAGE / str(VORL[-1])) or {}).get("vorlaeufig") is True)
+check("Q14: ohne Update (Code unveraendert) keine Bestaetigung", still(R.bestaetigen, VORL[-1]) is False
+      and (R._stand_lesen(ABLAGE / str(VORL[-1])) or {}).get("vorlaeufig") is True and [x["name"] for x in R.staende()] == namen)
+git("checkout", "-q", "-B", "master", B)                  # das Update A -> B
+check("Q14: nach dem Update bestaetigt", still(R.bestaetigen, VORL[-1]) is True)
+d = R._stand_lesen(ABLAGE / str(VORL[-1])) or {}
+namen = [x["name"] for x in R.staende()]
+check("Q14: bestaetigt = fest, mit Zielstand", "vorlaeufig" not in d and d.get("nach") == B and d.get("bestaetigt"), d)
+check("Q14: ERST die Bestaetigung verdraengt den aeltesten festen Stand", namen == FEST[1:] + VORL[-1:], namen)
+check("Q14: ein fester Stand wird nicht noch einmal bestaetigt", still(R.bestaetigen, VORL[-1]) is False)
+# Rueckwaerts ist kein Update: Stand auf B, Code zurueck auf A (B ist kein Vorfahre von A)
+time.sleep(1.1)
+vb = still(R.sichern, B, vom_dienst=True).get("name")
+git("checkout", "-q", "-B", "master", A)
+check("Q14: Code auf einem Vorgaenger (kein Nachfahre): keine Bestaetigung", still(R.bestaetigen, vb) is False)
+# Mit Signatur-Anker: unsignierter Nachfahre bestaetigt nicht
+time.sleep(1.1)
+va = still(R.sichern, A, vom_dienst=True).get("name")
+git("checkout", "-q", "-B", "master", B)
+(JARVIS / "backend/main.py").write_text("print('q14 unsigniert')\n")
+QU = commit("q14 unsigniert", signiert=False)
+anker = TMP / "signers_q14"
+anker.write_text('rel namespaces="git" %s\n' % " ".join((TMP / "gut.pub").read_text().split()[:2]))
+anker.chmod(0o644)
+cs.SIGNERS = anker
+try:
+    erg = still(R.bestaetigen, va)
+except R.Fehler as e:
+    erg = str(e)
+check("Q14: mit Anker bestaetigt ein unsignierter Stand nicht", erg is not True
+      and (R._stand_lesen(ABLAGE / str(va)) or {}).get("vorlaeufig") is True, erg)
+git("checkout", "-q", "-B", "master", B)
+check("Q14: Positivkontrolle: signierter Nachfahre mit Anker bestaetigt", still(R.bestaetigen, va) is True)
+cs.SIGNERS = TMP / "keine_signers"
+git("checkout", "-q", "-B", "master", A)
+# Neustart nach dem Update bestaetigt (unter der Sperre)
+time.sleep(1.1)
+vn = still(R.sichern, A, vom_dienst=True).get("name")
+git("checkout", "-q", "-B", "master", B)
+R_absch = R.abschliessen
+R.abschliessen = lambda n: True
+SPERRE_BEIM_BEST = []
+R_best = R.bestaetigen
+
+
+def _best_mit_blick(n):
+    import fcntl
+    fd = os.open(os.environ["JARVIS_CODE_SPERRE"], os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        SPERRE_BEIM_BEST.append("frei")
+    except OSError:
+        SPERRE_BEIM_BEST.append("gehalten")
+    finally:
+        os.close(fd)
+    return R_best(n)
+
+
+R.bestaetigen = _best_mit_blick
+still(R.neustart, vn)
+R.bestaetigen, R.abschliessen = R_best, R_absch
+check("Q14: der Neustart nach dem Update bestaetigt den Stand", "vorlaeufig" not in (R._stand_lesen(ABLAGE / str(vn)) or {"vorlaeufig": 1}))
+check("Q14: … und haelt dabei die Sperre", SPERRE_BEIM_BEST == ["gehalten"], SPERRE_BEIM_BEST)
+git("checkout", "-q", "-B", "master", A)
+# Die Op des Dienstes: vorlaeufig und unter der Sperre
+for k_, v_ in (("JARVIS_BROKER_POLICY", TMP / "policy.json"), ("JARVIS_BROKER_AUDIT", TMP / "audit.jsonl"),
+               ("JARVIS_BROKER_FREIGABE_KEY", TMP / "freigabe.key"), ("JARVIS_BROKER_FREIGABE_STATE", TMP / "freigabe.state")):
+    os.environ[k_] = str(v_)
+from backend.broker import meta, policy  # noqa: E402
+if not str(policy.AUDIT_FILE).startswith(str(TMP)):
+    abbruch(f"Audit der Meta-Op zeigt aus dem Sandkasten: {policy.AUDIT_FILE}")
+AUFRUFE = []
+R_sichern = R.sichern
+
+
+def _sichern_mit_blick(*a, **k):
+    import fcntl
+    fd = os.open(os.environ["JARVIS_CODE_SPERRE"], os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        AUFRUFE.append((k.get("vom_dienst"), "frei"))
+    except OSError:
+        AUFRUFE.append((k.get("vom_dienst"), "gehalten"))
+    finally:
+        os.close(fd)
+    return {"ok": True, "name": "x"}
+
+
+R.sichern = _sichern_mit_blick
+meta_vd = meta.vom_dienst
+meta.vom_dienst = lambda peer: (True, "")
+try:
+    erg = meta.behandeln("broker.rueckweg_sichern", {"by": "system"}, peer="pid=1")
+finally:
+    R.sichern, meta.vom_dienst = R_sichern, meta_vd
+check("Q14: Op des Dienstes sichert vorlaeufig und unter der Sperre", erg.get("ok") is True and AUFRUFE == [(True, "gehalten")],
+      (erg, AUFRUFE))
+for s_ in R.staende():
+    cs._weg(ABLAGE / s_["name"])
+
 # ── 6. Zurueck ───────────────────────────────────────────────────────────────
 print("6. Zurueck auf den vorigen Stand")
 for s in R.staende():
@@ -360,14 +480,16 @@ for s in R.staende():
 eu_alt = still(R.sichern, A)              # zwei Update-Staende: "ohne Namen" muss den JUENGSTEN nehmen
 time.sleep(1.1)
 eu = still(R.sichern, A)
-if not (eu_alt.get("ok") and eu.get("ok") and eu_alt["name"] < eu["name"]):
-    abbruch(f"Messaufbau: zwei Update-Staende nicht hergestellt {eu_alt} {eu}")
+time.sleep(1.1)
+ev = still(R.sichern, A, vom_dienst=True)  # Q14: ein juengerer VORLAEUFIGER darf nicht gewaehlt werden
+if not (eu_alt.get("ok") and eu.get("ok") and ev.get("ok") and eu_alt["name"] < eu["name"] < ev["name"]):
+    abbruch(f"Messaufbau: zwei Update-Staende nicht hergestellt {eu_alt} {eu} {ev}")
 git("merge", "-q", "--ff-only", B)                       # das "Update"
 (DATA / "settings.json").write_text('{"nach": "update"}\n')   # neuer Stand schreibt um
 check("Ausgang: Update eingespielt", R.kopf() == B)
 DIENST.clear()
 erg = still(R.zurueck, "", False, "max.muster")
-check("ohne Namen: juengster Update-Stand, Programm auf den Commit", erg.get("ok") and erg["name"] == eu["name"]
+check("ohne Namen: juengster FESTE Update-Stand (nicht der vorlaeufige), Programm auf den Commit", erg.get("ok") and erg["name"] == eu["name"]
       and R.kopf() == A and (JARVIS / "backend/main.py").read_text() == "print('alt')\n"
       and not (JARVIS / "backend/neu.py").exists(), erg)
 check("ohne --mit-daten bleibt data/", (DATA / "settings.json").read_text() == '{"nach": "update"}\n')

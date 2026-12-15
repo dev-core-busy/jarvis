@@ -17,6 +17,13 @@ WAS GESCHIEHT
      zweites Mal abgleichen – jetzt bei gestopptem Dienst, also mit Datenbanken samt
      Nebendateien in einem ruhenden Zustand –, Dienst mit dem neuen Stand starten.
      Erst der neue Stand kann Daten umschreiben; der Abgleich liegt davor.
+  2b. Fordert der DIENST die Sicherung an (Op ``broker.rueckweg_sichern``, Update ohne
+     Code-Schutz), ist der Stand VORLAEUFIG (Befund Q14): er zaehlt nicht gegen
+     ``RUECKWEG_ANZAHL`` und verdraengt nichts – sonst raeumten drei Aufrufe des Dienstes
+     jeden echten Stand vor einem Update ab. Bestaetigt wird er im Neustart nach dem
+     Update (``bestaetigen``), wenn der Code wirklich auf einen Nachfahren des gesicherten
+     Stands gewechselt ist; erst dann faellt der aelteste Stand. Von den vorlaeufigen
+     bleibt nur der juengste.
   3. Zurueck (``zurueck``, Befehl ``jarvis-rueckweg``): Dienst stoppen, Programm auf
      den gesicherten Commit setzen (signiert geprueft), auf Wunsch ``data/`` auf den
      gesicherten Stand – vorher wird der jetzige Stand selbst gesichert –, Broker und
@@ -150,14 +157,18 @@ def staende(a: Path | None = None) -> list[dict]:
 
 
 def aufraeumen(a: Path, anzahl: int, behalten: set[str] = frozenset()) -> list[str]:
-    """Nur die letzten ``anzahl`` Staende bleiben – und was gerade gebraucht wird.
+    """Nur die letzten ``anzahl`` festen Staende bleiben – und was gerade gebraucht wird.
+    Vorlaeufige (vom Dienst angefordert, noch kein Update gefolgt) zaehlen nicht mit und
+    verdraengen keinen festen; von ihnen bleibt nur der juengste (Befund Q14).
     Reste abgebrochener Laeufe (``.<name>.neu``) fallen immer."""
     weg = []
     for n in os.listdir(a):
         if n.startswith(".") and n.endswith(".neu") and _NAME.match(n[1:-4]):
             cs._weg(a / n)
-    liste = [d["name"] for d in staende(a)]
-    for n in liste[:max(0, len(liste) - anzahl)]:
+    alle = staende(a)
+    vorlaeufig = [d["name"] for d in alle if d.get("vorlaeufig")]
+    fest = [d["name"] for d in alle if not d.get("vorlaeufig")]
+    for n in vorlaeufig[:-1] + fest[:max(0, len(fest) - anzahl)]:
         if n not in behalten:
             cs._weg(a / n)
             weg.append(n)
@@ -458,8 +469,10 @@ def _lauf(**felder) -> None:
 # ── Sichern ──────────────────────────────────────────────────────────────────
 
 def sichern(vorher: str = "", wer: str = "", art: str = "update", gestoppt: bool = False,
-            behalten: set[str] = frozenset()) -> dict:
+            behalten: set[str] = frozenset(), vom_dienst: bool = False) -> dict:
     """Sicherungsstand anlegen. ``vorher``: der laufende Commit (leer = selbst lesen).
+    ``vom_dienst``: angefordert ueber die Op – der Stand ist vorlaeufig (``bestaetigen``).
+    Der Aufrufer haelt ``cs.sperre()``.
 
     Rueckgabe ``{"ok": True, "name": …}`` bzw. ``{"ok": True, "aus": True}`` (abgeschaltet);
     jeder Fehler WIRFT – der Aufrufer spielt dann nicht ein."""
@@ -486,7 +499,8 @@ def sichern(vorher: str = "", wer: str = "", art: str = "update", gestoppt: bool
         _code_ablegen(vorher, neu / "code")
         _stand_schreiben(neu, {"name": name, "vorher": vorher, "art": art, "wer": wer[:64],
                                "zeit": int(time.time()), "dienst_gestoppt": gestoppt,
-                               "dauer_s": round(time.monotonic() - t0, 1)})
+                               "dauer_s": round(time.monotonic() - t0, 1),
+                               **({"vorlaeufig": True} if vom_dienst else {})})
         os.rename(neu, a / name)
     except BaseException:
         cs._weg(neu)
@@ -514,10 +528,38 @@ def abschliessen(name: str) -> bool:
     return True
 
 
+def bestaetigen(name: str) -> bool:
+    """Vorlaeufigen Stand zum Update-Stand machen – nur, wenn das Update wirklich lief:
+    der Code steht jetzt auf einem echten NACHFAHREN des gesicherten Commits (mit
+    Signatur-Anker: signiert). Erst dann verdraengt er aeltere Staende (Befund Q14).
+    False = nichts bestaetigt. Der Aufrufer haelt ``cs.sperre()``."""
+    if not _NAME.match(name or ""):
+        return False
+    a = ablage()
+    d = _stand_lesen(a / name)
+    if not d or not d.get("vorlaeufig"):
+        return False
+    jetzt = kopf()
+    vorher = str(d.get("vorher", ""))
+    if not _SHA.match(jetzt) or jetzt == vorher \
+            or _git("merge-base", "--is-ancestor", vorher, jetzt, still=True).returncode != 0:
+        _sag(f"[Rückweg] {name} bleibt vorläufig: kein Update von {vorher[:8]} auf {jetzt[:8]}")
+        return False
+    cs.signatur_pruefen(PROJECT_ROOT, jetzt)     # falsche Signatur wirft
+    d.pop("vorlaeufig", None)
+    d.update(bestaetigt=int(time.time()), nach=jetzt)
+    _stand_schreiben(a / name, d)
+    weg = aufraeumen(a, int(cs.konf()["RUECKWEG_ANZAHL"]), behalten={name})
+    _sag(f"[Rückweg] {name} als Stand vor dem Update {vorher[:8]} -> {jetzt[:8]} bestätigt"
+         + (f", entfernt: {', '.join(weg)}" if weg else ""))
+    return True
+
+
 def neustart(name: str) -> int:
-    """Neustart nach dem Update: stoppen, Sicherung abschliessen, starten. Der Dienst
-    startet auch dann wieder, wenn der Abgleich scheitert – der Stand bleibt dann der
-    vor dem Pull (laufend gesichert) und sagt das in ``dienst_gestoppt``."""
+    """Neustart nach dem Update: stoppen, Sicherung abschliessen, starten, Stand
+    bestaetigen. Der Dienst startet auch dann wieder, wenn der Abgleich scheitert –
+    der Stand bleibt dann der vor dem Pull (laufend gesichert) und sagt das in
+    ``dienst_gestoppt``."""
     _dienst("stop", cs.DIENST)
     try:
         abschliessen(name)
@@ -525,6 +567,11 @@ def neustart(name: str) -> int:
         _sag(f"[Rückweg] Abgleich bei gestopptem Dienst gescheitert: {e}")
     finally:
         _dienst("start", cs.DIENST)
+    try:
+        with cs.sperre():
+            bestaetigen(name)
+    except Exception as e:  # noqa: BLE001 – der Stand bleibt dann vorlaeufig
+        _sag(f"[Rückweg] {name} bleibt vorläufig: {e}")
     return 0
 
 
@@ -572,7 +619,8 @@ def zurueck(name: str = "", mit_daten: bool = False, wer: str = "") -> dict:
         a = ablage_bereit()
         liste = staende(a)
         if not name:
-            kandidaten = [d for d in liste if d.get("art") == "update"]
+            # Vorlaeufige nur auf ausdruecklichen Namen: ihnen ist (noch) kein Update gefolgt
+            kandidaten = [d for d in liste if d.get("art") == "update" and not d.get("vorlaeufig")]
             if not kandidaten:
                 raise Fehler("Es gibt keinen Sicherungsstand aus einem Update")
             name = kandidaten[-1]["name"]
@@ -678,6 +726,7 @@ def _liste() -> int:
     for d in liste:
         zeit = time.strftime("%d.%m.%Y %H:%M", time.localtime(int(d.get("zeit", 0))))
         _sag(f"  {d['name']}  Stand {d['vorher'][:8]}  {zeit}  {d.get('art')}"
+             f"{' (vorläufig, kein Update gefolgt)' if d.get('vorlaeufig') else ''}"
              f"  {'gestoppt' if d.get('dienst_gestoppt') else 'laufend gesichert'}"
              f"  +{_groesse(groesse.get(d['name'], 0))}  {d.get('wer') or ''}")
     return 0
@@ -694,7 +743,8 @@ def main(argv: list[str]) -> int:
         if argv[:1] == ["liste"]:
             return _liste()
         if argv[:1] == ["sichern"]:
-            sichern(wer=wer, art="hand")
+            with cs.sperre():
+                sichern(wer=wer, art="hand")
             return 0
         if argv[:1] == ["zurueck"]:
             rest = argv[1:]

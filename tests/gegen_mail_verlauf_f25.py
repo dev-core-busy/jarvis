@@ -26,16 +26,24 @@ T = "test_mail_verlauf_f25.py"
 
 PROBEN = [
     # A: Verlauf
-    ("Ersetzen tut nichts", T, WI, "            antwort.response = {\"result\": _platzhalter(text)}\n            ersetzt += 1\n",
+    ("Ersetzen tut nichts", T, WI, "            antwort.response = {\"result\": _platzhalter(text, erlaubt)}\n            ersetzt += 1\n",
      "            ersetzt += 1\n"),
     ("nur email_lesen, keine Liste/Rolle", T, WI,
      "            if not (getattr(antwort, \"name\", \"\") in MAIL_LESEND or VERLAUF_MARKE in text):",
      "            if getattr(antwort, \"name\", \"\") != \"email_lesen\":"),
     ("Platzhalter ohne Verlaufsmarke", T, WI, "    zeilen = [VERLAUF_MARKE, ROHTEXT_ENTFERNT,", "    zeilen = [ROHTEXT_ENTFERNT,"),
     ("Kennungen gehen verloren", T, WI, "    if kennungen:\n", "    if False:\n"),
+    # Befund Q14: nur Kennungen, die ein Mail-Werkzeug im Lauf selbst ausgegeben hat
+    ("Q14: jede Zeilenform wird Kennung", T, WI, "                 if k in erlaubt][:_KENNUNGEN_MAX]", "                 if True][:_KENNUNGEN_MAX]"),
+    ("Q14: Register des Laufs wird nicht gelesen", T, WI,
+     "        erlaubt = frozenset(cur.get(\"kennungen\") or ()) if isinstance(cur, dict) else frozenset()",
+     "        erlaubt = frozenset()"),
+    ("Q14: merken tut nichts", T, WI, "        cur.setdefault(\"kennungen\", set()).update(str(k) for k in (kennungen or ()) if k)", "        pass"),
+    ("Q14: email_liste meldet nichts", T, SK, "        wirkung.kennungen_merken(ausgegeben)\n", "        wirkung.kennungen_merken([])\n"),
+    ("Q14: zusammenfassen meldet nichts", T, SK, "        wirkung.kennungen_merken([m.id for m in mails])", "        wirkung.kennungen_merken([])"),
     ("trifft jedes Werkzeug", T, WI,
      "            if not (getattr(antwort, \"name\", \"\") in MAIL_LESEND or VERLAUF_MARKE in text):\n                continue\n", ""),
-    ("beim Laden nicht ersetzt", T, A, "            _mailinhalt_aus_verlauf(chat_history)\n            self._current_chat_history", "            self._current_chat_history"),
+    ("beim Laden nicht ersetzt", T, A, "            _mailinhalt_aus_verlauf(chat_history)\n            # Werkzeugergebnisse FRUEHERER Runden", "            # Werkzeugergebnisse FRUEHERER Runden"),
     ("Erfolg: vor dem Speichern nicht ersetzt", T, A,
      "                _mailinhalt_aus_verlauf(chat_history)\n                self._user_histories[_history_key] = chat_history\n",
      "                self._user_histories[_history_key] = chat_history\n"),

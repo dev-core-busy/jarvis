@@ -1031,7 +1031,16 @@
 
     function testAccount() {
         accNote(T('vemas.acc_testing', 'Teste Verbindung…'));
-        fetch('/api/vemas/test', { headers: authHeaders() })
+        // Getestet wird, was GERADE im Formular steht (Auftrag 2026-12-16):
+        // eigener Zugang ohne Rueckfall auf den gemeinsamen, leeres Geheimfeld
+        // = das gespeicherte, nichts wird gespeichert. Ist das Formular leer
+        // (kein eigener Zugang), bleibt es beim Test des geltenden Zugangs.
+        var daten = accCollect();
+        var formular = !!(daten.username || daten.password.trim() || daten.api_token.trim());
+        fetch('/api/vemas/test', formular
+            ? { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify(daten) }
+            : { headers: authHeaders() })
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 if (d && d.ok) {
@@ -1044,7 +1053,9 @@
                 } else {
                     accNote('❌ ' + ((d && d.error) || T('vemas.failed', 'Fehlgeschlagen.')), 'error');
                 }
-                loadAccount();
+                // Nach einem Formular-Test NICHT neu laden: das ueberschriebe die
+                // getippten, noch nicht gespeicherten Werte.
+                if (!formular) loadAccount();
                 loadStatus();
             })
             .catch(function () { accNote('❌ ' + T('vemas.failed', 'Fehlgeschlagen.'), 'error'); });

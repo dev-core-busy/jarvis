@@ -212,7 +212,14 @@
 
         test: function () {
             status(window.t('confluence.testing'));
-            fetch('/api/confluence/test', { headers: authHeaders() })
+            // Getestet wird, was GERADE im Formular steht – nicht der gespeicherte
+            // Stand (Auftrag 2026-12-16). Leeres Geheimfeld = das gespeicherte, ausser
+            // die Adresse wurde geaendert (dann verlangt der Server es neu).
+            fetch('/api/confluence/test', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({
+                base_url: ($('cf-url') ? $('cf-url').value : '').trim(),
+                user: '',
+                api_token: ($('cf-token') ? $('cf-token').value : '').trim()
+            }) })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     if (d && d.ok) {

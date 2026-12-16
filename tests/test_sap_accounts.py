@@ -313,6 +313,52 @@ check(sa.hat_zugang("carol") and sa.aufloesen("carol")["quelle"] == sa.QUELLE_PE
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+section("5b. Verbindung testen mit FORMULARWERTEN (Auftrag 2026-12-16)")
+# ═══════════════════════════════════════════════════════════════════════════
+_cfg_vorher = dict(_skill_states["sap"]["config"])   # danach zurueck – Abschnitt 6 baut darauf
+admin_config(allowed_hosts="firma.de")
+_vorher = sa.KONTEN_DATEI.read_text(encoding="utf-8")
+_gesp = datei()["alice"]
+check(_gesp.get("connection_type") == "odata" and "s4.firma.de" in _gesp.get("odata_base_url", ""),
+      "Positivkontrolle: alice hat einen gespeicherten OData-Zugang auf s4.firma.de")
+cfg, abw = sa.formular_cfg("alice", {"connection_type": "odata",
+                                     "odata_base_url": _gesp["odata_base_url"],
+                                     "username": "ALICE", "password": ""})
+check(cfg.get("password") == "geheim123" and abw is False,
+      "unveraendertes Formular, leeres Kennwort: das gespeicherte, nicht abweichend")
+cfg, abw = sa.formular_cfg("alice", {"connection_type": "odata",
+                                     "odata_base_url": _gesp["odata_base_url"],
+                                     "username": "BOB", "password": "neu-getippt"})
+check(cfg.get("username") == "BOB" and cfg.get("password") == "neu-getippt" and abw is True,
+      "getippter Benutzer und getipptes Kennwort werden benutzt (abweichend)")
+check(sa.KONTEN_DATEI.read_text(encoding="utf-8") == _vorher,
+      "der Formular-Test schreibt nichts in die Kontodatei")
+try:
+    sa.formular_cfg("alice", {"connection_type": "odata",
+                              "odata_base_url": "https://anders.firma.de/sap/opu/odata",
+                              "password": ""})
+    check(False, "neue Adresse + leeres Kennwort wird abgewiesen")
+except sa.SapKontoFehler as _e:
+    check("neu eingeben" in str(_e), "neue Adresse + leeres Kennwort wird abgewiesen "
+          "(das gespeicherte ginge sonst an den neuen Server)", str(_e))
+cfg, abw = sa.formular_cfg("alice", {"connection_type": "odata",
+                                     "odata_base_url": "https://anders.firma.de/sap/opu/odata",
+                                     "password": "neu"})
+check("anders.firma.de" in cfg.get("odata_base_url", "") and cfg.get("password") == "neu",
+      "neue Adresse MIT neuem Kennwort ist erlaubt")
+for _bad, _was in (({"connection_type": "odata", "odata_base_url": "https://fremd.example/x",
+                     "password": "x"}, "nicht freigegebener Host"),
+                   ({"connection_type": "odata", "verify_ssl": False}, "Admin-Feld verify_ssl"),
+                   ({"connection_type": ""}, "keine Zugangsart")):
+    try:
+        sa.formular_cfg("alice", _bad)
+        check(False, "abgewiesen: " + _was)
+    except sa.SapKontoFehler:
+        check(True, "abgewiesen: " + _was)
+_skill_states["sap"]["config"] = _cfg_vorher
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 section("6. Aussetzer nach Anmeldefehlern (Schutz des SAP-Benutzers)")
 # ═══════════════════════════════════════════════════════════════════════════
 
@@ -492,7 +538,13 @@ for _f in _ast.walk(_baum):
         if (isinstance(_d, _ast.Call) and _d.args
                 and isinstance(_d.args[0], _ast.Constant)
                 and str(_d.args[0].value).startswith("/api/sap/")):
-            _sap_routen[str(_d.args[0].value)] = _f
+            # Seit 2026-12-16 gibt es /api/sap/test zweimal: GET (geltender
+            # Zugang) und POST (Formularwerte). Die Regel unten gilt dem GET –
+            # der erste Eintrag je Pfad gewinnt nicht zufaellig, sondern nur GET
+            # darf einen schon gesehenen Pfad ueberschreiben.
+            _pfad = str(_d.args[0].value)
+            if _pfad not in _sap_routen or getattr(_d.func, "attr", "") == "get":
+                _sap_routen[_pfad] = _f
 check(len(_aufrufe) >= 1 and len(_sap_routen) >= 3,
       "Positivkontrolle: SAP-Routen und Aufrufe der Zugangs-Helfer gefunden",
       f"{len(_sap_routen)} Routen, {len(_aufrufe)} Aufrufe")

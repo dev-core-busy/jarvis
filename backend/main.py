@@ -7722,14 +7722,27 @@ async def oidc_bindung_loesen(konto: str, request: Request,
 
 @app.post("/api/admin/oidc/test")
 async def oidc_verbindung_testen(request: Request, user: str = Depends(require_local_auth)):
-    """Discovery und Schluessel des IdP abrufen – ohne Anmeldung, ohne Geheimnis."""
+    """Discovery und Schluessel des IdP abrufen – ohne Anmeldung, ohne Geheimnis.
+
+    Rumpf ``{oidc_issuer, oidc_ca_cert}``: die GERADE im Formular stehenden
+    Werte gehen den gespeicherten vor (Auftrag 2026-12-16), ein fehlendes Feld
+    = das gespeicherte. Gleiche Regel wie beim Speichern: nur https."""
     from backend import oidc_anmeldung as _oidc
-    issuer = str(config.get_setting("oidc_issuer", "") or "").strip()
+    body = {}
+    if (request.headers.get("content-length") or "0") not in ("", "0"):
+        body = await _json_objekt(request)
+    issuer = str(body["oidc_issuer"] if "oidc_issuer" in body
+                 else config.get_setting("oidc_issuer", "") or "").strip()
+    ca_cert = str(body["oidc_ca_cert"] if "oidc_ca_cert" in body
+                  else config.get_setting("oidc_ca_cert", "") or "")
     if not issuer:
         return JSONResponse({"ok": False, "error": "Kein Issuer eingetragen."}, status_code=400)
+    if not issuer.startswith("https://"):
+        feld = "oidc_issuer"
+        return JSONResponse({"ok": False, "error": f"{feld}: nur https-Adressen."},
+                            status_code=400)
     try:
-        info = await asyncio.to_thread(_oidc.verbindung_testen, issuer,
-                                       config.get_setting("oidc_ca_cert", "") or None)
+        info = await asyncio.to_thread(_oidc.verbindung_testen, issuer, ca_cert or None)
     except _oidc.OidcFehler as e:
         return JSONResponse({"ok": False, "error": str(e), "code": e.code})
     return JSONResponse({"ok": True, **info})
@@ -17588,6 +17601,31 @@ async def confluence_test(user: str = Depends(require_local_auth)):
                              "error": str(e)})
 
 
+@app.post("/api/confluence/test")
+@_sprot_keine_aenderung
+async def confluence_test_formular(request: Request, user: str = Depends(require_local_auth)):
+    """Prueft den Sammelzugang MIT DEN FORMULARWERTEN (Adresse, Token) –
+    "Verbindung testen" im Confluence-Reiter, vor dem Speichern. Leerer Token
+    = der gespeicherte (nur bei unveraenderter Adresse). Nichts wird gespeichert."""
+    from backend import confluence_accounts
+    from backend.confluence_client import ConfluenceError
+    cfg, fehler = _skill_formular_konfig("confluence", await _json_objekt(request))
+    if fehler:
+        return fehler
+    c = confluence_accounts.sammel_client(cfg)
+    if not c.configured:
+        return JSONResponse({"ok": False, "configured": False,
+                             "error": "Nicht konfiguriert (URL/Token fehlen)."})
+    try:
+        spaces = await asyncio.to_thread(c.spaces, 50)
+        return JSONResponse({"ok": True, "configured": True, "base": c.base,
+                             "count": len(spaces),
+                             "spaces": [{"key": s.get("key"), "name": s.get("name")} for s in spaces]})
+    except ConfluenceError as e:
+        return JSONResponse({"ok": False, "configured": True, "status": e.status,
+                             "error": str(e)})
+
+
 @app.get("/api/confluence/spaces")
 async def confluence_spaces_api(user: str = Depends(require_local_auth)):
     """Listet alle Confluence-Bereiche (Spaces) mit Link – fuer den Wissen-Reiter
@@ -17822,8 +17860,21 @@ async def confluence_account_bereiche(user: str = Depends(require_confluence_acc
                                     for x in spaces]})
 
 
+async def _test_formularwert(request: Request, feld: str) -> str:
+    """Ein Geheimnis aus dem Formular fuer einen Verbindungstest (Auftrag
+    2026-12-16: getestet wird, was im Feld steht, nicht das Gespeicherte).
+    Kein oder leerer Rumpf = "" = der gespeicherte Wert."""
+    if (request.headers.get("content-length") or "0") in ("", "0"):
+        return ""
+    try:
+        body = await _json_objekt(request)
+    except Exception:  # noqa: BLE001
+        return ""
+    return str((body or {}).get(feld) or "")
+
+
 @app.post("/api/confluence/account/test")
-async def confluence_account_test(user: str = Depends(require_confluence_account_access)):
+async def confluence_account_test(request: Request, user: str = Depends(require_confluence_account_access)):
     """Verbindungstest MIT dem eigenen Token (``/rest/api/user/current``).
 
     Er prueft ausdruecklich den PERSOENLICHEN Zugang, nicht den, der gerade
@@ -17837,7 +17888,8 @@ async def confluence_account_test(user: str = Depends(require_confluence_account
     """
     from backend import confluence_accounts  # noqa: PLC0415
     try:
-        d = await asyncio.to_thread(confluence_accounts.testen, user)
+        d = await asyncio.to_thread(confluence_accounts.testen, user,
+                                    await _test_formularwert(request, "api_token"))
     except confluence_accounts.ConfluenceKontoFehler as e:
         code = 400 if getattr(e, "kategorie", "eingabe") == "eingabe" else 500
         return JSONResponse({"ok": False, "error": str(e)}, status_code=code)
@@ -17919,6 +17971,25 @@ async def sap_test(user: str = Depends(require_sap_access)):
                                    z.get("hinweis") or "", user)
 
 
+@app.post("/api/sap/test")
+@_sprot_keine_aenderung
+async def sap_test_formular(request: Request, user: str = Depends(require_sap_access)):
+    """"Verbindung testen" unter "Mein SAP-Zugang" MIT DEN FORMULARWERTEN
+    (Auftrag 2026-12-16) – vor dem Speichern, ohne Rueckfall auf den
+    Sammelzugang. Regeln in ``sap_accounts.formular_cfg``. Das Ergebnis wird
+    nur dann am Zugang vermerkt, wenn genau der gespeicherte Stand getestet
+    wurde."""
+    from backend import sap_accounts
+    from backend.sap_client import SapClient
+    try:
+        cfg, abweichend = sap_accounts.formular_cfg(user, await _json_objekt(request))
+    except sap_accounts.SapKontoFehler as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    antwort = await _sap_test_antwort(SapClient(cfg), sap_accounts.QUELLE_PERSOENLICH, "",
+                                      user, merken=not abweichend)
+    return antwort
+
+
 @app.get("/api/sap/test/sammel")
 async def sap_test_sammel(user: str = Depends(require_local_auth)):
     """Prueft den SAMMELZUGANG – fuer "Verbindung testen" in der
@@ -17936,7 +18007,20 @@ async def sap_test_sammel(user: str = Depends(require_local_auth)):
     return await _sap_test_antwort(SapClient(), "sammel", "", user)
 
 
-async def _sap_test_antwort(c, quelle: str, hinweis: str, user: str):
+@app.post("/api/sap/test/sammel")
+@_sprot_keine_aenderung
+async def sap_test_sammel_formular(request: Request, user: str = Depends(require_local_auth)):
+    """Wie ``GET``, aber MIT DEN FORMULARWERTEN der Administrator-Maske – vor
+    dem Speichern. Leere Kennwortfelder = die gespeicherten (nur bei
+    unveraenderter Adresse). Nichts wird gespeichert."""
+    from backend.sap_client import SapClient
+    cfg, fehler = _skill_formular_konfig("sap", await _json_objekt(request))
+    if fehler:
+        return fehler
+    return await _sap_test_antwort(SapClient(cfg), "sammel", "", user)
+
+
+async def _sap_test_antwort(c, quelle: str, hinweis: str, user: str, merken: bool = True):
     """Fuehrt ``c.test`` aus und baut die Antwort beider Test-Endpunkte.
 
     Erfolg und Anmeldefehler werden NUR beim persoenlichen Zugang gemerkt –
@@ -17953,7 +18037,7 @@ async def _sap_test_antwort(c, quelle: str, hinweis: str, user: str):
         # Ein Anmeldefehler zaehlt gegen den Aussetzer – aber nur, wenn wirklich
         # der persoenliche Zugang getestet wurde (sonst rechnete man dem
         # Benutzer einen Fehler des Sammelzugangs an).
-        if quelle == "persoenlich":
+        if quelle == "persoenlich" and merken:
             try:
                 from backend import sap_accounts
                 sap_accounts.melde_fehler(user, e)
@@ -17968,7 +18052,7 @@ async def _sap_test_antwort(c, quelle: str, hinweis: str, user: str):
         return JSONResponse({"ok": False, "configured": True, "status": e.status,
                              "type": c.connection_type, "quelle": quelle,
                              "error": str(e), "info": info})
-    if quelle == "persoenlich":
+    if quelle == "persoenlich" and merken:
         try:
             from backend import sap_accounts
             sap_accounts.merke_ergebnis(user, True)
@@ -18772,6 +18856,70 @@ async def vemas_test(user: str = Depends(require_vemas_access)):
         vemas_accounts.merke_ergebnis(user, True)
     return JSONResponse({"ok": True, "detail": res.get("detail"),
                          "quelle": z.get("quelle"), "hinweis": z.get("hinweis") or ""})
+
+
+@app.post("/api/vemas/test")
+@_sprot_keine_aenderung
+async def vemas_test_formular(request: Request, user: str = Depends(require_vemas_access)):
+    """"Verbindung testen" unter "Mein VEMAS-Zugang" MIT DEN FORMULARWERTEN
+    (Auftrag 2026-12-16) – vor dem Speichern, ohne Rueckfall auf den
+    Sammelzugang. Regeln in ``vemas_accounts.formular_cfg``; vermerkt wird nur,
+    wenn genau der gespeicherte Stand getestet wurde."""
+    from backend import vemas_accounts
+    from backend.vemas_client import VemasClient, VemasError
+    try:
+        cfg, abweichend = vemas_accounts.formular_cfg(user, await _json_objekt(request))
+    except vemas_accounts.VemasKontoFehler as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    c = VemasClient(cfg)
+    if not c.configured:
+        return JSONResponse({"ok": False, "configured": False,
+                             "error": "VEMAS ist nicht konfiguriert."})
+    quelle = vemas_accounts.QUELLE_PERSOENLICH
+    try:
+        res = await asyncio.to_thread(c.test)
+    except VemasError as e:
+        if not abweichend:
+            vemas_accounts.merke_ergebnis(
+                user, False, str(e), anmeldefehler=vemas_accounts.ist_anmeldefehler(e))
+        return JSONResponse({"ok": False, "error": str(e),
+                             "status": getattr(e, "status", 0), "quelle": quelle})
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    if not abweichend:
+        vemas_accounts.merke_ergebnis(user, True)
+    return JSONResponse({"ok": True, "detail": res.get("detail"), "quelle": quelle,
+                         "hinweis": "", "ungespeichert": abweichend})
+
+
+@app.post("/api/vemas/test/sammel")
+@_sprot_keine_aenderung
+async def vemas_test_sammel_formular(request: Request, user: str = Depends(require_local_auth)):
+    """Prueft den SAMMELZUGANG MIT DEN FORMULARWERTEN der Administrator-Maske –
+    "Verbindung testen" im VEMAS-Reiter, vor dem Speichern.
+
+    Bis 2026-12-16 rief der Knopf ``/api/vemas/test``: das testet den Zugang,
+    der fuer den Administrator SELBST gilt (persoenlich mit Vorrang) und mit
+    dem gespeicherten Stand – dieselbe Falle wie bei SAP (DEV 2026-11-19).
+    Leere Kennwortfelder = die gespeicherten (nur bei unveraenderter Adresse).
+    Nichts wird gespeichert, kein Ergebnis an einem persoenlichen Zugang."""
+    from backend.vemas_client import VemasClient, VemasError
+    cfg, fehler = _skill_formular_konfig("vemas", await _json_objekt(request))
+    if fehler:
+        return fehler
+    c = VemasClient(cfg)
+    if not c.configured:
+        return JSONResponse({"ok": False, "configured": False,
+                             "error": "VEMAS ist nicht konfiguriert."})
+    try:
+        res = await asyncio.to_thread(c.test)
+    except VemasError as e:
+        return JSONResponse({"ok": False, "error": str(e),
+                             "status": getattr(e, "status", 0), "quelle": "sammel"})
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    return JSONResponse({"ok": True, "detail": res.get("detail"), "quelle": "sammel",
+                         "hinweis": ""})
 
 
 @app.get("/api/vemas/resources")
@@ -20636,20 +20784,37 @@ async def email_answers_del(antwort_id: str, user: str = Depends(require_email_a
 
 
 @app.post("/api/email/test")
-async def email_test(user: str = Depends(require_email_access)):
-    """Verbindung zum eigenen Postfach pruefen und den benutzten Kanal melden."""
+async def email_test(request: Request, user: str = Depends(require_email_access)):
+    """Verbindung zum eigenen Postfach pruefen und den benutzten Kanal melden.
+
+    Ein Rumpf mit Formularwerten (Adresse, Benutzer, Kennwort, Kanal, Ordner)
+    geht den gespeicherten vor – getestet wird, was im Formular steht, nicht
+    der Stand vor der Aenderung. Leeres Kennwort = das gespeicherte. Ohne
+    Rumpf wie bisher nur das Gespeicherte.
+    """
     from backend import mail_accounts
     from backend.mail_client import MailClient, MailFehler, klartext
     hinweis = _email_skill_hinweis()
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
+    formular = None
+    if (request.headers.get("content-length") or "0") not in ("", "0"):
+        try:
+            formular = await _json_objekt(request)
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+    try:
+        abweichend = mail_accounts.formular_weicht_ab(user, formular)
+    except MailFehler as f:
+        return JSONResponse({"ok": False, "kategorie": f.kategorie,
+                             "error": klartext(f)}, status_code=400)
 
     def _tun():
         # trotz_aussetzer: Der Verbindungstest ist der Rueckweg aus dem
         # Aussetzer. Wuerde er selbst blockiert, gaebe es keinen - und der
         # Aussetzer soll die WIEDERHOLUNG im Takt stoppen, nicht den Menschen,
         # der den Fehler gerade behebt.
-        konto = mail_accounts.konto_fuer(user, trotz_aussetzer=True)
+        konto = mail_accounts.konto_fuer(user, trotz_aussetzer=True, formular=formular)
         c = MailClient(konto)
         try:
             return c.test()
@@ -20658,13 +20823,18 @@ async def email_test(user: str = Depends(require_email_access)):
     try:
         res = await asyncio.to_thread(_tun)
     except MailFehler as f:
-        mail_accounts.merke_ergebnis(user, False, str(f), f.kategorie)
+        # Ergebnis nur an das Konto, wenn GENAU das Gespeicherte getestet
+        # wurde – ein Versuch mit ungespeicherten Daten sagt ueber die
+        # Automatik nichts (und darf den Aussetzer weder setzen noch loesen).
+        if not abweichend:
+            mail_accounts.merke_ergebnis(user, False, str(f), f.kategorie)
         return JSONResponse({"ok": False, "kategorie": f.kategorie,
                              "error": klartext(f)}, status_code=400)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
-    mail_accounts.merke_ergebnis(user, True)
-    return JSONResponse({"ok": True, "ergebnis": res})
+    if not abweichend:
+        mail_accounts.merke_ergebnis(user, True)
+    return JSONResponse({"ok": True, "ergebnis": res, "ungespeichert": abweichend})
 
 
 @app.get("/api/email/folders")
@@ -23238,6 +23408,34 @@ async def tracks_admin_stop(user: str = Depends(require_local_auth)):
 
 # ─── Jira (Reiter: Ticketsuche) ──────────────────────────────────────
 
+def _skill_formular_konfig(skill: str, body: dict):
+    """Skill-Konfiguration fuer einen Verbindungstest MIT DEN FORMULARWERTEN.
+
+    Auftrag 2026-12-16: "Verbindung testen" prueft, was gerade in den Feldern
+    steht, nicht den gespeicherten Stand. Es gelten dieselben Regeln wie beim
+    Speichern (``update_skill_config``): ein leeres Geheimfeld heisst "das
+    gespeicherte" – aber NICHT, wenn im selben Formular die Adresse wechselt,
+    sonst ginge der gespeicherte Wert ungefragt an ein neues Ziel. Nichts wird
+    geschrieben. Rueckgabe ``(konfig, None)`` oder ``(None, Fehlerantwort)``.
+    """
+    from backend import secret_reveal as _sr
+    try:
+        gespeichert = dict(config.get_skill_states().get(skill, {}).get("config", {}) or {})
+    except Exception:  # noqa: BLE001
+        gespeichert = {}
+    neu = dict(body or {}) if isinstance(body, dict) else {}
+    umgeleitet = _sr.umgeleitete_geheimnisse(neu, gespeichert)
+    if umgeleitet:
+        return None, JSONResponse({"ok": False, "code": "geheimnis_neu_eingeben",
+                                   "felder": umgeleitet,
+                                   "error": "Die Adresse wurde geändert – bitte Kennwort bzw. Token "
+                                            "neu eingeben, sonst ginge der gespeicherte Wert an "
+                                            "die neue Adresse."},
+                                  status_code=400)
+    neu = _sr.leere_geheimfelder_behalten(neu, gespeichert)
+    return {**gespeichert, **neu}, None
+
+
 def _jira_client(user: str = ""):
     """Jira-Client fuer DIESEN Benutzer – eigener Token vor Sammelzugang.
 
@@ -23265,6 +23463,30 @@ async def jira_test(user: str = Depends(require_local_auth)):
     """Prueft die gespeicherte Jira-Verbindung (fuer den Reiter)."""
     from backend.jira_client import JiraError
     c = _jira_client(user)
+    if not c.configured:
+        return JSONResponse({"ok": False, "configured": False,
+                             "error": "Nicht konfiguriert (URL/Token fehlen)."})
+    try:
+        me = await asyncio.to_thread(c.myself)
+        return JSONResponse({"ok": True, "configured": True, "base": c.base,
+                             "user": me.get("displayName") or me.get("name"),
+                             "email": me.get("emailAddress", "")})
+    except JiraError as e:
+        return JSONResponse({"ok": False, "configured": True, "status": e.status,
+                             "error": str(e)})
+
+
+@app.post("/api/jira/test")
+@_sprot_keine_aenderung
+async def jira_test_formular(request: Request, user: str = Depends(require_local_auth)):
+    """Prueft den Sammelzugang MIT DEN FORMULARWERTEN (Adresse, Token) –
+    "Verbindung testen" im Jira-Reiter, vor dem Speichern. Leerer Token =
+    der gespeicherte (nur bei unveraenderter Adresse). Nichts wird gespeichert."""
+    from backend.jira_client import JiraClient, JiraError
+    cfg, fehler = _skill_formular_konfig("jira", await _json_objekt(request))
+    if fehler:
+        return fehler
+    c = JiraClient(cfg)
     if not c.configured:
         return JSONResponse({"ok": False, "configured": False,
                              "error": "Nicht konfiguriert (URL/Token fehlen)."})
@@ -23933,7 +24155,7 @@ async def jira_account_vorgaenge(user: str = Depends(require_jira_assist_access)
 
 
 @app.post("/api/jira/account/test")
-async def jira_account_test(user: str = Depends(require_jira_assist_access)):
+async def jira_account_test(request: Request, user: str = Depends(require_jira_assist_access)):
     """Verbindungstest MIT dem eigenen Token (``/rest/api/2/myself``).
 
     Er prueft ausdruecklich den PERSOENLICHEN Zugang, nicht den, der gerade
@@ -23946,7 +24168,8 @@ async def jira_account_test(user: str = Depends(require_jira_assist_access)):
     """
     from backend import jira_accounts  # noqa: PLC0415
     try:
-        d = await asyncio.to_thread(jira_accounts.testen, user)
+        d = await asyncio.to_thread(jira_accounts.testen, user,
+                                    await _test_formularwert(request, "api_token"))
     except jira_accounts.JiraKontoFehler as e:
         code = 400 if getattr(e, "kategorie", "eingabe") == "eingabe" else 500
         return JSONResponse({"ok": False, "error": str(e)}, status_code=code)
@@ -25407,6 +25630,22 @@ async def kv_test_api(user: str = Depends(require_local_auth)):
     Rueckgabe: {ok, configured, reachable, status, key_set, url, error, zertifikat?}."""
     from backend.kundenverwaltung_client import test_connection
     return JSONResponse(await asyncio.to_thread(test_connection))
+
+
+@app.post("/api/kundenverwaltung/test")
+@_sprot_keine_aenderung
+async def kv_test_formular_api(request: Request, user: str = Depends(require_local_auth)):
+    """Wie ``GET``, aber MIT DEN FORMULARWERTEN (``ibs_api_url``,
+    ``ibs_api_key``) – vor dem Speichern. Leerer Schluessel = der gespeicherte
+    (nur bei unveraenderter Adresse). Nichts wird gespeichert."""
+    from backend.kundenverwaltung_client import test_connection
+    body = await _json_objekt(request)
+    teil = {k: body[k] for k in ("ibs_api_url", "ibs_api_key") if k in body}
+    cfg, fehler = _skill_formular_konfig("jira", teil)
+    if fehler:
+        return fehler
+    return JSONResponse(await asyncio.to_thread(
+        test_connection, str(cfg.get("ibs_api_url") or ""), str(cfg.get("ibs_api_key") or "")))
 
 
 async def _json_rumpf(request: Request) -> dict:

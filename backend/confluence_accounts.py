@@ -508,9 +508,13 @@ def zugang_info(user: str) -> dict:
     }
 
 
-def sammel_client() -> ConfluenceClient:
-    """Der Zugang des Administrators (Skill-Config) – der Rueckfall."""
-    return ConfluenceClient()
+def sammel_client(cfg: dict | None = None) -> ConfluenceClient:
+    """Der Zugang des Administrators (Skill-Config) – der Rueckfall.
+
+    ``cfg``: ungespeicherte Formularwerte der Administrator-Maske fuer
+    "Verbindung testen" (``main._skill_formular_konfig``); ``None`` = die
+    gespeicherte Skill-Config."""
+    return ConfluenceClient(cfg)
 
 
 QUELLE_DIENST = "dienst"
@@ -779,8 +783,12 @@ def quelle_text(quelle: str, lang: str = "de") -> str:
             else "der gemeinsame Zugang")
 
 
-def testen(user: str) -> dict:
+def testen(user: str, api_token: str = "") -> dict:
     """Verbindungstest MIT dem eigenen Token – ``/rest/api/user/current``.
+
+    ``api_token``: der GERADE im Formular stehende Token (Auftrag 2026-12-16),
+    geht dem gespeicherten vor, wird nicht gespeichert und nicht am Zugang
+    vermerkt. Leer = der gespeicherte.
 
     Er prueft ausdruecklich den PERSOENLICHEN Zugang, nicht den, der gerade
     gelten wuerde: sonst meldete der Knopf bei einem kaputten eigenen Token
@@ -799,16 +807,19 @@ def testen(user: str) -> dict:
     if not persoenlich_erlaubt():
         raise ConfluenceKontoFehler(ABGESCHALTET_TEXT)
     un = norm_user(user)
+    getippt = str(api_token or "").strip()
     k = _laden().get(un)
-    if not (k and _vollstaendig(k)):
+    if not getippt and not (k and _vollstaendig(k)):
         raise ConfluenceKontoFehler("Es ist kein eigener Token hinterlegt.")
     basis = basis_url()
     if not basis:
         raise ConfluenceKontoFehler(
             "Es ist keine Confluence-Adresse hinterlegt – ein Administrator "
             "muss sie in der Confluence-Skill-Konfiguration eintragen.")
+    # Ein ungespeicherter Token sagt ueber den hinterlegten Zugang nichts.
+    _merke = (lambda *_a, **_k: None) if getippt else merke_ergebnis
     c = ConfluenceClient({"base_url": basis,
-                          "api_token": entschluesseln(k.get("api_token_enc", ""), un)})
+                          "api_token": getippt or entschluesseln(k.get("api_token_enc", ""), un)})
     name = konto = ""
     try:
         ich = c.current_user() or {}
@@ -816,7 +827,7 @@ def testen(user: str) -> dict:
         konto = str(ich.get("username") or ich.get("userKey") or "").strip()
     except ConfluenceError as e:
         if getattr(e, "status", 0) != 404:
-            merke_ergebnis(user, False, str(e))
+            _merke(user, False, str(e))
             raise ConfluenceKontoFehler(
                 "Confluence lehnt den Token ab: %s" % e) from None
         # 404 = diesen Pfad kennt der Server nicht. Der Token kann trotzdem
@@ -824,18 +835,18 @@ def testen(user: str) -> dict:
         try:
             c.spaces(1)
         except ConfluenceError as e2:
-            merke_ergebnis(user, False, str(e2))
+            _merke(user, False, str(e2))
             raise ConfluenceKontoFehler(
                 "Confluence lehnt den Token ab: %s" % e2) from None
         except Exception as e2:  # noqa: BLE001
-            merke_ergebnis(user, False, str(e2))
+            _merke(user, False, str(e2))
             raise ConfluenceKontoFehler(
                 "Confluence ist nicht erreichbar: %s" % e2) from None
     except Exception as e:  # noqa: BLE001
-        merke_ergebnis(user, False, str(e))
+        _merke(user, False, str(e))
         raise ConfluenceKontoFehler(
             "Confluence ist nicht erreichbar: %s" % e) from None
-    merke_ergebnis(user, True, anzeigename=name, konto=konto)
+    _merke(user, True, anzeigename=name, konto=konto)
     return {"anzeigename": name, "konto": konto, "info": zugang_info(user)}
 
 

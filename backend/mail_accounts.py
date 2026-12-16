@@ -1459,7 +1459,75 @@ def addin_client_ews(cfg: dict | None = None) -> bool:
     return wert is True
 
 
-def konto_fuer(user: str, trotz_aussetzer: bool = False) -> MailKonto:
+# Felder, die der Verbindungstest aus dem FORMULAR nehmen darf. Genau die
+# Benutzerseite von ``speichern`` ohne Antwort-Vorgaben – Serveradressen
+# bleiben auch hier der Administrator-Konfiguration vorbehalten.
+TEST_FELDER = ("adresse", "benutzer", "passwort", "kanal", "aktiv",
+               "ordner_eingang", "ordner_entwuerfe", "ordner_gesendet")
+
+
+def formular_pruefen(formular: dict | None) -> dict:
+    """Formularwerte fuer den Verbindungstest pruefen und vereinheitlichen.
+
+    Gleiche Regeln wie ``speichern`` (Adressform, Kanal), aber NICHTS wird
+    geschrieben. Ein leeres Kennwortfeld heisst wie dort "das gespeicherte" –
+    es faellt hier deshalb ganz weg.
+    """
+    if not formular:
+        return {}
+    if not isinstance(formular, dict):
+        raise MailFehler("Ungueltige Formulardaten.", "eingabe")
+    unbekannt = [f for f in formular if f not in TEST_FELDER]
+    if unbekannt:
+        raise MailFehler("Unbekannte Felder: %s" % ", ".join(sorted(unbekannt)), "eingabe")
+    f: dict = {}
+    if "adresse" in formular:
+        adr = str(formular.get("adresse") or "").strip()
+        if adr and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", adr):
+            raise MailFehler("'%s' ist keine gueltige E-Mail-Adresse." % adr, "eingabe")
+        f["adresse"] = adr
+    for feld in ("benutzer", "ordner_eingang", "ordner_entwuerfe", "ordner_gesendet"):
+        if feld in formular:
+            f[feld] = str(formular.get(feld) or "").strip()
+    if "kanal" in formular:
+        kan = str(formular.get("kanal") or "").strip().lower()
+        if kan not in ("", "auto", "ews", "imap"):
+            raise MailFehler("Kanal muss leer, 'auto', 'ews' oder 'imap' sein.", "eingabe")
+        f["kanal"] = kan
+    if "aktiv" in formular:
+        f["aktiv"] = bool(formular.get("aktiv"))
+    pw = str(formular.get("passwort") or "")
+    if pw.strip():
+        f["passwort"] = pw
+    return f
+
+
+def formular_weicht_ab(user: str, formular: dict | None) -> bool:
+    """True, wenn der Test mit anderen Daten laeuft als den gespeicherten.
+
+    Dann gehoert sein Ergebnis NICHT an das Konto (``merke_ergebnis``): ein
+    gelungener Test mit einem noch ungespeicherten Kennwort hoebe sonst den
+    Aussetzer auf, waehrend die Automatik weiter das alte Kennwort benutzt.
+    """
+    f = formular_pruefen(formular)
+    if not f:
+        return False
+    if "passwort" in f:
+        return True
+    k = _laden().get(norm_user(user)) or {}
+    for feld, wert in f.items():
+        if feld == "passwort":
+            continue    # oben entschieden – gespeichert liegt es nur verschluesselt
+        if feld == "aktiv":
+            if bool(k.get("aktiv", True)) != wert:
+                return True
+        elif str(k.get(feld) or "").strip() != wert:
+            return True
+    return False
+
+
+def konto_fuer(user: str, trotz_aussetzer: bool = False,
+               formular: dict | None = None) -> MailKonto:
     """Baut das vollstaendige ``MailKonto``: Serverteil (Skill) + Benutzerteil.
 
     ``trotz_aussetzer=True`` uebergeht den Aussetzer und ist den vom BENUTZER
@@ -1470,6 +1538,11 @@ def konto_fuer(user: str, trotz_aussetzer: bool = False) -> MailKonto:
     Rueckweg ausser dem Speichern des Kennworts. Ein Klick ist EIN Versuch;
     gefaehrlich ist nur die Regel, die es alle fuenf Minuten wieder tut.
     Die Vorgabe ist fail-closed: wer den Parameter nicht setzt, wird gesperrt.
+
+    ``formular`` (nur Verbindungstest): die GERADE im Formular stehenden Werte
+    gehen den gespeicherten vor (``formular_pruefen``); ein leeres
+    Kennwortfeld heisst "das gespeicherte". So prueft der Knopf, was der
+    Benutzer sieht, und nicht den Stand vor seiner Aenderung.
 
     Reihenfolge ist Absicht: der Benutzer kann NUR seinen Anmeldenamen, seine
     Adresse, seine Ordnernamen und die Kanalwahl beeinflussen. Serveradressen
@@ -1482,12 +1555,19 @@ def konto_fuer(user: str, trotz_aussetzer: bool = False) -> MailKonto:
     if not server_zugriff(user):
         raise MailFehler(SERVER_ZUGRIFF_TEXT, "eingabe")
     un = norm_user(user)
-    k = _laden().get(un)
+    f = formular_pruefen(formular)
+    gespeichert = _laden().get(un) or {}
+    k = dict(gespeichert)
+    k.update({feld: wert for feld, wert in f.items() if feld != "passwort"})
     if not k or not (k.get("adresse") or "").strip():
         raise MailFehler(
             "Fuer diesen Benutzer ist kein Postfach hinterlegt. Im E-Mail-Bereich "
             "Adresse und Kennwort eintragen.", "eingabe")
-    if not (k.get("pw_enc") or "").strip():
+    if "passwort" in f:
+        passwort = f["passwort"]
+    elif (k.get("pw_enc") or "").strip():
+        passwort = entschluesseln(k.get("pw_enc", ""), un)
+    else:
         raise MailFehler("Fuer dieses Postfach ist kein Kennwort hinterlegt.", "eingabe")
     if not bool(k.get("aktiv", True)):
         raise MailFehler("Das Postfach ist im E-Mail-Bereich auf inaktiv gestellt.", "eingabe")
@@ -1495,15 +1575,15 @@ def konto_fuer(user: str, trotz_aussetzer: bool = False) -> MailKonto:
         raise MailFehler(
             "Die Automatik fuer dieses Postfach ist nach %d fehlgeschlagenen "
             "Anmeldungen ausgesetzt, damit das Domaenenkonto nicht gesperrt wird. "
-            "Kennwort im E-Mail-Bereich pruefen und 'Verbindung testen' druecken – "
-            "gelingt die Anmeldung, laeuft die Automatik von selbst weiter."
+            "Kennwort im E-Mail-Bereich neu eintragen, mit 'Verbindung testen' "
+            "pruefen und speichern – danach laeuft die Automatik von selbst weiter."
             % int(k.get("anmeldefehler", 0) or 0), "eingabe")
 
     c = skill_config()
     return MailKonto(
         adresse=k.get("adresse", ""),
         benutzer=(k.get("benutzer") or "").strip(),
-        passwort=entschluesseln(k.get("pw_enc", ""), un),
+        passwort=passwort,
         kanal=(k.get("kanal") or c.get("kanal") or "auto"),
         ews_url=(c.get("ews_url") or "").strip(),
         autodiscover=_bool(c.get("autodiscover"), True),

@@ -1519,6 +1519,37 @@ _i = ma.konto_info(AUS)
 check(_i["ausgesetzt"] is False and _i["anmeldefehler"] == 0,
       "ein NEUES Kennwort hebt den Aussetzer auf")
 
+# Verbindungstest mit FORMULARWERTEN (Auftrag 2026-12-16): der Knopf prueft,
+# was im Formular steht – nicht den gespeicherten Stand. Nichts wird geschrieben.
+_vorher = ma._laden().get(ma.norm_user(AUS))
+_kf = ma.konto_fuer(AUS, trotz_aussetzer=True, formular={
+    "adresse": "getippt@firma.de", "benutzer": "FIRMA\\getippt",
+    "passwort": "ungespeichert", "kanal": "imap", "ordner_eingang": "Eingang2"})
+check(_kf.adresse == "getippt@firma.de" and _kf.benutzer == "FIRMA\\getippt",
+      "Formular: Adresse und Anmeldename aus dem Formular")
+check(_kf.passwort == "ungespeichert", "Formular: getipptes Kennwort wird benutzt")
+check(_kf.kanal == "imap" and _kf.ordner_eingang == "Eingang2",
+      "Formular: Kanal und Ordner aus dem Formular")
+check(ma._laden().get(ma.norm_user(AUS)) == _vorher,
+      "Formular: der Test schreibt nichts in die Kontodatei")
+_kf = ma.konto_fuer(AUS, trotz_aussetzer=True,
+                    formular={"adresse": "getippt@firma.de", "passwort": "   "})
+check(_kf.passwort == "neues_geheim",
+      "Formular: leeres Kennwortfeld = das gespeicherte Kennwort")
+check(ma.formular_weicht_ab(AUS, None) is False
+      and ma.formular_weicht_ab(AUS, {"adresse": "aussetzer@firma.de"}) is False,
+      "Formular gleich dem Gespeicherten zaehlt nicht als abweichend")
+check(ma.formular_weicht_ab(AUS, {"adresse": "getippt@firma.de"}) is True
+      and ma.formular_weicht_ab(AUS, {"passwort": "x"}) is True,
+      "geaenderte Adresse oder getipptes Kennwort zaehlt als abweichend "
+      "(Ergebnis gehoert dann nicht an das Konto)")
+for _bad in ({"adresse": "keine-adresse"}, {"kanal": "pop3"}, {"imap_host": "boese.example"}):
+    try:
+        ma.konto_fuer(AUS, trotz_aussetzer=True, formular=_bad)
+        check(False, "Formular %r wird abgewiesen" % (_bad,))
+    except mc.MailFehler:
+        check(True, "Formular %r wird abgewiesen" % (_bad,))
+
 # Schwelle ist eine FUNKTION, kein beim Import eingefrorener Wert.
 _alt = os.environ.get("JARVIS_MAIL_MAX_AUTHFEHLER")
 os.environ["JARVIS_MAIL_MAX_AUTHFEHLER"] = "0"

@@ -177,7 +177,9 @@
             // Das Token-Feld wird nach JEDEM Schreibzugriff geleert: es stuende
             // sonst im Klartext im Formular, und ein leeres Feld heisst beim
             // naechsten Speichern korrekt "unveraendert".
-            if ($('ca-acc-token')) $('ca-acc-token').value = '';
+            // Ausnahme Verbindungstest: er speichert nichts, ein getippter Token
+            // muss danach noch zum Speichern im Feld stehen.
+            if ($('ca-acc-token') && !/\/test$/.test(pfad)) $('ca-acc-token').value = '';
             accMeld(typeof erfolgstext === 'function' ? erfolgstext(d) : erfolgstext, 'ok');
         } catch (e) {
             accMeld(e.message, 'error');
@@ -372,7 +374,10 @@
 
         var te = $('ca-acc-test');
         if (te) te.addEventListener('click', function () {
-            accRuf('/api/confluence/account/test', 'POST', null, function (d) {
+            // Getestet wird der Token, der GERADE im Feld steht (Auftrag
+            // 2026-12-16); leeres Feld = der gespeicherte. Nichts wird gespeichert.
+            var tokT = ($('ca-acc-token') ? $('ca-acc-token').value : '').trim();
+            accRuf('/api/confluence/account/test', 'POST', tokT ? { api_token: tokT } : null, function (d) {
                 // Der Name kann LEER sein: auf Confluence-Faessungen ohne
                 // /user/current gilt eine Lebendpruefung als Erfolg (siehe
                 // confluence_accounts.testen). Dann sagt die Meldung genau das,

@@ -267,7 +267,12 @@
 
         test: function () {
             status(T('vemas.acc_testing', 'Teste Verbindung…'));
-            fetch('/api/vemas/test', { headers: authHeaders() })
+            // Getestet wird der SAMMELZUGANG mit dem, was GERADE im Formular
+            // steht (Auftrag 2026-12-16) – frueher /api/vemas/test, das den
+            // Zugang des Administrators selbst (persoenlich mit Vorrang) und
+            // nur den gespeicherten Stand pruefte. Leeres Geheimfeld = das
+            // gespeicherte, ausser die Adresse wurde geaendert.
+            fetch('/api/vemas/test/sammel', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(Manager._collect()) })
                 .then(function (r) {
                     // 403 heisst hier NICHT "kaputt": der Endpunkt haengt an der
                     // VEMAS-Freigabe, und die kennt bewusst keinen Admin-Bypass.

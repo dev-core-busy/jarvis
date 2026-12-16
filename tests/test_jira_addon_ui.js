@@ -57,9 +57,12 @@ async function seite({ pfade = null, istAdmin = false, healthOk = true,
     sitzungLaden(w);
   w.localStorage.setItem("jarvis_token", "T");
   const gerufen = [];
+  const rumpfe = [];   // {pfad, methode, rumpf} – fuer den Verbindungstest
   w.fetch = async (url, opt) => {
     const p = String(url).split("?")[0];
     gerufen.push(String(url));
+    rumpfe.push({ pfad: p, methode: (opt && opt.method) || "GET",
+                  rumpf: opt && opt.body ? JSON.parse(opt.body) : null });
     if (p === "/api/me") {
       return { ok: true, json: async () => ({
         permissions: { jira_assist: true }, is_admin: istAdmin }) };
@@ -86,7 +89,7 @@ async function seite({ pfade = null, istAdmin = false, healthOk = true,
   w.eval(SITZUNG);   // vor dem Modul - wie das erste <script> der Seite
   try { w.eval(JS); } catch (e) { fehler.push("eval: " + e.message); }
   await new Promise((r) => setTimeout(r, 60));
-  return { w, gerufen, fehler, box: w.document.getElementById("ja-paket") };
+  return { w, gerufen, rumpfe, fehler, box: w.document.getElementById("ja-paket") };
 }
 
 (async () => {
@@ -546,6 +549,40 @@ section("Zentral verteilt: Chrome und Edge brauchen keine Installation");
   check(!g(z, "ja-zentral").hidden && g(z, "ja-use-h").textContent === "2. Benutzen",
         "Sprachwechsel ohne Antwort des Servers: der bekannte Stand bleibt", g(z, "ja-use-h").textContent);
   z.w.close();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+section("Verbindung testen nimmt den Token aus dem FELD (Auftrag 2026-12-16)");
+// ═══════════════════════════════════════════════════════════════════════════
+{
+  const KONTO = { vorhanden: true, aktiv: true, token_gesetzt: true, persoenlich_erlaubt: true,
+                  basis_url: "https://jira.beispiel.de", server_konfiguriert: true,
+                  sammel_vorhanden: true };
+  const s = await seite({ konto: KONTO });
+  const feld = s.w.document.getElementById("ja-acc-token");
+  check(!!feld && !!s.w.document.getElementById("ja-acc-test"),
+        "Positivkontrolle: Token-Feld und Testknopf vorhanden");
+  feld.value = "  getippt-123  ";
+  s.rumpfe.length = 0;
+  s.w.document.getElementById("ja-acc-test").click();
+  await new Promise((r) => setTimeout(r, 60));
+  const t = s.rumpfe.find((g) => g.pfad === "/api/jira/account/test");
+  check(!!t && t.methode === "POST", "der Test ruft /api/jira/account/test per POST",
+        JSON.stringify(s.rumpfe));
+  check(!!(t && t.rumpf && t.rumpf.api_token === "getippt-123"),
+        "der GETIPPTE Token geht in den Test", JSON.stringify(t && t.rumpf));
+  check(!s.rumpfe.some((g) => g.pfad === "/api/jira/account" && g.methode === "POST"),
+        "der Test speichert nichts");
+  check(feld.value.trim() === "getippt-123",
+        "nach dem Test steht der Token noch im Feld (zum Speichern)", feld.value);
+  feld.value = "";
+  s.rumpfe.length = 0;
+  s.w.document.getElementById("ja-acc-test").click();
+  await new Promise((r) => setTimeout(r, 60));
+  const t2 = s.rumpfe.find((g) => g.pfad === "/api/jira/account/test");
+  check(!!t2 && !(t2.rumpf && t2.rumpf.api_token),
+        "leeres Feld: kein Token im Rumpf (= der gespeicherte)", JSON.stringify(t2));
+  s.w.close();
 }
 
 console.log("\n" + ok + " OK, " + fail + " FAIL");

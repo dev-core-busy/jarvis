@@ -132,7 +132,7 @@ def normalize_buzzwords(raw) -> list[str]:
     return [str(t).strip() for t in (raw or []) if str(t).strip()][:5]
 
 
-def test_connection() -> dict:
+def test_connection(base: str | None = None, key: str | None = None) -> dict:
     """Erreichbarkeits-Test der Kundenverwaltungs-API (Basis-URL, X-API-Key).
 
     Da der API-Vertrag noch nicht final ist, gilt: JEDE HTTP-Antwort des
@@ -142,11 +142,16 @@ def test_connection() -> dict:
     /api/kundenverwaltung/zertifikat/*). Der API-Key geht erst nach bestandener
     Pruefung raus. Rueckgabe: {ok, configured, reachable, status, key_set, url,
     error, zertifikat_fehler?}.
+
+    ``base``/``key``: Werte aus dem Formular (Verbindungstest vor dem
+    Speichern); ``None`` = die gespeicherten.
     """
     import urllib.error
     import urllib.request
 
-    base, key = get_ibs_config()
+    gesp_base, gesp_key = get_ibs_config()
+    base = gesp_base if base is None else str(base).strip().rstrip("/")
+    key = gesp_key if key is None else str(key).strip()
     if not base:
         return {"ok": False, "configured": False, "reachable": False,
                 "error": "Kundenverwaltung ist nicht konfiguriert (URL fehlt)."}

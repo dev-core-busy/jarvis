@@ -371,7 +371,10 @@
             // Getestet wird der SAMMELZUGANG, den diese Maske bearbeitet –
             // /api/sap/test nimmt den persoenlichen Zugang mit Vorrang und
             // meldete mit dessen altem Kennwort einen Fehler (DEV 2026-11-19).
-            fetch('/api/sap/test/sammel', { headers: authHeaders() })
+            // Getestet wird, was GERADE im Formular steht – nicht der gespeicherte
+            // Stand (Auftrag 2026-12-16). Leeres Geheimfeld = das gespeicherte, ausser
+            // die Adresse wurde geaendert (dann verlangt der Server es neu).
+            fetch('/api/sap/test/sammel', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(Manager._collect()) })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     if (d && d.ok) {

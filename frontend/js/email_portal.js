@@ -290,7 +290,7 @@
                         'Die Anmeldung am Postfach ist mehrfach hintereinander '
                         + 'fehlgeschlagen. Damit dein Domänenkonto nicht gesperrt wird, '
                         + 'melden sich die Regeln nicht mehr an. Trag dein Kennwort neu '
-                        + 'ein und drücke „Verbindung testen“ – gelingt die Anmeldung, '
+                        + 'ein, prüfe es mit „Verbindung testen“ und speichere – danach '
                         + 'läuft alles von selbst weiter.')
                     + '</div>';
             }
@@ -355,15 +355,33 @@
             .catch(function (e) { melde('em-acct-status', e.message, 'fehler'); });
     }
 
+    /* Der Test nimmt die GERADE im Formular stehenden Werte, nicht die
+       gespeicherten - sonst prueft der Knopf nach einer Aenderung den alten
+       Stand und meldet "Verbindung steht" fuer Daten, die so nicht mehr im
+       Formular stehen. Leeres Kennwortfeld = das gespeicherte (wie beim
+       Speichern). Nichts davon wird gespeichert. */
     function testeKonto() {
         var b = $('em-test-acct');
         if (b) b.disabled = true;
+        var daten = {
+            adresse: (($('em-adresse') || {}).value || '').trim(),
+            benutzer: (($('em-benutzer') || {}).value || '').trim(),
+            kanal: ($('em-kanal-user') || {}).value || '',
+            aktiv: !!(($('em-aktiv') || {}).checked),
+            ordner_eingang: (($('em-ord-eingang') || {}).value || '').trim(),
+            ordner_entwuerfe: (($('em-ord-entwuerfe') || {}).value || '').trim(),
+            ordner_gesendet: (($('em-ord-gesendet') || {}).value || '').trim()
+        };
+        var pw = (($('em-passwort') || {}).value || '');
+        if (pw.trim()) daten.passwort = pw;
         melde('em-acct-status', T('mail.testing', 'Verbinde… (kann bis zu einer halben Minute dauern)'));
-        return sende('/api/email/test', 'POST')
+        return sende('/api/email/test', 'POST', daten)
             .then(function (d) {
                 var r = d.ergebnis || {};
                 melde('em-acct-status', T('mail.test_ok', '✓ Verbindung steht') + ' ('
-                    + esc(r.kanal || '?') + ')', 'ok');
+                    + esc(r.kanal || '?') + ')'
+                    + (d.ungespeichert ? ' – ' + T('mail.test_unsaved',
+                        'mit den Angaben im Formular, noch nicht gespeichert.') : ''), 'ok');
                 var box = $('em-acct-result');
                 if (box) {
                     var h = '<div class="em-hint"><b>' + esc(r.postfach || '') + '</b>';
@@ -375,7 +393,10 @@
                     }
                     box.innerHTML = h + '</div>';
                 }
-                ladeStatus();
+                // Nach einem Test mit ungespeicherten Angaben NICHT neu laden:
+                // zeigeKonto() ueberschriebe die getippten Werte (und leerte das
+                // Kennwortfeld) – gespeichert werden soll ja genau das.
+                if (!d.ungespeichert) ladeStatus();
             })
             .catch(function (e) { melde('em-acct-status', e.message, 'fehler'); })
             .finally(function () { if (b) b.disabled = false; });

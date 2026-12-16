@@ -837,6 +837,44 @@ def aufloesen(user: str | None = None, trotz_aussetzer: bool = False) -> dict:
             "benutzer": un, "ausgesetzt": bool(hinweis)}
 
 
+
+def formular_cfg(user: str, felder: dict) -> tuple[dict, bool]:
+    """``VemasClient``-Konfiguration fuer "Verbindung testen" MIT DEN
+    FORMULARWERTEN des eigenen Zugangs (Auftrag 2026-12-16). Nichts wird
+    geschrieben, kein Rueckfall auf den Sammelzugang. Serveradresse und
+    Schranken kommen wie immer aus der Administrator-Konfiguration – das
+    Formular kann das Ziel nicht verschieben. Leeres Geheimfeld = das
+    gespeicherte. Rueckgabe ``(cfg, abweichend)`` wie bei SAP."""
+    un = norm_user(user)
+    if not un or ":" in un:
+        raise VemasKontoFehler("Fuer diese Kennung kann kein VEMAS-Zugang hinterlegt werden.")
+    felder = dict(felder or {})
+    unbekannt = [f for f in felder if f not in AENDERBAR]
+    if unbekannt:
+        raise VemasKontoFehler("Unbekannte oder nicht selbst setzbare Felder: %s."
+                               % ", ".join(sorted(unbekannt)))
+    if not server_konfiguriert():
+        raise VemasKontoFehler(
+            "Es ist keine VEMAS-Serveradresse hinterlegt – ein Administrator "
+            "traegt den Server unter Einstellungen → Vemas ein.")
+    gespeichert = _laden().get(un) or _leer(un)
+    k = dict(gespeichert)
+    k["benutzer_norm"] = un
+    if "auth_kind" in felder:
+        ak = str(felder.get("auth_kind") or "").strip().lower()
+        if ak and ak not in ANMELDEARTEN:
+            raise VemasKontoFehler("Anmeldeart muss %s sein." % " / ".join(ANMELDEARTEN))
+        k["auth_kind"] = ak
+    if "username" in felder:
+        k["username"] = str(felder.get("username") or "").strip()
+    getippt = {f: str(felder.get(f) or "") for f in GEHEIMFELDER
+               if str(felder.get(f) or "").strip()}
+    cfg = _cfg_aus_zugang(k, un)
+    cfg.update(getippt)
+    abweichend = bool(getippt) or any(
+        str(k.get(f) or "") != str(gespeichert.get(f) or "") for f in TEXTFELDER)
+    return cfg, abweichend
+
 def sammel_nutzbar() -> bool:
     """Ist der Sammelzugang VOLLSTAENDIG eingetragen – Adresse UND Kennwort
     bzw. Token? ``VemasClient.configured`` genuegt die Adresse allein; ein

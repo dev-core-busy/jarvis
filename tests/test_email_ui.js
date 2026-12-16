@@ -334,6 +334,38 @@ abschnitt('1. Benutzerseite: Berechtigung, Konto, Kennwort-Regel');
         'die Postfach-Zahlen erscheinen');
 }
 {
+    // Der Test nimmt die GERADE im Formular stehenden Werte (Auftrag
+    // 2026-12-16) – nicht die gespeicherten, sonst prueft er nach einer
+    // Aenderung den alten Stand.
+    const { w, rufe } = bauePortal({});
+    await warte(60);
+    w.document.getElementById('em-adresse').value = 'getippt@firma.local';
+    w.document.getElementById('em-benutzer').value = 'FIRMA\\getippt';
+    w.document.getElementById('em-passwort').value = 'Ungespeichert1';
+    w.document.getElementById('em-test-acct').click();
+    await warte(60);
+    const t = rufe.filter(r => r.url === '/api/email/test' && r.methode === 'POST')[0];
+    pruefe(!!(t && t.body), 'der Verbindungstest sendet einen Rumpf');
+    pruefe(!!(t && t.body && t.body.adresse === 'getippt@firma.local'),
+        'die getippte Adresse geht in den Test');
+    pruefe(!!(t && t.body && t.body.benutzer === 'FIRMA\\getippt'),
+        'der getippte Anmeldename geht in den Test');
+    pruefe(!!(t && t.body && t.body.passwort === 'Ungespeichert1'),
+        'das getippte Kennwort geht in den Test');
+    pruefe(!rufe.some(r => r.url === '/api/email/account' && r.methode === 'POST'),
+        'der Test speichert nichts');
+}
+{
+    const { w, rufe } = bauePortal({});
+    await warte(60);
+    w.document.getElementById('em-passwort').value = '   ';
+    w.document.getElementById('em-test-acct').click();
+    await warte(60);
+    const t = rufe.filter(r => r.url === '/api/email/test' && r.methode === 'POST')[0];
+    pruefe(!!(t && t.body && !('passwort' in t.body)),
+        'leeres Kennwortfeld geht nicht in den Test (= das gespeicherte)');
+}
+{
     const { w } = bauePortal({ testFehler: 'Anmeldung abgelehnt – Kennwort pruefen.' });
     await warte(60);
     w.document.getElementById('em-test-acct').click();

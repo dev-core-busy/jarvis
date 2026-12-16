@@ -142,7 +142,13 @@
         // Erreichbarkeits-Test der IBS-API (jede HTTP-Antwort = erreichbar)
         test: function () {
             status('Teste Verbindung…');
-            fetch('/api/kundenverwaltung/test', { headers: authHeaders() })
+            // Getestet wird, was GERADE im Formular steht – nicht der gespeicherte
+            // Stand (Auftrag 2026-12-16). Leeres Geheimfeld = das gespeicherte, ausser
+            // die Adresse wurde geaendert (dann verlangt der Server es neu).
+            fetch('/api/kundenverwaltung/test', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({
+                ibs_api_url: ($('ibs-api-url') ? $('ibs-api-url').value : '').trim(),
+                ibs_api_key: ($('ibs-api-key') ? $('ibs-api-key').value : '').trim()
+            }) })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     if (!d || (!d.ok && d.configured === false)) {

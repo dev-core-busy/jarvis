@@ -663,37 +663,46 @@ def quelle_text(quelle: str, lang: str = "de") -> str:
             else "der gemeinsame Zugang")
 
 
-def testen(user: str) -> dict:
+def testen(user: str, api_token: str = "") -> dict:
     """Verbindungstest MIT dem eigenen Token – ``/myself``.
 
     Er prueft ausdruecklich den PERSOENLICHEN Zugang, nicht den, der gerade
     gelten wuerde: sonst meldete der Knopf bei einem kaputten eigenen Token
     "ok" (weil der Sammelzugang antwortet) und der Benutzer haette keinen Weg,
     seinen Fehler zu finden – dieselbe Falle wie beim SAP-Verbindungstest.
+
+    ``api_token``: der GERADE im Formular stehende Token (Auftrag 2026-12-16).
+    Er geht dem gespeicherten vor und wird NICHT gespeichert; sein Ergebnis
+    gehoert deshalb auch nicht an den Zugang (``merke_ergebnis``). Leer = der
+    gespeicherte.
     """
     if not persoenlich_erlaubt():
         raise JiraKontoFehler(ABGESCHALTET_TEXT)
     un = norm_user(user)
+    getippt = str(api_token or "").strip()
     k = _laden().get(un)
-    if not (k and _vollstaendig(k)):
+    if not getippt and not (k and _vollstaendig(k)):
         raise JiraKontoFehler("Es ist kein eigener Token hinterlegt.")
     basis = basis_url()
     if not basis:
         raise JiraKontoFehler(
             "Es ist keine Jira-Adresse hinterlegt – ein Administrator muss sie "
             "unter Einstellungen → Jira eintragen.")
-    c = JiraClient({"base_url": basis, "api_token": entschluesseln(k.get("api_token_enc", ""), un)})
+    # Ein ungespeicherter Token sagt ueber den hinterlegten Zugang nichts.
+    _merke = (lambda *_a, **_k: None) if getippt else merke_ergebnis
+    c = JiraClient({"base_url": basis,
+                    "api_token": getippt or entschluesseln(k.get("api_token_enc", ""), un)})
     try:
         ich = c.myself() or {}
     except JiraError as e:
-        merke_ergebnis(user, False, str(e))
+        _merke(user, False, str(e))
         raise JiraKontoFehler("Jira lehnt den Token ab: %s" % e) from None
     except Exception as e:  # noqa: BLE001
-        merke_ergebnis(user, False, str(e))
+        _merke(user, False, str(e))
         raise JiraKontoFehler("Jira ist nicht erreichbar: %s" % e) from None
     name = str(ich.get("displayName") or "").strip()
     konto = str(ich.get("name") or ich.get("key") or "").strip()
-    merke_ergebnis(user, True, anzeigename=name, konto=konto)
+    _merke(user, True, anzeigename=name, konto=konto)
     return {"anzeigename": name, "konto": konto, "info": zugang_info(user)}
 
 

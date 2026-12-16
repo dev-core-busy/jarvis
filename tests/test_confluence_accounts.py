@@ -610,7 +610,7 @@ check("⚠ der POST reicht den Rumpf UNVERAENDERT durch",
 check("… und der Benutzer kommt aus der Anmeldung, nie aus dem Rumpf",
       'body.get("user")' not in _rumpf and 'body.get("benutzer")' not in _rumpf)
 check("der Test laeuft im Thread (ConfluenceClient ist synchron)",
-      "to_thread(confluence_accounts.testen, user)" in MAIN)
+      "to_thread(confluence_accounts.testen, user" in MAIN)
 # Die Freigabe ist EINE Funktion – Dependency UND secret_reveal fragen dieselbe.
 check("die Freigabe steht in genau EINER Funktion",
       MAIN.count("def _user_may_use_confluence_account(") == 1)

@@ -294,6 +294,23 @@ section("6) Testen und Entfernen gehen an die richtigen Wege");
   check(a.$("ca-acc-msg").textContent.includes("Alice A."),
         "… und die Meldung nennt, WER der Token ist",
         a.$("ca-acc-msg").textContent);
+  check(!!t && !(t.rumpf && t.rumpf.api_token),
+        "leeres Feld: kein Token im Rumpf (= der gespeicherte)", JSON.stringify(t));
+}
+{
+  // Auftrag 2026-12-16: getestet wird, was GERADE im Feld steht.
+  const a = await seite({ konto: EIGEN });
+  a.$("ca-acc-token").value = " getippt-456 ";
+  a.gerufen.length = 0;
+  a.$("ca-acc-test").click();
+  await new Promise((r) => setTimeout(r, 40));
+  const t = a.gerufen.find((g) => g.pfad === "/api/confluence/account/test");
+  check(!!(t && t.rumpf && t.rumpf.api_token === "getippt-456"),
+        "der GETIPPTE Token geht in den Test", JSON.stringify(t));
+  check(!a.gerufen.some((g) => g.pfad === "/api/confluence/account" && g.methode === "POST"),
+        "der Test speichert nichts");
+  check(a.$("ca-acc-token").value.trim() === "getippt-456",
+        "nach dem Test steht der Token noch im Feld (zum Speichern)");
 }
 {
   const a = await seite({ konto: EIGEN });

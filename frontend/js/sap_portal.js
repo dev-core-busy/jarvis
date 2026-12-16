@@ -1712,7 +1712,16 @@
     function testAccount() {
         accNote(T('sap.acc_testing', 'Teste Verbindung…'));
         accResetTestInfo();
-        fetch('/api/sap/test', { headers: authHeaders() })
+        // Getestet wird, was GERADE im Formular steht (Auftrag 2026-12-16):
+        // eigener Zugang ohne Rueckfall auf den gemeinsamen, leeres Geheimfeld
+        // = das gespeicherte (ausser die Adresse wurde geaendert), nichts wird
+        // gespeichert. Ohne gewaehlte Zugangsart bleibt es beim Test des
+        // geltenden Zugangs.
+        var daten = accCollect();
+        fetch('/api/sap/test', daten.connection_type
+            ? { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify(daten) }
+            : { headers: authHeaders() })
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 if (d && d.info) {
@@ -1729,7 +1738,9 @@
                 } else {
                     accNote('❌ ' + ((d && d.error) || T('sap.failed', 'Fehlgeschlagen.')), 'error');
                 }
-                loadAccount();
+                // Nach einem Formular-Test NICHT neu laden: das ueberschriebe die
+                // getippten, noch nicht gespeicherten Werte.
+                if (!daten.connection_type) loadAccount();
                 loadStatus();
             })
             .catch(function () { accNote('❌ ' + T('sap.failed', 'Fehlgeschlagen.'), 'error'); });

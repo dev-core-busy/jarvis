@@ -177,7 +177,12 @@
         var btn = $('idp-testen');
         if (btn) btn.disabled = true;
         laeuft('idp-msg', T('security.idp_test_laeuft', 'Verbindung wird geprüft …'));
-        anfrage('/api/admin/oidc/test', 'POST', {}).then(function (res) {
+        // Getestet wird, was GERADE im Formular steht (Auftrag 2026-12-16) –
+        // Issuer und Zertifikat; der Test braucht kein Geheimnis.
+        anfrage('/api/admin/oidc/test', 'POST', {
+            oidc_issuer: (($('idp-issuer') || {}).value || '').trim(),
+            oidc_ca_cert: ($('idp-ca-cert') || {}).value || ''
+        }).then(function (res) {
             if (btn) btn.disabled = false;
             var d = res.d;
             if (!res.ok || !d.ok) {

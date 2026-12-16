@@ -1155,6 +1155,82 @@ def aufloesen(user: str | None = None, trotz_aussetzer: bool = False) -> dict:
             "benutzer": un, "ausgesetzt": bool(hinweis)}
 
 
+
+def formular_cfg(user: str, felder: dict) -> tuple[dict, bool]:
+    """``SapClient``-Konfiguration fuer "Verbindung testen" MIT DEN
+    FORMULARWERTEN des eigenen Zugangs (Auftrag 2026-12-16). Nichts wird
+    geschrieben, kein Rueckfall auf den Sammelzugang – getestet wird genau,
+    was im Formular steht.
+
+    Gleiche Regeln wie ``speichern``: Feldliste ``AENDERBAR``, Zugangsart,
+    HANA-Freigabe, Host-Freigabe. Ein leeres Geheimfeld heisst "das
+    gespeicherte" – aber NICHT, wenn sich die Adresse des Kanals geaendert hat
+    (``secret_reveal.umgeleitete_geheimnisse``): sonst ginge das gespeicherte
+    Kennwort ungefragt an einen anderen Server.
+
+    Rueckgabe ``(cfg, abweichend)`` – ``abweichend`` = es wurde etwas anderes
+    als der gespeicherte Stand getestet; dann gehoert das Ergebnis nicht an
+    den Zugang (Aussetzer, letzter Fehler)."""
+    from backend import secret_reveal as _sr
+    un = norm_user(user)
+    if not un or ":" in un:
+        raise SapKontoFehler("Fuer diese Kennung kann kein SAP-Zugang hinterlegt werden.")
+    felder = dict(felder or {})
+    unbekannt = [f for f in felder if f not in AENDERBAR]
+    if unbekannt:
+        raise SapKontoFehler("Unbekannte oder nicht selbst setzbare Felder: %s."
+                             % ", ".join(sorted(unbekannt)))
+    gespeichert = _laden().get(un) or _leer(un)
+    k = dict(gespeichert)
+    k["benutzer_norm"] = un
+    if "connection_type" in felder:
+        k["connection_type"] = str(felder.get("connection_type") or "").strip().lower()
+    ct = (k.get("connection_type") or "").strip().lower()
+    if ct not in KANAELE:
+        raise SapKontoFehler("Bitte eine Zugangsart waehlen (%s)." % " / ".join(KANAELE))
+    if ct == "hana" and not hana_erlaubt(skill_config()):
+        raise SapKontoFehler(HANA_GESPERRT_TEXT + " Bitte OData oder RFC waehlen.")
+    if "auth_kind" in felder:
+        ak = str(felder.get("auth_kind") or "").strip().lower()
+        if ak and ak not in ("basic", "bearer"):
+            raise SapKontoFehler("Anmeldeart muss 'basic' oder 'bearer' sein.")
+        k["auth_kind"] = ak
+    for f in TEXTFELDER:
+        if f in felder and f != "auth_kind":
+            k[f] = str(felder.get(f) or "").strip()
+    if "hana_port" in felder:
+        try:
+            port = int(str(felder.get("hana_port") or 443).strip())
+        except (TypeError, ValueError):
+            raise SapKontoFehler("HANA-Port muss eine Zahl sein.") from None
+        if not 1 <= port <= 65535:
+            raise SapKontoFehler("HANA-Port muss zwischen 1 und 65535 liegen.")
+        k["hana_port"] = port
+    erlaubt = hosts_erlaubt()
+    for h in _hosts_im_zugang(k):
+        if not host_ok(h, erlaubt):
+            raise SapKontoFehler("Der Server '%s' ist nicht freigegeben." % h)
+    getippt = {f: str(felder.get(f) or "") for f in GEHEIMFELDER
+               if str(felder.get(f) or "").strip()}
+    alt = _cfg_aus_zugang(gespeichert, un) if _vollstaendig(gespeichert) else {}
+    neu = _cfg_aus_zugang(k, un)
+    vergleich = {f: neu.get(f) for f in TEXTFELDER}
+    vergleich["hana_port"] = neu.get("hana_port")
+    for f in GEHEIMFELDER:
+        vergleich[f] = getippt.get(f, "")
+    if _sr.umgeleitete_geheimnisse(vergleich, alt):
+        raise SapKontoFehler(
+            "Die Adresse wurde geändert – bitte Kennwort bzw. Token neu eingeben, "
+            "sonst ginge der gespeicherte Wert an die neue Adresse.")
+    neu.update(getippt)
+    if not (k.get("auth_kind") or "").strip():
+        # Wie ``_cfg_aus_zugang``, aber NACH dem getippten Token.
+        neu["auth_kind"] = "bearer" if neu.get("bearer_token") else "basic"
+    abweichend = bool(getippt) or any(
+        str(k.get(f) or "") != str(gespeichert.get(f) or "")
+        for f in ("connection_type", "hana_port") + TEXTFELDER)
+    return neu, abweichend
+
 def sammel_nutzbar() -> bool:
     """Ist der Sammelzugang VOLLSTAENDIG eingetragen – Adresse UND das Geheimnis
     der aktiven Zugangsart?

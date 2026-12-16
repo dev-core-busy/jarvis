@@ -348,7 +348,13 @@
 
         test: function () {
             status('Teste Verbindung…');
-            fetch('/api/jira/test', { headers: authHeaders() })
+            // Getestet wird, was GERADE im Formular steht – nicht der gespeicherte
+            // Stand (Auftrag 2026-12-16). Leeres Geheimfeld = das gespeicherte, ausser
+            // die Adresse wurde geaendert (dann verlangt der Server es neu).
+            fetch('/api/jira/test', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({
+                base_url: ($('jira-url') ? $('jira-url').value : '').trim(),
+                api_token: ($('jira-token') ? $('jira-token').value : '').trim()
+            }) })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     if (d && d.ok) {

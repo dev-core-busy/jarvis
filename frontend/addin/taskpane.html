@@ -149,11 +149,19 @@
             width: 28px; height: 28px; border-radius: 50%; cursor: pointer;
             border: 1px solid var(--border); background: none; color: var(--text-secondary); }
         .ad-mic:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }
-        .ad-mic.is-aufnahme { border-color: var(--danger); color: var(--danger);
-            animation: ad-mic-puls 1.2s ease-in-out infinite; }
+        /* Aufnahme = rote Umrandung, ruhig. Ausschlag NUR bei Pegel (mikro.js setzt
+           is-pegel und --pegel 0..1 je 100-ms-Takt): Ring und Symbol wachsen mit. */
+        .ad-mic { --pegel: 0; transition: box-shadow .1s linear, background-color .1s linear; }
+        .ad-mic svg { transition: transform .1s linear; }
+        .ad-mic.is-aufnahme { border-color: var(--danger); color: var(--danger); }
+        .ad-mic.is-aufnahme.is-pegel { background: rgba(var(--danger-rgb), .12);
+            box-shadow: 0 0 0 calc(2px + var(--pegel) * 6px) rgba(var(--danger-rgb), .25); }
+        .ad-mic.is-aufnahme.is-pegel svg { transform: scale(calc(1 + var(--pegel) * .25)); }
         .ad-mic.is-erkennen { opacity: .5; cursor: default; }
-        @keyframes ad-mic-puls { 50% { box-shadow: 0 0 0 4px rgba(var(--fg-rgb), .08); } }
-        @media (prefers-reduced-motion: reduce) { .ad-mic.is-aufnahme { animation: none; } }
+        @media (prefers-reduced-motion: reduce) {
+            .ad-mic.is-aufnahme.is-pegel { box-shadow: 0 0 0 2px rgba(var(--danger-rgb), .25); }
+            .ad-mic.is-aufnahme.is-pegel svg { transform: none; }
+        }
         .ad-field input:focus, .ad-field select:focus, .ad-field textarea:focus {
             outline: none; border-color: var(--accent); }
         /* Kontrollkaestchen sind ein Satz, keine Feldbeschriftung – deshalb
@@ -676,9 +684,9 @@
 <script src="/static/js/icons.js?v=11"></script>
 <script src="/static/js/pwreveal.js?v=5"></script>
 <script src="/static/js/auswahlliste.js?v=1"></script>
-<script src="/static/js/i18n.js?v=651"></script>
-<script src="/static/js/i18n_fr.js?v=125"></script>
-<script src="/static/js/i18n_nl.js?v=109"></script>
+<script src="/static/js/i18n.js?v=652"></script>
+<script src="/static/js/i18n_fr.js?v=126"></script>
+<script src="/static/js/i18n_nl.js?v=110"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
 <script src="/static/js/theme.js?v=3"></script>
 <!-- Branding: setzt Markenfarben, Marken-Namen (.brand-app-name) und das
@@ -688,9 +696,10 @@
 <script src="/static/js/branding.js?v=31"></script>
 <script src="/static/js/office_idp.js?v=2"></script>
 <script src="/static/addin/ews.js?v=1"></script>
-<script src="/static/addin/postfach.js?v=5"></script>
-<script src="/static/js/stt.js?v=3"></script>
-<script src="/static/addin/verfassen.js?v=5"></script>
-<script src="/static/addin/addin.js?v=37"></script>
+<script src="/static/addin/postfach.js?v=6"></script>
+<script src="/static/js/stt.js?v=4"></script>
+<script src="/static/addin/mikro.js?v=2"></script>
+<script src="/static/addin/verfassen.js?v=6"></script>
+<script src="/static/addin/addin.js?v=38"></script>
 </body>
 </html>

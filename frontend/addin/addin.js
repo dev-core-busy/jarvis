@@ -1243,8 +1243,10 @@
                     '<label for="ad-reply-stil">' + esc(T('mail.style_pick', 'Stil')) + '</label>' +
                     '<select id="ad-reply-stil">' + stilOptionen(_stilWahl) + '</select></div>');
             }
-            teile.push('<div class="ad-field">' +
+            teile.push('<div class="ad-field"><div class="ad-label-zeile">' +
                 '<label for="ad-reply-hint">' + esc(T('addin.reply_hint_label', 'Hinweis (optional)')) + '</label>' +
+                (window.JarvisAddinMikro ? window.JarvisAddinMikro.knopf('ad-reply-hint', 'addin.mic_hint', 'Hinweis sprechen') : '') +
+                '</div>' +
                 '<input type="text" id="ad-reply-hint" data-tabfill placeholder="' +
                 esc(T('addin.reply_hint_ph', 'z. B. freundlich absagen, Termin bestätigen')) +
                 '"></div>');
@@ -1301,6 +1303,7 @@
         if (window.JarvisAddinPostfach) window.JarvisAddinPostfach.verlaufBinden();
         if ($('ad-run-msg')) $('ad-run-msg').addEventListener('click', verarbeiteNachricht);
         if ($('ad-reply-make')) $('ad-reply-make').addEventListener('click', antwortVorschlagen);
+        if (window.JarvisAddinMikro) window.JarvisAddinMikro.binden('ad-reply-hint', 'ad-reply-status', 'addin.mic_hint', 'Hinweis sprechen');
         if ($('ad-reply-stil')) {
             $('ad-reply-stil').addEventListener('change', function () {
                 _stilWahl = this.value;
@@ -2659,7 +2662,7 @@
     function modulSchnittstelle() {
         return {
             T: T, esc: esc, melde: melde, hole: hole, sende: sende, frage: frage,
-            token: token,   // fuer stt.js (rohe Aufnahme an /api/stt, kein JSON)
+            token: token,   // fuer mikro.js/stt.js (rohe Aufnahme an /api/stt, kein JSON)
             status: function () { return _status; },
             office: function () { return _office; },
             item: function () { return _item; },
@@ -2675,6 +2678,7 @@
         var api = modulSchnittstelle();
         if (window.JarvisAddinPostfach) window.JarvisAddinPostfach.init(api);
         if (window.JarvisAddinVerfassen) window.JarvisAddinVerfassen.init(api);
+        if (window.JarvisAddinMikro) window.JarvisAddinMikro.init(api);
         if (window.OfficeIdp) {
             try {
                 _idp = window.OfficeIdp.einrichten({

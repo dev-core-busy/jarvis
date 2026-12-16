@@ -11,7 +11,12 @@
    Ohne erkannte Sprache wird gar nichts hochgeladen.
 
    API:  JarvisSTT.verfuegbar() -> bool
-         JarvisSTT.starten({ token, lang, onStart, onVerarbeitung, onText, onFehler, onEnde })
+         JarvisSTT.starten({ token, lang, pauseMs, onStart, onPegel, onVerarbeitung, onText, onFehler, onEnde })
+   pauseMs: Stille nach Sprache bis zum automatischen Ende (Vorgabe PAUSE_MS,
+   begrenzt auf PAUSE_MIN..PAUSE_MAX). Das Outlook-Add-in nimmt 800 ms.
+   onPegel(stufe, sprache): je Messtakt (100 ms) – stufe 0..1 (Pegel relativ zu
+   PEGEL_VOLL), sprache = ueber der Sprachschwelle. Fuer eine Anzeige, die nur
+   bei echtem Eingang ausschlaegt.
    onVerarbeitung: Aufnahme ist zu Ende, der Server erkennt gerade (kann auf
    einer CPU-Installation mehrere Sekunden dauern – die Oberflaeche soll dann
    NICHT mehr "Aufnahme laeuft" zeigen).
@@ -23,7 +28,9 @@
     'use strict';
 
     var PEGEL_SPRACHE = 0.02;     // RMS ab dem ein Rahmen als Sprache zaehlt
-    var PAUSE_MS = 1500;          // Stille nach Sprache -> Ende
+    var PAUSE_MS = 1500;          // Stille nach Sprache -> Ende (Vorgabe)
+    var PAUSE_MIN = 300, PAUSE_MAX = 5000;   // Grenzen fuer opt.pauseMs
+    var PEGEL_VOLL = 0.2;         // RMS, ab dem die Anzeige voll ausschlaegt
     var WARTEN_MS = 8000;         // gar keine Sprache -> aufgeben
     var MAX_MS = 60000;           // harte Obergrenze je Aufnahme
 
@@ -45,6 +52,8 @@
         var fertig = false, abgebrochen = false, sprache = false;
         var stream = null, rec = null, ctx = null, timer = null;
         var teile = [], t0 = Date.now(), letzteSprache = 0;
+        var pause = Number(opt.pauseMs);
+        pause = isFinite(pause) && pause > 0 ? Math.min(PAUSE_MAX, Math.max(PAUSE_MIN, pause)) : PAUSE_MS;
 
         function melde(name) {
             var f = opt[name];
@@ -145,11 +154,14 @@
                     analyser.getFloatTimeDomainData(puffer);
                     var summe = 0;
                     for (var i = 0; i < puffer.length; i++) summe += puffer[i] * puffer[i];
-                    if (Math.sqrt(summe / puffer.length) >= PEGEL_SPRACHE) {
+                    var rms = Math.sqrt(summe / puffer.length);
+                    var laut = rms >= PEGEL_SPRACHE;
+                    if (laut) {
                         sprache = true;
                         letzteSprache = jetzt;
                     }
-                    if (sprache && letzteSprache && jetzt - letzteSprache > PAUSE_MS) { stoppen(); return; }
+                    melde('onPegel', Math.min(1, rms / PEGEL_VOLL), laut);
+                    if (sprache && letzteSprache && jetzt - letzteSprache > pause) { stoppen(); return; }
                     if (!sprache && jetzt - t0 > WARTEN_MS) { stoppen(); return; }
                 }
                 if (jetzt - t0 > MAX_MS) stoppen();

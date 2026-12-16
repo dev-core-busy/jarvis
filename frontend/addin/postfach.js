@@ -244,7 +244,10 @@
             'Durchsucht dein eigenes Postfach. Die Ergebnisse siehst nur du – es wird nichts gesendet oder verschoben.')) +
             ' ' + esc(wegHinweis()) + '</p>');
         // Suche
-        t.push('<div class="ad-field"><label>' + esc(T('addin.pf_ask', 'Frage (optional)')) + '</label>' +
+        t.push('<div class="ad-field"><div class="ad-label-zeile"><label for="ad-pf-frage">' +
+            esc(T('addin.pf_ask', 'Frage (optional)')) + '</label>' +
+            (window.JarvisAddinMikro ? window.JarvisAddinMikro.knopf('ad-pf-frage', 'addin.mic_ask', 'Frage sprechen') : '') +
+            '</div>' +
             '<input type="text" id="ad-pf-frage" data-tabfill-nein="Beispielfrage, kein Wert" placeholder="' +
             esc(T('addin.pf_ask_ph', 'z. B. Was hat Contoso im November zum Angebot geschrieben?')) + '"></div>');
         t.push('<div class="ad-grid2"><div class="ad-field"><label>' + esc(T('addin.pf_text', 'Suchwort')) +
@@ -336,6 +339,7 @@
             if (e) e.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') suchen(); });
         });
         if ($('ad-pf-run')) $('ad-pf-run').addEventListener('click', suchen);
+        if (window.JarvisAddinMikro) window.JarvisAddinMikro.binden('ad-pf-frage', 'ad-pf-status', 'addin.mic_ask', 'Frage sprechen');
         document.querySelectorAll('[data-pf-wahl]').forEach(function (c) {
             c.addEventListener('change', function () { _gewaehlt[c.getAttribute('data-pf-wahl')] = c.checked; });
         });

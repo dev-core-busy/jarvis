@@ -1268,6 +1268,8 @@ _I18N.nl = {
     "addin.vf_keys_ph": "bijv. afspraak donderdag 10 uur bevestigen, documenten vóór vrijdag nasturen",
     "addin.mic": "Trefwoorden inspreken",
     "addin.mic_stop": "Opname beëindigen",
+    "addin.mic_hint": "Aanwijzing inspreken",
+    "addin.mic_ask": "Vraag inspreken",
     "addin.mic_listening": "Ik luister … De opname stopt na een pauze; een klik op de microfoon stopt hem direct.",
     "addin.mic_no_access": "Outlook geeft geen toegang tot de microfoon. Sta dit toe wanneer Outlook erom vraagt – in Outlook op het web is dat afhankelijk van de Exchange-versie mogelijk niet beschikbaar.",
     "addin.vf_len": "Lengte",

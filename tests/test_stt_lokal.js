@@ -136,7 +136,8 @@ const hinweis = (i18n.match(/\n\s*'common\.stt_unsupported':[^\n]*/g) || []).joi
 check('stt_unsupported nennt keinen Pflicht-Browser mehr', hinweis && !/Chrome|Edge/.test(hinweis), hinweis);
 
 // ── B: Verhalten von stt.js ─────────────────────────────────────────────────
-const STT = fs.readFileSync(path.join(JS, 'stt.js'), 'utf8');
+// STT_JS: Pfad zu einer Kopie (Gegenprobe), sonst die echte Datei.
+const STT = fs.readFileSync(process.env.STT_JS || path.join(JS, 'stt.js'), 'utf8');
 
 function umgebung(opt) {
     opt = opt || {};
@@ -177,18 +178,19 @@ function umgebung(opt) {
     return { w, zustand, dom };
 }
 
-function lauf(u, eingriff) {
+function lauf(u, eingriff, extra) {
     return new Promise((fertig) => {
-        const ereignisse = { text: null, fehler: null, ende: 0, start: 0, verarbeitung: null };
+        const ereignisse = { text: null, fehler: null, ende: 0, start: 0, verarbeitung: null, tVerarbeitung: 0, pegel: [] };
         let h = null;
-        h = u.w.JarvisSTT.starten({
+        h = u.w.JarvisSTT.starten(Object.assign({
             token: 'TOK', lang: 'de',
             onStart: () => { ereignisse.start++; eingriff(h, u.zustand); },
-            onVerarbeitung: () => { ereignisse.verarbeitung = u.zustand.fetches.length; },
+            onPegel: (stufe, laut) => { ereignisse.pegel.push({ stufe, laut, roh: u.zustand.pegel }); },
+            onVerarbeitung: () => { ereignisse.verarbeitung = u.zustand.fetches.length; ereignisse.tVerarbeitung = Date.now(); },
             onText: (t) => { ereignisse.text = t; },
             onFehler: (c) => { ereignisse.fehler = c; },
             onEnde: () => { ereignisse.ende++; setTimeout(() => fertig(ereignisse), 20); },
-        });
+        }, extra || {}));
         setTimeout(() => fertig(Object.assign(ereignisse, { zeitueberschreitung: true })), 6000);
     });
 }
@@ -259,6 +261,38 @@ function lauf(u, eingriff) {
     check('ohne MediaRecorder: verfuegbar() === false', u.w.JarvisSTT.verfuegbar() === false);
     e = await lauf(u, () => {});
     check('ohne MediaRecorder: nicht_unterstuetzt', e.fehler === 'nicht_unterstuetzt', String(e.fehler));
+    u.w.close();
+
+    // 8. Einstellbare Sprechpause (Outlook-Add-in: 800 ms, Vorgabe 2026-12-16).
+    //    Gemessen wird die Zeit vom Verstummen bis zum Aufnahme-Ende. Der
+    //    Messtakt ist 100 ms: der letzte laute Takt kann bis zu 100 ms VOR dem
+    //    Verstummen liegen, das Ende bis zu 100 ms nach Ablauf – Fenster
+    //    [pause - 100, pause + 300).
+    async function pauseMessen(extra) {
+        const uu = umgebung();
+        let still = 0;
+        const ee = await lauf(uu, (h, z) => { z.pegel = 0.2; setTimeout(() => { z.pegel = 0; still = Date.now(); }, 300); }, extra);
+        uu.w.close();
+        return { e: ee, ms: ee.tVerarbeitung && still ? ee.tVerarbeitung - still : -1 };
+    }
+    let m = await pauseMessen({ pauseMs: 800 });
+    check('pauseMs 800: endet von selbst', !m.e.zeitueberschreitung && m.e.ende === 1);
+    check('pauseMs 800: Ende 700–1100 ms nach dem Verstummen', m.ms >= 700 && m.ms < 1100, m.ms + ' ms');
+    const mStd = await pauseMessen({});
+    check('ohne pauseMs: Vorgabe gilt weiter (deutlich laenger als 800 ms)', mStd.ms >= m.ms + 400, mStd.ms + ' ms');
+    m = await pauseMessen({ pauseMs: 10 });
+    // Untergrenze 300 ms -> mindestens 200 ms; ohne Begrenzung endete es im ersten Takt (< 100 ms).
+    check('pauseMs wird nach unten begrenzt (kein Abbruch mitten im Wort)', m.ms >= 200, m.ms + ' ms');
+
+    // 9. Pegel-Rueckmeldung fuer die Anzeige
+    u = umgebung();
+    e = await lauf(u, (h, z) => { z.pegel = 0.01; setTimeout(() => { z.pegel = 0.2; }, 250); setTimeout(() => h.stoppen(), 550); });
+    const leise = e.pegel.filter((p) => p.roh === 0.01), laut = e.pegel.filter((p) => p.roh === 0.2);
+    check('onPegel kommt im Messtakt (leise und laut)', leise.length >= 1 && laut.length >= 1, leise.length + '/' + laut.length);
+    check('unter der Sprachschwelle: laut = false', leise.length > 0 && leise.every((p) => p.laut === false));
+    check('ueber der Sprachschwelle: laut = true', laut.length > 0 && laut.every((p) => p.laut === true));
+    check('Stufe 0..1 und waechst mit dem Pegel', e.pegel.every((p) => p.stufe >= 0 && p.stufe <= 1) &&
+        leise.length > 0 && laut.length > 0 && laut[0].stufe > leise[0].stufe);
     u.w.close();
 
     bilanz = true;

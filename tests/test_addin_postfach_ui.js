@@ -26,6 +26,7 @@ const lies = (rel, env) => fs.readFileSync(process.env[env] || path.join(ROOT, r
 const EWSJS = lies('frontend/addin/ews.js', 'EWS_JS');
 const POSTFACHJS = lies('frontend/addin/postfach.js', 'POSTFACH_JS');
 const VERFASSENJS = lies('frontend/addin/verfassen.js', 'VERFASSEN_JS');
+const MIKROJS = lies('frontend/addin/mikro.js', 'MIKRO_JS');
 const ADDINJS = lies('frontend/addin/addin.js', 'ADDIN_JS');
 const TASKPANE = lies('frontend/addin/taskpane.html', 'TASKPANE_HTML');
 const I18N = lies('frontend/js/i18n.js');
@@ -259,7 +260,7 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
                 body: { getAsync: (a, cb) => cb({ status: 'succeeded', value: 'INHALT' }) },
                 displayReplyForm: () => {}, displayReplyAllForm: () => {} } } } };
         if (o.stt) w.JarvisSTT = o.stt;   // Attrappe fuer stt.js (Abschnitt D2)
-        w.eval(SITZUNG); w.eval(ICONS); w.eval(I18N); w.eval(EWSJS); w.eval(POSTFACHJS); w.eval(VERFASSENJS); w.eval(ADDINJS);
+        w.eval(SITZUNG); w.eval(ICONS); w.eval(I18N); w.eval(EWSJS); w.eval(POSTFACHJS); w.eval(MIKROJS); w.eval(VERFASSENJS); w.eval(ADDINJS);
         await warte(() => !!w.document.getElementById('ad-msg-box') && w.document.getElementById('ad-msg-box').innerHTML.length > 50);
         await sleep(100);
         return { w, posts, geoeffnet };
@@ -616,8 +617,9 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         // Einbindung: stt.js steht in taskpane.html VOR verfassen.js (sonst ist
         // JarvisSTT beim Zeichnen nicht da und der Knopf fehlt still).
         const srcs = [...TASKPANE.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1].split('?')[0]);
-        const iStt = srcs.indexOf('/static/js/stt.js'), iVf = srcs.indexOf('/static/addin/verfassen.js');
-        check(iStt >= 0 && iVf >= 0 && iStt < iVf, 'taskpane.html lädt stt.js vor verfassen.js');
+        const iStt = srcs.indexOf('/static/js/stt.js'), iMi = srcs.indexOf('/static/addin/mikro.js'),
+            iAd = srcs.indexOf('/static/addin/addin.js');
+        check(iStt >= 0 && iMi > iStt && iAd > iMi, 'taskpane.html lädt stt.js, dann mikro.js, dann addin.js');
     }
     function sttAttrappe(verfuegbar) {
         const log = { laeufe: [], gestoppt: 0 };
@@ -631,7 +633,7 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         const stt = sttAttrappe(true);
         const { item } = composeItem({ typ: 'html' });
         const { w } = await baueFenster({ wege: {}, item, stt });
-        const mic = $(w, 'ad-vf-mic');
+        const mic = $(w, 'ad-vf-stichworte-mic');
         check(!!$(w, 'ad-vf-stichworte'), 'Positivkontrolle: Verfassen-Modus gezeichnet');
         check(!!mic, 'Mikrofon-Knopf steht an den Stichworten');
         check(!!mic && mic.closest('.ad-field') === $(w, 'ad-vf-stichworte').closest('.ad-field'),
@@ -643,20 +645,33 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         const l = stt.log.laeufe[0];
         check(!!l, 'Klick startet die Aufnahme');
         check(!!l && l.opt.token === 'T', 'Aufnahme bekommt das Anmelde-Token des Fensters');
-        check($(w, 'ad-vf-mic').classList.contains('is-aufnahme') && $(w, 'ad-vf-mic').getAttribute('aria-pressed') === 'true',
+        check($(w, 'ad-vf-stichworte-mic').classList.contains('is-aufnahme') && $(w, 'ad-vf-stichworte-mic').getAttribute('aria-pressed') === 'true',
             'Knopf zeigt „Aufnahme läuft“');
         if (l) l.opt.onStart();
         check(($(w, 'ad-vf-status').textContent || '').length > 0, 'Hinweis „Ich höre zu“ steht da');
-        $(w, 'ad-vf-mic').click();
+        check(!!l && l.opt.pauseMs === 800, 'Sprech-Ende nach 800 ms Stille (pauseMs an stt.js)');
+        const mk = () => $(w, 'ad-vf-stichworte-mic');
+        check(!mk().classList.contains('is-pegel'), 'vor dem ersten Pegel: kein Ausschlag');
+        if (l && l.opt.onPegel) l.opt.onPegel(0.6, true);
+        check(mk().classList.contains('is-pegel') && mk().style.getPropertyValue('--pegel') === '0.6',
+            'Pegel erkannt: Symbol schlägt aus (is-pegel, --pegel = Stufe)');
+        if (l && l.opt.onPegel) l.opt.onPegel(0.05, false);
+        check(!mk().classList.contains('is-pegel') && mk().style.getPropertyValue('--pegel') === '0',
+            'unter der Sprachschwelle: Ausschlag weg');
+        if (l && l.opt.onPegel) l.opt.onPegel(0.9, true);
+        $(w, 'ad-vf-stichworte-mic').click();
         check(stt.log.gestoppt === 1 && stt.log.laeufe.length === 1, 'zweiter Klick beendet die Aufnahme (kein zweiter Lauf)');
         if (l) l.opt.onVerarbeitung();
         check(!!$(w, 'ad-vf-status').querySelector('.jv-pkg-spin'), 'beim Erkennen dreht der Kreis');
-        check($(w, 'ad-vf-mic').disabled, 'während des Erkennens ist der Knopf gesperrt');
+        check($(w, 'ad-vf-stichworte-mic').disabled, 'während des Erkennens ist der Knopf gesperrt');
+        check(!$(w, 'ad-vf-stichworte-mic').classList.contains('is-pegel'), 'beim Erkennen kein Ausschlag mehr');
+        if (l && l.opt.onPegel) l.opt.onPegel(0.9, true);
+        check(!$(w, 'ad-vf-stichworte-mic').classList.contains('is-pegel'), 'späte Pegelmeldung nach Aufnahme-Ende wird ignoriert');
         if (l) { l.opt.onText('Unterlagen bis Freitag'); l.opt.onEnde(); }
         check($(w, 'ad-vf-stichworte').value === 'Termin bestätigen, Unterlagen bis Freitag',
             'erkannter Text wird an die Stichworte ANGEHÄNGT');
         check(!$(w, 'ad-vf-insert'), 'nichts wird automatisch entworfen');
-        check(!$(w, 'ad-vf-mic').disabled && !$(w, 'ad-vf-mic').classList.contains('is-aufnahme')
+        check(!$(w, 'ad-vf-stichworte-mic').disabled && !$(w, 'ad-vf-stichworte-mic').classList.contains('is-aufnahme')
             && !$(w, 'ad-vf-status').querySelector('.jv-pkg-spin'), 'nach dem Ende: Knopf wieder frei, kein Kreis');
         // Gespiegelt: der Entwurf schickt den ergänzten Text
         $(w, 'ad-vf-run').click();
@@ -664,7 +679,7 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         check(($(w, 'ad-vf-stichworte') || {}).value === 'Termin bestätigen, Unterlagen bis Freitag',
             'Stichworte überleben das Neuzeichnen');
         // Freigabe verweigert -> Klartext
-        $(w, 'ad-vf-mic').click();
+        $(w, 'ad-vf-stichworte-mic').click();
         const l2 = stt.log.laeufe[1];
         if (l2) { l2.opt.onFehler('kein_zugriff'); l2.opt.onEnde(); }
         check(/Outlook/.test($(w, 'ad-vf-status').textContent || ''), 'verweigerte Freigabe: Meldung nennt Outlook');
@@ -673,7 +688,53 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
     await sicher(async () => {
         const { item } = composeItem({ typ: 'html' });
         const { w } = await baueFenster({ wege: {}, item, stt: sttAttrappe(false) });
-        check(!!$(w, 'ad-vf-stichworte') && !$(w, 'ad-vf-mic'), 'kann das Fenster nicht aufnehmen: kein Knopf');
+        check(!!$(w, 'ad-vf-stichworte') && !$(w, 'ad-vf-stichworte-mic'), 'kann das Fenster nicht aufnehmen: kein Knopf');
+        await sleep(100); w.close();
+    });
+
+    /* ═══ D3. Spracheingabe an Hinweis (Antwort vorschlagen) und Frage (Suche) ═══
+       Derselbe Baustein mikro.js; geprueft wird je Feld: Knopf da, Aufnahme
+       startet mit Token, Text wird ANGEHAENGT, nichts wird ausgeloest. */
+    console.log('\nD3. Spracheingabe (Hinweis, Frage)');
+    await sicher(async () => {
+        const stt = sttAttrappe(true);
+        const { w, posts } = await baueFenster({ wege: { server: true }, stt, klapp: JSON.stringify({ antwort: true }) });
+        check(!!$(w, 'ad-reply-hint'), 'Positivkontrolle: Feld „Hinweis“ gezeichnet');
+        const mic = $(w, 'ad-reply-hint-mic');
+        check(!!mic && mic.closest('.ad-field') === $(w, 'ad-reply-hint').closest('.ad-field'), 'Mikrofon am Feld „Hinweis“');
+        $(w, 'ad-reply-hint').value = 'freundlich';
+        const vorher = posts.length;
+        if (mic) mic.click();
+        const l = stt.log.laeufe[0];
+        check(!!l && l.opt.token === 'T', 'Hinweis: Aufnahme startet mit Token');
+        if (l) { l.opt.onVerarbeitung(); }
+        check(!!$(w, 'ad-reply-status').querySelector('.jv-pkg-spin'), 'Hinweis: Kreis im Status der Antwort');
+        if (l) { l.opt.onText('Termin absagen'); l.opt.onEnde(); }
+        check($(w, 'ad-reply-hint').value === 'freundlich, Termin absagen', 'Hinweis: Text wird angehängt');
+        check(!posts.slice(vorher).some((x) => x.pfad === '/api/email/reply/preview'), 'Hinweis: kein Vorschlag ausgelöst');
+        reiter(w, 'suche');
+        check(!!$(w, 'ad-pf-frage'), 'Positivkontrolle: Feld „Frage“ gezeichnet');
+        const mic2 = $(w, 'ad-pf-frage-mic');
+        check(!!mic2 && mic2.closest('.ad-field') === $(w, 'ad-pf-frage').closest('.ad-field'), 'Mikrofon am Feld „Frage“');
+        const vorher2 = posts.length;
+        if (mic2) mic2.click();
+        const l2 = stt.log.laeufe[1];
+        check(!!l2 && l2.opt.token === 'T', 'Frage: Aufnahme startet mit Token');
+        if (l2) { l2.opt.onText('Was schrieb Contoso im November?'); l2.opt.onEnde(); }
+        check($(w, 'ad-pf-frage').value === 'Was schrieb Contoso im November?', 'Frage: leeres Feld bekommt den Text');
+        check(!posts.slice(vorher2).some((x) => /\/api\/email\/postfach\//.test(x.pfad)), 'Frage: keine Suche ausgelöst');
+        reiter(w, 'mail'); reiter(w, 'suche');
+        check(($(w, 'ad-pf-frage') || {}).value === 'Was schrieb Contoso im November?', 'Frage überlebt den Reiterwechsel');
+        if (l2) { $(w, 'ad-pf-frage-mic').click(); const l3 = stt.log.laeufe[2]; if (l3) { l3.opt.onFehler('kein_zugriff'); l3.opt.onEnde(); } }
+        check(/Outlook/.test(($(w, 'ad-pf-status') || {}).textContent || ''), 'Frage: verweigerte Freigabe nennt Outlook');
+        await sleep(100); w.close();
+    });
+    await sicher(async () => {
+        const { w } = await baueFenster({ wege: { server: true }, stt: sttAttrappe(false), klapp: JSON.stringify({ antwort: true }) });
+        reiter(w, 'suche');
+        check(!!$(w, 'ad-pf-frage') && !$(w, 'ad-pf-frage-mic'), 'ohne Aufnahme: kein Knopf an der Frage');
+        reiter(w, 'mail');
+        check(!!$(w, 'ad-reply-hint') && !$(w, 'ad-reply-hint-mic'), 'ohne Aufnahme: kein Knopf am Hinweis');
         await sleep(100); w.close();
     });
 

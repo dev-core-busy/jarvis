@@ -1267,6 +1267,8 @@ _I18N.fr = {
     "addin.vf_keys_ph": "p. ex. confirmer le rendez-vous jeudi 10 h, envoyer les documents d'ici vendredi",
     "addin.mic": "Dicter les mots-clés",
     "addin.mic_stop": "Arrêter l'enregistrement",
+    "addin.mic_hint": "Dicter la consigne",
+    "addin.mic_ask": "Dicter la question",
     "addin.mic_listening": "J'écoute … L'enregistrement s'arrête après une pause ; un clic sur le microphone l'arrête immédiatement.",
     "addin.mic_no_access": "Outlook n'autorise pas l'accès au microphone. Autorisez-le lorsque Outlook vous le demande – dans Outlook sur le web, cela peut être impossible selon la version d'Exchange.",
     "addin.vf_len": "Longueur",

@@ -12,6 +12,11 @@
      Klick eingefuegt – an der Schreibmarke bzw. anstelle der Markierung.
    * Keine Signatur: die setzt Outlook selbst. Gesendet wird nur in Outlook.
    * Der Server-Lauf hat keine Werkzeuge (`mail_postfach.entwurf`).
+   * Stichworte lassen sich sprechen (2026-12-16): stt.js nimmt auf, erkannt
+     wird auf dem EIGENEN Server (/api/stt, Whisper lokal). Der erkannte Text
+     wird an die Stichworte ANGEHAENGT, nie automatisch abgeschickt. Der Knopf
+     erscheint nur, wenn das Fenster aufnehmen KANN (JarvisSTT.verfuegbar);
+     ob Outlook das Mikrofon freigibt, zeigt erst der erste Klick.
    ═══════════════════════════════════════════════════════════════════════ */
 (function () {
     'use strict';
@@ -20,6 +25,27 @@
     var _f = { stichworte: '', stil: '', laenge: '', sprache: '', ziel: 'en', kontext: true };
     var _vorschlag = null;     // { text, html, modus, stil, stil_quelle, stil_hinweis }
     var _laeuft = false;
+    var _mic = null;           // laufende Aufnahme ({ stoppen, abbrechen }) oder null
+    var _micZustand = '';      // '' | 'aufnahme' | 'erkennen' – ueberlebt das Neuzeichnen
+
+    // Mikrofon wie im Chat (chat.html #btn-mic); Dekoration, die Bedeutung
+    // traegt title/aria-label des Knopfes.
+    var MIKRO = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+        '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>' +
+        '<path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/>' +
+        '<line x1="8" y1="23" x2="16" y2="23"/></svg>';
+    var STT_MELDUNG = {
+        kein_zugriff: ['addin.mic_no_access', 'Outlook gibt das Mikrofon nicht frei.'],
+        kein_mikrofon: ['stt.no_mic', 'Kein Mikrofon gefunden.'],
+        keine_sprache: ['stt.no_speech', 'Keine Sprache erkannt.'],
+        nicht_unterstuetzt: ['common.stt_unsupported', 'Spracheingabe wird nicht unterstützt.'],
+        server: ['stt.failed', 'Die Spracherkennung ist fehlgeschlagen.']
+    };
+    function micMoeglich() {
+        return !!(window.JarvisSTT && typeof window.JarvisSTT.verfuegbar === 'function' &&
+                  window.JarvisSTT.verfuegbar());
+    }
 
     function T(k, f) { return A ? A.T(k, f) : f; }
     function esc(s) { return A.esc(s); }
@@ -75,7 +101,15 @@
         t.push('<div class="ad-h">' + esc(T('addin.vf_head', 'Text entwerfen')) + '</div>');
         t.push('<p class="ad-hint" style="margin-bottom:8px;">' + esc(T('addin.vf_hint',
             'Schreib in Stichworten, was in der Nachricht stehen soll. Du siehst den Text zuerst und fügst ihn dann per Klick ein. Die Signatur setzt Outlook selbst; gesendet wird nur von dir.')) + '</p>');
-        t.push('<div class="ad-field"><label>' + esc(T('addin.vf_keys', 'Stichworte')) + '</label>' +
+        var micTitel = _micZustand === 'aufnahme' ? T('addin.mic_stop', 'Aufnahme beenden') : T('addin.mic', 'Stichworte sprechen');
+        var mic = micMoeglich()
+            ? '<button type="button" class="ad-mic' + (_micZustand ? ' is-' + _micZustand : '') + '" id="ad-vf-mic"' +
+              ' title="' + esc(micTitel) + '" aria-label="' + esc(micTitel) + '"' +
+              ' aria-pressed="' + (_micZustand === 'aufnahme' ? 'true' : 'false') + '"' +
+              (_micZustand === 'erkennen' ? ' disabled' : '') + '>' + MIKRO + '</button>'
+            : '';
+        t.push('<div class="ad-field"><div class="ad-label-zeile"><label for="ad-vf-stichworte">' +
+            esc(T('addin.vf_keys', 'Stichworte')) + '</label>' + mic + '</div>' +
             '<textarea id="ad-vf-stichworte" rows="5" data-tabfill-nein="Beispiel, kein Wert" placeholder="' +
             esc(T('addin.vf_keys_ph', 'z. B. Termin Donnerstag 10 Uhr bestätigen, Unterlagen bis Freitag nachreichen')) + '"></textarea></div>');
         t.push('<div class="ad-grid2"><div class="ad-field"><label>' + esc(T('mail.style_pick', 'Stil')) + '</label>' +
@@ -117,7 +151,10 @@
             }
             if (_vorschlag.stil_hinweis) t.push('<div class="ad-warn">' + esc(_vorschlag.stil_hinweis) + '</div>');
             var istBetreff = _vorschlag.modus === 'betreff';
-            t.push(istBetreff ? '<input type="text" id="ad-vf-text">' : '<textarea id="ad-vf-text" rows="10"></textarea>');
+            // Im .ad-field: nur dort gilt width:100% - sonst zeichnet der
+            // Browser die Standardbreite (cols=20) statt der Fensterbreite.
+            t.push('<div class="ad-field">' + (istBetreff ? '<input type="text" id="ad-vf-text">'
+                : '<textarea id="ad-vf-text" rows="10"></textarea>') + '</div>');
             t.push('<div class="ad-row" style="margin-top:6px;">' +
                 '<button class="ad-btn ad-btn-primary" id="ad-vf-insert">' + esc(istBetreff
                     ? T('addin.vf_set_subject', 'Als Betreff übernehmen')
@@ -152,6 +189,7 @@
             if (e) e.addEventListener('change', formLesen);
         });
         if ($('ad-vf-run')) $('ad-vf-run').addEventListener('click', function () { anfordern('entwurf'); });
+        if ($('ad-vf-mic')) $('ad-vf-mic').addEventListener('click', sprechen);
         document.querySelectorAll('[data-vf-modus]').forEach(function (b) {
             b.addEventListener('click', function () { anfordern(b.getAttribute('data-vf-modus')); });
         });
@@ -192,6 +230,65 @@
         }).catch(function (e) {
             _laeuft = false;
             if (String(e.message) !== '401') A.melde('ad-vf-status', e.message, 'fehler');
+        });
+    }
+
+    /* ── Spracheingabe ─────────────────────────────────────────────────── */
+    // Zustand des Knopfes direkt am Element UND in _micZustand: das Fenster
+    // wird bei Statuslauf/Sprachwechsel neu gezeichnet, html() liest ihn dann.
+    function micZeigen(z) {
+        _micZustand = z;
+        var b = $('ad-vf-mic');
+        if (!b) return;
+        b.classList.toggle('is-aufnahme', z === 'aufnahme');
+        b.classList.toggle('is-erkennen', z === 'erkennen');
+        b.disabled = z === 'erkennen';
+        b.setAttribute('aria-pressed', z === 'aufnahme' ? 'true' : 'false');
+        var titel = z === 'aufnahme' ? T('addin.mic_stop', 'Aufnahme beenden') : T('addin.mic', 'Stichworte sprechen');
+        b.title = titel;
+        b.setAttribute('aria-label', titel);
+    }
+    function stichworteAnhaengen(text) {
+        text = String(text || '').trim();
+        if (!text) return;
+        var vorher = String(_f.stichworte || '').replace(/\s+$/, '');
+        _f.stichworte = vorher ? vorher + (/[.,;:!?]$/.test(vorher) ? ' ' : ', ') + text : text;
+        var ta = $('ad-vf-stichworte');
+        if (ta) {
+            ta.value = _f.stichworte;
+            ta.dispatchEvent(new Event('input'));
+        }
+    }
+    function sprechen() {
+        // Zweiter Klick beendet die Aufnahme sofort (wie im Chat).
+        if (_mic) { _mic.stoppen(); return; }
+        if (!micMoeglich() || !A.token) return;
+        var lang = window._lang === 'de' || window._lang === 'en' ? window._lang : '';
+        micZeigen('aufnahme');
+        _mic = window.JarvisSTT.starten({
+            token: A.token(),
+            lang: lang,       // fr/nl: Whisper erkennt die Sprache selbst
+            onStart: function () {
+                A.melde('ad-vf-status', T('addin.mic_listening', 'Ich höre zu …'), '');
+            },
+            onVerarbeitung: function () {
+                micZeigen('erkennen');
+                A.melde('ad-vf-status', T('stt.working', 'Sprache wird erkannt …'), 'laeuft');
+            },
+            onText: function (text) {
+                stichworteAnhaengen(text);
+                A.melde('ad-vf-status', '', '');
+            },
+            onFehler: function (code) {
+                var m = STT_MELDUNG[code] || STT_MELDUNG.server;
+                A.melde('ad-vf-status', T(m[0], m[1]), code === 'keine_sprache' ? '' : 'fehler');
+            },
+            onEnde: function () {
+                _mic = null;
+                micZeigen('');
+                var st = $('ad-vf-status');
+                if (st && st.querySelector('.jv-pkg-spin')) A.melde('ad-vf-status', '', '');
+            }
         });
     }
 

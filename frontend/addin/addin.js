@@ -2659,6 +2659,7 @@
     function modulSchnittstelle() {
         return {
             T: T, esc: esc, melde: melde, hole: hole, sende: sende, frage: frage,
+            token: token,   // fuer stt.js (rohe Aufnahme an /api/stt, kein JSON)
             status: function () { return _status; },
             office: function () { return _office; },
             item: function () { return _item; },

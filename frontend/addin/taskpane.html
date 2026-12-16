@@ -142,6 +142,18 @@
             border: 1px solid var(--border); background: rgba(var(--fg-rgb), .04);
             color: var(--text-primary); font-family: inherit; }
         .ad-field textarea { resize: vertical; min-height: 7.5rem; line-height: 1.5; }
+        /* Beschriftung mit Knopf rechts daneben (Mikrofon an den Stichworten). */
+        .ad-label-zeile { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+        .ad-label-zeile > label { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); }
+        .ad-mic { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+            width: 28px; height: 28px; border-radius: 50%; cursor: pointer;
+            border: 1px solid var(--border); background: none; color: var(--text-secondary); }
+        .ad-mic:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }
+        .ad-mic.is-aufnahme { border-color: var(--danger); color: var(--danger);
+            animation: ad-mic-puls 1.2s ease-in-out infinite; }
+        .ad-mic.is-erkennen { opacity: .5; cursor: default; }
+        @keyframes ad-mic-puls { 50% { box-shadow: 0 0 0 4px rgba(var(--fg-rgb), .08); } }
+        @media (prefers-reduced-motion: reduce) { .ad-mic.is-aufnahme { animation: none; } }
         .ad-field input:focus, .ad-field select:focus, .ad-field textarea:focus {
             outline: none; border-color: var(--accent); }
         /* Kontrollkaestchen sind ein Satz, keine Feldbeschriftung – deshalb
@@ -664,9 +676,9 @@
 <script src="/static/js/icons.js?v=11"></script>
 <script src="/static/js/pwreveal.js?v=5"></script>
 <script src="/static/js/auswahlliste.js?v=1"></script>
-<script src="/static/js/i18n.js?v=650"></script>
-<script src="/static/js/i18n_fr.js?v=124"></script>
-<script src="/static/js/i18n_nl.js?v=108"></script>
+<script src="/static/js/i18n.js?v=651"></script>
+<script src="/static/js/i18n_fr.js?v=125"></script>
+<script src="/static/js/i18n_nl.js?v=109"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
 <script src="/static/js/theme.js?v=3"></script>
 <!-- Branding: setzt Markenfarben, Marken-Namen (.brand-app-name) und das
@@ -677,7 +689,8 @@
 <script src="/static/js/office_idp.js?v=2"></script>
 <script src="/static/addin/ews.js?v=1"></script>
 <script src="/static/addin/postfach.js?v=5"></script>
-<script src="/static/addin/verfassen.js?v=3"></script>
-<script src="/static/addin/addin.js?v=36"></script>
+<script src="/static/js/stt.js?v=3"></script>
+<script src="/static/addin/verfassen.js?v=5"></script>
+<script src="/static/addin/addin.js?v=37"></script>
 </body>
 </html>

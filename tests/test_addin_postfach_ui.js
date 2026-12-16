@@ -258,6 +258,7 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
             item: o.item || { itemId: 'AAA', conversationId: 'CONV1', subject: 'Lieferung', from: { emailAddress: 'x@beispiel.de' },
                 body: { getAsync: (a, cb) => cb({ status: 'succeeded', value: 'INHALT' }) },
                 displayReplyForm: () => {}, displayReplyAllForm: () => {} } } } };
+        if (o.stt) w.JarvisSTT = o.stt;   // Attrappe fuer stt.js (Abschnitt D2)
         w.eval(SITZUNG); w.eval(ICONS); w.eval(I18N); w.eval(EWSJS); w.eval(POSTFACHJS); w.eval(VERFASSENJS); w.eval(ADDINJS);
         await warte(() => !!w.document.getElementById('ad-msg-box') && w.document.getElementById('ad-msg-box').innerHTML.length > 50);
         await sleep(100);
@@ -397,6 +398,9 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         check(!!p && p.b.betreff === 'Termin' && p.b.empfaenger[0] === 'Erika Musterfrau', 'Betreff und Empfänger aus Outlook');
         check(!!p && p.b.zitat === 'ZITAT DER ALTEN MAIL', 'bisheriger Inhalt als Kontext (Haken gesetzt)');
         check(($(w, 'ad-vf-text') || {}).value.indexOf('Hallo') === 0, 'Vorschau zeigt den Text');
+        // Breite: width:100% gilt nur im .ad-field (Meldung 2026-12-16: Textfeld
+        // passte sich nicht an die Fensterbreite an, es stand ausserhalb).
+        check(!!($(w, 'ad-vf-text') && $(w, 'ad-vf-text').closest('.ad-field')), 'Vorschau-Textfeld steht im .ad-field (volle Breite)');
         check(log.eingefuegt.length === 0, 'vor dem Klick wird NICHTS eingefügt');
         $(w, 'ad-vf-insert').click();
         await warte(() => log.eingefuegt.length > 0);
@@ -415,6 +419,7 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         // Betreff
         w.document.querySelector('[data-vf-modus="betreff"]').click();
         await warte(() => !!$(w, 'ad-vf-insert'));
+        check(!!($(w, 'ad-vf-text') && $(w, 'ad-vf-text').closest('.ad-field')), 'Betreff-Feld steht im .ad-field (volle Breite)');
         $(w, 'ad-vf-insert').click();
         await warte(() => log.betreff.length > 0);
         check(log.betreff[0] === 'Neuer Betreff', 'Betreff wird per subject.setAsync übernommen');
@@ -598,6 +603,77 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         const { w } = await baueFenster({ wege: {}, antworten: [], klapp: JSON.stringify({ vorl_sigs: true, antwort: true }) });
         check(vk(w, 'vorl_sigs') && vk(w, 'vorl_sigs').open, 'gespeicherter Zustand wird beim Start wiederhergestellt');
         check(vk(w, 'vorl_stile') && !vk(w, 'vorl_stile').open && !vk(w, 'vorl_antworten').open, 'nicht gemerkte Container bleiben zu');
+        await sleep(100); w.close();
+    });
+
+    /* ═══ D2. Spracheingabe an den Stichworten (2026-12-16) ═══════════════
+       stt.js nimmt auf und schickt an /api/stt (eigener Server). Hier eine
+       Attrappe mit der ECHTEN Schnittstelle (verfuegbar/starten mit den
+       Rueckrufen onStart/onVerarbeitung/onText/onFehler/onEnde -> {stoppen,
+       abbrechen}); stt.js selbst ist im Chat im Einsatz. */
+    console.log('\nD2. Spracheingabe (Stichworte)');
+    {
+        // Einbindung: stt.js steht in taskpane.html VOR verfassen.js (sonst ist
+        // JarvisSTT beim Zeichnen nicht da und der Knopf fehlt still).
+        const srcs = [...TASKPANE.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1].split('?')[0]);
+        const iStt = srcs.indexOf('/static/js/stt.js'), iVf = srcs.indexOf('/static/addin/verfassen.js');
+        check(iStt >= 0 && iVf >= 0 && iStt < iVf, 'taskpane.html lädt stt.js vor verfassen.js');
+    }
+    function sttAttrappe(verfuegbar) {
+        const log = { laeufe: [], gestoppt: 0 };
+        return { log, verfuegbar: () => verfuegbar, starten: (opt) => {
+            const lauf = { opt, stoppen: () => { log.gestoppt++; }, abbrechen: () => {} };
+            log.laeufe.push(lauf);
+            return lauf;
+        } };
+    }
+    await sicher(async () => {
+        const stt = sttAttrappe(true);
+        const { item } = composeItem({ typ: 'html' });
+        const { w } = await baueFenster({ wege: {}, item, stt });
+        const mic = $(w, 'ad-vf-mic');
+        check(!!$(w, 'ad-vf-stichworte'), 'Positivkontrolle: Verfassen-Modus gezeichnet');
+        check(!!mic, 'Mikrofon-Knopf steht an den Stichworten');
+        check(!!mic && mic.closest('.ad-field') === $(w, 'ad-vf-stichworte').closest('.ad-field'),
+            'Knopf sitzt im selben Feld wie die Stichworte');
+        check(!!mic && !!mic.getAttribute('aria-label') && !!mic.title, 'Knopf trägt title und aria-label');
+        $(w, 'ad-vf-stichworte').value = 'Termin bestätigen';
+        $(w, 'ad-vf-stichworte').dispatchEvent(new w.Event('input'));
+        mic.click();
+        const l = stt.log.laeufe[0];
+        check(!!l, 'Klick startet die Aufnahme');
+        check(!!l && l.opt.token === 'T', 'Aufnahme bekommt das Anmelde-Token des Fensters');
+        check($(w, 'ad-vf-mic').classList.contains('is-aufnahme') && $(w, 'ad-vf-mic').getAttribute('aria-pressed') === 'true',
+            'Knopf zeigt „Aufnahme läuft“');
+        if (l) l.opt.onStart();
+        check(($(w, 'ad-vf-status').textContent || '').length > 0, 'Hinweis „Ich höre zu“ steht da');
+        $(w, 'ad-vf-mic').click();
+        check(stt.log.gestoppt === 1 && stt.log.laeufe.length === 1, 'zweiter Klick beendet die Aufnahme (kein zweiter Lauf)');
+        if (l) l.opt.onVerarbeitung();
+        check(!!$(w, 'ad-vf-status').querySelector('.jv-pkg-spin'), 'beim Erkennen dreht der Kreis');
+        check($(w, 'ad-vf-mic').disabled, 'während des Erkennens ist der Knopf gesperrt');
+        if (l) { l.opt.onText('Unterlagen bis Freitag'); l.opt.onEnde(); }
+        check($(w, 'ad-vf-stichworte').value === 'Termin bestätigen, Unterlagen bis Freitag',
+            'erkannter Text wird an die Stichworte ANGEHÄNGT');
+        check(!$(w, 'ad-vf-insert'), 'nichts wird automatisch entworfen');
+        check(!$(w, 'ad-vf-mic').disabled && !$(w, 'ad-vf-mic').classList.contains('is-aufnahme')
+            && !$(w, 'ad-vf-status').querySelector('.jv-pkg-spin'), 'nach dem Ende: Knopf wieder frei, kein Kreis');
+        // Gespiegelt: der Entwurf schickt den ergänzten Text
+        $(w, 'ad-vf-run').click();
+        await warte(() => !!$(w, 'ad-vf-insert'));
+        check(($(w, 'ad-vf-stichworte') || {}).value === 'Termin bestätigen, Unterlagen bis Freitag',
+            'Stichworte überleben das Neuzeichnen');
+        // Freigabe verweigert -> Klartext
+        $(w, 'ad-vf-mic').click();
+        const l2 = stt.log.laeufe[1];
+        if (l2) { l2.opt.onFehler('kein_zugriff'); l2.opt.onEnde(); }
+        check(/Outlook/.test($(w, 'ad-vf-status').textContent || ''), 'verweigerte Freigabe: Meldung nennt Outlook');
+        await sleep(100); w.close();
+    });
+    await sicher(async () => {
+        const { item } = composeItem({ typ: 'html' });
+        const { w } = await baueFenster({ wege: {}, item, stt: sttAttrappe(false) });
+        check(!!$(w, 'ad-vf-stichworte') && !$(w, 'ad-vf-mic'), 'kann das Fenster nicht aufnehmen: kein Knopf');
         await sleep(100); w.close();
     });
 

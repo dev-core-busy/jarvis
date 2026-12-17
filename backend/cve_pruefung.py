@@ -404,15 +404,29 @@ def fremde_herkunft(info: dict, rel: str) -> bool:
     nicht am Rechnernamen – ein Spiegelserver heisst beliebig.
     Ein installierter Stand OHNE Herkunftszeile (nur ``/var/lib/dpkg/status``)
     ist der Regelfall eines veralteten Debian-Pakets und zaehlt NICHT als
-    fremd, solange das Paket ueberhaupt in einer Release-Suite vorkommt.
+    fremd, solange das Paket ueberhaupt in einer Release-Suite vorkommt –
+    ABER nur, wenn der installierte Stand nicht NEUER ist als jeder Stand des
+    Releases. Veraltet heisst aelter.
+
+    ⚠ ECHT 2026-12-17: nach der Umstellung auf den Paket-Spiegel (07.12.) war
+    die NodeSource-Quelle abgeschaltet, ``nodejs 24.23.0-1nodesource1`` stand
+    nur noch im dpkg-Status. Ohne den Versionsvergleich galt es als veraltetes
+    Debian-nodejs 20 – die Node.js-Pruefung entfiel zehn Tage still ("stammt
+    aus Debian"), und das Paket bekam die Debian-Luecken von nodejs 20.
     """
     q = info.get("quellen") or {}
-    eigene = q.get(info.get("installiert") or "", [])
+    inst = info.get("installiert") or ""
+    eigene = q.get(inst, [])
     passt = lambda suiten: any(x.split("/")[0].startswith(rel) for x in suiten)  # noqa: E731
     if eigene:
         return not passt(eigene)
-    alle = [x for v in q.values() for x in v]
-    return not passt(alle)
+    im_release = [v for v, suiten in q.items() if v != inst and passt(suiten)]
+    if not im_release:
+        return True
+    # Neuer als alles, was das Release anbietet: kann kein veralteter
+    # Debian-Stand sein, sondern stammt aus einer (inzwischen abgeschalteten)
+    # Fremdquelle.
+    return bool(inst) and all(cve_apt.vergleiche(inst, v) > 0 for v in im_release)
 
 
 def herkunft_pruefen(befunde: list[dict], pakete: list[dict], rel: str) -> list[str]:

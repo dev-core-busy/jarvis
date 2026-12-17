@@ -292,6 +292,48 @@ check(not FH({"installiert": "1.0-1+deb13u1",
       "Stand aus trixie-security ist Debian")
 check(FH({"installiert": "1.0", "quellen": {}}, "trixie"),
       "in keinem Paketindex (lokal installiert) -> nicht ueber Debian pruefbar")
+# ECHT 2026-12-17: NodeSource-Quelle abgeschaltet (Paket-Spiegel), der installierte
+# Stand steht nur noch im dpkg-Status. Ausgabe von apt-cache policy woertlich (Spiegel
+# als Platzhalter), durch den ECHTEN Parser – die Statuszeile hat nur zwei Felder.
+_pol_text = (
+    "nodejs:\n"
+    "  Installed: 24.23.0-1nodesource1\n"
+    "  Candidate: 24.23.0-1nodesource1\n"
+    "  Version table:\n"
+    " *** 24.23.0-1nodesource1 100\n"
+    "        100 /var/lib/dpkg/status\n"
+    "     20.19.2+dfsg-1+deb13u3 500\n"
+    "        500 https://spiegel.beispiel.de/debian trixie/main amd64 Packages\n"
+    "        500 https://spiegel.beispiel.de/debian-security trixie-security/main amd64 Packages\n"
+    "libalt1:\n"
+    "  Installed: 1.0-1\n"
+    "  Candidate: 1.0-2\n"
+    "  Version table:\n"
+    "     1.0-2 500\n"
+    "        500 https://spiegel.beispiel.de/debian trixie/main amd64 Packages\n"
+    " *** 1.0-1 100\n"
+    "        100 /var/lib/dpkg/status\n")
+_echt_run_pol = cve_apt._run
+cve_apt._run = lambda cmd, timeout=120, env=None: subprocess.CompletedProcess(cmd, 0, _pol_text, "")
+try:
+    _pol_echt = cve_apt.apt_policy(["nodejs", "libalt1"])
+finally:
+    cve_apt._run = _echt_run_pol
+# Positivkontrolle: der Parser hat beide Pakete und die Statuszeile ohne Herkunft gelesen.
+if not (_pol_echt.get("nodejs", {}).get("quellen", {}).get("24.23.0-1nodesource1") == []
+        and "20.19.2+dfsg-1+deb13u3" in _pol_echt.get("nodejs", {}).get("quellen", {})
+        and _pol_echt.get("libalt1", {}).get("quellen", {}).get("1.0-1") == []):
+    print("ABBRUCH: apt-cache-policy-Probe nicht wie erwartet gelesen:", _pol_echt)
+    sys.exit(2)
+check(FH(_pol_echt["nodejs"], "trixie"),
+      "NodeSource-Stand ohne Herkunftszeile, NEUER als jeder trixie-Stand -> fremd",
+      str(_pol_echt["nodejs"]))
+check(not FH(_pol_echt["libalt1"], "trixie"),
+      "Stand ohne Herkunftszeile, AELTER als trixie -> veraltetes Debian, nicht fremd",
+      str(_pol_echt["libalt1"]))
+check(not FH({"installiert": "1.0-2", "quellen": {"1.0-2": [], "1.0-2+b1": ["trixie/main"],
+                                                  "0.9-1": ["trixie/main"]}}, "trixie"),
+      "ohne Herkunft, aber nicht neuer als JEDER trixie-Stand -> nicht fremd")
 _echt_pol = cve_apt.apt_policy
 cve_apt.apt_policy = lambda namen: {
     "nodejs": {"installiert": "24.22.2-1nodesource1",

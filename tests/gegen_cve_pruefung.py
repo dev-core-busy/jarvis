@@ -216,6 +216,13 @@ PROBEN = [
     ("versionierte Kernelpakete gelten als fremd", CP,
      'namen = sorted(n for n in nach_name if not _KERNEL_VERSIONIERT.match(n))',
      'namen = sorted(nach_name)'),
+    # ECHT 2026-12-17: NodeSource-Stand nur im dpkg-Status galt als veraltetes Debian.
+    ("Stand ohne Herkunft gilt wieder immer als veraltetes Debian", CP,
+     '    return bool(inst) and all(cve_apt.vergleiche(inst, v) > 0 for v in im_release)',
+     '    return False'),
+    ("neuer als IRGENDEIN statt als JEDER Release-Stand", CP,
+     'all(cve_apt.vergleiche(inst, v) > 0 for v in im_release)',
+     'any(cve_apt.vergleiche(inst, v) > 0 for v in im_release)'),
     ("Paket ohne apt-Auskunft gilt als fremd", CP,
      '        if info and fremde_herkunft(info, rel):', '        if fremde_herkunft(info or {}, rel):'),
     # Node.js-Laufzeit (2026-10-29: NodeSource-nodejs war ungeprueft).

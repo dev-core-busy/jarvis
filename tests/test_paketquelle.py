@@ -401,6 +401,9 @@ check("Schein: geaenderte Eingabe – Code verlangt, nichts geaendert", r.get("g
 r = op("speichern", None, pruefschein=S1)
 check("Schein: nach einem Fehlversuch verbraucht", r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
 S2 = op("pruefen").get("pruefschein")
+# Jede Pruefung schreibt letzte_pruefung (mit Zeit) nach zustand.json - der Vergleichsstand
+# gehoert deshalb HINTER die Pruefung, sonst misst er die Uhr (CI langsamer: rot).
+vor = baum()
 r = meta.behandeln("broker.paketquelle", dict(BASIS, aktion="speichern", by="mallory", pruefschein=S2))
 check("Schein: anderer Benutzer – Code verlangt", r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
 r = op("speichern", None, pruefschein="x" * 32)
@@ -409,6 +412,7 @@ schein_frist = pq.PRUEFSCHEIN_S
 pq.PRUEFSCHEIN_S = -1
 S3 = op("pruefen").get("pruefschein")
 pq.PRUEFSCHEIN_S = schein_frist
+vor = baum()
 r = op("speichern", None, pruefschein=S3)
 check("Schein: abgelaufen – Code verlangt", r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
 S4 = op("pruefen").get("pruefschein")

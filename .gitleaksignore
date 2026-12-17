@@ -133,3 +133,10 @@ tests/test_anonym_regeln_laufzeit.py:private-key:359
 # Schwaerzen messen.
 backend/anonym_regeln.py:curl-auth-user:199
 tests/test_dlp.py:curl-auth-user:673
+# 2026-12-17: CI "leaks found: 2" – diesmal mit gitleaks 8.28.0 selbst gemessen (lokal, --redact).
+# Commit c8261252: der Kommentar oben (Zeile 126) nennt die Kopfzeile eines privaten
+# Schluessels woertlich – die Regel trifft die Ausnahmeliste selbst. Kein Schluessel.
+.gitleaksignore:private-key:126
+# Commit 5601446e (Verbindung testen prueft das Formular): erfundenes Kennwort
+# "gespeichert-4711" der Positivkontrolle im Waechter.
+tests/test_verbindungstest_formular.py:generic-api-key:143

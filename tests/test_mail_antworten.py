@@ -28,6 +28,8 @@ from pathlib import Path
 
 # GEGEN_ANTWORTEN_ROOT: Wurzel einer sabotierten KOPIE (gegen_mail_antworten.py).
 import os  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+import quell_ausschnitt  # noqa: E402  (linear statt ast.get_source_segment)
 ROOT = Path(os.environ.get("GEGEN_ANTWORTEN_ROOT") or Path(__file__).resolve().parent.parent)
 sys.path.insert(0, str(ROOT))
 
@@ -322,11 +324,11 @@ def haengt_an_email(fn):
 check(routen and all(haengt_an_email(f) for f in routen.values()),
       "alle vier haengen an require_email_access")
 _put = routen.get(("put", "/api/email/answers/{antwort_id}"))
-_put_src = ast.get_source_segment(MAIN, _put) if _put else ""
+_put_src = quell_ausschnitt.segment(MAIN, _put) if _put else ""
 check('if k in ("name", "text", "standard")' in _put_src, "PUT nimmt nur Name/Text/Standard")
 _prev = [f for f in BAUM.body if isinstance(f, ast.AsyncFunctionDef)
          and f.name == "email_reply_preview"]
-_prev_src = ast.get_source_segment(MAIN, _prev[0]) if _prev else ""
+_prev_src = quell_ausschnitt.segment(MAIN, _prev[0]) if _prev else ""
 _aufruf = [n for n in ast.walk(_prev[0]) if isinstance(n, ast.Call)
            and isinstance(n.func, ast.Attribute) and n.func.attr == "antwort_vorschlag"] if _prev else []
 _kw = {k.arg: k.value for k in (_aufruf[0].keywords if _aufruf else [])}

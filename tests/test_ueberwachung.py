@@ -357,6 +357,29 @@ b10 = befund(s10, "dienst_fremd")
 pruefe(ev and all(len(e.get("netze") or {}) <= 200 for e in ev) and b10 and len(b10["werte"]["netze"]) == ue.NETZE_MAX
        and b10["werte"]["anzahl"] == 300,
        "300 Netze in einem Lauf: Zustand gedeckelt, Befund nennt %d, zaehlt alle" % ue.NETZE_MAX)
+# Gesperrte Netze (DIENST_SPERREN, seit 2026-12-17): was inzwischen gesperrt ist,
+# faellt heraus – auch rueckwirkend, auch wenn die Freigabe nicht lesbar ist
+s11, m11 = ue.auswerten(eingabe(dienst_freigabe=FREI, dienst_sperre=["198.51.100.0/24"]), s1, KONF, JETZT + 300)
+b11 = befund(s11, "dienst_fremd")
+pruefe(b11 is not None and b11["werte"]["netze"] == ["203.0.113.0/24"] and b11["werte"]["anzahl"] == 1,
+       "gesperrtes Netz faellt aus dem Befund, das andere bleibt (%s)" % (b11 and b11["werte"]))
+s12, m12 = ue.auswerten(eingabe(dienst_freigabe=FREI, dienst_sperre=["198.51.100.0/24", "203.0.113.0/24"]),
+                        s1, KONF, JETZT + 300)
+pruefe("dienst_fremd" not in ids(s12) and any(t.startswith("B13 BEHOBEN dienst_fremd") for _, t in m12),
+       "alle Netze gesperrt: Befund behoben (%s)" % ids(s12))
+s13, _ = ue.auswerten(eingabe(dienst_freigabe=None, dienst_sperre=["198.51.100.0/24"]), s1, KONF, JETZT + 300)
+b13 = befund(s13, "dienst_fremd")
+pruefe(b13 is not None and b13["werte"]["netze"] == ["203.0.113.0/24"],
+       "Freigabe nicht lesbar, Sperre gesetzt: nur das gesperrte Netz faellt heraus")
+s14, _ = ue.auswerten(eingabe(dienst_freigabe=FREI, dienst_sperre=["198.51.100.7/32"]), s1, KONF, JETZT + 300)
+pruefe(befund(s14, "dienst_fremd") is not None and "198.51.100.0/24" in befund(s14, "dienst_fremd")["werte"]["netze"],
+       "nur EINE gesehene Adresse gesperrt: das Netz bleibt gemeldet")
+with tempfile.TemporaryDirectory() as d:
+    k = Path(d) / "broker.conf"
+    k.write_text('DIENST_SPERREN="203.0.113.0/24"\nDIENST_SPERREN=\'198.51.100.0/24 198.51.100.9 kaputt\'\n', encoding="utf-8")
+    pruefe(ue._dienst_sperre(k) == ["198.51.100.0/24", "198.51.100.9/32"],
+           "Sperre = DIENST_SPERREN (letzte Zeile), ungueltiges uebergangen (%s)" % ue._dienst_sperre(k))
+    pruefe(ue._dienst_sperre(Path(d) / "fehlt") == [], "broker.conf fehlt: keine Sperre")
 # Freigabe lesen wie firewall.sh: DIENST_NETZE + SSH_NETZE, letzte Zeile gewinnt
 with tempfile.TemporaryDirectory() as d:
     k = Path(d) / "broker.conf"
@@ -371,6 +394,8 @@ src_s = MOD.read_text(encoding="utf-8")
 sam = next((n for n in ast.walk(ast.parse(src_s)) if isinstance(n, ast.FunctionDef) and n.name == "sammeln"), None)
 pruefe(sam is not None and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "_dienst_freigabe"
                                for c in ast.walk(sam)), "sammeln() liest die Freigabe")
+pruefe(sam is not None and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "_dienst_sperre"
+                               for c in ast.walk(sam)), "sammeln() liest die gesperrten Netze")
 # Dieselbe Netzgroesse wie der Netze-Helfer, der das Netz per Klick aufnimmt
 _FZ = ROOT / "backend" / "broker" / "fernzugang.py"
 _fzq = next((n for n in ast.walk(ast.parse(_FZ.read_text(encoding="utf-8")))
@@ -806,6 +831,49 @@ try:
                    "vor der Ruecksetzung verworfen, erst danach gelesen: kommt nicht wieder")
             pruefe(ids(spaeter(qz2 + 30)).get("aus_drop") == "warnung",
                    "nach der Ruecksetzung verworfen: erscheint sofort wieder")
+        finally:
+            ue.ZUSTAND_DATEI = alt_datei
+
+        # ── 6b3. Warnungen zu 80/443 von ausserhalb der Freigabe (seit 2026-12-17:
+        #         "nicht moeglich, Zahnrad-Warnungen zurueckzusetzen") ──
+        print("[6b3] Dienst-Netze-Warnungen zuruecksetzen")
+        DFZ = ("nft-dienst-fremd: IN=eth0 OUT= SRC=%s DST=192.0.2.1 LEN=60 PROTO=TCP SPT=5000 DPT=443")
+        INZ = ("nft-in-drop: IN=eth0 OUT= SRC=%s DST=192.0.2.1 LEN=60 PROTO=TCP SPT=5000 DPT=443")
+        dd = tmp / "qd" / "zustand.json"
+        dd.parent.mkdir()
+        alt_datei, ue.ZUSTAND_DATEI = ue.ZUSTAND_DATEI, dd
+        try:
+            r0 = ue.dienst_quittieren("admin") if callable(getattr(ue, "dienst_quittieren", None)) else {}
+            pruefe(r0.get("ok") is True and r0.get("entfernt") == 0 and not dd.exists(),
+                   "ohne Ueberwachung: nichts zu tun, kein Zustand angelegt")
+            d1, _ = ue.auswerten(eingabe(ssh=ZWEI, kern=j(DFZ % "198.51.100.7", DFZ % "203.0.113.4", INZ % "198.51.100.9"),
+                                         dienst_freigabe=FREI), {}, KONF, JETZT)
+            ue.schreiben(d1, dd)
+            pruefe(ids(d1).get("dienst_fremd") == "warnung" and ids(d1).get("dienst_gesperrt") == "warnung",
+                   "Positivkontrolle: beide Dienst-Befunde stehen im Zustand %s" % ids(d1))
+            gemeldet.clear()
+            try:
+                rd = ue.dienst_quittieren("admin")
+            except Exception as e:      # noqa: BLE001 – eine Ausnahme ist hier ein Befund
+                rd = {"ok": "Ausnahme %s" % e.__class__.__name__}
+            dz = json.loads(dd.read_text(encoding="utf-8"))
+            pruefe(rd.get("ok") is True and rd.get("entfernt") == 3 and "dienst_fremd" not in ids(dz)
+                   and "dienst_gesperrt" not in ids(dz) and ids(dz).get("ssh") == "warnung",
+                   "beide weg, Anzahl genannt, SSH-Warnung bleibt (%s %s)" % (rd, ids(dz)))
+            pruefe(sorted(m[1].split(":")[0] for m in gemeldet)
+                   == ["B13 QUITTIERT dienst_fremd", "B13 QUITTIERT dienst_gesperrt"],
+                   "Journal: je Befund eine Zeile")
+            qd2 = float(((dz.get("quittiert") or {}).get("dienst_fremd") or {}).get("zeit") or 0)
+            def spaeter_d(t):
+                return ue.auswerten(eingabe(kern=j(DFZ % "198.51.100.7", t=t), dienst_freigabe=FREI),
+                                    dz, KONF, qd2 + 200)[0]
+            pruefe(qd2 > 0 and "dienst_fremd" not in ids(spaeter_d(qd2 - 30)),
+                   "vor der Ruecksetzung mitgeschrieben, erst danach gelesen: kommt nicht wieder")
+            pruefe(ids(spaeter_d(qd2 + 30)).get("dienst_fremd") == "warnung",
+                   "nach der Ruecksetzung zugegriffen: erscheint sofort wieder")
+            rl = ue.lesen(dd, jetzt=qd2 + 60, start=START)
+            pruefe((rl.get("quittiert") or {}).get("dienst_fremd", {}).get("wer") == "admin",
+                   "lesen liefert die Ruecksetzung fuer die Anzeige")
         finally:
             ue.ZUSTAND_DATEI = alt_datei
         del ue.melden

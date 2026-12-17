@@ -51,11 +51,20 @@
 # "mitschreiben" (Vorgabe) laesst jede Quelle weiter herein und protokolliert die
 # NICHT genannten mit "nft-dienst-fremd: " (gedrosselt) – so zeigt sich vor dem
 # Sperren, wer sonst noch kommt (VPN, Standorte, Webhooks). Erst "sperren" verwirft.
-#   --dienst-netze-test "<netze>" <modus> [sek]   wie --ssh-netze-test, eigener Timer
+#   --dienst-netze-test "<netze>" <modus> [sek] ["<gesperrte netze>"]
+#                                                  wie --ssh-netze-test, eigener Timer
 #   --dienst-netze-bestaetigen / --dienst-rueckfall
 # Vor "sperren" prueft das Skript die Adresse der Web-Sitzung, die den Test
 # ausloest ($JARVIS_EIGENE_ADRESSE, vom Broker gesetzt) – liegt sie nicht in der
 # Freigabe, Abbruch: die Oberflaeche ist der Weg, die Sperre zurueckzunehmen.
+#
+# GESPERRTE NETZE FUER 80/443 (seit 2026-12-17, Betreiber: "Bereiche sperren
+# wuerde Sinn machen"): DIENST_SPERREN="203.0.113.0/24 …" in broker.conf. Gilt in
+# JEDER Wirkung und auch ohne DIENST_NETZE – die Regel steht VOR allen Freigaben
+# fuer 80/443 (auch vor den SSH-Netzen) und verwirft ohne Protokollzeile: ein
+# bewusst gesperrtes Netz ist kein Befund, sonst hielte es das Zahnrad gelb.
+# Laufende Verbindungen (established) bleiben bis zu ihrem Ende. Liegt die
+# eigene Web-Sitzung in einem gesperrten Netz, Abbruch (rc 3) wie oben.
 # ─────────────────────────────────────────────────────────────────────────────
 set -uo pipefail
 
@@ -136,6 +145,8 @@ SSH_NETZE_V4=()
 SSH_NETZE_V6=()
 DIENST_NETZE_V4=()
 DIENST_NETZE_V6=()
+DIENST_SPERREN_V4=()
+DIENST_SPERREN_V6=()
 # Liest eine Netzliste (SSH_NETZE, DIENST_NETZE) und sortiert nach Familie. Ein
 # ungueltiger Eintrag bricht ab – ein still verworfenes Netz hiesse: Port enger
 # als gewollt (Aussperren).
@@ -175,6 +186,8 @@ fi
 
 # ── DIENST_NETZE (80/443 nur aus benannten Netzen) ───────────────────────────
 _netze_aus_konf DIENST_NETZE DIENST_NETZE_V4 DIENST_NETZE_V6
+# Gesperrte Netze fuer 80/443 – unabhaengig von DIENST_NETZE und der Wirkung
+_netze_aus_konf DIENST_SPERREN DIENST_SPERREN_V4 DIENST_SPERREN_V6
 DIENST_MODUS="$(sed -n 's/^[[:space:]]*DIENST_NETZE_MODUS[[:space:]]*=[[:space:]]*//p' "$BROKER_CONF" 2>/dev/null \
                 | tail -1 | tr -d '"'"'" | tr -d '[:space:]')"
 # Alles ausser "sperren" heisst mitschreiben: ein Tippfehler darf nicht sperren
@@ -205,9 +218,24 @@ fi
 # sonst ist der Weg zum Zuruecknehmen zu. Nur fuer "sperren"; Konsole (keine
 # Adresse) und Loopback pruefen nichts.
 _dienst_sitzung_pruefen() {
-    [ "$DIENST_BEGRENZT" = "1" ] && [ "$DIENST_MODUS" = "sperren" ] || return 0
     local client="${JARVIS_EIGENE_ADRESSE:-}"
     [ -n "$client" ] || return 0
+    # Gesperrte Netze: in JEDER Wirkung – auch "mitschreiben" laesst sie nicht herein
+    if (( ${#DIENST_SPERREN_V4[@]} + ${#DIENST_SPERREN_V6[@]} > 0 )) && /usr/bin/python3 -I -c '
+import ipaddress, sys
+ip = ipaddress.ip_address(sys.argv[1])
+ip = getattr(ip, "ipv4_mapped", None) or ip
+sys.exit(0 if not ip.is_loopback and any(ip.version == n.version and ip in n
+         for n in (ipaddress.ip_network(t, strict=False) for t in sys.argv[2:])) else 1)
+' "$client" "${DIENST_SPERREN_V4[@]}" "${DIENST_SPERREN_V6[@]}" 2>/dev/null; then
+        if [ "${ERZWINGEN:-0}" = "1" ]; then
+            echo "WARNUNG (ERZWINGEN=1): eigene Web-Sitzung $client liegt in DIENST_SPERREN." >&2
+        else
+            echo "ABBRUCH: eigene Web-Sitzung $client liegt in einem gesperrten Netz – die Oberfläche wäre danach gesperrt." >&2
+            exit 3
+        fi
+    fi
+    [ "$DIENST_BEGRENZT" = "1" ] && [ "$DIENST_MODUS" = "sperren" ] || return 0
     if /usr/bin/python3 -I -c '
 import ipaddress, sys
 ip = ipaddress.ip_address(sys.argv[1])
@@ -297,6 +325,9 @@ status() {
     else
         echo "── Dienst (80/443) aus allen Netzen (DIENST_NETZE leer)"
     fi
+    if (( ${#DIENST_SPERREN_V4[@]} + ${#DIENST_SPERREN_V6[@]} > 0 )); then
+        echo "── Dienst (80/443) gesperrt fuer: ${DIENST_SPERREN_V4[*]} ${DIENST_SPERREN_V6[*]}"
+    fi
     if ! _hat_iptables; then
         echo "── nftables: Tabelle jarvis_fw ──────────────────────────"
         nft list table inet jarvis_fw 2>/dev/null | grep -E 'policy|dport|accept' | sed 's/^/  /' \
@@ -350,7 +381,18 @@ _nft_regeln_text() {
     local p
     for p in "${TCP_OFFEN[@]}"; do ports+="$p, "; done
     ports="${ports%, }"
-    local ssh_regeln="" dienst_regeln="" offen_regel="" nl=$'\n'
+    local ssh_regeln="" dienst_regeln="" offen_regel="" sperr_regeln="" nl=$'\n'
+    # Gesperrte Netze fuer 80/443 VOR jeder Freigabe (auch vor der allgemeinen
+    # Portliste und den SSH-Netzen), ohne Protokollzeile
+    local sp; sp="$(IFS=,; echo "${DIENST_PORTE[*]}")"; sp="${sp//,/, }"
+    if (( ${#DIENST_SPERREN_V4[@]} )); then
+        local s4; s4="$(IFS=,; echo "${DIENST_SPERREN_V4[*]}")"
+        sperr_regeln+="${nl}        ip saddr { ${s4//,/, } } tcp dport { $sp } drop"
+    fi
+    if (( ${#DIENST_SPERREN_V6[@]} )); then
+        local s6; s6="$(IFS=,; echo "${DIENST_SPERREN_V6[*]}")"
+        sperr_regeln+="${nl}        ip6 saddr { ${s6//,/, } } tcp dport { $sp } drop"
+    fi
     if (( ${#SSH_NETZE_V4[@]} )); then
         local v4; v4="$(IFS=,; echo "${SSH_NETZE_V4[*]}")"
         ssh_regeln+="${nl}        ip saddr { ${v4//,/, } } tcp dport 22 ct state new accept"
@@ -407,7 +449,7 @@ table inet jarvis_fw {
         iif lo accept
         ct state established,related accept
         ip protocol icmp accept
-        ip6 nexthdr ipv6-icmp accept$offen_regel$ssh_regeln$dienst_regeln
+        ip6 nexthdr ipv6-icmp accept$sperr_regeln$offen_regel$ssh_regeln$dienst_regeln
         meta pkttype host limit rate $FW_LOG_RATE log prefix "$FW_LOG_PREFIX_IN"
     }
     chain forward {
@@ -466,6 +508,17 @@ regeln_setzen() {
             "$ipt" -A JARVIS-IN -p icmp -j ACCEPT
         else
             "$ipt" -A JARVIS-IN -p ipv6-icmp -j ACCEPT
+        fi
+        # 3b) Gesperrte Netze fuer 80/443 VOR jeder Freigabe, ohne Protokollzeile
+        local sperr_netz sperr_ports; sperr_ports="$(IFS=,; echo "${DIENST_PORTE[*]}")"
+        if [[ "$ipt" == "iptables" ]]; then
+            for sperr_netz in "${DIENST_SPERREN_V4[@]}"; do
+                "$ipt" -A JARVIS-IN -p tcp -s "$sperr_netz" -m multiport --dports "$sperr_ports" -j DROP
+            done
+        else
+            for sperr_netz in "${DIENST_SPERREN_V6[@]}"; do
+                "$ipt" -A JARVIS-IN -p tcp -s "$sperr_netz" -m multiport --dports "$sperr_ports" -j DROP
+            done
         fi
         # 4) Die vorgesehenen Dienste
         local p
@@ -683,15 +736,24 @@ case "${1:---status}" in
         esac
         SEK="${4:-300}"
         case "$SEK" in ''|*[!0-9]*) SEK=300 ;; esac
+        # Gesperrte Netze (optional, 5. Argument): fehlt es, bleibt der bisherige Wert
+        if [ "$#" -ge 5 ]; then
+            NEU_S="$(_netze_normieren "${5:-}")" || exit 1
+        else
+            NEU_S="$(sed -n 's/^[[:space:]]*DIENST_SPERREN[[:space:]]*=[[:space:]]*//p' "$BROKER_CONF" 2>/dev/null | tail -1 | tr -d '"'"'")"
+        fi
         if [ ! -f "$DIENST_RUECKFALL" ]; then
             mkdir -p "$(dirname "$DIENST_RUECKFALL")"
-            # Zeile 1 die alten Netze, Zeile 2 der alte Modus (je leer, wenn nicht gesetzt)
+            # Zeile 1 die alten Netze, Zeile 2 der alte Modus, Zeile 3 die alten
+            # gesperrten Netze (je leer, wenn nicht gesetzt)
             ALT_N="$(sed -n 's/^[[:space:]]*DIENST_NETZE[[:space:]]*=[[:space:]]*//p' "$BROKER_CONF" 2>/dev/null | tail -1 | tr -d '"'"'")"
             ALT_M="$(sed -n 's/^[[:space:]]*DIENST_NETZE_MODUS[[:space:]]*=[[:space:]]*//p' "$BROKER_CONF" 2>/dev/null | tail -1 | tr -d '"'"'")"
-            printf '%s\n%s\n' "$ALT_N" "$ALT_M" > "$DIENST_RUECKFALL"
+            ALT_S="$(sed -n 's/^[[:space:]]*DIENST_SPERREN[[:space:]]*=[[:space:]]*//p' "$BROKER_CONF" 2>/dev/null | tail -1 | tr -d '"'"'")"
+            printf '%s\n%s\n%s\n' "$ALT_N" "$ALT_M" "$ALT_S" > "$DIENST_RUECKFALL"
         fi
         _konf_setzen DIENST_NETZE "\"$NEU\""
         _konf_setzen DIENST_NETZE_MODUS "$MODUS"
+        _konf_setzen DIENST_SPERREN "\"$NEU_S\""
         # Eigene Sitzungen (SSH und Web) gegen die neue Konfiguration – ueber
         # --zeigen, damit es dieselbe Pruefung ist
         if ! bash "$SELF" --zeigen >/dev/null; then
@@ -707,7 +769,7 @@ case "${1:---status}" in
             exit 6
         fi
         bash "$SELF" --setzen || { bash "$SELF" --dienst-rueckfall; exit 1; }
-        echo "Dienst-Netze im Test: ${NEU:-alle} ($MODUS) – Rueckfall in ${SEK}s"
+        echo "Dienst-Netze im Test: ${NEU:-alle} ($MODUS), gesperrt: ${NEU_S:-keine} – Rueckfall in ${SEK}s"
         ;;
     --dienst-netze-bestaetigen)
         _ist_root
@@ -723,6 +785,8 @@ case "${1:---status}" in
             _konf_setzen DIENST_NETZE "\"$(sed -n 1p "$DIENST_RUECKFALL")\""
             ALT_MODUS="$(sed -n 2p "$DIENST_RUECKFALL")"
             _konf_setzen DIENST_NETZE_MODUS "${ALT_MODUS:-mitschreiben}"
+            # Zeile 3 fehlt in einer Rueckfall-Datei von vor 2026-12-17: dann leer
+            _konf_setzen DIENST_SPERREN "\"$(sed -n 3p "$DIENST_RUECKFALL")\""
             rm -f "$DIENST_RUECKFALL"
             bash "$SELF" --setzen
             echo "Dienst-Netze zurueckgesetzt."

@@ -31,7 +31,9 @@ WAS GEPRUEFT WIRD (alle 5 Minuten, jarvis-ueberwachung.timer, als root)
   zugelassen) wie im Modus "sperren" (``nft-in-drop`` auf 80/443, abgewiesen).
   Je Netz (/24 bzw. /64, wie der Netze-Helfer vorschlaegt); ein NEU auftauchendes
   Netz meldet sich erneut (Journal + Mail), auch wenn die Warnung schon steht.
-  Netze, die inzwischen in der Freigabe stehen, fallen heraus.
+  Netze, die inzwischen in der Freigabe stehen, fallen heraus – ebenso Netze,
+  die inzwischen gesperrt sind (``DIENST_SPERREN``, seit 2026-12-17; firewall.sh
+  verwirft sie ohne Protokollzeile, ein bewusst gesperrtes Netz ist kein Befund).
 * Vermerkte Proben (``backend/probe_vermerk.py``): ein Verwurf (aus_drop,
   out_fremd) einer UID, die root VORHER mit Grund als Probe vermerkt hat, ist
   ein Hinweis „vermerkte Probe“ mit Grund und Urheber statt einer Warnung.
@@ -50,7 +52,9 @@ Bis 2026-11-29 gab es bewusst KEIN Quittieren ueber die Oberflaeche – ein
 Web-Weg, Befunde verschwinden zu lassen, waere ein Weg, Spuren wegzuerklaeren.
 Anlass der Aenderung: eigene Fehlanmeldungen des Betreibers (ECHT 2026-11-28)
 hielten das Zahnrad 24 h lang gelb, ohne dass es etwas zu tun gab. Jetzt geht
-es fuer GENAU diesen Befund (``QUITTIERBAR``) mit diesen Schranken:
+es fuer GENAU diese Befunde (``QUITTIERBAR``; seit 2026-12-03 auch die
+Verwuerfe des Ausgangsfilters, seit 2026-12-17 die Zugriffe auf 80/443 von
+ausserhalb der Freigabe, ``dienst_quittieren``) mit diesen Schranken:
 
 * nur ueber den Broker mit Freigabe-Code (meta.py) – eine Web-Sitzung allein
   oder ein eingeschleuster Prozess des Dienstbenutzers reicht nicht;
@@ -135,7 +139,8 @@ SPERRE_S = 60                # so lange wartet ein Lauf/eine Ruecksetzung auf di
 # Befunde, die ein Administrator zuruecksetzen darf: Befund-ID -> Ereignisart.
 # NUR Ereignisse, keine Zustaende (ein Dienst, der nicht laeuft, kaeme im
 # naechsten Lauf wieder – ein Zuruecksetzen waere dort eine Taeuschung).
-QUITTIERBAR = {"ssh": "ssh", "aus_dienst": "aus_dienst", "aus_drop": "aus_drop"}
+QUITTIERBAR = {"ssh": "ssh", "aus_dienst": "aus_dienst", "aus_drop": "aus_drop",
+               "dienst_fremd": "dienst_fremd", "dienst_gesperrt": "dienst_gesperrt"}
 # Verwuerfe des Ausgangsfilters – beide setzt der Abschnitt "Ausgangsfilter" in einem Zug zurueck
 AUSGANG_BEFUNDE = ("aus_dienst", "aus_drop")
 
@@ -444,6 +449,25 @@ def _dienst_freigabe(pfad: Path | None = None) -> list[str] | None:
     return netze
 
 
+def _dienst_sperre(pfad: Path | None = None) -> list[str]:
+    """Gesperrte Netze fuer 80/443 (``DIENST_SPERREN``). Nicht lesbar = ``[]``:
+    dann faellt nichts heraus, es bleibt bei der Meldung (sicherer Fehler)."""
+    import ipaddress
+    try:
+        text = (pfad or BROKER_KONF).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    netze = []
+    for t in _konf_wert(text, "DIENST_SPERREN").split():
+        try:
+            n = str(ipaddress.ip_network(t, strict=False))
+        except ValueError:
+            continue
+        if n not in netze:
+            netze.append(n)
+    return netze
+
+
 def _quellnetz(adresse: str) -> str | None:
     """Adresse -> /24 (IPv4) bzw. /64 (IPv6) – dieselbe Rechnung wie
     ``broker/fernzugang._quellnetz`` (der Netze-Helfer schlaegt diese Groesse vor;
@@ -521,6 +545,7 @@ def sammeln(konf: dict, vorher: dict) -> dict:
     eing["uid_sandbox"] = _sandbox_uids(konf["SANDBOX_PRAEFIX"])
     eing["ausgang_sperre"] = _ausgang_sperre()
     eing["dienst_freigabe"] = _dienst_freigabe()
+    eing["dienst_sperre"] = _dienst_sperre()
     try:
         eing["aide_eingerichtet"] = AIDE_DROPIN.stat().st_mtime
     except OSError:
@@ -777,14 +802,17 @@ def auswerten(eing: dict, vorher: dict, konf: dict, jetzt: float) -> tuple[dict,
         ereignisse = [e for e in ereignisse if e.get("art") not in ("aus_dienst", "aus_drop")]
     # Dienstports: was inzwischen in der Freigabe steht, ist erledigt – auch
     # rueckwirkend (aufnehmen ist der Weg, die Warnung loszuwerden). Ohne Liste
-    # (80/443 aus allen Netzen) gibt es nichts zu melden.
-    if freigabe is not None:
+    # (80/443 aus allen Netzen) gibt es nichts zu melden. Ebenso erledigt ist,
+    # was inzwischen GESPERRT ist (der zweite Weg, seit 2026-12-17).
+    sperre = eing.get("dienst_sperre") or []
+    if freigabe is not None or sperre:
         bleibt = []
         for e in ereignisse:
             if e.get("art") in NETZ_BEFUNDE:
                 alle = e.get("netze") or {}
                 netze = {k: v for k, v in alle.items()
-                         if freigabe and not _abgedeckt(v.get("ips") or [], freigabe)}
+                         if (freigabe is None or (freigabe and not _abgedeckt(v.get("ips") or [], freigabe)))
+                         and not (sperre and _abgedeckt(v.get("ips") or [], sperre))}
                 if not netze:
                     continue
                 # Abziehen statt neu summieren: jenseits des Deckels gezaehlte Zugriffe bleiben
@@ -1197,8 +1225,9 @@ def quittieren(bid: str, wer: str, pfad: Path | None = None, jetzt: float | None
     if befund is not None:
         melden([("quittiert", "B13 QUITTIERT %s: %s – zurueckgesetzt von %s"
                  % (bid, befund.get("text", ""), wer))])
+    einheit = {"ssh": "Fehlanmeldung(en)", "dienst_fremd": "Zugriff(e)", "dienst_gesperrt": "Zugriff(e)"}
     return {"ok": True, "entfernt": anzahl, "befund": befund is not None,
-            "meldung": "%d %s zurueckgesetzt" % (anzahl, "Fehlanmeldung(en)" if bid == "ssh" else "Paket(e)")}
+            "meldung": "%d %s zurueckgesetzt" % (anzahl, einheit.get(bid, "Paket(e)"))}
 
 
 def ausgang_quittieren(wer: str) -> dict:
@@ -1216,6 +1245,23 @@ def ausgang_quittieren(wer: str) -> dict:
             return dict(erg, entfernt=entfernt)
         entfernt += erg["entfernt"]
     return {"ok": True, "entfernt": entfernt, "meldung": "%d Paket(e) zurueckgesetzt" % entfernt}
+
+
+def dienst_quittieren(wer: str) -> dict:
+    """Beide Warnungen zu 80/443 von ausserhalb der Freigabe zuruecksetzen
+    (``dienst_fremd`` = mitgeschrieben, ``dienst_gesperrt`` = abgewiesen) –
+    Broker-Op ``broker.dienst_netze`` mit Aktion ``warnung_zuruecksetzen``, OHNE
+    Freigabe-Code (Betreiberentscheid 2026-12-17, wie beim Ausgangsfilter). Wer danach wieder zugreift, erscheint im
+    naechsten Lauf neu; das Kernel-Journal behaelt alles."""
+    if not ZUSTAND_DATEI.exists():
+        return {"ok": True, "entfernt": 0, "meldung": "Serverueberwachung nicht eingerichtet"}
+    entfernt = 0
+    for bid in NETZ_BEFUNDE:
+        erg = quittieren(bid, wer)
+        if not erg.get("ok"):
+            return dict(erg, entfernt=entfernt)
+        entfernt += erg["entfernt"]
+    return {"ok": True, "entfernt": entfernt, "meldung": "%d Zugriff(e) zurueckgesetzt" % entfernt}
 
 
 # ── Abgleich mit dem AIDE-Zustand (Dienst) ───────────────────────────────────

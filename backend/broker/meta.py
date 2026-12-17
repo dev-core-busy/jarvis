@@ -147,8 +147,12 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         from backend.broker import fernzugang
         aktion = str(args.get("aktion", ""))
         audit_key = f"{op}:{aktion}"
-        # verwerfen stellt nur den bestaetigten Stand her – wie der Timer
-        if aktion != "verwerfen":
+        # verwerfen stellt nur den bestaetigten Stand her – wie der Timer.
+        # warnung_zuruecksetzen (nur broker.dienst_netze) nimmt nur die Meldung am
+        # Zahnrad weg – OHNE Code (Betreiberentscheid 2026-12-17, wie beim
+        # Ausgangsfilter): der Filter wirkt weiter, Journal und Audit behalten alles.
+        ohne_code = aktion == "verwerfen" or (op == "broker.dienst_netze" and aktion == "warnung_zuruecksetzen")
+        if not ohne_code:
             fehler = _nachweis(args, by, op, audit_key, peer)
             if fehler:
                 return fehler
@@ -158,13 +162,23 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         elif op == "broker.ssh_netze":
             erg = fernzugang.netze(aktion, str(args.get("netze", "")))
             info = f"netze={str(args.get('netze', ''))[:200]}" if aktion == "test" else ""
+        elif aktion == "warnung_zuruecksetzen":
+            # Zahnrad-Warnung "Zugriffe von ausserhalb der Freigabe" (Befunde
+            # dienst_fremd/dienst_gesperrt) zuruecksetzen – ohne Code (siehe oben),
+            # protokolliert im Broker-Audit und im Journal (B13 QUITTIERT).
+            from backend import ueberwachung
+            erg = ueberwachung.dienst_quittieren(by)
+            info = f"entfernt={erg.get('entfernt', 0)}"
         else:
             # Dienstports 80/443 (firewall.sh DIENST_NETZE); "eigene" ist die
-            # Adresse der Web-Sitzung fuer den Aussperr-Schutz
+            # Adresse der Web-Sitzung fuer den Aussperr-Schutz. "sperren" fehlt im
+            # Rumpf alter Oberflaechen – dann bleibt DIENST_SPERREN unveraendert.
+            sperren = args.get("sperren")
             erg = fernzugang.dienst_netze(aktion, str(args.get("netze", "")), str(args.get("modus", "")),
-                                          str(args.get("eigene", "")))
+                                          str(args.get("eigene", "")),
+                                          None if sperren is None else str(sperren))
             info = (f"netze={str(args.get('netze', ''))[:200]} modus={str(args.get('modus', ''))[:20]}"
-                    if aktion == "test" else "")
+                    f" sperren={str(sperren or '')[:200]}" if aktion == "test" else "")
         policy.audit(by, op, audit_key, "executed", rc=erg.get("rc"),
                      detail=str(erg.get("meldung", ""))[:200], info=info, peer=peer)
         return erg

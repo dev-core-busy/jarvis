@@ -21,8 +21,11 @@
  *      Muelleimer je Schluessel; keine Handbefehle mehr in der Anleitung.
  *  12. Dienst-Netze 80/443 (seit 2026-12-10): Feld und Wirkung aus dem Stand,
  *      fremde Quellen als Knopf (abgedeckte gesperrt), Warnungen nur beim
- *      Sperren, POST mit genau aktion/netze/modus/nachweis – die eigene Adresse
- *      setzt der SERVER, nie die Seite.
+ *      Sperren, POST mit genau aktion/netze/modus/sperren/nachweis – die eigene
+ *      Adresse setzt der SERVER, nie die Seite.
+ *  13. Gesperrte Netze und Zahnrad-Warnung zu 80/443 (seit 2026-12-17): Knopf
+ *      "Sperren" an fremden Netzen und an der Eingabe, Pills mit Muelleimer,
+ *      Warnung zuruecksetzen ohne Code (Betreiberentscheid 2026-12-17).
  */
 'use strict';
 const fs = require('fs');
@@ -338,8 +341,8 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     // Seit 2026-11-17 zusaetzlich der RDP-Schalter (window.RdpSchalter, Abschnitt 10),
     // seit 2026-11-29 die Fehlanmeldungen (Zustand der Ueberwachung + Zuruecksetzen, Abschnitt 11),
     // seit 2026-12-10 die Dienst-Netze (Abschnitt 12)
-    check('fernzugang.js ruft nur ssh/(status|haertung|netze|schluessel|fehlversuche-zuruecksetzen), dienst/netze, rdp(/status) und den Ueberwachungszustand',
-          ziele.length > 0 && ziele.every(z => /\/api\/(broker\/(ssh\/(status|haertung|netze|schluessel|fehlversuche-zuruecksetzen)|dienst\/netze|rdp(\/status)?)|system\/ueberwachung)['"]/.test(z)), ziele.join(' '));
+    check('fernzugang.js ruft nur ssh/(status|haertung|netze|schluessel|fehlversuche-zuruecksetzen), dienst/(netze|warnung-zuruecksetzen), rdp(/status) und den Ueberwachungszustand',
+          ziele.length > 0 && ziele.every(z => /\/api\/(broker\/(ssh\/(status|haertung|netze|schluessel|fehlversuche-zuruecksetzen)|dienst\/(netze|warnung-zuruecksetzen)|rdp(\/status)?)|system\/ueberwachung)['"]/.test(z)), ziele.join(' '));
 
     // Testschluessel: ECHTES ed25519-Paar, Fingerabdruck vom ECHTEN ssh-keygen
     const cp = require('child_process'), os = require('os'), nc = require('crypto');
@@ -750,10 +753,10 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     D2.getElementById('sec-dienst-test').click();
     await warte(20);
     const pd = s.aufrufe.find(a => a.pfad === DN);
-    check('POST mit genau aktion/netze/modus/nachweis (keine eigene Adresse von der Seite)',
+    check('POST mit genau aktion/netze/modus/sperren/nachweis (keine eigene Adresse von der Seite)',
           pd && pd.methode === 'POST' && pd.body.aktion === 'test' && pd.body.netze === '198.51.100.0/24'
-          && pd.body.modus === 'sperren' && pd.body.nachweis === '123456'
-          && Object.keys(pd.body).sort().join(',') === 'aktion,modus,nachweis,netze', pd && JSON.stringify(pd.body));
+          && pd.body.modus === 'sperren' && pd.body.nachweis === '123456' && pd.body.sperren === ''
+          && Object.keys(pd.body).sort().join(',') === 'aktion,modus,nachweis,netze,sperren', pd && JSON.stringify(pd.body));
     s.w.close();
 
     // ohne eigene Liste ist nichts begrenzt: keine Warnung zu den Web-Anmeldungen
@@ -795,6 +798,98 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
 
     s = await seite(dStand({ firewall_eingerichtet: false }));
     check('Paketfilter fehlt: Uebernehmen gesperrt', s.w.document.getElementById('sec-dienst-test').disabled === true);
+    s.w.close();
+
+    console.log('\n── 13. Gesperrte Netze und Zahnrad-Warnung (80/443)');
+    s = await seite(dStand({ dienst_sperren: '' }));
+    let D3 = s.w.document;
+    check('Positivkontrolle: Sperrliste, Sperrknopf an der Eingabe, Warnungsblock im Markup',
+          ['sec-dienst-sperren-liste', 'sec-dienst-netz-sperren', 'sec-dienst-zahnrad', 'sec-dienst-warn-weg',
+           'sec-dienst-warn-result'].every(id => !!D3.getElementById(id)));
+    check('leere Sperrliste: "Kein Netz gesperrt."', /Kein Netz gesperrt/.test(text(s.w, 'sec-dienst-sperren-liste')),
+          text(s.w, 'sec-dienst-sperren-liste'));
+    const sk = (n) => D3.querySelector('#sec-dienst-fremd [data-dienst-sperren="' + n + '"]');
+    const fk3 = (n) => D3.querySelector('#sec-dienst-fremd [data-dienst-dazu="' + n + '"]');
+    check('fremdes Netz hat neben "+" einen Knopf "Sperren"', !!sk('203.0.113.0/24') && /Sperren/.test(sk('203.0.113.0/24').textContent),
+          text(s.w, 'sec-dienst-fremd'));
+    const sweg = (n) => D3.querySelector('#sec-dienst-sperren-liste [data-dienst-sperr-weg="' + n + '"]');
+    if (sk('203.0.113.0/24')) sk('203.0.113.0/24').click();
+    check('Klick auf "Sperren": Netz als rote Pill mit Muelleimer, NICHT in der Freigabe',
+          !!sweg('203.0.113.0/24') && !!sweg('203.0.113.0/24').querySelector('.jv-ico-trash')
+          && D3.getElementById('sec-dienst-netze').value === '198.51.100.0/24', text(s.w, 'sec-dienst-sperren-liste'));
+    check('…der Eintrag in der Liste der fremden Zugriffe ist jetzt grau, "gesperrt", ohne Sperrknopf',
+          !!fk3('203.0.113.0/24') && fk3('203.0.113.0/24').disabled && /gesperrt/.test(fk3('203.0.113.0/24').textContent)
+          && !sk('203.0.113.0/24'), text(s.w, 'sec-dienst-fremd'));
+    check('…eigene Adresse liegt im gesperrten Netz: Warnung vor dem Aussperren',
+          /203\.0\.113\.7 liegt in einem gesperrten Netz/.test(text(s.w, 'sec-dienst-warnung')), text(s.w, 'sec-dienst-warnung'));
+    check('…und "noch nicht übernommen"', /Noch nicht übernommen/.test(text(s.w, 'sec-dienst-warnung')));
+    // Freigeben nimmt es aus der Sperrliste (beides zugleich waere ein Widerspruch)
+    const vk3 = D3.querySelector('#sec-dienst-vorschlaege [data-dienst-dazu="203.0.113.0/24"]');
+    if (vk3) vk3.click();
+    check('Freigeben eines gesperrten Netzes nimmt es aus der Sperrliste',
+          !sweg('203.0.113.0/24') && D3.getElementById('sec-dienst-netze').value === '198.51.100.0/24 203.0.113.0/24',
+          D3.getElementById('sec-dienst-netze').value + ' | ' + text(s.w, 'sec-dienst-sperren-liste'));
+    // Eingabezeile: "Sperren" statt "Hinzufügen"
+    D3.getElementById('sec-dienst-netz-neu').value = '203.0.113.50';
+    D3.getElementById('sec-dienst-netz-praefix').value = 'klein';
+    D3.getElementById('sec-dienst-netz-sperren').click();
+    check('Eingabe + "Sperren": in die Sperrliste, aus der Freigabe heraus',
+          !!sweg('203.0.113.0/24') && D3.getElementById('sec-dienst-netze').value === '198.51.100.0/24'
+          && D3.getElementById('sec-dienst-netz-neu').value === '', text(s.w, 'sec-dienst-sperren-liste'));
+    s.w.__prompt = '123456'; s.w.__confirm = true;
+    D3.getElementById('sec-dienst-test').click();
+    await warte(20);
+    const ps = s.aufrufe.find(a => a.pfad === DN);
+    check('POST traegt die Sperrliste', ps && ps.body.sperren === '203.0.113.0/24' && ps.body.netze === '198.51.100.0/24',
+          ps && JSON.stringify(ps.body));
+    s.w.close();
+
+    // Stand mit Sperrliste: Pill aus dem Stand, Muelleimer entfernt
+    s = await seite(dStand({ dienst_sperren: '203.0.113.0/24' }));
+    D3 = s.w.document;
+    check('Sperrliste aus dem Stand als Pill', !!sweg('203.0.113.0/24'), text(s.w, 'sec-dienst-sperren-liste'));
+    check('…ohne Aenderung kein "noch nicht übernommen"', !/Noch nicht übernommen/.test(text(s.w, 'sec-dienst-warnung')),
+          text(s.w, 'sec-dienst-warnung'));
+    if (sweg('203.0.113.0/24')) sweg('203.0.113.0/24').click();
+    check('Muelleimer entfernt die Sperre, danach "noch nicht übernommen"',
+          !sweg('203.0.113.0/24') && /Noch nicht übernommen/.test(text(s.w, 'sec-dienst-warnung')));
+    s.w.close();
+
+    // Zahnrad-Warnung zuruecksetzen
+    const UE3 = '/api/system/ueberwachung', DWZ = '/api/broker/dienst/warnung-zuruecksetzen';
+    const ueStand = {
+        ok: true, eingerichtet: true,
+        befunde: [{ id: 'dienst_fremd', art: 'dienst_fremd', stufe: 'warnung',
+                    werte: { anzahl: 7, netze: ['203.0.113.0/24', '198.51.100.0/24'], netze_gesamt: 3, zuletzt: 1765360000 } },
+                  { id: 'ssh', art: 'ssh_fehl', stufe: 'warnung', werte: { anzahl: 2, ip: '192.0.2.5', zuletzt: 1765360000 } }],
+        quittiert: { dienst_fremd: { zeit: 1765300000, wer: 'admin', anzahl: 3 } },
+    };
+    s = await seite(dStand(), { [UE3]: ueStand, [DWZ]: { ok: true, entfernt: 7, meldung: 'x' } });
+    D3 = s.w.document;
+    check('Befund dienst_fremd steht im Block mit Anzahl und Netzen (+Rest)',
+          /7 Zugriffe von außerhalb der Liste/.test(text(s.w, 'sec-dienst-zahnrad'))
+          && /203\.0\.113\.0\/24, 198\.51\.100\.0\/24 \+1/.test(text(s.w, 'sec-dienst-zahnrad')), text(s.w, 'sec-dienst-zahnrad'));
+    check('…SSH-Befund erscheint dort NICHT', !/192\.0\.2\.5/.test(text(s.w, 'sec-dienst-zahnrad')));
+    check('…Knopf sichtbar, letzte Ruecksetzung genannt',
+          sichtbar(s.w, 'sec-dienst-warn-weg') && /admin/.test(text(s.w, 'sec-dienst-warn-quittung')), text(s.w, 'sec-dienst-warn-quittung'));
+    s.w.__confirm = false;
+    D3.getElementById('sec-dienst-warn-weg').click();
+    await warte(10);
+    check('Rueckfrage abgelehnt -> kein POST', !s.aufrufe.some(a => a.pfad === DWZ));
+    s.w.__confirm = true; s.w.__prompt = null;      // eine Code-Abfrage wuerde hier abbrechen
+    D3.getElementById('sec-dienst-warn-weg').click();
+    await warte(20);
+    const pdw = s.aufrufe.find(a => a.pfad === DWZ);
+    check('POST ohne Code (keine Code-Abfrage)', pdw && pdw.methode === 'POST'
+          && Object.keys(pdw.body || {}).length === 0, pdw && JSON.stringify(pdw.body));
+    check('…Erfolgsmeldung mit Anzahl', /Warnung zurückgesetzt \(7 Zugriffe\)/.test(text(s.w, 'sec-dienst-warn-result')),
+          text(s.w, 'sec-dienst-warn-result'));
+    s.w.close();
+
+    s = await seite(dStand(), { [UE3]: { ok: true, eingerichtet: true, befunde: [], quittiert: {} } });
+    check('ohne Befund: "Keine Warnung", Knopf verborgen',
+          /Keine Warnung am Zahnrad/.test(text(s.w, 'sec-dienst-zahnrad')) && !sichtbar(s.w, 'sec-dienst-warn-weg'),
+          text(s.w, 'sec-dienst-zahnrad'));
     s.w.close();
 
     fertig();

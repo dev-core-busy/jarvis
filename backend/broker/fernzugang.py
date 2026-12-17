@@ -351,6 +351,7 @@ def status() -> dict:
         "netze": konf.get("SSH_NETZE", ""),
         "dienst_netze": konf.get("DIENST_NETZE", ""),
         "dienst_modus": "sperren" if konf.get("DIENST_NETZE_MODUS") == "sperren" else "mitschreiben",
+        "dienst_sperren": konf.get("DIENST_SPERREN", ""),
         "dienst_fremd": dienst_fremd(),
         "konten": konten,
         "zugang_moeglich": {m: any(k["anzahl"] > 0 and (k["art"] != "root" or m == "schluessel")
@@ -523,11 +524,14 @@ def _eigene_adresse(text: str) -> str:
         return ""
 
 
-def dienst_netze(aktion: str, liste: str = "", modus: str = "", eigene: str = "") -> dict:
+def dienst_netze(aktion: str, liste: str = "", modus: str = "", eigene: str = "",
+                 sperren: str | None = None) -> dict:
     """aktion: test | bestaetigen | verwerfen. ``liste`` leer = 80/443 aus allen
     Netzen. ``modus``: mitschreiben | sperren. ``eigene``: Adresse der Web-Sitzung,
-    die den Test ausloest – liegt sie beim Sperren nicht in der Freigabe, bricht
-    das Skript ab (rc 3)."""
+    die den Test ausloest – liegt sie beim Sperren nicht in der Freigabe oder in
+    einem gesperrten Netz, bricht das Skript ab (rc 3). ``sperren``: Netze, die
+    80/443 in JEDER Wirkung nicht erreichen (DIENST_SPERREN, seit 2026-12-17);
+    None = unveraendert lassen."""
     skript = ["bash", str(SKRIPTE / "firewall.sh")]
     laeuft = RUECKFALL_DIENST.is_file()
     umg = {"JARVIS_EIGENE_ADRESSE": _eigene_adresse(eigene)}
@@ -537,7 +541,13 @@ def dienst_netze(aktion: str, liste: str = "", modus: str = "", eigene: str = ""
             return {"ok": False, "meldung": "Nur IP-Adressen und Netze (z. B. 192.0.2.0/24) erlaubt."}
         if modus not in DIENST_MODI:
             return {"ok": False, "meldung": "Modus muss mitschreiben oder sperren sein."}
-        r = _lauf(skript + ["--dienst-netze-test", liste, modus, str(FRIST_S)], timeout=120, umgebung=umg)
+        argv = skript + ["--dienst-netze-test", liste, modus, str(FRIST_S)]
+        if sperren is not None:
+            sperren = str(sperren)[:2000]
+            if not _NETZ_ZEICHEN.match(sperren):
+                return {"ok": False, "meldung": "Nur IP-Adressen und Netze (z. B. 192.0.2.0/24) erlaubt."}
+            argv.append(sperren)
+        r = _lauf(argv, timeout=120, umgebung=umg)
         if r.returncode == 0:
             _frist_setzen("dienst", time.time() + FRIST_S)
         return _antwort(r)

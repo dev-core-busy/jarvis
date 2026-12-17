@@ -16,7 +16,15 @@
    SSH-Befund der Serverueberwachung (/api/system/ueberwachung, derselbe, den das
    Zahnrad zaehlt) mit Knopf "Warnung zuruecksetzen" – immer mit Freigabe-Code,
    den der BROKER prueft (broker.ssh_fehl_zuruecksetzen). Danach wird die
-   Zahnrad-Badge sofort nachgezogen (JarvisSettingsBtn.aktualisiere). */
+   Zahnrad-Badge sofort nachgezogen (JarvisSettingsBtn.aktualisiere).
+
+   Erlaubte Netze fuer die Weboberflaeche (seit 2026-12-17, Betreiber: "Bereiche
+   sperren wuerde Sinn machen"): neben der Freigabe eine Liste GESPERRTER Netze
+   (DIENST_SPERREN, gilt in jeder Wirkung) – Knopf "Sperren" an jedem fremden
+   Netz und an der Eingabezeile, Pills mit Muelleimer, im selben Test/Bestaetigen.
+   Dazu die Zahnrad-Warnung "Zugriffe von ausserhalb der Freigabe" mit Knopf
+   "Warnung zuruecksetzen" (OHNE Freigabe-Code, Betreiberentscheid 2026-12-17;
+   broker.dienst_netze warnung_zuruecksetzen). */
 (function () {
     'use strict';
 
@@ -121,6 +129,7 @@
         _fristBis: { haertung: 0, netze: 0, dienst: 0 },
         _dienstGeaendert: false,   // Eingabe der Dienst-Netze angefangen, noch nicht uebernommen
         _dienstNetze: [],          // Dienst-Netze im Helfer (normierte Texte, ohne die SSH-Netze)
+        _dienstSperren: [],        // gesperrte Netze fuer 80/443 (normierte Texte)
 
         onShow: function () { this._bind(); this._gezeigt = true; this.laden(); },
 
@@ -131,6 +140,7 @@
             function an(id, fn) { var el = $(id); if (el) el.addEventListener('click', fn); }
             an('sec-ssh-refresh', function () { self.laden(); });
             an('sec-ssh-fehl-weg', function () { self.fehlZuruecksetzen(); });
+            an('sec-dienst-warn-weg', function () { self.dienstWarnungZuruecksetzen(); });
             an('sec-ssh-h-test', function () { self.haertung('test'); });
             an('sec-ssh-h-ok', function () { self.haertung('bestaetigen'); });
             an('sec-ssh-h-weg', function () { self.haertung('verwerfen'); });
@@ -149,6 +159,7 @@
                 self._dienstGeaendert = true; self._dienstZeigen(self._stand || {});
             });
             an('sec-dienst-netz-add', function () { self.dienstEingabeHinzu(); });
+            an('sec-dienst-netz-sperren', function () { self.dienstEingabeHinzu(true); });
             var dNeu = $('sec-dienst-netz-neu');
             if (dNeu) dNeu.addEventListener('keydown', function (e) {
                 if (e.key === 'Enter') { e.preventDefault(); self.dienstEingabeHinzu(); }
@@ -158,9 +169,16 @@
                 var k = e.target.closest && e.target.closest('[data-dienst-weg]');
                 if (k) self.dienstWeg(k.getAttribute('data-dienst-weg'));
             });
+            var sListe = $('sec-dienst-sperren-liste');
+            if (sListe) sListe.addEventListener('click', function (e) {
+                var k = e.target.closest && e.target.closest('[data-dienst-sperr-weg]');
+                if (k) self.dienstSperreWeg(k.getAttribute('data-dienst-sperr-weg'));
+            });
             ['sec-dienst-vorschlaege', 'sec-dienst-fremd'].forEach(function (id) {
                 var box = $(id);
                 if (box) box.addEventListener('click', function (e) {
+                    var s = e.target.closest && e.target.closest('[data-dienst-sperren]');
+                    if (s) { if (!s.disabled) self.dienstSperren(s.getAttribute('data-dienst-sperren')); return; }
                     var k = e.target.closest && e.target.closest('[data-dienst-dazu]');
                     if (k && !k.disabled) self.dienstHinzu(k.getAttribute('data-dienst-dazu'));
                 });
@@ -213,8 +231,8 @@
             var self = this;
             var fehl = fetch('/api/system/ueberwachung', { headers: authHeaders() })
                 .then(function (r) { return r.ok ? r.json().catch(function () { return null; }) : null; })
-                .then(function (d) { self.fehlZeigen(d); })
-                .catch(function () { self.fehlZeigen(null); });
+                .then(function (d) { self.fehlZeigen(d); self.dienstWarnZeigen(d); })
+                .catch(function () { self.fehlZeigen(null); self.dienstWarnZeigen(null); });
             var stand = fetch('/api/broker/ssh/status', { headers: authHeaders() })
                 .then(function (r) { return r.json().catch(function () { return null; }); })
                 .then(function (d) { self.zeigen(d); })
@@ -290,6 +308,74 @@
                 });
         },
 
+        // ── Zahnrad-Warnung zu 80/443 (Befunde dienst_fremd/dienst_gesperrt) ──
+        dienstWarnZeigen: function (d) {
+            var box = $('sec-dienst-zahnrad');
+            var knopf = $('sec-dienst-warn-weg');
+            var quit = $('sec-dienst-warn-quittung');
+            if (!box) return;
+            var self = this, befunde = [];
+            if (d && d.ok && Array.isArray(d.befunde)) {
+                befunde = d.befunde.filter(function (b) {
+                    return b && (b.art === 'dienst_fremd' || b.art === 'dienst_gesperrt');
+                });
+            }
+            this._dienstWarn = befunde.reduce(function (n, b) { return n + (Number((b.werte || {}).anzahl) || 0); }, 0);
+            var zeilen;
+            if (!d || !d.ok) {
+                zeilen = [[T('security.ssh_fehl_unbekannt', 'Zustand der Serverüberwachung nicht abrufbar.'), 'warn']];
+            } else if (d.eingerichtet === false) {
+                zeilen = [[T('security.ssh_fehl_aus', 'Die Serverüberwachung ist auf diesem Server nicht eingerichtet.'), 'warn']];
+            } else if (befunde.length) {
+                zeilen = befunde.map(function (b) {
+                    var w = b.werte || {};
+                    // Netze stammen aus dem Kernel-Journal: Fremdtext, maskiert (esc unten)
+                    var netze = (Array.isArray(w.netze) ? w.netze : []).join(', ');
+                    var mehr = (Number(w.netze_gesamt) || 0) - (Array.isArray(w.netze) ? w.netze.length : 0);
+                    if (mehr > 0) netze += ' +' + mehr;
+                    return [(b.art === 'dienst_gesperrt'
+                        ? T('security.dienst_warn_gesperrt_n', '{n} abgewiesene Zugriffe von außerhalb der Liste in 24 Stunden, zuletzt {t}: {netze}')
+                        : T('security.dienst_warn_fremd_n', '{n} Zugriffe von außerhalb der Liste in 24 Stunden (zugelassen, mitgeschrieben), zuletzt {t}: {netze}'))
+                        .replace('{n}', String(Number(w.anzahl) || 0))
+                        .replace('{t}', self._datum(Number(w.zuletzt) || 0))
+                        .replace('{netze}', netze || '?'), 'warn'];
+                });
+            } else {
+                zeilen = [[T('security.dienst_warn_keine', 'Keine Warnung am Zahnrad zu Zugriffen auf die Weboberfläche.'), 'ok']];
+            }
+            box.innerHTML = zeilen.map(function (z) {
+                return '<div class="sec-ssh-zeile sec-ssh-' + z[1] + '"><span class="sec-ssh-v">' + esc(z[0]) + '</span></div>';
+            }).join('');
+            if (knopf) knopf.style.display = befunde.length ? '' : 'none';
+            // Juengste der beiden Quittungen
+            var q = null;
+            ['dienst_fremd', 'dienst_gesperrt'].forEach(function (k) {
+                var x = d && d.quittiert && d.quittiert[k];
+                if (x && x.zeit && (!q || Number(x.zeit) > Number(q.zeit))) q = x;
+            });
+            if (quit) {
+                quit.textContent = q
+                    ? T('security.dienst_warn_quittiert', 'Zuletzt zurückgesetzt am {t} von {wer}.')
+                        .replace('{t}', this._datum(Number(q.zeit) || 0))
+                        .replace('{wer}', String(q.wer || '?'))
+                    : '';
+            }
+        },
+
+        dienstWarnungZuruecksetzen: function () {
+            var n = this._dienstWarn || 0;
+            if (!window.confirm(T('security.dienst_warn_confirm',
+                'Warnung zu {n} Zugriffen von außerhalb der Liste zurücksetzen? Sie verschwindet am Zahnrad; wer danach wieder zugreift, erscheint sofort neu. Das Zurücksetzen wird protokolliert.')
+                .replace('{n}', String(n)))) return;
+            return this._senden('/api/broker/dienst/warnung-zuruecksetzen', {},
+                'sec-dienst-warn-result', 'sec-dienst-warn-weg', function () {
+                    try { if (window.JarvisSettingsBtn && window.JarvisSettingsBtn.aktualisiere) window.JarvisSettingsBtn.aktualisiere(); } catch (e) { /* Takt holt es nach */ }
+                }, function (d) {
+                    return T('security.dienst_warn_ok', 'Warnung zurückgesetzt ({n} Zugriffe).')
+                        .replace('{n}', String(Number(d.entfernt) || 0));
+                });
+        },
+
         // ── Anzeige ────────────────────────────────────────────────────────
         zeigen: function (d) {
             this._stand = d;
@@ -347,6 +433,7 @@
             if (!this._dienstGeaendert) {
                 var dM = $('sec-dienst-modus');
                 this._dienstNetze = String(d.dienst_netze || '').split(/\s+/).filter(Boolean);
+                this._dienstSperren = String(d.dienst_sperren || '').split(/\s+/).filter(Boolean);
                 if (dM) dM.value = d.dienst_modus === 'sperren' ? 'sperren' : 'mitschreiben';
             }
             this._dienstZeigen(d);
@@ -363,6 +450,7 @@
             var n = netzNormieren(text);
             if (!n) return false;
             if (this._dienstNetze.indexOf(n.text) < 0) this._dienstNetze.push(n.text);
+            this._dienstSperren = this._dienstSperren.filter(function (x) { return x !== n.text; });
             this._dienstGeaendert = true;
             this._dienstZeigen(this._stand || {});
             return true;
@@ -374,7 +462,35 @@
             this._dienstZeigen(this._stand || {});
         },
 
-        dienstEingabeHinzu: function () {
+        // Gesperrtes Netz: in jeder Wirkung zu. Steht es in der Freigabe, faellt
+        // es dort heraus – beides zugleich waere ein Widerspruch.
+        dienstSperren: function (text) {
+            var n = netzNormieren(text);
+            if (!n) return false;
+            if (this._dienstSperren.indexOf(n.text) < 0) this._dienstSperren.push(n.text);
+            this._dienstNetze = this._dienstNetze.filter(function (x) { return x !== n.text; });
+            this._dienstGeaendert = true;
+            this._dienstZeigen(this._stand || {});
+            return true;
+        },
+
+        dienstSperreWeg: function (text) {
+            this._dienstSperren = this._dienstSperren.filter(function (x) { return x !== text; });
+            this._dienstGeaendert = true;
+            this._dienstZeigen(this._stand || {});
+        },
+
+        // Liegt die Adresse/das Netz in einem gesperrten Netz?
+        _dienstGesperrt: function (netzOderIp) {
+            var ip = String(netzOderIp).split('/')[0];
+            var n = netzNormieren(netzOderIp);
+            return this._dienstSperren.some(function (x) {
+                var xn = netzNormieren(x);
+                return n && xn && n.praefix >= xn.praefix && enthaelt(x, ip);
+            });
+        },
+
+        dienstEingabeHinzu: function (sperren) {
             var feld = $('sec-dienst-netz-neu'), umfang = ($('sec-dienst-netz-praefix') || {}).value;
             var fehler = $('sec-dienst-netz-fehler');
             var roh = (feld && feld.value || '').trim();
@@ -382,10 +498,10 @@
             var meldung = '';
             if (!roh) meldung = '';
             else if (!n) meldung = T('security.ssh_netz_ungueltig', 'Keine gültige IPv4-Adresse: %s').replace('%s', roh);
-            else if (this._dienstNetze.indexOf(n.text) >= 0) meldung = T('security.ssh_netz_doppelt', 'Schon enthalten: %s').replace('%s', n.text);
+            else if ((sperren ? this._dienstSperren : this._dienstNetze).indexOf(n.text) >= 0) meldung = T('security.ssh_netz_doppelt', 'Schon enthalten: %s').replace('%s', n.text);
             if (fehler) { fehler.textContent = meldung; fehler.style.display = meldung ? '' : 'none'; }
             if (!n || meldung) return;
-            this.dienstHinzu(n.text);
+            if (sperren) this.dienstSperren(n.text); else this.dienstHinzu(n.text);
             if (feld) feld.value = '';
         },
 
@@ -426,6 +542,19 @@
                             + '<span class="sec-ssh-chip-hinweis">' + esc(T('security.dienst_chip_ssh', 'über SSH freigegeben')) + '</span></span>';
                     })).join('')
                     : '<span class="sec-ssh-leer">' + esc(T('security.dienst_netze_leer', 'Keine Einschränkung – die Weboberfläche ist aus allen Netzen erreichbar.')) + '</span>';
+            }
+            // Gesperrte Netze: Pills mit Muelleimer
+            var sbox = $('sec-dienst-sperren-liste');
+            if (sbox) {
+                sbox.innerHTML = this._dienstSperren.length
+                    ? this._dienstSperren.map(function (x) {
+                        return '<span class="sec-ssh-chip sec-dienst-chip-gesperrt"><code>' + esc(x) + '</code>'
+                            + '<button type="button" class="sec-ssh-chip-weg" data-dienst-sperr-weg="' + esc(x) + '" title="'
+                            + esc(T('security.ssh_entfernen', 'Entfernen')) + '" aria-label="'
+                            + esc(T('security.ssh_entfernen', 'Entfernen')) + ' ' + esc(x) + '">'
+                            + (window.JarvisIcons ? window.JarvisIcons.trash() : '') + '</button></span>';
+                    }).join('')
+                    : '<span class="sec-ssh-leer">' + esc(T('security.dienst_sperren_leer', 'Kein Netz gesperrt.')) + '</span>';
             }
             // Vorschlaege wie beim SSH-Helfer, aber als NETZE: die Weboberflaeche
             // benutzen alle Mitarbeiter, Einzeladressen waeren als Freigabe nutzlos.
@@ -487,15 +616,24 @@
             var modus = (($('sec-dienst-modus') || {}).value) || 'mitschreiben';
             if (box) {
                 if (fremd.length) {
+                    // Je Netz zwei Wege: freigeben (+) oder sperren
                     box.innerHTML = fremd.map(function (f) {
-                        var drin = self._dienstAbgedeckt(f.netz, d, true);
+                        var gesperrt = self._dienstGesperrt(f.netz);
+                        var drin = !gesperrt && self._dienstAbgedeckt(f.netz, d, true);
+                        var aus = drin || gesperrt;
                         var tag = '';
                         try { tag = new Date(f.zuletzt * 1000).toLocaleString(({ en: 'en-GB', fr: 'fr-FR', nl: 'nl-NL' }[window._lang] || 'de-DE')); } catch (e) { tag = ''; }
-                        return '<button type="button" class="sec-ssh-vorschlag" data-dienst-dazu="' + esc(f.netz) + '"'
-                            + (drin ? ' disabled' : '') + '><span class="sec-ssh-vs-netz">' + (drin ? '' : '+ ') + esc(f.netz) + '</span>'
+                        return '<span class="sec-dienst-fremd-zeile">'
+                            + '<button type="button" class="sec-ssh-vorschlag" data-dienst-dazu="' + esc(f.netz) + '"'
+                            + (aus ? ' disabled' : '') + '><span class="sec-ssh-vs-netz">' + (aus ? '' : '+ ') + esc(f.netz) + '</span>'
                             + '<span class="sec-ssh-vs-hinweis">'
                             + esc(T('security.dienst_fremd_zeile', '%n Zugriffe, zuletzt %d').replace('%n', f.anzahl).replace('%d', tag))
-                            + (drin ? ' · ' + esc(T('security.ssh_enthalten', 'enthalten')) : '') + '</span></button>';
+                            + (drin ? ' · ' + esc(T('security.ssh_enthalten', 'enthalten')) : '')
+                            + (gesperrt ? ' · ' + esc(T('security.dienst_gesperrt_marke', 'gesperrt')) : '') + '</span></button>'
+                            + (aus ? '' : '<button type="button" class="sec-btn sec-dienst-sperren-knopf" data-dienst-sperren="' + esc(f.netz) + '"'
+                                + ' title="' + esc(T('security.dienst_sperren_title', 'Dieses Netz für die Weboberfläche sperren')) + '">'
+                                + esc(T('security.dienst_sperren_knopf', 'Sperren')) + '</button>')
+                            + '</span>';
                     }).join('');
                 } else {
                     var leer = !(d && d.dienst_netze)
@@ -508,6 +646,11 @@
             }
             // Warnungen vor dem Sperren
             var warn = [];
+            if (d && d.deine_adresse && ipZuZahl(d.deine_adresse) && this._dienstGesperrt(d.deine_adresse)) {
+                warn.push(T('security.dienst_warn_deine_gesperrt',
+                    'Deine aktuelle Adresse %s liegt in einem gesperrten Netz – du wärst danach selbst ausgesperrt. Der Server lehnt das ab.')
+                    .replace('%s', d.deine_adresse));
+            }
             if (modus === 'sperren' && this._dienstListe().length) {
                 if (d && d.deine_adresse && ipZuZahl(d.deine_adresse) && !this._dienstAbgedeckt(d.deine_adresse, d)) {
                     warn.push(T('security.dienst_warn_deine',
@@ -532,7 +675,9 @@
             }
             var dGespeichert = String((d && d.dienst_netze) || '').split(/\s+/).filter(Boolean).join(' ');
             var mGespeichert = d && d.dienst_modus === 'sperren' ? 'sperren' : 'mitschreiben';
-            if (this._dienstNetze.join(' ') !== dGespeichert || (this._dienstNetze.length && modus !== mGespeichert))
+            var sGespeichert = String((d && d.dienst_sperren) || '').split(/\s+/).filter(Boolean).join(' ');
+            if (this._dienstNetze.join(' ') !== dGespeichert || (this._dienstNetze.length && modus !== mGespeichert)
+                || this._dienstSperren.join(' ') !== sGespeichert)
                 warn.push(T('security.ssh_ungespeichert', 'Noch nicht übernommen – zum Ausprobieren „Übernehmen (Test, 5 Min.)“ klicken.'));
             var wbox = $('sec-dienst-warnung');
             if (wbox) {
@@ -963,6 +1108,7 @@
             if (aktion === 'test') {
                 body.netze = this._dienstListe().join(' ');
                 body.modus = (($('sec-dienst-modus') || {}).value) === 'sperren' ? 'sperren' : 'mitschreiben';
+                body.sperren = this._dienstSperren.join(' ');
                 var frage = !body.netze
                     ? T('security.dienst_alle_confirm', 'Die Weboberfläche wird wieder aus allen Netzen erreichbar, es wird nichts mehr mitgeschrieben. Fortfahren?')
                     : (body.modus === 'sperren'
@@ -970,6 +1116,7 @@
                             'Die Weboberfläche ist danach nur noch aus diesen Netzen und den SSH-Netzen erreichbar:\n%s\n\nPrüfe von einem anderen Arbeitsplatz aus, ob die Anmeldung noch geht, und bestätige dann. Ohne Bestätigung gilt nach 5 Minuten wieder der vorherige Stand.')
                         : T('security.dienst_mitschreiben_confirm',
                             'Es kommt weiter jeder herein. Zugriffe von außerhalb dieser Netze werden ab jetzt mitgeschrieben:\n%s\n\nFortfahren?')).replace('%s', body.netze);
+                if (body.sperren) frage += '\n\n' + T('security.dienst_sperren_liste_confirm', 'Gesperrt (in jeder Wirkung): %s').replace('%s', body.sperren);
                 if (!window.confirm(frage)) return;
             }
             if (aktion === 'bestaetigen' && !window.confirm(T('security.dienst_ok_confirm',

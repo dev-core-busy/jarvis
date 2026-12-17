@@ -12346,10 +12346,11 @@ async def broker_ssh_status(request: Request, user: str = Depends(require_local_
 
 
 async def _broker_ssh_aktion(request: Request, user: str, op: str, felder: tuple,
-                             zusatz: dict | None = None) -> JSONResponse:
+                             zusatz: dict | None = None, optional: tuple = ()) -> JSONResponse:
     """Gemeinsamer Weg fuer SSH-Haertung, SSH-Netze und Dienst-Netze: Rumpf auf
     bekannte Felder beschraenken, Freigabe-Code nur durchreichen (der BROKER
-    prueft ihn). ``zusatz`` setzt der Server selbst, nie der Rumpf."""
+    prueft ihn). ``zusatz`` setzt der Server selbst, nie der Rumpf. ``optional``:
+    Felder, die nur weitergehen, wenn der Rumpf sie nennt (fehlt = unveraendert)."""
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
@@ -12362,6 +12363,9 @@ async def _broker_ssh_aktion(request: Request, user: str, op: str, felder: tuple
             "nachweis": str(body.get("nachweis") or "").strip()[:12]}
     for f in felder:
         args[f] = str(body.get(f) or "")[:2000]
+    for f in optional:
+        if f in body:
+            args[f] = str(body.get(f) or "")[:2000]
     args.update(zusatz or {})
     from backend import broker_client
     res = await broker_client.call(op, args, user=user, timeout=180)
@@ -12394,9 +12398,37 @@ async def broker_dienst_netze(request: Request, user: str = Depends(require_loca
     """Ports 80/443 nur aus benannten Netzen (Haertungsliste 47/59/120). Body:
     {aktion, netze, modus: mitschreiben|sperren, nachweis}; netze leer = aus allen
     Netzen. test -> bestaetigen, verwerfen ohne Code. Die Adresse DIESER Sitzung
-    geht als Aussperr-Schutz mit: beim Sperren muss sie in der Freigabe liegen."""
+    geht als Aussperr-Schutz mit: beim Sperren muss sie in der Freigabe liegen.
+    ``sperren`` (optional, seit 2026-12-17): Netze, die 80/443 in jeder Wirkung
+    nicht erreichen; fehlt das Feld, bleibt die Sperrliste unveraendert."""
     return await _broker_ssh_aktion(request, user, "broker.dienst_netze", ("netze", "modus"),
-                                    zusatz={"eigene": request.client.host if request.client else ""})
+                                    zusatz={"eigene": request.client.host if request.client else ""},
+                                    optional=("sperren",))
+
+
+@app.post("/api/broker/dienst/warnung-zuruecksetzen")
+async def broker_dienst_warnung_zuruecksetzen(request: Request, user: str = Depends(require_local_auth)):
+    """Zahnrad-Warnung zu Zugriffen auf die Weboberflaeche von ausserhalb der
+    Freigabe zuruecksetzen (Admin, ohne Freigabe-Code – Betreiberentscheid
+    2026-12-17, wie beim Ausgangsfilter). Ueber den Broker (``broker.dienst_netze``,
+    Aktion ``warnung_zuruecksetzen``), Befund und Ereignisse entfernt
+    ``ueberwachung.dienst_quittieren`` (Journal ``B13 QUITTIERT``, Broker-Audit)."""
+    args = {"aktion": "warnung_zuruecksetzen", "by": user, "nachweis": ""}
+    from backend import broker_client
+    res = await broker_client.call("broker.dienst_netze", args, user=user, timeout=90)
+    if not res.get("ok") and res.get("grund"):
+        return JSONResponse({"ok": False, "grund": res.get("grund"),
+                             "error": res.get("error", "")}, status_code=403)
+    if res.get("ok"):
+        # Die Badge sofort neu messen statt bis zum Ablauf des gemerkten Stands
+        _admin_badge_stand["ts"] = 0.0
+    try:
+        entfernt = max(0, int(res.get("entfernt") or 0))
+    except (TypeError, ValueError):
+        entfernt = 0
+    return JSONResponse({"ok": bool(res.get("ok")), "entfernt": entfernt,
+                         "meldung": res.get("meldung") or res.get("error", "")},
+                        status_code=200 if res.get("ok") else 409)
 
 
 @app.get("/api/broker/rdp/status")

@@ -720,7 +720,7 @@ def admin_pflicht(f: ast.AsyncFunctionDef) -> bool:
 
 for meth, pfad in (("get", "/api/broker/ssh/status"), ("post", "/api/broker/ssh/haertung"),
                    ("post", "/api/broker/ssh/netze"), ("post", "/api/broker/ssh/schluessel"),
-                   ("post", "/api/broker/dienst/netze"),
+                   ("post", "/api/broker/dienst/netze"), ("post", "/api/broker/dienst/warnung-zuruecksetzen"),
                    ("post", "/api/broker/ssh/fehlversuche-zuruecksetzen"),
                    ("get", "/api/broker/rdp/status"), ("post", "/api/broker/rdp")):
     f = routen.get((meth, pfad))
@@ -740,6 +740,14 @@ _zusatz = [k for n in _aufruf for k in n.keywords if k.arg == "zusatz"]
 check("Dienst-Netze: Op broker.dienst_netze, Felder aus dem Rumpf nur netze/modus",
       len(_aufruf) == 1 and isinstance(_aufruf[0].args[2], ast.Constant)
       and _aufruf[0].args[2].value == "broker.dienst_netze" and _felder == [("netze", "modus")], ast.dump(f)[:300] if f else None)
+_optional = [k for n in _aufruf for k in n.keywords if k.arg == "optional"]
+check("…gesperrte Netze nur als OPTIONALES Feld (fehlt = Sperrliste unveraendert)",
+      len(_optional) == 1 and ast.literal_eval(_optional[0].value) == ("sperren",))
+f = routen.get(("post", "/api/broker/dienst/warnung-zuruecksetzen"))
+_ops = [c for c in ast.walk(f) if isinstance(c, ast.Call) and ast.unparse(c.func).endswith("broker_client.call")] if f else []
+check("Zahnrad-Warnung zuruecksetzen: ueber broker.dienst_netze mit Aktion warnung_zuruecksetzen",
+      len(_ops) == 1 and isinstance(_ops[0].args[0], ast.Constant) and _ops[0].args[0].value == "broker.dienst_netze"
+      and "warnung_zuruecksetzen" in ast.unparse(f), ast.unparse(f)[:300] if f else None)
 check("…eigene Adresse aus request.client (zusatz), nicht aus dem Rumpf",
       len(_zusatz) == 1 and "request.client" in ast.unparse(_zusatz[0].value)
       and "eigene" in ast.unparse(_zusatz[0].value))
@@ -924,7 +932,7 @@ check("mitschreiben: ok, auch fuer eine fremde Web-Sitzung (sie kommt weiter her
 check("…Netze normiert, Wirkung gesetzt",
       konf("DIENST_NETZE") == "198.51.100.0/24 203.0.113.7/32" and konf("DIENST_NETZE_MODUS") == "mitschreiben",
       (konf("DIENST_NETZE"), konf("DIENST_NETZE_MODUS")))
-check("…Rueckfall-Datei haelt den ALTEN Stand (leer, leer)", RUECK_D.is_file() and RUECK_D.read_text() == "\n\n",
+check("…Rueckfall-Datei haelt den ALTEN Stand (leer, leer, leer)", RUECK_D.is_file() and RUECK_D.read_text() == "\n\n\n",
       RUECK_D.read_text() if RUECK_D.exists() else "")
 check("…eigener Timer mit --dienst-rueckfall, SSH-Timer unberuehrt",
       TM_D.is_file() and "--dienst-rueckfall" in TM_D.read_text() and "--on-active=300" in TM_D.read_text()
@@ -977,7 +985,7 @@ KONF.write_text('QUELLE=github\nSSH_NETZE="192.0.2.0/24"\nDIENST_NETZE="198.51.1
 fz.dienst_netze("test", "198.51.100.0/25", "sperren", eigene="192.0.2.5")
 fz.dienst_netze("test", "198.51.100.0/26", "sperren", eigene="192.0.2.5")
 check("zweiter Test: Rueckfall bleibt der URSPRUENGLICHE Stand",
-      RUECK_D.is_file() and RUECK_D.read_text() == "198.51.100.0/24\nmitschreiben\n", RUECK_D.read_text() if RUECK_D.exists() else "")
+      RUECK_D.is_file() and RUECK_D.read_text() == "198.51.100.0/24\nmitschreiben\n\n", RUECK_D.read_text() if RUECK_D.exists() else "")
 befehl = TM_D.read_text().split() if TM_D.exists() else []
 idx = befehl.index("--dienst-rueckfall") if "--dienst-rueckfall" in befehl else -1
 log_leeren()
@@ -1007,6 +1015,61 @@ check("leer = aus allen Netzen: 80/443 wieder allgemein, nichts protokolliert",
       r["ok"] and {"80", "443"} <= allgemein(nft_regeln()) and "nft-dienst-fremd" not in nft_regeln(), (r, allgemein(nft_regeln())))
 fz.dienst_netze("verwerfen")
 
+# Gesperrte Netze (DIENST_SPERREN, seit 2026-12-17): in jeder Wirkung, vor jeder Freigabe
+KONF.write_text('QUELLE=github\nSSH_NETZE="192.0.2.0/24"\n')
+log_leeren()
+r = fz.dienst_netze("test", "", "mitschreiben", eigene="192.0.2.50", sperren="203.0.113.0/24; reboot")
+check("Sperrliste: Steuerzeichen abgewiesen, Skript nicht aufgerufen", not r["ok"] and log() == "", r)
+r = fz.dienst_netze("test", "", "mitschreiben", eigene="192.0.2.50", sperren="203.0.113.9 203.0.113.0/24")
+regeln = nft_regeln()
+check("Sperrliste ohne Freigabeliste: ok, normiert in broker.conf",
+      r["ok"] and konf("DIENST_SPERREN") == "203.0.113.9/32 203.0.113.0/24", (r, konf("DIENST_SPERREN")))
+_sp = re.search(r"ip saddr \{ 203\.0\.113\.9/32, 203\.0\.113\.0/24 \} tcp dport \{ 80, 443 \} drop", regeln)
+_al = re.search(r"^\s*tcp dport \{[^}]*\b443\b[^}]*\} ct state new accept", regeln, re.M)
+check("…Regel verwirft 80/443 aus den gesperrten Netzen VOR dem allgemeinen Annehmen, ohne Protokollzeile",
+      _sp is not None and _al is not None and _sp.start() < _al.start()
+      and "log" not in regeln[_sp.start():_sp.end()], regeln)
+check("…22 bleibt unberuehrt (Sperre nur fuer 80/443)",
+      re.search(r"203\.0\.113\.0/24 \} tcp dport 22", regeln) is None)
+fz.dienst_netze("verwerfen")
+check("verwerfen: Sperrliste zurueck auf den bestaetigten Stand (leer)", (konf("DIENST_SPERREN") or "") == "",
+      konf("DIENST_SPERREN"))
+r = fz.dienst_netze("test", "198.51.100.0/24", "sperren", eigene="192.0.2.50", sperren="203.0.113.0/24")
+regeln = nft_regeln()
+_sp = re.search(r"ip saddr \{ 203\.0\.113\.0/24 \} tcp dport \{ 80, 443 \} drop", regeln)
+_fr = re.search(r"ip saddr \{ 198\.51\.100\.0/24, 192\.0\.2\.0/24 \} tcp dport \{ 80, 443 \} ct state new accept", regeln)
+check("mit Freigabe (sperren): Sperrregel steht VOR der Freigabe", r["ok"] and _sp and _fr and _sp.start() < _fr.start(),
+      (r, regeln))
+fz.dienst_netze("verwerfen")
+r = fz.dienst_netze("test", "", "mitschreiben", eigene="203.0.113.77", sperren="203.0.113.0/24")
+check("eigene Web-Sitzung in einem gesperrten Netz -> rc 3, auch bei 'mitschreiben', nichts bleibt",
+      not r["ok"] and r.get("rc") == 3 and (konf("DIENST_SPERREN") or "") == "" and not RUECK_D.exists(), r)
+r = fz.dienst_netze("test", "", "mitschreiben", eigene="::ffff:203.0.113.77", sperren="203.0.113.0/24")
+check("…auch als IPv4-gemappte Adresse erkannt", not r["ok"] and r.get("rc") == 3, r)
+KONF.write_text('QUELLE=github\nSSH_NETZE="192.0.2.0/24"\nDIENST_SPERREN="198.51.100.0/24"\n')
+r = fz.dienst_netze("test", "", "mitschreiben", eigene="192.0.2.50")
+check("ohne Feld sperren (alte Oberflaeche): Sperrliste bleibt unveraendert",
+      r["ok"] and konf("DIENST_SPERREN") == "198.51.100.0/24" and "198.51.100.0/24 } tcp dport { 80, 443 } drop" in nft_regeln(),
+      (r, konf("DIENST_SPERREN")))
+check("…Rueckfall-Datei haelt die alte Sperrliste in Zeile 3",
+      RUECK_D.is_file() and RUECK_D.read_text().split("\n")[2] == "198.51.100.0/24", RUECK_D.read_text() if RUECK_D.exists() else "")
+fz.dienst_netze("test", "", "mitschreiben", eigene="192.0.2.50", sperren="")
+check("…leere Sperrliste hebt die Sperre auf", (konf("DIENST_SPERREN") or "") == "" and "} drop" not in nft_regeln(), nft_regeln())
+befehl = TM_D.read_text().split() if TM_D.exists() else []
+idx = befehl.index("--dienst-rueckfall") if "--dienst-rueckfall" in befehl else -1
+if idx > 0:
+    subprocess.run(befehl[idx - 2:idx + 1], capture_output=True, text=True, timeout=60)
+check("Ablauf der Frist: Sperrliste zurueck", konf("DIENST_SPERREN") == "198.51.100.0/24" and not RUECK_D.exists(),
+      (konf("DIENST_SPERREN"), idx))
+# Rueckfall-Datei von VOR 2026-12-17 (zwei Zeilen): Sperrliste wird leer, kein Fehler
+RUECK_D.write_text("198.51.100.0/24\nmitschreiben\n")
+r = fz.dienst_netze("verwerfen")
+check("alte Rueckfall-Datei (2 Zeilen): verwerfen geht, Sperrliste leer",
+      r["ok"] and (konf("DIENST_SPERREN") or "") == "" and konf("DIENST_NETZE") == "198.51.100.0/24", (r, konf("DIENST_SPERREN")))
+KONF.write_text('QUELLE=github\nSSH_NETZE="192.0.2.0/24"\n')
+st = fz.status()
+check("Status nennt die Sperrliste (leer)", st.get("dienst_sperren") == "", st.get("dienst_sperren"))
+
 # Ueber meta.py: Code, Audit, eigene Adresse wird durchgereicht
 r = meta.behandeln("broker.dienst_netze", {"aktion": "test", "netze": "203.0.113.0/24", "modus": "mitschreiben", "by": "admin"})
 check("meta: ohne Code abgewiesen", r.get("grund") == "nachweis_fehlt" and not RUECK_D.exists(), r)
@@ -1022,6 +1085,33 @@ r = meta.behandeln("broker.dienst_netze", {"aktion": "test", "netze": "203.0.113
 check("meta: mit Code ok", r.get("ok") is True and RUECK_D.exists(), r)
 r = meta.behandeln("broker.dienst_netze", {"aktion": "verwerfen", "by": "admin"})
 check("meta: verwerfen ohne Code", r.get("ok") is True and not RUECK_D.exists(), r)
+freigabe.ZUSTAND.unlink(missing_ok=True)
+code = freigabe._code(schluessel, int(time.time() // freigabe.SCHRITT_S))
+r = meta.behandeln("broker.dienst_netze", {"aktion": "test", "netze": "", "modus": "mitschreiben",
+                                            "sperren": "203.0.113.0/24", "by": "admin", "nachweis": code})
+check("meta: Sperrliste wird durchgereicht", r.get("ok") is True and konf("DIENST_SPERREN") == "203.0.113.0/24", r)
+meta.behandeln("broker.dienst_netze", {"aktion": "verwerfen", "by": "admin"})
+# Zahnrad-Warnung zuruecksetzen: OHNE Code (Betreiberentscheid 2026-12-17), ruft
+# ueberwachung.dienst_quittieren – die Ausnahme gilt NUR fuer diese Aktion dieser Op
+from backend import ueberwachung as _ue
+_aufrufe = []
+_alt_dq = getattr(_ue, "dienst_quittieren", None)
+_ue.dienst_quittieren = lambda wer: (_aufrufe.append(wer), {"ok": True, "entfernt": 4, "meldung": "4 Zugriff(e)"})[1]
+try:
+    r = meta.behandeln("broker.dienst_netze", {"aktion": "warnung_zuruecksetzen", "by": "admin"})
+    check("meta: Warnung zuruecksetzen ohne Code, Konto weitergereicht",
+          r.get("ok") is True and r.get("entfernt") == 4 and _aufrufe == ["admin"], (r, _aufrufe))
+    _audit = [json.loads(z) for z in (SK / "audit.jsonl").read_text().splitlines() if z.strip()]
+    check("…im Broker-Audit protokolliert", any(a.get("key") == "broker.dienst_netze:warnung_zuruecksetzen"
+                                                 and a.get("decision") == "executed" for a in _audit))
+    for _op in ("broker.ssh_netze", "broker.ssh_haertung"):
+        r = meta.behandeln(_op, {"aktion": "warnung_zuruecksetzen", "by": "admin"})
+        check(f"…die Ausnahme gilt nicht fuer {_op} (ohne Code abgewiesen)", r.get("grund") == "nachweis_fehlt", r)
+    r = meta.behandeln("broker.dienst_netze", {"aktion": "test", "netze": "", "modus": "mitschreiben", "by": "admin"})
+    check("…Test der Dienst-Netze braucht weiter den Code", r.get("grund") == "nachweis_fehlt", r)
+finally:
+    if _alt_dq is not None:
+        _ue.dienst_quittieren = _alt_dq
 audit = [json.loads(z) for z in (SK / "audit.jsonl").read_text().splitlines() if z.strip()]
 check("Audit: Test mit Netzen und Wirkung, abgewiesener Versuch",
       any(a.get("op") == "broker.dienst_netze" and a.get("decision") == "executed"

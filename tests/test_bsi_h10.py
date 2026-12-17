@@ -312,6 +312,73 @@ _i_merk = _cfg.find("\nSETTINGS_VORHER_DA = ")
 _i_inst = _cfg.find("\nconfig = Config()")
 pruefe(0 < _i_merk < _i_inst, "config.py bestimmt SETTINGS_VORHER_DA VOR config = Config()")
 
+abschnitt("1h. Statusanzeige stellt die Loopback-Sperre HER, bevor sie misst")
+# Vorfall ECHT 2026-12-17: nftables-Tabellen ueberleben keinen Neustart; bis
+# zum ersten Sandbox-Lauf meldete die Anzeige "nicht vollstaendig
+# eingerichtet". Gemessen wird die REIHENFOLGE an der echten status()-Funktion
+# (Attrappen nur fuer die root-Teile, nie echtes nft).
+try:
+    from backend import sandbox_guard as GU
+except Exception as e:  # noqa: BLE001
+    abbruch(f"sandbox_guard nicht importierbar: {type(e).__name__}: {e}")
+_sicher_gu = {k: getattr(SG, k) for k in ("lo_sperre_sicherstellen", "lo_sperre_aktiv",
+                                          "netz_sperre_aktiv", "sandbox_benutzer")}
+_sicher_gu_eigen = {k: getattr(GU, k) for k in ("_uid", "_secrets_status")}
+_spur = []
+_nft = {"tabelle": False}
+
+
+def _sicherstellen(*a, **k):
+    _spur.append("sicherstellen")
+    if _nft.get("setzbar", True):
+        _nft["tabelle"] = True
+        return True, ""
+    return False, "Loopback-Sperre nicht setzbar: Probe"
+
+
+def _aktiv():
+    _spur.append("messen")
+    return _nft["tabelle"]
+
+
+try:
+    SG.lo_sperre_sicherstellen = _sicherstellen
+    SG.lo_sperre_aktiv = _aktiv
+    SG.netz_sperre_aktiv = lambda *a, **k: True
+    SG.sandbox_benutzer = lambda *a, **k: ("jarvis_sandbox", "")
+    GU._uid = lambda n: 997
+    GU._secrets_status = lambda: (True, [])
+    _sr2 = SANDKASTEN / "systemd-run-1h"
+    _sr2.write_text("")
+    _sr_alt, SG.SYSTEMD_RUN = SG.SYSTEMD_RUN, str(_sr2)
+    _bw_alt, LT.BWRAP = LT.BWRAP, str(_sr2)
+    try:
+        # Positivkontrolle: ohne Herstellen meldet die Messung die Tabelle als
+        # fehlend – sonst waere die Pruefung darunter trivial wahr.
+        pruefe(SG.status().get("lo_sperre") is False,
+               "Positivkontrolle: frisch nach Neustart misst die Anzeige 'Sperre fehlt'")
+        if SG.status().get("lo_sperre") is not False:
+            abbruch("Positivkontrolle 1h: Messung sieht die fehlende Sperre nicht")
+        _spur.clear()
+        st = GU.status()
+        pruefe("sicherstellen" in _spur and "messen" in _spur
+               and _spur.index("sicherstellen") < _spur.index("messen"),
+               "status() stellt die Sperre her, BEVOR sie gemessen wird", str(_spur))
+        pruefe(st.get("h10", {}).get("lo_sperre") is True and st.get("ok") is True,
+               "nach Neustart ohne Sandbox-Lauf: Anzeige meldet vollstaendig", str(st.get("h10", {}).get("lo_sperre")))
+        _nft.update(tabelle=False, setzbar=False)
+        st = GU.status()
+        pruefe(st.get("ok") is False and "Probe" in (st.get("lo_sperre_grund") or ""),
+               "Sperre nicht setzbar -> nicht ok, Grund steht in der Antwort", str(st.get("lo_sperre_grund")))
+    finally:
+        SG.SYSTEMD_RUN = _sr_alt
+        LT.BWRAP = _bw_alt
+finally:
+    for k, v in _sicher_gu.items():
+        setattr(SG, k, v)
+    for k, v in _sicher_gu_eigen.items():
+        setattr(GU, k, v)
+
 
 # ── 2. lauf_tmp.sandbox_befehl ──────────────────────────────────────────────
 abschnitt("2a. pflicht: kein stiller Rueckfall")

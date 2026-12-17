@@ -144,6 +144,13 @@ def status(live=False):
     wirksam, grund = _effektiv()
     uid = _uid(SBX_USER)
     locked, details = _secrets_status()
+    # Loopback-Sperre HERSTELLEN statt nur messen: nftables-Tabellen ueberleben
+    # keinen Neustart, und bis zum ersten Sandbox-Lauf meldete die Anzeige die
+    # Sandbox als "nicht vollstaendig eingerichtet" (ECHT 2026-12-17, nach dem
+    # Neustart um 09:24 ohne einen einzigen Lauf). Laeuft im Broker als root;
+    # hoechstens ein nft-Aufruf je Frist. Ohne root meldet die Funktion nur
+    # False – die Messung in _sg.status() sagt dann weiter "nicht messbar".
+    _lo_ok, lo_grund = _sg.lo_sperre_sicherstellen()
     st = {
         "active": bool(wirksam),
         "pflicht": True,
@@ -158,6 +165,8 @@ def status(live=False):
         "isolation": None,
         "h10": _sg.status(),
     }
+    if lo_grund:
+        st["lo_sperre_grund"] = lo_grund
     if live:
         st["isolation"] = _isolation()
     h = st["h10"]

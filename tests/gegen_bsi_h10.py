@@ -45,6 +45,7 @@ SH = "backend/tools/shell.py"
 AG = "backend/agent.py"
 JS = "frontend/js/security_incidents.js"
 HT = "frontend/settings.html"
+GU = "backend/sandbox_guard.py"
 
 PROBEN = [
     # ── sandbox_grenzen ──
@@ -158,6 +159,11 @@ PROBEN = [
      "                    and not exec_args.get('_sandbox_user')):\n", "                    ):\n"),
     ("Desktop/Browser fuer Domain-Benutzer offen", AG,
      "    \"desktop_control\", \"browser_control\", \"browser_cdp\",\n", ""),
+    # ── Statusanzeige (Vorfall ECHT 2026-12-17) ──
+    ("Status misst nur, stellt die Sperre nicht her", GU,
+     "    _lo_ok, lo_grund = _sg.lo_sperre_sicherstellen()\n", "    _lo_ok, lo_grund = True, \"\"\n"),
+    ("Grund der nicht setzbaren Sperre verschluckt", GU,
+     "        st[\"lo_sperre_grund\"] = lo_grund\n", "        pass\n"),
     # ── Oberflaeche ──
     ("Deaktivieren-Knopf wieder da", HT,
      "                                    <button type=\"button\" id=\"sec-sandbox-verify\" data-i18n=\"security.sandbox_verify\" class=\"sec-btn\">Isolation testen</button>\n",
@@ -178,7 +184,7 @@ PROBEN = [
      "        return v.split('{marke}').join(marke);\n", "        return v;\n"),
 ]
 
-DATEIEN = [SG, LT, OP, SH, AG, JS, HT,
+DATEIEN = [SG, LT, OP, SH, AG, JS, HT, GU,
            "tests/test_bsi_h10.py", "tests/test_bsi_h10_dispatch.py", "tests/test_bsi_h10_ui.js"]
 
 WAECHTER = [

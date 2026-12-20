@@ -6,6 +6,8 @@ schalten jeden in der Konfiguration des Baums stehenden Filter-Treiber
 (``filter.<name>.clean/smudge/process``) ab – auch aus einer eingebundenen Datei.
 Anlass: auf DEV nachgestellt (15.12.2026) – gehoert nur ``.git/config`` dem Dienst und
 der Ordner root, lief ein smudge-Filter bei ``git archive`` als root.
+Laesst sich die Konfiguration nicht lesen (git nicht startbar, Zeitgrenze), wirft
+``treiber_aus`` (fail-closed) – leer hiesse "kein Treiber".
 
 Sandkasten ohne root: der Pruefer gilt als Eigentuemer ("root"). Positivkontrolle: das
 nackte git fuehrt den Filter wirklich aus – sonst messen die Pruefungen nichts.
@@ -150,15 +152,37 @@ def _kein_git(*a, **k):
     raise FileNotFoundError("git")
 
 
-cs.subprocess.run = _kein_git
-try:
+def _haengt(*a, **k):
+    raise subprocess.TimeoutExpired(a[0] if a else "git", 30)
+
+
+# Fail-closed: eine unlesbare Konfiguration ist NICHT "kein Treiber" – sonst liefe das
+# folgende root-git mit den Treibern (z. B. include.path auf eine FIFO, die erst beim
+# zweiten Lesen antwortet).
+for titel, ersatz in (("git nicht startbar", _kein_git), ("Lesen haengt (Zeitgrenze)", _haengt)):
+    cs.subprocess.run = ersatz
     try:
-        erg = cs.treiber_aus(REPO)
-    except Exception as e:  # noqa: BLE001
-        erg = "WURF " + repr(e)
-finally:
-    cs.subprocess.run = _run
-check("git nicht startbar: keine Schalter, kein Wurf (der Aufruf danach scheitert selbst)", erg == [], erg)
+        try:
+            erg = cs.treiber_aus(REPO)
+        except cs.Fehler as e:
+            erg = "FEHLER " + str(e)
+        except Exception as e:  # noqa: BLE001
+            erg = "WURF " + repr(e)
+    finally:
+        cs.subprocess.run = _run
+    check(f"{titel}: treiber_aus wirft Fehler statt leerer Schalter (fail-closed)",
+          isinstance(erg, str) and erg.startswith("FEHLER "), erg)
+    cs.subprocess.run = ersatz
+    try:
+        try:
+            erg = cs._git("archive", "--format=tar", "HEAD", wurzel=REPO, umg=dict(cs._GIT_BASIS))
+        except cs.Fehler as e:
+            erg = "FEHLER " + str(e)
+        except Exception as e:  # noqa: BLE001
+            erg = "WURF " + repr(e)
+    finally:
+        cs.subprocess.run = _run
+    check(f"{titel}: _git laeuft nicht weiter", isinstance(erg, str) and erg.startswith("FEHLER "), erg)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL")

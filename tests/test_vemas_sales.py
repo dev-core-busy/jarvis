@@ -224,6 +224,39 @@ for w in ast.walk(lauf):
                 if any(x is laeufe[0] for x in ast.walk(w)) if laeufe else False:
                     im_sensibel = True
 pruefe(im_sensibel, "Lauf steht IN sensibel.anfrage(True) (nur interne Modelle)")
+
+
+def in_sensibel(ziel):
+    """Steht der Aufruf ``ziel`` in einem ``async with …anfrage(True)``?"""
+    for w in ast.walk(lauf):
+        if isinstance(w, ast.AsyncWith) and any(
+                isinstance(it.context_expr, ast.Call)
+                and getattr(it.context_expr.func, "attr", "") == "anfrage"
+                and it.context_expr.args and isinstance(it.context_expr.args[0], ast.Constant)
+                and it.context_expr.args[0].value is True for it in w.items):
+            if any(x is ziel for x in ast.walk(w)):
+                return True
+    return False
+
+
+# Review 2026-12-18: die Eingabepruefung sah die Gespraechsnotiz AUSSERHALB des
+# Merkmals – Treffer im Klartext ins Verstossprotokoll, Klassifikator ohne Riegel.
+sec = aufrufe(lauf, "_sec_inspect_user")
+pruefe(len(sec) >= 1, "Positivkontrolle: Eingabepruefung vorhanden", len(sec))
+pruefe(bool(sec) and all(in_sensibel(c) for c in sec),
+       "Eingabepruefung laeuft IN sensibel.anfrage(True)")
+
+# Fehlerantwort an den Client nennt nur die Art der Ausnahme, nie ihren Text.
+roh_e = []
+for h in ast.walk(lauf):
+    if isinstance(h, ast.ExceptHandler) and h.name:
+        for js in ast.walk(h):
+            if isinstance(js, ast.JoinedStr):
+                roh_e += [v for v in js.values if isinstance(v, ast.FormattedValue)
+                          and isinstance(v.value, ast.Name) and v.value.id == h.name]
+handler = [h for h in ast.walk(lauf) if isinstance(h, ast.ExceptHandler) and h.name]
+pruefe(bool(handler), "Positivkontrolle: Fehlerzweig mit benannter Ausnahme vorhanden")
+pruefe(not roh_e, "kein Ausnahmetext in Antwort/Journal des sensiblen Laufs", len(roh_e))
 dialog = [c for c in aufrufe(lauf, "ohne_dialog") if laeufe and any(x is laeufe[0] for x in ast.walk(c))]
 pruefe(bool(dialog), "Lauf geht durch wirkung.ohne_dialog (kein Schreiben ohne Bestaetigung)")
 actor = [kw.value for c in laeufe for kw in c.keywords if kw.arg == "actor"]

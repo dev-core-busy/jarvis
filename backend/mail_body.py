@@ -66,6 +66,15 @@ def text_zu_html(text: str) -> str:
     roh = (text or "").replace("\r\n", "\n").replace("\r", "\n")
     if not roh.strip():
         return ""
+    # Data Loss Protection VOR dem Umsetzen (Befund 2026-12-18): aus
+    # "Kennwort:\nGeheim99" wird sonst "<p>Kennwort:<br>Geheim99</p>", und im
+    # fertigen HTML sieht kein Muster mehr einen Wert. Hier laufen ALLE Wege
+    # durch, auf denen Text zu HTML wird (Antwort, Signatur, Zitat, Entwurf,
+    # Antwortformular des Add-ins). Einzige Ausnahme von "importiert nichts aus
+    # dem Projekt": backend.dlp braucht nur die Standardbibliothek – und fehlt
+    # es, scheitert das Umsetzen (kein HTML ohne Pruefung).
+    from backend import dlp as _dlp
+    roh = _dlp.text(roh, "mail")
     absaetze = re.split(r"\n[ \t]*\n", roh)
     aus = []
     for a in absaetze:

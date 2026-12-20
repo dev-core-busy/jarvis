@@ -672,5 +672,37 @@ for name, payload in GF.items():
     g = GG._decode_body(payload)
     check("Rechnung" in g and G not in g, "Q8 Gmail: " + name, g[:120])
 
+print("\n── 8. Sammelstelle des Versteckten: Abschneiden als eigenes Merkmal (2026-12-18) ──")
+# Gezaehlt wurde die ROHE Laenge, gekuerzt nach dem Glaetten: EIN Zeichen + mehr als
+# VERBORGEN_MAX Leerzeichen fuellten die Stelle, ``verborgen`` war danach kurz, und
+# der Laengenvergleich in ``_text_setzen`` sah nichts – alles spaeter Versteckte ging
+# ungesehen in eine Weiterleitung.
+VERST = '<div style="display:none">%s</div>'
+e = S._aus_html_direkt(V + VERST % "kurz versteckt")
+check("kurz versteckt" in e.verborgen and not e.verborgen_abgeschnitten,
+      "Positivkontrolle: kurzer versteckter Text, nichts abgeschnitten", repr(e)[:160])
+AUF = V + VERST % ("x" + " " * (S.VERBORGEN_MAX + 10)) + VERST % G
+e = S._aus_html_direkt(AUF)
+check(G not in e.verborgen and len(e.verborgen) < S.VERBORGEN_MAX,
+      "Positivkontrolle: der Fall ist hergestellt (verborgen kurz, Rest fehlt)", repr(e.verborgen)[:80])
+check(e.verborgen_abgeschnitten, "aufgefuellte Sammelstelle: Merkmal gesetzt")
+e = S._aus_html_direkt(V + VERST % ("a" * (S.VERBORGEN_MAX + 10)))
+check(e.verborgen_abgeschnitten, "ein einzelner zu langer Block: Merkmal gesetzt (gekuerzt nach dem Glaetten)")
+e = S._aus_html_direkt(V + "".join(VERST % ("b%d " % i * 50) for i in range(S.VERBORGEN_MAX // 200 + 5)))
+check(e.verborgen_abgeschnitten, "viele Bloecke ueber die Grenze: Merkmal gesetzt")
+# Durch den Kindprozess (ueber DIREKT_MAX) kommt das Merkmal mit
+gross_auf = AUF + "<p>Zeile</p>" * (S.DIREKT_MAX // 10)
+e = S.aus_html(gross_auf)
+check(len(gross_auf) > S.DIREKT_MAX and not e.zurueckgehalten and e.verborgen_abgeschnitten,
+      "Kindprozess reicht das Merkmal durch", repr(e)[:160])
+# _text_setzen: das Merkmal entscheidet ueber ``vollstaendig``, der rohe Rumpf bleibt
+n = MC.MailNachricht()
+MC._text_setzen(n, AUF, "Textteil")
+check(not n.vollstaendig, "_text_setzen: aufgefuellte Nachricht gilt als nicht vollstaendig")
+check(n.roh_html == AUF and n.roh_text == "Textteil", "_text_setzen: roher Rumpf fuer die Weiterleitungspruefung")
+n = MC.MailNachricht()
+MC._text_setzen(n, V + VERST % "kurz versteckt", "")
+check(n.vollstaendig, "Positivkontrolle: gewoehnliche Nachricht gilt als vollstaendig")
+
 print(f"\n{_ok} OK, {_fail} FAIL")
 sys.exit(1 if _fail else 0)

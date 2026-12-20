@@ -179,6 +179,15 @@ def _kuendigt_aktion_an(text: str) -> bool:
         return False
 
 
+def _ohne_ankuendigung(text: str) -> str:
+    """Kapselung um llm.ohne_ankuendigung; im Fehlerfall bleibt der Text unveraendert."""
+    try:
+        from backend.llm import ohne_ankuendigung
+        return ohne_ankuendigung(text)
+    except Exception:  # noqa: BLE001
+        return text
+
+
 # Nachfass-Hinweis, wenn die Endantwort eine Handlung nur ankuendigt (Vorfall
 # ECHT 2026-12-13: "Ich sende es nun als E-Mail-Anhang an …" ohne Aufruf von
 # email_senden). EINMAL je Lauf und MIT Werkzeugen – der Nachschlag fuer leere
@@ -187,14 +196,37 @@ def _kuendigt_aktion_an(text: str) -> bool:
 # Benutzers, und Aktionen mit Aussenwirkung legt das System weiter zur
 # Bestaetigung vor (Grundregel im System-Prompt). Eine Ankuendigung, die aus
 # Fremdtext stammt, wird damit nicht zum Auftrag.
+# Der Text behauptet NICHT, die Handlung sei unterblieben: die Erkennung sieht
+# nur den Schlusssatz, nicht ob ein frueherer Schritt sie schon erledigt hat –
+# "fuehre sie aus" ohne diese Pruefung koennte eine Mail doppelt senden
+# (Befund zu 8a825652).
 NACHFASS_ANKUENDIGUNG = (
-    "[Hinweis des Systems, keine Benutzernachricht] Deine letzte Antwort kuendigt "
-    "eine Handlung an, die in diesem Lauf NICHT ausgefuehrt wurde – es gab keinen "
-    "Werkzeugaufruf dazu. Gehoert die Handlung zum Auftrag des Benutzers, fuehre sie "
-    "JETZT mit dem passenden Werkzeug aus. Ist sie nicht noetig oder nicht moeglich, "
-    "antworte abschliessend und sage klar, was erledigt ist und was nicht. Kuendige "
-    "nichts erneut an, ohne es im selben Schritt auszufuehren."
+    "[Hinweis des Systems, keine Benutzernachricht] Deine letzte Antwort endet mit "
+    "der Ankuendigung einer Handlung, ohne dass in diesem Schritt ein Werkzeug "
+    "aufgerufen wurde. Pruefe anhand der bisherigen Werkzeugergebnisse dieses Laufs, "
+    "ob die Handlung bereits ausgefuehrt wurde – wenn ja, fuehre sie NICHT erneut aus, "
+    "sondern antworte abschliessend. Wenn nicht und sie zum Auftrag des Benutzers "
+    "gehoert, fuehre sie JETZT mit dem passenden Werkzeug aus. Ist sie nicht noetig "
+    "oder nicht moeglich, antworte abschliessend und sage klar, was erledigt ist und "
+    "was nicht. Kuendige nichts erneut an, ohne es im selben Schritt auszufuehren."
 )
+# Steht nach dem Nachfass-Aufruf an Stelle des Hinweises im Verlauf: der Hinweis
+# galt nur fuer diesen einen Schritt. Bliebe er stehen, laese das Modell in
+# spaeteren Schritten und Laeufen derselben Sitzung (chat_history wird
+# gespeichert) erneut "fuehre sie JETZT aus". Ein Platzhalter statt Loeschen,
+# damit die Rollen im Verlauf weiter abwechseln (model/user/model).
+NACHFASS_ERLEDIGT = (
+    "[Hinweis des Systems, keine Benutzernachricht] (Rueckfrage zu einer "
+    "angekuendigten Handlung – bereits beantwortet, nichts weiter zu tun.)"
+)
+
+
+def _nachfass_neutralisieren(inhalt) -> None:
+    """Ersetzt den Nachfass-Hinweis in einem Verlaufseintrag durch NACHFASS_ERLEDIGT."""
+    try:
+        inhalt.parts = [types.Part.from_text(text=NACHFASS_ERLEDIGT)]
+    except Exception:  # noqa: BLE001 – Verlaufspflege darf den Lauf nie abbrechen
+        pass
 from backend.skills.manager import SkillManager
 from backend.tools.memory import load_memory_context, load_selective_memory
 from backend.tools.memory import schreiben_gesperrt as _memory_schreiben_gesperrt
@@ -4144,17 +4176,23 @@ KRITISCH – Ausfuehrungs-Regeln:
                                       for p in response.parts if p.text]
                         if _ank_parts:
                             chat_history.append(types.Content(role="model", parts=_ank_parts))
-                    chat_history.append(types.Content(
-                        role="user", parts=[types.Part.from_text(text=NACHFASS_ANKUENDIGUNG)]))
+                    _nachfass_inhalt = types.Content(
+                        role="user", parts=[types.Part.from_text(text=NACHFASS_ANKUENDIGUNG)])
+                    chat_history.append(_nachfass_inhalt)
+                    # Im Verlaufsprotokoll bleibt der Hinweis woertlich stehen (es
+                    # protokolliert, was gesendet wurde, und ist kein Modellkontext).
                     _conv_messages.append({"role": "user", "content": NACHFASS_ANKUENDIGUNG})
-                    _stopped, response = await self._await_or_stop(self._llm_schritt(ws,
-                        model=self.current_model,
-                        system_prompt=system_prompt,
-                        contents=chat_history,
-                        tools=self._llm_tools,
-                        reasoning_effort=self.current_reasoning_effort,
-                        temperature=self.current_temperature,
-                    ))
+                    try:
+                        _stopped, response = await self._await_or_stop(self._llm_schritt(ws,
+                            model=self.current_model,
+                            system_prompt=system_prompt,
+                            contents=chat_history,
+                            tools=self._llm_tools,
+                            reasoning_effort=self.current_reasoning_effort,
+                            temperature=self.current_temperature,
+                        ))
+                    finally:
+                        _nachfass_neutralisieren(_nachfass_inhalt)
                     if _stopped:
                         await self._send_status(ws, "⏹️ Anfrage gestoppt")
                         break
@@ -5034,32 +5072,54 @@ KRITISCH – Ausfuehrungs-Regeln:
                     _nachgefasst = True
                     _log("Antwort kuendigt eine Handlung an, ohne sie auszufuehren – "
                          "fasse einmal mit Werkzeugen nach.")
-                    # Die Ankuendigung ist kein Ergebnis: sie verschwindet aus der
-                    # Ausgabe des Laufs (im LLM-Verlauf bleibt sie stehen).
+                    # Die Antwort wird VORGEMERKT, nicht verworfen (Befund zu
+                    # 8a825652: bis dahin blieb ohne Werkzeugaufruf im Nachfassen nur
+                    # dessen Satz uebrig, z. B. ohne die VEMAS-Forecast-Tabelle davor).
+                    _vorgemerkt = collected_texts[_n_texte_vorher:]
                     del collected_texts[_n_texte_vorher:]
                     _ank_parts = [types.Part.from_text(text=self._verlauf_text(p.text))
                                   for p in response.parts if p.text]
                     if _ank_parts:
                         chat_history.append(types.Content(role="model", parts=_ank_parts))
-                    chat_history.append(types.Content(
-                        role="user", parts=[types.Part.from_text(text=NACHFASS_ANKUENDIGUNG)]))
+                    _nachfass_inhalt = types.Content(
+                        role="user", parts=[types.Part.from_text(text=NACHFASS_ANKUENDIGUNG)])
+                    chat_history.append(_nachfass_inhalt)
                     _conv_messages.append({"role": "user", "content": NACHFASS_ANKUENDIGUNG})
-                    _stopped, response = await self._await_or_stop(
-                        self._llm_schritt(None,
-                            model=self.current_model,
-                            system_prompt=system_prompt,
-                            contents=[
-                                types.Content(
-                                    role="user",
-                                    parts=self._headless_user_parts(task_text),
-                                ),
-                                *chat_history,
-                            ],
-                            tools=self._llm_tools,
-                            reasoning_effort=self.current_reasoning_effort,
-                            temperature=self.current_temperature,
+                    try:
+                        _stopped, response = await self._await_or_stop(
+                            self._llm_schritt(None,
+                                model=self.current_model,
+                                system_prompt=system_prompt,
+                                contents=[
+                                    types.Content(
+                                        role="user",
+                                        parts=self._headless_user_parts(task_text),
+                                    ),
+                                    *chat_history,
+                                ],
+                                tools=self._llm_tools,
+                                reasoning_effort=self.current_reasoning_effort,
+                                temperature=self.current_temperature,
+                            )
                         )
-                    )
+                    finally:
+                        _nachfass_neutralisieren(_nachfass_inhalt)
+                    if (not _stopped and response is not None
+                            and any(p.function_call for p in (response.parts or []))):
+                        # Das Nachfassen fuehrt die Handlung aus: nur die
+                        # ankuendigenden Schlusssaetze fallen weg, Inhalt davor
+                        # (Tabelle, Auswertung) bleibt in der Ausgabe.
+                        _rest = list(_vorgemerkt)
+                        if _rest:
+                            _rest[-1] = _ohne_ankuendigung(_rest[-1])
+                        collected_texts.extend(t for t in _rest if t.strip())
+                    else:
+                        # Kein Werkzeugaufruf (oder Abbruch): die urspruengliche
+                        # Antwort bleibt vollstaendig. Ein Text des Nachfassens
+                        # kommt in der naechsten Runde DAZU – er sagt laut Hinweis,
+                        # was erledigt ist und was nicht; ohne Zuschauer (Cron,
+                        # Mail-Regel) ist genau das die Auskunft, die sonst fehlt.
+                        collected_texts.extend(_vorgemerkt)
                     if _stopped:
                         break
                     steps += 1

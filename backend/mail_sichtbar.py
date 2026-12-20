@@ -141,6 +141,12 @@ class Ergebnis:
     # Der entfernte Text selbst – NUR fuer Pruefungen im Server (Protokoll,
     # Ausgangspruefung einer Weiterleitung), nie fuer ein Modell.
     verborgen: str = ""
+    # Fiel versteckter Text weg, weil die Sammelstelle voll war (``VERBORGEN_MAX``)?
+    # Ein eigenes Merkmal (2026-12-18): die Laenge von ``verborgen`` sagt es nicht –
+    # gezaehlt wird beim Sammeln die ROHE Laenge, gekuerzt nach ``_glaetten``. Ein
+    # Zeichen plus VERBORGEN_MAX Leerzeichen fuellte die Stelle, wurde geglaettet
+    # kurz, und alles danach Versteckte ging ungesehen in eine Weiterleitung.
+    verborgen_abgeschnitten: bool = False
 
 
 def hinweis(e: "Ergebnis") -> str:
@@ -1953,6 +1959,7 @@ class _Leser(HTMLParser):
         self.weg = 0
         self.verborgen: list[str] = []
         self.verborgen_laenge = 0
+        self.verborgen_abgeschnitten = False
         # Zustand je PFAD: zwei Zellen derselben Tabelle mit denselben Attributen
         # sehen gleich aus. Ohne das prueft jede von tausend Zeilen eines
         # Newsletters jede Regel neu (gemessen 23 s statt 1 s).
@@ -2187,6 +2194,8 @@ class _Leser(HTMLParser):
         if n and self.verborgen_laenge < VERBORGEN_MAX:
             self.verborgen.append(text)
             self.verborgen_laenge += len(text)
+        elif n:
+            self.verborgen_abgeschnitten = True
 
 
 _FUELLER = re.compile("[\\s\u00a0\u00ad\u034f\u200b-\u200f\u2007\u2060\ufeff\u2800]+")
@@ -2232,7 +2241,9 @@ def _aus_html_direkt(html: str) -> Ergebnis:
             e.ungeprueft = True
         e.text, n = zeichen_saeubern(_glaetten("".join(leser.aus)))
         e.weg = leser.weg + n
-        e.verborgen = _glaetten(" ".join(leser.verborgen))[:VERBORGEN_MAX]
+        geglaettet = _glaetten(" ".join(leser.verborgen))
+        e.verborgen = geglaettet[:VERBORGEN_MAX]
+        e.verborgen_abgeschnitten = leser.verborgen_abgeschnitten or len(geglaettet) > VERBORGEN_MAX
     except Exception as f:  # noqa: BLE001
         # Wie bei abgelaufener Frist: KEIN Text (Befund Mythos 5.2, Q7,
         # 2026-12-14). Eine Ausnahme kann ein Absender herbeifuehren

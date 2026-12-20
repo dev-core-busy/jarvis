@@ -159,7 +159,9 @@ for roh in ("Ticket#2026082896000152", "SessionValidator#invoke:76", "GWC_IT_Tic
             "Version 2.4.1 vom 09.12.2026", "Ab#12345"[:7], "a1b2c3d4e5f6a7b8c9d0",
             # ohne Sonderzeichen: Bezeichner, Kennungen, base64-Stuecke – die Pflicht
             # zum Kennwort-Sonderzeichen ist die Grenze zum gewoehnlichen Wort
-            "Sommer2026Gruen", "Kw49Bericht2026", "aGVsbG8Xd29ybGQ1", "SAP4HanaUpgrade"):
+            "Sommer2026Gruen", "Kw49Bericht2026", "aGVsbG8Xd29ybGQ1", "SAP4HanaUpgrade",
+            # CSS-Farbangabe aus dem <style>-Block jeder Outlook-Mail (HTML-Pruefung, 2026-12-18)
+            "color:#0563C1;", "color:#954F72!important;"):
     pruefe(dlp.schwaerzen(roh)[1] == 0, "keine Kennwortform: %s" % roh)
 pruefe(dlp.schwaerzen("Kennwort: " + M)[1] == 0, "eine schon geschwaerzte Stelle ist kein neuer Treffer")
 gemeldet.clear()
@@ -191,6 +193,11 @@ ENGSTELLEN = [
     ("backend/mail_client.py", "MailClient.senden"),
     ("backend/mail_client.py", "MailClient.antworten"),
     ("backend/mail_client.py", "MailClient.weiterleiten"),
+    # HTML-Teil (2026-12-18): Text vor dem Umsetzen, Guertel am fertigen HTML,
+    # roher Rumpf + Text-Anhaenge vor einer Weiterleitung
+    ("backend/mail_body.py", "text_zu_html"),
+    ("backend/mail_client.py", "_dlp_html"),
+    ("backend/mail_client.py", "_weiterleiten_pruefstoff"),
     ("backend/tools/google_gmail.py", "_send_mail"),
     ("backend/tools/google_gmail.py", "_reply_mail"),
     ("backend/main.py", "_wa_bridge_request"),
@@ -358,7 +365,10 @@ _c.aktiver_kanal = ""
 _c.senden(["a@beispiel.de"], "Zugang", "Passwort: Sommer2026!")
 _ges = [x for x in _k.aufrufe if x[0] == "senden"]
 pruefe(bool(_ges) and "Sommer2026" not in repr(_ges), "MailClient.senden schickt geschwaerzt")
-_c.antworten("id0", "Kennwort: Sommer2026!", html="<p>pw=Sommer2026!</p>")
+try:
+    _c.antworten("id0", "Kennwort: Sommer2026!", html="<p>pw=Sommer2026!</p>")
+except mc.MailFehler:
+    pass   # verweigert statt gesendet: die Pruefung darunter meldet es (kein Absturz ohne Bilanz)
 _ant = [x for x in _k.aufrufe if x[0] == "antworten"]
 pruefe(bool(_ant) and "Sommer2026" not in repr(_ant), "MailClient.antworten schickt Text und HTML geschwaerzt")
 _verw = False
@@ -399,13 +409,163 @@ pruefe(not _weitergeleitet("<p>x</p>", sichtbar=lambda h: _ms.Ergebnis(zurueckge
        "Q14: zurueckgehaltene Mail (Text nicht pruefbar) wird nicht weitergeleitet")
 pruefe(not _weitergeleitet("<p>x</p>", sichtbar=lambda h: _ms.Ergebnis(text="Termin", gekuerzt=True)),
        "Q14: nur angelesene (gekuerzte) Mail wird nicht weitergeleitet")
-pruefe(not _weitergeleitet("<p>x</p>", sichtbar=lambda h: _ms.Ergebnis(text="Termin", verborgen="v" * _ms.VERBORGEN_MAX)),
-       "Q14: abgeschnittener versteckter Text gilt als nicht geprueft")
+pruefe(not _weitergeleitet("<p>x</p>", sichtbar=lambda h: _ms.Ergebnis(text="Termin", verborgen="v",
+                                                                       verborgen_abgeschnitten=True)),
+       "Q14: abgeschnittener versteckter Text (Merkmal der Sammelstelle) gilt als nicht geprueft")
 pruefe(_weitergeleitet("<p>x</p>", sichtbar=lambda h: _ms.Ergebnis(text="Termin", verborgen="v" * (_ms.VERBORGEN_MAX - 1))),
        "Positivkontrolle: versteckter Text knapp unter der Grenze gilt als geprueft")
+# Auffuellen (2026-12-18): EIN Zeichen + mehr als VERBORGEN_MAX Leerzeichen fuellten die
+# Sammelstelle; nach dem Glaetten war ``verborgen`` kurz, die Laengenpruefung griff nicht.
+# Der zweite versteckte Block traegt hier KEIN Kennwort – es haelt allein das Merkmal.
+_auf = ('<p>Termin morgen</p><div style="display:none">x' + " " * (_ms.VERBORGEN_MAX + 10)
+        + '</div><div style="display:none">intern weiter</div>')
+pruefe(not _weitergeleitet(_auf), "Q14b: aufgefuellte Sammelstelle – die Nachricht gilt als nicht geprueft")
 import dataclasses as _dc  # noqa: E402
 pruefe("vollstaendig" in {f.name for f in _dc.fields(mc.MailNachricht)}
        and not mc.MailNachricht().vollstaendig, "Q14: eine Nachricht ohne _text_setzen gilt als nicht geprueft")
+
+# ── Befund 2026-12-18: HTML-Teil einer ausgehenden Mail, Weiterleitung roh ─────
+print("[H1] HTML: Kennwort zwischen Auszeichnung")
+HW = "Sommer2026!"
+pruefe(not dlp.html_enthaelt("<p>Termin <b>morgen</b> um 10&nbsp;Uhr</p>", betrachter=""),
+       "Positivkontrolle: harmloses HTML ohne Treffer")
+pruefe(dlp.html_enthaelt("<p>Das Kennwort lautet " + HW + "</p>", betrachter=""),
+       "Positivkontrolle: Kennwort im Fliesstext eines HTML wird erkannt")
+for name, roh in (("Umbruch", "<p>Kennwort:<br>" + HW + "</p>"),
+                  ("Fettdruck", "<b>Kennwort:</b> " + HW),
+                  ("Wert in span", "Kennwort: <span>" + HW + "</span>"),
+                  ("&nbsp;", "Kennwort:&nbsp;" + HW),
+                  # Vorderer Teil unter 3 Zeichen: nur die zusammengefuegte Fassung sieht den Wert
+                  ("Wert zerteilt", "Kennwort: So<b>mmer2026!</b>"),
+                  ("Entitaeten", "Kennwort: &#83;ommer2026&#33;")):
+    pruefe(dlp.html_enthaelt(roh, betrachter=""), "html_enthaelt: %s (%r)" % (name, roh))
+_OUTLOOK = ('<html><head><meta name=Generator content="Microsoft Word 15"><style><!--\n'
+            'p.MsoNormal {margin:0cm; font-size:11.0pt; font-family:"Calibri",sans-serif;}\n'
+            'a:link, span.MsoHyperlink {mso-style-priority:99; color:#0563C1; text-decoration:underline;}\n'
+            '--></style></head><body lang=DE link="#0563C1"><p class=MsoNormal>Hallo,<o:p>&nbsp;</o:p></p>'
+            '<p>Ihr Token ist abgelaufen.</p><a href="https://www.beispiel.de/?utm=Mail&amp;id=Ab12!x">Web</a>'
+            '<img src="cid:image001.png@01DA1234.56789ABC"></body></html>')
+pruefe(not dlp.html_enthaelt(_OUTLOOK, betrachter=""), "kein Fehlalarm an einer gewoehnlichen Outlook-Mail")
+# Der Wert endet an Auszeichnung: Markup bleibt heil, "&" ohne Entitaet bleibt Wert
+t, n = dlp.schwaerzen("<p>Passwort: " + HW + "</p>", betrachter="")
+pruefe(n == 1 and t == "<p>Passwort: " + M + "</p>", "Wert endet vor '</p>' – Markup bleibt heil (%r)" % t)
+t, n = dlp.schwaerzen("<p>Kennwort:<br>" + HW + "</p>", betrachter="")
+pruefe("<br>" in t and "</p>" in t, "'<br>' und '</p>' werden nicht als Wert geschluckt (%r)" % t)
+# klein geschrieben: die Kennwortform (Gross+Klein+Ziffer+Sonderzeichen) traegt hier nicht mit
+t, n = dlp.schwaerzen("Kennwort: ab&cd1234x", betrachter="")
+pruefe(n == 1 and "cd1234" not in t, "'&' ohne Entitaet gehoert zum Wert (%r)" % t)
+
+# Laufzeit der HTML-Fassungen: linear (Faktor bei vierfacher Laenge, keine feste Sekundenzahl)
+import time as _time  # noqa: E402
+
+
+def _dauer(t):
+    a = _time.perf_counter()
+    dlp.html_fassungen(t)
+    return _time.perf_counter() - a
+
+
+for _name, _stueck in (("'<' ohne '>'", "<"), ("'<a' ohne '>'", "<a "), ("'&#' ohne ';'", "&#1")):
+    _k1 = min(_dauer(_stueck * 20000) for _ in range(3))
+    _k4 = min(_dauer(_stueck * 80000) for _ in range(3))
+    pruefe(_k4 <= max(_k1 * 8, 0.02), "html_fassungen linear bei %s (%.4f s -> %.4f s)" % (_name, _k1, _k4))
+
+print("[H2] Text wird VOR dem Umsetzen nach HTML geschwaerzt")
+try:
+    mb = importlib.import_module("backend.mail_body")
+except Exception as e:  # noqa: BLE001
+    abbruch("backend.mail_body nicht ladbar: %s" % e)
+pruefe(mb.text_zu_html("Hallo\nWelt") == "<p>Hallo<br>Welt</p>", "Positivkontrolle: Umsetzen wie bisher")
+_h = mb.text_zu_html("Hallo\nKennwort:\n" + HW + "\n\nGruss")
+pruefe(HW not in _h and M in _h and not dlp.html_enthaelt(_h, betrachter=""),
+       "text_zu_html: 'Kennwort:\\nW' landet nicht im HTML (%r)" % _h)
+_t, _h = mb.signatur_anhaengen("Kennwort:\n" + HW, {"text": "Gruss"}, "html")
+pruefe(HW not in _h and "Gruss" in _h, "signatur_anhaengen: HTML-Teil ohne Kennwort (%r)" % _h)
+
+print("[H3] Guertel am fertigen HTML (MailClient.antworten)")
+
+
+def _antworten_still(*a, **kw):
+    """Antworten; eine Verweigerung ist hier ein Messwert, kein Absturz ohne Bilanz."""
+    try:
+        _c.antworten(*a, **kw)
+    except mc.MailFehler:
+        pass
+
+
+_k.aufrufe.clear()
+_antworten_still("id5", "Hallo", html="<p><b>Hallo</b></p>")
+_ant = [x for x in _k.aufrufe if x[0] == "antworten"]
+pruefe(bool(_ant) and _ant[-1][2].get("html") == "<p><b>Hallo</b></p>",
+       "Positivkontrolle: harmloses HTML geht unveraendert hinaus")
+_k.aufrufe.clear()
+_antworten_still("id6", "Hallo zusammen", html="<p>Hallo zusammen</p><p>Kennwort:<br>" + HW + "</p>")
+_ant = [x for x in _k.aufrufe if x[0] == "antworten"]
+pruefe(bool(_ant) and HW not in repr(_ant) and _ant[-1][2].get("html") == mb.text_zu_html("Hallo zusammen"),
+       "Kennwort im Markup: HTML-Teil wird aus dem Textteil neu gebaut (%r)" % (_ant[-1:],))
+_k.aufrufe.clear()
+_alt_th = mb.text_zu_html
+mb.text_zu_html = lambda t: "<p>Kennwort:<br>" + HW + "</p>"
+_verw = False
+try:
+    _c.antworten("id7", "Hallo", html="<p>Kennwort:<br>" + HW + "</p>")
+except mc.MailFehler:
+    _verw = True
+finally:
+    mb.text_zu_html = _alt_th
+pruefe(_verw and not [x for x in _k.aufrufe if x[0] == "antworten"],
+       "laesst sich der HTML-Teil nicht saeubern, wird verweigert (fail-closed)")
+
+print("[H4] Weiterleiten: roher Rumpf und Text-Anhaenge")
+pruefe(_weitergeleitet("<p>Termin morgen</p><!-- Gruss -->"), "Positivkontrolle: harmloser Kommentar")
+for name, roh in (("HTML-Kommentar", "<p>Termin</p><!-- Kennwort: " + HW + " -->"),
+                  ("textarea", "<p>Termin</p><textarea>Kennwort: " + HW + "</textarea>"),
+                  ("title", "<html><head><title>Kennwort: " + HW + "</title></head><body>Termin</body></html>"),
+                  ("Adresse im href", '<p>Termin <a href="https://admin:' + HW + '@host.beispiel.de/">x</a></p>'),
+                  ("title-Attribut", '<p title="Kennwort: ' + HW + '">Termin</p>')):
+    pruefe(not _weitergeleitet(roh), "Weiterleiten verweigert: Kennwort im %s" % name)
+
+
+def _mit_anhang(anh, laden=True):
+    """Weitergeleitet? Original harmlos, Anhaenge ``[(name, bytes|None)]``."""
+    alt_lesen = _Kanal.__getattr__
+
+    def getattr_neu(self, op):
+        f = alt_lesen(self, op)
+        if op != "lesen":
+            return f
+
+        def g(*a, **kw):
+            n = f(*a, **kw)
+            n.anhaenge = [x[0] for x in anh]
+            if laden:
+                n.anhang_laden = lambda endungen: [x for x in anh if x[0].lower().endswith(tuple(endungen))]
+            return n
+        return g
+    _Kanal.__getattr__ = getattr_neu
+    try:
+        return _weitergeleitet("<p>Termin morgen</p>")
+    finally:
+        _Kanal.__getattr__ = alt_lesen
+
+
+pruefe(_mit_anhang([("notiz.txt", b"Termin morgen"), ("bild.png", b"\x89PNG")]),
+       "Positivkontrolle: harmlose Anhaenge werden weitergeleitet")
+pruefe(not _mit_anhang([("zugang.txt", ("password=" + HW).encode())]),
+       "Weiterleiten verweigert: Kennwort in einem Text-Anhang")
+pruefe(not _mit_anhang([("zugang.txt", None)]), "Weiterleiten verweigert: Text-Anhang nicht lesbar")
+pruefe(not _mit_anhang([("notiz.txt", b"x")], laden=False),
+       "Weiterleiten verweigert: Anhaenge vorhanden, Kanal kann sie nicht laden")
+# IMAP schickt nur den geprueften sichtbaren Text (``_Imap.weiterleiten``) – der rohe
+# Rumpf haelt dort nichts auf.
+_k.kanal = "imap"
+try:
+    pruefe(_weitergeleitet("<p>Termin</p><!-- Kennwort: " + HW + " -->"),
+           "IMAP: Kommentar im Original haelt die Weiterleitung nicht auf (geht nicht mit)")
+    pruefe(not _weitergeleitet('<p>Termin</p><div style="display:none">Neues Kennwort: ' + HW + '</div>'),
+           "IMAP: Kennwort im versteckten Text verhindert die Weiterleitung weiterhin (Q14)")
+finally:
+    _k.kanal = "test"
 
 print("[C4] Jira")
 try:

@@ -28,7 +28,7 @@ BROW = ROOT / "skills" / "browser_control" / "main.py"
 WAECHTER = ROOT / "tests" / "test_desktop_wirkung.py"
 
 _EINTRAG = ('    "desktop_control": _je_aktion(open_app=SHELL, type_text=SHELL,\n'
-            '                                  key_press=SHELL),\n')
+            '                                  key_press=SHELL, clipboard_set=SHELL),\n')
 
 # (Name, Datei, alt, neu)
 PROBEN = [
@@ -40,8 +40,8 @@ PROBEN = [
      "_je_aktion(open_app=SHELL, type_text=SHELL,",
      "_je_aktion(open_app=SHELL,"),
     ("key_press ohne Karte", "wirk",
-     "                                  key_press=SHELL),",
-     "                                  ),"),
+     "                                  key_press=SHELL, clipboard_set=SHELL),",
+     "                                  clipboard_set=SHELL),"),
     ("desktop_control fragt bei JEDER Aktion", "wirk", _EINTRAG,
      '    "desktop_control": SHELL,\n'),
     ("browser_control: Adresse mit '-' angenommen (Stand vor Q12)", "brow",

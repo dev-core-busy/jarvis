@@ -165,6 +165,14 @@ def main() -> int:
     pruefe("langer Text gilt als Antwort",
            not ist_nur_selbstgespraech("Ich werde erklaeren. " + "Fachtext. " * 90))
     pruefe("leerer Text ist keine Antwort", ist_nur_selbstgespraech(""))
+    # Review 2026-12-18: eine kurze, fertige Antwort mit Hoeflichkeitsfloskel am
+    # Ende ist eine Antwort, kein Selbstgespraech (sonst ueberfluessiger Nachschlag).
+    pruefe("Antwort mit 'Lass mich wissen, ob …' gilt als Antwort",
+           not ist_nur_selbstgespraech("Der Server laeuft wieder. Lass mich wissen, ob du weitere Details brauchst."))
+    pruefe("Antwort mit 'Let me know …' gilt als Antwort",
+           not ist_nur_selbstgespraech("The server is back up. Let me know whether you need more."))
+    pruefe("Floskel hebt eine echte Absicht davor NICHT auf",
+           ist_nur_selbstgespraech("Ich werde jetzt die Datei schreiben. Lass mich wissen, ob das passt."))
 
     abschnitt("6) Verdrahtung im Provider und im Agenten")
     llm_src = (ROOT / "backend" / "llm.py").read_text(encoding="utf-8")

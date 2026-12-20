@@ -231,6 +231,12 @@ def ist_nur_selbstgespraech(text: str) -> bool:
     t = text.strip()
     if len(t) > 700:            # ausfuehrlicher Text ist im Zweifel eine Antwort
         return False
+    # Hoeflichkeitsfloskeln ("Lass mich wissen, ob …", "let me know") sind keine
+    # Absicht, sondern ein Angebot – sonst holte eine kurze, fertige Antwort mit
+    # dieser Schlusszeile einen ueberfluessigen Nachschlag (Review 2026-12-18).
+    t = _ANK_FLOSKEL.sub(" ", t).strip()
+    if not t:
+        return False
     muster = (
         r"ich (werde|muss|kann|sollte|schreibe|erstelle|analysiere|pruefe|prüfe)\b",
         r"lass (mich|uns)\b", r"aber warte\b", r"warte\b.*\bich\b",
@@ -284,13 +290,61 @@ _ANK_MUSTER = (
 _ANK_SPERRE = re.compile(
     r"\b(nicht|kein\w*|nichts|sobald|falls|wenn|auf\s+wunsch|bei\s+bedarf|"
     r"not|no|once|if|when)\b", re.I)
+# "ob"/"whether" stehen bewusst NICHT in der Sperre: "Ich pruefe jetzt, ob die
+# Datei existiert / ob du Zugriff hast" ist eine echte Ankuendigung. Die
+# Fehltreffer mit "ob" aus dem Befund zu 8a825652 ("Lass mich wissen, ob …",
+# "Let me know whether …") faengt _ANK_FLOSKEL ueber das Verb davor.
+# Schlussfloskeln, die nach Handlung KLINGEN, aber keine offene Zusage sind:
+# sie warten auf den Benutzer oder versprechen Bereitschaft (Befund zu
+# 8a825652: "Lass mich wissen, ob …", "Let me know whether …", "Ich stehe jetzt
+# fuer Rueckfragen bereit.", "Ich werde die Entwicklung im Blick behalten.",
+# "Ich melde mich gleich wieder."). Ein Satz mit einer davon zaehlt nicht.
+# "bereit"/"zur Verfuegung" nur hinter "stehe": "Ich stelle dir die Datei
+# jetzt zur Verfuegung" IST eine Ankuendigung.
+_ANK_FLOSKEL = re.compile(
+    r"\blass\w*\s+(?:es\s+)?mich\s+(?:\w+\s+){0,2}?wissen\b"
+    r"|\b(?:gib|gebt|geben\s+sie)\s+mir\s+(?:\w+\s+){0,2}?bescheid\b"
+    r"|\bsag\w*\s+(?:mir\s+)?(?:\w+\s+){0,2}?bescheid\b"
+    r"|\bmelde\w*\s+mich\b|\bmich\s+(?:\w+\s+){0,3}?melden\b"
+    r"|\bstehe\b[^.!?\n]{0,80}?\b(?:bereit|zur\s+verf(?:ü|ue)gung)\b"
+    r"|\bim\s+(?:blick|auge)\b|\bauf\s+dem\s+laufenden\b"
+    r"|\bweiter\s*(?:zu\s*)?helfen\b|\bweiterhelfe\b"
+    r"|\blet\s+me\s+know\b|\bkeep\s+(?:an\s+eye|you\s+(?:posted|updated))\b"
+    r"|\bget\s+back\s+to\s+you\b|\bi'?m\s+(?:here|available)\b"
+    r"|\bi\s+am\s+(?:here|available)\b|\b(?:happy|glad)\s+to\s+help\b",
+    re.I)
+
+
+def _saetze_mit_pos(text: str) -> list:
+    """Alle Saetze als (Anfang im Text, Satz ohne Markdown-Zeichen am Rand)."""
+    out = []
+    pos = 0
+    for m in list(re.finditer(r"(?<=[.!?])\s+|\n+", text)) + [None]:
+        ende = m.start() if m else len(text)
+        satz = text[pos:ende].strip().strip(" \t*_`#>-•")
+        if satz:
+            out.append((pos, satz))
+        if m:
+            pos = m.end()
+    return out
 
 
 def _letzte_saetze(text: str, anzahl: int = 2) -> list:
     """Die letzten ``anzahl`` Saetze ohne Markdown-Zeichen am Rand."""
-    roh = re.split(r"(?<=[.!?])\s+|\n+", text.strip())
-    saetze = [s.strip(" \t*_`#>-•") for s in roh]
-    return [s for s in saetze if s][-anzahl:]
+    return [s for _p, s in _saetze_mit_pos(text.strip())][-anzahl:]
+
+
+def _satz_kuendigt_an(satz: str) -> bool:
+    """True, wenn EIN Satz eine offene Handlung ankuendigt (s. kuendigt_aktion_an)."""
+    if satz.endswith("?") or _ANK_SPERRE.search(satz) or _ANK_FLOSKEL.search(satz):
+        return False
+    for muster in _ANK_MUSTER:
+        for m in muster.finditer(satz):
+            verb = (m.groupdict().get("v") or "").lower()
+            if verb in _ANK_KEINE_HANDLUNG:
+                continue
+            return True
+    return False
 
 
 def kuendigt_aktion_an(text: str) -> bool:
@@ -299,20 +353,30 @@ def kuendigt_aktion_an(text: str) -> bool:
     Beispiele fuer True: "Ich sende es nun an …", "Jetzt erstelle ich die
     Tabelle.", "Ich werde die Mail verschicken.", "Let me check that."
     False: "Ich habe die Mail gesendet.", "Soll ich sie senden?", "Ich sende
-    sie, sobald du die Adresse nennst.", "Ich kann sie dir auch schicken."
+    sie, sobald du die Adresse nennst.", "Ich kann sie dir auch schicken.",
+    "Lass mich wissen, ob du mehr brauchst.", "Let me know whether …",
+    "Ich melde mich gleich wieder.", "Ich stehe jetzt fuer Rueckfragen bereit."
     """
     if not text or not text.strip():
         return False
-    for satz in _letzte_saetze(text):
-        if satz.endswith("?") or _ANK_SPERRE.search(satz):
-            continue
-        for muster in _ANK_MUSTER:
-            for m in muster.finditer(satz):
-                verb = (m.groupdict().get("v") or "").lower()
-                if verb in _ANK_KEINE_HANDLUNG:
-                    continue
-                return True
-    return False
+    return any(_satz_kuendigt_an(s) for s in _letzte_saetze(text))
+
+
+def ohne_ankuendigung(text: str) -> str:
+    """Der Text ohne die ankuendigenden Schlusssaetze (Rest unveraendert).
+
+    Fuer den Weg ohne Oberflaeche: endet eine Antwort mit Inhalt (Tabelle,
+    Auswertung) und einer Ankuendigung, die das Nachfassen dann ausfuehrt,
+    bleibt der Inhalt stehen und nur die Ankuendigung faellt weg. Ohne Treffer
+    kommt der Text unveraendert zurueck.
+    """
+    if not text or not text.strip():
+        return text
+    roh = text.strip()
+    for pos, satz in _saetze_mit_pos(roh)[-2:]:
+        if _satz_kuendigt_an(satz):
+            return roh[:pos].rstrip()
+    return text
 
 
 # ═══════════════════════════════════════════════════════════════════

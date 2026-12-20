@@ -119,6 +119,15 @@ PROBEN = [
      "        pass\n"),
     ("Abschneidehoehe fest 1 px", S, "    schwelle = max(1.01, em * 0.5)\n", "    schwelle = 1.01\n"),
     ("SVG-Text sichtbar", S, ' or self.offen.get("svg"):\n', ":\n"),
+    # 2026-12-18: Abschneiden der Sammelstelle als eigenes Merkmal
+    ("Sammelstelle merkt volles Sammeln nicht", S,
+     "        elif n:\n            self.verborgen_abgeschnitten = True\n", ""),
+    ("geglaettete Ueberlaenge nicht gemerkt", S,
+     " or len(geglaettet) > VERBORGEN_MAX\n", "\n"),
+    ("Merkmal nicht an die Nachricht gereicht", C,
+     " or e.verborgen_abgeschnitten)", ")"),
+    ("roher Rumpf nicht an der Nachricht", C,
+     '    n.roh_html, n.roh_text = str(html or ""), str(text or "")\n', ""),
 ]
 
 if sys.argv[1:]:

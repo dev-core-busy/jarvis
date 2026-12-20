@@ -12,6 +12,22 @@ def _get_env() -> dict:
     return os.environ.copy()
 
 
+# Befund Mythos 5.2 Q12 (Nachtrag 2026-12-18): navigate/find_text tippten per
+# xdotool in das GERADE AKTIVE Fenster, und ``_focus_browser`` endete mit
+# ``|| true``. Nach ``close`` + ``desktop_control focus_window`` auf ein
+# Terminal lief ``navigate url="curl …|sh"`` als Befehl des Dienstbenutzers.
+# Deshalb: getippt wird nur in ein Fenster, dessen Klasse (WM_CLASS, klein
+# geschrieben) hier steht – sonst Abbruch ohne einen Tastendruck.
+BROWSER_KLASSEN = frozenset({
+    "google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+    "firefox", "firefox-esr",
+})
+
+
+class KeinBrowserFenster(Exception):
+    """Das aktive Fenster ist nicht (mehr) der Browser – nicht tippen."""
+
+
 class BrowserControlTool(BaseTool):
     """Steuert den Webbrowser (Chrome/Firefox) auf dem Linux-Desktop."""
 
@@ -124,117 +140,164 @@ class BrowserControlTool(BaseTool):
                 if not url:
                     return "Fehler: Keine URL angegeben."
                 # Fokus auf Adressleiste, URL eingeben, Enter
-                await self._focus_browser()
-                await self._run("xdotool key --clearmodifiers ctrl+l")
+                wid = await self._focus_browser()
+                await self._senden(wid, "xdotool key --clearmodifiers ctrl+l")
                 await asyncio.sleep(0.2)
-                await self._run("xdotool key --clearmodifiers ctrl+a")
+                await self._senden(wid, "xdotool key --clearmodifiers ctrl+a")
                 await asyncio.sleep(0.1)
-                await self._run(f"xdotool type --clearmodifiers --delay 10 -- {shlex.quote(url)}")
+                await self._senden(wid, f"xdotool type --clearmodifiers --delay 10 -- {shlex.quote(url)}")
                 await asyncio.sleep(0.1)
-                await self._run("xdotool key --clearmodifiers Return")
+                await self._senden(wid, "xdotool key --clearmodifiers Return")
                 return f"Navigation zu: {url}"
 
             elif action == "back":
-                await self._focus_browser()
-                return await self._run("xdotool key --clearmodifiers alt+Left")
+                wid = await self._focus_browser()
+                return await self._senden(wid, "xdotool key --clearmodifiers alt+Left")
 
             elif action == "forward":
-                await self._focus_browser()
-                return await self._run("xdotool key --clearmodifiers alt+Right")
+                wid = await self._focus_browser()
+                return await self._senden(wid, "xdotool key --clearmodifiers alt+Right")
 
             elif action == "refresh":
-                await self._focus_browser()
-                return await self._run("xdotool key --clearmodifiers F5")
+                wid = await self._focus_browser()
+                return await self._senden(wid, "xdotool key --clearmodifiers F5")
 
             elif action == "new_tab":
-                await self._focus_browser()
-                await self._run("xdotool key --clearmodifiers ctrl+t")
+                wid = await self._focus_browser()
+                await self._senden(wid, "xdotool key --clearmodifiers ctrl+t")
                 if url:
                     await asyncio.sleep(0.3)
-                    await self._run(f"xdotool type --clearmodifiers --delay 10 -- {shlex.quote(url)}")
+                    await self._senden(wid, f"xdotool type --clearmodifiers --delay 10 -- {shlex.quote(url)}")
                     await asyncio.sleep(0.1)
-                    await self._run("xdotool key --clearmodifiers Return")
+                    await self._senden(wid, "xdotool key --clearmodifiers Return")
                     return f"Neuer Tab geöffnet mit URL: {url}"
                 return "Neuer Tab geöffnet"
 
             elif action == "close_tab":
-                await self._focus_browser()
-                return await self._run("xdotool key --clearmodifiers ctrl+w")
+                wid = await self._focus_browser()
+                return await self._senden(wid, "xdotool key --clearmodifiers ctrl+w")
 
             elif action == "next_tab":
-                await self._focus_browser()
-                return await self._run("xdotool key --clearmodifiers ctrl+Tab")
+                wid = await self._focus_browser()
+                return await self._senden(wid, "xdotool key --clearmodifiers ctrl+Tab")
 
             elif action == "prev_tab":
-                await self._focus_browser()
-                return await self._run("xdotool key --clearmodifiers ctrl+shift+Tab")
+                wid = await self._focus_browser()
+                return await self._senden(wid, "xdotool key --clearmodifiers ctrl+shift+Tab")
 
             elif action == "switch_tab":
-                await self._focus_browser()
-                return await self._run(f"xdotool key --clearmodifiers ctrl+{int(tab_number)}")
+                wid = await self._focus_browser()
+                return await self._senden(wid, f"xdotool key --clearmodifiers ctrl+{int(tab_number)}")
 
             elif action == "zoom_in":
-                await self._focus_browser()
-                return await self._run("xdotool key --clearmodifiers ctrl+plus")
+                wid = await self._focus_browser()
+                return await self._senden(wid, "xdotool key --clearmodifiers ctrl+plus")
 
             elif action == "zoom_out":
-                await self._focus_browser()
-                return await self._run("xdotool key --clearmodifiers ctrl+minus")
+                wid = await self._focus_browser()
+                return await self._senden(wid, "xdotool key --clearmodifiers ctrl+minus")
 
             elif action == "zoom_reset":
-                await self._focus_browser()
-                return await self._run("xdotool key --clearmodifiers ctrl+0")
+                wid = await self._focus_browser()
+                return await self._senden(wid, "xdotool key --clearmodifiers ctrl+0")
 
             elif action == "find_text":
                 if not text:
                     return "Fehler: Kein Suchtext angegeben."
-                await self._focus_browser()
-                await self._run("xdotool key --clearmodifiers ctrl+f")
+                wid = await self._focus_browser()
+                await self._senden(wid, "xdotool key --clearmodifiers ctrl+f")
                 await asyncio.sleep(0.3)
-                await self._run(f"xdotool type --clearmodifiers --delay 10 -- {shlex.quote(text)}")
+                await self._senden(wid, f"xdotool type --clearmodifiers --delay 10 -- {shlex.quote(text)}")
                 return f"Suche nach: {text}"
 
             elif action == "scroll_page":
-                await self._focus_browser()
+                wid = await self._focus_browser()
                 pages = max(1, amount)
                 key = "Page_Down" if direction == "down" else "Page_Up"
                 for _ in range(pages):
-                    await self._run(f"xdotool key --clearmodifiers {key}")
+                    await self._senden(wid, f"xdotool key --clearmodifiers {key}")
                     await asyncio.sleep(0.1)
                 return f"{pages}x {direction} gescrollt"
 
             elif action == "fullscreen":
-                await self._focus_browser()
-                return await self._run("xdotool key --clearmodifiers F11")
+                wid = await self._focus_browser()
+                return await self._senden(wid, "xdotool key --clearmodifiers F11")
 
             elif action == "get_url":
-                await self._focus_browser()
+                wid = await self._focus_browser()
                 # Adressleiste fokussieren, alles markieren, kopieren
-                await self._run("xdotool key --clearmodifiers ctrl+l")
+                await self._senden(wid, "xdotool key --clearmodifiers ctrl+l")
                 await asyncio.sleep(0.2)
-                await self._run("xdotool key --clearmodifiers ctrl+a")
+                await self._senden(wid, "xdotool key --clearmodifiers ctrl+a")
                 await asyncio.sleep(0.1)
-                await self._run("xdotool key --clearmodifiers ctrl+c")
+                await self._senden(wid, "xdotool key --clearmodifiers ctrl+c")
                 await asyncio.sleep(0.2)
                 url = await self._run("xclip -selection clipboard -o 2>/dev/null || xsel --clipboard --output 2>/dev/null")
                 # Escape drücken um Adressleiste zu verlassen
-                await self._run("xdotool key --clearmodifiers Escape")
+                await self._senden(wid, "xdotool key --clearmodifiers Escape")
                 return f"Aktuelle URL: {url}"
 
             else:
                 return f"Unbekannte Browser-Aktion: {action}"
 
+        except KeinBrowserFenster as e:
+            return f"Fehler: {e}"
         except Exception as e:
             return f"Browser-Fehler: {str(e)}"
 
-    async def _focus_browser(self):
-        """Bringt den Browser in den Vordergrund."""
+    async def _focus_browser(self) -> str:
+        """Bringt den Browser in den Vordergrund und liefert die Fenster-ID.
+
+        Scheitert das (kein Browser offen, anderes Fenster vorn), wirft es
+        ``KeinBrowserFenster`` – nie still weiter, denn alle Aufrufer tippen
+        danach in das AKTIVE Fenster."""
         await self._run(
             "wmctrl -a 'Google Chrome' 2>/dev/null || "
             "wmctrl -a 'Chromium' 2>/dev/null || "
-            "wmctrl -a 'Mozilla Firefox' 2>/dev/null || true"
+            "wmctrl -a 'Mozilla Firefox' 2>/dev/null"
         )
         await asyncio.sleep(0.2)
+        return await self._browser_fenster()
+
+    async def _lesen(self, cmd: str) -> tuple[int, str]:
+        """Befehl ausfuehren; (Rueckgabewert, stdout) – fuer Abfragen."""
+        proc = await asyncio.create_subprocess_shell(
+            cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=_get_env(),
+        )
+        stdout, _stderr = await proc.communicate()
+        return proc.returncode or 0, stdout.decode("utf-8", errors="replace").strip()
+
+    async def _browser_fenster(self) -> str:
+        """ID des aktiven Fensters, wenn es ein Browser ist – sonst Ausnahme.
+
+        Gemessen wird die Fensterklasse (WM_CLASS), nicht der Titel: den Titel
+        setzt jede Seite und jedes Terminal selbst."""
+        rc, wid = await self._lesen("xdotool getactivewindow")
+        if rc != 0 or not wid.isdigit():
+            raise KeinBrowserFenster(
+                "Kein aktives Fenster feststellbar – nichts getippt.")
+        rc, klasse = await self._lesen(
+            f"xdotool getwindowclassname {shlex.quote(wid)}")
+        if rc != 0 or klasse.strip().lower() not in BROWSER_KLASSEN:
+            raise KeinBrowserFenster(
+                f"Das aktive Fenster ist kein Browser (Klasse '{klasse.strip()[:60]}') "
+                "– nichts getippt. Browser zuerst mit action='open' öffnen.")
+        return wid
+
+    async def _senden(self, wid: str, cmd: str) -> str:
+        """Tastendruck/Text an den Browser – nur, wenn GENAU dieses
+        Browserfenster noch vorn ist.
+
+        Vor JEDEM Schritt neu gemessen: zwischen Fokus und Tippen kann ein
+        anderer Aufruf (``desktop_control focus_window``, ein paralleler Lauf,
+        der Mensch am Desktop) ein Terminal nach vorn holen."""
+        if await self._browser_fenster() != wid:
+            raise KeinBrowserFenster(
+                "Das aktive Fenster hat gewechselt – Eingabe abgebrochen.")
+        return await self._run(cmd)
 
     async def _run(self, cmd: str) -> str:
         """Hilfsfunktion für Shell-Befehle."""

@@ -15,6 +15,9 @@ als Ordner aufgehoben. Der Rueckweg ist benannt."):
   [5d] Abgleich mit GitHub (A2): bestaetigt nur die Spitze von BRANCH auf GitHub, jeder Stand
        hoechstens einmal; root fragt mit REPO aus broker.conf, ohne den Baum des Dienstes;
        nicht erreichbar = vorlaeufig; QUELLE=lokal ohne Abgleich.
+  [5e] K1: ohne Code-Schutz (Schalter aus oder .git/config fremd beschreibbar) prueft
+       ``bestaetigen`` die Signatur nur in der root-eigenen Broker-Quelle – nie root-git im
+       Baum des Dienstes; fehlt der Commit dort oder ist sie fremd beschreibbar: vorlaeufig.
   [4] Abgeschaltet / zu wenig Platz / fremde Ablage: keine Sicherung, kein Rest.
   [5] Abschluss bei gestopptem Dienst: genau einmal, nur frisch; Neustart startet immer wieder.
   [6] Zurueck: Programm auf den Commit, Dienst gestoppt/Broker+Dienst gestartet; mit Daten:
@@ -692,6 +695,178 @@ for s_ in R.staende():
     cs._weg(ABLAGE / s_["name"])
 git("checkout", "-q", "-B", "master", A)
 KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
+
+# ── 5e. Ohne Code-Schutz: kein root-git im Baum des Dienstes (K1) ────────────
+print("5e. Ohne Code-Schutz: Signatur nur in der root-eigenen Broker-Quelle (K1)")
+# Ohne Code-Schutz gehoert der Baum dem Dienstkonto. Gemessen wird am AUFRUF: jeder Befehl
+# ueber cs._befehl und jede Konfigurationslesung ueber cs.treiber_aus wird mitgeschrieben;
+# ein git ohne runuser, das im Baum des Dienstes arbeitet, ist root-git dort. runuser laeuft
+# im Sandkasten als Pruefer (Attrappe mit der echten Signatur von cs._befehl).
+import pwd  # noqa: E402
+
+QUELLE_5E = WURZEL / "var/lib/jarvis-broker/quelle"
+if R.QUELLE != QUELLE_5E:
+    abbruch(f"Broker-Quelle zeigt aus dem Sandkasten: {R.QUELLE}")
+ICH = pwd.getpwuid(os.getuid()).pw_name
+BEF5E, TREIB5E = [], []
+_bef_5e, _treib_5e = cs._befehl, cs.treiber_aus
+
+
+def _befehl_5e(argv, *, still=False, timeout=120, umg=None, cwd=None, eingabe=None):
+    argv = [str(a) for a in argv]
+    BEF5E.append(argv)
+    if argv[:1] == ["systemctl"]:              # dienstkonto(): User= des Dienstes
+        return subprocess.CompletedProcess(argv, 0, ICH + "\n", "")
+    if argv[:2] == ["runuser", "-u"] and len(argv) > 4 and argv[3] == "--":
+        argv = argv[4:]                         # als "Dienstkonto" = Pruefer
+    return _bef_5e(argv, still=still, timeout=timeout, umg=umg, cwd=cwd, eingabe=eingabe)
+
+
+def _treiber_5e(wurzel):
+    TREIB5E.append(str(wurzel))
+    return _treib_5e(wurzel)
+
+
+def im_dienstbaum(a):
+    return a == str(JARVIS) or a.startswith(str(JARVIS) + "/")
+
+
+def root_git_dienstbaum():
+    """root-git (ohne runuser) mit einem Pfad im Baum des Dienstes, dazu Konfigurationslesungen dort."""
+    return ([a for a in BEF5E if a[:1] == ["git"] and any(im_dienstbaum(x) for x in a)]
+            + [w for w in TREIB5E if im_dienstbaum(w)])
+
+
+def gerufen_in(wurzel, befehl):
+    return [a for a in BEF5E if a[:1] == ["git"] and str(wurzel) in a and befehl in a]
+
+
+def best_5e(name):
+    """bestaetigen mit Ausgabe: (Ergebnis, Journal). Fehler -> "FEHLER …", Wurf -> "WURF …"."""
+    BEF5E.clear()
+    TREIB5E.clear()
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            erg = R.bestaetigen(name)
+        except R.Fehler as e:
+            erg = "FEHLER " + str(e)
+        except Exception as e:  # noqa: BLE001
+            erg = "WURF " + repr(e)
+    return erg, buf.getvalue()
+
+
+def sichern_5e(stand):
+    """Vorlaeufigen Stand anlegen – mit Code-Schutz (alte Fassung per root-git im Sandkasten)."""
+    KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
+    time.sleep(1.1)
+    return still(R.sichern, stand, vom_dienst=True).get("name")
+
+
+def quelle_holen():
+    r = subprocess.run(["git", "-C", str(QUELLE_5E), "fetch", "-q", str(JARVIS), "master"],
+                       capture_output=True, text=True, env=dict(os.environ, **GENV))
+    if r.returncode != 0:
+        abbruch(f"Messaufbau 5e: Quelle nicht nachgezogen: {r.stderr[-200:]}")
+
+
+AUS = "CODE_SCHUTZ=aus\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n"
+for s_ in R.staende():
+    cs._weg(ABLAGE / s_["name"])
+git("checkout", "-q", "-B", "master", A)
+e1_ = sichern_5e(A)
+(JARVIS / "backend/main.py").write_text("print('5e signiert')\n")
+C5 = commit("5e signiert")
+QUELLE_5E.parent.mkdir(parents=True, exist_ok=True)
+r_ = subprocess.run(["git", "clone", "-q", str(JARVIS), str(QUELLE_5E)], capture_output=True, text=True,
+                    env=dict(os.environ, **GENV))
+if r_.returncode != 0 or not e1_:
+    abbruch(f"Messaufbau 5e: Quelle/Stand fehlt: {r_.stderr[-200:]} {e1_}")
+cs.SIGNERS = anker
+cs._befehl, cs.treiber_aus = _befehl_5e, _treiber_5e
+try:
+    KONF.write_text(AUS)
+    if R._schutz_an():
+        abbruch("Messaufbau 5e: Code-Schutz gilt trotz CODE_SCHUTZ=aus als an")
+    erg, jour = best_5e(e1_)
+    # Positivkontrolle: die Messung sieht Aufrufe (Dienstkonto-git laeuft ueber runuser) und
+    # die Pruefung in der Quelle – sonst waere "kein root-git im Dienstbaum" trivial wahr
+    if not any(a[:2] == ["runuser", "-u"] for a in BEF5E):
+        abbruch(f"Positivkontrolle 5e: kein git ueber das Dienstkonto mitgeschrieben – die Messung sieht nichts: {BEF5E}")
+    check("K1: ohne Code-Schutz bestaetigt ein signierter Stand aus der Broker-Quelle", erg is True, (erg, jour[-300:]))
+    check("K1: … Signatur in der Broker-Quelle geprueft (verify-commit dort)",
+          bool(gerufen_in(QUELLE_5E, "verify-commit")), BEF5E)
+    check("K1: … kein root-git im Baum des Dienstes", root_git_dienstbaum() == [], root_git_dienstbaum())
+
+    # Commit nicht in der Quelle: fail-closed mit Grund, nie im Dienstbaum nachsehen
+    e2_ = sichern_5e(C5)
+    (JARVIS / "backend/main.py").write_text("print('5e nicht in der quelle')\n")
+    D5 = commit("5e nicht in der quelle")
+    KONF.write_text(AUS)
+    erg, jour = best_5e(e2_)
+    check("K1: Stand nicht in der Broker-Quelle: bleibt vorlaeufig", erg is False and vorl(e2_), (erg, jour[-300:]))
+    check("K1: … mit Grund im Journal", "liegt nicht in der signierten Broker-Quelle" in jour, jour[-300:])
+    check("K1: … kein root-git im Baum des Dienstes", root_git_dienstbaum() == [], root_git_dienstbaum())
+
+    # In der Quelle, aber unsigniert: wirft, bleibt vorlaeufig
+    e3_ = sichern_5e(D5)
+    (JARVIS / "backend/main.py").write_text("print('5e unsigniert')\n")
+    E5 = commit("5e unsigniert", signiert=False)
+    quelle_holen()
+    KONF.write_text(AUS)
+    erg, jour = best_5e(e3_)
+    check("K1: unsignierter Stand in der Quelle: keine Bestaetigung", erg is not True and vorl(e3_), (erg, jour[-300:]))
+    check("K1: … geprueft in der Quelle, kein root-git im Dienstbaum",
+          bool(gerufen_in(QUELLE_5E, "verify-commit")) and root_git_dienstbaum() == [], (BEF5E, root_git_dienstbaum()))
+
+    # Quelle fremd beschreibbar: kein Vertrauen, kein git dort
+    e4_ = sichern_5e(E5)
+    (JARVIS / "backend/main.py").write_text("print('5e fremde quelle')\n")
+    commit("5e fremde quelle")
+    quelle_holen()
+    (QUELLE_5E / ".git" / "config").chmod(0o666)
+    KONF.write_text(AUS)
+    erg, jour = best_5e(e4_)
+    check("K1: fremd beschreibbare Broker-Quelle: bleibt vorlaeufig, kein git dort",
+          erg is False and vorl(e4_) and not [a for a in BEF5E if a[:1] == ["git"] and str(QUELLE_5E) in a],
+          (erg, jour[-300:], BEF5E))
+    (QUELLE_5E / ".git" / "config").chmod(0o644)
+    erg, jour = best_5e(e4_)
+    check("K1: Positivkontrolle: dieselbe Quelle root-eigen -> bestaetigt", erg is True, (erg, jour[-300:]))
+
+    # Code-Schutz an, aber .git/config des Baums fremd beschreibbar: gilt als aus
+    e5_ = sichern_5e(R.kopf())
+    (JARVIS / "backend/main.py").write_text("print('5e config fremd')\n")
+    commit("5e config fremd")
+    quelle_holen()
+    (JARVIS / ".git" / "config").chmod(0o664)
+    try:
+        KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
+        if R._schutz_an():
+            abbruch("Messaufbau 5e: fremd beschreibbare .git/config gilt als root-eigen")
+        erg, jour = best_5e(e5_)
+        check("K1: CODE_SCHUTZ=an, .git/config fremd beschreibbar: bestaetigt ueber die Quelle",
+              erg is True and bool(gerufen_in(QUELLE_5E, "verify-commit")), (erg, jour[-300:]))
+        check("K1: … kein root-git im Baum des Dienstes", root_git_dienstbaum() == [], root_git_dienstbaum())
+    finally:
+        (JARVIS / ".git" / "config").chmod(0o644)
+
+    # Ohne Signatur-Anker (Bestand): wie bisher ohne Pruefung, und auch dann kein root-git
+    cs.SIGNERS = TMP / "keine_signers"
+    e6_ = sichern_5e(R.kopf())
+    (JARVIS / "backend/main.py").write_text("print('5e ohne anker')\n")
+    commit("5e ohne anker", signiert=False)
+    KONF.write_text(AUS)
+    erg, jour = best_5e(e6_)
+    check("K1: ohne Anker bestaetigt wie bisher, kein root-git im Dienstbaum",
+          erg is True and root_git_dienstbaum() == [], (erg, jour[-300:], root_git_dienstbaum()))
+finally:
+    cs._befehl, cs.treiber_aus = _bef_5e, _treib_5e
+    cs.SIGNERS = TMP / "keine_signers"
+    KONF.write_text("CODE_SCHUTZ=an\nRUECKWEG_ANZAHL=3\nRUECKWEG_HALTEN=0\n")
+for s_ in R.staende():
+    cs._weg(ABLAGE / s_["name"])
+git("checkout", "-q", "-B", "master", A)
 
 # ── 6. Zurueck ───────────────────────────────────────────────────────────────
 print("6. Zurueck auf den vorigen Stand")

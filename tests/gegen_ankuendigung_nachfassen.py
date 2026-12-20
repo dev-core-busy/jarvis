@@ -34,32 +34,71 @@ def lauf():
     return r.returncode, (int(m.group(2)) if m else None)
 
 
+_KUENDIGT = "    return any(_satz_kuendigt_an(s) for s in _letzte_saetze(text))"
+_SATZ_IF = ('    if satz.endswith("?") or _ANK_SPERRE.search(satz) or '
+            '_ANK_FLOSKEL.search(satz):')
+
 PROBEN = [
-    ("Erkennung liefert immer False", LLM,
-     "    for satz in _letzte_saetze(text):\n        if satz.endswith",
-     "    return False\n    for satz in _letzte_saetze(text):\n        if satz.endswith"),
-    ("Sperrwoerter (sobald/nicht/…) wirkungslos", LLM,
-     'if satz.endswith("?") or _ANK_SPERRE.search(satz):',
-     'if satz.endswith("?"):'),
-    ("ganzer Text statt der letzten Saetze", LLM,
-     "    for satz in _letzte_saetze(text):\n        if satz.endswith",
-     '    for satz in re.split(r"(?<=[.!?])\\s+|\\n+", text):\n        if satz.endswith'),
+    ("Erkennung liefert immer False", LLM, _KUENDIGT, "    return False"),
+    ("Sperrwoerter (sobald/nicht/…) wirkungslos", LLM, _SATZ_IF,
+     '    if satz.endswith("?") or _ANK_FLOSKEL.search(satz):'),
+    ("ganzer Text statt der letzten Saetze", LLM, _KUENDIGT,
+     "    return any(_satz_kuendigt_an(s) for _p, s in _saetze_mit_pos(text))"),
+    # ── Befund zu 8a825652 ──
+    ("Floskeln (lass mich wissen/let me know/melde mich …) wirkungslos", LLM, _SATZ_IF,
+     '    if satz.endswith("?") or _ANK_SPERRE.search(satz):'),
+    ('"ob/whether" pauschal als Bedingung (verschluckt echte Ankuendigungen)', LLM,
+     '    r"not|no|once|if|when)\\b", re.I)',
+     '    r"not|no|once|if|when|ob|whether)\\b", re.I)'),
+    ("ohne_ankuendigung wirft den Inhalt mit weg", LLM,
+     "            return roh[:pos].rstrip()", '            return ""'),
+    ("Hinweistext wieder: Handlung sei NICHT ausgefuehrt", AG,
+     '    "[Hinweis des Systems, keine Benutzernachricht] Deine letzte Antwort endet mit "\n'
+     '    "der Ankuendigung einer Handlung, ohne dass in diesem Schritt ein Werkzeug "\n'
+     '    "aufgerufen wurde. Pruefe anhand der bisherigen Werkzeugergebnisse dieses Laufs, "\n'
+     '    "ob die Handlung bereits ausgefuehrt wurde – wenn ja, fuehre sie NICHT erneut aus, "\n'
+     '    "sondern antworte abschliessend. Wenn nicht und sie zum Auftrag des Benutzers "\n'
+     '    "gehoert, fuehre sie JETZT mit dem passenden Werkzeug aus.',
+     '    "[Hinweis des Systems, keine Benutzernachricht] Deine letzte Antwort kuendigt "\n'
+     '    "eine Handlung an, die in diesem Lauf NICHT ausgefuehrt wurde – es gab keinen "\n'
+     '    "Werkzeugaufruf dazu. Gehoert die Handlung zum Auftrag des Benutzers, fuehre sie "\n'
+     '    "JETZT mit dem passenden Werkzeug aus.'),
+    ("Neutralisieren wirkungslos (Hinweis bleibt im Verlauf)", AG,
+     "        inhalt.parts = [types.Part.from_text(text=NACHFASS_ERLEDIGT)]",
+     "        pass"),
+    ("Chat: Hinweis bleibt im gespeicherten Verlauf", AG,
+     "                            temperature=self.current_temperature,\n"
+     "                        ))\n"
+     "                    finally:\n"
+     "                        _nachfass_neutralisieren(_nachfass_inhalt)",
+     "                            temperature=self.current_temperature,\n"
+     "                        ))\n"
+     "                    finally:\n"
+     "                        pass"),
+    ("Headless: Hinweis bleibt fuer spaetere Schritte", AG,
+     "                            )\n"
+     "                        )\n"
+     "                    finally:\n"
+     "                        _nachfass_neutralisieren(_nachfass_inhalt)",
+     "                            )\n"
+     "                        )\n"
+     "                    finally:\n"
+     "                        pass"),
+    ("Headless: Nachfassen ohne Werkzeug verwirft die Antwort (alter Stand)", AG,
+     "                        collected_texts.extend(_vorgemerkt)\n",
+     "                        pass\n"),
+    ("Headless: mit Werkzeug faellt auch der Inhalt weg", AG,
+     "                            _rest[-1] = _ohne_ankuendigung(_rest[-1])",
+     '                            _rest[-1] = ""'),
+    # ── Bestand ──
     ("Chat: kein Nachfassen", AG,
      "if (not function_calls and _ankuendigung_offen and not _nachgefasst",
      "if (False and not function_calls and _ankuendigung_offen and not _nachgefasst"),
     ("Chat: Nachfassen ohne Werkzeuge", AG,
-     '_conv_messages.append({"role": "user", "content": NACHFASS_ANKUENDIGUNG})\n'
-     "                    _stopped, response = await self._await_or_stop(self._llm_schritt(ws,\n"
-     "                        model=self.current_model,\n"
-     "                        system_prompt=system_prompt,\n"
-     "                        contents=chat_history,\n"
-     "                        tools=self._llm_tools,",
-     '_conv_messages.append({"role": "user", "content": NACHFASS_ANKUENDIGUNG})\n'
-     "                    _stopped, response = await self._await_or_stop(self._llm_schritt(ws,\n"
-     "                        model=self.current_model,\n"
-     "                        system_prompt=system_prompt,\n"
-     "                        contents=chat_history,\n"
-     "                        tools=[],"),
+     "                            contents=chat_history,\n"
+     "                            tools=self._llm_tools,",
+     "                            contents=chat_history,\n"
+     "                            tools=[],"),
     ("Chat: Nachfassen ohne Obergrenze", AG,
      "                    _nachgefasst = True\n"
      '                    _log("Antwort kuendigt eine Handlung an, ohne sie auszufuehren – "\n'
@@ -81,6 +120,12 @@ PROBEN = [
      "                    del collected_texts[_n_texte_vorher:]\n",
      ""),
 ]
+
+# Regel statt Pflege: jede Datei, die eine Probe anfasst, steht in DATEIEN
+# (sonst bliebe eine Sabotage nach dem Lauf stehen – Register).
+if {p[1] for p in PROBEN} - set(DATEIEN):
+    print("ABBRUCH: Probe auf eine Datei ausserhalb von DATEIEN")
+    sys.exit(2)
 
 rc_ende = 1
 try:

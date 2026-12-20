@@ -35,8 +35,11 @@ PROBEN = [
     (CS, "smudge bleibt an", '        for schluessel in ("clean", "smudge", "process"):', '        for schluessel in ("clean", "process"):'),
     (CS, "eingebundene Dateien uebersehen", '"config", "--null", "--name-only",', '"config", "--no-includes", "--null", "--name-only",'),
     (CS, "Schluessel statt Treiber genommen", '    treiber = sorted({n.rsplit(".", 1)[0] for n in', '    treiber = sorted({n for n in'),
-    (CS, "Fehler beim Lesen wirft", "    except (OSError, subprocess.SubprocessError):\n        return []\n    treiber",
-     "    except ():\n        return []\n    treiber"),
+    (CS, "Fehler beim Lesen wirft roh", "    except (OSError, subprocess.SubprocessError) as e:\n        raise Fehler(",
+     "    except () as e:\n        raise Fehler("),
+    (CS, "unlesbare Konfiguration gilt als 'kein Treiber' (fail-open)",
+     "    except (OSError, subprocess.SubprocessError) as e:\n        raise Fehler(",
+     "    except (OSError, subprocess.SubprocessError) as e:\n        return []\n        raise Fehler("),
 ]
 
 

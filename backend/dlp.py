@@ -137,7 +137,10 @@ _FORM_ANDERES = re.compile(
     r"|[A-Za-z_]\w*="                    # schluessel=wert (Abfrage, Mount-Optionen)
     r"|\.[A-Za-z]{2,}"                   # Dateiendung, Domain, Attributzugriff
     r"|\$[A-Z_]{2,}|\$\{|\$\d+$"         # Shell-Variable
-    r"|\*\*")                            # Markdown-Fettdruck, Maske ***
+    r"|\*\*"                             # Markdown-Fettdruck, Maske ***
+    # CSS-Farbangabe "color:#0563C1" (steht in jeder Outlook-Mail im <style>-Block;
+    # die HTML-Pruefung einer Weiterleitung liest ihn mit, 2026-12-18)
+    r"|^[a-z-]{2,40}:#[0-9A-Fa-f]{3,8}(?:!important)?$")
 _FORM_VERWEIS = re.compile(r"^[A-Za-z_][\w$]*#(?:\d+|[a-z]\w*:\d+)$")   # Ticket#123, Klasse#methode:12
 _FORM_MAIL = re.compile(r"^[^@\s]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 _FORM_PROMPT = re.compile(r"^[\w.-]+@[\w.-]+:")                          # benutzer@host:~$
@@ -471,6 +474,50 @@ def baum(obj, kanal: str = "", _tiefe: int = 0, betrachter=None):
 
 def enthaelt(t, betrachter=None) -> bool:
     return bool(isinstance(t, str) and t and treffer(t, betrachter))
+
+
+# ── HTML (ausgehende Mail, Weiterleitung) ───────────────────────────────────
+# Befund 2026-12-18: die Muster sehen in "<p>Kennwort:<br>Geheim99</p>",
+# "<b>Kennwort:</b> X" oder "Kennwort:&nbsp;X" keinen Wert – zwischen Stichwort
+# und Wert steht Auszeichnung. Geprueft wird deshalb der TEXT des HTML in zwei
+# Fassungen: (1) jedes "<"/">" wird Zeilenumbruch – Kommentare, Attributwerte
+# ("href=…://admin:W@host", title="Kennwort: W") und Rohtext-Elemente
+# (textarea, title, script) stehen dann als eigene Zeile da; (2) Tags fallen
+# ersatzlos weg – ein Wert, den Auszeichnung zerteilt ("Ge<b>heim</b>99"), steht
+# wieder zusammen – aber nur Zeichen-Auszeichnung (b, span, font …); jedes
+# andere Tag wird Zeilenumbruch, sonst klebten Absaetze aneinander ("ist
+# abgelaufen.</p><a>Web" gaebe den Wert "abgelaufen.Web"). Entitaeten werden in
+# beiden aufgeloest. Beides laeuft linear: ``str.replace`` und ein Tag-Muster ohne
+# "<" im Rumpf (kein Neuansatz bis zum Ende).
+_HTML_TAG = re.compile(r"<(/?)\s{0,8}([A-Za-z][\w:-]{0,40})?[^<>]*>")
+_HTML_ZEICHEN_TAGS = frozenset((
+    "a", "abbr", "b", "bdi", "bdo", "big", "cite", "code", "del", "dfn", "em", "font",
+    "i", "ins", "kbd", "mark", "q", "s", "samp", "small", "span", "strike", "strong",
+    "sub", "sup", "tt", "u", "var", "wbr", "o:p"))
+
+
+def _html_tag_ersatz(m) -> str:
+    return "" if (m.group(2) or "").lower() in _HTML_ZEICHEN_TAGS else "\n"
+
+
+def html_fassungen(html) -> tuple[str, str]:
+    """Die zwei Textfassungen eines HTML-Rumpfs, auf die ``html_enthaelt`` prueft."""
+    import html as _html_mod  # noqa: PLC0415
+    s = str(html or "")
+    getrennt = _html_mod.unescape(s.replace("<", "\n").replace(">", "\n"))
+    verbunden = _html_mod.unescape(_HTML_TAG.sub(_html_tag_ersatz, s))
+    return getrennt, verbunden
+
+
+def html_enthaelt(html, betrachter=None) -> bool:
+    """Steht in einem HTML-Rumpf (samt Kommentaren, Attributen, Entitaeten) ein
+    Geheimnis? Fuer die Ausgangspruefung, nicht zum Schwaerzen: wo der Treffer im
+    Markup liegt, laesst er sich nicht sauber ersetzen – der Aufrufer baut den
+    Rumpf neu oder verweigert."""
+    if not isinstance(html, str) or not html:
+        return False
+    b = _betrachter(betrachter)
+    return any(enthaelt(f, b) for f in html_fassungen(html))
 
 
 # ── Protokoll (nur Metadaten) ───────────────────────────────────────────────

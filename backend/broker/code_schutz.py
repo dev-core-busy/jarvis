@@ -224,12 +224,19 @@ _GIT_BASIS = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LANG": 
 
 def treiber_aus(wurzel) -> list[str]:
     """``-c``-Schalter, die jeden Filter-Treiber der Konfiguration von ``wurzel`` abschalten
-    (leerer Befehl = kein Filter; ``required`` laesst git dann abbrechen statt laufen)."""
+    (leerer Befehl = kein Filter; ``required`` laesst git dann abbrechen statt laufen).
+
+    Fail-closed: laesst sich die Konfiguration nicht lesen (git nicht startbar, Zeitgrenze),
+    WIRFT sie. Ein leeres Ergebnis hiesse "kein Treiber" – und eine Konfiguration, die beim
+    Lesen haengt (``include.path`` auf eine FIFO des Dienstes), liefe sonst im folgenden
+    root-git mit Treibern. Ein Fehlercode (kein Repository, "dubious ownership") bleibt leer:
+    dann scheitert der folgende Aufruf an derselben Stelle selbst."""
     try:
         r = subprocess.run(["git", *GIT_SICHER, "-C", str(wurzel), "config", "--null", "--name-only",
                             "--get-regexp", _TREIBER], capture_output=True, timeout=30, env=dict(_GIT_BASIS))
-    except (OSError, subprocess.SubprocessError):
-        return []
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Fehler(f"Die git-Konfiguration unter {wurzel} ist nicht lesbar ({type(e).__name__}) "
+                     "– Filter-Treiber lassen sich nicht abschalten") from None
     treiber = sorted({n.rsplit(".", 1)[0] for n in r.stdout.decode("utf-8", "replace").split("\0")
                       if n.startswith("filter.") and n.count(".") >= 2})
     aus = []

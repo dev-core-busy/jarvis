@@ -31,6 +31,7 @@ from __future__ import annotations
 import email
 import email.header
 import email.utils
+import functools
 import imaplib
 import mimetypes
 import re
@@ -155,6 +156,15 @@ class MailNachricht:
     # Original vor einer Weiterleitung auf Kennwoerter pruefen (Befund Q14). Gesetzt nur
     # von ``_text_setzen``; jede andere Herkunft gilt als nicht geprueft.
     vollstaendig: bool = field(default=False, repr=False)
+    # Der ROHE Rumpf, wie er beim Einlesen ankam (HTML samt Kommentaren und
+    # Attributen, Textteil) – nur fuer die Pruefung vor einer Weiterleitung, die das
+    # GANZE Original serverseitig mitschickt (2026-12-18), NIE an ein Modell.
+    roh_html: str = field(default="", repr=False)
+    roh_text: str = field(default="", repr=False)
+    # ``anhang_laden(endungen) -> [(name, bytes|None), …]``: Inhalt der Anhaenge mit
+    # diesen Endungen, erst bei Bedarf geholt (EWS laedt je Anhang nach). ``None`` =
+    # der Kanal kann es nicht – dann gilt ein Original mit Anhaengen als ungeprueft.
+    anhang_laden: object = field(default=None, repr=False, compare=False)
 
     def kurz(self, text_max: int = 4000) -> dict:
         """Fuer die Uebergabe an das Modell bzw. die Oberflaeche."""
@@ -208,7 +218,9 @@ def _text_setzen(n: "MailNachricht", html: str, text: str) -> None:
     n.verborgen = e.verborgen
     # Zurueckgehalten (kein Text), gekuerzt (nur der Anfang) oder Verborgenes an der
     # Grenze abgeschnitten: ein Teil des Rumpfs blieb ungelesen
-    n.vollstaendig = not (e.zurueckgehalten or e.gekuerzt or len(e.verborgen) >= mail_sichtbar.VERBORGEN_MAX)
+    # (eigenes Merkmal der Sammelstelle, nicht die geglaettete Laenge – 2026-12-18)
+    n.vollstaendig = not (e.zurueckgehalten or e.gekuerzt or e.verborgen_abgeschnitten)
+    n.roh_html, n.roh_text = str(html or ""), str(text or "")
     n.betreff = mail_sichtbar.zeichen_saeubern(n.betreff)[0]
     n.von_name = mail_sichtbar.zeichen_saeubern(n.von_name)[0]
 
@@ -673,8 +685,10 @@ class _Ews:
             ist_html = art == "html" or (not art and _HTML_FORM.search(str(roh)) is not None)
             _text_setzen(n, str(roh) if ist_html else "",
                          str(getattr(m, "text_body", None) or roh))
-            n.anhaenge = [getattr(a, "name", "") or "" for a in (getattr(m, "attachments", None) or [])]
+            anh = list(getattr(m, "attachments", None) or [])
+            n.anhaenge = [getattr(a, "name", "") or "" for a in anh]
             n.hat_anhaenge = bool(n.anhaenge) or n.hat_anhaenge
+            n.anhang_laden = functools.partial(_ews_anhaenge_laden, anh)
         except Exception as e:  # noqa: BLE001
             raise _einordnen(e, "ews") from e
         return n
@@ -1395,6 +1409,7 @@ class _Imap:
             html, text, n.anhaenge = self._koerper(msg)
             _text_setzen(n, html, text)
             n.hat_anhaenge = bool(n.anhaenge)
+            n.anhang_laden = functools.partial(_imap_anhaenge_laden, msg)
             return n
         except MailFehler:
             raise
@@ -1554,6 +1569,10 @@ class _Imap:
             betreff = "Re: " + betreff
         zitat = "\n\n----- Urspruengliche Nachricht -----\nVon: %s\nDatum: %s\nBetreff: %s\n\n%s" % (
             alt.von, alt.datum, alt.betreff, (alt.text or "")[:5000])
+        # Das Zitat geht hinaus: im HTML-Teil schwaerzt es ``text_zu_html``, im Textteil
+        # hier – sonst truegen die zwei Alternativteile verschiedenen Inhalt (2026-12-18).
+        from backend import dlp
+        zitat = dlp.text(zitat, "mail")
         rumpf_html = ""
         if (html or "").strip():
             # Das ZITAT muss mit ins HTML, sonst faellt der Verlauf in der
@@ -1748,6 +1767,78 @@ def _dlp_mail(a, b, anhaenge):
         dlp.melden("mail", n, ["inhalt"])
     return a, b, anhaenge
 
+
+def _dlp_html(html, text):
+    """Guertel fuer den HTML-Teil einer Antwort (Befund 2026-12-18).
+
+    ``_dlp_mail`` schwaerzt den FERTIGEN HTML-String – dort trennt Auszeichnung das
+    Stichwort vom Wert ("<p>Kennwort:<br>W</p>", "Kennwort:&nbsp;W"), und kein
+    Muster sieht ihn. Geprueft wird deshalb der Text des HTML
+    (``dlp.html_enthaelt``). Steht dort noch ein Geheimnis, laesst es sich im
+    Markup nicht sauber ersetzen: der HTML-Teil wird aus dem (schon geschwaerzten)
+    Textteil neu gebaut – die Formatierung einer HTML-Signatur geht dabei verloren,
+    ihr Text steht im Textteil. Bleibt auch dann etwas, wird verweigert."""
+    from backend import dlp, mail_body
+    if not isinstance(html, str) or not html.strip() or not dlp.html_enthaelt(html):
+        return html
+    neu = mail_body.text_zu_html(text or "")
+    if neu and not dlp.html_enthaelt(neu):
+        dlp.melden("mail", 1, ["html_neu"])
+        return neu
+    dlp.melden("mail", 1, ["verweigert"])
+    raise MailFehler("Senden verweigert: der HTML-Teil der Nachricht enthält ein Kennwort oder "
+                     "Geheimnis, das sich nicht entfernen lässt (Data Loss Protection).", "eingabe")
+
+
+def _ews_anhaenge_laden(anhaenge, endungen) -> list:
+    """``[(name, bytes|None), …]`` der EWS-Dateianhaenge mit diesen Endungen.
+    ``content`` holt exchangelib bei Bedarf nach; ein angehaengtes ELEMENT (eine
+    Nachricht) hat keinen Dateiinhalt und keinen Dateinamen mit Endung."""
+    aus = []
+    for a in anhaenge or []:
+        name = str(getattr(a, "name", "") or "")
+        if name.lower().endswith(tuple(endungen)):
+            inhalt = getattr(a, "content", None)
+            aus.append((name, bytes(inhalt) if isinstance(inhalt, (bytes, bytearray)) else None))
+    return aus
+
+
+def _imap_anhaenge_laden(msg, endungen) -> list:
+    """Wie ``_ews_anhaenge_laden`` fuer eine IMAP-Nachricht (liegt ganz im Speicher)."""
+    aus = []
+    for teil in msg.walk():
+        if teil.get_content_maintype() == "multipart" or not teil.get_filename():
+            continue
+        name = _Imap._dec(teil.get_filename())
+        if name.lower().endswith(tuple(endungen)):
+            roh = teil.get_payload(decode=True)
+            aus.append((name, bytes(roh) if isinstance(roh, (bytes, bytearray)) else None))
+    return aus
+
+
+def _weiterleiten_pruefstoff(original) -> list:
+    """Was eine EWS-Weiterleitung vom Original ZUSAETZLICH zu Betreff, sichtbarem und
+    verborgenem Text (Q14) mitschickt, als Text (2026-12-18).
+
+    Die Weiterleitung geht SERVERSEITIG samt rohem Rumpf und Anhaengen hinaus.
+    HTML-Kommentare, ``<textarea>``/``<title>``, Attributwerte
+    (``href="https://admin:W@host"``) und Text-Anhaenge stehen weder im sichtbaren
+    noch im verborgenen Text. Wirft ``ValueError``, wenn sich etwas nicht pruefen
+    laesst (fail-closed)."""
+    from backend import dlp
+    stoff = [str(getattr(original, "roh_text", "") or "")]
+    stoff += list(dlp.html_fassungen(getattr(original, "roh_html", "") or ""))
+    if getattr(original, "anhaenge", None):
+        laden = getattr(original, "anhang_laden", None)
+        if not callable(laden):
+            raise ValueError("Anhaenge nicht ladbar")
+        for name, inhalt in laden(_DLP_TEXTENDUNGEN):
+            if inhalt is None:
+                raise ValueError("Anhang %s nicht lesbar" % name)
+            stoff.append(name)
+            stoff.append(bytes(inhalt).decode("utf-8", "replace"))
+    return stoff
+
 class MailClient:
     """Ein Postfach, zwei moegliche Wege dorthin.
 
@@ -1860,6 +1951,7 @@ class MailClient:
     def antworten(self, msg_id: str, text: str, allen: bool = False,
                   entwurf: bool = False, html: str = "") -> str:
         text, html, _a = _dlp_mail(text, html, None)
+        html = _dlp_html(html, text)
         return self._ruf("antworten", msg_id, text, allen=allen, entwurf=entwurf,
                          html=html)
 
@@ -1880,8 +1972,19 @@ class MailClient:
                 dlp.melden("mail:weiterleiten", 1, ["ungeprueft"])
             raise MailFehler("Weiterleiten verweigert: die Nachricht lässt sich vorher nicht auf "
                              "Kennwörter prüfen (Data Loss Protection).", "eingabe")
-        inhalt = " ".join(str(getattr(original, f, "") or "") for f in ("betreff", "text", "verborgen"))
-        if dlp.enthaelt(inhalt):
+        stoff = [str(getattr(original, f, "") or "") for f in ("betreff", "text", "verborgen")]
+        # Seit 2026-12-18 zusaetzlich der ROHE Rumpf (Kommentare, Attribute, Entitaeten)
+        # und Text-Anhaenge – EWS schickt sie mit. IMAP schickt nur den sichtbaren Text
+        # (``_Imap.weiterleiten``), dort bleibt es bei der Pruefung oben.
+        if self.aktiver_kanal != "imap":
+            try:
+                stoff += _weiterleiten_pruefstoff(original)
+            except Exception:  # noqa: BLE001 - nicht pruefbar = nicht weiterleiten
+                dlp.melden("mail:weiterleiten", 1, ["ungeprueft"])
+                raise MailFehler("Weiterleiten verweigert: die Nachricht oder ihre Anhänge lassen "
+                                 "sich vorher nicht auf Kennwörter prüfen (Data Loss Protection).",
+                                 "eingabe") from None
+        if dlp.enthaelt("\n".join(stoff)):
             dlp.melden("mail:weiterleiten", 1, ["verweigert"])
             raise MailFehler("Weiterleiten verweigert: die Nachricht enthält ein Kennwort oder "
                              "Geheimnis (Data Loss Protection). Bitte eine neue Nachricht ohne "

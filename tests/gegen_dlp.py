@@ -9,6 +9,7 @@ Je Probe GENAU EINE Ersetzung (Anker genau einmal, sonst "???"). Erwartet wird
 Exit 1 mit Bilanzzeile – ein Absturz zaehlt nicht als Biss.
 
 Exit 0 = alle Proben beissen, 1 = mindestens eine nicht, 2 = konnte nicht laufen
+Teillauf: Teile von Probennamen als Argumente (``gegen_dlp.py HTML Weiterleiten``).
 """
 
 # Schreibschutz (2026-11-18): dieser Harness ueberschreibt keine fremde Arbeit –
@@ -102,18 +103,63 @@ PROBEN = [
     ("Mail antworten ungeschwaerzt", "backend/mail_client.py",
      "        text, html, _a = _dlp_mail(text, html, None)\n", ""),
     ("Weiterleiten trotz Kennwort", "backend/mail_client.py",
-     "        if dlp.enthaelt(inhalt):\n", "        if False:\n"),
+     '        if dlp.enthaelt("\\n".join(stoff)):\n', "        if False:\n"),
     # Befund Q14: das Original muss GANZ geprueft sein
     ("Weiterleiten ungepruefter Nachricht", "backend/mail_client.py",
      '        if original is None or not getattr(original, "vollstaendig", False):\n', "        if original is None:\n"),
     ("versteckter Text nicht geprueft", "backend/mail_client.py",
-     'for f in ("betreff", "text", "verborgen"))', 'for f in ("betreff", "text", "html"))'),
+     'for f in ("betreff", "text", "verborgen")]', 'for f in ("betreff", "text", "html")]'),
     ("zurueckgehalten gilt als vollstaendig", "backend/mail_client.py",
      "    n.vollstaendig = not (e.zurueckgehalten or e.gekuerzt or", "    n.vollstaendig = not (e.gekuerzt or"),
     ("gekuerzt gilt als vollstaendig", "backend/mail_client.py",
      "    n.vollstaendig = not (e.zurueckgehalten or e.gekuerzt or", "    n.vollstaendig = not (e.zurueckgehalten or"),
     ("abgeschnittenes Verborgenes gilt als vollstaendig", "backend/mail_client.py",
-     " or len(e.verborgen) >= mail_sichtbar.VERBORGEN_MAX)", ")"),
+     " or e.verborgen_abgeschnitten)", ")"),
+    ("Sammelstelle merkt Abschneiden nicht", "backend/mail_sichtbar.py",
+     "        elif n:\n            self.verborgen_abgeschnitten = True\n", ""),
+    # 2026-12-18: HTML-Teil einer ausgehenden Mail
+    ("Text wird vor dem Umsetzen nach HTML nicht geschwaerzt", "backend/mail_body.py",
+     '    roh = _dlp.text(roh, "mail")\n', ""),
+    ("Guertel am HTML fehlt", "backend/mail_client.py",
+     "        html = _dlp_html(html, text)\n", ""),
+    ("Guertel prueft das HTML nicht", "backend/mail_client.py",
+     "    if not isinstance(html, str) or not html.strip() or not dlp.html_enthaelt(html):\n",
+     "    if True:\n"),
+    ("Guertel verweigert nie", "backend/mail_client.py",
+     "    if neu and not dlp.html_enthaelt(neu):\n", "    if True:\n"),
+    ("HTML-Fassung ohne zusammengefuegte Auszeichnung", "backend/dlp.py",
+     "    return getrennt, verbunden\n", "    return getrennt, getrennt\n"),
+    ("HTML-Fassung klebt Absaetze aneinander", "backend/dlp.py",
+     '    return "" if (m.group(2) or "").lower() in _HTML_ZEICHEN_TAGS else "\\n"\n', '    return ""\n'),
+    ("HTML-Fassung ohne Kommentare/Attribute", "backend/dlp.py",
+     '    getrennt = _html_mod.unescape(s.replace("<", "\\n").replace(">", "\\n"))\n',
+     '    getrennt = _html_mod.unescape(_HTML_TAG.sub("\\n", s))\n'),
+    ("HTML-Entitaeten nicht aufgeloest", "backend/dlp.py",
+     '    getrennt = _html_mod.unescape(s.replace("<", "\\n").replace(">", "\\n"))\n'
+     '    verbunden = _html_mod.unescape(_HTML_TAG.sub(_html_tag_ersatz, s))\n',
+     '    getrennt = s.replace("<", "\\n").replace(">", "\\n")\n'
+     '    verbunden = _HTML_TAG.sub(_html_tag_ersatz, s)\n'),
+    ("CSS-Farbangabe gilt als Kennwortform", "backend/dlp.py",
+     '    r"|^[a-z-]{2,40}:#[0-9A-Fa-f]{3,8}(?:!important)?$")\n', '    )\n'),
+    ("Wert frisst wieder Auszeichnung", "backend/anonym_regeln.py",
+     r"""(?:[^\s\"',;<&]|<(?![A-Za-z/!?])|&(?![#A-Za-z0-9]{1,32};)){3,}""", r"""[^\s\"',;]{3,}"""),
+    ("'&' ohne Entitaet beendet den Wert", "backend/anonym_regeln.py",
+     "|&(?![#A-Za-z0-9]{1,32};)){3,}", "){3,}"),
+    # 2026-12-18: Weiterleiten prueft den rohen Rumpf und Text-Anhaenge
+    ("Weiterleiten: roher Rumpf nicht geprueft", "backend/mail_client.py",
+     '    stoff += list(dlp.html_fassungen(getattr(original, "roh_html", "") or ""))\n', ""),
+    ("Weiterleiten: Anhaenge nicht geprueft", "backend/mail_client.py",
+     '    if getattr(original, "anhaenge", None):\n', "    if False:\n"),
+    ("Weiterleiten: unlesbarer Anhang gilt als leer", "backend/mail_client.py",
+     '            if inhalt is None:\n                raise ValueError("Anhang %s nicht lesbar" % name)\n',
+     "            if inhalt is None:\n                continue\n"),
+    ("Weiterleiten: ohne Ladeweg gelten Anhaenge als geprueft", "backend/mail_client.py",
+     '        if not callable(laden):\n            raise ValueError("Anhaenge nicht ladbar")\n',
+     "        if not callable(laden):\n            return stoff\n"),
+    ("Weiterleiten: roh nur bei IMAP geprueft (Zweig vertauscht)", "backend/mail_client.py",
+     '        if self.aktiver_kanal != "imap":\n', '        if self.aktiver_kanal == "imap":\n'),
+    ("Weiterleiten: Pruefstoff unvollstaendig bei EWS (Zweig nie)", "backend/mail_client.py",
+     '        if self.aktiver_kanal != "imap":\n', "        if False:\n"),
     ("Nachricht gilt ohne Pruefung als vollstaendig", "backend/mail_client.py",
      "    vollstaendig: bool = field(default=False, repr=False)", "    vollstaendig: bool = field(default=True, repr=False)"),
     ("WhatsApp-Werkzeug ungeschwaerzt", "backend/tools/whatsapp.py",
@@ -146,7 +192,7 @@ PROBEN = [
      '            data, _n = _dlp.baum(data, "chat", betrachter=betrachter() or "")\n        return await roh_json(data, mode)\n',
      '            data, _n = _dlp.baum(data, "chat")\n        return await roh_json(data, mode)\n'),
     ("Q10: Mailkonto ohne Eigentuemer", "backend/mail_accounts.py",
-     '        passwort=entschluesseln(k.get("pw_enc", ""), un),', '        passwort=entschluesseln(k.get("pw_enc", "")),'),
+     '        passwort = entschluesseln(k.get("pw_enc", ""), un)\n', '        passwort = entschluesseln(k.get("pw_enc", ""))\n'),
     ("Q10: SAP-Kachel ohne Eigentuemer", "backend/sap_accounts.py",
      '            unveraendert = entschluesseln(k[feld + "_enc"], un) == wert',
      '            unveraendert = entschluesseln(k[feld + "_enc"]) == wert'),
@@ -252,6 +298,13 @@ def lauf(wurzel: Path) -> tuple:
 
 
 def main() -> int:
+    global PROBEN
+    # Teillauf: venv/bin/python tests/gegen_dlp.py <Teil eines Probennamens> …
+    if sys.argv[1:]:
+        PROBEN = [p for p in PROBEN if any(a.lower() in p[0].lower() for a in sys.argv[1:])]
+        if not PROBEN:
+            print("ABBRUCH: keine Probe mit diesem Namen")
+            return 2
     fehlt = sorted({p[1] for p in PROBEN if not (ROOT / p[1]).is_file()})
     if fehlt:
         print("ABBRUCH: Dateien der Proben fehlen: %s" % fehlt)

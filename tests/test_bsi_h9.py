@@ -185,7 +185,6 @@ VERDAECHTIG = re.compile(
 # Aktion liest nur. Wer hier etwas eintraegt, begruendet es in der Zeile.
 OHNE_WIRKUNG_GEPRUEFT = {
     "email_entwurf": "Entwurf bleibt im eigenen Postfach, nichts geht hinaus",
-    "write_clipboard": "Zwischenablage des Server-Desktops (xclip), erreicht niemanden",
 }
 for name, (datei, hat_attr) in sorted(WZ.items()):
     if not VERDAECHTIG.search(name) or name in OHNE_WIRKUNG_GEPRUEFT:

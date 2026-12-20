@@ -83,6 +83,9 @@ AIDE_AUSNAHME = Path(W + "/etc/aide/aide.conf.d/96_jarvis_rueckweg")
 DATENDISK = Path(W + "/srv/jarvis")
 STANDARD_ABLAGE = Path(W + "/var/lib/jarvis-rueckweg")
 LAUF = Path(os.environ.get("JARVIS_RUECKWEG_LAUF", "/run/jarvis-rueckweg.json"))
+# Signierte Broker-Quelle (root-eigen, gefuehrt von deploy/security/broker_installieren.sh).
+# Ohne Code-Schutz prueft root die Signatur des neuen Stands NUR dort (K1, ``_signatur_grund``).
+QUELLE = Path(W + "/var/lib/jarvis-broker/quelle")
 EINHEIT = "jarvis-rueckweg.service"
 BROKER = "jarvis-broker.service"
 SOCKET = os.environ.get("JARVIS_BROKER_SOCKET", "/run/jarvis-broker.sock")
@@ -471,12 +474,14 @@ def _code_ablegen(rev: str, ziel: Path) -> None:
     """Die alte Fassung als Ordner: genau die versionierten Dateien des Commits. Das Archiv
     entpackt root mit dem Filter "data" (keine absoluten Pfade, kein Verlassen des
     Ordners, keine Geraete, keine setuid-Bits)."""
+    # Einmal entscheiden: Befehl und Umgebung muessen zum selben Zweig gehoeren
+    an = _schutz_an()
     r = subprocess.run(
         ["git", *cs.GIT_SICHER, *cs.treiber_aus(PROJECT_ROOT), "-C", str(PROJECT_ROOT), "archive", "--format=tar", rev]
-        if _schutz_an() else
+        if an else
         ["runuser", "-u", cs.dienstkonto().pw_name, "--", "git", *cs.GIT_SICHER, "-C", str(PROJECT_ROOT),
          "archive", "--format=tar", rev],
-        capture_output=True, timeout=600, env=cs.git_umgebung() if _schutz_an() else
+        capture_output=True, timeout=600, env=cs.git_umgebung() if an else
         {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "GIT_CONFIG_NOSYSTEM": "1"})
     if r.returncode != 0:
         raise Fehler("Die alte Fassung ist nicht lesbar (git archive): "
@@ -566,8 +571,8 @@ def abschliessen(name: str) -> bool:
 def bestaetigen(name: str) -> bool:
     """Vorlaeufigen Stand zum Update-Stand machen – nur, wenn das Update wirklich lief:
     der Code steht jetzt auf einem echten NACHFAHREN des gesicherten Commits (mit
-    Signatur-Anker: signiert). Erst dann verdraengt er aeltere Staende (Befund Q14).
-    False = nichts bestaetigt. Der Aufrufer haelt ``cs.sperre()``."""
+    Signatur-Anker: signiert, ``_signatur_grund``). Erst dann verdraengt er aeltere
+    Staende (Befund Q14). False = nichts bestaetigt. Der Aufrufer haelt ``cs.sperre()``."""
     if not _NAME.match(name or ""):
         return False
     a = ablage()
@@ -581,10 +586,11 @@ def bestaetigen(name: str) -> bool:
         _sag(f"[Rückweg] {name} bleibt vorläufig: kein Update von {vorher[:8]} auf {jetzt[:8]}")
         return False
     grund = _herkunft_grund(jetzt, a)
+    if not grund:
+        grund = _signatur_grund(jetzt)     # falsche Signatur wirft
     if grund:
         _sag(f"[Rückweg] {name} bleibt vorläufig: {grund}")
         return False
-    cs.signatur_pruefen(PROJECT_ROOT, jetzt)     # falsche Signatur wirft
     d.pop("vorlaeufig", None)
     d.update(bestaetigt=int(time.time()), nach=jetzt)
     _stand_schreiben(a / name, d)
@@ -596,6 +602,34 @@ def bestaetigen(name: str) -> bool:
     if len(tag) > 1:
         _haeufung_melden(tag, halten_s(k) // 86400)
     return True
+
+
+def _signatur_grund(jetzt: str) -> str:
+    """Signatur des neuen Stands pruefen. Leer = geprueft oder kein Anker eingerichtet,
+    sonst der Grund, warum der Stand vorlaeufig bleibt. Falsche Signatur wirft.
+
+    Mit Code-Schutz gehoert ``.git`` root – geprueft wird dort. OHNE gehoert der Baum dem
+    Dienstkonto: root-git darin ist K1 (``.git/config`` mit Treibern/fsmonitor des Dienstes;
+    git selbst verweigert ausserdem "dubious ownership", dann bestaetigte nie etwas). Dann
+    prueft root nur in der root-eigenen, signierten Broker-Quelle. Liegt der Commit dort
+    (noch) nicht, bleibt der Stand vorlaeufig – nachgeholt wird nichts, schon gar nicht aus
+    dem Baum des Dienstes. ``jetzt`` ist nach dem Abgleich (Punkt 2d) die Spitze auf GitHub,
+    die der Broker-Start in die Quelle holt."""
+    if _schutz_an():
+        cs.signatur_pruefen(PROJECT_ROOT, jetzt)
+        return ""
+    if not cs.SIGNERS.exists():
+        return ""     # kein Anker (Bestand): wie cs.signatur_pruefen, nichts zu pruefen
+    for p in (QUELLE, QUELLE / ".git", QUELLE / ".git" / "config"):
+        if not cs.root_privat(p, 0o022):
+            return (f"ohne Code-Schutz wird die Signatur nur in der signierten Broker-Quelle geprüft, "
+                    f"und {p} fehlt oder ist nicht root-eigen")
+    if cs._git("cat-file", "-e", f"{jetzt}^{{commit}}", wurzel=QUELLE, still=True, timeout=30,
+               umg=dict(cs._GIT_BASIS)).returncode != 0:
+        return (f"der Stand {jetzt[:8]} liegt nicht in der signierten Broker-Quelle – ohne Code-Schutz "
+                f"wird die Signatur nur dort geprüft (nach einem Broker-Start liegt die Spitze dort)")
+    cs.signatur_pruefen(QUELLE, jetzt)
+    return ""
 
 
 def github_spitze(k: dict) -> str:

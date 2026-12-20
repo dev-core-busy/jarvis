@@ -113,6 +113,17 @@ def _email_verschieben(args: dict):
     return LOESCHEN if _PAPIERKORB.search(ziel) else None
 
 
+def _browser_control(args: dict):
+    """SHELL, wenn ``browser_control`` freien Text tippt (Nachtrag Q12)."""
+    aktion = _aktion(args)
+    if aktion in ("navigate", "find_text"):
+        return SHELL
+    # Wie der Skill: getippt wird bei jeder wahren ``url``.
+    if aktion == "new_tab" and (args or {}).get("url"):
+        return SHELL
+    return None
+
+
 TABELLE: dict[str, "str | Callable[[dict], str | None]"] = {
     # E-Mail (eigenes Postfach)
     "email_senden": AUSSEN,
@@ -149,7 +160,19 @@ TABELLE: dict[str, "str | Callable[[dict], str | None]"] = {
     # offenes Terminal. Ohne Eintrag lief das unbestaetigt, auch von Fremdtext
     # gelenkt.
     "desktop_control": _je_aktion(open_app=SHELL, type_text=SHELL,
-                                  key_press=SHELL),
+                                  key_press=SHELL, clipboard_set=SHELL),
+    # Nachtrag Q12 (2026-12-18): ``clipboard_set``/``write_clipboard`` legen
+    # Text dorthin, von wo ein unbestaetigter Klick ("Einfuegen" im
+    # Kontextmenue) oder der Mensch selbst ihn in ein Terminal bringt – Tippen
+    # mit einem Umweg, also dieselbe Klasse wie ``type_text``.
+    "write_clipboard": SHELL,
+    # ``browser_control`` tippt FREIEN Text per xdotool in das aktive Fenster.
+    # Der Skill prueft vor jedem Schritt, dass es der Browser ist (Guertel);
+    # die Karte haelt, falls zwischen Pruefung und Tastendruck ein anderes
+    # Fenster nach vorn kommt (Hosentraeger). Reine Tastenkuerzel (back,
+    # refresh, Tabwechsel, new_tab ohne Adresse …) tragen keinen Text und
+    # bleiben ohne Karte.
+    "browser_control": _browser_control,
     # Eigene Datenbestaende
     "memory_manage": _je_aktion(delete=LOESCHEN),
     "knowledge_manage": _je_aktion(remove_folder=LOESCHEN),

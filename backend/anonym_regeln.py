@@ -177,8 +177,14 @@ _GEHEIM_SCHLUESSEL = re.compile(
     r"private[_-]?key|pin|pgpassword|sshpass|smbpass)(?![^\W_])"
     r"[\"'*_`~]{0,4}(?:[ \t]{1,3}\([^()\n]{1,24}\))?[\"'*_`~]{0,4}"
     r"\s*(?P<t>[:=|]|=>|(?:\bist\b|\bis\b|\blautet\b)(?:[ \t]{0,3}:)?)[*_`~]{0,4}\s*"
-    r"(?P<w>\"[^\"\n]{3,}\"|'[^'\n]{3,}'|[^\s\"',;]{3,})"
+    r"(?P<w>\"[^\"\n]{3,}\"|'[^'\n]{3,}'|(?:[^\s\"',;<&]|<(?![A-Za-z/!?])|&(?![#A-Za-z0-9]{1,32};)){3,})"
 )
+# Der unquotierte Wert endet an Auszeichnung (2026-12-18, ausgehende HTML-Mail):
+# vorher frass er "<br>Geheim99</p>" oder "&nbsp" mit – bei "Kennwort:&nbsp;W"
+# blieb der Wert stehen, bei "Kennwort:<br>W</p>" zerbrach das Markup. "<" zaehlt
+# nur am Anfang eines Tags/Kommentars als Ende, "&" nur am Anfang einer Entitaet
+# ("Ab<3" und "a&b" bleiben Werte). Je Zeichen hoechstens 33 Schritte Vorausschau
+# – das Muster laeuft weiter linear (LAUFZEIT oben).
 # Hinter "ist"/"is" steht oft eine Aussage statt eines Werts ("Kennwort ist
 # abgelaufen", "password is incorrect") – dort gilt nur ein Wert, der mehr als
 # Kleinbuchstaben traegt (Satzzeichen am Ende zaehlen nicht).

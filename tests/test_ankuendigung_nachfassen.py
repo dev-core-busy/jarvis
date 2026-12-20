@@ -17,6 +17,21 @@ Geprueft wird:
   3. Echte ``run_task_headless``-Laeufe: dasselbe, und die Ankuendigung steht
      nicht in der Ausgabe des Laufs.
 
+Befund zu 8a825652 (2026-12-18), seitdem zusaetzlich:
+  1b. Schlussfloskeln ("Lass mich wissen, ob …", "Let me know whether …",
+      "Ich melde mich gleich wieder." …) sind KEINE Ankuendigung; die echten
+      Faelle bleiben erkannt. ``ohne_ankuendigung`` schneidet nur den Schluss ab.
+  2b. Der Hinweis behauptet nicht, die Handlung sei unterblieben, und steht nach
+      dem Lauf nicht mehr im gespeicherten Verlauf (und in keinem spaeteren
+      Schritt).
+  3b. Headless: endet das Nachfassen OHNE Werkzeugaufruf, bleibt die
+      urspruengliche Antwort in der Ausgabe (vorher blieb nur der Nachfass-Satz,
+      z. B. ohne die VEMAS-Forecast-Tabelle); mit Werkzeugaufruf bleibt der
+      Inhalt vor der Ankuendigung stehen.
+
+``backend.config`` nur als Attrappe (tests/lib/dispatch_pruefstand), Ablagen
+des Laufs im Sandkasten – beides per Positivkontrolle belegt.
+
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen (z. B. ohne fastapi).
 """
 
@@ -28,6 +43,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 
 _ok = 0
 _fail = 0
@@ -51,7 +67,13 @@ def ende(code=None):
 # ═════════════════════════════════════════════════════════════════════════════
 print("\n=== 1. Erkennung (llm.kuendigt_aktion_an) ===")
 try:
-    from backend.llm import kuendigt_aktion_an
+    # Attrappe fuer backend.config VOR jedem Backend-Import (der echte Import
+    # schriebe die Live-settings.json); dispatch_pruefstand stellt sie.
+    from lib import dispatch_pruefstand as _P
+    # Die Attrappe liefert fuer GROSS geschriebene Werte "" – die Schrittgrenze
+    # braucht eine Zahl (Wert wie die Vorgabe in config.py).
+    _P.CFG.MAX_AGENT_STEPS = 40
+    from backend.llm import kuendigt_aktion_an, ohne_ankuendigung
 except Exception as e:  # noqa: BLE001
     print(f"ABBRUCH: backend.llm nicht ladbar ({type(e).__name__}: {e})")
     ende(2)
@@ -101,6 +123,60 @@ KEINE = [
 for satz in KEINE:
     pruefe(not kuendigt_aktion_an(satz), f"in Ruhe gelassen: {satz!r}")
 
+print("\n=== 1b. Schlussfloskeln vs. echte Ankuendigungen (Befund zu 8a825652) ===")
+# MUSS False: Saetze, die nach Handlung klingen, aber auf den Benutzer warten
+# oder Bereitschaft versprechen. Jeder davon loeste vorher ein Nachfassen aus.
+FLOSKELN = [
+    "Lass mich wissen, ob du weitere Details brauchst.",
+    "Lass es mich bitte wissen, wenn du noch etwas brauchst.",
+    "Lasst mich wissen, ob ihr mehr Zahlen braucht.",
+    "Let me know whether you need more.",
+    "Let me know if you need anything else.",
+    "Ich stehe jetzt für Rückfragen bereit.",
+    "Ich stehe dir gleich danach gerne zur Verfügung.",
+    "Ich werde die Entwicklung im Blick behalten.",
+    "Ich werde das im Auge behalten.",
+    "Ich melde mich gleich wieder.",
+    "Ich werde mich dann bei dir melden.",
+    "Gib mir einfach Bescheid.",
+    "Sag mir bitte Bescheid.",
+    "Ich halte dich jetzt auf dem Laufenden.",
+    "Ich werde dir gerne weiterhelfen.",
+    "I'll be happy to help with anything else.",
+    "I'll keep you posted.",
+    # Wie im Befund: Inhalt + Floskel am Schluss (VEMAS-Forecast).
+    "| Monat | Umsatz |\n|---|---|\n| Jan | 10 |\n\nLass mich wissen, ob du weitere "
+    "Details brauchst.",
+]
+for satz in FLOSKELN:
+    pruefe(not kuendigt_aktion_an(satz), f"Floskel in Ruhe gelassen: {satz!r}")
+
+# MUSS True: echte Ankuendigungen – auch solche, die einem Floskelwort nahe
+# kommen ("ob" ohne Benutzerbezug, "zur Verfuegung stellen", "let me" + Verb).
+ECHT = [
+    "Ich sende es nun an empfaenger@beispiel.de.",
+    "Jetzt erstelle ich die Tabelle.",
+    "Ich werde die Mail verschicken.",
+    "Let me check that.",
+    "Let me check whether the file exists.",
+    "Ich prüfe jetzt, ob die Datei existiert.",
+    # "ob du" ist keine Bedingung, wenn das Verb davor eine Handlung ist.
+    "Ich prüfe jetzt, ob du Zugriff auf das Projekt hast.",
+    "Let me check whether you have access.",
+    "Ich stelle dir die Datei jetzt zur Verfügung.",
+    "Ich lege das Ticket gleich an.",
+]
+for satz in ECHT:
+    pruefe(kuendigt_aktion_an(satz), f"echte Ankuendigung erkannt: {satz!r}")
+
+TABELLE = "| Monat | Umsatz |\n|---|---|\n| Jan | 10 |"
+pruefe(ohne_ankuendigung(TABELLE + "\n\nIch sende ihn jetzt an a@beispiel.de.") == TABELLE,
+       "ohne_ankuendigung: der Inhalt vor der Ankuendigung bleibt, nur sie faellt weg")
+pruefe(ohne_ankuendigung("Ich sende den Bericht nun an die Adresse.") == "",
+       "ohne_ankuendigung: reine Ankuendigung -> leer")
+pruefe(ohne_ankuendigung(TABELLE + "\n\nFertig.") == TABELLE + "\n\nFertig.",
+       "ohne_ankuendigung: ohne Ankuendigung unveraendert")
+
 # ═════════════════════════════════════════════════════════════════════════════
 print("\n=== 2. Chat-Weg: echte run_task-Laeufe mit Attrappe ===")
 try:
@@ -113,7 +189,18 @@ except Exception as e:  # noqa: BLE001
           "– im venv ausfuehren")
     ende(2)
 
+if type(sys.modules["backend.config"].config).__name__ != "CfgAttrappe":
+    print("ABBRUCH: backend.config ist nicht die Attrappe – der echte Import schriebe "
+          "die Live-settings.json")
+    ende(2)
 pruefe("NACHFASS_ANKUENDIGUNG" in dir(A), "Nachfass-Hinweis ist ein Modulwert von agent")
+# Der Hinweis darf nicht behaupten, die Handlung sei unterblieben (vorher liefen
+# evtl. schon Werkzeuge – Doppelausfuehrung), und muss die Pruefung verlangen.
+_h = A.NACHFASS_ANKUENDIGUNG.lower()
+pruefe("nicht ausgefuehrt wurde" not in _h and "es gab keinen werkzeugaufruf" not in _h,
+       "Hinweis behauptet nicht, die Handlung sei in diesem Lauf unterblieben")
+pruefe("bereits ausgefuehrt" in _h and "nicht erneut" in _h,
+       "Hinweis verlangt die Pruefung, ob die Handlung schon lief (dann nicht erneut)")
 
 
 class WSAttrappe:
@@ -188,6 +275,22 @@ if _CL._CONV_DIR.resolve() == _ECHT_CONV.resolve() or \
         _SAND not in _CL._CONV_DIR.resolve().parents:
     print("ABBRUCH: conv_log zeigt nicht in das Wegwerf-Verzeichnis.")
     ende(2)
+# Weitere Ablagen eines Laufs (Token-Statistik, Fehlerlog, Audit) ebenfalls in
+# den Sandkasten – wie test_log_kontext.
+try:
+    from backend import telemetry as _TEL, token_verbrauch as _TV, audit_log as _AL
+    _TV._DIR = _SAND / "token"
+    _TEL._ERRORS_FILE = _SAND / "telemetry_errors.json"
+    _TEL._STATS_FILE = _SAND / "telemetry_stats.json"
+    _TEL.tracer = _TEL.JarvisTracer()
+    _AL.AUDIT_FILE = _SAND / "audit.jsonl"
+except Exception as e:  # noqa: BLE001
+    print(f"ABBRUCH: Ablagen nicht umlenkbar ({type(e).__name__}: {e})")
+    ende(2)
+for _pf in (_TV._DIR, _TEL._ERRORS_FILE, _AL.AUDIT_FILE):
+    if _SAND not in Path(_pf).resolve().parents:
+        print(f"ABBRUCH: Ablage zeigt nicht in den Sandkasten: {_pf}")
+        ende(2)
 
 # Provider ueber get_provider patchen (run_task setzt ihn je Lauf neu) und
 # den Anbieter festlegen – wie test_empty_answer, aus denselben Gruenden.
@@ -255,6 +358,46 @@ pruefe(any("wurde gesendet" in t for t in ws.antworten()),
 pruefe(not any(VORFALL in t for t in ws.antworten()),
        "die Ankuendigung zaehlt nicht als Endergebnis (intermediate)")
 pruefe(outcome == "ok", f"Lauf gilt als erfolgreich ({outcome})")
+
+
+def verlauf_texte():
+    return [t for h in _agent._user_histories.values() for t in _texte(h)]
+
+
+# Positivkontrolle: der Verlauf ist ueberhaupt gespeichert (sonst waere "kein
+# Hinweis darin" trivial wahr).
+_vt = verlauf_texte()
+if not any("wurde gesendet" in t for t in _vt):
+    print("ABBRUCH: gespeicherter Chat-Verlauf nicht gefunden – Pruefung waere trivial")
+    ende(2)
+pruefe(not any(A.NACHFASS_ANKUENDIGUNG in t for t in _vt),
+       "der Nachfass-Hinweis steht nach dem Lauf NICHT im gespeicherten Verlauf",
+       str([t[:60] for t in _vt]))
+pruefe(any(A.NACHFASS_ERLEDIGT in t for t in _vt),
+       "an seiner Stelle steht der neutrale Platzhalter (Rollen wechseln weiter ab)")
+pruefe(len(agent(stub)) >= 3 and not hat_nachfass(agent(stub)[2]),
+       "der Schritt NACH dem Nachfassen sieht den Hinweis nicht mehr")
+
+# a2) Inhalt + Ankuendigung, Nachfassen ohne Werkzeug: der Inhalt kam beim
+# Benutzer an (Chat zeigt ihn sofort), die Nachfass-Antwort gilt als Ergebnis.
+outcome, ws, stub = lauf([
+    [teil("Umsatz Januar: 10 TEUR.\n\nIch sende den Bericht jetzt an die Adresse.")],
+    [teil("Der Versand ist nicht noetig, der Bericht steht oben.")],
+])
+pruefe(any("Umsatz Januar: 10 TEUR." in t for t in ws.alle_texte()),
+       "Chat: der Inhalt der Ankuendigungs-Antwort erreicht den Benutzer")
+pruefe(any("Versand ist nicht noetig" in t for t in ws.antworten()),
+       "Chat: die Nachfass-Antwort ohne Werkzeug gilt als Ergebnis")
+pruefe(not any(A.NACHFASS_ANKUENDIGUNG in t for t in verlauf_texte()),
+       "Chat ohne Werkzeug im Nachfassen: Hinweis nicht im gespeicherten Verlauf")
+
+# a3) Floskel am Schluss: KEIN Nachfassen (Befund zu 8a825652)
+outcome, ws, stub = lauf([[teil("Hier der Forecast: 10 TEUR.\n\nLass mich wissen, ob "
+                                "du weitere Details brauchst.")]])
+# Gezaehlt nur Schritte MIT Werkzeugen: ein anderer Rueckfall
+# (ist_nur_selbstgespraech -> Nachschlag ohne Werkzeuge) ist nicht Gegenstand.
+pruefe(len(agent(stub)) == 1 and not any(hat_nachfass(a) for a in stub.aufrufe),
+       "Chat: Schlussfloskel loest kein Nachfassen aus", f"{len(agent(stub))} Schritte")
 
 # b) Nur EINMAL: kuendigt das Modell wieder an, ist Schluss (keine Endlosschleife)
 outcome, ws, stub = lauf([
@@ -327,6 +470,44 @@ pruefe(len(stub.aufrufe) == 2, "headless: hoechstens einmal nachgefasst",
 ausgabe, stub = hl_lauf([[teil("Der Bericht wurde versendet.")]])
 pruefe(len(stub.aufrufe) == 1, "headless: fertige Antwort ohne Nachfassen",
        f"{len(stub.aufrufe)} Aufrufe")
+
+# 3b) Befund zu 8a825652: Nachfassen OHNE Werkzeugaufruf -> die urspruengliche
+# Antwort (hier die Forecast-Tabelle) bleibt in der Ausgabe.
+FORECAST = "| Monat | Forecast |\n|---|---|\n| Jan | 10 TEUR |\n| Feb | 12 TEUR |"
+ausgabe, stub = hl_lauf([
+    [teil(FORECAST + "\n\nIch sende den Forecast jetzt an die Adresse.")],
+    [teil("Ein Versand war nicht beauftragt; der Forecast steht oben.")],
+])
+pruefe(len(agent(stub)) == 2 and hat_nachfass(agent(stub)[1]),
+       "headless 3b: es wurde nachgefasst (Positivkontrolle)", f"{len(agent(stub))} Schritte")
+pruefe(FORECAST in str(ausgabe),
+       "headless: Nachfassen ohne Werkzeug -> die Tabelle bleibt in der Ausgabe",
+       str(ausgabe)[:200])
+pruefe("Ein Versand war nicht beauftragt" in str(ausgabe),
+       "headless: die Auskunft des Nachfassens steht zusaetzlich darin", str(ausgabe)[:200])
+
+# Nachfassen MIT Werkzeugaufruf: Inhalt bleibt, nur die Ankuendigung faellt weg.
+ausgabe, stub = hl_lauf([
+    [teil(FORECAST + "\n\nIch sende den Forecast jetzt an die Adresse.")],
+    [aufruf("testsenden", an="empfaenger@beispiel.de")],
+    [teil("Forecast versendet.")],
+])
+pruefe(_werkzeug.laeufe == 1, "headless 3b: das Werkzeug lief (Positivkontrolle)",
+       f"{_werkzeug.laeufe}x")
+pruefe(FORECAST in str(ausgabe) and "Forecast versendet." in str(ausgabe),
+       "headless: Nachfassen mit Werkzeug -> Tabelle UND Ergebnis in der Ausgabe",
+       str(ausgabe)[:200])
+pruefe("Ich sende den Forecast jetzt" not in str(ausgabe),
+       "headless: die Ankuendigung selbst steht nicht in der Ausgabe", str(ausgabe)[:200])
+pruefe(len(agent(stub)) >= 3 and not hat_nachfass(agent(stub)[2]),
+       "headless: der Schritt nach dem Nachfassen sieht den Hinweis nicht mehr")
+
+# Floskel am Schluss: kein Nachfassen, Ausgabe vollstaendig
+ausgabe, stub = hl_lauf([[teil(FORECAST + "\n\nLass mich wissen, ob du weitere "
+                                         "Details brauchst.")]])
+pruefe(len(stub.aufrufe) == 1, "headless: Schlussfloskel loest kein Nachfassen aus",
+       f"{len(stub.aufrufe)} Aufrufe")
+pruefe(FORECAST in str(ausgabe), "headless: Ausgabe mit Floskel vollstaendig")
 
 shutil.rmtree(_SAND, ignore_errors=True)
 ende()

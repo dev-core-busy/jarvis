@@ -19387,9 +19387,15 @@ async def vemas_sales_lauf(request: Request, user: str = Depends(require_vemas_a
                             status_code=409)
 
     # Freitext und Kundenname gehen in einen Agentenlauf – dieselbe
-    # Jailbreak-Pruefung wie in /api/vemas/ask.
+    # Jailbreak-Pruefung wie in /api/vemas/ask. Sie laeuft IM Merkmal
+    # ``sensibel`` (Review 2026-12-18): sonst schriebe ein Treffer bis zu 500
+    # Zeichen Gespraechsnotiz ins Verstossprotokoll (``security_guard._inhalt``
+    # schwaerzt nur im sensiblen Lauf), und der LLM-Klassifikator ginge ohne
+    # Riegel an das globale – womoeglich externe – Profil.
     pruef = "\n".join(x for x in (kunde, text) if x)
-    if pruef and user and await _sec_inspect_user(pruef, user, "vemas"):
+    async with _sens.anfrage(True):
+        gesperrt = bool(pruef and user and await _sec_inspect_user(pruef, user, "vemas"))
+    if gesperrt:
         return JSONResponse({"detail": "security_blocked",
                              "message": "Konto wegen eines Sicherheitsverstoßes gesperrt."},
                             status_code=423)
@@ -19416,7 +19422,8 @@ async def vemas_sales_lauf(request: Request, user: str = Depends(require_vemas_a
         except Exception as e:  # noqa: BLE001
             # Nur die Art: im sensiblen Lauf darf kein Inhalt ins Journal.
             print(f"[vemas] Sales-Assistent fehlgeschlagen: {type(e).__name__}", flush=True)
-            return JSONResponse({"ok": False, "error": f"Auswertung fehlgeschlagen: {e}"},
+            # Auch an den Client nur die Art: der Ausnahmetext kann Inhalt tragen.
+            return JSONResponse({"ok": False, "error": f"Auswertung fehlgeschlagen: {type(e).__name__}"},
                                 status_code=500)
 
     lead, rest = None, answer or ""

@@ -99,6 +99,11 @@ PROBEN = [
     ("_ergebnis_kappen laedt immer zum Nachfragen ein", AG,
      "            _nachlesen = _vk.nachlesbar(tool_name, None, self.tools_map.get(tool_name))\n",
      "            _nachlesen = True\n"),
+    ("_ergebnis_kappen: Vermerk wieder am Ende", AG,
+     '        return (kopf + "[… gekuerzt: %d von %d Zeichen gezeigt – %s.]\\n\\n"\n'
+     '                % (grenze, len(text), rest) + text[:grenze])\n',
+     '        return (kopf + text[:grenze] + "\\n\\n[… gekuerzt: %d von %d Zeichen gezeigt – %s.]"\n'
+     '                % (grenze, len(text), rest))\n'),
 ]
 
 KOPIEREN = ["backend", WAECHTER]

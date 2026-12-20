@@ -7888,9 +7888,11 @@ KRITISCH – Ausfuehrungs-Regeln:
                 if _nachlesen else
                 "die Aktion wurde bereits ausgefuehrt – NICHT erneut aufrufen, um den "
                 "Rest zu sehen; den Rest nicht erraten")
-        return (kopf + text[:grenze] +
-                "\n\n[… gekuerzt: %d von %d Zeichen gezeigt – %s.]"
-                % (grenze, len(text), rest))
+        # Hinweis VOR dem Ausschnitt (Register: "Jede Kuerzung beziffern, der
+        # Hinweis steht VOR dem gekuerzten Teil") – am Ende schnitte ihn die
+        # naechste Kappung (Verlauf kuerzen) selbst weg.
+        return (kopf + "[… gekuerzt: %d von %d Zeichen gezeigt – %s.]\n\n"
+                % (grenze, len(text), rest) + text[:grenze])
 
     async def _deliver_docs(self, ws, text, delivered, username: str = "",
                             since: float = 0.0, melden: bool = False,

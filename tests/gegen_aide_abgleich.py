@@ -540,9 +540,20 @@ PROBEN = [
      '        if (z.get("ki")', 1),
     ("WER: Schalter ohne Aufrufer", '"wer_quelle": WER_QUELLE, "aufrufer": aufrufer,\n                                    "zeit"',
      '\n                                    "zeit"', 1),
-    ("WER meta: Aufrufer nicht durchgereicht", "        aufrufer = _aufrufer(peer)[1]\n", '        aufrufer = ""\n', 1, "meta"),
-    ("WER meta: Schalten ohne Aufrufer", "aide_abgleich.schalten(an, wer, aufrufer=_aufrufer(peer)[1])",
+    ("WER meta: Aufrufer nicht durchgereicht", "        aufrufer = _aufrufer(peer)[1]\n        erg = (aide_abgleich",
+     '        aufrufer = ""\n        erg = (aide_abgleich', 1, "meta"),
+    ("WER meta: Schalten ohne Aufrufer", "aide_abgleich.schalten(an, wer, aufrufer=aufrufer)",
      "aide_abgleich.schalten(an, wer)", 1, "meta"),
+    # Restpunkt 2026-12-20: auch die MAILS nennen den Namen als Angabe + Aufrufer
+    ("WER: Uebernahme-Mail ohne Angabe", '        zeilen += ["", _mail_angabe(t, aufrufer)]\n', "", 1),
+    ("WER: Ausschalt-Mail ohne Angabe", 'wer=name) + "\\n\\n" + _mail_angabe(t, aufrufer) + "\\n")',
+     'wer=name) + "\\n")', 1),
+    ("WER: Mail-Aufrufer ungefiltert",
+     '    auf = re.sub(r"[^\\w.=;: -]", "", re.sub(r"[\\x00-\\x1f\\x7f]", " ", str(aufrufer or ""))).strip()[:80] or "?"',
+     '    auf = str(aufrufer or "")', 1),
+    ("WER meta: Uebernahme-Mail ohne Aufrufer", "or not einzeln,\n                                            aufrufer=aufrufer)",
+     "or not einzeln)", 1, "meta"),
+    ("WER meta: Ausschalt-Mail ohne Aufrufer", "ausschalten_melden(wer, aufrufer=aufrufer)", "ausschalten_melden(wer)", 1, "meta"),
     ("WER meta: Audit ohne Angabe", '        info=_angabe_info(wer, vorgang), peer=peer)', '        peer=peer)', 1, "meta"),
     # Schalter "Integritaetspruefung aktiv" (2026-12-14)
     ("SCH: aus wird nicht gelesen", "    return _AIDE_AUS.fullmatch(letzte) is None\n", "    return True\n", 1),
@@ -569,7 +580,7 @@ PROBEN = [
     ("SCH meta: an kein bool", '        if not isinstance(an, bool):\n            return {"ok": False, "error": "an: true|false"}\n'
      '        audit_key = f"{op}:{\'an\' if an else \'aus\'}"',
      '        audit_key = f"{op}:{\'an\' if an else \'aus\'}"', 1, "meta"),
-    ("SCH meta: keine Mail", "            aide_abgleich.ausschalten_melden(wer)\n", "            pass\n", 1, "meta"),
+    ("SCH meta: keine Mail", "            aide_abgleich.ausschalten_melden(wer, aufrufer=aufrufer)\n", "            pass\n", 1, "meta"),
     ("SCH meta: kein Audit", '        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",\n'
      '                     detail=str(erg.get("fehler") or erg.get("hinweis") or "")[:200],\n'
      '                     info=_angabe_info(wer, vorgang), peer=peer)\n'

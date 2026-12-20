@@ -287,6 +287,29 @@ check("Traversal in der Kennung: 404", r.status_code == 404)
 r = rufe("chat_session_denktiefe_save", sid, _Anfrage({"wert": "turbo"}), user=U)
 check("unbekannte Stufe an der Sitzung: 400, Wert bleibt",
       r.status_code == 400 and (cs.get_meta(U, sid) or {}).get("denktiefe") == "max")
+# Restpunkt 2026-12-20: Schreibfehler an der SITZUNG -> 500 MIT Text (vorher
+# ein nackter 500 ohne Antwortrumpf). Die Attrappe wirft wie ein volles
+# Dateisystem; die Positivkontrolle "200 und gespeichert" steht oben.
+_wm_echt = cs._write_meta
+
+
+def _wm_kaputt(sd, meta):
+    raise OSError(28, "Auf dem Geraet ist kein Speicherplatz mehr verfuegbar")
+
+
+cs._write_meta = _wm_kaputt
+try:
+    try:
+        r = rufe("chat_session_denktiefe_save", sid, _Anfrage({"wert": "low"}), user=U)
+    except OSError as _e:
+        r = None
+finally:
+    cs._write_meta = _wm_echt
+check("⚠ Schreibfehler an der Sitzung: 500 mit Fehlertext, kein ok",
+      r is not None and r.status_code == 500 and r.inhalt.get("ok") is False
+      and r.inhalt.get("error") == "Die Denktiefe konnte nicht gespeichert werden.",
+      "Ausnahme geht durch" if r is None else repr(r.inhalt))
+check("…und der alte Wert der Sitzung bleibt", (cs.get_meta(U, sid) or {}).get("denktiefe") == "max")
 
 r = rufe("chat_sessions_get", sid, user=U)
 check("Einzelabruf meldet denktiefe + denktiefe_set",

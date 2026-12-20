@@ -62,10 +62,17 @@ PROBEN = [
     ("B7: Auto verschluckt den Loeschfehler", PY, "backend/chat_sessions.py",
      '            p.unlink(missing_ok=True)\n',
      '            try:\n                p.unlink(missing_ok=True)\n            except OSError:\n                pass\n'),
+    # Anker mit der Journalzeile davor: denselben Rueckgabesatz hat seit dem
+    # Restpunkt auch der Sitzungs-Endpunkt (eigene Probe darunter).
     ("B7: Endpunkt meldet trotz Fehler ok", PY, "backend/main.py",
+     '        print(f"[Denktiefe] Vorgabe fuer {user!r} nicht gespeichert: {e}", flush=True)\n'
      '        return JSONResponse({"ok": False, "error": "Die Denktiefe konnte nicht gespeichert werden."},\n'
      '                            status_code=500)\n',
+     '        print(f"[Denktiefe] Vorgabe fuer {user!r} nicht gespeichert: {e}", flush=True)\n'
      '        gespeichert = wert\n'),
+    ("Restpunkt: Sitzungs-Endpunkt laesst den Schreibfehler durch", PY, "backend/main.py",
+     '    try:\n        saved = cs.save_session_denktiefe(user, sid, wert)\n    except OSError as e:\n',
+     '    saved = cs.save_session_denktiefe(user, sid, wert)\n    if False:\n'),
     # Zwei Schranken fuer dieselbe Frage (Grund an der Zeile in main.py) – die
     # Probe nimmt BEIDE, sonst haelt die jeweils andere und die Probe bleibt stumm.
     ("Sitzung: Zugehoerigkeit nicht geprueft (beide Schranken)", PY, "backend/main.py",

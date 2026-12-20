@@ -2588,6 +2588,7 @@ _I18N.fr = {
     "mvm.aide_ue_heikel_betreff": "AIDE : modification des accès ou des contrôles acceptée",
     "mvm.aide_ue_heikel_text": "{wer} a accepté comme expliquées, dans le contrôle d'intégrité, des modifications des accès ou des contrôles. Signalez-vous si vous ne les reconnaissez pas.",
     "mvm.aide_ue_heikel_stand": "L'ensemble de la référence de comparaison a ainsi été accepté.",
+    "mvm.aide_wer_angabe": "Le nom a été indiqué dans la demande ; le serveur ne peut pas le vérifier. Sont attestés : la saisie du code d'autorisation et l'appelant : {aufrufer}.",
     "mvm.aide_weitere": "… et {n} autres (liste complète dans l'interface)",
     "mvm.aide_weg": "Examen et validation : Paramètres → IA & Système → Mises à jour des paquets et intégrité → Contrôle d'intégrité (AIDE).",
     "ue.art_aide_offen": "{anzahl} modification(s) depuis la dernière référence inexpliquée(s) (contrôle {zuletzt}) – examen sous Paramètres → IA & Système → Mises à jour des paquets et intégrité.",

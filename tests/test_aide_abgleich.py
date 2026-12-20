@@ -823,12 +823,14 @@ try:
             OPQ = importlib.import_module("backend.broker.ops")
         except Exception as ex:  # noqa: BLE001
             abbruch("Broker-Meta/Ops nicht ladbar: %s" % ex)
+        aufrufer_q = []
         _pruefen_echt, _audit_echt, _melden_echt_q = MQ.freigabe.pruefen, MQ.policy.audit, A.uebernahme_melden
         audit_q, mails_q = [], []
         MQ.freigabe.pruefen = lambda code, *a_, **k_: ((True, "") if code == "123456"
                                                         else (False, "nachweis_falsch" if code else "nachweis_fehlt"))
         MQ.policy.audit = lambda *a_, **k_: audit_q.append((a_, k_))
-        A.uebernahme_melden = lambda wer_, pfade_, ganz_, *a_, **k_: mails_q.append((wer_, list(pfade_), ganz_))
+        A.uebernahme_melden = lambda wer_, pfade_, ganz_, *a_, **k_: (
+            mails_q.append((wer_, list(pfade_), ganz_)), aufrufer_q.append(k_.get("aufrufer")))
         try:
             zq = A.zustand_lesen()
             id_s = (offene(zq).get(Q_SUDO) or {}).get("id", "")
@@ -860,6 +862,8 @@ try:
                    "mit gueltigem Code: uebernommen (letzter offener -> ganzer Stand) (%s)" % res_.get("fehler", ""))
             pruefe(mails_q == [("Administrator", [Q_SUDO], True)],
                    "sudoers-Eintrag (IMMER_MELDEN) uebernommen: genau EINE Mail mit dem Pfad (%s)" % mails_q)
+            pruefe(aufrufer_q == ["uid=1001 nicht der Dienst"],
+                   "Restpunkt: die Mail bekommt den Aufrufer laut Kernel mit (%s)" % aufrufer_q)
             pruefe(any(a_[3] == "executed" and Q_SUDO in k_.get("info", "") for a_, k_ in audit_q),
                    "Audit nennt den heiklen Pfad")
             pruefe(not ({"aide_uebernehmen", "aide_eintrag_uebernehmen"} & set(OPQ._REGISTRY)),
@@ -908,13 +912,16 @@ try:
         try:
             pruefe(A.uebernahme_melden("x", [Q_SUDO], False) is None and not _MmQ.gesendet, "Testmodus: keine Mail")
             A.W = ""
-            A.uebernahme_melden("FIRMA\\pruef.er<>", [Q_SUDO], False)
+            A.uebernahme_melden("FIRMA\\pruef.er<>", [Q_SUDO], False, aufrufer="uid=1001 jarvis.service")
             A.uebernahme_melden("x", [], True)
         finally:
             A._mm, A.W = _mm_q, _w_q
         pruefe(len(_MmQ.gesendet) == 1 and _MmQ.gesendet[0][0] == "aide" and Q_SUDO in _MmQ.gesendet[0][2]
                and "FIRMA\\pruef.er" in _MmQ.gesendet[0][2] and "<>" not in _MmQ.gesendet[0][2],
                "Mail an Quelle 'aide' nennt Pfad und Namen (ohne Fremdzeichen); ohne Pfade keine Mail")
+        pruefe(len(_MmQ.gesendet) == 1 and "Name" in _MmQ.gesendet[0][2] and "nicht prüfen" in _MmQ.gesendet[0][2]
+               and "uid=1001 jarvis.service" in _MmQ.gesendet[0][2],
+               "Restpunkt: Mail sagt, dass der Name nur angegeben ist, und nennt den Aufrufer")
 
     # ── 4s. Schalter "Integritaetspruefung aktiv" (2026-12-14) ──────────────
     # Vorgabe an; Ausschalten nur mit Freigabe-Code und Mail (wie Q6), Einschalten
@@ -935,7 +942,7 @@ try:
         os.environ["JARVIS_MAIL_WURZEL"] = _os_mw
     if MM_S.W != str(W):
         abbruch("Positivkontrolle 4s: mail_meldung schreibt nicht in den Sandkasten")
-    sysctl_s, mails_s = [], []
+    sysctl_s, mails_s, aufrufer_s = [], [], []
     LINK_S = W / A.ZEITGEBER_LINK.lstrip("/")
 
     def _sysctl_s(*args, timeout=30):
@@ -978,7 +985,7 @@ try:
         MS.freigabe.pruefen = lambda code, *a_, **k_: ((True, "") if code == "123456"
                                                        else (False, "nachweis_falsch" if code else "nachweis_fehlt"))
         MS.policy.audit = lambda *a_, **k_: audit_s.append((a_, k_))
-        A.ausschalten_melden = lambda wer_, *a_, **k_: mails_s.append(wer_)
+        A.ausschalten_melden = lambda wer_, *a_, **k_: (mails_s.append(wer_), aufrufer_s.append(k_.get("aufrufer")))
         try:
             for nw_, grund_ in ((None, "nachweis_fehlt"), ("000000", "nachweis_falsch")):
                 r_ = MS.behandeln("broker.aide_schalten", dict({"an": False, "wer": "Administrator", "by": "admin"},
@@ -1003,6 +1010,8 @@ try:
             pruefe(("disable", "--now", A.ZEITGEBER) in sysctl_s and not LINK_S.is_symlink(),
                    "Zeitgeber abgeschaltet (%s)" % sysctl_s)
             pruefe(mails_s == ["Administrator"], "Ausschalten geht per Mail hinaus (%s)" % mails_s)
+            pruefe(aufrufer_s == ["uid=1001 nicht der Dienst"],
+                   "Restpunkt: die Ausschalt-Mail bekommt den Aufrufer laut Kernel mit (%s)" % aufrufer_s)
             pruefe(any(a_[3] == "executed" for a_, _k in audit_s), "Ausschalten steht im Audit")
             pruefe(_re_s.search(r"(?m)^AIDE_PRUEFUNG=aus$", KONF_S.read_text()) and "QUELLE=github" in KONF_S.read_text(),
                    "broker.conf: AIDE_PRUEFUNG=aus, Rest erhalten")
@@ -1063,11 +1072,15 @@ try:
         try:
             pruefe(A.ausschalten_melden("x") is None and not gesendet_s, "Testmodus: keine Mail")
             A.W = ""
-            A.ausschalten_melden("FIRMA\\pruef.er\n<b>")
+            A.ausschalten_melden("FIRMA\\pruef.er\n<b>", aufrufer="uid=1001 jarvis.service\n<i>")
         finally:
             A.W, MM_S.senden = _w_s, _senden_echt_s
         pruefe(len(gesendet_s) == 1 and gesendet_s[0][0] == "aide" and "FIRMA\\pruef.er" in gesendet_s[0][2]
                and "\n<b>" not in gesendet_s[0][2], "Mail an Quelle 'aide' nennt den Namen, einzeilig (%s)" % gesendet_s)
+        pruefe(len(gesendet_s) == 1 and "nicht prüfen" in gesendet_s[0][2]
+               and "uid=1001 jarvis.service" in gesendet_s[0][2] and "<i>" not in gesendet_s[0][2],
+               "Restpunkt: Ausschalt-Mail nennt den Namen als Angabe und den Aufrufer ohne Fremdzeichen (%s)"
+               % [g[2] for g in gesendet_s])
         # Die HTTP-Route ruft die Meta-Op und reicht den Code durch (am Syntaxbaum)
         import ast as _ast
         f_ = None

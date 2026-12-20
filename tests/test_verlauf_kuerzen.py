@@ -399,6 +399,13 @@ if "gekuerzt: 5000 von 9000" not in k_lesen or "Frage gezielt" not in k_lesen:
 check("Frage gezielt" not in k_senden and BEREITS in k_senden and "gekuerzt: 5000 von 9000" in k_senden,
       "Werkzeug mit Wirkung: gekappt und beziffert, ohne Einladung zum Nachfragen", k_senden[-160:])
 check("Frage gezielt" not in k_deleg and BEREITS in k_deleg, "Delegation: ohne Einladung zum Nachfragen")
+# Restpunkt 2026-12-20: der Vermerk steht VOR dem Ausschnitt (am Ende schnitte
+# ihn die naechste Kappung im Verlauf weg) – fuer lesend und mit Wirkung.
+for _k, _wer in ((k_lesen, "lesend"), (k_senden, "mit Wirkung")):
+    _v = _k.find("[… gekuerzt:")
+    _d = _k.find("a" * 50)
+    check(0 <= _v < _d and _k.endswith("a" * 50),
+          "Vermerk steht vor dem Ausschnitt, der Ausschnitt am Ende (%s)" % _wer, _k[:120])
 
 print("\n%d OK, %d FAIL" % (_ok, _fail))
 sys.exit(1 if _fail else 0)

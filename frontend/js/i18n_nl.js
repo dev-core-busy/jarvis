@@ -2589,6 +2589,7 @@ _I18N.nl = {
     "mvm.aide_ue_heikel_betreff": "AIDE: wijziging in toegang of controle overgenomen",
     "mvm.aide_ue_heikel_text": "{wer} heeft in de integriteitscontrole wijzigingen in toegang of controle als verklaard overgenomen. Neem contact op als u dit niet herkent.",
     "mvm.aide_ue_heikel_stand": "Daarmee is de volledige vergelijkingsbasis overgenomen.",
+    "mvm.aide_wer_angabe": "De naam is in het verzoek opgegeven; de server kan deze niet controleren. Aangetoond zijn: de ingevoerde vrijgavecode en de aanroeper: {aufrufer}.",
     "mvm.aide_weitere": "… en {n} meer (volledige lijst in de interface)",
     "mvm.aide_weg": "Beoordelen en accepteren: Instellingen → AI & Systeem → Pakketupdates en integriteit → Integriteitscontrole (AIDE).",
     "ue.art_aide_offen": "{anzahl} wijziging(en) sinds de laatste basislijn onverklaard (controle {zuletzt}) – beoordelen onder Instellingen → AI & Systeem → Pakketupdates en integriteit.",

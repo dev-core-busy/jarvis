@@ -2479,7 +2479,7 @@ def schalten(an: bool, wer: str, aufrufer: str = "") -> dict:
     return erg
 
 
-def ausschalten_melden(wer: str, sprache: str | None = None) -> str | None:
+def ausschalten_melden(wer: str, sprache: str | None = None, aufrufer: str = "") -> str | None:
     """Eine Mail "Integritaetspruefung ausgeschaltet" (Quelle aide). Ohne Wirkung
     im Testmodus; wirft nie. Rueckgabe: Fehlergrund oder None."""
     if W:
@@ -2493,7 +2493,7 @@ def ausschalten_melden(wer: str, sprache: str | None = None) -> str | None:
         mm.senden("aide", t("mvm.aide_aus_betreff", "AIDE: Integritätsprüfung ausgeschaltet"),
                   t("mvm.aide_aus_text", "{wer} hat die Integritätsprüfung (AIDE) ausgeschaltet. Der Server wird "
                     "nicht mehr auf veränderte Dateien geprüft. Melden Sie sich, wenn Sie das nicht kennen.",
-                    wer=name) + "\n")
+                    wer=name) + "\n\n" + _mail_angabe(t, aufrufer) + "\n")
         return None
     except Exception as ex:  # noqa: BLE001
         return str(ex)
@@ -3211,6 +3211,15 @@ def _wer_angabe(wer: str, aufrufer: str) -> str:
     return "%s (Name angegeben%s)" % (wer, ", Aufrufer " + aufrufer if aufrufer else "")
 
 
+def _mail_angabe(t, aufrufer: str) -> str:
+    """Mailzeile: der genannte Name ist eine Angabe, belegt sind Code und Aufrufer
+    (Restpunkt Review 2026-12-20 – Journal und Register sagten es, die Mail nicht).
+    ``t`` ist die Textfunktion der Mail; der Aufrufer kommt vom Broker (Kernel)."""
+    auf = re.sub(r"[^\w.=;: -]", "", re.sub(r"[\x00-\x1f\x7f]", " ", str(aufrufer or ""))).strip()[:80] or "?"
+    return t("mvm.aide_wer_angabe", "Den Namen hat die Anfrage angegeben, der Server kann ihn nicht prüfen. "
+             "Belegt sind der eingegebene Freigabe-Code und der Aufrufer: {aufrufer}.", aufrufer=auf)
+
+
 def _offen_pruefen(z: dict, kennung: str) -> dict | None:
     """Abweisung, wenn ``z`` nicht der offene Abgleich mit der gesehenen Kennung ist."""
     if z.get("zustand") != "offen":
@@ -3283,7 +3292,8 @@ def _berichtet_passt(o: dict, gemessen: list | None) -> str:
     return ""
 
 
-def uebernahme_melden(wer: str, pfade: list, ganz: bool, sprache: str | None = None) -> dict | None:
+def uebernahme_melden(wer: str, pfade: list, ganz: bool, sprache: str | None = None,
+                      aufrufer: str = "") -> dict | None:
     """Mail, wenn eine Uebernahme Pfade an Zugang oder Pruefung erklaert
     (Befund Q6): eine still uebernommene Aenderung an sudo, SSH oder AIDE
     selbst nimmt sonst ihre Spur aus der Integritaetspruefung. Im Testmodus (W)
@@ -3302,6 +3312,7 @@ def uebernahme_melden(wer: str, pfade: list, ganz: bool, sprache: str | None = N
                                    n=len(pfade) - MAIL_EINTRAEGE))
         if ganz:
             zeilen += ["", t("mvm.aide_ue_heikel_stand", "Damit wurde der ganze Vergleichsstand übernommen.")]
+        zeilen += ["", _mail_angabe(t, aufrufer)]
         return mm.senden("aide", t("mvm.aide_ue_heikel_betreff", "AIDE: Änderung an Zugang oder Prüfung übernommen"),
                          "\n".join(zeilen))
     except Exception as e:  # noqa: BLE001

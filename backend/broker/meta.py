@@ -246,7 +246,8 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
                else aide_abgleich.uebernehmen(kennung, wer, aufrufer=aufrufer))
         heikel = [p for p in (erg.get("heikel") or []) if isinstance(p, str)] if erg.get("ok") else []
         if heikel:
-            aide_abgleich.uebernahme_melden(wer, heikel, bool(erg.get("stand_uebernommen")) or not einzeln)
+            aide_abgleich.uebernahme_melden(wer, heikel, bool(erg.get("stand_uebernommen")) or not einzeln,
+                                            aufrufer=aufrufer)
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
                      detail=str(erg.get("fehler", ""))[:200],
                      info=(_angabe_info(wer, vorgang) + (" heikel=" + ",".join(heikel) if heikel else ""))[:300],
@@ -269,9 +270,10 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
                 return fehler
         wer = str(args.get("wer") or by)
         vorgang = freigabe.vorgang() if not an else 0
-        erg = aide_abgleich.schalten(an, wer, aufrufer=_aufrufer(peer)[1])
+        aufrufer = _aufrufer(peer)[1]
+        erg = aide_abgleich.schalten(an, wer, aufrufer=aufrufer)
         if erg.get("ok") and not an and not erg.get("unveraendert"):
-            aide_abgleich.ausschalten_melden(wer)
+            aide_abgleich.ausschalten_melden(wer, aufrufer=aufrufer)
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
                      detail=str(erg.get("fehler") or erg.get("hinweis") or "")[:200],
                      info=_angabe_info(wer, vorgang), peer=peer)

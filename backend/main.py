@@ -13989,7 +13989,14 @@ async def chat_session_denktiefe_save(sid: str, request: Request,
         wert = None
     if wert is None:
         return JSONResponse({"ok": False, "error": "Unbekannte Denktiefe."}, status_code=400)
-    saved = cs.save_session_denktiefe(user, sid, wert)
+    try:
+        saved = cs.save_session_denktiefe(user, sid, wert)
+    except OSError as e:
+        # Wie die Vorgabe ohne Sitzung: nie ein nackter 500 ohne Text (Restpunkt
+        # Review 2026-12-20, Befund 7).
+        print(f"[Denktiefe] Sitzung {sid!r} von {user!r} nicht gespeichert: {e}", flush=True)
+        return JSONResponse({"ok": False, "error": "Die Denktiefe konnte nicht gespeichert werden."},
+                            status_code=500)
     # Bewusst ZWEITE Schranke neben `_valid` oben: dazwischen kann die Sitzung
     # geloescht worden sein. `_valid` bleibt, weil nur es Verweise aufloest.
     # Die Gegenprobe nimmt beide in einem Zug (gegen_denktiefe_chat.py).

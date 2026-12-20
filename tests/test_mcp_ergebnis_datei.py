@@ -187,8 +187,13 @@ aus2 = agent._ergebnis_kappen("mcp_x_begrenzt", CSV)
 m2 = re.match(r"\[VOLLSTAENDIGES ERGEBNIS GESPEICHERT: (/tmp/\S+) ", aus2)
 check("Hinweis vorn", bool(m2), aus2[:80])
 check("gekuerzt auf die Grenze (+ Hinweise)", len(aus2) < 8000 + 1500, str(len(aus2)))
-check("der Kuerzungsvermerk verweist auf die Datei",
-      bool(m2) and f"vollstaendig in {m2.group(1)}" in aus2[-200:], aus2[-200:])
+# Seit 2026-12-20 steht der Vermerk VOR dem Ausschnitt (am Ende schnitte ihn die
+# naechste Kappung weg) – gemessen: er steht vor der ersten Datenzeile.
+_vermerk = aus2.find("[… gekuerzt:")
+_daten = aus2.find(CSV[:40])
+check("der Kuerzungsvermerk verweist auf die Datei und steht vor dem Ausschnitt",
+      bool(m2) and _vermerk >= 0 and 0 <= _vermerk < _daten
+      and f"vollstaendig in {m2.group(1)}" in aus2[_vermerk:_daten], aus2[:400])
 
 print("\n3. Wann NICHT abgelegt wird")
 vorher = set(LAUF.iterdir())

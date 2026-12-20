@@ -49,10 +49,24 @@ VERFAELSCHUNGEN = {
     "Vorgabe sperre statt protokoll": ('MODUS="protokoll"\nREGELN=()', 'MODUS="sperre"\nREGELN=()'),
     "alle mit * erlaubt": ('[[ "$benutzer" != "alle" || "$ziele" != "*" ]] ||', 'true ||'),
     # Befund Q14: ein Netz kuerzer als /8 wirkt wie "*"
-    "alle mit 0.0.0.0/0 erlaubt": ('if [[ "$benutzer" == "alle" && ",$ziele," =~ /[0-7], ]]; then', 'if false; then'),
-    "Grenze nur /0 statt kuerzer als /8": ('=~ /[0-7], ]]; then', '=~ /0, ]]; then'),
-    "Grenze zu weit (/8 abgewiesen)": ('=~ /[0-7], ]]; then', '=~ /[0-8], ]]; then'),
-    "Netzpruefung auch fuer einzelne Konten": ('if [[ "$benutzer" == "alle" && ",$ziele," =~', 'if [[ ",$ziele," =~'),
+    "alle mit 0.0.0.0/0 erlaubt": ('if [[ "$benutzer" == "alle" ]] && (( ZIEL_KUERZESTES < 8 )); then', 'if false; then'),
+    "Grenze nur /0 statt kuerzer als /8": ('(( ZIEL_KUERZESTES < 8 ))', '(( ZIEL_KUERZESTES < 1 ))'),
+    "Grenze zu weit (/8 abgewiesen)": ('(( ZIEL_KUERZESTES < 8 ))', '(( ZIEL_KUERZESTES < 9 ))'),
+    "Netzpruefung auch fuer einzelne Konten": ('if [[ "$benutzer" == "alle" ]] && (( ZIEL_KUERZESTES', 'if (( ZIEL_KUERZESTES'),
+    # Befund Review N2: Schreibweise der Adresse/des Praefixes
+    "alte Pruefung zurueck (Grenze als Text, Praefix mit fuehrender Null, oktal)": [
+        ("(/(0|[1-9][0-9]?))?", "(/([0-9]{1,2}))?"),
+        ("praefix=$(( 10#${BASH_REMATCH[6]} ))", "praefix=$(( BASH_REMATCH[6] ))"),
+        ('if [[ "$benutzer" == "alle" ]] && (( ZIEL_KUERZESTES < 8 )); then',
+         'if [[ "$benutzer" == "alle" && ",$ziele," =~ /[0-7], ]]; then')],
+    "Praefix mit fuehrender Null angenommen": ("(/(0|[1-9][0-9]?))?", "(/([0-9]{1,2}))?"),
+    "Oktett mit fuehrender Null angenommen": ("OKTETT='(0|[1-9][0-9]{0,2})'", "OKTETT='([0-9]{1,3})'"),
+    "Oktett oktal gerechnet (ohne 10#)": [
+        ("OKTETT='(0|[1-9][0-9]{0,2})'", "OKTETT='([0-9]{1,3})'"),
+        ("(( 10#${BASH_REMATCH[o]} <= 255 ))", "(( BASH_REMATCH[o] <= 255 ))")],
+    "kuerzestes Netz nicht gemerkt": ("(( praefix >= ZIEL_KUERZESTES )) || ZIEL_KUERZESTES=$praefix", ":"),
+    "nur das letzte Ziel der Zeile zaehlt": ("(( praefix >= ZIEL_KUERZESTES )) || ZIEL_KUERZESTES=$praefix",
+                                             "ZIEL_KUERZESTES=$praefix"),
     "uid-Bindung fehlt": ('echo "meta skuid $uid "', 'echo ""'),
     "Portpruefung fehlt": ('    [[ "$p" == "-" ]] && return 0\n', '    return 0\n'),
     "Zielpruefung fehlt": ('|| fehler "Ziel ungueltig (Adresse, Netz oder Name): $teil"', '|| true'),
@@ -161,12 +175,17 @@ def main():
     text = ORIGINAL.read_text()
     nicht_erkannt = 0
     with tempfile.TemporaryDirectory() as d:
-        for name, (alt, neu) in VERFAELSCHUNGEN.items():
-            if text.count(alt) != 1:
-                print(f"  ABBRUCH: Stelle fuer '{name}' nicht eindeutig im Original")
-                return 2
+        for name, paare in VERFAELSCHUNGEN.items():
+            # ein Paar (alt, neu) oder eine Liste solcher Paare (eine Verfaelschung an
+            # mehreren Stellen, z. B. die alte Pruefung als Ganzes)
+            neu_text = text
+            for alt, neu in ([paare] if isinstance(paare, tuple) else paare):
+                if neu_text.count(alt) != 1:
+                    print(f"  ABBRUCH: Stelle fuer '{name}' nicht eindeutig im Original")
+                    return 2
+                neu_text = neu_text.replace(alt, neu)
             kopie = Path(d) / "ausgang.sh"
-            kopie.write_text(text.replace(alt, neu))
+            kopie.write_text(neu_text)
             rc, aus = lauf(kopie)
             fails = aus.count("✗")
             if rc == 1:

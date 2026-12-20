@@ -1052,6 +1052,25 @@ t_idp_b = NS["generate_token"]("bert", ts=int(time.time()) - 5, per_idp=True)
 r = zahnrad(t_idp_b)
 check("'per IdP' an einem Nicht-Admin: 403", r.status_code == 403 and not admin_in(t_idp_b, "bert"))
 
+# Befund 6 (Review 2026-12-20): der Kennwortwechsel erbt "per IdP" NICHT
+# (fail-closed, Begruendung an _sitzungen_nach_kennwortwechsel).
+_neu()
+time.sleep(1.1)
+t_idp_kw = NS["generate_token"]("andreas", ts=int(time.time()) - 5, per_idp=True)
+check("Positivkontrolle: die Ausgangssitzung traegt 'per IdP'",
+      ST.per_idp_kennung(ST.schluessel(t_idp_kw.split(":", 2)[2])))
+neu_kw = NS["_sitzungen_nach_kennwortwechsel"]("andreas", _Req(token=t_idp_kw))
+check("Kennwortwechsel in einer IdP-Sitzung: Ersatz-Token traegt 'per IdP' NICHT",
+      isinstance(neu_kw, str) and neu_kw.count(":") == 2
+      and not ST.per_idp_kennung(ST.schluessel(neu_kw.split(":", 2)[2])))
+STATE["andreas"] = {"totp_enabled": True, "totp_secret": "AS", "totp_kennwort": True}
+r = zahnrad(neu_kw)
+check("…am Zahnrad verlangt das Ersatz-Token den Code",
+      r is not None and r.inhalt.get("requires_totp") is True and not admin_in(neu_kw))
+# Der Wechsel hat eine Widerrufs-Epoche fuer "andreas" gesetzt – die folgenden
+# Proben stellen Tokens mit ts in der Vergangenheit aus und waeren sonst ungueltig.
+NS["_revoked_logins"].pop(NS["_norm_login"]("andreas"), None)
+
 
 def _gen_aufrufe(fname):
     """Schluesselwoerter jedes generate_token-Aufrufs in der Funktion."""
@@ -1070,6 +1089,9 @@ check("REGEL: Kennwortanmeldung und App-IdP setzen per_idp NIE",
           for kw in _gen_aufrufe(f))
       and len(_gen_aufrufe("_login_ablauf")) >= 1
       and len(_gen_aufrufe("_oidc_app_einloesen_ablauf")) >= 1)
+_kw = _gen_aufrufe("_sitzungen_nach_kennwortwechsel")
+check("REGEL: das Ersatz-Token des Kennwortwechsels setzt per_idp NIE",
+      len(_kw) >= 1 and all("per_idp" not in kw for kw in _kw))
 
 # Wer NIE erhoeht wird
 _neu()

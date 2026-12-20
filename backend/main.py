@@ -2027,7 +2027,8 @@ def generate_token(username: str, ts: int | None = None, mit_2fa: bool = False,
     ``nur_ai_maus``: gilt nur fuer die Schnittstellen der AI-Maus (ohne 2FA).
     ``admin_erhoeht``: nur fuer den Kennwortwechsel (Ersatz-Token erbt den Stand).
     ``per_idp``: Anmeldung ueber den Firmen-IdP im Portal – am Zahnrad gibt es
-    die Admin-Rechte dann ohne Code (Betreiberentscheid 2026-12-13)."""
+    die Admin-Rechte dann ohne Code (Betreiberentscheid 2026-12-13). Das
+    Ersatz-Token des Kennwortwechsels erbt es NICHT."""
     ts = str(int(time.time()) if ts is None else int(ts))
     sig = hmac.new(
         config.SECRET_KEY.encode(),
@@ -8701,8 +8702,13 @@ def _sitzungen_nach_kennwortwechsel(username: str, request: Request | None = Non
     uebernehmen (app.js), sonst ist er nach dem Wechsel abgemeldet.
     """
     # Das Ersatz-Token erbt die Merkmale der Sitzung, in der gewechselt wurde
-    # (BSI M3) – sonst verloere ein Administrator mit dem Kennwortwechsel die
-    # am Zahnrad geholten Rechte bzw. eine IdP-Sitzung ihren zweiten Faktor.
+    # (BSI M3): "mit 2FA", "ohne Admin" und die am Zahnrad geholten Rechte –
+    # sonst verloere ein Administrator mit dem Kennwortwechsel seine Rechte.
+    # "per IdP" erbt es bewusst NICHT (Review 2026-12-20, Befund 6): das
+    # Merkmal bezeugt eine Anmeldung am Firmen-IdP; das Ersatz-Token entsteht aus
+    # einem KENNWORT-Ereignis, bei dem nur das lokale Kennwort bewiesen wurde.
+    # Fail-closed: eine noch nicht erhoehte IdP-Sitzung braucht am Zahnrad danach
+    # einmal den Code (bereits geholte Rechte bleiben ueber ``erhoeht``).
     mit_2fa = ohne_admin = erhoeht = False
     if request is not None:
         try:
@@ -13833,7 +13839,14 @@ async def chat_denktiefe_save(request: Request, user: str = Depends(require_auth
         wert = None
     if wert is None:
         return JSONResponse({"ok": False, "error": "Unbekannte Denktiefe."}, status_code=400)
-    return JSONResponse({"ok": True, "wert": cs.save_denktiefe(user, wert)})
+    try:
+        gespeichert = cs.save_denktiefe(user, wert)
+    except OSError as e:
+        # Nie "ok" melden, wenn nichts auf der Platte steht (Review 2026-12-20, Befund 7)
+        print(f"[Denktiefe] Vorgabe fuer {user!r} nicht gespeichert: {e}", flush=True)
+        return JSONResponse({"ok": False, "error": "Die Denktiefe konnte nicht gespeichert werden."},
+                            status_code=500)
+    return JSONResponse({"ok": True, "wert": gespeichert})
 
 
 @app.get("/api/chat/sessions")

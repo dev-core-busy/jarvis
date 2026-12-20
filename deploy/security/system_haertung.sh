@@ -616,11 +616,29 @@ IPV6_GRUND="$(ipv6_grund)"
 # broker.conf. Dann schaltet --anwenden den Zeitgeber NICHT wieder ein, und
 # --pruefen zaehlt ihn nicht als Abweichung - sonst hoebe die Haertung eine
 # Entscheidung des Administrators still auf.
+#
+# Lesart GENAU wie aide_abgleich.aktiv() (Review 2026-12-20, der Waechter fuehrt
+# beide Seiten ueber eine Tabelle aus):
+#   * Datei: gewoehnliche Datei, kein Verweis, Eigentuemer root (Testmodus: der
+#     Aufrufer), nicht gruppen-/fremdbeschreibbar – sonst NICHT aus.
+#   * Massgeblich ist die LETZTE Zeile, die den Schluessel setzt, ohne ein
+#     abschliessendes CR; aus nur bei genau aus bzw. "aus" (Leerzeichen/Tab
+#     drumherum erlaubt). Kommentar dahinter, 'aus', AUS, Tippfehler = an.
+#   * Alles in EINER Pipe ohne Befehlsersetzung: die Shell wirft NUL-Bytes aus
+#     $(…) still weg ("a<NUL>us" waere sonst "aus"), Python nicht.
 aide_pruefung_aus() {
-    local wert
-    wert="$(sed -n 's/^[[:space:]]*AIDE_PRUEFUNG[[:space:]]*=[[:space:]]*//p' "$BROKER_CONF" 2>/dev/null \
-            | tail -1 | tr -d '"'"'" | tr -d '[:space:]')"
-    [ "$wert" = "aus" ]
+    local eigner=0 modus
+    [ -n "${TEST:-}" ] && eigner="$(id -u)"
+    # Verweis: haelt zweifach – ausdruecklich hier und still ueber stat ohne -L
+    # (ein Verweis hat 0777, die Rechteprobe weist ihn ab). Die Gegenprobe nimmt beides.
+    [ -f "$BROKER_CONF" ] && [ ! -L "$BROKER_CONF" ] || return 1
+    [ "$(stat -c %u "$BROKER_CONF" 2>/dev/null)" = "$eigner" ] || return 1
+    modus="$(stat -c %a "$BROKER_CONF" 2>/dev/null)" || return 1
+    case "$modus" in ''|*[!0-7]*) return 1 ;; esac
+    [ $(( 8#$modus & 8#022 )) -eq 0 ] || return 1
+    LC_ALL=C grep -a -E '^[[:blank:]]*AIDE_PRUEFUNG[[:blank:]]*=' "$BROKER_CONF" 2>/dev/null \
+        | tail -n 1 | LC_ALL=C sed 's/\r$//' \
+        | LC_ALL=C grep -q -a -x -E '[[:blank:]]*AIDE_PRUEFUNG[[:blank:]]*=[[:blank:]]*(aus|"aus")[[:blank:]]*'
 }
 
 # swap_grund: warum der Swap bleiben soll (leer = darf weg). Nur die

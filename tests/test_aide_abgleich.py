@@ -649,9 +649,13 @@ try:
     pruefe(not r["ok"] and lies("/var/lib/aide/aide.db") == b"ALTER STAND",
            "aide.db.new seit der Pruefung geaendert: abgelehnt")
     neuer_stand(b"NEUER STAND 2")
-    r = A.uebernehmen(z["kennung"], "FIRMA\\pruef.er<>;")
+    r = A.uebernehmen(z["kennung"], "FIRMA\\pruef.er<>;", aufrufer="uid=1001 jarvis.service")
     pruefe(r["ok"] and lies("/var/lib/aide/aide.db") == b"NEUER STAND 2",
            "gesehene Kennung, unveraenderter Stand: uebernommen")
+    pruefe(A.zustand_lesen().get("uebernommen_wer_quelle") == "angegeben"
+           and A.zustand_lesen().get("uebernommen_aufrufer") == "uid=1001 jarvis.service",
+           "ganze Uebernahme: Name als Angabe, Aufrufer laut Kernel im Zustand (%s)"
+           % {k: A.zustand_lesen().get(k) for k in ("uebernommen_wer_quelle", "uebernommen_aufrufer")})
     pruefe(A.zustand_lesen().get("uebernommen_von") == "FIRMA\\pruef.er",
            "Zustand nennt, wer uebernommen hat - Domaenenform erhalten, Fremdzeichen weg (%s)"
            % A.zustand_lesen().get("uebernommen_von"))
@@ -685,8 +689,21 @@ try:
     pruefe(not A.eintrag_uebernehmen(z4a["kennung"], "kein-hex", "pruefer")["ok"], "ungueltiger Eintrag: abgelehnt")
     pruefe(not A.eintrag_uebernehmen("0" * 16, id1, "pruefer")["ok"], "fremde Kennung: abgelehnt")
     pruefe(not A.eintrag_uebernehmen(z4a["kennung"], "f" * 16, "pruefer")["ok"], "Eintrag, der nicht offen steht: abgelehnt")
-    r4a = A.eintrag_uebernehmen(z4a["kennung"], id1, "FIRMA\\pruef.er<>;")
+    prot_4a = []
+    _prot_echt_4a = A._protokoll
+    A._protokoll = lambda t_: prot_4a.append(t_)
+    try:
+        r4a = A.eintrag_uebernehmen(z4a["kennung"], id1, "FIRMA\\pruef.er<>;", aufrufer="uid=1001 jarvis.service\n<x>")
+    finally:
+        A._protokoll = _prot_echt_4a
     zs = A.zustand_lesen()
+    # Review 2026-12-20: der Name ist eine Angabe des Aufrufers – Register und Journal sagen es
+    reg_4a = next((v for v in A._angenommen_lesen().values() if v.get("pfad") == Z1), {})
+    pruefe(reg_4a.get("wer_quelle") == "angegeben" and reg_4a.get("aufrufer") == "uid=1001 jarvis.servicex",
+           "Register: Name als 'angegeben' gekennzeichnet, Aufrufer laut Kernel daneben, Fremdzeichen weg (%s)"
+           % {k: reg_4a.get(k) for k in ("wer", "wer_quelle", "aufrufer")})
+    pruefe(any("FIRMA\\pruef.er (Name angegeben, Aufrufer uid=1001 jarvis.servicex)" in z_ for z_ in prot_4a),
+           "Journal: Name als Angabe gekennzeichnet, mit Aufrufer (%s)" % prot_4a[-1:])
     pruefe(r4a["ok"] and r4a.get("stand_uebernommen") is False, "erster Eintrag einzeln uebernommen (%s)" % r4a.get("fehler", ""))
     pruefe(zs.get("zustand") == "offen" and zs.get("offen_anzahl") == 1 and set(offene(zs)) == {Z2},
            "danach offen: nur noch der zweite (%s)" % sorted(offene(zs)))
@@ -829,8 +846,16 @@ try:
                        "ganze Uebernahme %s: abgewiesen, aide.db unveraendert"
                        % ("ohne Code" if nw_ is None else "mit falschem Code"))
             pruefe(any(a_[3] == "abgewiesen" for a_, _k in audit_q), "abgewiesene Versuche stehen im Audit")
-            r_ = MQ.behandeln("broker.aide_eintrag_uebernehmen", dict(args_q, nachweis="123456"))
+            r_ = MQ.behandeln("broker.aide_eintrag_uebernehmen", dict(args_q, nachweis="123456"),
+                              peer="uid=1001(jarvis) pid=999999999")
             res_ = r_.get("result") or {}
+            zq_n = A.zustand_lesen()
+            pruefe(zq_n.get("uebernommen_wer_quelle") == "angegeben"
+                   and zq_n.get("uebernommen_aufrufer") == "uid=1001 nicht der Dienst",
+                   "Meta-Op: Stand traegt den Namen als Angabe und den Aufrufer laut Kernel (%s)"
+                   % {k: zq_n.get(k) for k in ("uebernommen_von", "uebernommen_wer_quelle", "uebernommen_aufrufer")})
+            pruefe(any(a_[3] == "executed" and "wer=Administrator(angegeben)" in k_.get("info", "")
+                       for a_, k_ in audit_q), "Audit kennzeichnet den Namen als Angabe")
             pruefe(r_.get("ok") is True and res_.get("ok") is True and res_.get("stand_uebernommen") is True,
                    "mit gueltigem Code: uebernommen (letzter offener -> ganzer Stand) (%s)" % res_.get("fehler", ""))
             pruefe(mails_q == [("Administrator", [Q_SUDO], True)],
@@ -965,8 +990,14 @@ try:
             r_ = MS.behandeln("broker.aide_schalten", {"an": "nein", "nachweis": "123456"})
             pruefe(r_.get("ok") is False and A.aktiv(), "an muss ein echtes bool sein")
             r_ = MS.behandeln("broker.aide_schalten", {"an": False, "wer": "Administrator", "by": "admin",
-                                                       "nachweis": "123456"})
+                                                       "nachweis": "123456"}, peer="uid=1001(jarvis) pid=999999999")
             res_ = r_.get("result") or {}
+            sch_s = A.schalter_lesen()
+            pruefe(sch_s.get("wer") == "Administrator" and sch_s.get("wer_quelle") == "angegeben"
+                   and sch_s.get("aufrufer") == "uid=1001 nicht der Dienst",
+                   "Schalter: Name als Angabe, Aufrufer laut Kernel (%s)" % sch_s)
+            pruefe(any(a_[3] == "executed" and "wer=Administrator(angegeben)" in k_.get("info", "")
+                       for a_, k_ in audit_s), "Audit des Ausschaltens kennzeichnet den Namen als Angabe")
             pruefe(r_.get("ok") is True and res_.get("ok") is True and A.aktiv() is False,
                    "mit gueltigem Code: ausgeschaltet (%s)" % res_)
             pruefe(("disable", "--now", A.ZEITGEBER) in sysctl_s and not LINK_S.is_symlink(),

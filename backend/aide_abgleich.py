@@ -2375,25 +2375,66 @@ def entwicklungsserver() -> bool:
     return quelle == "lokal"
 
 
+# Lesart des Schalters AIDE_PRUEFUNG – GENAU dieselbe wie aide_pruefung_aus() in
+# deploy/security/system_haertung.sh (Review 2026-12-20: bis dahin wertete die
+# Shell die letzte Zeile mit beliebigem Wert, Python nur die letzte "gueltige" –
+# bei "aus" gefolgt von einem Tippfehler war die Pruefung hier aus und dort an).
+# tests/test_system_haertung.py fuehrt BEIDE Seiten ueber eine Tabelle aus.
+#   * Datei: gewoehnliche Datei, kein Verweis, Eigentuemer root (Testmodus: der
+#     Aufrufer), nicht gruppen- oder fremdbeschreibbar – sonst an.
+#   * Massgeblich ist die LETZTE Zeile, die den Schluessel setzt
+#     (Zeilenanfang, Leerzeichen/Tab, AIDE_PRUEFUNG, Leerzeichen/Tab, "="),
+#     ohne ein abschliessendes CR. Zeilen werden NUR an LF getrennt, Bytes
+#     zaehlen einzeln (kein Zeichensatz).
+#   * Aus nur, wenn genau diese Zeile aus bzw. "aus" traegt (Leerzeichen/Tab
+#     drumherum erlaubt). Alles andere – Kommentar dahinter, 'aus', AUS,
+#     Tippfehler, leerer Wert – heisst an: im Zweifel wird geprueft.
+_AIDE_SCHLUESSEL = re.compile(r"[ \t]*AIDE_PRUEFUNG[ \t]*=")
+_AIDE_AUS = re.compile(r'[ \t]*AIDE_PRUEFUNG[ \t]*=[ \t]*(?:aus|"aus")[ \t]*')
+
+
 def aktiv() -> bool:
     """Ist die Integritaetspruefung eingeschaltet (Vorgabe: ja)?
 
-    Aus nur mit ``AIDE_PRUEFUNG=aus`` in der root-eigenen broker.conf (letzte
-    gueltige Zeile gilt, wie in system_haertung.sh). Fehlt die Datei, ist sie
-    unlesbar oder fremd beschreibbar, wird geprueft – ein Schalter, den der
-    Dienst selbst umlegen koennte, waere keiner."""
-    pfad = _p(BROKER_KONF)
-    if not _root_privat(pfad, 0o022):
-        return True
-    wert = ""
+    Aus nur mit ``AIDE_PRUEFUNG=aus`` in der root-eigenen broker.conf (Lesart
+    oben, gleich mit system_haertung.sh). Fehlt die Datei, ist sie unlesbar,
+    kein gewoehnliche Datei oder fremd beschreibbar, wird geprueft – ein
+    Schalter, den der Dienst selbst umlegen koennte, waere keiner."""
+    return aktiv_aus(_p(BROKER_KONF), os.getuid() if W else 0)
+
+
+def aktiv_aus(pfad, eigner: int = 0) -> bool:
+    """Die EINE Lesart des Schalters fuer eine bestimmte Datei – auch
+    ``ueberwachung.aide_aktiv`` liest ueber sie (sonst urteilten Zahnrad und
+    Abgleich bei derselben broker.conf verschieden). ``eigner`` = verlangter
+    Eigentuemer (root; nur Tests geben das eigene Konto an)."""
     try:
-        for zeile in pfad.read_text(errors="replace").splitlines():
-            m = re.fullmatch(r'\s*AIDE_PRUEFUNG\s*=\s*"?(an|aus)"?\s*', zeile)
-            if m:
-                wert = m.group(1)
+        fd = os.open(str(pfad), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except OSError:
         return True
-    return wert != "aus"
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != eigner or st.st_mode & 0o022:
+            return True
+        teile = []
+        while True:
+            stueck = os.read(fd, 65536)
+            if not stueck:
+                break
+            teile.append(stueck)
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+    letzte = None
+    for zeile in b"".join(teile).decode("latin-1").split("\n"):
+        if _AIDE_SCHLUESSEL.match(zeile):
+            letzte = zeile
+    if letzte is None:
+        return True
+    if letzte.endswith("\r"):
+        letzte = letzte[:-1]
+    return _AIDE_AUS.fullmatch(letzte) is None
 
 
 def schalter_lesen() -> dict:
@@ -2404,12 +2445,13 @@ def schalter_lesen() -> dict:
         return {}
 
 
-def schalten(an: bool, wer: str) -> dict:
+def schalten(an: bool, wer: str, aufrufer: str = "") -> dict:
     """Pruefung ein- oder ausschalten: broker.conf (ueber das Register der
     eigenen Dateien), Zeitgeber, Vermerk des Startverweises (sonst waere er
     nach dem Wiedereinschalten selbst ein Befund). Den Freigabe-Code prueft der
     Aufrufer (meta.py)."""
     wer = re.sub(r"\s+", " ", "".join(c if c.isprintable() else " " for c in str(wer or "?"))).strip()[:120]
+    aufrufer = _aufrufer(aufrufer)
     if bool(an) == aktiv():
         return {"ok": True, "aktiv": bool(an), "unveraendert": True}
     ha, ed = _ha(), _ed()
@@ -2425,10 +2467,11 @@ def schalten(an: bool, wer: str) -> dict:
     try:
         ziel = _p(SCHALTER)
         ziel.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        ziel.write_text(json.dumps({"aktiv": bool(an), "wer": wer, "zeit": _jetzt()}), encoding="utf-8")
+        ziel.write_text(json.dumps({"aktiv": bool(an), "wer": wer, "wer_quelle": WER_QUELLE, "aufrufer": aufrufer,
+                                    "zeit": _jetzt()}), encoding="utf-8")
     except OSError:
         pass
-    _protokoll("AIDE-Pruefung %s von %s%s" % ("eingeschaltet" if an else "ausgeschaltet", wer,
+    _protokoll("AIDE-Pruefung %s von %s%s" % ("eingeschaltet" if an else "ausgeschaltet", _wer_angabe(wer, aufrufer),
                                                "" if rc == 0 else " (Zeitgeber: %s)" % out[-200:]))
     erg = {"ok": True, "aktiv": aktiv()}
     if rc != 0:
@@ -3149,6 +3192,25 @@ def _wer(wer) -> str:
     return re.sub(r"[^\w.@\\-]", "", str(wer or ""))[:80] or "unbekannt"
 
 
+# Wer uebernimmt/schaltet: den NAMEN nennt der Aufrufer selbst (Review 2026-12-20).
+# Der Broker kann ihn nicht pruefen – der Freigabe-Code gilt je Server, nicht je
+# Konto (freigabe.py), und der einzige Aufrufer ist der Dienst, der jeden Namen
+# nennen koennte. Register, Schalter und Journal kennzeichnen ihn deshalb als
+# "angegeben" und fuehren daneben den Aufrufer laut KERNEL (uid aus SO_PEERCRED,
+# Dienst-cgroup ja/nein, von meta.py gemessen) – das ist der belegte Teil.
+WER_QUELLE = "angegeben"
+
+
+def _aufrufer(aufrufer) -> str:
+    """Aufrufer laut Kernel fuer Register und Journal, ohne Fremdzeichen."""
+    return re.sub(r"[^\w.:=() /-]", "", str(aufrufer or ""))[:120]
+
+
+def _wer_angabe(wer: str, aufrufer: str) -> str:
+    """Journaltext: Name als Angabe gekennzeichnet, Aufrufer laut Kernel daneben."""
+    return "%s (Name angegeben%s)" % (wer, ", Aufrufer " + aufrufer if aufrufer else "")
+
+
 def _offen_pruefen(z: dict, kennung: str) -> dict | None:
     """Abweisung, wenn ``z`` nicht der offene Abgleich mit der gesehenen Kennung ist."""
     if z.get("zustand") != "offen":
@@ -3159,7 +3221,7 @@ def _offen_pruefen(z: dict, kennung: str) -> dict | None:
     return None
 
 
-def uebernehmen(kennung: str, wer: str) -> dict:
+def uebernehmen(kennung: str, wer: str, aufrufer: str = "") -> dict:
     """Ein Administrator uebernimmt einen OFFENEN Abgleich nach Durchsicht.
 
     Nur mit der Kennung, die er gesehen hat: ist inzwischen ein neuer Bericht
@@ -3168,7 +3230,7 @@ def uebernehmen(kennung: str, wer: str) -> dict:
         return {"ok": False, "fehler": "Ungueltige Kennung"}
     # Anzeigename wie im Sicherheitsprotokoll, auch in der Domaenenform
     # "domaene\\name" (der Backslash fiel bis 24.11.2026 dem Filter zum Opfer)
-    wer = _wer(wer)
+    wer, aufrufer = _wer(wer), _aufrufer(aufrufer)
     with _sperre():
         z = zustand_lesen()
         abgelehnt = _offen_pruefen(z, kennung)
@@ -3177,12 +3239,13 @@ def uebernehmen(kennung: str, wer: str) -> dict:
         fehler = _stand_uebernehmen(z, wer)
         if fehler:
             return {"ok": False, "fehler": fehler, "zustand": z}
+        z["uebernommen_wer_quelle"], z["uebernommen_aufrufer"] = WER_QUELLE, aufrufer
         if (z.get("ki") or {}).get("stand") == "wartet":
             _ki_beenden(z, {})
         _zustand_schreiben(z)
         _gemeldet_schreiben(None)
     _protokoll("AIDE-Abgleich: %d nicht erklaerte Aenderung(en) von %s uebernommen (Kennung %s)"
-               % (z.get("offen_anzahl", 0), wer, kennung))
+               % (z.get("offen_anzahl", 0), _wer_angabe(wer, aufrufer), kennung))
     return {"ok": True, "zustand": z, "heikel": _heikle_pfade(z.get("offen") or [])}
 
 
@@ -3288,7 +3351,7 @@ def _angenommen_anzeige(o: dict, ang: dict) -> dict:
             "wer": str(ang.get("wer") or "?"), "zeit": ang.get("zeit")}
 
 
-def eintrag_uebernehmen(kennung: str, eintrag: str, wer: str) -> dict:
+def eintrag_uebernehmen(kennung: str, eintrag: str, wer: str, aufrufer: str = "") -> dict:
     """Einen EINZELNEN offenen Eintrag nach Durchsicht uebernehmen.
 
     ``kennung`` ist die des Abgleichs, ``eintrag`` der Abdruck (``id``) der
@@ -3298,7 +3361,7 @@ def eintrag_uebernehmen(kennung: str, eintrag: str, wer: str) -> dict:
         return {"ok": False, "fehler": "Ungueltige Kennung"}
     if not isinstance(eintrag, str) or not re.fullmatch(r"[0-9a-f]{16}", eintrag):
         return {"ok": False, "fehler": "Ungueltiger Eintrag"}
-    wer = _wer(wer)
+    wer, aufrufer = _wer(wer), _aufrufer(aufrufer)
     with _sperre():
         z = zustand_lesen()
         abgelehnt = _offen_pruefen(z, kennung)
@@ -3320,7 +3383,8 @@ def eintrag_uebernehmen(kennung: str, eintrag: str, wer: str) -> dict:
         jetzt = _jetzt()
         reg = _angenommen_lesen()
         reg[eintrag] = {"pfad": o.get("pfad", ""), "art": o.get("art", ""),
-                        "zustand": gemessen, "wer": wer, "zeit": jetzt, "kennung": kennung}
+                        "zustand": gemessen, "wer": wer, "wer_quelle": WER_QUELLE, "aufrufer": aufrufer,
+                        "zeit": jetzt, "kennung": kennung}
         if len(reg) > ANGENOMMEN_MAX:
             return {"ok": False, "fehler": "Zu viele Einzeluebernahmen – bitte den ganzen Stand uebernehmen",
                     "zustand": z}
@@ -3335,11 +3399,13 @@ def eintrag_uebernehmen(kennung: str, eintrag: str, wer: str) -> dict:
         erk["einzeln übernommen"] = erk.get("einzeln übernommen", 0) + 1
         ganz = z["offen_anzahl"] == 0
         fehler = _stand_uebernehmen(z, wer) if ganz else ""
+        if ganz and not fehler:
+            z["uebernommen_wer_quelle"], z["uebernommen_aufrufer"] = WER_QUELLE, aufrufer
         _zustand_schreiben(z)
         if ganz and not fehler:
             _gemeldet_schreiben(None)
     _protokoll("AIDE-Abgleich: Eintrag %s (%s, %s) von %s einzeln uebernommen (Kennung %s)%s"
-               % (o.get("pfad", "?"), o.get("art", "?"), o.get("warum", ""), wer, kennung,
+               % (o.get("pfad", "?"), o.get("art", "?"), o.get("warum", ""), _wer_angabe(wer, aufrufer), kennung,
                   " – letzter offener, Stand uebernommen" if ganz and not fehler else ""))
     if fehler:
         return {"ok": False, "fehler": fehler, "zustand": z}

@@ -33,6 +33,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SKRIPT = REPO / "deploy" / "security" / "system_haertung.sh"
+AIDE_MODUL = REPO / "backend" / "aide_abgleich.py"
 WAECHTER = REPO / "tests" / "test_system_haertung.py"
 
 # (Name, alt, neu, erwartete Trefferzahl von 'alt')
@@ -230,11 +231,54 @@ PROBEN = [
     ("92: Empfehlungen an", 'APT::Install-Recommends "0";', 'APT::Install-Recommends "1";', 1),
     ("92: Vorschlaege fehlen", 'APT::Install-Recommends "0";\nAPT::Install-Suggests "0";\'', 'APT::Install-Recommends "0";\'', 1),
     ("92: Aktualisierung in derselben Datei", 'APT::Install-Suggests "0";\'', 'APT::Install-Suggests "0";\nAPT::Periodic::Unattended-Upgrade "0";\'', 1),
+    # ── Review 2026-12-20: Shell und aide_abgleich.aktiv() lesen AIDE_PRUEFUNG gleich ──
+    # Proben mit fuenftem Feld "py" sabotieren eine Kopie von backend/aide_abgleich.py
+    # (der Waechter laedt sie ueber JARVIS_AIDE_ABGLEICH_MODUL), das Skript bleibt.
+    ("AIDE-Lesart Shell: alte Fassung",
+     "    LC_ALL=C grep -a -E '^[[:blank:]]*AIDE_PRUEFUNG[[:blank:]]*=' \"$BROKER_CONF\" 2>/dev/null \\\n"
+     "        | tail -n 1 | LC_ALL=C sed 's/\\r$//' \\\n"
+     "        | LC_ALL=C grep -q -a -x -E '[[:blank:]]*AIDE_PRUEFUNG[[:blank:]]*=[[:blank:]]*(aus|\"aus\")[[:blank:]]*'\n",
+     "    local wert\n"
+     "    wert=\"$(sed -n 's/^[[:space:]]*AIDE_PRUEFUNG[[:space:]]*=[[:space:]]*//p' \"$BROKER_CONF\" 2>/dev/null \\\n"
+     "            | tail -1 | tr -d '\"'\"'\" | tr -d '[:space:]')\"\n"
+     "    [ \"$wert\" = \"aus\" ]\n", 1),
+    ("AIDE-Lesart Shell: Eigentuemer egal", '    [ "$(stat -c %u "$BROKER_CONF" 2>/dev/null)" = "$eigner" ] || return 1\n', "", 1),
+    ("AIDE-Lesart Shell: Rechte egal", "    [ $(( 8#$modus & 8#022 )) -eq 0 ] || return 1\n", "", 1),
+    ("AIDE-Lesart Shell: Verweis zaehlt",
+     '    [ -f "$BROKER_CONF" ] && [ ! -L "$BROKER_CONF" ] || return 1\n'
+     '    [ "$(stat -c %u "$BROKER_CONF" 2>/dev/null)" = "$eigner" ] || return 1\n'
+     '    modus="$(stat -c %a "$BROKER_CONF" 2>/dev/null)" || return 1\n',
+     '    [ -f "$BROKER_CONF" ] || return 1\n'
+     '    [ "$(stat -L -c %u "$BROKER_CONF" 2>/dev/null)" = "$eigner" ] || return 1\n'
+     '    modus="$(stat -L -c %a "$BROKER_CONF" 2>/dev/null)" || return 1\n', 1),
+    ("AIDE-Lesart Shell: CR bleibt", "        | tail -n 1 | LC_ALL=C sed 's/\\r$//' \\\n", "        | tail -n 1 \\\n", 1),
+    ("AIDE-Lesart Shell: erste statt letzte Zeile", "        | tail -n 1 | LC_ALL=C sed", "        | head -n 1 | LC_ALL=C sed", 1),
+    ("AIDE-Lesart Shell: Grossschreibung gilt", '=[[:blank:]]*(aus|"aus")[[:blank:]]*', '=[[:blank:]]*(aus|"aus"|AUS)[[:blank:]]*', 1),
+    ("AIDE-Lesart Py: alte Fassung",
+     '    letzte = None\n    for zeile in b"".join(teile).decode("latin-1").split("\\n"):\n'
+     '        if _AIDE_SCHLUESSEL.match(zeile):\n            letzte = zeile\n    if letzte is None:\n        return True\n'
+     '    if letzte.endswith("\\r"):\n        letzte = letzte[:-1]\n    return _AIDE_AUS.fullmatch(letzte) is None\n',
+     '    wert = ""\n    for zeile in b"".join(teile).decode("utf-8", "replace").splitlines():\n'
+     "        m = re.fullmatch(r'\\s*AIDE_PRUEFUNG\\s*=\\s*\"?(an|aus)\"?\\s*', zeile)\n"
+     '        if m:\n            wert = m.group(1)\n    return wert != "aus"\n', 1, "py"),
+    ("AIDE-Lesart Py: letzte gueltige statt letzte Zeile", "        if _AIDE_SCHLUESSEL.match(zeile):\n",
+     "        if _AIDE_AUS.fullmatch(zeile.rstrip('\\r')) or re.fullmatch(r'[ \\t]*AIDE_PRUEFUNG[ \\t]*=[ \\t]*(?:an|\"an\")[ \\t]*', zeile.rstrip('\\r')):\n",
+     1, "py"),
+    ("AIDE-Lesart Py: CR bleibt", '    if letzte.endswith("\\r"):\n        letzte = letzte[:-1]\n', "", 1, "py"),
+    ("AIDE-Lesart Py: Rechte egal", " or st.st_uid != eigner or st.st_mode & 0o022:", " or st.st_uid != eigner:", 1, "py"),
+    ("AIDE-Lesart Py: Verweis zaehlt", "os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC",
+     "os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC", 1, "py"),
+    ("AIDE-Lesart Py: Pipe blockiert", "os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC",
+     "os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC", 1, "py"),
+    ("AIDE-Lesart Py: jeder Leerraum", "_AIDE_AUS = re.compile(r'[ \\t]*AIDE_PRUEFUNG[ \\t]*=[ \\t]*(?:aus|\"aus\")[ \\t]*')",
+     "_AIDE_AUS = re.compile(r'\\s*AIDE_PRUEFUNG\\s*=\\s*(?:aus|\"aus\")\\s*')", 1, "py"),
 ]
 
 
-def waechter(skript):
+def waechter(skript, aide_modul=None):
     env = dict(os.environ, JARVIS_SYSTEM_HAERTUNG_SKRIPT=str(skript))
+    if aide_modul:
+        env["JARVIS_AIDE_ABGLEICH_MODUL"] = str(aide_modul)
     p = subprocess.run([sys.executable, str(WAECHTER)], env=env,
                        capture_output=True, text=True, timeout=180)
     fails = sum(1 for z in p.stdout.splitlines() if z.startswith("  FAIL"))
@@ -256,21 +300,27 @@ def main():
             return 2
         print("Basislauf gruen")
         stumm = 0
-        for name, alt, neu, n in PROBEN:
-            treffer = original.count(alt)
+        # GEGEN_SYS_NUR=<Praefix>: nur Proben, deren Name so beginnt (Teillauf beim Bauen)
+        nur = os.environ.get("GEGEN_SYS_NUR", "")
+        proben = [p_ for p_ in PROBEN if p_[0].startswith(nur)]
+        for probe in proben:
+            name, alt, neu, n = probe[:4]
+            py = len(probe) > 4 and probe[4] == "py"
+            quelle = AIDE_MODUL.read_text(encoding="utf-8") if py else original
+            treffer = quelle.count(alt)
             if treffer != n:
                 print("  PROBE KAPUTT  %-38s Anker %d statt %d Treffer" % (name, treffer, n))
                 stumm += 1
                 continue
-            kopie = tmp / "probe.sh"
-            kopie.write_text(original.replace(alt, neu), encoding="utf-8")
-            rc, f = waechter(kopie)
+            kopie = tmp / ("probe_aide.py" if py else "probe.sh")
+            kopie.write_text(quelle.replace(alt, neu), encoding="utf-8")
+            rc, f = waechter(basis, kopie) if py else waechter(kopie)
             if rc == 1 and f > 0:
                 print("  beisst        %-38s %d FAIL" % (name, f))
             else:
                 print("  STUMM         %-38s Exit %d, %d FAIL" % (name, rc, f))
                 stumm += 1
-        print("ERGEBNIS: %d von %d Proben beissen" % (len(PROBEN) - stumm, len(PROBEN)))
+        print("ERGEBNIS: %d von %d Proben beissen" % (len(proben) - stumm, len(proben)))
         return 0 if stumm == 0 else 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

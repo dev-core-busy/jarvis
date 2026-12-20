@@ -143,6 +143,12 @@ def verschluesseln(klartext: str) -> str:
     return _fernet().encrypt(klartext.encode("utf-8")).decode("ascii")
 
 
+# Bereich dieses Kontenmoduls bei backend.dlp: abgemeldet wird nur innerhalb
+# davon – ein neuer Zugang hier laesst die Werte der anderen Bereiche stehen
+# (Review 2026-12-20, Befund 5; Waechter test_dlp.py [B5]).
+_DLP_BEREICH = "sap"
+
+
 def _dlp_bekannt(klar: str, eigentuemer: str | None = None) -> None:
     """Klartext bei backend.dlp anmelden (nur im Speicher); ein Fehler dort
     darf das Entschluesseln nicht verhindern. ``eigentuemer``: das Konto, dem
@@ -151,21 +157,21 @@ def _dlp_bekannt(klar: str, eigentuemer: str | None = None) -> None:
     ``entschluesseln`` in diesem Modul nennt ihn (Waechter test_dlp.py [Q10])."""
     try:
         from backend import dlp
-        dlp.bekannt(klar, eigentuemer)
+        dlp.bekannt(klar, eigentuemer, bereich=_DLP_BEREICH)
     except Exception:  # noqa: BLE001
         pass
 
 
 def _dlp_vergessen(eigentuemer: str | None = None) -> None:
     """Zugang geaendert oder geloescht: die angemeldeten Werte dieses Kontos
-    abmelden (``None`` = die aller Konten). Ein Fehler dort darf das Speichern
-    nicht verhindern."""
+    abmelden (``None`` = die aller Konten) – nur die dieses Bereichs. Ein Fehler
+    dort darf das Speichern nicht verhindern."""
     try:
         from backend import dlp
         if eigentuemer is None:
-            dlp.vergessen_alle_eigentuemer()
+            dlp.vergessen_alle_eigentuemer(bereich=_DLP_BEREICH)
         else:
-            dlp.vergessen(eigentuemer)
+            dlp.vergessen(eigentuemer, bereich=_DLP_BEREICH)
     except Exception:  # noqa: BLE001
         pass
 

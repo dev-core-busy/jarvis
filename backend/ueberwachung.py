@@ -414,12 +414,26 @@ def aide_aktiv(pfad: Path | None = None) -> bool:
     """Ist die Integritaetspruefung eingeschaltet? ``AIDE_PRUEFUNG=aus`` in
     broker.conf schaltet sie ab (Schalter in der Oberflaeche, mit Freigabe-Code).
     Vorgabe an; eine unlesbare Datei zaehlt als an – im Zweifel wird geprueft
-    und gemeldet, nicht geschwiegen."""
+    und gemeldet, nicht geschwiegen.
+    Gelesen wird ueber ``aide_abgleich.aktiv_aus`` – dieselbe Lesart wie der
+    Abgleich und system_haertung.sh (root-eigen, nicht fremd beschreibbar, nur
+    genau ``aus``/``"aus"``). Ein ausdruecklicher ``pfad`` (Tests) verlangt das
+    eigene Konto als Eigentuemer."""
     try:
-        text = (pfad or BROKER_KONF).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        modul = _aide_modul()
+    except Exception:  # noqa: BLE001 - ohne Modul im Zweifel pruefen
         return True
-    return _konf_wert(text, "AIDE_PRUEFUNG").strip() != "aus"
+    return modul.aktiv_aus(pfad or BROKER_KONF, os.getuid() if pfad is not None else 0)
+
+
+def _aide_modul():
+    """aide_abgleich liegt neben dieser Datei (wie mail_meldung)."""
+    try:
+        from backend import aide_abgleich  # type: ignore
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import aide_abgleich  # type: ignore
+    return aide_abgleich
 
 
 def _dienst_freigabe(pfad: Path | None = None) -> list[str] | None:

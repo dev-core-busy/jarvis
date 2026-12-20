@@ -98,7 +98,7 @@ for n in ast.walk(baum):
         importe.add(n.module.split(".")[0])
 # Einzige Ausnahme: das Mailmodul daneben (backend/mail_meldung.py) – es muss
 # dann SELBST nur die Standardbibliothek benutzen, sonst waere die Ausnahme ein Loch.
-NACHBAR = {"backend", "mail_meldung", "probe_vermerk"}
+NACHBAR = {"backend", "mail_meldung", "probe_vermerk", "aide_abgleich"}
 fremd = importe - set(sys.stdlib_module_names) - {"__future__"} - NACHBAR
 # Neben dem Pruefling – in der Gegenprobe ist das eine Kopie OHNE Nachbarn; dann
 # das Repo-Modul (bis 2026-11-25 brach dort der Basislauf mit FileNotFoundError ab).
@@ -124,6 +124,24 @@ for n in ast.walk(ast.parse(_PV.read_text(encoding="utf-8"))):
         _pv_importe.add(n.module.split(".")[0])
 # herkunft: Nachbar in der Broker-Kopie, nur im try fuer den Urheber
 fremd |= {"probe_vermerk:" + m for m in _pv_importe - set(sys.stdlib_module_names) - {"__future__", "herkunft"}}
+# aide_abgleich (Lesart des Schalters AIDE_PRUEFUNG, seit 2026-12-20) liegt
+# ebenfalls in der Broker-Kopie und muss selbst nur die Standardbibliothek benutzen.
+_AA = MOD.parent / "aide_abgleich.py"
+if not _AA.is_file():
+    _AA = ROOT / "backend" / "aide_abgleich.py"
+_aa_importe = set()
+# Nur die MODULEBENE: aide_aktiv laedt das Modul und ruft aktiv_aus (reine
+# Standardbibliothek); Importe in anderen Funktionen laufen dabei nie.
+_aa_baum = ast.parse(_AA.read_text(encoding="utf-8"))
+_aa_oben = [k for k in _aa_baum.body if not isinstance(k, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+_aa_akt = [k for k in _aa_baum.body if isinstance(k, ast.FunctionDef) and k.name == "aktiv_aus"]
+pruefe(len(_aa_akt) == 1, "aide_abgleich.aktiv_aus existiert genau einmal")
+for n in (x for k in _aa_oben + _aa_akt for x in ast.walk(k)):
+    if isinstance(n, ast.Import):
+        _aa_importe |= {a.name.split(".")[0] for a in n.names}
+    elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
+        _aa_importe.add(n.module.split(".")[0])
+fremd |= {"aide_abgleich:" + m for m in _aa_importe - set(sys.stdlib_module_names) - {"__future__", "backend"}}
 pruefe(not fremd, "nur Standardbibliothek (laeuft als root mit System-Python aus der Broker-Kopie)%s"
        % (" – fremd: %s" % sorted(fremd) if fremd else ""))
 leer, _ = ue.auswerten(eingabe(), {}, KONF, JETZT)
@@ -592,8 +610,22 @@ _konf_q = Path(tempfile.mkdtemp(prefix="ue_aide_")) / "broker.conf"
 for text_, soll_ in (("AIDE_PRUEFUNG=aus\n", False), ('AIDE_PRUEFUNG="aus"\n', False), ("AIDE_PRUEFUNG=an\n", True),
                      ("AIDE_PRUEFUNG=aus\nAIDE_PRUEFUNG=an\n", True), ("QUELLE=lokal\n", True)):
     _konf_q.write_text(text_)
+    os.chmod(_konf_q, 0o644)  # umask 002 machte sie gruppenbeschreibbar = an
     pruefe(ue.aide_aktiv(_konf_q) is soll_, "aide_aktiv(%r) = %s" % (text_, soll_))
 pruefe(ue.aide_aktiv(_konf_q.parent / "fehlt.conf") is True, "broker.conf fehlt: eingeschaltet (im Zweifel pruefen)")
+# Dieselbe Lesart wie aide_abgleich.aktiv / system_haertung.sh (Review 2026-12-20):
+# vorher nahm die Ueberwachung auch 'aus' und "aus # x" als aus und sah die Rechte nicht an.
+for text_, soll_ in (("AIDE_PRUEFUNG='aus'\n", True), ("AIDE_PRUEFUNG=aus # x\n", True),
+                     ("AIDE_PRUEFUNG=a us\n", True), ("AIDE_PRUEFUNG=aus\nAIDE_PRUEFUNG=xyz\n", True),
+                     ("AIDE_PRUEFUNG = aus \r\n", False)):
+    _konf_q.write_text(text_)
+    os.chmod(_konf_q, 0o644)
+    pruefe(ue.aide_aktiv(_konf_q) is soll_, "gemeinsame Lesart: aide_aktiv(%r) = %s" % (text_, soll_))
+_konf_q.write_text("AIDE_PRUEFUNG=aus\n")
+os.chmod(_konf_q, 0o664)
+pruefe(ue.aide_aktiv(_konf_q) is True, "gruppenbeschreibbare broker.conf schaltet nicht aus")
+os.chmod(_konf_q, 0o644)
+pruefe(ue.aide_aktiv(_konf_q) is False, "Positivkontrolle: dieselbe Datei 0644 schaltet aus")
 shutil.rmtree(_konf_q.parent, ignore_errors=True)
 
 # ── 4c. Ein Befund = eine Mail (DEV 27.11.2026) ─────────────────────────────

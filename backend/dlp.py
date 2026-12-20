@@ -98,8 +98,13 @@ MAX_BEKANNT = 2000
 SETTINGS_FRIST_S = 30.0
 
 _lock = threading.Lock()
-# (Eigentuemer, Klartext) -> zuletzt gesehen. Eigentuemer "" = Server-Geheimnis
-_bekannt: dict[tuple[str, str], float] = {}
+# (Eigentuemer, Bereich, Klartext) -> zuletzt gesehen. Eigentuemer "" =
+# Server-Geheimnis. Der Bereich (mail, jira, confluence, vemas, sap; "" ohne
+# Angabe) trennt die Anmeldungen der Kontenmodule: ein neuer Jira-Token meldet
+# nur die Jira-Werte ab, nicht das Mail-Kennwort desselben Kontos (Review
+# 2026-12-20, Befund 5). Derselbe Wert in zwei Bereichen sind zwei Eintraege –
+# er bleibt geschwaerzt, solange einer davon steht.
+_bekannt: dict[tuple[str, str, str], float] = {}
 
 
 class _Alle:
@@ -188,12 +193,19 @@ def norm_benutzer(name) -> str:
     return s.split("@")[0].split("\\")[-1].strip().lower()
 
 
-def bekannt(wert, eigentuemer=None) -> None:
+def norm_bereich(bereich) -> str:
+    """Bereich einer Anmeldung: klein, ohne Leerraum; ``None`` = ""."""
+    return str(bereich or "").strip().lower()
+
+
+def bekannt(wert, eigentuemer=None, bereich=None) -> None:
     """Einen Klartext als Geheimnis anmelden (nur im Speicher).
 
     ``eigentuemer``: Konto, dem der Wert gehoert – dann wird er nur fuer diesen
     Betrachter geschwaerzt. Ohne (``None``/leer) ist er ein Server-Geheimnis und
-    gilt fuer alle. Kontenmodule mit Zugaengen JE BENUTZER geben ihn immer an."""
+    gilt fuer alle. Kontenmodule mit Zugaengen JE BENUTZER geben ihn immer an.
+    ``bereich``: Kontenmodul, aus dem der Wert stammt – abgemeldet wird spaeter
+    nur innerhalb dieses Bereichs (``vergessen``)."""
     if not isinstance(wert, str):
         return
     w = wert.strip()
@@ -201,36 +213,41 @@ def bekannt(wert, eigentuemer=None) -> None:
         return
     global _stand
     e = norm_benutzer(eigentuemer)
+    k = (e, norm_bereich(bereich), w)
     with _lock:
-        if (e, w) not in _bekannt:
+        if k not in _bekannt:
             _stand += 1
-        _bekannt[(e, w)] = time.time()
+        _bekannt[k] = time.time()
         if len(_bekannt) > MAX_BEKANNT:
             for k, _t in sorted(_bekannt.items(), key=lambda kv: kv[1])[: len(_bekannt) - MAX_BEKANNT]:
                 _bekannt.pop(k, None)
 
 
-def vergessen(eigentuemer) -> int:
-    """Alle angemeldeten Werte dieses Eigentuemers abmelden (Zugang geaendert oder
-    geloescht). Ein leerer Eigentuemer tut nichts – Server-Geheimnisse werden so
-    nicht abgemeldet. Rueckgabe: Anzahl."""
+def vergessen(eigentuemer, bereich=None) -> int:
+    """Die angemeldeten Werte dieses Eigentuemers abmelden (Zugang geaendert oder
+    geloescht) – mit ``bereich`` nur die aus diesem Kontenmodul, ohne alle.
+    Ein leerer Eigentuemer tut nichts – Server-Geheimnisse werden so nicht
+    abgemeldet. Rueckgabe: Anzahl."""
     global _stand
     e = norm_benutzer(eigentuemer)
     if not e:
         return 0
+    b = None if bereich is None else norm_bereich(bereich)
     with _lock:
-        weg = [k for k in _bekannt if k[0] == e]
+        weg = [k for k in _bekannt if k[0] == e and (b is None or k[1] == b)]
         for k in weg:
             _bekannt.pop(k, None)
         _stand += 1
     return len(weg)
 
 
-def vergessen_alle_eigentuemer() -> int:
-    """Alle Werte MIT Eigentuemer abmelden (Zugaenge aller Benutzer entfernt)."""
+def vergessen_alle_eigentuemer(bereich=None) -> int:
+    """Alle Werte MIT Eigentuemer abmelden (Zugaenge aller Benutzer entfernt) –
+    mit ``bereich`` nur die aus diesem Kontenmodul."""
     global _stand
+    b = None if bereich is None else norm_bereich(bereich)
     with _lock:
-        weg = [k for k in _bekannt if k[0]]
+        weg = [k for k in _bekannt if k[0] and (b is None or k[1] == b)]
         for k in weg:
             _bekannt.pop(k, None)
         _stand += 1
@@ -418,11 +435,11 @@ def _erkenner(betrachter) -> _Erkenner:
         return erk
     with _lock:
         paare = list(_bekannt)
-    server = frozenset({w for e, w in paare if not e} | settings)
+    server = frozenset({w for e, _b, w in paare if not e} | settings)
     if betrachter is ALLE:
-        eigen = frozenset({w for e, w in paare if e}) - server
+        eigen = frozenset({w for e, _b, w in paare if e}) - server
     else:
-        eigen = frozenset({w for e, w in paare if e and betrachter and e == betrachter}) - server
+        eigen = frozenset({w for e, _b, w in paare if e and betrachter and e == betrachter}) - server
     erk = _Erkenner(server, eigen)
     if len(_erk_cache) >= _CACHE_MAX:
         _erk_cache.clear()

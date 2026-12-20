@@ -27,7 +27,10 @@ VERSION
 -------
 ``<Version im Manifest>.<laufende Nummer>``. Die Nummer steigt bei JEDER
 Aenderung des Inhalts (auch Logo, Farbe, Adresse): Browser holen ein Update nur
-bei hoeherer Version. Gleicher Inhalt = kein neues Paket.
+bei hoeherer Version. Gleicher Inhalt = kein neues Paket. Die Version sinkt
+nie, auch nicht nach einem Rueckweg auf einen alten Stand der Quelle: der Stamm
+ist mindestens der des zuletzt gebauten Pakets (Stand unter /var/lib, nicht in
+``data/`` – ``jarvis-rueckweg zurueck --mit-daten`` legt ihn nicht zurueck).
 
 Nur Standardbibliothek und ``openssl`` (System-Python des Brokers).
 """
@@ -388,7 +391,13 @@ def bauen(marke, akzent, symbole) -> dict:
                 raise Fehler(Meldung("gedrosselt", "In den letzten 24 Stunden wurde die Erweiterung {anzahl}-mal "
                                      "neu gebaut – der nächste Bau ist in {minuten} Minuten möglich",
                                      anzahl=BAU_JE_TAG, minuten=max(1, int((frei - jetzt) // 60) + 1)))
-            stamm3 = _stamm3(stamm)
+            # Befund Niedrig 1 (2026-12-20): nach ``jarvis-rueckweg zurueck`` traegt die
+            # Quelle einen AELTEREN Stamm, der Stand hier (ausserhalb von data/ und Code,
+            # vom Rueckweg nie zurueckgelegt) den zuletzt ausgelieferten. Mit dem alten
+            # Stamm sank die Version (x.y.z-1.N+1 < x.y.z.N), und Browser holten kein
+            # Update mehr. Deshalb nie unter den Stamm des letzten Pakets: die Version
+            # steigt monoton, die Quelle liefert nur den Inhalt.
+            stamm3 = max(_stamm3(stamm), _stamm3(_stamm_von(d)))
             nummer = (1 if _stamm3(_stamm_von(d)) < stamm3 else int(d.get("nummer") or 0) + 1)
             if nummer > MAX_NUMMER:
                 raise Fehler(Meldung("version", "Die Version der Erweiterung ist ungültig: {version}",

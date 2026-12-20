@@ -134,6 +134,9 @@ def laden(name, pfad):
 pq = laden("backend.broker.paketquelle", PQPY)
 import backend.broker as paket  # noqa: E402
 paket.paketquelle = pq
+# Gegenprobe: eine sabotierte Kopie von freigabe.py VOR meta einhaengen (meta importiert sie)
+if os.environ.get("JARVIS_FREIGABE_PRUEFLING"):
+    paket.freigabe = laden("backend.broker.freigabe", os.environ["JARVIS_FREIGABE_PRUEFLING"])
 meta = laden("backend.broker.meta", META)
 freigabe = importlib.import_module("backend.broker.freigabe")
 ed = laden("backend.eigene_dateien", os.environ.get("JARVIS_EIGENE_PRUEFLING") or ROOT / "backend" / "eigene_dateien.py")
@@ -424,8 +427,97 @@ check("Schein: Speichern genau der geprueften Eingaben ohne zweiten Code",
 r = op("speichern", None, pruefschein=S4)
 check("Schein: einmal eingeloest, danach verbraucht", r.get("grund") == "nachweis_fehlt", r)
 for _ in range(pq._PRUEFSCHEIN_MAX + 3):
-    pq.pruefschein_ausstellen(BASIS, "admin")
+    pq.pruefschein_ausstellen(BASIS, "admin", 1, "uid=1;dienst=ja")
 check("Schein: der Speicher bleibt begrenzt", len(pq._scheine) <= pq._PRUEFSCHEIN_MAX, len(pq._scheine))
+# Review 2026-12-20: der Broker kennt keinen geprueften Benutzer (Code je Server, Name
+# vom Aufrufer). Gebunden wird an den Code-VORGANG und an den Aufrufer laut KERNEL
+# (uid aus SO_PEERCRED + cgroup des Dienstes); der Name ist nur Angabe.
+print("[6b] Pruefschein: Code-Vorgang und Aufrufer laut Kernel")
+for v_ in (0, -3, True, None, "7"):
+    check(f"Schein: ohne gueltigen Vorgang ({v_!r}) keiner ausgestellt",
+          pq.pruefschein_ausstellen(BASIS, "admin", v_, "uid=1;dienst=ja") == "")
+PROC_A = SK / "proc"
+for pid_, cg_ in (("4001", "/system.slice/jarvis.service"), ("4002", "/user.slice/user-1001.slice/session-3.scope"),
+                  ("4003", "/system.slice/jarvis.service")):
+    (PROC_A / pid_).mkdir(parents=True, exist_ok=True)
+    (PROC_A / pid_ / "cgroup").write_text("0::" + cg_ + "\n")
+proc_echt = meta.PROC
+meta.PROC = PROC_A
+DIENST_A, SITZUNG_A = "uid=1001(jarvis) pid=4001", "uid=1001(jarvis) pid=4002"
+DIENST_B, FREMD_UID = "uid=1001(jarvis) pid=4003", "uid=1002(andere) pid=4003"
+check("Positivkontrolle: Aufrufer im Dienst wird als Dienst erkannt, Sitzung nicht",
+      meta.vom_dienst(DIENST_A)[0] is True and meta.vom_dienst(SITZUNG_A)[0] is False)
+
+
+def op_peer(aktion, peer, code=True, **mehr):
+    args = dict(BASIS, aktion=aktion, by="admin", **mehr)
+    if code is True:
+        freigabe.ZUSTAND.unlink(missing_ok=True)
+        args["nachweis"] = freigabe._code(schluessel, int(time.time() // freigabe.SCHRITT_S))
+    return meta.behandeln("broker.paketquelle", args, peer=peer)
+
+
+def audit_paketquelle():
+    try:
+        zeilen = Path(os.environ["JARVIS_BROKER_AUDIT"]).read_text().splitlines()
+    except OSError:
+        return []
+    out = []
+    for z_ in zeilen:
+        try:
+            e_ = json.loads(z_)
+        except ValueError:
+            continue
+        if e_.get("op") == "broker.paketquelle":
+            out.append(e_)
+    return out
+
+
+try:
+    S5 = op_peer("pruefen", DIENST_A).get("pruefschein")
+    check("Schein: Pruefung aus dem Dienst stellt einen aus", isinstance(S5, str) and len(S5) >= 24, S5)
+    vor = baum()
+    r = op_peer("speichern", SITZUNG_A, None, pruefschein=S5)
+    check("Schein: gleiche uid, aber ausserhalb des Dienstes (runuser/SSH) – Code verlangt",
+          r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
+    S6 = op_peer("pruefen", DIENST_A).get("pruefschein")
+    vor = baum()
+    r = op_peer("speichern", FREMD_UID, None, pruefschein=S6)
+    check("Schein: andere uid – Code verlangt", r.get("grund") == "nachweis_fehlt" and baum() == vor, r)
+    schritt_vor = int(time.time() // freigabe.SCHRITT_S)
+    S7 = op_peer("pruefen", DIENST_A).get("pruefschein")
+    schritt_nach = int(time.time() // freigabe.SCHRITT_S)
+    au_pruef = (audit_paketquelle() or [{}])[-1]
+    r = op_peer("speichern", DIENST_B, None, pruefschein=S7)
+    au_speich = (audit_paketquelle() or [{}])[-1]
+    check("Schein: derselbe Dienst (anderer Prozess nach Neustart) – ohne zweiten Code gespeichert",
+          r.get("ok") is True and pq.konf()["an"], r.get("meldung"))
+    import re as _re6b
+    v_pruef = _re6b.search(r"vorgang=(\d+)", au_pruef.get("info", ""))
+    v_speich = _re6b.search(r"vorgang=(\d+)", au_speich.get("info", ""))
+    check("Audit der Pruefung nennt den Code-Vorgang (Zeitschritt des verbrauchten Codes)",
+          v_pruef is not None and schritt_vor <= int(v_pruef.group(1)) <= schritt_nach, au_pruef)
+    check("Audit des Speicherns mit Schein nennt DENSELBEN Vorgang",
+          v_speich is not None and v_pruef is not None and v_speich.group(1) == v_pruef.group(1)
+          and "geprueft mit Freigabe-Code" in au_speich.get("detail", ""), au_speich)
+    check("Audit kennzeichnet den Namen als Angabe", "wer=admin(angegeben)" in au_speich.get("info", ""), au_speich)
+    # Ohne angenommenen Code-Vorgang kein Schein: freigabe.vorgang() meldet 0
+    _vorgang_echt = meta.freigabe.vorgang
+    meta.freigabe.vorgang = lambda: 0
+    try:
+        r = op_peer("pruefen", DIENST_A)
+    finally:
+        meta.freigabe.vorgang = _vorgang_echt
+    check("Schein: Pruefung ohne belegten Code-Vorgang stellt keinen aus", r.get("ok") is True and "pruefschein" not in r, r)
+    # freigabe.vorgang: nach einer Abweisung 0, nie ein Rest der vorigen Pruefung
+    freigabe.ZUSTAND.unlink(missing_ok=True)
+    ok_, _g = freigabe.pruefen(freigabe._code(schluessel, int(time.time() // freigabe.SCHRITT_S)))
+    v_ok = freigabe.vorgang()
+    freigabe.pruefen("000000")
+    check("freigabe.vorgang: nach gueltigem Code der Schritt, nach einer Abweisung 0",
+          ok_ and v_ok > 0 and freigabe.vorgang() == 0, (ok_, v_ok, freigabe.vorgang()))
+finally:
+    meta.PROC = proc_echt
 r = meta.behandeln("broker.paketquelle", {"aktion": "pruefen", "by": "admin", "url": "", "quellen": [], "node": ""})
 check("Schein: Probe des Hinterlegten (ohne Code) stellt keinen aus", r.get("ok") is True and "pruefschein" not in r, r)
 r = op("speichern")

@@ -981,6 +981,88 @@ for _ch in sorted(dlp._FORM_SONDER):
 for _roh in ("Sommer2026Ab ist neu!", "Release R2026Final #4 steht"):
     pruefe(dlp.schwaerzen(_roh, betrachter="")[1] == 0, "bleibt stehen: %r" % _roh)
 
+# ── Befund 5 (Review 2026-12-20): Abmelden je Bereich ─────────────────────────
+# Vorher meldete ein neuer Jira-Token (jira_accounts.speichern -> _dlp_vergessen)
+# ALLE Werte des Kontos ab – auch sein Mail-Kennwort, das danach im Klartext
+# durch jede Antwort ging. Gemessen wird ueber die ECHTEN Helfer der Module.
+print("[B5a] Wirkung: neuer Jira-Token laesst das Mail-Kennwort stehen")
+_HELFER = {}
+for _mod in KONTEN_JE_BENUTZER:
+    _b5 = ast.parse((ROOT / ("backend/%s.py" % _mod)).read_text(encoding="utf-8"))
+    _teile = [n for n in _b5.body if (isinstance(n, ast.FunctionDef) and n.name in ("_dlp_bekannt", "_dlp_vergessen"))
+              or (isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "_DLP_BEREICH" for t in n.targets))]
+    _ns5 = {}
+    try:
+        exec(compile(ast.Module(body=_teile, type_ignores=[]), _mod, "exec"), _ns5)  # noqa: S102
+    except Exception as _ex:  # noqa: BLE001
+        _ns5 = {}
+        pruefe(False, "%s: Helfer nicht ausfuehrbar (%s)" % (_mod, _ex))
+    _HELFER[_mod] = _ns5
+if not all("_dlp_bekannt" in h and "_dlp_vergessen" in h for h in _HELFER.values()):
+    abbruch("Helfer _dlp_bekannt/_dlp_vergessen nicht in allen Kontenmodulen gefunden")
+_MAIL_PW, _JIRA_ALT, _JIRA_NEU, _SAP_PW = "mailkennwort77", "jiratokenalt88", "jiratokenneu99", "sapzugang55"
+if any(dlp._kennwortartig(w) for w in (_MAIL_PW, _JIRA_ALT, _JIRA_NEU, _SAP_PW)):
+    abbruch("Probewerte haben Kennwortgestalt – die Form-Regel verdeckte die Bereichs-Pruefung")
+dlp._zuruecksetzen_fuer_test()
+_HELFER["mail_accounts"]["_dlp_bekannt"](_MAIL_PW, "anna")
+_HELFER["jira_accounts"]["_dlp_bekannt"](_JIRA_ALT, "anna")
+_HELFER["sap_accounts"]["_dlp_bekannt"](_SAP_PW, "bert")
+pruefe(dlp.schwaerzen("x " + _MAIL_PW, betrachter="anna")[1] == 1
+       and dlp.schwaerzen("x " + _JIRA_ALT, betrachter="anna")[1] == 1,
+       "Positivkontrolle: Mail-Kennwort und Jira-Token sind vor dem Wechsel geschwaerzt")
+# jira_accounts.speichern: erst abmelden, beim naechsten Entschluesseln neu anmelden
+_HELFER["jira_accounts"]["_dlp_vergessen"]("anna")
+_HELFER["jira_accounts"]["_dlp_bekannt"](_JIRA_NEU, "anna")
+pruefe(dlp.schwaerzen("x " + _MAIL_PW, betrachter="anna")[1] == 1,
+       "neuer Jira-Token: das Mail-Kennwort desselben Kontos bleibt geschwaerzt")
+pruefe(dlp.schwaerzen("x " + _JIRA_ALT, betrachter="anna")[1] == 0,
+       "neuer Jira-Token: der alte Jira-Token ist abgemeldet (Positivkontrolle des Abmeldens)")
+pruefe(dlp.schwaerzen("x " + _JIRA_NEU, betrachter="anna")[1] == 1, "der neue Jira-Token ist angemeldet")
+# alle_entfernen eines Bereichs (z. B. Jira-Skill aus) laesst andere Bereiche stehen
+_HELFER["jira_accounts"]["_dlp_vergessen"]()
+pruefe(dlp.schwaerzen("x " + _JIRA_NEU, betrachter="anna")[1] == 0, "Jira alle_entfernen: Jira-Werte weg")
+pruefe(dlp.schwaerzen("x " + _MAIL_PW, betrachter="anna")[1] == 1
+       and dlp.schwaerzen("x " + _SAP_PW, betrachter="bert")[1] == 1,
+       "Jira alle_entfernen: Mail- und SAP-Werte aller Konten bleiben")
+
+print("[B5b] derselbe Wert in zwei Bereichen")
+dlp._zuruecksetzen_fuer_test()
+_HELFER["mail_accounts"]["_dlp_bekannt"](_MAIL_PW, "anna")
+_HELFER["confluence_accounts"]["_dlp_bekannt"](_MAIL_PW, "anna")
+_HELFER["confluence_accounts"]["_dlp_vergessen"]("anna")
+pruefe(dlp.schwaerzen("x " + _MAIL_PW, betrachter="anna")[1] == 1,
+       "in Confluence abgemeldet, in Mail noch hinterlegt: bleibt geschwaerzt")
+_HELFER["mail_accounts"]["_dlp_vergessen"]("anna")
+pruefe(dlp.schwaerzen("x " + _MAIL_PW, betrachter="anna")[1] == 0,
+       "in beiden abgemeldet: nicht mehr geschwaerzt")
+dlp.bekannt(_MAIL_PW, "anna", bereich="vemas")
+dlp.bekannt(_MAIL_PW, "anna", bereich="sap")
+pruefe(dlp.vergessen("anna", bereich="vemas") == 1 and dlp.schwaerzen("x " + _MAIL_PW, betrachter="anna")[1] == 1,
+       "dlp.vergessen(bereich=) nimmt genau den einen Eintrag")
+pruefe(dlp.vergessen("anna") == 1, "dlp.vergessen ohne Bereich nimmt die uebrigen")
+dlp._zuruecksetzen_fuer_test()
+
+print("[B5c] Regel am Syntaxbaum: jede DLP-Stelle der Kontenmodule nennt ihren Bereich")
+_bereiche_gesehen = set()
+for _mod in KONTEN_JE_BENUTZER:
+    _b5 = ast.parse((ROOT / ("backend/%s.py" % _mod)).read_text(encoding="utf-8"))
+    _konst = [n.value.value for n in _b5.body if isinstance(n, ast.Assign)
+              and any(getattr(t, "id", "") == "_DLP_BEREICH" for t in n.targets)
+              and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)]
+    pruefe(len(_konst) == 1 and _konst[0] == _mod.split("_")[0],
+           "%s: _DLP_BEREICH = %r (eigener Name)" % (_mod, _konst))
+    _bereiche_gesehen.update(_konst)
+    _dlp_aufrufe = [c for c in ast.walk(_b5) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                    and isinstance(c.func.value, ast.Name) and c.func.value.id == "dlp"
+                    and c.func.attr in ("bekannt", "vergessen", "vergessen_alle_eigentuemer")]
+    pruefe(len(_dlp_aufrufe) >= 3, "%s: dlp.bekannt/vergessen/vergessen_alle gefunden (Positivkontrolle, %d)"
+           % (_mod, len(_dlp_aufrufe)))
+    _ohne = [c.lineno for c in _dlp_aufrufe
+             if not any(k.arg == "bereich" and isinstance(k.value, ast.Name) and k.value.id == "_DLP_BEREICH"
+                        for k in c.keywords)]
+    pruefe(not _ohne, "%s: jeder dlp-Aufruf nennt bereich=_DLP_BEREICH %s" % (_mod, _ohne or ""))
+pruefe(len(_bereiche_gesehen) == len(KONTEN_JE_BENUTZER), "die Bereiche der Kontenmodule sind verschieden")
+
 print("[B8b3] Abmelden wirkt sofort, auch wenn der Erkenner schon gebaut ist")
 dlp._zuruecksetzen_fuer_test()
 dlp.bekannt("sonnenblume42", "anna")

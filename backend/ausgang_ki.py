@@ -74,11 +74,29 @@ def zeile_lesen(text: str) -> dict | None:
             "ports": ports, "ziele": ziele, "text": " ".join((wort, benutzer, proto, ports, ziele))}
 
 
+# Adresse/Netz in derselben Grammatik wie ADRESSE in deploy/security/ausgang.sh:
+# Dezimalzahlen ohne fuehrende Null (die 0 allein ist erlaubt), Praefix 0-32.
+# Befund Review N2 (2026-12-20): ipaddress las "/00" als /0 und "/07" als /7, das
+# Skript verglich die Grenze /8 als Text – beide sagten etwas anderes. Den Bereich
+# (Oktett <= 255, Praefix <= 32) prueft danach ipaddress.
+_OKTETT = r"(?:0|[1-9][0-9]{0,2})"
+_ADRESSE = re.compile(rf"{_OKTETT}(?:\.{_OKTETT}){{3}}(?:/(?:0|[1-9][0-9]?))?", re.ASCII)
+
+
 def _netz(ziel: str):
+    """Adresse/Netz streng gelesen; None = keine (gueltige) Adresse."""
+    if not _ADRESSE.fullmatch(str(ziel)):
+        return None
     try:
         return ipaddress.ip_network(ziel, strict=False)
     except ValueError:
         return None
+
+
+def _adresse_ungueltig(ziel: str) -> bool:
+    """Weder "*" noch Name (kein Buchstabe, kein *), aber auch keine gueltige Adresse
+    – das Skript weist so ein Ziel ab ("0.0.0.0/00", "010.0.0.1", "192.0.2")."""
+    return not re.search(r"[A-Za-z*]", str(ziel)) and _netz(ziel) is None
 
 
 # Ein Netz kuerzer als /8 gilt wie "*" (Befund Q14): 0.0.0.0/0 wurde als "breites
@@ -88,8 +106,9 @@ ALLES_UNTER = 8
 
 
 def _wie_alle(ziel: str) -> bool:
-    """Ziel "*" oder ein Netz kuerzer als /ALLES_UNTER."""
-    if ziel == "*":
+    """Ziel "*" oder ein Netz kuerzer als /ALLES_UNTER. Eine ungueltige Adresse zaehlt
+    ebenfalls (fail-closed): was sie fuer nft bedeutete, ist nicht sicher bestimmbar."""
+    if ziel == "*" or _adresse_ungueltig(ziel):
         return True
     n = _netz(ziel)
     return n is not None and n.prefixlen < ALLES_UNTER

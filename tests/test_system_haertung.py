@@ -388,16 +388,128 @@ _fn = re.search(r"(?ms)^aide_pruefung_aus\(\) \{\n.*?^\}\n", _sk)
 if not _fn:
     pruefe(False, "aide_pruefung_aus() steht im Skript")
     _fn = re.match("", "")   # leere Funktion: die Proben unten schlagen fehl, statt zu werfen
+# Die Funktion laeuft hier ohne root: TEST=1 verlangt den Aufrufer als Eigentuemer
+# (wie im Testmodus des Skripts), sonst root.
 _konf_d = Path(tempfile.mkdtemp(prefix="haertung_aide_"))
+os.chmod(_konf_d, 0o755)
+_UMG_AIDE = dict(os.environ, TEST="1")
+
+
+def _aide_shell(pfad):
+    return subprocess.run(["bash", "-c", _fn.group(0) + "\naide_pruefung_aus"],
+                          env=dict(_UMG_AIDE, BROKER_CONF=str(pfad))).returncode
+
+
 for _text, _soll in (("AIDE_PRUEFUNG=aus\n", 0), ('AIDE_PRUEFUNG="aus"\n', 0), ("AIDE_PRUEFUNG=an\n", 1),
                      ("AIDE_PRUEFUNG=aus\nAIDE_PRUEFUNG=an\n", 1), ("", 1)):
     (_konf_d / "broker.conf").write_text(_text)
-    _rc = subprocess.run(["bash", "-c", _fn.group(0) + "\naide_pruefung_aus"],
-                         env=dict(os.environ, BROKER_CONF=str(_konf_d / "broker.conf"))).returncode
+    os.chmod(_konf_d / "broker.conf", 0o600)
+    _rc = _aide_shell(_konf_d / "broker.conf")
     pruefe(_rc == _soll, "aide_pruefung_aus bei %r: Exit %d (erwartet %d)" % (_text, _rc, _soll))
-_rc = subprocess.run(["bash", "-c", _fn.group(0) + "\naide_pruefung_aus"],
-                     env=dict(os.environ, BROKER_CONF=str(_konf_d / "fehlt.conf"))).returncode
+_rc = _aide_shell(_konf_d / "fehlt.conf")
 pruefe(_rc == 1, "broker.conf fehlt: nicht abgeschaltet (Exit %d)" % _rc)
+# Ohne TEST gilt root als einzig zulaessiger Eigentuemer: die eigene Datei zaehlt
+# dann nicht (Positivkontrolle der Eigentuemerpruefung, der Waechter laeuft nie als root).
+(_konf_d / "broker.conf").write_text("AIDE_PRUEFUNG=aus\n")
+os.chmod(_konf_d / "broker.conf", 0o600)
+if os.getuid() != 0:
+    _rc = subprocess.run(["bash", "-c", _fn.group(0) + "\naide_pruefung_aus"],
+                         env=dict({k: v for k, v in os.environ.items() if k != "TEST"},
+                                  BROKER_CONF=str(_konf_d / "broker.conf"))).returncode
+    pruefe(_rc == 1, "ohne Testmodus: nicht root-eigene broker.conf schaltet nicht ab (Exit %d)" % _rc)
+
+# Review 2026-12-20: Shell und aide_abgleich.aktiv() lesen broker.conf GENAU gleich.
+# Beide Seiten laufen wirklich – die Shell-Funktion aus dem Skript, die Python-Funktion
+# aus dem Modul (umlenkbar: JARVIS_AIDE_ABGLEICH_MODUL) mit umgebogener Wurzel. Je
+# Fall: beide Antworten gleich UND gleich der erwarteten. soll_aus = True heisst "aus".
+AIDE_MODUL = Path(os.environ.get("JARVIS_AIDE_ABGLEICH_MODUL") or WURZEL_REPO / "backend" / "aide_abgleich.py")
+FAELLE_AIDE = [
+    # (Name, Inhalt (bytes) oder Art, Modus, soll_aus)
+    ("schlicht aus", b"AIDE_PRUEFUNG=aus\n", 0o600, True),
+    ("in Anfuehrungszeichen", b'AIDE_PRUEFUNG="aus"\n', 0o600, True),
+    ("Leerzeichen und Tabs", b"  AIDE_PRUEFUNG\t=  aus \t\n", 0o600, True),
+    ("CRLF", b"AIDE_PRUEFUNG=aus\r\n", 0o600, True),
+    ("ohne Zeilenende", b"QUELLE=github\nAIDE_PRUEFUNG=aus", 0o600, True),
+    ("Modus 0644 (nur lesbar fuer andere)", b"AIDE_PRUEFUNG=aus\n", 0o644, True),
+    ("an", b"AIDE_PRUEFUNG=an\n", 0o600, False),
+    ("aus, dann an", b"AIDE_PRUEFUNG=aus\nAIDE_PRUEFUNG=an\n", 0o600, False),
+    ("an, dann aus", b"AIDE_PRUEFUNG=an\nAIDE_PRUEFUNG=aus\n", 0o600, True),
+    ("aus, dann ungueltig (alter Widerspruch)", b"AIDE_PRUEFUNG=aus\nAIDE_PRUEFUNG=xyz\n", 0o600, False),
+    ("aus, dann leer", b"AIDE_PRUEFUNG=aus\nAIDE_PRUEFUNG=\n", 0o600, False),
+    ("aus, dann Wert mit Zusatz", b"AIDE_PRUEFUNG=aus\nAIDE_PRUEFUNG = an extra\n", 0o600, False),
+    ("einfache Anfuehrungszeichen", b"AIDE_PRUEFUNG='aus'\n", 0o600, False),
+    ("halbe Anfuehrungszeichen", b'AIDE_PRUEFUNG="aus\n', 0o600, False),
+    ("Grossschreibung des Werts", b"AIDE_PRUEFUNG=AUS\n", 0o600, False),
+    ("Kleinschreibung des Schluessels", b"aide_pruefung=aus\n", 0o600, False),
+    ("auskommentiert", b"#AIDE_PRUEFUNG=aus\n", 0o600, False),
+    ("Kommentar hinter dem Wert", b"AIDE_PRUEFUNG=aus # gewollt\n", 0o600, False),
+    ("aus, dahinter auskommentiertes an", b"AIDE_PRUEFUNG=aus\n# AIDE_PRUEFUNG=an\n", 0o600, True),
+    ("Leerzeichen im Wert (alte Shell: aus)", b"AIDE_PRUEFUNG=a us\n", 0o600, False),
+    ("NUL im Wert", b"AIDE_PRUEFUNG=a\x00us\n", 0o600, False),
+    ("zwei CR", b"AIDE_PRUEFUNG=aus\r\r\n", 0o600, False),
+    ("geschuetztes Leerzeichen", b"AIDE_PRUEFUNG=\xc2\xa0aus\n", 0o600, False),
+    ("BOM vor dem Schluessel", b"\xef\xbb\xbfAIDE_PRUEFUNG=aus\n", 0o600, False),
+    ("anderer Schluessel mit gleichem Anfang", b"AIDE_PRUEFUNGX=aus\n", 0o600, False),
+    ("Text vor dem Schluessel", b"X AIDE_PRUEFUNG=aus\n", 0o600, False),
+    ("gruppenbeschreibbar", b"AIDE_PRUEFUNG=aus\n", 0o620, False),
+    ("fremdbeschreibbar", b"AIDE_PRUEFUNG=aus\n", 0o602, False),
+    ("fehlt", "fehlt", 0, False),
+    ("Verweis auf eine gueltige Datei", "verweis", 0o600, False),
+    ("Verzeichnis", "ordner", 0o700, False),
+    ("benannte Pipe (Python darf nicht haengen)", "fifo", 0o600, False),
+]
+_aide_basis = Path(tempfile.mkdtemp(prefix="haertung_aide_gleich_"))
+os.chmod(_aide_basis, 0o755)
+_aide_wurzeln = []
+for _i, (_name, _inhalt, _modus, _soll) in enumerate(FAELLE_AIDE):
+    _w = _aide_basis / ("f%02d" % _i)
+    (_w / "etc/jarvis").mkdir(parents=True)
+    _k = _w / "etc/jarvis/broker.conf"
+    if isinstance(_inhalt, bytes):
+        _k.write_bytes(_inhalt)
+        os.chmod(_k, _modus)
+    elif _inhalt == "verweis":
+        (_w / "etc/jarvis/echt.conf").write_bytes(b"AIDE_PRUEFUNG=aus\n")
+        os.chmod(_w / "etc/jarvis/echt.conf", 0o600)
+        _k.symlink_to("echt.conf")
+    elif _inhalt == "ordner":
+        _k.mkdir(mode=_modus)
+    elif _inhalt == "fifo":
+        os.mkfifo(_k, _modus)
+    _aide_wurzeln.append(str(_w))
+# Python-Seite: EIN Prozess, das Modul unter Test, je Fall eine eigene Wurzel (A.W).
+_py_aide = (
+    "import importlib.util, json, sys\n"
+    "sp = importlib.util.spec_from_file_location('aide_gleich', sys.argv[1])\n"
+    "A = importlib.util.module_from_spec(sp); sp.loader.exec_module(A)\n"
+    "erg = []\n"
+    "for w in sys.argv[2:]:\n"
+    "    A.W = w\n"
+    "    erg.append(not A.aktiv())\n"
+    "print(json.dumps(erg))\n")
+try:
+    _p_aide = subprocess.run([sys.executable, "-I", "-c", _py_aide, str(AIDE_MODUL)] + _aide_wurzeln,
+                             capture_output=True, text=True, timeout=60,
+                             env=dict(os.environ, JARVIS_AIDE_WURZEL=_aide_wurzeln[0]))
+    _py_erg = __import__("json").loads(_p_aide.stdout.strip().splitlines()[-1]) if _p_aide.returncode == 0 \
+        and _p_aide.stdout.strip() else None
+except (subprocess.TimeoutExpired, ValueError) as _ex:
+    _py_erg, _p_aide = None, None
+    print("  (Python-Seite: %s)" % _ex)
+pruefe(isinstance(_py_erg, list) and len(_py_erg) == len(FAELLE_AIDE),
+       "Python-Seite (aide_abgleich.aktiv) lief fuer alle %d Faelle (%s)"
+       % (len(FAELLE_AIDE), (_p_aide.stderr[-300:] if _p_aide is not None else "Zeitueberschreitung")))
+if not isinstance(_py_erg, list) or len(_py_erg) != len(FAELLE_AIDE):
+    _py_erg = [None] * len(FAELLE_AIDE)
+# Positivkontrolle: beide Seiten koennen ueberhaupt "aus" melden (sonst waeren alle
+# an-Faelle trivial gleich)
+_sh_erg = [_aide_shell(Path(w) / "etc/jarvis/broker.conf") == 0 for w in _aide_wurzeln]
+pruefe(_sh_erg[0] is True and _py_erg[0] is True, "Positivkontrolle: beide Seiten melden 'aus' fuer AIDE_PRUEFUNG=aus "
+       "(Shell %r, Python %r)" % (_sh_erg[0], _py_erg[0]))
+for (_name, _inhalt, _modus, _soll), _sh, _py in zip(FAELLE_AIDE, _sh_erg, _py_erg):
+    pruefe(_sh is _py and _py is _soll, "AIDE-Lesart gleich – %s: Shell %s, Python %s, erwartet %s"
+           % (_name, "aus" if _sh else "an", {True: "aus", False: "an"}.get(_py, "?"), "aus" if _soll else "an"))
+shutil.rmtree(_aide_basis, ignore_errors=True)
 shutil.rmtree(_konf_d, ignore_errors=True)
 
 sandkasten = Path(tempfile.mkdtemp(prefix="sys_haertung_"))

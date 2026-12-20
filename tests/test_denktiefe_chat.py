@@ -98,6 +98,45 @@ sicher("unbekannter Wert in der Datei -> Auto",
        lambda: ((cs._user_dir(U) / "denktiefe.json").write_text('{"wert": "ultra"}', encoding="utf-8"),
                 cs.get_denktiefe(U))[1] == "")
 
+# Befund 7 (Review 2026-12-20): ein Schreibfehler wurde verschluckt und als
+# Erfolg gemeldet. Hergestellt wird er, indem an Stelle der Datei ein ORDNER liegt
+# – write_text und unlink scheitern dann beide (kein chmod: als root gaebe es keinen).
+def _schreibfehler(wert):
+    dt = cs._user_dir(U) / "denktiefe.json"
+    if dt.is_file():
+        dt.unlink()
+    dt.mkdir(parents=True, exist_ok=True)
+    try:
+        cs.save_denktiefe(U, wert)
+        return "kein Wurf"
+    except OSError:
+        return "OSError"
+    finally:
+        dt.rmdir()
+
+
+def _ordner_blockiert():
+    dt = cs._user_dir(U) / "denktiefe.json"
+    if dt.is_file():
+        dt.unlink()
+    dt.mkdir(parents=True, exist_ok=True)
+    try:
+        dt.write_text("x", encoding="utf-8")
+        return False
+    except OSError:
+        return True
+    finally:
+        dt.rmdir()
+
+
+sicher("Positivkontrolle: liegt dort ein Ordner, scheitert ein Schreiben wirklich", _ordner_blockiert)
+sicher("Schreibfehler beim Speichern einer Stufe: OSError geht nach oben",
+       lambda: _schreibfehler("high") == "OSError")
+sicher("Schreibfehler beim Zuruecksetzen auf Auto: OSError geht nach oben",
+       lambda: _schreibfehler("") == "OSError")
+sicher("Auto ohne vorhandene Datei: kein Fehler",
+       lambda: not (cs._user_dir(U) / "denktiefe.json").exists() and cs.save_denktiefe(U, "") == "")
+
 for roh, soll in (("high", "high"), (" MAX ", "max"), ("auto", ""), ("", ""), (None, ""),
                   ("hoch", None), ("xhigh", None), (3, None), (["low"], None)):
     sicher(f"pruefen({roh!r}) -> {soll!r}", lambda roh=roh, soll=soll: cs.denktiefe_pruefen(roh) == soll)
@@ -223,6 +262,19 @@ r = rufe("chat_denktiefe_save", _Anfrage(ValueError("kein json")), user=U)
 check("kaputter Rumpf: 400 statt 'Auto'", r.status_code == 400 and cs.get_denktiefe(U) == "medium")
 r = rufe("chat_denktiefe_save", _Anfrage({"wert": "auto"}), user=U)
 check("'auto' setzt zurueck", r.status_code == 200 and cs.get_denktiefe(U) == "")
+# Befund 7: Schreibfehler -> kein ok, Fehlerstatus mit Text
+cs.save_denktiefe(U, "low")
+_dt_datei = cs._user_dir(U) / "denktiefe.json"
+_dt_datei.unlink()
+_dt_datei.mkdir()
+try:
+    r = rufe("chat_denktiefe_save", _Anfrage({"wert": "max"}), user=U)
+finally:
+    _dt_datei.rmdir()
+check("⚠ Schreibfehler: KEIN ok, Status 500 mit Fehlertext",
+      r.status_code == 500 and r.inhalt.get("ok") is False
+      and r.inhalt.get("error") == "Die Denktiefe konnte nicht gespeichert werden.", repr(r.inhalt))
+check("…und nichts gespeichert (Auto, da die Datei fehlt)", cs.get_denktiefe(U) == "")
 
 sid = s2["id"]
 r = rufe("chat_session_denktiefe_save", sid, _Anfrage({"wert": "max"}), user=U)

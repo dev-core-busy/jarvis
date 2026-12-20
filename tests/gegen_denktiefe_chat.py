@@ -47,13 +47,25 @@ PROBEN = [
      'DENKTIEFE_STUFEN = ("off", "low", "medium", "high", "max")\n',
      'DENKTIEFE_STUFEN = ("off", "low", "medium", "high")\n'),
     ("Vorgabe: Benutzer aus dem Rumpf", PY, "backend/main.py",
-     '    return JSONResponse({"ok": True, "wert": cs.save_denktiefe(user, wert)})\n',
-     '    return JSONResponse({"ok": True, "wert": cs.save_denktiefe(body.get("user") or user, wert)})\n'),
+     '        gespeichert = cs.save_denktiefe(user, wert)\n',
+     '        gespeichert = cs.save_denktiefe(body.get("user") or user, wert)\n'),
     ("Vorgabe: Ungueltiges wird zu Auto statt 400", PY, "backend/main.py",
      '        return JSONResponse({"ok": False, "error": "Unbekannte Denktiefe."}, status_code=400)\n'
-     '    return JSONResponse({"ok": True, "wert": cs.save_denktiefe(user, wert)})\n',
+     '    try:\n        gespeichert = cs.save_denktiefe(user, wert)\n',
      '        wert = ""\n'
-     '    return JSONResponse({"ok": True, "wert": cs.save_denktiefe(user, wert)})\n'),
+     '    try:\n        gespeichert = cs.save_denktiefe(user, wert)\n'),
+    # ── Befund 7 (Review 2026-12-20): Schreibfehler nicht als Erfolg melden
+    ("B7: Ablage verschluckt den Schreibfehler wieder", PY, "backend/chat_sessions.py",
+     '            p.write_text(json.dumps({"wert": w}), encoding="utf-8")\n',
+     '            try:\n                p.write_text(json.dumps({"wert": w}), encoding="utf-8")\n'
+     '            except OSError:\n                pass\n'),
+    ("B7: Auto verschluckt den Loeschfehler", PY, "backend/chat_sessions.py",
+     '            p.unlink(missing_ok=True)\n',
+     '            try:\n                p.unlink(missing_ok=True)\n            except OSError:\n                pass\n'),
+    ("B7: Endpunkt meldet trotz Fehler ok", PY, "backend/main.py",
+     '        return JSONResponse({"ok": False, "error": "Die Denktiefe konnte nicht gespeichert werden."},\n'
+     '                            status_code=500)\n',
+     '        gespeichert = wert\n'),
     # Zwei Schranken fuer dieselbe Frage (Grund an der Zeile in main.py) – die
     # Probe nimmt BEIDE, sonst haelt die jeweils andere und die Probe bleibt stumm.
     ("Sitzung: Zugehoerigkeit nicht geprueft (beide Schranken)", PY, "backend/main.py",

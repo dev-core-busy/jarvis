@@ -111,6 +111,13 @@ VERFAELSCHUNGEN = [
     (KI, "Netz kuerzer als /8 nicht wie *", "    return n is not None and n.prefixlen < ALLES_UNTER\n",
      "    return False\n"),
     (KI, "Grenze zu weit (/8 wie *)", "ALLES_UNTER = 8\n", "ALLES_UNTER = 9\n"),
+    # Befund Review N2: Python liest Adressen in derselben Grammatik wie das Skript
+    (KI, "Python ohne strenge Grammatik (ipaddress liest /00 als /0)",
+     "    if not _ADRESSE.fullmatch(str(ziel)):\n        return None\n", ""),
+    (KI, "Python nimmt Praefix mit fuehrender Null", "(?:/(?:0|[1-9][0-9]?))?", "(?:/[0-9]{{1,2}})?"),
+    (KI, "ungueltige Adresse nicht fail-closed wie *", 'if ziel == "*" or _adresse_ungueltig(ziel):', 'if ziel == "*":'),
+    (SKRIPT, "Skript nimmt Oktett mit fuehrender Null", "OKTETT='(0|[1-9][0-9]{0,2})'", "OKTETT='([0-9]{1,3})'"),
+    (SKRIPT, "Skript nimmt Praefix mit fuehrender Null", "(/(0|[1-9][0-9]?))?", "(/([0-9]{1,2}))?"),
     (KI, "breite() ohne /0", "        if _wie_alle(z):\n            ziel = 3", '        if z == "*":\n            ziel = 3'),
     (KI, "Befund ziel_alle nur fuer *", "            if any(_wie_alle(z) for z in ziele):\n",
      '            if "*" in ziele:\n'),

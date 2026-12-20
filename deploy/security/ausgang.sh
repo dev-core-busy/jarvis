@@ -167,10 +167,19 @@ _oeffentliche_endung() {
 # Menge zu einem Namen – dieselbe Rechnung wie menge_zu() in ausgang_namen.py
 _menge() { echo "n_$(printf '%s' "$1" | sha256sum | cut -c1-12)"; }
 
-# Zerlegt die Ziele in ZIEL_IP (fertig fuer nft) und ZIEL_NAMEN
+# Adresse/Netz nur in EINER Schreibweise: Dezimalzahlen ohne fuehrende Null (die 0
+# allein ist erlaubt), Netzpraefix 0-32. Befund Review N2 (2026-12-20): "/00" und "/07"
+# liefen an der Grenze /8 vorbei (Textvergleich), nft las sie als /0 bzw. /7; eine
+# Oktettzahl mit fuehrender Null liest nft OKTAL (010.0.0.1 = 8.0.0.1), bash rechnete
+# "08" gar nicht. Dieselbe Grammatik steht in _ADRESSE in backend/ausgang_ki.py.
+OKTETT='(0|[1-9][0-9]{0,2})'
+ADRESSE="^$OKTETT\.$OKTETT\.$OKTETT\.$OKTETT(/(0|[1-9][0-9]?))?\$"
+
+# Zerlegt die Ziele in ZIEL_IP (fertig fuer nft) und ZIEL_NAMEN; ZIEL_KUERZESTES =
+# kuerzester Netzpraefix der Zeile als Zahl (33 = keine Adresse/kein Netz)
 _ziele_lesen() {
-    local z="$1" teil o ziele
-    ZIEL_IP=""; ZIEL_NAMEN=()
+    local z="$1" teil o ziele praefix
+    ZIEL_IP=""; ZIEL_NAMEN=(); ZIEL_KUERZESTES=33
     [[ "$z" == "*" ]] && return 0
     [[ "$z" != *, ]] || fehler "Ziel fehlt nach dem Komma: $z"       # read liesse es still weg
     IFS=, read -ra ziele <<<"$z"
@@ -181,10 +190,13 @@ _ziele_lesen() {
             [[ " ${ZIEL_NAMEN[*]-} " == *" $teil "* ]] || ZIEL_NAMEN+=("$teil")
             continue
         fi
-        [[ "$teil" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(/([0-9]{1,2}))?$ ]] \
-            || fehler "Ziel ungueltig (Adresse, Netz oder Name): $teil"
-        for o in 1 2 3 4; do (( BASH_REMATCH[o] <= 255 )) || fehler "Ziel ungueltig: $teil"; done
-        [[ -z "${BASH_REMATCH[6]}" ]] || (( BASH_REMATCH[6] <= 32 )) || fehler "Netzmaske ungueltig: $teil"
+        [[ "$teil" =~ $ADRESSE ]] || fehler "Ziel ungueltig (Adresse, Netz oder Name): $teil"
+        # 10#: nie oktal rechnen, auch wenn die Grammatik oben fuehrende Nullen schon abweist
+        for o in 1 2 3 4; do (( 10#${BASH_REMATCH[o]} <= 255 )) || fehler "Ziel ungueltig: $teil"; done
+        praefix=32
+        [[ -z "${BASH_REMATCH[6]}" ]] || praefix=$(( 10#${BASH_REMATCH[6]} ))
+        (( praefix <= 32 )) || fehler "Netzmaske ungueltig: $teil"
+        (( praefix >= ZIEL_KUERZESTES )) || ZIEL_KUERZESTES=$praefix
         ZIEL_IP+="${ZIEL_IP:+, }$teil"
     done
 }
@@ -225,13 +237,14 @@ _laden() {
         # Auch bei blockiere: alles eines Protokolls still zu verwerfen waere der
         # Sperrmodus ohne Protokoll – dafuer gibt es MODUS=sperre
         [[ "$benutzer" != "alle" || "$ziele" != "*" ]] || fehler "Zeile $nr: 'alle' mit Ziel '*' waere kein Filter"
-        # Ein Netz kuerzer als /8 wirkt wie "*" (Befund Q14: 0.0.0.0/0 ging durch) –
-        # dieselbe Grenze wie ALLES_UNTER in backend/ausgang_ki.py
-        if [[ "$benutzer" == "alle" && ",$ziele," =~ /[0-7], ]]; then
-            fehler "Zeile $nr: 'alle' mit einem Netz kuerzer als /8 waere kein Filter"
-        fi
         _ports_pruefen "$ports"
         _ziele_lesen "$ziele"
+        # Ein Netz kuerzer als /8 wirkt wie "*" (Befund Q14: 0.0.0.0/0 ging durch) –
+        # dieselbe Grenze wie ALLES_UNTER in backend/ausgang_ki.py. Verglichen wird die
+        # ZAHL aus _ziele_lesen, nicht der Text (Befund Review N2: "/00", "/07").
+        if [[ "$benutzer" == "alle" ]] && (( ZIEL_KUERZESTES < 8 )); then
+            fehler "Zeile $nr: 'alle' mit einem Netz kuerzer als /8 waere kein Filter"
+        fi
         wer=""
         [[ "$benutzer" == "alle" ]] || wer="$(_uid_bedingung "$benutzer")" || exit 1
         # udp/tcp: beide Protokolle in EINER Regel, die Ports ueber den gemeinsamen

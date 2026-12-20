@@ -476,6 +476,12 @@
    "nl": "Het bestand kon niet op de server worden opgeslagen."
   },
   {
+   "de": "Die Denktiefe konnte nicht gespeichert werden.",
+   "en": "The reasoning depth could not be saved.",
+   "fr": "La profondeur de réflexion n'a pas pu être enregistrée.",
+   "nl": "De denkdiepte kon niet worden opgeslagen."
+  },
+  {
    "de": "Die Frage ist leer.",
    "en": "The question is empty.",
    "fr": "La question est vide.",

@@ -71,6 +71,28 @@ def vom_dienst(peer: str) -> tuple[bool, str]:
     return False, "pid %d laeuft nicht im Dienst (%s)" % (pid, (pfade[0] if pfade else "?")[:120])
 
 
+def _aufrufer(peer: str) -> tuple[str, str]:
+    """(Bindung, Text) des Aufrufers laut KERNEL: uid aus SO_PEERCRED und ob er in
+    der cgroup des Dienstes laeuft (``vom_dienst``).
+
+    Review 2026-12-20: ``by``/``wer`` nennt der Aufrufer selbst, und der
+    Freigabe-Code gilt je Server, nicht je Konto – einen Benutzer kann der Broker
+    nicht belegen. Belegt sind nur diese beiden Merkmale und der Code-Vorgang
+    (``freigabe.vorgang``). Die PID gehoert NICHT in die Bindung: sie belegt
+    nichts, was die cgroup nicht schon belegt, und nach einem Neustart des
+    Dienstes waere ein offener Pruefschein sonst wertlos."""
+    m = re.search(r"(?:^|\s)uid=(\d+)", str(peer or ""))
+    uid = m.group(1) if m else "unbekannt"
+    dienst = vom_dienst(peer)[0]
+    return ("uid=%s;dienst=%s" % (uid, "ja" if dienst else "nein"),
+            "uid=%s %s" % (uid, "jarvis.service" if dienst else "nicht der Dienst"))
+
+
+def _angabe_info(wer: str, vorgang: int) -> str:
+    """Audit-Zusatz: Name als ANGABE gekennzeichnet, dazu der belegte Code-Vorgang."""
+    return "wer=%s(angegeben) vorgang=%d" % (_angabe(wer), vorgang)
+
+
 def _stand() -> dict:
     """Woher kommt der laufende Broker-Code? (STAND-Datei der Installation)"""
     from backend.broker import CODE_ROOT
@@ -215,15 +237,20 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         fehler = _nachweis(args, by, op, audit_key, peer)
         if fehler:
             return fehler
+        # Name: Angabe des Aufrufers (nicht pruefbar, so gekennzeichnet); belegt sind
+        # der Code-Vorgang und der Aufrufer laut Kernel (siehe _aufrufer).
         wer = str(args.get("wer") or by)
-        erg = (aide_abgleich.eintrag_uebernehmen(kennung, eintrag, wer) if einzeln
-               else aide_abgleich.uebernehmen(kennung, wer))
+        vorgang = freigabe.vorgang()
+        aufrufer = _aufrufer(peer)[1]
+        erg = (aide_abgleich.eintrag_uebernehmen(kennung, eintrag, wer, aufrufer=aufrufer) if einzeln
+               else aide_abgleich.uebernehmen(kennung, wer, aufrufer=aufrufer))
         heikel = [p for p in (erg.get("heikel") or []) if isinstance(p, str)] if erg.get("ok") else []
         if heikel:
             aide_abgleich.uebernahme_melden(wer, heikel, bool(erg.get("stand_uebernommen")) or not einzeln)
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
                      detail=str(erg.get("fehler", ""))[:200],
-                     info=("heikel=" + ",".join(heikel))[:300] if heikel else "", peer=peer)
+                     info=(_angabe_info(wer, vorgang) + (" heikel=" + ",".join(heikel) if heikel else ""))[:300],
+                     peer=peer)
         return {"ok": True, "result": erg}
     # ── Integritaetspruefung (AIDE) ein-/ausschalten ──
     # Ausschalten nimmt dem Server die Pruefung auf veraenderte Dateien – wer den
@@ -241,11 +268,13 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
             if fehler:
                 return fehler
         wer = str(args.get("wer") or by)
-        erg = aide_abgleich.schalten(an, wer)
+        vorgang = freigabe.vorgang() if not an else 0
+        erg = aide_abgleich.schalten(an, wer, aufrufer=_aufrufer(peer)[1])
         if erg.get("ok") and not an and not erg.get("unveraendert"):
             aide_abgleich.ausschalten_melden(wer)
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
-                     detail=str(erg.get("fehler") or erg.get("hinweis") or "")[:200], peer=peer)
+                     detail=str(erg.get("fehler") or erg.get("hinweis") or "")[:200],
+                     info=_angabe_info(wer, vorgang), peer=peer)
         return {"ok": True, "result": erg}
     # ── Anonymisierer: Zuordnung eines Laufs aufdecken (Forensik) ──
     # Der Schluessel liegt beim Dienst; der Broker ist die SCHRANKE: ohne
@@ -352,18 +381,24 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         audit_key = f"{op}:{aktion}"
         nur_hinterlegt = aktion == "pruefen" and not paketquelle.hat_eingaben(args)
         # Speichern genau der Eingaben, die eben MIT Code geprueft wurden: der Pruefschein
-        # ersetzt den zweiten Code (einmal, kurz, an Benutzer und Eingaben gebunden)
-        mit_schein = aktion == "speichern" and paketquelle.pruefschein_einloesen(args.get("pruefschein"), args, by)
+        # ersetzt den zweiten Code (einmal, kurz, an Code-Vorgang, Aufrufer laut Kernel
+        # und Eingaben gebunden; der Name ``by`` ist nur Angabe – paketquelle.py)
+        bindung = _aufrufer(peer)[0]
+        vorgang = (paketquelle.pruefschein_einloesen(args.get("pruefschein"), args, by, bindung)
+                   if aktion == "speichern" else 0)
+        mit_schein = vorgang > 0
         if not nur_hinterlegt and not mit_schein:
             fehler = _nachweis(args, by, op, audit_key, peer)
             if fehler:
                 return fehler
+            vorgang = freigabe.vorgang()
         if nur_hinterlegt:
             erg = paketquelle.pruefen_hinterlegt()
         elif aktion == "pruefen":
             erg = paketquelle.pruefen(args)
-            if erg.get("ok"):
-                erg["pruefschein"] = paketquelle.pruefschein_ausstellen(args, by)
+            schein = paketquelle.pruefschein_ausstellen(args, by, vorgang, bindung) if erg.get("ok") else ""
+            if schein:
+                erg["pruefschein"] = schein
         elif aktion == "speichern":
             erg = paketquelle.speichern(args)
         else:
@@ -372,7 +407,8 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         if mit_schein:
             url += " (geprueft mit Freigabe-Code)"
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
-                     detail=(url + " " + str(erg.get("meldung", ""))).strip()[:200], peer=peer)
+                     detail=(url + " " + str(erg.get("meldung", ""))).strip()[:200],
+                     info=_angabe_info(by, vorgang) if not nur_hinterlegt else "", peer=peer)
         return erg
     # ── Jira-Erweiterung zentral verteilen (Regeln in erweiterung.py) ──
     if op == "broker.erweiterung_status":

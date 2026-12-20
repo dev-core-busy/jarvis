@@ -645,46 +645,65 @@ def hat_eingaben(args: dict) -> bool:
 # Wer neue Angaben mit Freigabe-Code geprueft hat, darf GENAU diese Angaben danach
 # einmal ohne zweiten Code speichern (sonst zwei Codes fuer einen Vorgang). Der Schein
 # lebt nur im Speicher des Brokers, gilt einmal, PRUEFSCHEIN_S Sekunden lang, fuer den
-# Benutzer, der geprueft hat, und fuer den Abdruck aller Eingaben – ein geaendertes
-# Feld, ein anderer Benutzer oder ein zweiter Versuch braucht wieder den Code.
+# Abdruck aller Eingaben – ein geaendertes Feld oder ein zweiter Versuch braucht
+# wieder den Code.
+#
+# WORAN er gebunden ist (Review 2026-12-20 – bis dahin hiess es "an den Benutzer",
+# und der Name kam frei gewaehlt vom Aufrufer):
+#   * an den FREIGABE-CODE-VORGANG (``freigabe.vorgang()``: Zeitschritt des eben
+#     verbrauchten Codes). Ohne Vorgang wird keiner ausgestellt; das Audit des
+#     Speicherns nennt denselben Vorgang wie das der Pruefung.
+#   * an den Aufrufer laut KERNEL (uid aus SO_PEERCRED + laeuft in der cgroup des
+#     Dienstes ja/nein, ``meta._aufrufer``). Ein Prozess des Dienstkontos ausserhalb
+#     des Dienstes (runuser, SSH) loest einen Schein des Dienstes nicht ein.
+#   * an den ANGEGEBENEN Namen (``by``) – nur als zusaetzliche Bedingung fuer einen
+#     ehrlichen Dienst; der Broker kann ihn nicht pruefen und behauptet das nicht.
 PRUEFSCHEIN_S = 600
 _PRUEFSCHEIN_MAX = 8
-_scheine: dict[str, tuple[float, str]] = {}
+# schein -> (Ablauf, Abdruck der Eingaben + Bindungen, Vorgang)
+_scheine: dict[str, tuple[float, str, int]] = {}
 _scheine_sperre = threading.Lock()
 
 
-def eingaben_abdruck(args: dict, wer: str) -> str:
-    """SHA256 ueber Benutzer und alle Eingabefelder (auch die Entfernen-Schalter)."""
+def eingaben_abdruck(args: dict, wer: str, aufrufer: str = "") -> str:
+    """SHA256 ueber angegebenen Namen, Aufrufer laut Kernel und alle Eingabefelder
+    (auch die Entfernen-Schalter)."""
     teile = {f: args.get(f) or "" for f in EINGABE_FELDER}
     teile.update({f + "_entfernen": args.get(f + "_entfernen") is True for f in ("ca", "zert", "privat")})
-    roh = json.dumps({"wer": str(wer), "eingaben": teile}, sort_keys=True, ensure_ascii=True)
+    roh = json.dumps({"wer": str(wer), "aufrufer": str(aufrufer), "eingaben": teile}, sort_keys=True, ensure_ascii=True)
     return hashlib.sha256(roh.encode()).hexdigest()
 
 
-def pruefschein_ausstellen(args: dict, wer: str) -> str:
-    """Nach einer Pruefung MIT Freigabe-Code: Schein fuer genau diese Eingaben."""
+def pruefschein_ausstellen(args: dict, wer: str, vorgang: int, aufrufer: str) -> str:
+    """Nach einer Pruefung MIT Freigabe-Code: Schein fuer genau diese Eingaben, diesen
+    Code-Vorgang und diesen Aufrufer. Ohne Vorgang ("" zurueck) gibt es keinen."""
+    if not isinstance(vorgang, int) or isinstance(vorgang, bool) or vorgang <= 0:
+        return ""
     jetzt = time.monotonic()
     schein = secrets.token_urlsafe(24)
     with _scheine_sperre:
-        for k in [k for k, (ablauf, _) in _scheine.items() if ablauf <= jetzt]:
+        for k in [k for k, e in _scheine.items() if e[0] <= jetzt]:
             del _scheine[k]
         while len(_scheine) >= _PRUEFSCHEIN_MAX:
             del _scheine[min(_scheine, key=lambda k: _scheine[k][0])]
-        _scheine[schein] = (jetzt + PRUEFSCHEIN_S, eingaben_abdruck(args, wer))
+        _scheine[schein] = (jetzt + PRUEFSCHEIN_S, eingaben_abdruck(args, wer, aufrufer), vorgang)
     return schein
 
 
-def pruefschein_einloesen(schein, args: dict, wer: str) -> bool:
-    """True genau dann, wenn der Schein gilt und zu Benutzer und Eingaben passt. Ein
-    vorgelegter Schein ist danach verbraucht – auch wenn er nicht passte."""
+def pruefschein_einloesen(schein, args: dict, wer: str, aufrufer: str) -> int:
+    """Vorgang (> 0) genau dann, wenn der Schein gilt und zu Name, Aufrufer und
+    Eingaben passt; sonst 0. Ein vorgelegter Schein ist danach verbraucht – auch
+    wenn er nicht passte."""
     if not isinstance(schein, str) or not schein:
-        return False
+        return 0
     with _scheine_sperre:
         eintrag = _scheine.pop(schein, None)
     if not eintrag:
-        return False
-    ablauf, abdruck = eintrag
-    return time.monotonic() < ablauf and secrets.compare_digest(abdruck, eingaben_abdruck(args, wer))
+        return 0
+    ablauf, abdruck, vorgang = eintrag
+    if time.monotonic() < ablauf and secrets.compare_digest(abdruck, eingaben_abdruck(args, wer, aufrufer)):
+        return vorgang
+    return 0
 
 
 def pruefen_hinterlegt() -> dict:

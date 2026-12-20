@@ -92,6 +92,22 @@ MARKE_IM_BROKER = "broker"
 # gleichzeitige Anfragen mit demselben Code beide durch.
 _SPERRE = threading.Lock()
 
+# Welcher Freigabe-Code-Vorgang lief zuletzt IN DIESEM THREAD (Review 2026-12-20)?
+# Der Broker kennt keinen geprueften Benutzer: der Code gilt je Server, nicht je
+# Konto, und ``by``/``wer`` nennt der Aufrufer selbst. Belegbar ist nur der
+# VORGANG – der Zeitschritt des Codes, den ``pruefen`` eben verbraucht hat. Daran
+# haengt der Pruefschein der Paketquelle, und das Audit nennt ihn. Thread-lokal,
+# weil der Broker Anfragen parallel in Worker-Threads behandelt; ``pruefen`` setzt
+# ihn bei JEDEM Aufruf zuerst auf 0, ein Rest einer frueheren Anfrage im selben
+# Thread bleibt also nie stehen.
+_VORGANG = threading.local()
+
+
+def vorgang() -> int:
+    """Zeitschritt des Codes, den der letzte ``pruefen``-Aufruf DIESES Threads
+    angenommen hat; 0 = keiner (abgewiesen oder nie geprueft)."""
+    return int(getattr(_VORGANG, "schritt", 0) or 0)
+
 
 def _vertrauenswuerdig(p: Path) -> bool:
     """Datei gehoert root und ist fuer niemanden sonst les- oder schreibbar.
@@ -205,7 +221,9 @@ def pruefen(code, jetzt: float | None = None,
             zweck: str = ZWECK_FREIGABE) -> tuple[bool, str]:
     """(gueltig?, Grund). Jeder Code gilt genau EINMAL – ueber BEIDE Zwecke hinweg
     (gemeinsamer ``letzter_schritt``); nach FEHL_MAX falschen Codes ist fuer
-    SPERRE_S jede Pruefung DIESES Zwecks "gesperrt" (getrennte Zaehler)."""
+    SPERRE_S jede Pruefung DIESES Zwecks "gesperrt" (getrennte Zaehler).
+    Den angenommenen Vorgang liefert danach ``vorgang()``."""
+    _VORGANG.schritt = 0
     if zweck not in ZWECKE:
         # Kein ratbarer Zweck: ein Tippfehler darf keine Pruefung ohne Sperre erzeugen.
         return False, "nachweis_falsch"
@@ -230,6 +248,7 @@ def pruefen(code, jetzt: float | None = None,
                 z[f"fehl_{zweck}"] = 0
                 z[f"gesperrt_bis_{zweck}"] = 0
                 _schreibe_privat(ZUSTAND, json.dumps(z))
+                _VORGANG.schritt = s
                 return True, "ok"
         fehl = z[f"fehl_{zweck}"] + 1
         gesperrt_bis = t + SPERRE_S if fehl >= FEHL_MAX else 0

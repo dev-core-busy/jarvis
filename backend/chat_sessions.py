@@ -295,19 +295,20 @@ def save_denktiefe(user: str, wert: str) -> str:
 
     ``wert`` muss vorher durch ``denktiefe_pruefen`` gegangen sein – ungueltiges
     lehnt der Endpunkt ab, bevor es hier ankommt.
+
+    Ein Schreibfehler geht als ``OSError`` nach oben (Review 2026-12-20, Befund 7):
+    vorher wurde er verschluckt und der Endpunkt meldete "gespeichert", waehrend
+    die Datei unveraendert blieb – nach dem Neuladen stand die alte Vorgabe da.
     """
     w = denktiefe_pruefen(wert) or ""
     ud = _user_dir(user)
     p = ud / "denktiefe.json"
     with _LOCK:
-        try:
-            if w:
-                ud.mkdir(parents=True, exist_ok=True)
-                p.write_text(json.dumps({"wert": w}), encoding="utf-8")
-            elif p.exists():
-                p.unlink()
-        except Exception:
-            pass
+        if w:
+            ud.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps({"wert": w}), encoding="utf-8")
+        else:
+            p.unlink(missing_ok=True)
     return w
 
 

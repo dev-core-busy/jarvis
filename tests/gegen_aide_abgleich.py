@@ -529,13 +529,27 @@ PROBEN = [
      'audit_key = f"{op}:{kennung}" + (f":{eintrag}" if einzeln else "")\n        fehler = None\n', 1, "meta"),
     ("Q6 meta: keine Mail", "        if heikel:\n            aide_abgleich.uebernahme_melden(",
      "        if False:\n            aide_abgleich.uebernahme_melden(", 1, "meta"),
-    ("Q6 meta: Audit ohne Pfad", 'info=("heikel=" + ",".join(heikel))[:300] if heikel else ""', 'info=""', 1, "meta"),
+    ("Q6 meta: Audit ohne Pfad", '(" heikel=" + ",".join(heikel) if heikel else "")', '("")', 1, "meta"),
+    # Review 2026-12-20: Name nur Angabe, Aufrufer laut Kernel daneben
+    ("WER: Register ohne Kennzeichnung", '"wer": wer, "wer_quelle": WER_QUELLE, "aufrufer": aufrufer,\n                        "zeit"',
+     '"wer": wer,\n                        "zeit"', 1),
+    ("WER: Journal ohne Kennzeichnung", '    return "%s (Name angegeben%s)" % (wer, ", Aufrufer " + aufrufer if aufrufer else "")',
+     "    return wer", 1),
+    ("WER: Aufrufer ungefiltert", '    return re.sub(r"[^\\w.:=() /-]", "", str(aufrufer or ""))[:120]', '    return str(aufrufer or "")', 1),
+    ("WER: Stand ohne Aufrufer", '        z["uebernommen_wer_quelle"], z["uebernommen_aufrufer"] = WER_QUELLE, aufrufer\n        if (z.get("ki")',
+     '        if (z.get("ki")', 1),
+    ("WER: Schalter ohne Aufrufer", '"wer_quelle": WER_QUELLE, "aufrufer": aufrufer,\n                                    "zeit"',
+     '\n                                    "zeit"', 1),
+    ("WER meta: Aufrufer nicht durchgereicht", "        aufrufer = _aufrufer(peer)[1]\n", '        aufrufer = ""\n', 1, "meta"),
+    ("WER meta: Schalten ohne Aufrufer", "aide_abgleich.schalten(an, wer, aufrufer=_aufrufer(peer)[1])",
+     "aide_abgleich.schalten(an, wer)", 1, "meta"),
+    ("WER meta: Audit ohne Angabe", '        info=_angabe_info(wer, vorgang), peer=peer)', '        peer=peer)', 1, "meta"),
     # Schalter "Integritaetspruefung aktiv" (2026-12-14)
-    ("SCH: aus wird nicht gelesen", '    return wert != "aus"\n', "    return True\n", 1),
-    ("SCH: fremd beschreibbar zaehlt", "    pfad = _p(BROKER_KONF)\n    if not _root_privat(pfad, 0o022):\n        return True\n",
-     "    pfad = _p(BROKER_KONF)\n", 1),
-    ("SCH: erste statt letzte Zeile", "            if m:\n                wert = m.group(1)\n",
-     "            if m and not wert:\n                wert = m.group(1)\n", 1),
+    ("SCH: aus wird nicht gelesen", "    return _AIDE_AUS.fullmatch(letzte) is None\n", "    return True\n", 1),
+    ("SCH: fremd beschreibbar zaehlt", " or st.st_uid != eigner or st.st_mode & 0o022:\n            return True\n",
+     " or st.st_uid != eigner:\n            return True\n", 1),
+    ("SCH: erste statt letzte Zeile", "        if _AIDE_SCHLUESSEL.match(zeile):\n            letzte = zeile\n",
+     "        if _AIDE_SCHLUESSEL.match(zeile) and letzte is None:\n            letzte = zeile\n", 1),
     ("SCH: Zeitgeber bleibt", 'rc, out = _systemctl("enable" if an else "disable", "--now", ZEITGEBER)',
      'rc, out = 0, ""', 1),
     ("SCH: Startverweis nicht vermerkt", "    ha.vermerken(vorher, ha.aufnehmen([ZEITGEBER_LINK]),",
@@ -557,7 +571,8 @@ PROBEN = [
      '        audit_key = f"{op}:{\'an\' if an else \'aus\'}"', 1, "meta"),
     ("SCH meta: keine Mail", "            aide_abgleich.ausschalten_melden(wer)\n", "            pass\n", 1, "meta"),
     ("SCH meta: kein Audit", '        policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",\n'
-     '                     detail=str(erg.get("fehler") or erg.get("hinweis") or "")[:200], peer=peer)\n'
+     '                     detail=str(erg.get("fehler") or erg.get("hinweis") or "")[:200],\n'
+     '                     info=_angabe_info(wer, vorgang), peer=peer)\n'
      '        return {"ok": True, "result": erg}\n    # ── Anonymisierer',
      '        return {"ok": True, "result": erg}\n    # ── Anonymisierer', 1, "meta"),
 ]

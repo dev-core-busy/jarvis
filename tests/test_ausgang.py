@@ -381,6 +381,20 @@ FAELLE = {
     "alle mit 0.0.0.0/0 (Befund Q14)": "erlaube alle tcp 443 0.0.0.0/0\n",
     "alle mit zwei /1 (Befund Q14)": "erlaube alle tcp 443 0.0.0.0/1,128.0.0.0/1\n",
     "alle mit /7 hinter einer Adresse (Befund Q14)": "erlaube alle tcp 443 192.0.2.1,10.0.0.0/7\n",
+    # Befund Review N2: fuehrende Null am Praefix lief am Textvergleich der Grenze vorbei
+    # (nft liest /00 als /0) – abgewiesen fuer "alle" UND fuer ein Konto
+    "alle mit /00 (N2)": "erlaube alle tcp 443 0.0.0.0/00\n",
+    "alle mit /07 (N2)": "erlaube alle tcp 443 10.0.0.0/07\n",
+    "alle mit /7 VOR einer Adresse (N2)": "erlaube alle tcp 443 10.0.0.0/7,192.0.2.1\n",
+    "alle mit /07 hinter einer Adresse (N2)": "erlaube alle tcp 443 192.0.2.1,10.0.0.0/07\n",
+    "Konto mit /00 (N2)": "erlaube root tcp 443 0.0.0.0/00\n",
+    "Konto mit /08 (N2, bash oktal)": "erlaube root tcp 443 10.0.0.0/08\n",
+    "Konto mit /008 (N2)": "erlaube root tcp 443 10.0.0.0/008\n",
+    "Konto mit /-1 (N2)": "erlaube root tcp 443 10.0.0.0/-1\n",
+    "Konto mit '/ 8' (N2)": "erlaube root tcp 443 10.0.0.0/ 8\n",
+    "Konto mit leerem Praefix (N2)": "erlaube root tcp 443 10.0.0.0/\n",
+    "Oktett mit fuehrender Null (N2, nft liest oktal)": "erlaube root tcp 443 010.0.0.1\n",
+    "Oktett 08 (N2, bash oktal)": "erlaube root tcp 443 192.0.2.08\n",
     "falscher MODUS": "MODUS=offen\nerlaube root tcp 443 *\n",
     "icmp mit Port": "erlaube root icmp 8 192.0.2.1\n",
     "Protokoll unbekannt": "erlaube root sctp 443 *\n",
@@ -392,11 +406,16 @@ for name, text in FAELLE.items():
     rc, satz, err = zeigen("erlaube alle udp 53 192.0.2.53\n" + text)
     check(f"{name}: Fehler, kein Satz", rc != 0 and "table" not in satz, f"rc={rc} satz={satz[:80]!r}")
 # Befund Q14: die Grenze liegt bei /8 – ein /8 fuer alle bleibt erlaubt, ein /0 fuer EIN Konto auch
-for text in ("erlaube alle tcp 443 10.0.0.0/8\n", "erlaube alle tcp 443 10.0.0.0/16\n", "erlaube root tcp 443 0.0.0.0/0\n"):
+for text in ("erlaube alle tcp 443 10.0.0.0/8\n", "erlaube alle tcp 443 10.0.0.0/16\n", "erlaube root tcp 443 0.0.0.0/0\n",
+             "erlaube alle tcp 443 192.0.2.0/32\n", "erlaube root tcp 443 10.0.0.0/7\n", "erlaube alle tcp 443 0.0.0.0\n",
+             "erlaube alle tcp 443 192.0.2.10/31\n"):
     rc, satz, err = zeigen(text)
     check(f"Positivkontrolle Q14: {text.strip()!r} angenommen", rc == 0 and "table" in satz, f"rc={rc} {err[-200:]}")
 _, _, err = zeigen("erlaube alle tcp 443 0.0.0.0/0\n")
 check("Q14: der Grund nennt die Grenze /8", "kuerzer als /8" in err, err)
+for z in ("10.0.0.0/08", "08.0.0.1", "0.0.0.0/00"):
+    _, _, err = zeigen(f"erlaube root tcp 443 {z}\n")
+    check(f"N2: '{z}' ohne bash-Rechenfehler, Grund nennt das Ziel", "value too great" not in err and z in err, err)
 for text, sagt in (("server", "unvollstaendig"), ("*.de", "letzten beiden"), ("192.0.2.300", "Ziel ungueltig"), ("192.0.2", "Ziel ungueltig")):
     _, _, err = zeigen(f"erlaube root tcp 443 {text}\n")
     check(f"'{text}': der Grund sagt, was fehlt ({sagt})", sagt in err, err)

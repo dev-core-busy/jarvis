@@ -95,7 +95,7 @@ PROBEN = [
      'elif z["richtung"] == "in" and z["dpt"] in DIENST_PORTE and freigabe:',
      'elif z["richtung"] == "in" and z["dpt"] in DIENST_PORTE:', 1),
     ("Weboberflaeche: aufgenommene Netze bleiben gemeldet", "ue",
-     "    if freigabe is not None:\n        bleibt = []", "    if False:\n        bleibt = []", 1),
+     "    if freigabe is not None or sperre:\n        bleibt = []", "    if False:\n        bleibt = []", 1),
     ("Weboberflaeche: eine Adresse deckt das ganze Netz", "ue",
      "        if not any(a.version == n.version and a in n for n in netze):\n            return False",
      "        if any(a.version == n.version and a in n for n in netze):\n            return True", 1),
@@ -299,13 +299,14 @@ PROBEN = [
     ("Lauf: Quittung verfaellt nie", "ue",
      'and jetzt - float(q.get("zeit") or 0) <= HALTE_S}', "}", 1),
     # ── Ausgangsfilter: Link und Ruecksetzen (DEV 2026-12-03) ──
-    ("Ausgangsfilter nicht zuruecksetzbar", "ue", '"aus_dienst": "aus_dienst", "aus_drop": "aus_drop"}', '}', 1),
+    ("Ausgangsfilter nicht zuruecksetzbar", "ue", '"aus_dienst": "aus_dienst", "aus_drop": "aus_drop",\n', '\n', 1),
     ("Ausgangsfilter: nur eine der beiden Warnungen", "ue", 'AUSGANG_BEFUNDE = ("aus_dienst", "aus_drop")',
      'AUSGANG_BEFUNDE = ("aus_drop",)', 1),
     ("Ausgangsfilter: alte Verwuerfe kommen mit dem naechsten Lauf wieder", "ue",
      '        if z["zeit"] and _vor_quittung(', '        if False and _vor_quittung(', 1),
     ("Ausgangsfilter: legt ohne Ueberwachung einen Zustand an", "ue",
-     '    if not ZUSTAND_DATEI.exists():\n        return {"ok": True, "entfernt": 0,', '    if False:\n        return {"ok": True, "entfernt": 0,', 1),
+     'Ohne Ueberwachung gibt es nichts zu tun.\"\"\"\n    if not ZUSTAND_DATEI.exists():',
+     'Ohne Ueberwachung gibt es nichts zu tun.\"\"\"\n    if False:', 1),
     ("Zahnrad: Ausgangsfilter ohne Sprung", "sbtn", "        aus_drop: ['profiles', 'ausgang'],\n", "", 1),
     ("Zahnrad: Alarm des Ausgangsfilters ohne Sprung", "sbtn", "        aus_dienst: ['profiles', 'ausgang'],\n", "", 1),
     ("Zahnrad: Hinweis zum Ausgangsfilter fehlt", "sbtn", "        if (ueNach('ausgang')) {", "        if (false) {", 1),
@@ -322,15 +323,24 @@ PROBEN = [
     ("AIDE aus: Befunde trotzdem", "ue",
      'if eing.get("aide_eingerichtet") and eing.get("aide_aktiv", True) is not False:',
      'if eing.get("aide_eingerichtet"):', 1),
+    ("AIDE-Schalter: eigene lockere Lesart (Review 2026-12-20)", "ue",
+     "    return modul.aktiv_aus(pfad or BROKER_KONF, os.getuid() if pfad is not None else 0)\n",
+     "    try:\n        _t = (pfad or BROKER_KONF).read_text(encoding=\"utf-8\")\n"
+     "    except OSError:\n        return True\n"
+     "    return _konf_wert(_t, \"AIDE_PRUEFUNG\").strip().strip(\"'\\\"\") != \"aus\"\n", 1),
+    # "Rechte der Datei egal" hat hier keinen Angriffspunkt: die Pruefung von
+    # Eigentuemer/Modus sitzt in aide_abgleich.aktiv_aus (Proben "AIDE-Lesart" in
+    # gegen_system_haertung.py); im Test gehoert die Datei ohnehin dem eigenen Konto.
     ("AIDE aus: Badge wie eingeschaltet", "ue", '    if aide.get("aktiv") is False:\n        # Ausgeschaltet',
      '    if False:\n        # Ausgeschaltet', 1),
     ("AIDE aus: Badge weicht nie ab", "ue",
      '        return any(isinstance(b, dict) and b.get("art") in ("aide_offen", "aide_fehler", "aide_veraltet")',
      '        return False and any(isinstance(b, dict) and b.get("art") in ("aide_offen", "aide_fehler", "aide_veraltet")', 1),
-    ("AIDE aus: Wert nicht gelesen", "ue", '    return _konf_wert(text, "AIDE_PRUEFUNG").strip() != "aus"',
-     '    return True', 1),
-    ("AIDE aus: unlesbar gilt als aus", "ue", "    except (OSError, UnicodeDecodeError):\n        return True\n    return _konf_wert",
-     "    except (OSError, UnicodeDecodeError):\n        return False\n    return _konf_wert", 1),
+    ("AIDE aus: Wert nicht gelesen", "ue",
+     "    return modul.aktiv_aus(pfad or BROKER_KONF, os.getuid() if pfad is not None else 0)\n",
+     "    return True\n", 1),
+    # "unlesbar gilt als aus" prueft seit 2026-12-20 aide_abgleich.aktiv_aus (dieselbe
+    # Lesart); die Probe dafuer steht in gegen_system_haertung.py ("AIDE-Lesart").
 ]
 NACHTRAG: dict = {}
 
@@ -364,7 +374,7 @@ def main():
         # Nachbarn, die der Pruefling zur Laufzeit neben sich laedt (_probe_modul,
         # _mail_modul): ohne sie brach der Basislauf seit dem 09.12.2026 mit
         # ModuleNotFoundError ab (Exit 1 ohne FAIL – keine Probe lief).
-        for nachbar in ("probe_vermerk.py", "mail_meldung.py", "herkunft.py"):
+        for nachbar in ("probe_vermerk.py", "mail_meldung.py", "herkunft.py", "aide_abgleich.py"):
             if (REPO / "backend" / nachbar).is_file():
                 shutil.copy2(REPO / "backend" / nachbar, tmp / nachbar)
 

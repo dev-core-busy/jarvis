@@ -34,6 +34,13 @@ Zusagen:
       der Text entsteht wie beim Ganzen (``text_bauen``) aus GENAU der Auswahl und
       geht als Ganzes durchs Skript (nur ``pruefen``), sein Urteil steht in der Antwort.
 
+  [10] Gleichstand Skript <-> Python bei Adressen/Netzen (Befund Review N2,
+      2026-12-20): fuer eine Tabelle von Zielen ("/00", "/07", "/08", "/008", "/33",
+      "/-1", "/ 8", Oktett mit fuehrender Null ...) weist ``ausgang.sh --zeigen``
+      (ECHT ausgefuehrt) GENAU dann ab, wenn die Python-Seite das Ziel fuer
+      ungueltig haelt bzw. – bei "alle" – wie "*" wertet. Regel ueber die Tabelle,
+      nicht Einzelfall; eine ungueltige Adresse wertet Python fail-closed wie "*".
+
   [0] Positivkontrolle: Skript liefert einen Satz, nft im Namensraum laedt ihn.
 
 ``backend.config`` wird nie importiert. Fuer die Gegenprobe:
@@ -601,6 +608,65 @@ if fn2 is not None:
         isinstance(c, ast.Call) and ast.unparse(c.func) == "ausgang_ki.auswahl" and c.args
         and ast.unparse(c.args[0]) == "user" for c in ast.walk(fn2)), str(aufrufe))
     check("Teilauswahl ruft den Broker nicht selbst", not any("broker_client" in a for a in aufrufe), str(aufrufe))
+
+# ── [10] Gleichstand Skript <-> Python ─────────────────────────────────────
+print("[10] Adressen/Netze: Skript und Python urteilen gleich (Befund Review N2)")
+# (Ziel, erwartet angenommen fuer "alle", erwartet angenommen fuer ein Konto)
+ZIELTABELLE = [
+    ("192.0.2.0/00", False, False), ("192.0.2.0/07", False, False), ("192.0.2.0/08", False, False),
+    ("192.0.2.0/008", False, False), ("192.0.2.0/33", False, False), ("192.0.2.0/-1", False, False),
+    ("192.0.2.0/ 8", False, False), ("192.0.2.0/", False, False), ("010.0.0.1", False, False),
+    ("192.0.02.1", False, False), ("192.0.2.256", False, False), ("192.0.2", False, False),
+    ("192.0.2.0/0", False, True), ("192.0.2.0/7", False, True), ("198.51.100.1,10.0.0.0/7", False, True),
+    ("192.0.2.0/8", True, True), ("192.0.2.0/32", True, True), ("0.0.0.0", True, True),
+    ("198.51.100.0/24,192.0.2.1", True, True), ("*", False, True),
+]
+
+
+def py_angenommen(benutzer, ziel):
+    """Urteil der Python-Seite: Zeile lesbar, kein ungueltiges Ziel, "alle" nie wie "*"."""
+    f = ki.zeile_lesen(f"erlaube {benutzer} tcp 443 {ziel}")
+    if f is None:
+        return False
+    ziele = f["ziele"].split(",")
+    if any(z != "*" and ki._adresse_ungueltig(z) for z in ziele):
+        return False
+    return not (benutzer == "alle" and any(ki._wie_alle(z) for z in ziele))
+
+
+def sh_angenommen(benutzer, ziel):
+    rc, satz, err = zeigen(f"erlaube {benutzer} tcp 443 {ziel}\n")
+    return rc == 0 and "table inet" in satz, err
+
+
+# Positivkontrolle: beide Urteile kommen in der Tabelle vor und das Skript nimmt ein
+# sicher gueltiges Ziel an – sonst waere der Gleichstand trivial (alles abgewiesen)
+_ok, _err = sh_angenommen("root", "192.0.2.0/24")
+if not _ok:
+    abbruch(f"Positivkontrolle [10]: Skript nimmt 192.0.2.0/24 nicht an – {_err[-200:]}")
+if not py_angenommen("root", "192.0.2.0/24"):
+    abbruch("Positivkontrolle [10]: Python-Seite liest schon 192.0.2.0/24 nicht")
+abweichend, falsch_sh, falsch_py = [], [], []
+for ziel, soll_alle, soll_konto in ZIELTABELLE:
+    for benutzer, soll in (("alle", soll_alle), ("root", soll_konto)):
+        sh, err = sh_angenommen(benutzer, ziel)
+        py = py_angenommen(benutzer, ziel)
+        if sh != py:
+            abweichend.append((benutzer, ziel, f"sh={sh}", f"py={py}", err.strip()[-120:]))
+        if sh != soll:
+            falsch_sh.append((benutzer, ziel, sh, err.strip()[-120:]))
+        if py != soll:
+            falsch_py.append((benutzer, ziel, py))
+check("N2: Skript und Python urteilen ueber JEDES Ziel der Tabelle gleich", not abweichend, str(abweichend))
+check("N2: Skript urteilt wie erwartet (fuehrende Null, /33, /-1 abgewiesen; /8 fuer alle an)", not falsch_sh,
+      str(falsch_sh))
+check("N2: Python urteilt wie erwartet", not falsch_py, str(falsch_py))
+check("N2: Fehlermeldung bei /00 nennt das Ziel, keine bash-Rechenmeldung",
+      (lambda e: "0.0.0.0/00" in e and "value too great" not in e)(zeigen("erlaube root tcp 443 0.0.0.0/00\n")[2]))
+check("N2: kein bash-Rechenfehler bei /08 und 08.x (oktal)",
+      all("value too great" not in zeigen(f"erlaube root tcp 443 {z}\n")[2] for z in ("0.0.0.0/08", "08.0.0.1")))
+check("N2: breite() wertet 0.0.0.0/00 fail-closed wie *",
+      ki.breite(ki.zeile_lesen("erlaube jarvis tcp 443 0.0.0.0/00"))["ziel"] == 3)
 
 print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

@@ -202,6 +202,8 @@ class _N:
     id = "MID"; ordner = "INBOX"; von = "kunde@extern.de"; von_name = "Kunde"
     an = ["s@firma.de"]; cc = []; datum = "2026-12-15"; betreff = "Anfrage"
     text = "Bitte um Rückmeldung."; anhaenge = []
+    # wie MailNachricht: Vorgabe False (Text nicht zurueckgehalten)
+    zurueckgehalten = False
 
 
 class _StubAgent:

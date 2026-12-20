@@ -15,12 +15,24 @@
    * Der Knopf erscheint nur, wenn das Fenster aufnehmen KANN
      (JarvisSTT.verfuegbar); ob Outlook das Mikrofon freigibt, zeigt erst
      der erste Klick – dann mit einer Meldung, die Outlook nennt.
+   * Kein Diktat geht verloren (2026-12-20): ist das Feld beim Eintreffen
+     des Textes nicht mehr im DOM (Neuzeichnen, Feld wegen Vorschlag
+     ausgeblendet), haengt der Text am SPIEGEL des Moduls an (dann steht er
+     im Feld, sobald es wieder gezeichnet wird) und die Statuszeile sagt es;
+     ohne Spiegel oder ohne Statuszeile erscheint ein Kasten mit dem Text
+     (markierbar, Kopieren, verschwindet NICHT von selbst – kein alert, das
+     WebView2 in Office unterdrueckt).
+   * Ein Reiterwechsel bricht laufende Aufnahmen ab (`abbrechenAlle`, aus
+     addin.js reiter()) – Mikrofon frei, Stream gestoppt.
    * Zustand je Feld in `_zustand`: die Reiter werden bei Statuslauf und
      Sprachwechsel neu gezeichnet, knopf() liest ihn dann wieder.
 
    API:  JarvisAddinMikro.init(api)
          JarvisAddinMikro.knopf(feldId, titelSchluessel, titelText) -> HTML ('' ohne Aufnahme)
-         JarvisAddinMikro.binden(feldId, statusId, titelSchluessel, titelText)
+         JarvisAddinMikro.binden(feldId, statusId, titelSchluessel, titelText, spiegel)
+              spiegel (optional): { lesen() -> Text, schreiben(text) } – der
+              Zustand des Moduls, aus dem das Feld beim Neuzeichnen gefuellt wird
+         JarvisAddinMikro.abbrechenAlle()   bricht jede laufende Aufnahme ab
    Der Knopf traegt die Kennung `<feldId>-mic`.
    ═══════════════════════════════════════════════════════════════════════ */
 (function () {
@@ -29,6 +41,8 @@
     var A = null;
     var _laeufe = {};     // feldId -> laufende Aufnahme ({ stoppen, abbrechen })
     var _zustand = {};    // feldId -> '' | 'aufnahme' | 'erkennen'
+    var _statusVon = {};  // feldId -> Kennung der Statuszeile des laufenden Diktats
+    var _spiegel = {};    // feldId -> { lesen, schreiben } (vom Modul in binden())
     var SPRECHPAUSE_MS = 800;   // Vorgabe des Betreibers 2026-12-16
 
     // Mikrofon wie im Chat (chat.html #btn-mic); Dekoration, die Bedeutung
@@ -92,15 +106,108 @@
         b.style.setProperty('--pegel', laut ? String(Math.round(stufe * 100) / 100) : '0');
     }
 
+    function verbinden(vorher, text) {
+        vorher = String(vorher || '').replace(/\s+$/, '');
+        return vorher ? vorher + (/[.,;:!?]$/.test(vorher) ? ' ' : ', ') + text : text;
+    }
+
     // Anhaengen statt ersetzen: man diktiert in Stuecken und korrigiert
     // zwischendurch von Hand. `input` feuern – die Module spiegeln daran.
+    // Rueckgabe: 'feld' | 'spiegel' | '' (Feld weg, kein Spiegel).
     function anhaengen(feldId, text) {
-        text = String(text || '').trim();
         var feld = $(feldId);
-        if (!text || !feld) return;
-        var vorher = String(feld.value || '').replace(/\s+$/, '');
-        feld.value = vorher ? vorher + (/[.,;:!?]$/.test(vorher) ? ' ' : ', ') + text : text;
-        feld.dispatchEvent(new Event('input'));
+        if (feld) {
+            feld.value = verbinden(feld.value, text);
+            feld.dispatchEvent(new Event('input'));
+            return 'feld';
+        }
+        var sp = _spiegel[feldId];
+        if (sp) {
+            try { sp.schreiben(verbinden(sp.lesen(), text)); return 'spiegel'; }
+            catch (e) { /* faellt unten auf den Kasten */ }
+        }
+        return '';
+    }
+
+    /* Kasten fuer einen erkannten Text, den kein Feld mehr aufnimmt. Steht
+       oben im Fensterinhalt, bleibt bis zum Schliessen; mehrere Diktate
+       sammeln sich darin (je Zeile eines). Der Text bleibt textContent/value,
+       nie Markup. */
+    function restZeigen(text) {
+        var box = $('ad-mic-rest');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'ad-mic-rest';
+            box.className = 'ad-warn ad-sec';
+            box.setAttribute('role', 'alert');
+            var p = document.createElement('p');
+            p.className = 'ad-mic-rest-text';
+            p.style.margin = '0 0 6px';
+            p.textContent = T('addin.mic_rest',
+                'Das Feld für den erkannten Text ist nicht mehr zu sehen. Hier steht, was du gesagt hast – zum Markieren und Kopieren:');
+            var ta = document.createElement('textarea');
+            ta.className = 'ad-ausw';
+            ta.id = 'ad-mic-rest-wert';
+            ta.readOnly = true;
+            ta.rows = 3;
+            var zeile = document.createElement('div');
+            zeile.className = 'ad-row';
+            var kopieren = document.createElement('button');
+            kopieren.type = 'button';
+            kopieren.className = 'ad-btn';
+            kopieren.id = 'ad-mic-rest-copy';
+            kopieren.textContent = T('addin.eval_copy', 'Kopieren');
+            var zu = document.createElement('button');
+            zu.type = 'button';
+            zu.className = 'ad-btn';
+            zu.id = 'ad-mic-rest-zu';
+            var zuText = T('addin.eval_close', 'Schließen');
+            zu.title = zuText;
+            zu.setAttribute('aria-label', zuText);
+            zu.innerHTML = (window.JarvisIcons && window.JarvisIcons.close ? window.JarvisIcons.close() + ' ' : '') +
+                esc(zuText);
+            var st = document.createElement('span');
+            st.className = 'ad-status';
+            st.id = 'ad-mic-rest-status';
+            zeile.appendChild(kopieren); zeile.appendChild(zu); zeile.appendChild(st);
+            box.appendChild(p); box.appendChild(ta); box.appendChild(zeile);
+            kopieren.addEventListener('click', function () {
+                var ok = function () { if (A) A.melde('ad-mic-rest-status', T('addin.eval_copied', '✓ Kopiert.'), 'ok'); };
+                var altweg = function () {
+                    try {
+                        ta.focus(); ta.select();
+                        if (document.execCommand && document.execCommand('copy')) { ok(); return; }
+                    } catch (e) { /* Hinweis unten */ }
+                    if (A) A.melde('ad-mic-rest-status', T('addin.eval_copy_fail',
+                        'Kopieren ist hier nicht möglich – markiere den Text und kopiere ihn von Hand.'), 'fehler');
+                };
+                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(ok, altweg);
+                else altweg();
+            });
+            zu.addEventListener('click', function () { if (box.parentNode) box.parentNode.removeChild(box); });
+            var ziel = document.querySelector('#ad-app .ad-body') || document.body;
+            ziel.insertBefore(box, ziel.firstChild);
+        }
+        var wert = $('ad-mic-rest-wert');
+        wert.value = wert.value ? wert.value + '\n' + text : text;
+        try { window.scrollTo(0, 0); } catch (e) { /* jsdom/alte WebViews */ }
+    }
+
+    // Erkannter Text kommt an: ins Feld, sonst in den Spiegel (mit Hinweis in
+    // der Statuszeile), sonst in den Kasten. Nie wortlos verwerfen.
+    function textAnkunft(feldId, statusId, text) {
+        text = String(text || '').trim();
+        if (!text) return;
+        var wo = anhaengen(feldId, text);
+        var st = $(statusId);
+        if (wo === 'feld') { if (st) A.melde(statusId, '', ''); return; }
+        if (wo === 'spiegel' && st) {
+            A.melde(statusId, T('addin.mic_saved',
+                'Erkannter Text gespeichert: „{text}“ – er steht im Feld, sobald es wieder angezeigt wird.')
+                .replace('{text}', text), 'ok');
+            return;
+        }
+        restZeigen(text);
     }
 
     function sprechen(feldId, statusId, k, f) {
@@ -110,6 +217,7 @@
         var lang = window._lang === 'de' || window._lang === 'en' ? window._lang : '';
         var melde = function (text, art) { if ($(statusId)) A.melde(statusId, text, art); };
         zeigen(feldId, 'aufnahme', k, f);
+        _statusVon[feldId] = statusId;
         _laeufe[feldId] = window.JarvisSTT.starten({
             token: A.token(),
             lang: lang,       // fr/nl: Whisper erkennt die Sprache selbst
@@ -120,7 +228,7 @@
                 zeigen(feldId, 'erkennen', k, f);
                 melde(T('stt.working', 'Sprache wird erkannt …'), 'laeuft');
             },
-            onText: function (text) { anhaengen(feldId, text); melde('', ''); },
+            onText: function (text) { textAnkunft(feldId, statusId, text); },
             onFehler: function (code) {
                 var m = STT_MELDUNG[code] || STT_MELDUNG.server;
                 melde(T(m[0], m[1]), code === 'keine_sprache' ? '' : 'fehler');
@@ -134,7 +242,10 @@
         });
     }
 
-    function binden(feldId, statusId, k, f) {
+    function binden(feldId, statusId, k, f, spiegel) {
+        if (spiegel && typeof spiegel.lesen === 'function' && typeof spiegel.schreiben === 'function') {
+            _spiegel[feldId] = spiegel;
+        }
         var b = $(feldId + '-mic');
         if (b) b.addEventListener('click', function () { sprechen(feldId, statusId, k, f); });
     }
@@ -143,6 +254,19 @@
         init: function (api) { A = api; },
         moeglich: moeglich,
         knopf: knopf,
-        binden: binden
+        binden: binden,
+        // Reiterwechsel: jede laufende AUFNAHME abbrechen (Mikrofon frei,
+        // Stream gestoppt), den Hinweis "Ich hoere zu" wegnehmen. onEnde raeumt _laeufe und
+        // den Knopf selbst auf. Ein Lauf im Zustand 'erkennen' hat das
+        // Mikrofon schon freigegeben – sein Text kommt noch an (textAnkunft).
+        abbrechenAlle: function () {
+            Object.keys(_laeufe).forEach(function (id) {
+                if (_zustand[id] !== 'aufnahme') return;
+                var l = _laeufe[id];
+                try { if (l && typeof l.abbrechen === 'function') l.abbrechen(); } catch (e) { /* weiter mit den anderen */ }
+                var sid = _statusVon[id];
+                if (A && sid && $(sid)) A.melde(sid, '', '');
+            });
+        }
     };
 })();

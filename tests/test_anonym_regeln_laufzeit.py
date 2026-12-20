@@ -21,15 +21,17 @@ REGEL statt Liste:
         C  Praefix x M                    (Anfang ohne Ende, wie BEGIN ohne END)
   2. Jede Eingabe wird in zwei Groessen gemessen (Rechenzeit). Linear heisst
      Faktor ~4 bei vierfacher Laenge; quadratisch ~16. Verdaechtig ist, was
-     ueber ``FAKTOR_MAX`` UND ueber einer Mindestzeit liegt; bestaetigt wird
-     mit einer zweiten, groesseren Messung (keine feste Sekundengrenze – die
-     haengt an Maschine und Last).
+     ueber ``SICHTUNG`` UND ueber einer Mindestzeit liegt; entschieden wird mit
+     Minima aus Wiederholungen gegen ``FAKTOR_MAX`` (``ueberlinear``) – keine
+     feste Sekundengrenze, die haengt an Maschine und Last (2026-12-20: die
+     quadratische Sabotage in ``schluesselbloecke`` blieb unter Last stumm).
   3. Positivkontrolle VOR allem: die drei Muster aus dem Befund (in ihrer
      ALTEN Form, hier synthetisch) muessen erkannt werden, ein lineares Muster
      nicht. Sonst Exit 2 – ein Pruefstand, der nichts sieht, waere gruen.
 
-Dazu: die Funktionen ``finden``/``dlp.treffer``/``dlp.antwort`` auf den
-Eingaben des Befunds gegen gleich langen Fliesstext, und die WIRKUNG der
+Dazu: dieselbe Wachstumsmessung fuer jede Text-Funktion des Moduls (per
+Introspektion) und ``dlp.treffer``/``dlp.antwort`` auf den Eingaben des
+Befunds und auf Tabellen, mit eigener Positivkontrolle, und die WIRKUNG der
 umgebauten Muster (Schluesselblock ganz, abgeschnittener Schluessel samt Rumpf,
 JWT, BIC/Ausweis/Geburtsdatum/Anrede mit und ohne Doppelpunkt).
 
@@ -210,9 +212,20 @@ class _Frist(Exception):
     pass
 
 
-def _frist_um(sek: float | None):
-    def _wecker(_sig, _rahmen):
+# Der Wecker wirft nur, solange eine Messung "scharf" ist. Python fuehrt den
+# Signal-Handler erst am naechsten Bytecode aus: ein Signal, das kurz vor dem
+# Ende von f() faellig wird, warf sonst im ``finally`` oder erst NACH der
+# Messung beim Aufrufer – der Waechter brach dann ohne Bilanz ab (gesehen
+# 2026-12-20 in der Gegenprobe, seit die Nachmessung mit knappen Fristen misst).
+_SCHARF = False
+
+
+def _wecker(_sig, _rahmen):
+    if _SCHARF:
         raise _Frist()
+
+
+def _frist_um(sek: float | None):
     signal.signal(signal.SIGPROF, _wecker)
     signal.setitimer(signal.ITIMER_PROF, sek or 0)
 
@@ -221,32 +234,99 @@ def _mit_frist(f, frist: float | None) -> float:
     """Rechenzeit von ``f()``; ``inf``, wenn sie ``frist`` uebersteigt. Die
     Frist laeuft ueber ITIMER_PROF (Rechenzeit); ``_sre`` prueft beim Suchen auf
     Signale, eine quadratische Suche wird also wirklich abgebrochen – sonst
-    kostete jede Gegenprobe mit einem alten Muster Viertelstunden."""
-    t0 = time.process_time()
+    kostete jede Gegenprobe mit einem alten Muster Viertelstunden.
+
+    Gemessen wird mit ``thread_time``, NICHT ``process_time`` (2026-12-20):
+    solange ein ITIMER_PROF scharf ist, liefert der Kernel die Prozess-
+    Rechenzeit aus dem Sammelzaehler der Prozessgruppe, der nur je Zeittakt
+    (4 ms) nachgefuehrt wird – gemessen 4,0 ms statt 4,2 ms, im Waechter auch
+    0,000 s fuer eine 4-ms-Suche. Eine Nachmessung mit Frist bekam so ein
+    falsches Minimum und meldete ein lineares Muster als quadratisch. Die
+    Thread-Uhr bleibt auch mit Zeitgeber genau (Test ist einfaedig)."""
+    global _SCHARF
+    t0 = time.thread_time()
     try:
-        _frist_um(frist)
-        f()
+        try:
+            _SCHARF = True
+            _frist_um(frist)
+            f()
+        finally:
+            # Ein hier noch geworfenes _Frist faengt der aeussere Block.
+            _SCHARF = False
+            signal.setitimer(signal.ITIMER_PROF, 0)
     except _Frist:
+        _SCHARF = False
         return float("inf")
-    finally:
-        signal.setitimer(signal.ITIMER_PROF, 0)
-    return time.process_time() - t0
-
-
-def _zeit(muster: re.Pattern, text: str, frist: float | None = None) -> float:
-    return _mit_frist(lambda: [None for _m in muster.finditer(text)], frist)
+    return time.thread_time() - t0
 
 
 N_KLEIN = 4000
-FAKTOR_MAX = 9.0          # linear ~4, quadratisch ~16 bei vierfacher Laenge
-MINDEST_S = 0.03          # darunter ist ein Faktor nur Messrauschen
-FAKTOR_BESTAETIGT = 3.0   # Bestaetigung bei doppelter Laenge: linear ~2, quadratisch ~4
+# Lastfest (2026-12-20): unter Last (Lastmittel ~ Kernzahl) blaeht sich auch die
+# RECHENZEIT auf (geteilte Kerne/Caches, Taktwechsel) und schwankt je Messung.
+# Eine Messung gegen eine feste Grenze (frueher "5 x Fliesstext + 0,2 s") wurde
+# dann stumm: die quadratische Sabotage in ``schluesselbloecke`` lag bei 1,44 s
+# unter 1,51 s. Deshalb zaehlt hier nur noch das WACHSTUM (Verhaeltnis zweier
+# Laengen derselben Eingabe, dieselbe Last wirkt auf beide), und jede Seite des
+# Verhaeltnisses, die ueber Befund oder Entwarnung entscheidet, ist ein MINIMUM
+# aus Wiederholungen – Last macht eine Messung nur langsamer, nie schneller.
+FAKTOR_MAX = 8.0          # bei vierfacher Laenge: linear ~4, quadratisch ~16 (Exponent 1,5)
+SICHTUNG = 5.0            # Vorfilter (eine Messung je Seite); nur darueber wird nachgemessen
+MINDEST_S = 0.02          # darunter ist ein Faktor nur Messrauschen
+WDH = 4                   # Messrunden (klein + gross abwechselnd) in der Nachmessung
+
+
+def ueberlinear(klein, gross, mindest: float = MINDEST_S, faktor: float = FAKTOR_MAX,
+                deckel: float | None = None) -> tuple:
+    """(Befund, t_klein, t_gross) fuer zwei Aufrufe derselben Eingabe in
+    einfacher und vierfacher Laenge.
+
+    Sichtung: je eine Messung (die grosse mit Frist); unter ``SICHTUNG``
+    (oder unter ``mindest``) ist die Eingabe unauffaellig. Ein quadratischer Fall (~16) muesste dafuer um
+    Faktor 3 verzerrt sein. Nachmessung in ``WDH`` Runden, klein und gross
+    ABWECHSELND (gemessen: unter Last schwankt dieselbe Messung um Faktor 2,
+    Takt und Nachbarn wechseln – abwechselnd sehen beide Seiten dieselben
+    Phasen). Je Seite zaehlt das Minimum: Last verlangsamt nur. Die kleine Seite
+    laeuft mit Frist = bisheriges Minimum (kostet nie mehr), die grosse mit Frist
+    ``faktor x t_klein``: bleibt sie EINMAL darunter, ist das Wachstum widerlegt
+    (Entwarnung); reisst sie die Frist in jeder Runde, ist es belegt – ohne dass
+    ein quadratischer Fall je bis zum Ende gerechnet werden muss.
+
+    ``deckel``: Obergrenze fuer JEDE Messung; reisst eine sie, gilt die Eingabe
+    als Befund (zu teuer, Rueckgabe ``inf``) – sonst rechnete eine Gegenprobe mit
+    quadratischem Muster jede Funktion minutenlang zu Ende."""
+    def miss(f, frist):
+        return _mit_frist(f, frist if deckel is None else min(frist or deckel, deckel))
+
+    a = miss(klein, None)
+    if a == float("inf"):
+        return True, a, a
+    # Schon die Sichtung rechnet die grosse Seite hoechstens bis ``faktor x a``:
+    # wer die Frist reisst, ist verdaechtig, sein Wert gilt als Untergrenze.
+    sichtfrist = max(faktor * a, mindest)
+    b = miss(gross, sichtfrist)
+    if b == float("inf"):
+        if deckel is not None and deckel <= sichtfrist:
+            return True, a, b
+        b = sichtfrist
+    if b < mindest or b < SICHTUNG * a:
+        return False, a, b
+    for _i in range(WDH - 1):
+        a = min(a, miss(klein, max(a, 1e-3)))
+        grenze = faktor * a
+        if b < grenze:
+            return False, a, b
+        b2 = miss(gross, max(grenze, 1e-3))
+        if b2 == float("inf") and deckel is not None and deckel <= grenze:
+            return True, a, b2
+        b = min(b, b2)
+        if b < grenze:
+            return False, a, b
+    return True, a, b
 
 
 def superlinear(muster: re.Pattern, hoechstens: int = 3) -> list[str]:
     """Bezeichnungen der Eingaben, auf denen ``muster`` nachweislich
-    ueberlinear waechst (zweimal gemessen). Hoert nach ``hoechstens`` Funden
-    auf – jede Bestaetigung eines quadratischen Falls kostet Sekunden."""
+    ueberlinear waechst. Hoert nach ``hoechstens`` Funden auf."""
     befunde = []
     klein = dict(eingaben(muster, N_KLEIN))
     gross = dict(eingaben(muster, 4 * N_KLEIN))
@@ -254,15 +334,10 @@ def superlinear(muster: re.Pattern, hoechstens: int = 3) -> list[str]:
         t_gross = gross.get(name)
         if t_gross is None:
             continue
-        a, b = _zeit(muster, t_klein), _zeit(muster, t_gross)
-        if b < MINDEST_S or b / max(a, 1e-4) < FAKTOR_MAX:
-            continue
-        # Bestaetigen: noch einmal doppelt so gross
-        t_doppelt = dict(eingaben(muster, 8 * N_KLEIN)).get(name)
-        # Ueber der Frist ist der Faktor ohnehin erreicht: dort abbrechen
-        c = _zeit(muster, t_doppelt, FAKTOR_BESTAETIGT * b + 0.05) if t_doppelt else 0.0
-        if c / max(b, 1e-4) >= FAKTOR_BESTAETIGT:
-            befunde.append("%s (%.3f s -> %.3f s -> %.3f s)" % (name, a, b, c))
+        treffer, a, b = ueberlinear(lambda t=t_klein: [None for _m in muster.finditer(t)],
+                                    lambda t=t_gross: [None for _m in muster.finditer(t)])
+        if treffer:
+            befunde.append("%s (%.3f s -> %s)" % (name, a, "> %.3f s" % (FAKTOR_MAX * a)))
             if len(befunde) >= hoechstens:
                 break
     return befunde
@@ -305,41 +380,108 @@ for _name, _rx in sorted(MUSTER.items()):
     check(not _b, "%s waechst linear" % _name, _b[:3])
 
 # ════════════════════════════════════════════════════════════════════════════
-print("\n── Funktionen auf den Eingaben des Befunds (gegen gleich langen Fliesstext) ──")
-_L = 224 * 1024
+print("\n── Funktionen auf den Eingaben des Befunds: Wachstum bei vierfacher Laenge ──")
+# REGEL wie bei den Mustern: jede Funktion des Moduls, die einen Text nimmt
+# (erster Parameter ``text``, alle weiteren mit Vorgabe – per Introspektion,
+# eine neue ist automatisch dabei), dazu die Engstellen dlp.treffer/dlp.antwort.
+# Gemessen wird das WACHSTUM von L/4 auf L, nicht die Zeit gegen eine Grenze:
+# ``schluesselbloecke`` arbeitet mit ``str.find``/bisect, ein Rueckfall auf
+# "Ende je Anfang neu suchen" ist quadratisch mit KLEINER Konstante (C-Suche)
+# und lag im zusammengesetzten ``finden`` nur knapp ueber dem Fliesstext.
+_L = 128 * 1024
 
 
-def _auf(t: str) -> str:
-    return (t * (_L // len(t) + 1))[:_L]
+def _auf(t: str, n: int) -> str:
+    return (t * (n // len(t) + 1))[:n]
 
 
-_KONTROLLE = _auf("Das ist ein ganz normaler Satz mit Woertern. ")
 _BEFUND = {
-    "BEGIN ohne END": _auf("-----BEGIN PRIVATE KEY-----\n"),
-    "BEGIN RSA ohne END": _auf("-----BEGIN RSA PRIVATE KEY-----\nMIIB\n"),
-    "eyJaaaaaaaa-": _auf("eyJaaaaaaaa-"),
-    "pass + Leerraum": "pass" + " " * _L,
-    "bic + Leerraum": "bic" + " " * _L,
-    "geboren + Leerraum": "geboren" + " " * _L,
-    "Frau + Leerraum": "Frau" + " " * _L,
-    "ausweis + Leerraum": "ausweis" + " " * _L,
+    "BEGIN ohne END": lambda n: _auf("-----BEGIN PRIVATE KEY-----\n", n),
+    "BEGIN RSA ohne END": lambda n: _auf("-----BEGIN RSA PRIVATE KEY-----\nMIIB\n", n),
+    "eyJaaaaaaaa-": lambda n: _auf("eyJaaaaaaaa-", n),
+    "pass + Leerraum": lambda n: "pass" + " " * n,
+    "bic + Leerraum": lambda n: "bic" + " " * n,
+    "geboren + Leerraum": lambda n: "geboren" + " " * n,
+    "Frau + Leerraum": lambda n: "Frau" + " " * n,
+    "ausweis + Leerraum": lambda n: "ausweis" + " " * n,
+    # Tabellen (tabellen_werte): viele Datenzeilen, viele Tabellen, eine lange Zeile
+    "Tabelle mit vielen Zeilen": lambda n: "| pw |\n|---|\n" + _auf("| geheim1 |\n", n),
+    "Tabelle je Zeile neu": lambda n: _auf("| pw |\n|---|\n", n),
+    "Tabelle mit langer Zeile": lambda n: "| pw |\n|---|\n|" + _auf("x|", n),
+    "Trennzeilen ohne Kopf": lambda n: _auf("|---|\n", n),
 }
 
 
-def _cpu(f, *a, frist=None) -> float:
-    return _mit_frist(lambda: f(*a), frist)
+def _funktion_wachstum(f, erzeuger, n: int = _L, deckel: float | None = None) -> tuple:
+    klein, gross = erzeuger(n // 4), erzeuger(n)
+    return ueberlinear(lambda: f(klein), lambda: f(gross), deckel=deckel)
 
 
-_basis = max(_cpu(R.finden, _KONTROLLE), _cpu(dlp.treffer, _KONTROLLE), 0.01)
-_grenze = 5 * _basis + 0.2
-for _name, _t in _BEFUND.items():
-    # Frist knapp ueber der Grenze: ueberschritten heisst ohnehin FAIL ("inf")
-    _d1 = _cpu(R.finden, _t, frist=_grenze * 1.5)
-    _d2 = _cpu(dlp.treffer, _t, frist=_grenze * 1.5)
-    _d3 = _cpu(dlp.antwort, json.dumps({"text": _t}).encode(), frist=_grenze * 1.5)
-    check(max(_d1, _d2, _d3) < _grenze,
-          "%s (%d KB): finden %.2f s, dlp.treffer %.2f s, dlp.antwort %.2f s (Fliesstext %.2f s)"
-          % (_name, len(_t) // 1024, _d1, _d2, _d3, _basis), _grenze)
+# Positivkontrolle: die Sabotage aus der Gegenprobe ("Ende je Anfang neu gesucht")
+# als eigene Funktion MUSS anschlagen, dieselbe Funktion mit bisect nicht.
+def _bloecke(text: str, neu_suchen: bool) -> list:
+    import bisect
+    enden = [(m.start(), m.end()) for m in R._SCHLUESSEL_ENDE.finditer(text)]
+    starts = [x for x, _y in enden]
+    raus, i = [], text.find("-----BEGIN ")
+    while i >= 0:
+        m = R._SCHLUESSEL_ANFANG.match(text, i)
+        if m:
+            if neu_suchen:
+                e2 = R._SCHLUESSEL_ENDE.search(text, m.end())
+                ende = e2.end() if e2 and e2.start() - m.end() <= R.SCHLUESSEL_MAX else m.end()
+            else:
+                k = bisect.bisect_left(starts, m.end())
+                ende = enden[k][1] if k < len(enden) and enden[k][0] - m.end() <= R.SCHLUESSEL_MAX else m.end()
+            raus.append((m.start(), ende))
+        i = text.find("-----BEGIN ", i + 1)
+    return raus
+
+
+_pk, _a, _b = _funktion_wachstum(lambda t: _bloecke(t, True), _BEFUND["BEGIN ohne END"])
+if not _pk:
+    abbruch("Positivkontrolle: quadratische Endsuche NICHT erkannt (%.3f s -> %.3f s) – Pruefstand blind" % (_a, _b))
+print("  OK   erkannt: quadratische Endsuche (%.3f s -> > %.3f s)" % (_a, FAKTOR_MAX * _a))
+_pk, _a, _b = _funktion_wachstum(lambda t: _bloecke(t, False), _BEFUND["BEGIN ohne END"])
+if _pk:
+    abbruch("Positivkontrolle: lineare Endsuche gilt als ueberlinear (%.3f s -> %.3f s) – Fehlalarm" % (_a, _b))
+print("  OK   lineare Endsuche bleibt unauffaellig (%.3f s -> %.3f s)" % (_a, _b))
+
+
+def _nimmt_text(f) -> bool:
+    import inspect
+    try:
+        ps = list(inspect.signature(f).parameters.values())
+    except (TypeError, ValueError):
+        return False
+    return bool(ps) and ps[0].name == "text" and all(q.default is not q.empty for q in ps[1:])
+
+
+FUNKTIONEN = {"anonym_regeln." + k: v for k, v in vars(R).items()
+              if callable(v) and getattr(v, "__module__", "") == R.__name__ and not isinstance(v, type)
+              and _nimmt_text(v)}
+for _pflicht in ("finden", "schluesselbloecke", "tabellen_werte"):
+    if "anonym_regeln." + _pflicht not in FUNKTIONEN:
+        abbruch("Funktion %s nicht gefunden – die Introspektion sieht das Modul nicht" % _pflicht)
+FUNKTIONEN["dlp.treffer"] = dlp.treffer
+FUNKTIONEN["dlp.antwort"] = lambda t: dlp.antwort(json.dumps({"text": t}).encode())
+print("  %d Funktionen: %s" % (len(FUNKTIONEN), ", ".join(sorted(FUNKTIONEN))))
+
+# Grobe Obergrenze gegen gleich langen Fliesstext: faengt einen LINEAREN, aber
+# drastisch teuren Weg (das Wachstum sieht ihn nicht). Bewusst weit (Faktor 20),
+# damit Last sie nie reisst – die eigentliche Pruefung ist das Wachstum.
+_KONTROLLE = _auf("Das ist ein ganz normaler Satz mit Woertern. ", _L)
+_basis = max(min(_mit_frist(lambda: R.finden(_KONTROLLE), None) for _i in range(2)),
+             min(_mit_frist(lambda: dlp.treffer(_KONTROLLE), None) for _i in range(2)), 0.01)
+_grenze = 20 * _basis + 0.5
+for _name, _erz in _BEFUND.items():
+    _zeilen, _schlecht = [], []
+    for _fn, _f in sorted(FUNKTIONEN.items()):
+        _treffer, _a, _b = _funktion_wachstum(_f, _erz, deckel=_grenze)
+        _zeilen.append("%s %.2f/%.2f" % (_fn.split(".")[-1], _a, _b))
+        if _treffer or _b >= _grenze:
+            _schlecht.append("%s %.3f s -> %.3f s%s" % (_fn, _a, _b, " (zu teuer)" if _b >= _grenze else " (ueberlinear)"))
+    check(not _schlecht, "%s (%d KB): waechst linear – %s" % (_name, _L // 1024, ", ".join(_zeilen)), _schlecht)
 
 # ════════════════════════════════════════════════════════════════════════════
 print("\n── Wirkung: die umgebauten Muster finden weiter, was sie finden sollen ──")

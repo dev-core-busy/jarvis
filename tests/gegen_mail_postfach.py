@@ -7,7 +7,7 @@ Biss.
 
 Sabotiert werden KOPIEN in einem Wegwerf-Verzeichnis; die Waechter lesen sie ueber
 Umgebungsvariablen (MP_MODUL/MP_MAIN/MP_CLIENT bzw. EWS_JS/POSTFACH_JS/VERFASSEN_JS/
-ADDIN_JS). Der Arbeitsbaum wird nie beschrieben. Ohne gruenen Basislauf ist keine
+ADDIN_JS/MIKRO_JS). Der Arbeitsbaum wird nie beschrieben. Ohne gruenen Basislauf ist keine
 Probe deutbar (Exit 2).
 """
 from __future__ import annotations
@@ -36,6 +36,7 @@ DATEIEN = {   # Umgebungsvariable -> Repo-Pfad
     "MP_CLIENT": "backend/mail_client.py",
     "EWS_JS": "frontend/addin/ews.js", "POSTFACH_JS": "frontend/addin/postfach.js",
     "VERFASSEN_JS": "frontend/addin/verfassen.js", "ADDIN_JS": "frontend/addin/addin.js",
+    "MIKRO_JS": "frontend/addin/mikro.js",
 }
 
 # (Name, Waechter, Umgebungsvariable der Datei, alt, neu)
@@ -122,6 +123,37 @@ PROBEN = [
      "value=\"' + esc(_replyHinweis) +", "value=\"' + _replyHinweis +"),
     ("Hinweis: nach dem Vorschlag nicht geleert", JS, "ADDIN_JS",
      "                _replyHinweis = '';\n                zeichneNachricht();\n", "                zeichneNachricht();\n"),
+    # 2026-12-20: Diktat ohne Feld geht nicht verloren, Reiterwechsel bricht ab
+    ("Mikro: Feld weg → Text wortlos verworfen (alter Stand)", JS, "MIKRO_JS",
+     "        var sp = _spiegel[feldId];\n        if (sp) {", "        var sp = null;\n        if (sp) {"),
+    ("Mikro: ohne Spiegel kein Kasten", JS, "MIKRO_JS",
+     "        restZeigen(text);\n    }", "    }"),
+    ("Mikro: Kasten verschwindet nach 3 s", JS, "MIKRO_JS",
+     "        try { window.scrollTo(0, 0); }",
+     "        setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 3000);\n        try { window.scrollTo(0, 0); }"),
+    ("Mikro: Kasten-Text als Markup", JS, "MIKRO_JS",
+     "        wert.value = wert.value ? wert.value + '\\n' + text : text;",
+     "        wert.value = wert.value ? wert.value + '\\n' + text : text; box.querySelector('p').innerHTML += text;"),
+    ("Mikro: Spiegel ohne Hinweis in der Statuszeile", JS, "MIKRO_JS",
+     "        if (wo === 'spiegel' && st) {\n            A.melde(", "        if (wo === 'spiegel' && st) {\n            if (0) A.melde("),
+    ("Mikro: abbrechenAlle ruft abbrechen nicht", JS, "MIKRO_JS",
+     "                try { if (l && typeof l.abbrechen === 'function') l.abbrechen(); }",
+     "                try { if (false) l.abbrechen(); }"),
+    ("Mikro: Abbruch auch beim Erkennen", JS, "MIKRO_JS",
+     "                if (_zustand[id] !== 'aufnahme') return;\n", ""),
+    ("Mikro: Abbruch laesst „Ich höre zu“ stehen", JS, "MIKRO_JS",
+     "                if (A && sid && $(sid)) A.melde(sid, '', '');\n", ""),
+    ("Reiterwechsel bricht Aufnahme nicht ab", JS, "ADDIN_JS",
+     "        if (window.JarvisAddinMikro && window.JarvisAddinMikro.abbrechenAlle) window.JarvisAddinMikro.abbrechenAlle();\n", ""),
+    ("Hinweis: kein Spiegel an mikro.js", JS, "ADDIN_JS",
+     "'Hinweis sprechen',\n            { lesen: function () { return _replyHinweis; }, schreiben: function (v) { _replyHinweis = v; } });",
+     "'Hinweis sprechen');"),
+    ("Frage: kein Spiegel an mikro.js", JS, "POSTFACH_JS",
+     "'Frage sprechen',\n            { lesen: function () { return _form.frage; }, schreiben: function (v) { _form.frage = v; } });",
+     "'Frage sprechen');"),
+    ("Stichworte: kein Spiegel an mikro.js", JS, "VERFASSEN_JS",
+     "'Stichworte sprechen',\n            { lesen: function () { return _f.stichworte; }, schreiben: function (v) { _f.stichworte = v; } });",
+     "'Stichworte sprechen');"),
 ]
 
 

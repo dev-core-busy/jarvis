@@ -515,7 +515,7 @@ async def _verarbeite_eine(client: MailClient, regel: dict, n, konto, werkzeuge,
     Fehlversuche und Lesestatus stehen hier EINMAL.
     """
     owner = (regel.get("owner") or "").strip()
-    ergebnis, ok = "", True
+    ergebnis, ok, zurueck = "", True, False
     t0 = time.time()
     try:
         # Rumpf ZUERST laden und pruefen (Befund 7, 2026-12-20): hat die
@@ -523,12 +523,14 @@ async def _verarbeite_eine(client: MailClient, regel: dict, n, konto, werkzeuge,
         # Q11), laeuft KEINE Regel. Bis dahin lief sie auf leerem Text, meldete
         # "ok", und die Mail war endgueltig abgehakt – im schlimmsten Fall mit
         # einer automatischen Antwort auf einen Inhalt, den niemand gelesen hat.
-        # Jetzt zaehlt es als Fehlversuch: die Mail bleibt offen und wird beim
-        # naechsten Durchgang erneut versucht (Grenze MAX_FEHLVERSUCHE wie jeder
-        # andere Fehlschlag).
+        # Die Mail bleibt offen und wird beim naechsten Durchgang erneut versucht
+        # – das zaehlt NICHT als gewoehnlicher Fehlversuch (Ueberlast ist
+        # voruebergehend), sondern gegen einen eigenen Deckel (``_zurueck_deckel``).
+        # Erkannt am Merkmal ``MailNachricht.zurueckgehalten`` (gesetzt von
+        # ``mail_client._text_setzen``), nicht am Hinweis-Satz.
         await _rumpf_laden(n, konto)
-        if _text_zurueckgehalten(n):
-            ok, ergebnis = False, ZURUECKGEHALTEN_ERGEBNIS
+        if n.zurueckgehalten:
+            zurueck, ok, ergebnis = True, False, ZURUECKGEHALTEN_ERGEBNIS
             print("[Mail] Regel '%s': Text der Nachricht von %s von der "
                   "Sichtbarkeitspruefung zurueckgehalten – kein Lauf, Nachricht "
                   "bleibt offen" % (regel.get("name"), n.von), flush=True)
@@ -558,11 +560,29 @@ async def _verarbeite_eine(client: MailClient, regel: dict, n, konto, werkzeuge,
     if not testlauf:
         if ok:
             mail_rules.vergiss_fehlversuche(regel["id"], n.schluessel)
+            _zurueck_vergessen(regel["id"], n.schluessel)
             mail_rules.merke_verarbeitet(regel["id"], n.schluessel, n.zeitstempel)
             await _markieren(client, n, kategorie, regel)
+        elif zurueck:
+            # Ueberlast: eigener Deckel statt Fehlversuch (``_zurueck_deckel``).
+            anzahl, seit = _zurueck_merken(regel["id"], n.schluessel)
+            if _zurueck_deckel(anzahl, seit):
+                _zurueck_vergessen(regel["id"], n.schluessel)
+                mail_rules.merke_verarbeitet(regel["id"], n.schluessel, n.zeitstempel)
+                ergebnis += (
+                    " Der Text ließ sich %d-mal über %s nicht prüfen – die Nachricht "
+                    "wird nicht mehr erneut verarbeitet. Bitte im Mailprogramm lesen."
+                    % (anzahl, _dauer_text(time.time() - seit)))
+                print("[Mail] Regel '%s': Nachricht von %s nach %d zurueckgehaltenen "
+                      "Durchgaengen aufgegeben" % (regel.get("name"), n.von, anzahl),
+                      flush=True)
+            else:
+                ergebnis += (" Die Nachricht bleibt offen und wird beim naechsten "
+                             "Durchgang erneut versucht.")
         else:
             versuch = mail_rules.merke_fehlversuch(regel["id"], n.schluessel)
             if versuch >= mail_rules.MAX_FEHLVERSUCHE:
+                _zurueck_vergessen(regel["id"], n.schluessel)
                 mail_rules.merke_verarbeitet(regel["id"], n.schluessel, n.zeitstempel)
                 aufgegeben = (
                     " Nach %d Fehlversuchen wird diese Nachricht nicht mehr "
@@ -793,23 +813,97 @@ ZURUECKGEHALTEN_ERGEBNIS = (
     "Stellen prüfen und wurde deshalb nicht übernommen. Die Regel lief nicht.")
 
 
-def _text_zurueckgehalten(n) -> bool:
-    """Hat die Sichtbarkeitspruefung den Text dieser Nachricht ZURUECKGEHALTEN?
+# Deckel fuer zurueckgehaltene Texte (2026-12-20). Ueberlast ist voruebergehend:
+# der Pool der Sichtbarkeitspruefung haelt GLEICHZEITIG Plaetze zu je hoechstens
+# ``mail_sichtbar.ZEIT_S`` – ein Engpass ist nach Sekunden bis Minuten vorbei. Eine
+# Nachricht, die dauerhaft nicht pruefbar ist (zu aufwendig, Pruefung scheitert),
+# soll aber nicht ewig kreisen. Aufgegeben wird erst, wenn BEIDES erfuellt ist:
+#   * mindestens ``ZURUECK_MIN_DURCHGAENGE`` Durchgaenge zurueckgehalten – so viele
+#     Versuche wie bei einem gewoehnlichen Fehlschlag, auch fuer eine Regel, die
+#     nur einmal am Tag laeuft (ein reiner Zeitdeckel gaebe ihr nur einen Versuch);
+#   * mindestens ``ZURUECK_FRIST_S`` seit dem ersten Zurueckhalten – sonst verbraucht
+#     eine Regel im Minutentakt ihre Versuche innerhalb EINES Lastspitzen-Fensters.
+# Damit ist auch der Aufwand gedeckelt: im Minutentakt rund 60 Pruefversuche, im
+# Tagestakt drei Tage. Ein Erfolg, ein gewoehnliches Aufgeben und das Aufgeben
+# hier loeschen den Zaehler (``wieder_vorlegen`` beginnt danach neu).
+ZURUECK_MIN_DURCHGAENGE = 3
+ZURUECK_FRIST_S = 3600
+_ZURUECK_FELD = "zurueckgehalten"
 
-    ``MailNachricht`` traegt kein eigenes Merkmal dafuer: ``vollstaendig`` ist
-    auch bei einer bloss gekuerzten, sehr grossen Mail False (die soll laufen).
-    Massgeblich ist deshalb der Hinweis aus ``mail_sichtbar.hinweis``: er traegt
-    genau den Satz, den ``mail_sichtbar`` fuer ``zurueckgehalten`` bildet – hier
-    aus derselben Funktion erzeugt, nicht nachgetippt. Eine nur aus Kopfdaten
-    bestehende Nachricht (Liste, nie gelesen) hat keinen Hinweis und gilt nicht
-    als zurueckgehalten.
-    """
-    hinweis = getattr(n, "hinweis", "") or ""
-    if not hinweis:
-        return False
-    from backend import mail_sichtbar  # noqa: PLC0415
-    satz = mail_sichtbar.hinweis(mail_sichtbar.Ergebnis(zurueckgehalten=True))
-    return bool(satz) and satz in hinweis
+
+def _zurueck_deckel(anzahl: int, seit: float, jetzt: float | None = None) -> bool:
+    """True = aufgeben (beide Bedingungen des Deckels erfuellt)."""
+    t = time.time() if jetzt is None else jetzt
+    return anzahl >= ZURUECK_MIN_DURCHGAENGE and (t - float(seit)) >= ZURUECK_FRIST_S
+
+
+def _zurueck_merken(regel_id: str, schluessel: str) -> tuple:
+    """Einen zurueckgehaltenen Durchgang zaehlen; Rueckgabe ``(anzahl, seit)``.
+
+    Liegt in der Zustandsdatei der Regeln (``mail_rules``), Feld neben
+    ``versuche`` – ein Neustart setzt den Deckel also nicht zurueck."""
+    if not schluessel:
+        return 0, time.time()
+    z = mail_rules._zustand()
+    e = z.get(regel_id) or {"gesehen": [], "letzter_stempel": 0.0, "letzter_lauf": 0}
+    feld = dict(e.get(_ZURUECK_FELD) or {})
+    alt = feld.pop(schluessel, None)
+    try:
+        anzahl, seit = int(alt[0]), float(alt[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        anzahl, seit = 0, time.time()
+    anzahl += 1
+    feld[schluessel] = [anzahl, seit]
+    # Gedeckelt wie ``versuche`` (juengste zuletzt, deshalb oben ``pop``).
+    if len(feld) > mail_rules.MAX_GESEHEN:
+        feld = dict(list(feld.items())[-mail_rules.MAX_GESEHEN:])
+    e[_ZURUECK_FELD] = feld
+    z[regel_id] = e
+    mail_rules._zustand_speichern(z)
+    return anzahl, seit
+
+
+def _zurueck_vergessen(regel_id: str, schluessel: str) -> None:
+    z = mail_rules._zustand()
+    e = z.get(regel_id)
+    if not e or schluessel not in (e.get(_ZURUECK_FELD) or {}):
+        return
+    feld = dict(e[_ZURUECK_FELD])
+    feld.pop(schluessel, None)
+    e[_ZURUECK_FELD] = feld
+    z[regel_id] = e
+    mail_rules._zustand_speichern(z)
+
+
+def _dauer_text(sekunden: float) -> str:
+    s = max(0, int(sekunden))
+    if s >= 2 * 86400:
+        return "%d Tage" % (s // 86400)
+    if s >= 7200:
+        return "%d Stunden" % (s // 3600)
+    return "%d Minuten" % max(1, s // 60)
+
+
+# Antwort an den Menschen (Add-in, Postfach), wenn der Text zurueckgehalten
+# wurde: kein Modelllauf auf leerem Text. Eigene Klasse, damit die Endpunkte
+# daran 503 + Retry-After waehlen – nicht am Meldungstext.
+ZURUECKGEHALTEN_TEXT = (
+    "Die Nachricht kann gerade nicht gelesen werden, weil der Server ausgelastet ist "
+    "oder die Nachricht zu aufwendig aufgebaut ist – bitte in einem Moment erneut "
+    "versuchen. Bleibt es dabei, die Nachricht im Mailprogramm lesen.")
+
+
+class TextZurueckgehalten(MailFehler):
+    """Der Text der Nachricht wurde von der Sichtbarkeitspruefung zurueckgehalten."""
+
+    def __init__(self):
+        super().__init__(ZURUECKGEHALTEN_TEXT, "grenze")
+
+
+def _nicht_zurueckgehalten(n) -> None:
+    """Wirft ``TextZurueckgehalten``, wenn ``n`` kein gelesener Text ist."""
+    if n.zurueckgehalten:
+        raise TextZurueckgehalten()
 
 
 async def _rumpf_laden(n, konto) -> None:
@@ -822,9 +916,10 @@ async def _rumpf_laden(n, konto) -> None:
     auch Hinweis, Verborgenes und ``vollstaendig``. Bis 2026-12-20 nur Text und
     Anhaenge: ob der Text zurueckgehalten war, liess sich danach nicht mehr
     erkennen (Befund 7), und die Injektionspruefung sah den versteckten Text nie.
-    Schon gelesen (Text, Rohrumpf oder ``vollstaendig``) = nichts zu tun.
+    Schon gelesen (Text, Rohrumpf, ``vollstaendig`` oder ``zurueckgehalten``)
+    = nichts zu tun.
     """
-    if (n.text or getattr(n, "vollstaendig", False)
+    if (n.text or getattr(n, "vollstaendig", False) or getattr(n, "zurueckgehalten", False)
             or getattr(n, "roh_html", "") or getattr(n, "roh_text", "")):
         return
     try:
@@ -832,7 +927,8 @@ async def _rumpf_laden(n, konto) -> None:
             voll = await asyncio.to_thread(c2.lesen, n.id, n.ordner)
         n.text, n.anhaenge = voll.text, voll.anhaenge
         n.hat_anhaenge = voll.hat_anhaenge
-        for feld in ("hinweis", "verborgen", "vollstaendig", "roh_html", "roh_text"):
+        for feld in ("hinweis", "verborgen", "vollstaendig", "zurueckgehalten",
+                     "roh_html", "roh_text"):
             if hasattr(voll, feld):
                 setattr(n, feld, getattr(voll, feld))
     except MailFehler as f:
@@ -1286,6 +1382,9 @@ async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
         with MailClient(konto) as c:
             n = await asyncio.to_thread(c.lesen, msg_id, ordner)
         postfach_adresse = konto.adresse
+    # Zurueckgehalten (Pool voll, zu aufwendig): KEIN Modelllauf auf leerem Text –
+    # der Vorschlag waere frei erfunden. Der Endpunkt antwortet 503 + Retry-After.
+    _nicht_zurueckgehalten(n)
 
     # Sichtbarkeit VOR dem Lauf – wie beim Regel-Lauf. Der Eintrag entsteht auch
     # dann, wenn der Lauf danach scheitert.
@@ -1558,6 +1657,8 @@ async def vorlage_auswerten(user: str, vorlage_id: str, nachricht: dict,
         raise MailFehler("Es fehlt die Nachricht.", "eingabe")
     n = await addin_pruefen(_nachricht_aus_addin, nachricht, user)
     postfach_adresse = (postfach or "").strip()[:254] or "(Postfach des Benutzers)"
+    # Wie beim Antwortvorschlag: kein Lauf auf zurueckgehaltenem Text.
+    _nicht_zurueckgehalten(n)
 
     # Sichtbarkeit VOR dem Lauf – wie beim Antwortvorschlag, nie sperrend.
     await _injektion_pruefen(

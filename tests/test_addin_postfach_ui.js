@@ -10,6 +10,9 @@
  *    Rueckfall auf A, kein Weg → Hinweis; Verlauf und Nachverfolgung.
  * D. Fenster Ende zu Ende (Verfassen-Modus): Entwurf, Einfuegen als HTML
  *    (maskiert), Markierung noetig, Betreff uebernehmen.
+ * D5. Kein Diktat geht verloren (2026-12-20): Feld weg → Spiegel bzw. Kasten
+ *    mit dem Text (bleibt stehen); Reiterwechsel bricht die Aufnahme ab –
+ *    mit dem ECHTEN stt.js gegen getUserMedia/MediaRecorder-Attrappen.
  *
  * Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
  */
@@ -27,6 +30,7 @@ const EWSJS = lies('frontend/addin/ews.js', 'EWS_JS');
 const POSTFACHJS = lies('frontend/addin/postfach.js', 'POSTFACH_JS');
 const VERFASSENJS = lies('frontend/addin/verfassen.js', 'VERFASSEN_JS');
 const MIKROJS = lies('frontend/addin/mikro.js', 'MIKRO_JS');
+const STTJS = lies('frontend/js/stt.js', 'STT_JS');
 const ADDINJS = lies('frontend/addin/addin.js', 'ADDIN_JS');
 const TASKPANE = lies('frontend/addin/taskpane.html', 'TASKPANE_HTML');
 const I18N = lies('frontend/js/i18n.js');
@@ -260,7 +264,10 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
                 body: { getAsync: (a, cb) => cb({ status: 'succeeded', value: 'INHALT' }) },
                 displayReplyForm: () => {}, displayReplyAllForm: () => {} } } } };
         if (o.stt) w.JarvisSTT = o.stt;   // Attrappe fuer stt.js (Abschnitt D2)
-        w.eval(SITZUNG); w.eval(ICONS); w.eval(I18N); w.eval(EWSJS); w.eval(POSTFACHJS); w.eval(MIKROJS); w.eval(VERFASSENJS); w.eval(ADDINJS);
+        if (o.medien) o.medien(w);        // getUserMedia/MediaRecorder-Attrappen (D5)
+        w.eval(SITZUNG); w.eval(ICONS); w.eval(I18N); w.eval(EWSJS); w.eval(POSTFACHJS);
+        if (o.echtStt) w.eval(STTJS);
+        w.eval(MIKROJS); w.eval(VERFASSENJS); w.eval(ADDINJS);
         await warte(() => !!w.document.getElementById('ad-msg-box') && w.document.getElementById('ad-msg-box').innerHTML.length > 50);
         await sleep(100);
         return { w, posts, geoeffnet };
@@ -622,9 +629,9 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         check(iStt >= 0 && iMi > iStt && iAd > iMi, 'taskpane.html lädt stt.js, dann mikro.js, dann addin.js');
     }
     function sttAttrappe(verfuegbar) {
-        const log = { laeufe: [], gestoppt: 0 };
+        const log = { laeufe: [], gestoppt: 0, abgebrochen: 0 };
         return { log, verfuegbar: () => verfuegbar, starten: (opt) => {
-            const lauf = { opt, stoppen: () => { log.gestoppt++; }, abbrechen: () => {} };
+            const lauf = { opt, stoppen: () => { log.gestoppt++; }, abbrechen: () => { log.abgebrochen++; } };
             log.laeufe.push(lauf);
             return lauf;
         } };
@@ -779,6 +786,151 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         await warte(() => !!$(w, 'ad-reply-hint'));
         check(!!$(w, 'ad-reply-hint') && $(w, 'ad-reply-hint').value === '', 'nach dem Vorschlag beginnt der Hinweis leer',
             ($(w, 'ad-reply-hint') || {}).value);
+        await sleep(100); w.close();
+    });
+
+    /* ═══ D5. Kein Diktat geht verloren (2026-12-20) ═════════════════════
+       Endet ein Diktat, waehrend das Feld nicht im DOM ist, stand vorher
+       nichts mehr da (anhaengen stieg wortlos aus, die Statuszeile wurde
+       geleert). Jetzt: Spiegel des Moduls + Hinweis, sonst Kasten. Und ein
+       Reiterwechsel bricht die Aufnahme ab. */
+    console.log('\nD5. Diktat ohne Feld, Reiterwechsel');
+    const sichtbar = (el) => { for (let e = el; e; e = e.parentElement) { if (e.classList && e.classList.contains('hidden')) return false; } return !!el; };
+    await sicher(async () => {
+        const stt = sttAttrappe(true);
+        const { w } = await baueFenster({ wege: { server: true }, stt, klapp: JSON.stringify({ antwort: true }) });
+        check(!!$(w, 'ad-reply-hint-mic'), 'Positivkontrolle: Mikrofon am Hinweis');
+        $(w, 'ad-reply-hint-mic').click();
+        const l = stt.log.laeufe[0];
+        check(!!l, 'Positivkontrolle: Diktat gestartet');
+        // Vorschlag erzeugen: das Hinweisfeld verschwindet
+        $(w, 'ad-reply-make').click();
+        await warte(() => !!$(w, 'ad-reply-text'));
+        check(!!$(w, 'ad-reply-text') && !$(w, 'ad-reply-hint'), 'Positivkontrolle: Vorschlag steht, Hinweisfeld ist weg');
+        if (l) { l.opt.onText('Nachtrag Freitag'); l.opt.onEnde(); }
+        const st = ($(w, 'ad-reply-status') || {}).textContent || '';
+        check(st.indexOf('Nachtrag Freitag') >= 0, '⚠ Feld weg: Statuszeile nennt den gespeicherten Text', st);
+        check(!$(w, 'ad-mic-rest'), 'mit Spiegel und Statuszeile kein zusätzlicher Kasten');
+        if ($(w, 'ad-reply-new')) $(w, 'ad-reply-new').click();
+        await warte(() => !!$(w, 'ad-reply-hint'));
+        check(($(w, 'ad-reply-hint') || {}).value === 'Nachtrag Freitag', '⚠ Text landet im Spiegel und steht danach im Hinweisfeld',
+            ($(w, 'ad-reply-hint') || {}).value);
+
+        // Spiegel, aber auch die Statuszeile fehlt → Kasten
+        $(w, 'ad-reply-hint-mic').click();
+        const l2 = stt.log.laeufe[1];
+        $(w, 'ad-reply-hint').remove(); $(w, 'ad-reply-status').remove();
+        if (l2) { l2.opt.onText('zweites Stück'); l2.opt.onEnde(); }
+        const box = $(w, 'ad-mic-rest');
+        check(!!box && sichtbar(box), '⚠ ohne Statuszeile: sichtbarer Kasten mit dem Text');
+        check(($(w, 'ad-mic-rest-wert') || {}).value === 'zweites Stück', 'Kasten enthält den erkannten Text', ($(w, 'ad-mic-rest-wert') || {}).value);
+
+        // Modul ohne Spiegel → Kasten; Text bleibt Text, Kasten bleibt stehen
+        const pane = w.document.querySelector('[data-pane="mail"]');
+        const div = w.document.createElement('div');
+        div.innerHTML = '<input id="ad-probe">' + w.JarvisAddinMikro.knopf('ad-probe', 'addin.mic', 'x') + '<p id="ad-probe-status"></p>';
+        pane.appendChild(div);
+        w.JarvisAddinMikro.binden('ad-probe', 'ad-probe-status', 'addin.mic', 'x');
+        check(!!$(w, 'ad-probe-mic'), 'Positivkontrolle: Probefeld mit Mikrofon');
+        $(w, 'ad-probe-mic').click();
+        const l3 = stt.log.laeufe[2];
+        $(w, 'ad-probe').remove();
+        if (l3) { l3.opt.onText('Freier <b>Satz</b>'); l3.opt.onEnde(); }
+        check(($(w, 'ad-mic-rest-wert') || {}).value === 'zweites Stück\nFreier <b>Satz</b>', '⚠ ohne Spiegel: Text kommt in den Kasten (je Diktat eine Zeile)',
+            ($(w, 'ad-mic-rest-wert') || {}).value);
+        check(!!$(w, 'ad-mic-rest') && !$(w, 'ad-mic-rest').querySelector('b'), 'erkannter Text wird nie Markup');
+        check(w.document.querySelectorAll('#ad-mic-rest').length === 1, 'ein Kasten, nicht einer je Diktat');
+        await sleep(4000);
+        check(!!$(w, 'ad-mic-rest'), '⚠ Kasten verschwindet nicht von selbst');
+        check(!!$(w, 'ad-mic-rest-copy'), 'Kasten hat „Kopieren“');
+        if ($(w, 'ad-mic-rest-zu')) $(w, 'ad-mic-rest-zu').click();
+        check(!$(w, 'ad-mic-rest'), 'Schließen nimmt den Kasten weg');
+        await sleep(100); w.close();
+    });
+    await sicher(async () => {
+        const stt = sttAttrappe(true);
+        const { w } = await baueFenster({ wege: { server: true }, stt });
+        reiter(w, 'suche');
+        check(!!$(w, 'ad-pf-frage-mic'), 'Positivkontrolle: Mikrofon an der Frage');
+        $(w, 'ad-pf-frage-mic').click();
+        const l = stt.log.laeufe[0];
+        $(w, 'ad-pf-frage').remove();
+        if (l) { l.opt.onText('Wer schrieb zuletzt?'); l.opt.onEnde(); }
+        check((($(w, 'ad-pf-status') || {}).textContent || '').indexOf('Wer schrieb zuletzt?') >= 0, 'Frage: Feld weg → Statuszeile nennt den Text');
+        reiter(w, 'mail'); reiter(w, 'suche');
+        check(($(w, 'ad-pf-frage') || {}).value === 'Wer schrieb zuletzt?', '⚠ Frage: Text im Spiegel, nach dem Neuzeichnen im Feld',
+            ($(w, 'ad-pf-frage') || {}).value);
+        // Reiterwechsel bricht eine laufende Aufnahme ab, nicht aber das Erkennen
+        $(w, 'ad-pf-frage-mic').click();
+        const l2 = stt.log.laeufe[1];
+        if (l2) l2.opt.onStart();
+        check((($(w, 'ad-pf-status') || {}).textContent || '').length > 0, 'Positivkontrolle: „Ich höre zu“ steht da');
+        reiter(w, 'mail');
+        check(stt.log.abgebrochen === 1, '⚠ Reiterwechsel ruft abbrechen()', String(stt.log.abgebrochen));
+        check((($(w, 'ad-pf-status') || {}).textContent || '') === '', 'Reiterwechsel nimmt „Ich höre zu“ weg');
+        if (l2) l2.opt.onEnde();
+        reiter(w, 'suche');
+        $(w, 'ad-pf-frage-mic').click();
+        const l3 = stt.log.laeufe[2];
+        if (l3) l3.opt.onVerarbeitung();
+        reiter(w, 'mail');
+        check(stt.log.abgebrochen === 1, 'beim Erkennen kein Abbruch (Mikrofon ist schon frei, Text kommt noch)', String(stt.log.abgebrochen));
+        await sleep(100); w.close();
+    });
+    await sicher(async () => {
+        const stt = sttAttrappe(true);
+        const { item } = composeItem({ typ: 'html' });
+        const { w, posts } = await baueFenster({ wege: {}, item, stt });
+        check(!!$(w, 'ad-vf-stichworte-mic'), 'Positivkontrolle: Mikrofon an den Stichworten');
+        $(w, 'ad-vf-stichworte-mic').click();
+        const l = stt.log.laeufe[0];
+        $(w, 'ad-vf-stichworte').remove();
+        if (l) { l.opt.onText('Angebot nachfassen'); l.opt.onEnde(); }
+        const n0 = posts.length;
+        $(w, 'ad-vf-run').click();
+        await warte(() => posts.slice(n0).some((x) => x.pfad === '/api/email/entwurf'));
+        const e = posts.slice(n0).filter((x) => x.pfad === '/api/email/entwurf')[0];
+        check(!!e && e.b.stichworte === 'Angebot nachfassen', '⚠ Stichworte: diktierter Text im Spiegel, der Entwurf schickt ihn', e && e.b.stichworte);
+        await sleep(100); w.close();
+    });
+    await sicher(async () => {
+        // ECHTES stt.js: Mikrofon-Stream und MediaRecorder als Attrappen mit echter Form
+        const med = { spuren: [], recs: [], stt: 0 };
+        const medien = (w) => {
+            const spur = { kind: 'audio', readyState: 'live', stop() { this.readyState = 'ended'; } };
+            med.spuren.push(spur);
+            const strom = { getTracks: () => med.spuren.slice(), getAudioTracks: () => med.spuren.slice() };
+            Object.defineProperty(w.navigator, 'mediaDevices', { configurable: true,
+                value: { getUserMedia: () => Promise.resolve(strom) } });
+            w.MediaRecorder = class {
+                constructor(s, o) { this.stream = s; this.state = 'inactive'; this.mimeType = (o && o.mimeType) || 'audio/webm';
+                    this.ondataavailable = null; this.onstop = null; med.recs.push(this); }
+                static isTypeSupported(t) { return t === 'audio/webm'; }
+                start() { this.state = 'recording'; }
+                stop() { this.state = 'inactive'; setTimeout(() => { if (this.onstop) this.onstop(); }, 1); }
+            };
+        };
+        const { w } = await baueFenster({ wege: { server: true }, echtStt: true, medien, klapp: JSON.stringify({ antwort: true }) });
+        const altFetch = w.fetch;
+        w.fetch = (u, opt) => { if (String(u).split('?')[0] === '/api/stt') { med.stt++; return Promise.resolve({ ok: true, json: () => Promise.resolve({ text: 'X' }) }); } return altFetch(u, opt); };
+        const echt = w.JarvisSTT.starten;
+        let abbr = 0;
+        w.JarvisSTT.starten = (opt) => { const h = echt(opt); const a = h.abbrechen; h.abbrechen = () => { abbr++; return a(); }; return h; };
+        check(!!w.JarvisSTT.verfuegbar() && !!$(w, 'ad-reply-hint-mic'), 'Positivkontrolle: echtes stt.js verfügbar, Knopf da');
+        $(w, 'ad-reply-hint-mic').click();
+        await warte(() => med.recs.length > 0 && med.recs[0].state === 'recording');
+        check(med.recs.length === 1 && med.recs[0].state === 'recording' && med.spuren[0].readyState === 'live',
+            'Positivkontrolle: Aufnahme läuft (MediaRecorder aktiv, Spur offen)');
+        reiter(w, 'suche');
+        await warte(() => med.spuren.every((s) => s.readyState === 'ended') && !!$(w, 'ad-reply-hint-mic') &&
+            !$(w, 'ad-reply-hint-mic').classList.contains('is-aufnahme'));
+        check(abbr === 1, '⚠ Reiterwechsel ruft abbrechen() am echten Lauf', String(abbr));
+        check(med.spuren.every((s) => s.readyState === 'ended'), '⚠ Mikrofon frei: alle Spuren des Streams gestoppt');
+        check(med.recs[0].state === 'inactive', 'MediaRecorder angehalten');
+        check(!$(w, 'ad-reply-hint-mic').classList.contains('is-aufnahme') && $(w, 'ad-reply-hint-mic').getAttribute('aria-pressed') === 'false',
+            'Knopf zeigt keine Aufnahme mehr');
+        await sleep(150);
+        check(med.stt === 0, 'abgebrochene Aufnahme wird nicht hochgeladen');
         await sleep(100); w.close();
     });
 

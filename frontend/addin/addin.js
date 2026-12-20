@@ -1029,6 +1029,9 @@
     }
 
     function reiter(name) {
+        // Laufende Diktate enden mit dem Reiterwechsel: das Mikrofon bleibt
+        // sonst offen, waehrend das Feld nicht mehr zu sehen ist (2026-12-20).
+        if (window.JarvisAddinMikro && window.JarvisAddinMikro.abbrechenAlle) window.JarvisAddinMikro.abbrechenAlle();
         _tab = name;
         document.querySelectorAll('.ad-tab').forEach(function (b) {
             b.classList.toggle('is-active', b.getAttribute('data-tab') === name);
@@ -1315,7 +1318,10 @@
                 _replyHinweis = this.value;
             });
         }
-        if (window.JarvisAddinMikro) window.JarvisAddinMikro.binden('ad-reply-hint', 'ad-reply-status', 'addin.mic_hint', 'Hinweis sprechen');
+        // Spiegel _replyHinweis: endet ein Diktat, waehrend das Feld fehlt
+        // (Vorschlag steht da), landet der Text dort statt im Nichts.
+        if (window.JarvisAddinMikro) window.JarvisAddinMikro.binden('ad-reply-hint', 'ad-reply-status', 'addin.mic_hint', 'Hinweis sprechen',
+            { lesen: function () { return _replyHinweis; }, schreiben: function (v) { _replyHinweis = v; } });
         if ($('ad-reply-stil')) {
             $('ad-reply-stil').addEventListener('change', function () {
                 _stilWahl = this.value;

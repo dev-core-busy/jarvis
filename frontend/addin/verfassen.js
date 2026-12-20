@@ -158,7 +158,10 @@
             if (e) e.addEventListener('change', formLesen);
         });
         if ($('ad-vf-run')) $('ad-vf-run').addEventListener('click', function () { anfordern('entwurf'); });
-        if (window.JarvisAddinMikro) window.JarvisAddinMikro.binden('ad-vf-stichworte', 'ad-vf-status', 'addin.mic', 'Stichworte sprechen');
+        // Spiegel _f.stichworte (wie oben am `input`): ein Diktat ohne Feld
+        // geht nicht verloren (2026-12-20).
+        if (window.JarvisAddinMikro) window.JarvisAddinMikro.binden('ad-vf-stichworte', 'ad-vf-status', 'addin.mic', 'Stichworte sprechen',
+            { lesen: function () { return _f.stichworte; }, schreiben: function (v) { _f.stichworte = v; } });
         document.querySelectorAll('[data-vf-modus]').forEach(function (b) {
             b.addEventListener('click', function () { anfordern(b.getAttribute('data-vf-modus')); });
         });

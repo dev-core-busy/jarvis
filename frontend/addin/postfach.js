@@ -339,7 +339,10 @@
             if (e) e.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') suchen(); });
         });
         if ($('ad-pf-run')) $('ad-pf-run').addEventListener('click', suchen);
-        if (window.JarvisAddinMikro) window.JarvisAddinMikro.binden('ad-pf-frage', 'ad-pf-status', 'addin.mic_ask', 'Frage sprechen');
+        // Spiegel _form.frage: ein Diktat, das nach dem Neuzeichnen ohne Feld
+        // endet, steht beim naechsten Zeichnen im Feld (2026-12-20).
+        if (window.JarvisAddinMikro) window.JarvisAddinMikro.binden('ad-pf-frage', 'ad-pf-status', 'addin.mic_ask', 'Frage sprechen',
+            { lesen: function () { return _form.frage; }, schreiben: function (v) { _form.frage = v; } });
         document.querySelectorAll('[data-pf-wahl]').forEach(function (c) {
             c.addEventListener('change', function () { _gewaehlt[c.getAttribute('data-pf-wahl')] = c.checked; });
         });

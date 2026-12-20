@@ -3084,6 +3084,12 @@
    "en": "Too many connection tests with changed credentials. Please try again in {w1} minutes.",
    "fr": "Trop de tests de connexion avec des identifiants modifiés. Veuillez réessayer dans {w1} minutes.",
    "nl": "Te veel verbindingstests met gewijzigde aanmeldgegevens. Probeer het over {w1} minuten opnieuw."
+  },
+  {
+   "de": "Die Nachricht kann gerade nicht gelesen werden, weil der Server ausgelastet ist oder die Nachricht zu aufwendig aufgebaut ist – bitte in einem Moment erneut versuchen. Bleibt es dabei, die Nachricht im Mailprogramm lesen.",
+   "en": "The message cannot be read right now because the server is busy or the message is too complex – please try again in a moment. If this persists, read the message in your mail program.",
+   "fr": "Le message ne peut pas être lu pour le moment, car le serveur est surchargé ou le message est trop complexe – veuillez réessayer dans un instant. Si le problème persiste, lisez le message dans votre programme de messagerie.",
+   "nl": "Het bericht kan op dit moment niet worden gelezen, omdat de server overbelast is of het bericht te complex is opgebouwd – probeer het zo dadelijk opnieuw. Blijft dit zo, lees het bericht dan in uw e-mailprogramma."
   }
  ]
 }

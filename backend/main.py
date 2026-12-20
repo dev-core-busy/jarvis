@@ -21243,6 +21243,26 @@ async def email_rules_run_message(regel_id: str, request: Request,
     return JSONResponse({"ok": bool(bericht.get("ok")), "bericht": bericht})
 
 
+def _mail_zurueckgehalten_antwort() -> JSONResponse:
+    """Antwort, wenn die Sichtbarkeitspruefung den Text zurueckgehalten hat
+    (``mail_runner.TextZurueckgehalten``, 2026-12-20) – es lief KEIN Modell.
+
+    503 + Retry-After statt 400: die Anfrage war richtig, der Server konnte sie
+    gerade nicht bedienen (Pool der Pruefung voll, Q11) – das ist genau
+    "Service Unavailable", und Retry-After nennt die Frist, nach der ein Platz
+    frei sein sollte (``mail_sichtbar.ZEIT_S``). 429 waere falsch: der Engpass
+    gehoert allen, nicht diesem Benutzer. Der Satz nennt auch die zweite
+    Ursache (zu aufwendig), weil das Merkmal beide nicht unterscheidet."""
+    from backend import mail_sichtbar
+    return JSONResponse(
+        {"ok": False, "zurueckgehalten": True,
+         "error": "Die Nachricht kann gerade nicht gelesen werden, weil der Server "
+                  "ausgelastet ist oder die Nachricht zu aufwendig aufgebaut ist – bitte "
+                  "in einem Moment erneut versuchen. Bleibt es dabei, die Nachricht im "
+                  "Mailprogramm lesen."},
+        status_code=503, headers={"Retry-After": str(int(mail_sichtbar.ZEIT_S))})
+
+
 @app.post("/api/email/reply/preview")
 async def email_reply_preview(request: Request,
                               user: str = Depends(require_email_access)):
@@ -21298,6 +21318,8 @@ async def email_reply_preview(request: Request,
         daten = await mail_runner.antwort_vorschlag(
             user, msg_id, ordner, hinw, stil_id, nachricht=nachricht,
             postfach=str((body or {}).get("postfach") or ""), antwort_id=antwort_id)
+    except mail_runner.TextZurueckgehalten:
+        return _mail_zurueckgehalten_antwort()
     except mail_client.MailFehler as f:
         return JSONResponse({"ok": False, "error": str(f)}, status_code=400)
     except Exception as e:  # noqa: BLE001
@@ -21443,6 +21465,8 @@ async def email_auswerten(request: Request, user: str = Depends(require_email_ac
         daten = await mail_runner.vorlage_auswerten(
             user, vid, nachricht, postfach=str(b.get("postfach") or ""),
             lang=str(b.get("lang") or "de")[:5], ist_admin=_is_admin_user(user))
+    except mail_runner.TextZurueckgehalten:
+        return _mail_zurueckgehalten_antwort()
     except mail_client.MailFehler as f:
         return JSONResponse({"ok": False, "error": str(f)}, status_code=400)
     except Exception as e:  # noqa: BLE001

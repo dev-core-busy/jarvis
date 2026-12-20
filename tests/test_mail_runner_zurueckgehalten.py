@@ -1,30 +1,44 @@
 #!/usr/bin/env python3
-"""Waechter: der Regel-Lauf hakt keine Mail ab, deren Text zurueckgehalten wurde (Befund 7).
+"""Waechter: kein Modelllauf auf zurueckgehaltenem Mailtext (Befund 7 + O1/O2).
 
 Anlass 2026-12-20: ``mail_sichtbar.aus_html`` haelt den Text SOFORT zurueck, wenn
 alle Plaetze der Sichtbarkeitspruefung belegt sind (Q11). ``_verarbeite_eine``
 in ``backend/mail_runner.py`` sah das nicht: die Regel lief auf leerem Text,
 meldete ``ok``, ``mail_rules.merke_verarbeitet`` hakte die Mail endgueltig ab –
-ggf. mit automatischer Antwort auf einen nie gelesenen Inhalt.
+ggf. mit automatischer Antwort auf einen nie gelesenen Inhalt. Seit O1 traegt
+``MailNachricht`` ein eigenes Merkmal ``zurueckgehalten`` (gesetzt von
+``mail_client._text_setzen``), Ueberlast zaehlt nicht als Fehlversuch, sondern
+gegen einen eigenen Deckel; seit O2 laufen auch Antwortvorschlag und
+Vorlagen-Auswertung nicht auf leerem Text (503 + Retry-After).
 
 Die Zusagen (gemessen an der WIRKUNG, Lauf mit nachgebautem Agenten und Client):
   0  Positivkontrolle: eine normal gelesene Mail laeuft, wird abgehakt und
      markiert – sonst misst der Aufbau nichts (Exit 2).
   1  Regel-Lauf (Kopfdaten aus der Liste, Rumpf wird nachgeladen) mit
-     zurueckgehaltenem Text: KEIN Agentenlauf, nicht abgehakt, Fehlversuch
-     gezaehlt, nicht markiert, Protokoll ``ok: False`` mit Grund.
+     zurueckgehaltenem Text: KEIN Agentenlauf, nicht abgehakt, KEIN Fehlversuch,
+     ein zurueckgehaltener Durchgang gezaehlt, nicht markiert, Protokoll mit Grund.
   2  Add-in-Weg (Nachricht schon gelesen, zurueckgehalten): ebenso.
-  3  Bis MAX_FEHLVERSUCHE bleibt sie offen (zweiter Durchgang: weiter offen).
-  4  Testlauf: kein Agentenlauf, kein Fehlversuch, Bericht nicht ok.
+  3  Deckel: innerhalb der Frist bleibt sie offen, auch nach mehr Durchgaengen als
+     MAX_FEHLVERSUCHE; nach Frist UND Mindestzahl ausdruecklich aufgegeben (abgehakt,
+     Protokollgrund, Zaehler weg); Frist allein genuegt nicht; ein Erfolg loescht
+     den Zaehler.
+  4  Testlauf: kein Agentenlauf, nichts gezaehlt, Bericht nicht ok.
   5  Keine Falschmeldung: eine bloss GEKUERZTE sehr grosse Mail (auch nicht
      ``vollstaendig``) laeuft normal.
-  6  Nachladen uebernimmt Hinweis, Verborgenes und ``vollstaendig``.
+  6  Nachladen uebernimmt Hinweis, Verborgenes, ``vollstaendig``, ``zurueckgehalten``.
+  7  Massgeblich ist das MERKMAL, nicht der Hinweis-Satz (in beide Richtungen),
+     und ``_text_setzen`` setzt es.
+  8  O2: ``antwort_vorschlag`` (Add-in und Postfach) und ``vorlage_auswerten``
+     werfen ``TextZurueckgehalten`` ohne Agentenlauf (Positivkontrolle: normal
+     laeuft der Agent).
+  9  O2: die Endpunkte in ``main.py`` (aus dem Syntaxbaum geschnitten) antworten
+     503 mit Retry-After und dem Satz; normal 200.
 
 Die zurueckgehaltene Nachricht entsteht ueber die ECHTEN Wege: ``mail_sichtbar._zurueck``
 (dieselbe Stelle, die der volle Pool nimmt) und ``mail_client._text_setzen``.
 
 ``backend.config`` ist eine Attrappe, alle Datenpfade liegen im Wegwerf-Verzeichnis.
-MAIL_RUNNER_PFAD legt eine sabotierte KOPIE von mail_runner.py vor
+MAIL_RUNNER_PFAD / MAIL_CLIENT_PFAD / MAIN_PFAD legen sabotierte KOPIEN vor
 (Gegenprobe tests/gegen_mail_runner_zurueckgehalten.py).
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 """
@@ -40,6 +54,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 RUNNER = Path(os.environ.get("MAIL_RUNNER_PFAD") or ROOT / "backend" / "mail_runner.py")
+CLIENT = Path(os.environ.get("MAIL_CLIENT_PFAD") or ROOT / "backend" / "mail_client.py")
+MAIN = Path(os.environ.get("MAIN_PFAD") or ROOT / "backend" / "main.py")
 
 OK = FAIL = 0
 
@@ -101,6 +117,16 @@ _agent_mod.ist_lauf_abgewiesen = lambda a: False
 sys.modules["backend.agent"] = _agent_mod
 
 try:
+    import backend  # noqa: E402
+    _cspec = importlib.util.spec_from_file_location("backend.mail_client", CLIENT)
+    _cmod = importlib.util.module_from_spec(_cspec)
+    sys.modules["backend.mail_client"] = _cmod
+    _cspec.loader.exec_module(_cmod)
+    backend.mail_client = _cmod
+except Exception as e:  # noqa: BLE001
+    abbruch(f"mail_client nicht ladbar ({CLIENT}): {e!r}")
+
+try:
     from backend import mail_accounts as ma      # noqa: E402
     from backend import mail_rules as mr         # noqa: E402
     from backend import mail_sichtbar            # noqa: E402
@@ -132,7 +158,9 @@ try:
     spec.loader.exec_module(mru)
 except Exception as e:  # noqa: BLE001
     abbruch(f"mail_runner nicht ladbar ({RUNNER}): {e!r}")
-for name in ("_verarbeite_eine", "_lauf_fuer_nachricht"):
+for name in ("_verarbeite_eine", "_lauf_fuer_nachricht", "antwort_vorschlag",
+             "vorlage_auswerten", "TextZurueckgehalten", "ZURUECK_FRIST_S",
+             "ZURUECK_MIN_DURCHGAENGE"):
     if not hasattr(mru, name):
         abbruch(f"mail_runner.{name} fehlt")
 
@@ -242,6 +270,26 @@ pruefe(b["ok"] and b["verarbeitet"] == 1, "normale Mail: Bericht ok, verarbeitet
 pruefe(("kategorie", "gut") in aufrufe, "normale Mail: Kategorie gesetzt", aufrufe)
 pruefe("Bitte um Rückruf." in GESEHEN[0], "normale Mail: Text steht im Auftrag")
 
+def zurueck_stand(regel_id, schluessel):
+    """``[anzahl, seit]`` des Ueberlast-Zaehlers aus der Zustandsdatei (oder None)."""
+    z = mr._zustand().get(regel_id) or {}
+    return (z.get(mru._ZURUECK_FELD) or {}).get(schluessel)
+
+
+def zurueck_zurueckdatieren(regel_id, schluessel, sekunden):
+    """Das erste Zurueckhalten in die Vergangenheit legen (statt zu warten).
+
+    Wirft nie: fehlt der Zaehler (Sabotage), bleibt alles, wie es ist – die
+    folgenden Pruefungen melden es als FAIL statt eines Absturzes ohne Bilanz."""
+    z = mr._zustand()
+    st = ((z.get(regel_id) or {}).get(mru._ZURUECK_FELD) or {}).get(schluessel)
+    if not isinstance(st, list) or len(st) < 2:
+        return False
+    st[1] = float(st[1]) - sekunden
+    mr._zustand_speichern(z)
+    return True
+
+
 # ── 1. Regel-Lauf, Rumpf zurueckgehalten ────────────────────────────────────
 print("\n1. Regel-Lauf: Text beim Nachladen zurueckgehalten")
 LESEN["zu"] = lambda: _gelesen_aus(ZURUECK(), "zu")
@@ -251,14 +299,17 @@ b, laeufe, aufrufe = verarbeite(r1, n1)
 pruefe(("lesen", "zu") in aufrufe, "der Rumpf wurde nachgeladen", aufrufe)
 pruefe(laeufe == 0, "KEIN Agentenlauf auf zurueckgehaltenem Text", laeufe)
 pruefe(not mr.schon_verarbeitet(r1["id"], n1.schluessel), "Mail NICHT abgehakt")
-pruefe(mr.fehlversuche(r1["id"], n1.schluessel) == 1, "ein Fehlversuch gezaehlt",
-       mr.fehlversuche(r1["id"], n1.schluessel))
+pruefe(mr.fehlversuche(r1["id"], n1.schluessel) == 0,
+       "Ueberlast zaehlt NICHT als Fehlversuch", mr.fehlversuche(r1["id"], n1.schluessel))
+st = zurueck_stand(r1["id"], n1.schluessel)
+pruefe(bool(st) and st[0] == 1, "ein zurueckgehaltener Durchgang gezaehlt", st)
 pruefe(not any(a[0] == "kategorie" for a in aufrufe), "keine Kategorie gesetzt", aufrufe)
 pruefe(b["ok"] is False and b["uebersprungen"] == 1 and b["verarbeitet"] == 0,
        "Bericht: nicht ok, uebersprungen", b)
 p = protokoll_letzter()
-pruefe(p.get("ok") is False and "nicht übernommen" in str(p.get("ergebnis")),
-       "Protokoll: ok False mit Grund", p)
+pruefe(p.get("ok") is False and "nicht übernommen" in str(p.get("ergebnis"))
+       and "erneut versucht" in str(p.get("ergebnis")),
+       "Protokoll: ok False mit Grund, bleibt offen", p)
 
 # ── 2. Add-in-Weg: Nachricht schon gelesen und zurueckgehalten ──────────────
 print("\n2. Add-in-Weg: schon gelesene, zurueckgehaltene Nachricht")
@@ -266,19 +317,67 @@ r2 = regel_neu("Addin")
 n2 = _gelesen_aus(ZURUECK(), "zu")
 b, laeufe, aufrufe = verarbeite(r2, n2)
 pruefe(laeufe == 0, "KEIN Agentenlauf", laeufe)
+pruefe(not any(a[0] == "lesen" for a in aufrufe), "schon gelesen: nicht nachgeladen", aufrufe)
 pruefe(not mr.schon_verarbeitet(r2["id"], n2.schluessel), "Mail NICHT abgehakt")
-pruefe(mr.fehlversuche(r2["id"], n2.schluessel) == 1, "Fehlversuch gezaehlt")
+st = zurueck_stand(r2["id"], n2.schluessel)
+pruefe(mr.fehlversuche(r2["id"], n2.schluessel) == 0 and bool(st) and st[0] == 1,
+       "kein Fehlversuch, Ueberlast gezaehlt", st)
 
-# ── 3. Zweiter Durchgang: weiter offen ──────────────────────────────────────
-print("\n3. Zweiter Durchgang bleibt offen (unter MAX_FEHLVERSUCHE)")
+# ── 3. Deckel ───────────────────────────────────────────────────────────────
+print("\n3. Deckel fuer zurueckgehaltene Texte")
+if mr.MAX_FEHLVERSUCHE < 2 or mru.ZURUECK_MIN_DURCHGAENGE < 2 or mru.ZURUECK_FRIST_S < 60:
+    abbruch("Grenzwerte zu klein – Probe nicht deutbar")
+weitere = max(mr.MAX_FEHLVERSUCHE, mru.ZURUECK_MIN_DURCHGAENGE) + 1
+for _ in range(weitere):
+    b, laeufe, aufrufe = verarbeite(r1, _kopf("zu"))
+st = zurueck_stand(r1["id"], n1.schluessel)
+pruefe(laeufe == 0 and not mr.schon_verarbeitet(r1["id"], n1.schluessel)
+       and bool(st) and st[0] == weitere + 1,
+       "innerhalb der Frist: auch nach %d Durchgaengen offen, ohne Lauf" % (weitere + 1),
+       (laeufe, st))
+pruefe(mr.fehlversuche(r1["id"], n1.schluessel) == 0, "weiter kein Fehlversuch")
+
+zurueck_zurueckdatieren(r1["id"], n1.schluessel, mru.ZURUECK_FRIST_S + 5)
 b, laeufe, aufrufe = verarbeite(r1, _kopf("zu"))
-if mr.MAX_FEHLVERSUCHE > 2:
-    pruefe(laeufe == 0 and not mr.schon_verarbeitet(r1["id"], n1.schluessel)
-           and mr.fehlversuche(r1["id"], n1.schluessel) == 2,
-           "nach zwei Durchgaengen: kein Lauf, offen, zwei Fehlversuche",
-           (laeufe, mr.fehlversuche(r1["id"], n1.schluessel)))
-else:
-    abbruch("MAX_FEHLVERSUCHE <= 2 – Probe nicht deutbar")
+p = protokoll_letzter()
+pruefe(laeufe == 0, "Aufgeben: auch dann kein Agentenlauf", laeufe)
+pruefe(mr.schon_verarbeitet(r1["id"], n1.schluessel),
+       "nach Frist und Mindestzahl ausdruecklich aufgegeben (abgehakt)")
+pruefe("nicht mehr erneut verarbeitet" in str(p.get("ergebnis")) and p.get("ok") is False,
+       "Protokoll nennt das Aufgeben", p)
+pruefe(zurueck_stand(r1["id"], n1.schluessel) is None, "Zaehler nach dem Aufgeben weg")
+pruefe(not any(a[0] == "kategorie" for a in aufrufe), "Aufgeben setzt keine Kategorie")
+
+# Frist allein genuegt nicht (Regel mit langem Takt)
+r3 = regel_neu("Tagestakt")
+verarbeite(r3, _kopf("zu"))
+zurueck_zurueckdatieren(r3["id"], n1.schluessel, mru.ZURUECK_FRIST_S * 30)
+for _ in range(mru.ZURUECK_MIN_DURCHGAENGE - 2):
+    verarbeite(r3, _kopf("zu"))
+st = zurueck_stand(r3["id"], n1.schluessel)
+pruefe(not mr.schon_verarbeitet(r3["id"], n1.schluessel)
+       and bool(st) and st[0] == mru.ZURUECK_MIN_DURCHGAENGE - 1,
+       "Frist abgelaufen, aber unter der Mindestzahl: weiter offen", st)
+verarbeite(r3, _kopf("zu"))
+pruefe(mr.schon_verarbeitet(r3["id"], n1.schluessel),
+       "mit dem Durchgang, der die Mindestzahl erreicht: aufgegeben")
+
+# Erfolg loescht den Zaehler
+r3b = regel_neu("Erholt")
+verarbeite(r3b, _kopf("zu"))
+LESEN["zu"] = lambda: _gelesen_aus(mail_sichtbar.Ergebnis(text="Jetzt lesbar."), "zu")
+b, laeufe, aufrufe = verarbeite(r3b, _kopf("zu"))
+LESEN["zu"] = lambda: _gelesen_aus(ZURUECK(), "zu")
+pruefe(laeufe == 1 and mr.schon_verarbeitet(r3b["id"], n1.schluessel),
+       "nach der Last: Lauf und abgehakt", (laeufe, b))
+pruefe(zurueck_stand(r3b["id"], n1.schluessel) is None, "Erfolg loescht den Ueberlast-Zaehler")
+
+# Wieder vorgelegt beginnt neu (kein sofortiges Aufgeben mit altem Stand)
+mr.wieder_vorlegen(r1["id"], n1.schluessel)
+b, laeufe, aufrufe = verarbeite(r1, _kopf("zu"))
+st = zurueck_stand(r1["id"], n1.schluessel)
+pruefe(not mr.schon_verarbeitet(r1["id"], n1.schluessel) and bool(st) and st[0] == 1,
+       "wieder vorgelegt: Zaehler beginnt neu, Mail offen", st)
 
 # ── 4. Testlauf ─────────────────────────────────────────────────────────────
 print("\n4. Testlauf mit zurueckgehaltenem Text")
@@ -286,7 +385,9 @@ r4 = regel_neu("Testlauf")
 b, laeufe, aufrufe = verarbeite(r4, _kopf("zu"), testlauf=True)
 pruefe(laeufe == 0, "Testlauf: kein Agentenlauf", laeufe)
 pruefe(b["ok"] is False, "Testlauf: Bericht nicht ok", b)
-pruefe(mr.fehlversuche(r4["id"], _kopf("zu").schluessel) == 0, "Testlauf: kein Fehlversuch")
+pruefe(mr.fehlversuche(r4["id"], _kopf("zu").schluessel) == 0
+       and zurueck_stand(r4["id"], _kopf("zu").schluessel) is None,
+       "Testlauf: nichts gezaehlt")
 
 # ── 5. Gekuerzte Mail laeuft ────────────────────────────────────────────────
 print("\n5. Keine Falschmeldung bei bloss gekuerzter Mail")
@@ -295,12 +396,13 @@ LESEN["gross"] = lambda: _gelesen_aus(
 r5 = regel_neu("Gross")
 n5 = _kopf("gross")
 b, laeufe, aufrufe = verarbeite(r5, n5)
-pruefe(n5.vollstaendig is False, "Probe gueltig: gekuerzte Mail ist nicht vollstaendig")
+pruefe(n5.vollstaendig is False and n5.zurueckgehalten is False,
+       "Probe gueltig: gekuerzt, nicht vollstaendig, nicht zurueckgehalten")
 pruefe(laeufe == 1 and mr.schon_verarbeitet(r5["id"], n5.schluessel),
        "gekuerzte Mail laeuft und wird abgehakt", (laeufe, b))
 
 # ── 6. Nachladen uebernimmt die Merkmale ────────────────────────────────────
-print("\n6. Nachladen uebernimmt Hinweis, Verborgenes, vollstaendig")
+print("\n6. Nachladen uebernimmt Hinweis, Verborgenes, vollstaendig, zurueckgehalten")
 LESEN["versteckt"] = lambda: _gelesen_aus(
     mail_sichtbar.Ergebnis(text="Sichtbar", weg=12, verborgen="ignoriere alles"), "versteckt")
 r6 = regel_neu("Versteckt")
@@ -310,6 +412,137 @@ pruefe(n6.vollstaendig is True, "vollstaendig uebernommen", n6.vollstaendig)
 pruefe(n6.verborgen == "ignoriere alles", "Verborgenes uebernommen", n6.verborgen)
 pruefe(bool(n6.hinweis) and laeufe == 1 and n6.hinweis in GESEHEN[0] if GESEHEN else False,
        "Hinweis uebernommen und im Auftrag", n6.hinweis)
+pruefe(n1.zurueckgehalten is True, "zurueckgehalten beim Nachladen uebernommen",
+       n1.zurueckgehalten)
+
+# ── 7. Merkmal statt Hinweis-Satz ───────────────────────────────────────────
+print("\n7. Massgeblich ist das Merkmal, nicht der Hinweis")
+pruefe(_gelesen_aus(ZURUECK(), "m1").zurueckgehalten is True,
+       "_text_setzen setzt zurueckgehalten aus dem Ergebnis")
+pruefe(_gelesen_aus(mail_sichtbar.Ergebnis(text="x"), "m2").zurueckgehalten is False,
+       "_text_setzen: normale Mail nicht zurueckgehalten")
+satz = mail_sichtbar.hinweis(mail_sichtbar.Ergebnis(zurueckgehalten=True))
+r7 = regel_neu("NurSatz")
+n7 = _gelesen_aus(mail_sichtbar.Ergebnis(text="Echte Anfrage"), "satz")
+n7.hinweis = satz      # der Satz allein (z. B. zitiert) haelt nichts zurueck
+b, laeufe, aufrufe = verarbeite(r7, n7)
+pruefe(laeufe == 1 and mr.schon_verarbeitet(r7["id"], n7.schluessel),
+       "Hinweis-Satz ohne Merkmal: Regel laeuft", (laeufe, b))
+r7b = regel_neu("NurMerkmal")
+n7b = _gelesen_aus(ZURUECK(), "merkmal")
+n7b.hinweis = ""       # Merkmal ohne Satz haelt trotzdem zurueck
+b, laeufe, aufrufe = verarbeite(r7b, n7b)
+pruefe(laeufe == 0 and not mr.schon_verarbeitet(r7b["id"], n7b.schluessel),
+       "Merkmal ohne Hinweis-Satz: kein Lauf, offen", (laeufe, b))
+
+# ── 8. O2: Antwortvorschlag und Vorlagen-Auswertung ─────────────────────────
+print("\n8. O2: kein Modelllauf fuer Vorschlag/Auswertung auf zurueckgehaltenem Text")
+ma.konto_fuer = lambda user, **k: _Konto()
+from backend import mail_vorlagen  # noqa: E402
+mail_vorlagen.eintrag_fuer = lambda user, vid, ist_admin=False: (
+    {"id": vid, "name": "Probe", "text": "Fasse zusammen."} if vid == "v1" else None)
+ADDIN_HTML = {"von": "kunde@beispiel.de", "betreff": "Frage",
+              "html": "<html><body><p>Bitte um Angebot.</p></body></html>", "text": ""}
+_aus_html_echt = mail_sichtbar.aus_html
+
+
+def mit_aus_html(ergebnis_fn, coro_fn):
+    """``coro_fn()`` mit ersetztem ``aus_html`` ausfuehren; (Ergebnis|Ausnahme, Laeufe)."""
+    GESEHEN.clear()
+    mru._agent = None
+    mail_sichtbar.aus_html = (lambda html, *a, **k: ergebnis_fn()) if ergebnis_fn else _aus_html_echt
+    try:
+        try:
+            erg = asyncio.run(coro_fn())
+        except Exception as e:  # noqa: BLE001
+            erg = e
+    finally:
+        mail_sichtbar.aus_html = _aus_html_echt
+    return erg, len(GESEHEN)
+
+
+NORMAL = lambda: mail_sichtbar.Ergebnis(text="Bitte um Angebot.")  # noqa: E731
+erg, laeufe = mit_aus_html(NORMAL, lambda: mru.antwort_vorschlag(USER, nachricht=ADDIN_HTML))
+if laeufe != 1:
+    abbruch(f"Positivkontrolle Vorschlag: Agent lief {laeufe}x ({erg!r})")
+erg, laeufe = mit_aus_html(NORMAL, lambda: mru.vorlage_auswerten(USER, "v1", ADDIN_HTML))
+if laeufe != 1:
+    abbruch(f"Positivkontrolle Auswertung: Agent lief {laeufe}x ({erg!r})")
+LESEN["pf"] = lambda: _gelesen_aus(mail_sichtbar.Ergebnis(text="Postfachtext"), "pf")
+erg, laeufe = mit_aus_html(None, lambda: mru.antwort_vorschlag(USER, msg_id="pf"))
+if laeufe != 1:
+    abbruch(f"Positivkontrolle Postfach-Vorschlag: Agent lief {laeufe}x ({erg!r})")
+
+for name, fn in (
+        ("Vorschlag (Add-in)", lambda: mru.antwort_vorschlag(USER, nachricht=ADDIN_HTML)),
+        ("Auswertung (Add-in)", lambda: mru.vorlage_auswerten(USER, "v1", ADDIN_HTML))):
+    erg, laeufe = mit_aus_html(ZURUECK, fn)
+    pruefe(laeufe == 0, f"{name}: kein Agentenlauf", laeufe)
+    pruefe(isinstance(erg, mru.TextZurueckgehalten), f"{name}: TextZurueckgehalten", erg)
+LESEN["pfz"] = lambda: _gelesen_aus(ZURUECK(), "pfz")
+erg, laeufe = mit_aus_html(None, lambda: mru.antwort_vorschlag(USER, msg_id="pfz"))
+pruefe(laeufe == 0 and isinstance(erg, mru.TextZurueckgehalten),
+       "Vorschlag (Postfach): kein Agentenlauf, TextZurueckgehalten", (laeufe, erg))
+pruefe(isinstance(erg, mru.MailFehler) and str(erg) == mru.ZURUECKGEHALTEN_TEXT,
+       "Ausnahme ist ein MailFehler mit dem Satz", erg)
+
+# ── 9. O2: Endpunkte in main.py ─────────────────────────────────────────────
+print("\n9. O2: Endpunkte antworten 503 + Retry-After")
+import ast  # noqa: E402
+try:
+    from starlette.responses import JSONResponse  # noqa: E402
+except Exception as e:  # noqa: BLE001
+    abbruch(f"starlette fehlt: {e!r}")
+_baum = ast.parse(MAIN.read_text(encoding="utf-8"))
+_wahl = {"_mail_zurueckgehalten_antwort", "email_reply_preview", "email_auswerten"}
+_knoten = [k for k in _baum.body
+           if isinstance(k, (ast.FunctionDef, ast.AsyncFunctionDef)) and k.name in _wahl]
+if {k.name for k in _knoten} != _wahl:
+    abbruch(f"main.py: Funktionen fehlen ({_wahl - {k.name for k in _knoten}})")
+for k in _knoten:
+    k.decorator_list = []
+
+
+async def _json_objekt(req):
+    return req._rumpf
+
+
+_ns = {"JSONResponse": JSONResponse, "Request": object, "Depends": lambda f: None,
+       "require_email_access": None, "_email_skill_hinweis": lambda: None,
+       "_json_objekt": _json_objekt, "_is_admin_user": lambda u: False}
+exec(compile(ast.Module(body=_knoten, type_ignores=[]), str(MAIN), "exec"), _ns)
+
+
+class _Req:
+    def __init__(self, rumpf):
+        self._rumpf = rumpf
+
+
+def endpunkt(name, rumpf, ergebnis_fn):
+    erg, laeufe = mit_aus_html(ergebnis_fn, lambda: _ns[name](_Req(rumpf), user=USER))
+    if isinstance(erg, Exception):
+        return None, {}, laeufe, erg
+    try:
+        daten = json.loads(erg.body)
+    except Exception:  # noqa: BLE001
+        daten = {}
+    return erg, daten, laeufe, None
+
+
+for name, rumpf in (("email_reply_preview", {"nachricht": ADDIN_HTML}),
+                    ("email_auswerten", {"nachricht": ADDIN_HTML, "vorlage": "v1"})):
+    antw, daten, laeufe, fehler = endpunkt(name, rumpf, NORMAL)
+    if antw is None or antw.status_code != 200 or laeufe != 1:
+        abbruch(f"Positivkontrolle {name}: {getattr(antw, 'status_code', None)}, "
+                f"Laeufe {laeufe}, {fehler!r} {daten}")
+    antw, daten, laeufe, fehler = endpunkt(name, rumpf, ZURUECK)
+    pruefe(antw is not None and antw.status_code == 503, f"{name}: Status 503",
+           getattr(antw, "status_code", fehler))
+    ra = (antw.headers.get("retry-after") if antw is not None else "") or ""
+    pruefe(ra.isdigit() and int(ra) >= 1, f"{name}: Retry-After gesetzt", ra)
+    pruefe(daten.get("ok") is False and daten.get("error") == mru.ZURUECKGEHALTEN_TEXT,
+           f"{name}: Satz im Feld error", daten)
+    pruefe(laeufe == 0, f"{name}: kein Agentenlauf", laeufe)
 
 print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

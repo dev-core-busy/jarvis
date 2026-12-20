@@ -4,8 +4,9 @@
 Befund 7 (2026-12-20): der Regel-Lauf hakte Mails ab, deren Text die
 Sichtbarkeitspruefung zurueckgehalten hatte.
 
-Sabotierte KOPIEN von backend/mail_runner.py in einem Wegwerf-Verzeichnis, uebergeben ueber
-MAIL_RUNNER_PFAD – die echte Datei wird nie angefasst. Vorher ein gruener Basislauf; eine
+Sabotierte KOPIEN von backend/mail_runner.py, mail_client.py und main.py in einem
+Wegwerf-Verzeichnis, uebergeben ueber MAIL_RUNNER_PFAD / MAIL_CLIENT_PFAD / MAIN_PFAD – die
+echten Dateien werden nie angefasst. Vorher ein gruener Basislauf; eine
 Probe "beisst" nur mit Exit 1 UND mindestens einem FAIL (Exit 2 und Abstuerze
 zaehlen nicht). Jede Probe darf mehrere Ersetzungen tragen (eine Zusage, die an
 zwei Stellen haengt, wird in einem Zug sabotiert).
@@ -31,29 +32,85 @@ HIER = Path(__file__).resolve().parent
 ROOT = HIER.parent
 PY = str(ROOT / "venv" / "bin" / "python") if (ROOT / "venv" / "bin" / "python").exists() else sys.executable
 WAECHTER = [PY, str(HIER / "test_mail_runner_zurueckgehalten.py")]
-QUELLE = ROOT / "backend/mail_runner.py"
-VAR = "MAIL_RUNNER_PFAD"
+# Datei -> Umgebungsvariable, ueber die der Waechter die sabotierte Kopie laedt
+DATEIEN = {
+    "backend/mail_runner.py": "MAIL_RUNNER_PFAD",
+    "backend/mail_client.py": "MAIL_CLIENT_PFAD",
+    "backend/main.py": "MAIN_PFAD",
+}
+R, C, M = "backend/mail_runner.py", "backend/mail_client.py", "backend/main.py"
 
-# (Name, [(alt, neu), …])
+# (Name, Datei, [(alt, neu), …])
 PROBEN = [
-    ("Lauf trotz zurueckgehaltenem Text", [
-        ("        if _text_zurueckgehalten(n):\n", "        if False:\n")]),
-    ("Zurueckgehalten zaehlt als Erfolg", [
-        ("            ok, ergebnis = False, ZURUECKGEHALTEN_ERGEBNIS\n",
-         "            ok, ergebnis = True, ZURUECKGEHALTEN_ERGEBNIS\n")]),
-    ("jeder Hinweis gilt als zurueckgehalten", [
-        ("    return bool(satz) and satz in hinweis\n", "    return True\n")]),
-    ("Pruefung vor dem Nachladen (alte Reihenfolge)", [
-        ("        await _rumpf_laden(n, konto)\n        if _text_zurueckgehalten(n):\n",
-         "        if _text_zurueckgehalten(n):\n")]),
-    ("Nachladen uebernimmt nur Text und Anhaenge", [
-        ('        for feld in ("hinweis", "verborgen", "vollstaendig", "roh_html", "roh_text"):\n',
+    ("Lauf trotz zurueckgehaltenem Text", R, [
+        ("        if n.zurueckgehalten:\n", "        if False:\n")]),
+    ("Zurueckgehalten zaehlt als Erfolg", R, [
+        ("            zurueck, ok, ergebnis = True, False, ZURUECKGEHALTEN_ERGEBNIS\n",
+         "            zurueck, ok, ergebnis = True, True, ZURUECKGEHALTEN_ERGEBNIS\n")]),
+    ("Ueberlast zaehlt als Fehlversuch (alter Weg)", R, [
+        ("        elif zurueck:\n", "        elif False:\n")]),
+    ("Deckel greift nie", R, [
+        ("    return anzahl >= ZURUECK_MIN_DURCHGAENGE and (t - float(seit)) >= ZURUECK_FRIST_S\n",
+         "    return False\n")]),
+    ("Deckel nur nach Zahl (Frist ignoriert)", R, [
+        ("    return anzahl >= ZURUECK_MIN_DURCHGAENGE and (t - float(seit)) >= ZURUECK_FRIST_S\n",
+         "    return anzahl >= ZURUECK_MIN_DURCHGAENGE\n")]),
+    ("Deckel nur nach Frist (Mindestzahl ignoriert)", R, [
+        ("    return anzahl >= ZURUECK_MIN_DURCHGAENGE and (t - float(seit)) >= ZURUECK_FRIST_S\n",
+         "    return (t - float(seit)) >= ZURUECK_FRIST_S\n")]),
+    ("Aufgeben hakt nicht ab", R, [
+        ("                mail_rules.merke_verarbeitet(regel[\"id\"], n.schluessel, n.zeitstempel)\n"
+         "                ergebnis += (\n                    \" Der Text",
+         "                ergebnis += (\n                    \" Der Text")]),
+    ("Aufgeben loescht den Zaehler nicht", R, [
+        ("            if _zurueck_deckel(anzahl, seit):\n"
+         "                _zurueck_vergessen(regel[\"id\"], n.schluessel)\n",
+         "            if _zurueck_deckel(anzahl, seit):\n")]),
+    ("Erfolg loescht den Zaehler nicht", R, [
+        ("            mail_rules.vergiss_fehlversuche(regel[\"id\"], n.schluessel)\n"
+         "            _zurueck_vergessen(regel[\"id\"], n.schluessel)\n",
+         "            mail_rules.vergiss_fehlversuche(regel[\"id\"], n.schluessel)\n")]),
+    ("Beginn des Zurueckhaltens wandert mit (Frist laeuft nie ab)", R, [
+        ("        anzahl, seit = int(alt[0]), float(alt[1])\n",
+         "        anzahl, seit = int(alt[0]), time.time()\n")]),
+    ("Pruefung vor dem Nachladen (alte Reihenfolge)", R, [
+        ("        await _rumpf_laden(n, konto)\n        if n.zurueckgehalten:\n",
+         "        if n.zurueckgehalten:\n")]),
+    ("Nachladen uebernimmt zurueckgehalten nicht", R, [
+        ('        for feld in ("hinweis", "verborgen", "vollstaendig", "zurueckgehalten",\n',
+         '        for feld in ("hinweis", "verborgen", "vollstaendig",\n')]),
+    ("Nachladen uebernimmt nur Text und Anhaenge", R, [
+        ('        for feld in ("hinweis", "verborgen", "vollstaendig", "zurueckgehalten",\n'
+         '                     "roh_html", "roh_text"):\n',
          "        for feld in ():\n")]),
-    ("Rumpf wird nie nachgeladen", [
-        ("    if (n.text or getattr(n, \"vollstaendig\", False)\n", "    if (True or getattr(n, \"vollstaendig\", False)\n")]),
-    ("Satz fest getippt statt aus mail_sichtbar", [
-        ("    satz = mail_sichtbar.hinweis(mail_sichtbar.Ergebnis(zurueckgehalten=True))\n",
-         "    satz = \"Text zurueckgehalten\"\n")]),
+    ("Rumpf wird nie nachgeladen", R, [
+        ("    if (n.text or getattr(n, \"vollstaendig\", False) or getattr(n, \"zurueckgehalten\", False)\n",
+         "    if (True or getattr(n, \"vollstaendig\", False) or getattr(n, \"zurueckgehalten\", False)\n")]),
+    ("Vorschlag laeuft auf zurueckgehaltenem Text", R, [
+        ("    _nicht_zurueckgehalten(n)\n\n    # Sichtbarkeit VOR dem Lauf – wie beim Regel-Lauf.",
+         "\n    # Sichtbarkeit VOR dem Lauf – wie beim Regel-Lauf.")]),
+    ("Auswertung laeuft auf zurueckgehaltenem Text", R, [
+        ("    # Wie beim Antwortvorschlag: kein Lauf auf zurueckgehaltenem Text.\n"
+         "    _nicht_zurueckgehalten(n)\n", "")]),
+    ("Pruefung fuer Vorschlag/Auswertung wirft nie", R, [
+        ("    if n.zurueckgehalten:\n        raise TextZurueckgehalten()\n",
+         "    if False:\n        raise TextZurueckgehalten()\n")]),
+    ("_text_setzen setzt das Merkmal nicht", C, [
+        ("    n.zurueckgehalten = bool(e.zurueckgehalten)\n", "    n.zurueckgehalten = False\n")]),
+    ("Endpunkt Vorschlag faengt TextZurueckgehalten nicht", M, [
+        ("antwort_id=antwort_id)\n    except mail_runner.TextZurueckgehalten:\n"
+         "        return _mail_zurueckgehalten_antwort()\n",
+         "antwort_id=antwort_id)\n")]),
+    ("Endpunkt Auswertung faengt TextZurueckgehalten nicht", M, [
+        ("ist_admin=_is_admin_user(user))\n    except mail_runner.TextZurueckgehalten:\n"
+         "        return _mail_zurueckgehalten_antwort()\n",
+         "ist_admin=_is_admin_user(user))\n")]),
+    ("Status 400 statt 503", M, [
+        ('        status_code=503, headers={"Retry-After": str(int(mail_sichtbar.ZEIT_S))})\n',
+         '        status_code=400, headers={"Retry-After": str(int(mail_sichtbar.ZEIT_S))})\n')]),
+    ("ohne Retry-After", M, [
+        ('        status_code=503, headers={"Retry-After": str(int(mail_sichtbar.ZEIT_S))})\n',
+         '        status_code=503)\n')]),
 ]
 
 
@@ -73,11 +130,11 @@ def main() -> int:
         print(aus[-2000:])
         return 2
     print("Basislauf gruen.\n")
-    text = QUELLE.read_text(encoding="utf-8")
+    texte = {d: (ROOT / d).read_text(encoding="utf-8") for d in DATEIEN}
     stumm = 0
     with tempfile.TemporaryDirectory(prefix="gegen_mail_runner_zurueck_") as tmp:
-        for i, (name, ersetzungen) in enumerate(PROBEN, 1):
-            neu_text, kaputt = text, ""
+        for i, (name, datei, ersetzungen) in enumerate(PROBEN, 1):
+            neu_text, kaputt = texte[datei], ""
             for alt, neu in ersetzungen:
                 n = neu_text.count(alt)
                 if n != 1:
@@ -88,9 +145,9 @@ def main() -> int:
                 print(f"  ??     {i:2d} {name} – {kaputt}")
                 stumm += 1
                 continue
-            ziel = Path(tmp) / f"probe{i}_{QUELLE.name}"
+            ziel = Path(tmp) / f"probe{i}_{Path(datei).name}"
             ziel.write_text(neu_text, encoding="utf-8")
-            code, fails, aus = lauf({VAR: str(ziel)})
+            code, fails, aus = lauf({DATEIEN[datei]: str(ziel)})
             if code == 1 and fails:
                 print(f"  BEISST {i:2d} {name} ({fails} FAIL)")
             else:

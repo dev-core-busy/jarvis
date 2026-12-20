@@ -343,6 +343,8 @@ class _N:
     id = "MID"; ordner = "INBOX"; von = "kunde@extern.de"; von_name = "Kunde"
     an = ["s@firma.de"]; cc = []; datum = "2026-08-18"; betreff = "Anfrage"
     text = "Bitte um Angebot."; anhaenge = []
+    # wie MailNachricht: Vorgabe False (Text nicht zurueckgehalten)
+    zurueckgehalten = False
 
 
 ST = {e["name"]: e["id"] for e in ma.stile(U)}

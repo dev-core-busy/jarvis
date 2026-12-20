@@ -48,6 +48,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+# Positivkontrolle der Umgebung: Kandidatensuche und Vektorablage des Produkts
+# rechnen mit numpy (requirements.txt). Fehlt es im Interpreter, scheitert JEDES
+# Ticket als "sonstige" Fehler und die Bilanz zeigte Produktfehler, die es nicht
+# gibt (2026-12-20: lokale venv ohne numpy, 26 FAIL + Absturz) – deshalb Exit 2.
+try:
+    import numpy  # noqa: F401
+except ImportError:
+    print(f"numpy fehlt in {sys.executable} – Waechter konnte nicht laufen "
+          "(Interpreter mit requirements.txt verwenden)")
+    sys.exit(2)
+
 OK = FAIL = 0
 def section(t): print(f"\n\033[1m{t}\033[0m")
 def check(desc, cond, info=""):
@@ -603,7 +614,9 @@ finally:
 check("kein Modellaufruf", prov2.aufrufe == [], len(prov2.aufrufe))
 check("kein neuer Indexlauf (Datei unveraendert)", INDEX["laeufe"] == 1, INDEX)
 check("Zaehler unveraendert", json.loads((la._wurzel() / "stand.json").read_text())
-      ["eintraege"][next(k for k, e in ee.items() if e is drucker or e.get("titel") == drucker["titel"])]["zaehler"] == 4)
+      ["eintraege"].get(next((k for k, e in ee.items()
+                              if e is drucker or e.get("titel") == drucker.get("titel")), None), {})
+      .get("zaehler") == 4)
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -638,8 +651,8 @@ prov5 = ProviderAttrappe()
 erg5 = lauf(client, prov5)
 st5 = json.loads((la._wurzel() / "stand.json").read_text())
 check("naechster Lauf holt es nach", f"{BEREICH}-7" in st5["verarbeitet"], erg5)
-vpn5 = next(e for e in st5["eintraege"].values() if e["titel"].startswith("VPN"))
-check("und ordnet es dem VPN-Problem zu (Zaehler 2)", vpn5["zaehler"] == 2, vpn5["zaehler"])
+vpn5 = next((e for e in st5["eintraege"].values() if str(e.get("titel", "")).startswith("VPN")), {})
+check("und ordnet es dem VPN-Problem zu (Zaehler 2)", vpn5.get("zaehler") == 2, vpn5.get("zaehler"))
 
 
 # ════════════════════════════════════════════════════════════════════════════

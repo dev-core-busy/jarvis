@@ -156,6 +156,13 @@ class MailNachricht:
     # Original vor einer Weiterleitung auf Kennwoerter pruefen (Befund Q14). Gesetzt nur
     # von ``_text_setzen``; jede andere Herkunft gilt als nicht geprueft.
     vollstaendig: bool = field(default=False, repr=False)
+    # Hat die Sichtbarkeitspruefung den Text ZURUECKGEHALTEN (Pool voll, Frist,
+    # Pruefung gescheitert – ``mail_sichtbar.Ergebnis.zurueckgehalten``)? Dann ist
+    # ``text`` leer und darf kein Modell erreichen. Eigenes Merkmal (2026-12-20):
+    # ``vollstaendig`` ist auch bei einer bloss gekuerzten Mail False, die laufen
+    # soll – und der Hinweis-Satz ist Anzeigetext, keine Kennung. Gesetzt nur von
+    # ``_text_setzen`` (alle Lesewege: EWS ``_voll``, IMAP ``lesen``, Add-in).
+    zurueckgehalten: bool = field(default=False, repr=False)
     # Der ROHE Rumpf, wie er beim Einlesen ankam (HTML samt Kommentaren und
     # Attributen, Textteil) – nur fuer die Pruefung vor einer Weiterleitung, die das
     # GANZE Original serverseitig mitschickt (2026-12-18), NIE an ein Modell.
@@ -220,6 +227,7 @@ def _text_setzen(n: "MailNachricht", html: str, text: str) -> None:
     # Grenze abgeschnitten: ein Teil des Rumpfs blieb ungelesen
     # (eigenes Merkmal der Sammelstelle, nicht die geglaettete Laenge – 2026-12-18)
     n.vollstaendig = not (e.zurueckgehalten or e.gekuerzt or e.verborgen_abgeschnitten)
+    n.zurueckgehalten = bool(e.zurueckgehalten)
     n.roh_html, n.roh_text = str(html or ""), str(text or "")
     n.betreff = mail_sichtbar.zeichen_saeubern(n.betreff)[0]
     n.von_name = mail_sichtbar.zeichen_saeubern(n.von_name)[0]

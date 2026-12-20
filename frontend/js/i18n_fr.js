@@ -1272,6 +1272,8 @@ _I18N.fr = {
     "addin.mic_ask": "Dicter la question",
     "addin.mic_listening": "J'écoute … L'enregistrement s'arrête après une pause ; un clic sur le microphone l'arrête immédiatement.",
     "addin.mic_no_access": "Outlook n'autorise pas l'accès au microphone. Autorisez-le lorsque Outlook vous le demande – dans Outlook sur le web, cela peut être impossible selon la version d'Exchange.",
+    "addin.mic_rest": "Le champ du texte reconnu n'est plus visible. Voici ce que vous avez dit – à sélectionner et copier :",
+    "addin.mic_saved": "Texte reconnu enregistré : « {text} » – il apparaîtra dans le champ dès que celui-ci sera de nouveau affiché.",
     "addin.vf_len": "Longueur",
     "addin.vf_len_auto": "adaptée",
     "addin.vf_len_short": "courte",

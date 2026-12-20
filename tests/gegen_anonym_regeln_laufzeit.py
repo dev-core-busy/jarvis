@@ -24,6 +24,7 @@ import shutil  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
 import tempfile  # noqa: E402
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 HIER = Path(__file__).resolve().parent
@@ -112,22 +113,32 @@ def main() -> int:
             print("ABBRUCH: Basislauf nicht gruen (rc=%s, Bilanz=%s, FAIL=%d)" % (rc, bilanz, fails))
             return 2
         print("Basislauf gruen", flush=True)
-        gebissen = 0
-        for i, (name, datei, alt, neu) in enumerate(PROBEN, 1):
+
+        def probe(i: int, name: str, datei: str, alt: str, neu: str) -> str:
             w = Path(tmp) / ("p%02d" % i)
             kopie_anlegen(w)
             ziel = w / datei
             text = ziel.read_text(encoding="utf-8")
             if text.count(alt) != 1:
-                print("  ??? %-50s Anker %dx" % (name, text.count(alt)), flush=True)
-                continue
+                return "  ??? %-50s Anker %dx" % (name, text.count(alt))
             ziel.write_text(text.replace(alt, neu), encoding="utf-8")
             rc, bilanz, fails = lauf(w)
-            ok = rc == 1 and bilanz and fails > 0
-            gebissen += ok
-            print("  %s %-50s rc=%s FAIL=%d%s" % ("BISS " if ok else "ZAHN?", name, rc, fails,
-                                                 "" if bilanz else " (ohne Bilanz)"), flush=True)
             shutil.rmtree(w, ignore_errors=True)
+            ok = rc == 1 and bilanz and fails > 0
+            return "  %s %-50s rc=%s FAIL=%d%s" % ("BISS " if ok else "ZAHN?", name, rc, fails,
+                                                  "" if bilanz else " (ohne Bilanz)")
+
+        # Parallel (Vorgabe 4): der Waechter misst Wachstum statt Zeit und ist
+        # lastfest – gleichzeitige Proben sind damit selbst eine Lastprobe.
+        # Ausgabe in Probenreihenfolge.
+        parallel = max(1, int(os.environ.get("GEGEN_ANONYM_PARALLEL", "4") or 1))
+        with ThreadPoolExecutor(max_workers=parallel) as pool:
+            zukunft = [pool.submit(probe, i, *p) for i, p in enumerate(PROBEN, 1)]
+            gebissen = 0
+            for z in zukunft:
+                zeile = z.result()
+                gebissen += zeile.startswith("  BISS")
+                print(zeile, flush=True)
         print("ERGEBNIS: %d/%d Proben beissen" % (gebissen, len(PROBEN)))
         return 0 if gebissen == len(PROBEN) else 1
 

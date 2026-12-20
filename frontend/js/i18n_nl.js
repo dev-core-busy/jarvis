@@ -1273,6 +1273,8 @@ _I18N.nl = {
     "addin.mic_ask": "Vraag inspreken",
     "addin.mic_listening": "Ik luister … De opname stopt na een pauze; een klik op de microfoon stopt hem direct.",
     "addin.mic_no_access": "Outlook geeft geen toegang tot de microfoon. Sta dit toe wanneer Outlook erom vraagt – in Outlook op het web is dat afhankelijk van de Exchange-versie mogelijk niet beschikbaar.",
+    "addin.mic_rest": "Het veld voor de herkende tekst is niet meer zichtbaar. Hier staat wat u hebt gezegd – om te selecteren en te kopiëren:",
+    "addin.mic_saved": "Herkende tekst opgeslagen: „{text}” – hij staat in het veld zodra het weer wordt weergegeven.",
     "addin.vf_len": "Lengte",
     "addin.vf_len_auto": "passend",
     "addin.vf_len_short": "kort",

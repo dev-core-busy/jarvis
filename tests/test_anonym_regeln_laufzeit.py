@@ -383,5 +383,30 @@ for _text, _art, _soll in (
     _f = [_text[t.start:t.ende] for t in R.finden(_text) if t.art == _art]
     check(_soll in _f, "%s gefunden: %r" % (_art, _text), _f)
 
+# ════════════════════════════════════════════════════════════════════════════
+print("\n── Befund 8/9: Mindestlaenge (DLP ueberspringt kuerzere Texte), Zahl hinter Bezeichner ──")
+# dlp ueberspringt Texte unter _MIN_TEXT ganz. Das ist nur richtig, wenn kein
+# Geheimnis-Muster kuerzer treffen kann: je Muster aus dem Syntaxbaum nachgerechnet.
+_breiten = {}
+for _rx in R._GEHEIM_RX:
+    _breiten[_rx.pattern[:30]] = sp.parse(_rx.pattern, _rx.flags).getwidth()[0]
+check(R.GEHEIMNIS_MIN_LAENGE > 0, "Mindestlaenge bestimmt (%d)" % R.GEHEIMNIS_MIN_LAENGE)
+check(R.GEHEIMNIS_MIN_LAENGE <= min(_breiten.values()),
+      "Mindestlaenge hoechstens die kuerzeste Musterbreite", _breiten)
+check(dlp._MIN_TEXT <= R.GEHEIMNIS_MIN_LAENGE and dlp._MIN_TEXT <= dlp.MIN_LAENGE and dlp._MIN_TEXT <= dlp.FORM_MIN,
+      "dlp ueberspringt nur, was weder Muster noch hinterlegter Wert noch Form treffen kann (%d)" % dlp._MIN_TEXT)
+_geh_mod = {k for k, v in vars(R).items() if isinstance(v, re.Pattern) and k.startswith("_GEHEIM")}
+_in_liste = {k for k, v in vars(R).items() if isinstance(v, re.Pattern) and v in R._GEHEIM_RX}
+check(_geh_mod <= _in_liste, "jedes _GEHEIM*-Muster steht in _GEHEIM_RX (eine Liste fuer finden und Mindestlaenge)",
+      sorted(_geh_mod - _in_liste))
+# Kuerzeste Form, die treffen muss: die Mindestlaenge darf sie nicht ausschliessen
+_kurz = "pw:abc"
+check(any(t.kategorie == "geheimnis" for t in R.finden(_kurz, ("geheimnis",))) and dlp.enthaelt(_kurz, dlp.ALLE),
+      "kuerzeste Form %r wird gefunden (%d Zeichen)" % (_kurz, len(_kurz)))
+for _text, _soll in (("db_password=84736251", True), ("MYSQL_PWD=20261218", True), ("sim_pin: 4711", True),
+                     ("max_token = 4000", False), ("input_token: 512", False)):
+    _f = bool(R.finden(_text, ("geheimnis",)))
+    check(_f == _soll, "%r %s" % (_text, "geschwaerzt" if _soll else "bleibt"), _f)
+
 print("\nErgebnis: %d OK, %d FAIL" % (OK, FAIL))
 sys.exit(1 if FAIL else 0)

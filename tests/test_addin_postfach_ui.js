@@ -738,6 +738,50 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         await sleep(100); w.close();
     });
 
+    /* ═══ D4. Hinweis zu „Antwort vorschlagen“ ueberlebt das Neuzeichnen (Befund 11, 2026-12-20) ═══
+       `zeichneNachricht()` legt das Feld neu an (Statuslauf, Sprachwechsel,
+       Vorlagen geladen, Ende einer Auswertung). Ohne Spiegel war Getipptes und
+       Diktiertes danach weg. Ausgeloest wird ueber den ECHTEN Sprachknopf. */
+    console.log('\nD4. Hinweis ueberlebt das Neuzeichnen');
+    await sicher(async () => {
+        const stt = sttAttrappe(true);
+        const { w, posts } = await baueFenster({ wege: { server: true }, stt, klapp: JSON.stringify({ antwort: true }) });
+        const neuZeichnen = async () => {
+            const alt = $(w, 'ad-reply-hint');
+            $(w, 'ad-lang').click();
+            await warte(() => !!$(w, 'ad-reply-hint') && $(w, 'ad-reply-hint') !== alt);
+            return $(w, 'ad-reply-hint') !== alt;
+        };
+        check(!!$(w, 'ad-reply-hint') && !!$(w, 'ad-lang'), 'Positivkontrolle: Feld „Hinweis“ und Sprachknopf da');
+        const h = $(w, 'ad-reply-hint');
+        const GETIPPT = 'bitte "absagen" <freundlich> & kurz';
+        h.value = GETIPPT; h.dispatchEvent(new w.Event('input'));
+        check(await neuZeichnen(), 'Positivkontrolle: das Feld wurde neu angelegt');
+        check(($(w, 'ad-reply-hint') || {}).value === GETIPPT, '⚠ getippter Hinweis überlebt das Neuzeichnen (samt " < &)',
+            ($(w, 'ad-reply-hint') || {}).value);
+        const mic = $(w, 'ad-reply-hint-mic');
+        if (mic) mic.click();
+        const l = stt.log.laeufe[0];
+        if (l) { l.opt.onText('Termin'); l.opt.onEnde(); }
+        check(!!l, 'Positivkontrolle: Diktat gestartet');
+        await neuZeichnen();
+        check(($(w, 'ad-reply-hint') || {}).value === GETIPPT + ', Termin', '⚠ diktierter Text überlebt das Neuzeichnen',
+            ($(w, 'ad-reply-hint') || {}).value);
+        const n0 = posts.length;
+        $(w, 'ad-reply-make').click();
+        await warte(() => posts.slice(n0).some((x) => x.pfad === '/api/email/reply/preview'));
+        const p = posts.slice(n0).filter((x) => x.pfad === '/api/email/reply/preview')[0];
+        check(!!p && p.b.hinweis === GETIPPT + ', Termin', 'Vorschlag schickt den gespiegelten Hinweis', p && p.b.hinweis);
+        // „Neu“ zeichnet ohne eigenes Leeren – leer ist der Hinweis nur, weil der
+        // erfolgreiche Vorschlag ihn verbraucht hat.
+        await warte(() => !!$(w, 'ad-reply-new'));
+        if ($(w, 'ad-reply-new')) $(w, 'ad-reply-new').click();
+        await warte(() => !!$(w, 'ad-reply-hint'));
+        check(!!$(w, 'ad-reply-hint') && $(w, 'ad-reply-hint').value === '', 'nach dem Vorschlag beginnt der Hinweis leer',
+            ($(w, 'ad-reply-hint') || {}).value);
+        await sleep(100); w.close();
+    });
+
     console.log('\n' + (fail ? '✗' : '✓') + ' ' + ok + ' bestanden, ' + fail + ' fehlgeschlagen');
     process.exit(fail ? 1 : 0);
 })();

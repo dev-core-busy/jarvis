@@ -887,5 +887,287 @@ for roh in ("input_token = 512", "max_pin: 3", "password_hash = abcdef", "TOKEN_
             "| Token | Bedeutung |\n|---|---|\n| Eingabe | an das Modell geschickt |\n| Ausgabe | Antwort |"):
     pruefe(dlp.schwaerzen(roh, betrachter="")[1] == 0, "bleibt stehen: %r" % roh)
 
+# ── Befund 8 (Review 2026-12-20): DLP blockierte den Event-Loop ───────────────
+# _alle_bekannten lief fuer JEDE Zeichenkette eines Baums neu und suchte danach je
+# Wert per str.find – 1,3 MB JSON mit 2000 Werten kosteten 40 s im Event-Loop.
+print("[B8a] Werteliste EINMAL je Aufruf, nicht je Zeichenkette")
+dlp._zuruecksetzen_fuer_test()
+_erk_echt, _erk_zahl = dlp._erkenner, [0]
+
+
+def _erk_zaehlend(b):
+    _erk_zahl[0] += 1
+    return _erk_echt(b)
+
+
+dlp._erkenner = _erk_zaehlend
+try:
+    _b8_baum = {"zeilen": [{"titel": "Auftrag %d offen" % i, "notiz": "Kunde %d" % i} for i in range(500)]}
+    _b8_baum["zeilen"][250]["notiz"] = "Bind mit AdBind#Geheim77"
+    _neu8, _n8 = dlp.baum(_b8_baum, betrachter=dlp.ALLE)
+    pruefe(_n8 == 1 and "AdBind#Geheim77" not in repr(_neu8),
+           "Positivkontrolle: der hinterlegte Wert in Zeile 250 wird gefunden")
+    pruefe(_erk_zahl[0] == 1, "baum ueber 1000 Zeichenketten bestimmt die Werte genau einmal (%d)" % _erk_zahl[0])
+    _erk_zahl[0] = 0
+    dlp.antwort(_json.dumps(_b8_baum).encode(), "/api/x", betrachter="bert")
+    pruefe(_erk_zahl[0] == 1, "antwort ebenso (%d)" % _erk_zahl[0])
+finally:
+    dlp._erkenner = _erk_echt
+
+pruefe(dlp.schwaerzen("pw:abc", betrachter="")[1] == 1 and dlp.schwaerzen("pw:ab", betrachter="")[1] == 0,
+       "kuerzeste Form 'pw:abc' wird trotz Mindestlaenge geprueft")
+
+print("[B8b] EIN Muster findet dasselbe wie die Suche je Wert (Wortgrenzen aus Q10)")
+import random as _rnd  # noqa: E402
+_rnd.seed(8)
+_alph = "abcXY12_-!#. \n"
+_abw, _faelle, _mit = [], 0, 0
+for _i in range(400):
+    _werte = frozenset("".join(_rnd.choice(_alph) for _ in range(_rnd.randint(6, 9))).strip() or "aaaaaa"
+                       for _ in range(_rnd.randint(1, 6)))
+    _werte = frozenset(w for w in _werte if len(w) >= 6)
+    if not _werte:
+        continue
+    _ws = sorted(_werte)
+    # Texte aus Werten, Teilstuecken und Rauschen: Ueberlappungen, Praefixe, Grenzen
+    _txt = "".join(_rnd.choice([_rnd.choice(_ws), _rnd.choice(_ws)[1:], _rnd.choice(_alph) * 2,
+                                _rnd.choice(_ws) + _rnd.choice("aZ9_ -")]) for _ in range(8))
+    _m = dlp._muster_fuer(_werte)
+    _r1, _r2 = [], []
+    dlp._suche(_txt, _m, _werte, _r1)
+    dlp._suche_einzeln(_txt, _werte, _r2)
+
+    def _deckung(r):
+        s = set()
+        for a, e, _x in r:
+            s.update(range(a, e))
+        return s
+    _faelle += 1
+    _mit += bool(_r2)
+    # Das Muster deckt mindestens ab, was die Suche je Wert fand (die sprang nach
+    # einem Fund ueber dessen Laenge und liess eine UEBERLAPPENDE zweite Fundstelle
+    # teilweise stehen), und jeder Fund ist ein Wert an einer Wortgrenze.
+    _echt = all(_txt[a:e] in _werte and dlp._an_wortgrenze(_txt, a, e) for a, e, _x in _r1)
+    if not _deckung(_r1) >= _deckung(_r2) or not _echt:
+        _abw.append((_txt, _ws))
+pruefe(_faelle >= 300 and _mit >= _faelle // 2,
+       "Positivkontrolle: %d Faelle, davon %d mit Treffern" % (_faelle, _mit))
+pruefe(not _abw, "Muster deckt die Suche je Wert ab, nur echte Fundstellen (%d Abweichungen, erste: %r)"
+       % (len(_abw), _abw[:1]))
+_w2 = frozenset({"2#a___2"})
+_r = []
+dlp._suche("..2#a___2#a___2#a___2..", dlp._muster_fuer(_w2), _w2, _r)
+pruefe(sorted((a, e) for a, e, _x in _r) == [(2, 9), (8, 15), (14, 21)],
+       "ueberlappende Fundstellen desselben Werts alle gefunden (%r)" % _r)
+_m = dlp._muster_fuer(frozenset({"geheim12", "geheim12!x"}))
+_r = []
+dlp._suche("geheim12!xy", _m, frozenset({"geheim12", "geheim12!x"}), _r)
+pruefe([(a, e) for a, e, _x in _r] == [(0, 8)],
+       "laengerer Wert an falscher Grenze faellt auf den kuerzeren zurueck (%r)" % _r)
+_r = []
+dlp._suche("geheim12!x y", _m, frozenset({"geheim12", "geheim12!x"}), _r)
+pruefe([(a, e) for a, e, _x in _r] == [(0, 10)],
+       "am selben Anfang gewinnt der laengere Wert (%r)" % _r)
+
+print("[B8b2] Form-Vorfilter laesst jedes Kennwort-Sonderzeichen durch")
+dlp._zuruecksetzen_fuer_test()
+for _ch in sorted(dlp._FORM_SONDER):
+    _w = "Abcd" + _ch + "1234x"
+    if not dlp._kennwortartig(_w):
+        abbruch("Probewort %r hat keine Kennwortform – Probe misst den Vorfilter nicht" % _w)
+    pruefe(dlp.schwaerzen("neu: " + _w, betrachter="")[1] == 1, "Form mit %r erkannt" % _ch)
+# Der Vorfilter sieht den TEXT, die Pflicht das WORT: ein Wort ohne Sonderzeichen
+# bleibt, auch wenn ein anderes Wort im Text eines traegt
+for _roh in ("Sommer2026Ab ist neu!", "Release R2026Final #4 steht"):
+    pruefe(dlp.schwaerzen(_roh, betrachter="")[1] == 0, "bleibt stehen: %r" % _roh)
+
+print("[B8b3] Abmelden wirkt sofort, auch wenn der Erkenner schon gebaut ist")
+dlp._zuruecksetzen_fuer_test()
+dlp.bekannt("sonnenblume42", "anna")
+pruefe(dlp.schwaerzen("x sonnenblume42", betrachter="anna")[1] == 1, "Positivkontrolle: vorher geschwaerzt")
+dlp.vergessen("anna")
+pruefe(dlp.schwaerzen("x sonnenblume42", betrachter="anna")[1] == 0, "nach vergessen nicht mehr")
+dlp.bekannt("sonnenblume42", "anna")
+pruefe(dlp.schwaerzen("x sonnenblume42", betrachter=dlp.ALLE)[1] == 1, "Positivkontrolle ALLE")
+dlp.vergessen_alle_eigentuemer()
+pruefe(dlp.schwaerzen("x sonnenblume42", betrachter=dlp.ALLE)[1] == 0, "nach vergessen_alle_eigentuemer nicht mehr")
+
+print("[B8c] Rueckfall ohne Muster haelt dieselben Wortgrenzen")
+_mm = dlp.MUSTER_MAX_ZEICHEN
+dlp.MUSTER_MAX_ZEICHEN = 0
+dlp._zuruecksetzen_fuer_test()
+try:
+    dlp.bekannt("freundlichen", "carla")
+    pruefe(dlp._erkenner("carla").m_eigen is False, "Positivkontrolle: kein Muster gebaut (Rueckfall aktiv)")
+    pruefe(dlp.schwaerzen("Mit freundlichen Gruessen", betrachter="carla")[1] == 1, "freistehend trifft")
+    pruefe(dlp.schwaerzen("ein unfreundlichen Ton, freundlichenX, freundlichen_x", betrachter="carla")[1] == 1,
+           "im Wort nicht, am Unterstrich schon")
+finally:
+    dlp.MUSTER_MAX_ZEICHEN = _mm
+    dlp._zuruecksetzen_fuer_test()
+
+print("[B8d] Laufzeit: unabhaengig von der Zahl hinterlegter Werte, linear in der Groesse")
+
+
+def _b8_dauer(n_zeilen, mit_treffer=True, wdh=3):
+    daten = [{"t": "Vorgang %d erledigt" % i, "k": "Kunde %d" % (i * 7)} for i in range(n_zeilen)]
+    if mit_treffer:
+        daten[n_zeilen // 2]["k"] = "Wert wert00000007geheim"
+    roh = _json.dumps(daten).encode()
+    best = None
+    for _w in range(wdh):
+        t0 = _time.process_time()
+        r = dlp.antwort(roh, "/api/x", betrachter=dlp.ALLE)
+        d = _time.process_time() - t0
+        best = d if best is None else min(best, d)
+    return best, r
+
+
+dlp._zuruecksetzen_fuer_test()
+_t0, _ = _b8_dauer(4000)
+for _i in range(2000):
+    dlp.bekannt("wert%08dgeheim" % _i, "u%d" % (_i % 40) if _i % 2 else None)
+_t2000, _r8 = _b8_dauer(4000)
+pruefe(_r8 is not None and b"wert00000007geheim" not in _r8, "Positivkontrolle: Wert unter 2000 gefunden")
+# Positivkontrolle der Messung: der Rueckfall sucht je Wert und MUSS hier langsamer sein
+dlp.MUSTER_MAX_ZEICHEN = 0
+dlp._erk_cache.clear()
+dlp._muster_cache.clear()
+_tein, _ = _b8_dauer(4000, wdh=1)
+dlp.MUSTER_MAX_ZEICHEN = _mm
+dlp._erk_cache.clear()
+dlp._muster_cache.clear()
+print("     0 Werte %.3f s, 2000 Werte %.3f s, Suche je Wert %.3f s" % (_t0, _t2000, _tein))
+# Nur wenn der Baum ueberhaupt durchsucht wurde (Positivkontrolle oben) ist die Zeit
+# eine Messung – sonst ist das ein Produktbefund (FAIL oben), kein blinder Pruefstand
+if _r8 is not None and b"wert00000007geheim" not in _r8:
+    if _tein < 3 * _t0:
+        abbruch("Messung sieht keinen Aufwand je Wert (Rueckfall %.3f s gegen %.3f s) – Pruefstand blind"
+                % (_tein, _t0))
+    pruefe(_t2000 < 2.0 * _t0 + 0.02,
+           "2000 hinterlegte Werte kosten weniger als das Doppelte (%.3f / %.3f s)" % (_t2000, _t0))
+    _t4, _ = _b8_dauer(16000)
+    pruefe(_t4 < 8 * _t2000 + 0.05, "vierfache Groesse: hoechstens achtfache Zeit (%.3f / %.3f s)" % (_t4, _t2000))
+pruefe(dlp.ANTWORT_MAX <= 256 * 1024, "Schwelle fuer Arbeit im Event-Loop hoechstens 256 KB (%d)" % dlp.ANTWORT_MAX)
+_mw8 = [n for n in ast.walk(_main_baum) if isinstance(n, ast.AsyncFunctionDef) and n.name == "_dlp_antworten"]
+_vgl = [c for f in _mw8 for c in ast.walk(f) if isinstance(c, ast.If) and isinstance(c.test, ast.Compare)
+        and any(isinstance(x, ast.Attribute) and x.attr == "ANTWORT_MAX" for x in ast.walk(c.test))
+        and any(isinstance(x, ast.Attribute) and x.attr == "to_thread" for s in c.body for x in ast.walk(s))]
+pruefe(bool(_vgl), "Middleware schickt Antworten ueber ANTWORT_MAX in den Thread (Schwelle wirkt dort)")
+dlp._zuruecksetzen_fuer_test()
+
+# ── Befund 9: rein numerische Kennwoerter hinter einem Praefix ────────────────
+print("[B9] Zahl als Kennwort hinter einem Bezeichner")
+dlp._zuruecksetzen_fuer_test()
+for roh, geheim in (("db_password=84736251", "84736251"), ("MYSQL_PWD=20261218", "20261218"),
+                    ("user_pass = 99887766", "99887766"), ("sim_pin: 4711", "4711"),
+                    ("APP_SECRET='31415926'", "31415926"), ("ldap_kennwort: 55443322", "55443322"),
+                    # bewusst fail-closed: "pass" ist auch hinter "timeout_" ein Stichwort
+                    ("timeout_pass = 300", "300")):
+    t, n = dlp.schwaerzen(roh, betrachter="")
+    pruefe(n == 1 and geheim not in t, "geschwaerzt: %r -> %r" % (roh, t))
+# Mengenangaben: "token" in einem Bezeichner mit reiner Zahl bleibt
+for roh in ("max_token = 4000", "input_token: 512", "MAX_TOKEN=4000", "context_token = '8192'",
+            "max_tokens = 4000", "port = 8080", "timeout_pass = 30"):
+    pruefe(dlp.schwaerzen(roh, betrachter="")[1] == 0, "bleibt stehen: %r" % roh)
+pruefe(dlp.schwaerzen("max_token = abc4000X", betrachter="")[1] == 1,
+       "hinter max_token zaehlt nur die reine Zahl als Menge")
+
+# ── Befund 13: Server-Geheimnis im Echo an einen Benutzer ─────────────────────
+print("[B13] Treffer eines Server-Geheimnisses wird vermerkt (gedrosselt, nie der Wert)")
+import hashlib as _hl  # noqa: E402
+_sg_aufrufe = []
+_sg = types.ModuleType("backend.security_guard")
+_sg.record_violation = lambda user, channel, kind, **kw: _sg_aufrufe.append((user, channel, kind, kw)) or {}
+_wr = types.ModuleType("backend.wissen_rechte")
+_wr.eingerichtet = lambda: True
+_wr.ist_admin = lambda u: u == "chef"
+_alt_mods = {k: sys.modules.get(k) for k in ("backend.security_guard", "backend.wissen_rechte")}
+sys.modules["backend.security_guard"] = _sg
+sys.modules["backend.wissen_rechte"] = _wr
+_uhr = [1000.0]
+_dlp_time = dlp.time
+dlp.time = types.SimpleNamespace(time=_time.time, monotonic=lambda: _uhr[0])
+SERVER_W = "AdBind#Geheim77"
+
+
+def _orakel_ereignisse():
+    return [kw for art, kw in gemeldet if art == "dlp_server_geheimnis_echo"]
+
+
+try:
+    dlp._zuruecksetzen_fuer_test()
+    gemeldet.clear()
+    _echo = " ".join(["kand%03dx" % i for i in range(50)] + [SERVER_W])
+    t, n = dlp.schwaerzen(_echo, betrachter="bert")
+    _e = _orakel_ereignisse()
+    pruefe(n == 1 and SERVER_W not in t, "Positivkontrolle: Server-Geheimnis bleibt geschwaerzt")
+    pruefe(len(_e) == 1 and _e[0].get("benutzer") == "bert" and _e[0].get("anzahl") == 1
+           and _e[0].get("geheimnis_art") == "server" and _e[0].get("admin") is False,
+           "Ereignis nennt Betrachter, Anzahl, Art, Admin-Merkmal (%r)" % _e)
+    _kette = repr(gemeldet) + repr(_sg_aufrufe)
+    pruefe(SERVER_W not in _kette and _hl.sha256(SERVER_W.encode()).hexdigest()[:12] not in _kette
+           and _hl.md5(SERVER_W.encode()).hexdigest()[:12] not in _kette, "weder Wert noch Hash im Protokoll")
+    dlp.schwaerzen(_echo, betrachter="bert")
+    pruefe(len(_orakel_ereignisse()) == 1 and not _sg_aufrufe, "zweite Ausgabe im Fenster: gedrosselt, kein Verstoss")
+    dlp.antwort(_json.dumps({"echo": _echo}).encode(), "/api/echo", betrachter="bert")
+    _e = _orakel_ereignisse()
+    pruefe(len(_e) == 2 and _e[-1].get("ergebnis") == "haeufung" and _e[-1].get("kanal") == "http:/api/echo",
+           "dritte Ausgabe (HTTP): Haeufung vermerkt, Kanal genannt (%r)" % _e[-1:])
+    pruefe(len(_sg_aufrufe) == 1 and _sg_aufrufe[0][0] == "bert"
+           and _sg_aufrufe[0][3].get("escalate") is False,
+           "Haeufung: WEICHER Verstoss (escalate=False, keine Sperre) (%r)" % _sg_aufrufe)
+    for _ in range(3):
+        dlp.schwaerzen(_echo, betrachter="bert")
+    pruefe(len(_orakel_ereignisse()) == 2 and len(_sg_aufrufe) == 1, "weitere Ausgaben im Fenster: nichts Neues")
+    _uhr[0] += dlp.ORAKEL_FENSTER_S + 1
+    dlp.schwaerzen(_echo, betrachter="bert")
+    _e = _orakel_ereignisse()
+    pruefe(len(_e) == 3 and _e[-1].get("unterdrueckt") == 5,
+           "nach dem Fenster: neue Meldung mit Zaehler der unterdrueckten (%r)" % _e[-1:])
+    # Ein Baum mit dem Wert in fuenf Zeichenketten ist EINE Ausgabe
+    gemeldet.clear()
+    dlp.baum({"a": [SERVER_W + " x"] * 3 + ["y " + SERVER_W, SERVER_W + " z"]}, betrachter="dora")
+    _e = _orakel_ereignisse()
+    pruefe(len(_e) == 1 and _e[0].get("ausgaben_im_fenster") == 1 and _e[0].get("anzahl") >= 2,
+           "ein Baum = eine Ausgabe (%r)" % _e)
+    gemeldet.clear()
+    _sg_aufrufe.clear()
+    for _ in range(4):
+        dlp.schwaerzen(_echo, betrachter=dlp.ALLE)
+    dlp.bekannt("sonnenblume42", "anna")
+    for _ in range(4):
+        dlp.schwaerzen("Wert sonnenblume42", betrachter="anna")
+    pruefe(not _orakel_ereignisse() and not _sg_aufrufe,
+           "ALLE (kein Benutzer sieht zurueck) und eigene Werte: kein Ereignis")
+    for _ in range(3):
+        dlp.schwaerzen(_echo, betrachter="chef")
+    _e = _orakel_ereignisse()
+    pruefe(bool(_e) and all(x.get("admin") is True for x in _e) and not _sg_aufrufe,
+           "Administrator: sichtbar gekennzeichnet, kein Verstoss (%r)" % _e)
+    gemeldet.clear()
+    pruefe(dlp.enthaelt(_echo, betrachter="") and _orakel_ereignisse()
+           and _orakel_ereignisse()[0].get("benutzer") == "(nicht angemeldet)",
+           "auch ohne Anmeldung (Ausgangspruefung enthaelt) wird vermerkt")
+    # Ohne eingerichtete Admin-Pruefung: Merkmal None, Meldung trotzdem
+    _wr.eingerichtet = lambda: False
+    gemeldet.clear()
+    dlp.schwaerzen(_echo, betrachter="emil")
+    pruefe([x.get("admin") for x in _orakel_ereignisse()] == [None],
+           "Admin-Merkmal nicht feststellbar: None, Meldung trotzdem")
+finally:
+    dlp.time = _dlp_time
+    for _k, _v in _alt_mods.items():
+        if _v is None:
+            sys.modules.pop(_k, None)
+        else:
+            sys.modules[_k] = _v
+    dlp._zuruecksetzen_fuer_test()
+_dlp_baum = ast.parse(Path(dlp.__file__).read_text(encoding="utf-8"))
+_imp = {a.name for n in ast.walk(_dlp_baum) if isinstance(n, ast.Import) for a in n.names} | \
+    {(n.module or "") + "." + a.name for n in ast.walk(_dlp_baum) if isinstance(n, ast.ImportFrom) for a in n.names}
+pruefe(not any(x.endswith(("main", "security_guard", "wissen_rechte")) for x in _imp),
+       "dlp importiert weder main noch security_guard/wissen_rechte (nur aus sys.modules)")
+
 print("ERGEBNIS: %d OK, %d FAIL" % (OK, FAIL))
 sys.exit(1 if FAIL else 0)

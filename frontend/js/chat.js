@@ -70,6 +70,10 @@
     // Benutzereigene Chat-Sitzungen (Sidebar-Historie)
     let _sessions  = [];
     let _activeSid = null;
+    // Generation von _restoreHistory: jeder Aufruf zaehlt hoch, ein ueberholter
+    // Lauf (schneller Wechsel A->B, A antwortet zuletzt) bricht nach jedem
+    // await ab, statt B die Daten von A zu geben.
+    let _restoreGen = 0;
     const _CS_DEFAULT_TITLE = 'Neuer Chat';   // Backend-Standardtitel (chat_sessions._DEFAULT_TITLE)
     // Auswahlmodus der Verlaufsleiste (mehrere Chats zusammen loeschen).
     // `_selIds` haelt Ids, keine Indizes: ein Index verschiebt sich beim
@@ -3149,7 +3153,10 @@
         _activeSid = sid;
         _sidMerken(sid);
         _renderSidebar();
-        await _restoreHistory();        _updateContextIndicator();
+        await _restoreHistory();
+        // Inzwischen weitergewechselt: die Streaming-Bubble gehoert nicht in den neuen Chat.
+        if (sid !== _activeSid) return;
+        _updateContextIndicator();
         // Laeuft gerade eine Anfrage DIESER Sitzung (Rueckwechsel waehrend Streaming):
         // bisher gepufferten Antwort-Text als Streaming-Bubble fortsetzen.
         if (agentRunning && _runSid === sid && _lastBotResp) {
@@ -3805,15 +3812,22 @@
     }
     async function _restoreHistory() {
         // Sichtbares Transkript der AKTIVEN Sitzung laden und die Anzeige ersetzen.
+        // Kennung und Generation werden JETZT gemerkt: wechselt der Benutzer
+        // waehrend eines await den Chat, ist dieser Lauf ueberholt und darf
+        // nichts mehr setzen (sonst bekaeme der neue Chat Transkript,
+        // Wissens-/SQL-Auswahl und Denktiefe des alten).
+        const sid = _activeSid;
+        const gen = ++_restoreGen;
         messagesEl.innerHTML = '';
         currentBotBubble = null;
         let _sdata = null;
         _sensBandZeigen();
-        if (_istSensibel(_activeSid)) {
+        if (_istSensibel(sid)) {
             // Kein Serverabruf: die Sitzung gibt es dort nicht.
-            _chatHistory = _sensChats.get(_activeSid).history || [];
+            _chatHistory = _sensChats.get(sid).history || [];
         } else {
-            if (_activeSid) _sdata = await _csGet(_activeSid);
+            if (sid) _sdata = await _csGet(sid);
+            if (gen !== _restoreGen || sid !== _activeSid) return;
             _chatHistory = (_sdata && _sdata.transcript) || [];
         }
         // Wissensgruppen-Auswahl dieser Sitzung wiederherstellen.
@@ -3827,7 +3841,11 @@
         //    dagegen nur einen Klick – die harmlosere Halbfehlerstellung.
         if (_kbFilter) {
             if (_sdata && _sdata.kb_groups_set) _kbFilter.setSelection(_sdata.kb_groups);
-            else if (_chatHistory.length === 0) _kbFilter.setSelection(await _kbDefAlsAuswahl());
+            else if (_chatHistory.length === 0) {
+                const _kbDef = await _kbDefAlsAuswahl();
+                if (gen !== _restoreGen || sid !== _activeSid) return;
+                _kbFilter.setSelection(_kbDef);
+            }
             else _kbFilter.setSelection(null);
         }
         // SQL-Schemata: gespeicherte Auswahl der Sitzung; ein FRISCHER Chat
@@ -3838,13 +3856,17 @@
         if (_sqlFilter) {
             const _sqGes = (_sdata && Array.isArray(_sdata.sql_schemata)) ? _sdata.sql_schemata : [];
             if (_sdata && (_sdata.sql_schemata_set || _sqGes.length)) _sqlFilter.setSelection(_sqGes);
-            else if (_chatHistory.length === 0) _sqlFilter.setSelection(await _sqlDefLaden());
+            else if (_chatHistory.length === 0) {
+                const _sqlDef = await _sqlDefLaden();
+                if (gen !== _restoreGen || sid !== _activeSid) return;
+                _sqlFilter.setSelection(_sqlDef);
+            }
             else _sqlFilter.setSelection([]);
         }
         // Gewaehltes KI-Profil dieser Sitzung wiederherstellen + aktivieren
         if (_profSel && _sdata && _sdata.profile_id) _profSel.setSelected(_sdata.profile_id, { activate: true });
         // Denktiefe dieses Chats (oder die Vorgabe des Benutzers) in den Pulldown.
-        if (window.JarvisDenktiefe) window.JarvisDenktiefe.sitzung(_activeSid, _sdata);
+        if (window.JarvisDenktiefe) window.JarvisDenktiefe.sitzung(sid, _sdata);
         if (_chatHistory.length === 0) {
             // Willkommensnachricht (wie im Ausgangszustand)
             messagesEl.innerHTML = '<div class="welcome-msg">'

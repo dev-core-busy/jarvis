@@ -12,6 +12,8 @@
  *  [4] chat.js: _auswahlMitgeben haengt die Stufe an (AUSGEFUEHRT, nicht
  *      gelesen); _restoreHistory reicht die Sitzung weiter, und zwar VOR dem
  *      fruehen Ausstieg fuer leere Chats.
+ *  [4b] Wettlauf beim Chatwechsel (Befund 10): _restoreHistory AUSGEFUEHRT,
+ *      A antwortet nach B – B behaelt Denktiefe, Auswahl und Transkript.
  *  [5] i18n: jeder dt.-Schluessel in DE und EN.
  *
  *   node tests/test_denktiefe_chat_ui.js
@@ -336,6 +338,10 @@ async function main() {
         if (!n || typeof n !== 'object') return;
         if (n.type === 'ReturnStatement' && n.start < ersterAusstieg) ersterAusstieg = n.start;
         if (n !== fRest && /Function/.test(n.type)) return;
+        // Ausstieg eines UEBERHOLTEN Laufs (Generationsschutz, Befund 10) zaehlt
+        // nicht: dort setzt der neuere Lauf die Denktiefe.
+        if (n.type === 'IfStatement' && n.consequent.type === 'ReturnStatement'
+            && /\b_restoreGen\b/.test(CHATJS.slice(n.test.start, n.test.end))) return;
         for (const k in n) {
             const v = n[k];
             if (Array.isArray(v)) v.forEach(lauf);
@@ -345,7 +351,117 @@ async function main() {
     check('⚠ ... und zwar VOR dem ersten return (leere Chats steigen frueh aus)',
           sitz.length === 1 && sitz[0].start < ersterAusstieg, sitz.length ? sitz[0].start + ' / ' + ersterAusstieg : '-');
     const argQ = sitz.length ? CHATJS.slice(sitz[0].arguments[0].start, sitz[0].arguments[sitz[0].arguments.length - 1].end) : '';
-    check('mit aktiver Sitzung und ihren Daten', argQ.replace(/\s/g, '') === '_activeSid,_sdata', argQ);
+    check('mit der beim Start gemerkten Sitzung und ihren Daten', argQ.replace(/\s/g, '') === 'sid,_sdata', argQ);
+
+    // ── [4b] Wettlauf beim Chatwechsel (Befund 10) ──────────────────────
+    // _restoreHistory AUSGEFUEHRT: A antwortet verzoegert, B ist schneller.
+    // Ohne Generationsschutz gab A dem dann aktiven B Denktiefe, Wissens-/
+    // SQL-Auswahl und Transkript.
+    section('[4b] Wettlauf beim Chatwechsel (ausgefuehrt)');
+    const QREST = CHATJS.slice(fRest.start, fRest.end);
+    async function rennbahn(daten, verz) {
+        // verz: Menge der Abrufe, die fuer Sitzung 'A' von Hand geloest werden
+        // ('csGet' | 'kbDef' | 'sqlDef').
+        const w = seite('<div id="msgs"></div>' + zeile, { '/api/chat/denktiefe GET': { ok: true, wert: '' } });
+        w.eval(MODUL);
+        const st = { kb: 'unberuehrt', sql: 'unberuehrt', offen: [] };
+        let H = null;
+        await w.JarvisDenktiefe.init({ token: function () { return 't'; },
+            aktiveSid: function () { return H ? H.sid() : null; }, sensibel: function () { return false; } });
+        function warteAuf(art, wert) {
+            if (H.sid() === 'A' && verz.indexOf(art) >= 0) {
+                return new Promise(function (r) { st.offen.push(function () { r(wert); }); });
+            }
+            return Promise.resolve(wert);
+        }
+        const bau = new Function('window', 'document', 'st', 'daten', 'warteAuf',
+            'var messagesEl = document.getElementById("msgs"), currentBotBubble = null, lastDate = "";\n' +
+            'var _chatHistory = [], _activeSid = null, _restoreGen = 0, _sensChats = new Map(), _profSel = null;\n' +
+            'function _sensBandZeigen() {} function _istSensibel() { return false; }\n' +
+            'function _csGet(s) { return warteAuf("csGet", JSON.parse(JSON.stringify(daten[s]))); }\n' +
+            'function _kbDefAlsAuswahl() { return warteAuf("kbDef", ["vorgabe-" + _activeSid]); }\n' +
+            'function _sqlDefLaden() { return warteAuf("sqlDef", ["schema-" + _activeSid]); }\n' +
+            'var _kbFilter = { setSelection: function (v) { st.kb = v; } };\n' +
+            'var _sqlFilter = { setSelection: function (v) { st.sql = v; } };\n' +
+            'function removeWelcome() {} function _dateLabel(d) { return d; } function scrollToBottom() {}\n' +
+            'function _renderWelcomeCard() { return document.createElement("div"); }\n' +
+            'function _addHistoryBubble() { var d = document.createElement("div"); d.className = "blase";\n' +
+            '  messagesEl.appendChild(d); }\n' +
+            'function escapeHtml(t) { return String(t); }\n' +
+            QREST + '\nreturn { lauf: _restoreHistory, sid: function () { return _activeSid; },\n' +
+            '  wechsel: function (s) { _activeSid = s; }, verlauf: function () { return _chatHistory; } };');
+        H = bau(w, w.document, st, daten, warteAuf);
+        return { w: w, H: H, st: st, D: w.JarvisDenktiefe };
+    }
+    // A: gespeicherte Stufe max + eigene Auswahl; B: Stufe low + eigene Auswahl.
+    const DAT = {
+        A: { transcript: [{ role: 'user', text: 'a' }], denktiefe: 'max', denktiefe_set: true,
+             kb_groups: ['gA'], kb_groups_set: true, sql_schemata: ['sA'], sql_schemata_set: true },
+        B: { transcript: [{ role: 'user', text: 'b' }], denktiefe: 'low', denktiefe_set: true,
+             kb_groups: ['gB'], kb_groups_set: true, sql_schemata: ['sB'], sql_schemata_set: true },
+    };
+    let r = await rennbahn(DAT, []);
+    r.H.wechsel('A');
+    await r.H.lauf();
+    check('Positivkontrolle: ohne Wettlauf bekommt A seine Daten',
+          r.D.wert() === 'max' && JSON.stringify(r.st.kb) === '["gA"]' && JSON.stringify(r.st.sql) === '["sA"]'
+          && r.H.verlauf().length === 1 && r.H.verlauf()[0].text === 'a',
+          r.D.wert() + ' ' + JSON.stringify(r.st));
+
+    async function wettlauf(daten, verz) {
+        const r = await rennbahn(daten, verz);
+        r.H.wechsel('A');
+        const pA = r.H.lauf();
+        await warte(5);
+        if (!r.st.offen.length) abbruch('Rennbahn: Abruf fuer A wurde nicht angehalten (' + verz + ')');
+        r.H.wechsel('B');
+        await r.H.lauf();
+        r.st.offen.splice(0).forEach(function (f) { f(); });
+        await pA;
+        await warte(5);
+        return r;
+    }
+    r = await wettlauf(DAT, ['csGet']);
+    check('⚠ A antwortet nach B: B behaelt seine Denktiefe', r.D.wert() === 'low', r.D.wert());
+    check('⚠ ... seine Wissens- und SQL-Auswahl',
+          JSON.stringify(r.st.kb) === '["gB"]' && JSON.stringify(r.st.sql) === '["sB"]', JSON.stringify(r.st));
+    check('⚠ ... und sein Transkript', r.H.verlauf().length === 1 && r.H.verlauf()[0].text === 'b',
+          JSON.stringify(r.H.verlauf()));
+    // A -> B -> A: der erste (ueberholte) Lauf von A antwortet zuletzt. Die
+    // Kennung stimmt wieder – nur die Generation erkennt ihn; sonst zeichnet
+    // er das Transkript ein zweites Mal.
+    r = await rennbahn(DAT, ['csGet']);
+    r.H.wechsel('A'); const pA1 = r.H.lauf(); await warte(5);
+    r.H.wechsel('B'); await r.H.lauf();
+    r.H.wechsel('A'); const pA2 = r.H.lauf(); await warte(5);
+    if (r.st.offen.length !== 2) abbruch('Rennbahn A->B->A: erwartet 2 angehaltene Abrufe, ' + r.st.offen.length);
+    r.st.offen.pop()();  await pA2; await warte(5);
+    r.st.offen.pop()();  await pA1; await warte(5);
+    const blasen = r.w.document.querySelectorAll('#msgs .blase').length;
+    check('⚠ A -> B -> A: der ueberholte erste Lauf zeichnet nicht ein zweites Mal', blasen === 1, blasen + ' Blasen');
+    // A ist ein FRISCHER Chat (Vorauswahl wird nachgeladen), B hat Gespeichertes.
+    const FRISCH = { A: { transcript: [], denktiefe: 'max', denktiefe_set: true }, B: DAT.B };
+    r = await wettlauf(FRISCH, ['kbDef']);
+    check('⚠ Vorauswahl Wissen fuer A kommt nach B: B behaelt seine Auswahl',
+          JSON.stringify(r.st.kb) === '["gB"]' && r.D.wert() === 'low', r.D.wert() + ' ' + JSON.stringify(r.st));
+    r = await wettlauf(FRISCH, ['sqlDef']);
+    check('⚠ Vorauswahl SQL fuer A kommt nach B: B behaelt seine Schemata',
+          JSON.stringify(r.st.sql) === '["sB"]' && r.D.wert() === 'low', r.D.wert() + ' ' + JSON.stringify(r.st));
+
+    // _switchSession: nach dem await nur weiter, wenn der Chat noch aktiv ist
+    // (sonst landete die Streaming-Bubble von A im Chat B).
+    const fSw = funktion('_switchSession');
+    let swSchutz = false;
+    if (fSw) {
+        const k = fSw.body.body;
+        k.forEach(function (st2, i) {
+            const t = CHATJS.slice(st2.start, st2.end);
+            if (/^await _restoreHistory\(\)/.test(t) && k[i + 1] && k[i + 1].type === 'IfStatement'
+                && CHATJS.slice(k[i + 1].test.start, k[i + 1].test.end).replace(/\s/g, '') === 'sid!==_activeSid'
+                && k[i + 1].consequent.type === 'ReturnStatement') swSchutz = true;
+        });
+    }
+    check('_switchSession bricht nach dem Laden ab, wenn inzwischen gewechselt wurde', swSchutz);
 
     const inits = aufrufe(BAUM, 'JarvisDenktiefe', 'init');
     const initArg = inits.length === 1 ? inits[0].arguments[0] : null;

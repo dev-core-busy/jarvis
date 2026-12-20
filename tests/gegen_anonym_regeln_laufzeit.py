@@ -65,6 +65,17 @@ PROBEN = [
      'r"|(?<![\\w\\-])eyJ', 'r"|(?<![\\w\\-=(])eyJ'),
     ("Rueckschau der Anrede verschluckt den Doppelpunkt", REGELN,
      'Mr\\.|Mrs\\.|Ms\\.)(?:\\s*:)?\\s+"', 'Mr\\.|Mrs\\.|Ms\\.)\\s+"'),
+    # Befund 8/9 (2026-12-20)
+    ("Mindestlaenge groesser als das kuerzeste Muster", REGELN,
+     '        return max(0, min(breiten + [len("|") + len("---") + 3, len("-----BEGIN ")]))\n',
+     "        return 12\n"),
+    ("Mindestlaenge im dlp zu gross", "backend/dlp.py",
+     '_MIN_TEXT = min(MIN_LAENGE, FORM_MIN, getattr(_regeln, "GEHEIMNIS_MIN_LAENGE", 0))\n',
+     "_MIN_TEXT = 7\n"),
+    ("Geheimnis-Muster fehlt in _GEHEIM_RX", REGELN,
+     "_GEHEIM_RX = (_GEHEIM_PRAEFIX, _GEHEIM_SCHLUESSEL,", "_GEHEIM_RX = (_GEHEIM_PRAEFIX,"),
+    ("Ziffern-Ausnahme fuer jedes Stichwort", REGELN,
+     "text[m.start():m.start() + len(_ZAHL_ALS_MENGE)].lower() == _ZAHL_ALS_MENGE\n            and ", ""),
 ]
 
 KOPIEREN = ["backend/__init__.py", "backend/anonym_regeln.py", "backend/dlp.py",

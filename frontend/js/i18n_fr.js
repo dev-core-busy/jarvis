@@ -5467,6 +5467,8 @@ _I18N.fr = {
     "bestaetigung.wz.windows_desktop": "Exécuter sur votre PC Windows",
     "bestaetigung.wz.android_desktop": "Exécuter sur votre appareil Android",
     "bestaetigung.wz.desktop_control": "Lancer un programme ou saisir du texte sur le bureau du serveur",
+    "bestaetigung.wz.write_clipboard": "Placer du texte dans le presse-papiers du bureau du serveur",
+    "bestaetigung.wz.browser_control": "Saisir une adresse ou une recherche dans le navigateur du bureau du serveur",
     "bestaetigung.klasse.nach_mail": "Un e-mail a été lu dans cette conversation. {marke} demande donc confirmation avant toute action qui modifie quelque chose : la demande pourrait venir de l'e-mail et non de vous.",
     "bestaetigung.wz.memory_manage.nach_mail": "Enregistrer durablement dans la mémoire",
     "bestaetigung.wz.email_entwurf.nach_mail": "Créer un brouillon d'e-mail",

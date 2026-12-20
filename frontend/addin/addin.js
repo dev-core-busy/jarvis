@@ -92,6 +92,9 @@
                              // ausserhalb liegen: `zeichneNachricht()` baut
                              // den Reiter bei jedem Statuslauf und bei jedem
                              // Sprachwechsel neu auf.
+    var _replyHinweis = '';  // Hinweis zu "Antwort vorschlagen" (getippt oder
+                             // diktiert) – gespiegelt, weil `zeichneNachricht()`
+                             // das Feld bei jedem Neuzeichnen neu anlegt.
     var _vorschlag = null;   // {text, an, betreff} – Antwort-Vorschlag,
                              // solange er nicht gesendet/verworfen ist
     // Auswertungs-Vorlagen (/api/email/vorlagen, gepflegt in der Kachel
@@ -1247,7 +1250,8 @@
                 '<label for="ad-reply-hint">' + esc(T('addin.reply_hint_label', 'Hinweis (optional)')) + '</label>' +
                 (window.JarvisAddinMikro ? window.JarvisAddinMikro.knopf('ad-reply-hint', 'addin.mic_hint', 'Hinweis sprechen') : '') +
                 '</div>' +
-                '<input type="text" id="ad-reply-hint" data-tabfill placeholder="' +
+                '<input type="text" id="ad-reply-hint" data-tabfill value="' + esc(_replyHinweis) +
+                '" placeholder="' +
                 esc(T('addin.reply_hint_ph', 'z. B. freundlich absagen, Termin bestätigen')) +
                 '"></div>');
             // Dreieck (wie beim Auswerten und im Jira-Add-in) direkt vor dem Satz.
@@ -1303,6 +1307,14 @@
         if (window.JarvisAddinPostfach) window.JarvisAddinPostfach.verlaufBinden();
         if ($('ad-run-msg')) $('ad-run-msg').addEventListener('click', verarbeiteNachricht);
         if ($('ad-reply-make')) $('ad-reply-make').addEventListener('click', antwortVorschlagen);
+        if ($('ad-reply-hint')) {
+            // Spiegeln (auch das Diktat: mikro.js feuert `input`) – sonst ist der
+            // Hinweis beim naechsten Neuzeichnen weg (Statuslauf, Sprachwechsel,
+            // Ende einer Auswertung).
+            $('ad-reply-hint').addEventListener('input', function () {
+                _replyHinweis = this.value;
+            });
+        }
         if (window.JarvisAddinMikro) window.JarvisAddinMikro.binden('ad-reply-hint', 'ad-reply-status', 'addin.mic_hint', 'Hinweis sprechen');
         if ($('ad-reply-stil')) {
             $('ad-reply-stil').addEventListener('change', function () {
@@ -1390,6 +1402,8 @@
                                antwort: d.antwort || '', antwort_hinweis: d.antwort_hinweis || '',
                                wissen: d.wissen === true,
                                wissen_suchen: Number(d.wissen_suchen) || 0 };
+                // Verbraucht: der naechste Vorschlag beginnt ohne alten Hinweis.
+                _replyHinweis = '';
                 zeichneNachricht();
                 melde('ad-reply-status', '');
             })

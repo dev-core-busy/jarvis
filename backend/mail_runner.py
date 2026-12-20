@@ -518,13 +518,28 @@ async def _verarbeite_eine(client: MailClient, regel: dict, n, konto, werkzeuge,
     ergebnis, ok = "", True
     t0 = time.time()
     try:
-        ergebnis = await _lauf_fuer_nachricht(regel, n, konto, werkzeuge, actor)
-        # Ein Lauf, der formal endet aber nichts liefert, ist KEIN Erfolg.
-        # Sonst wird die Nachricht abgehakt, obwohl nichts geschehen ist.
-        if _kein_ergebnis(ergebnis):
-            ok = False
-            print("[Mail] Regel '%s': kein Ergebnis fuer Nachricht von %s"
-                  % (regel.get("name"), n.von), flush=True)
+        # Rumpf ZUERST laden und pruefen (Befund 7, 2026-12-20): hat die
+        # Sichtbarkeitspruefung den Text zurueckgehalten (Pool voll, zu aufwendig,
+        # Q11), laeuft KEINE Regel. Bis dahin lief sie auf leerem Text, meldete
+        # "ok", und die Mail war endgueltig abgehakt – im schlimmsten Fall mit
+        # einer automatischen Antwort auf einen Inhalt, den niemand gelesen hat.
+        # Jetzt zaehlt es als Fehlversuch: die Mail bleibt offen und wird beim
+        # naechsten Durchgang erneut versucht (Grenze MAX_FEHLVERSUCHE wie jeder
+        # andere Fehlschlag).
+        await _rumpf_laden(n, konto)
+        if _text_zurueckgehalten(n):
+            ok, ergebnis = False, ZURUECKGEHALTEN_ERGEBNIS
+            print("[Mail] Regel '%s': Text der Nachricht von %s von der "
+                  "Sichtbarkeitspruefung zurueckgehalten – kein Lauf, Nachricht "
+                  "bleibt offen" % (regel.get("name"), n.von), flush=True)
+        else:
+            ergebnis = await _lauf_fuer_nachricht(regel, n, konto, werkzeuge, actor)
+            # Ein Lauf, der formal endet aber nichts liefert, ist KEIN Erfolg.
+            # Sonst wird die Nachricht abgehakt, obwohl nichts geschehen ist.
+            if _kein_ergebnis(ergebnis):
+                ok = False
+                print("[Mail] Regel '%s': kein Ergebnis fuer Nachricht von %s"
+                      % (regel.get("name"), n.von), flush=True)
     except Exception as e:  # noqa: BLE001
         ok, ergebnis = False, "Regel-Lauf fehlgeschlagen: %s" % e
         print("[Mail] Regel '%s' fehlgeschlagen: %s"
@@ -771,23 +786,67 @@ def _kein_ergebnis(antwort: str) -> bool:
     return "HINWEIS_AN_NUTZER" in t
 
 
+# Ergebnis einer Nachricht, deren Text die Sichtbarkeitspruefung zurueckgehalten
+# hat (Befund 7) – steht im Bericht, im Protokoll und in der Oberflaeche.
+ZURUECKGEHALTEN_ERGEBNIS = (
+    "Nicht bearbeitet: der Text der Nachricht ließ sich gerade nicht auf unsichtbare "
+    "Stellen prüfen und wurde deshalb nicht übernommen. Die Regel lief nicht.")
+
+
+def _text_zurueckgehalten(n) -> bool:
+    """Hat die Sichtbarkeitspruefung den Text dieser Nachricht ZURUECKGEHALTEN?
+
+    ``MailNachricht`` traegt kein eigenes Merkmal dafuer: ``vollstaendig`` ist
+    auch bei einer bloss gekuerzten, sehr grossen Mail False (die soll laufen).
+    Massgeblich ist deshalb der Hinweis aus ``mail_sichtbar.hinweis``: er traegt
+    genau den Satz, den ``mail_sichtbar`` fuer ``zurueckgehalten`` bildet – hier
+    aus derselben Funktion erzeugt, nicht nachgetippt. Eine nur aus Kopfdaten
+    bestehende Nachricht (Liste, nie gelesen) hat keinen Hinweis und gilt nicht
+    als zurueckgehalten.
+    """
+    hinweis = getattr(n, "hinweis", "") or ""
+    if not hinweis:
+        return False
+    from backend import mail_sichtbar  # noqa: PLC0415
+    satz = mail_sichtbar.hinweis(mail_sichtbar.Ergebnis(zurueckgehalten=True))
+    return bool(satz) and satz in hinweis
+
+
+async def _rumpf_laden(n, konto) -> None:
+    """Volltext nachladen: die Liste liefert nur Kopfdaten (EWS holt Rumpf und
+    Anhangsnamen erst auf Anforderung). Ohne das bekaeme das Modell einen
+    leeren Nachrichtentext und wuerde die Regel auf dem Betreff allein
+    bewerten.
+
+    Uebernommen wird alles, was ``_text_setzen`` beim Einlesen bestimmt hat –
+    auch Hinweis, Verborgenes und ``vollstaendig``. Bis 2026-12-20 nur Text und
+    Anhaenge: ob der Text zurueckgehalten war, liess sich danach nicht mehr
+    erkennen (Befund 7), und die Injektionspruefung sah den versteckten Text nie.
+    Schon gelesen (Text, Rohrumpf oder ``vollstaendig``) = nichts zu tun.
+    """
+    if (n.text or getattr(n, "vollstaendig", False)
+            or getattr(n, "roh_html", "") or getattr(n, "roh_text", "")):
+        return
+    try:
+        with MailClient(konto) as c2:
+            voll = await asyncio.to_thread(c2.lesen, n.id, n.ordner)
+        n.text, n.anhaenge = voll.text, voll.anhaenge
+        n.hat_anhaenge = voll.hat_anhaenge
+        for feld in ("hinweis", "verborgen", "vollstaendig", "roh_html", "roh_text"):
+            if hasattr(voll, feld):
+                setattr(n, feld, getattr(voll, feld))
+    except MailFehler as f:
+        n.text = "[Inhalt konnte nicht geladen werden: %s]" % f
+
+
 async def _lauf_fuer_nachricht(regel: dict, n, konto, werkzeuge, actor: dict) -> str:
     """Ein Agentenlauf fuer genau eine Nachricht."""
     global _agent
     from backend.agent import JarvisAgent
 
-    # Volltext nachladen: die Liste liefert nur Kopfdaten (EWS holt Rumpf und
-    # Anhangsnamen erst auf Anforderung). Ohne das bekaeme das Modell einen
-    # leeren Nachrichtentext und wuerde die Regel auf dem Betreff allein
-    # bewerten.
-    if not n.text:
-        try:
-            with MailClient(konto) as c2:
-                voll = await asyncio.to_thread(c2.lesen, n.id, n.ordner)
-            n.text, n.anhaenge = voll.text, voll.anhaenge
-            n.hat_anhaenge = voll.hat_anhaenge
-        except MailFehler as f:
-            n.text = "[Inhalt konnte nicht geladen werden: %s]" % f
+    # Volltext nachladen (``_rumpf_laden``; ``_verarbeite_eine`` hat es schon
+    # getan – ein zweiter Aufruf tut dann nichts).
+    await _rumpf_laden(n, konto)
 
     # Sichtbarkeit VOR dem Lauf: wird der Lauf abgebrochen, steht der Verdacht
     # trotzdem im Protokoll.

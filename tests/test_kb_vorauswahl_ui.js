@@ -553,12 +553,16 @@ const EINTRAEGE = [
     const rh = schneide(CHATJS, 'async function _restoreHistory(');
     check('Positivkontrolle: _restoreHistory geschnitten', rh !== null);
     if (rh) {
-        const zweig = rh.slice(rh.indexOf('if (_kbFilter) {'), rh.indexOf('if (_kbFilter) {') + 600);
+        // Bis zum SQL-Block schneiden (keine feste Zeichenzahl: der Zweig traegt
+        // seit Befund 10 den Generationsschutz nach dem await).
+        const zweig = rh.slice(rh.indexOf('if (_kbFilter) {'),
+                               rh.indexOf('if (_sqlFilter) {') > 0 ? rh.indexOf('if (_sqlFilter) {') : rh.indexOf('if (_kbFilter) {') + 900);
         check('gespeicherte Sitzungs-Auswahl hat Vorrang',
               /kb_groups_set\)\s*_kbFilter\.setSelection\(_sdata\.kb_groups\)/.test(zweig.replace(/\s+/g, ' ').replace(/ /g, ' ')) ||
               /kb_groups_set/.test(zweig) && /_sdata\.kb_groups\)/.test(zweig));
         check('die Vorauswahl wird NUR bei leerem Transkript angewandt',
-              /_chatHistory\.length === 0\)\s*_kbFilter\.setSelection\(await _kbDefAlsAuswahl\(\)\)/.test(zweig.replace(/\s+/g, ' ')),
+              /_chatHistory\.length === 0\)\s*_kbFilter\.setSelection\(await _kbDefAlsAuswahl\(\)\)/.test(zweig.replace(/\s+/g, ' ')) ||
+              /_chatHistory\.length === 0\) \{ const (\w+) = await _kbDefAlsAuswahl\(\); if \([^)]*\) return; _kbFilter\.setSelection\(\1\); \}/.test(zweig.replace(/\s+/g, ' ')),
               zweig.replace(/\s+/g, ' ').slice(0, 240));
         check('eine alte Sitzung MIT Verlauf bleibt bei "alle"',
               /else _kbFilter\.setSelection\(null\)/.test(zweig.replace(/\s+/g, ' ')));

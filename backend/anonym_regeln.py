@@ -315,9 +315,15 @@ def _schluessel_wert_gilt(text: str, m: re.Match) -> bool:
     """Ist der Treffer von ``_GEHEIM_SCHLUESSEL`` ein Wert (und keine Aussage
     oder Spaltenueberschrift)?"""
     t = m.group("t").lower()
-    # Stichwort als Teil eines Bezeichners ("max_token = 4000", "default_pin: 3"):
-    # eine reine Zahl ist dort eine Einstellung, kein Geheimnis.
-    if m.start() > 0 and text[m.start() - 1] == "_" and m.group("w").strip("\"'").isdigit():
+    # Stichwort "token" als Teil eines Bezeichners ("max_token = 4000",
+    # "input_token: 512"): eine reine Zahl ist dort eine Mengenangabe, kein
+    # Geheimnis. NUR fuer "token" (Befund 9, 2026-12-20): bis dahin galt die
+    # Ausnahme fuer JEDES Stichwort, und "db_password=84736251", "MYSQL_PWD=20261218",
+    # "user_pass = 99887766" und "sim_pin: 4711" blieben Klartext. Eine PIN ist
+    # als Zahl gerade ein Geheimnis; "timeout_pass = 300" wird dafuer geschwaerzt
+    # (fail-closed: lieber eine Einstellung zu viel als ein Kennwort zu wenig).
+    if (m.start() > 0 and text[m.start() - 1] == "_" and text[m.start():m.start() + len(_ZAHL_ALS_MENGE)].lower() == _ZAHL_ALS_MENGE
+            and m.group("w").strip("\"'").isdigit()):
         return False
     if t in _AUSSAGE_TRENNER:
         w = m.group("w").rstrip(".,!?:;")
@@ -488,6 +494,35 @@ def _gruppe(m: re.Match) -> tuple[int, int]:
     return m.start(), m.end()
 
 
+# Stichwort, hinter dem eine reine Zahl in einem Bezeichner eine Menge ist (das
+# Muster laesst hinter einem Stichwort keinen Buchstaben/keine Ziffer zu – der
+# Anfang genuegt, ein laengeres Stichwort mit diesem Anfang gibt es nicht)
+_ZAHL_ALS_MENGE = "token"
+
+# Alle Muster der Kategorie "geheimnis" (EINE Liste fuer ``finden`` und die
+# Mindestlaenge darunter).
+_GEHEIM_RX = (_GEHEIM_PRAEFIX, _GEHEIM_SCHLUESSEL, *_SCHALTER_MUSTER, _BEARER, _URL_KENNWORT)
+
+
+def _mindestlaenge() -> int:
+    """Kuerzester Text, in dem ``finden(..., ("geheimnis",))`` etwas finden kann:
+    aus dem Syntaxbaum jedes Musters (``getwidth``) und den Mindestformen der
+    Funktionen (Tabelle: Strich, Trennzeile "---", Wert >= 3; Schluesselblock:
+    Anfangsmarke). Nicht bestimmbar = 0 (dann wird nichts uebersprungen)."""
+    try:
+        try:
+            import re._parser as _sp  # Python >= 3.11
+        except ImportError:  # pragma: no cover
+            import sre_parse as _sp  # type: ignore
+        breiten = [_sp.parse(rx.pattern, rx.flags).getwidth()[0] for rx in _GEHEIM_RX]
+        return max(0, min(breiten + [len("|") + len("---") + 3, len("-----BEGIN ")]))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+GEHEIMNIS_MIN_LAENGE = _mindestlaenge()
+
+
 def finden(text: str, kategorien=KATEGORIEN) -> list[Treffer]:
     """Alle Regeltreffer in ``text`` – nur fuer die eingeschalteten Kategorien,
     ohne Ueberlappungen (siehe ``bereinigen``)."""
@@ -510,7 +545,7 @@ def finden(text: str, kategorien=KATEGORIEN) -> list[Treffer]:
             roh.append(Treffer(a, e, "GEHEIMNIS"))
         for a, e in tabellen_werte(text):
             roh.append(Treffer(a, e, "GEHEIMNIS"))
-        for rx in (_GEHEIM_PRAEFIX, _GEHEIM_SCHLUESSEL, *_SCHALTER_MUSTER, _BEARER, _URL_KENNWORT):
+        for rx in _GEHEIM_RX:
             for m in rx.finditer(text):
                 if rx is _GEHEIM_SCHLUESSEL and not _schluessel_wert_gilt(text, m):
                     continue

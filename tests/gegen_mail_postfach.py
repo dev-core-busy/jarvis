@@ -111,7 +111,17 @@ PROBEN = [
     ("Markierung nicht verlangt", JS, "VERFASSEN_JS",
      "            if (mitAuswahl && !r[3]) {", "            if (false) {"),
     ("Verlauf-Block nicht im Nachrichten-Reiter", JS, "ADDIN_JS",
-     "        if (window.JarvisAddinPostfach) teile.push(window.JarvisAddinPostfach.verlaufBlock());\n", ""),
+     "            if (vl) teile.push(klappBlock('verlauf', T('addin.vl_head', 'Gesprächsverlauf'), vl));\n", ""),
+    # Befund 11 (2026-12-20): Hinweis zu "Antwort vorschlagen" ueberlebt das Neuzeichnen
+    ("Hinweis: Spiegel wird nicht ins Feld gesetzt", JS, "ADDIN_JS",
+     "id=\"ad-reply-hint\" data-tabfill value=\"' + esc(_replyHinweis) +\n                '\" placeholder",
+     "id=\"ad-reply-hint\" data-tabfill value=\"' +\n                '\" placeholder"),
+    ("Hinweis: Eingabe wird nicht gespiegelt", JS, "ADDIN_JS",
+     "                _replyHinweis = this.value;\n", ""),
+    ("Hinweis: Spiegel unmaskiert ins Feld", JS, "ADDIN_JS",
+     "value=\"' + esc(_replyHinweis) +", "value=\"' + _replyHinweis +"),
+    ("Hinweis: nach dem Vorschlag nicht geleert", JS, "ADDIN_JS",
+     "                _replyHinweis = '';\n                zeichneNachricht();\n", "                zeichneNachricht();\n"),
 ]
 
 

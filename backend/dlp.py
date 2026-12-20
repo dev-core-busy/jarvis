@@ -65,6 +65,9 @@ Gefundene Werte werden durch ``MARKE`` ersetzt (geschwaerzt), nicht der ganze
 Vorgang abgebrochen: eine Jira-Antwort ohne das Kennwort ist nuetzlich, eine
 verweigerte nicht. Jede Schwaerzung steht als Metadatum (Kanal, Anzahl, Art –
 NIE der Wert) im Journal (``jarvis-dlp``) und im Sicherheitsprotokoll.
+Trifft ein SERVER-Geheimnis in einer Ausgabe an einen Benutzer, steht das
+zusaetzlich als eigenes Ereignis dort (Kennwort-Orakel, Befund 13 – unten bei
+``_orakel_pruefen``).
 
 WO ES GREIFT (Engstellen, je mit Waechter in tests/test_dlp.py)
 ==============================================================
@@ -196,8 +199,11 @@ def bekannt(wert, eigentuemer=None) -> None:
     w = wert.strip()
     if len(w) < MIN_LAENGE or w.startswith("JGS1:"):
         return
+    global _stand
     e = norm_benutzer(eigentuemer)
     with _lock:
+        if (e, w) not in _bekannt:
+            _stand += 1
         _bekannt[(e, w)] = time.time()
         if len(_bekannt) > MAX_BEKANNT:
             for k, _t in sorted(_bekannt.items(), key=lambda kv: kv[1])[: len(_bekannt) - MAX_BEKANNT]:
@@ -208,6 +214,7 @@ def vergessen(eigentuemer) -> int:
     """Alle angemeldeten Werte dieses Eigentuemers abmelden (Zugang geaendert oder
     geloescht). Ein leerer Eigentuemer tut nichts – Server-Geheimnisse werden so
     nicht abgemeldet. Rueckgabe: Anzahl."""
+    global _stand
     e = norm_benutzer(eigentuemer)
     if not e:
         return 0
@@ -215,15 +222,18 @@ def vergessen(eigentuemer) -> int:
         weg = [k for k in _bekannt if k[0] == e]
         for k in weg:
             _bekannt.pop(k, None)
+        _stand += 1
     return len(weg)
 
 
 def vergessen_alle_eigentuemer() -> int:
     """Alle Werte MIT Eigentuemer abmelden (Zugaenge aller Benutzer entfernt)."""
+    global _stand
     with _lock:
         weg = [k for k in _bekannt if k[0]]
         for k in weg:
             _bekannt.pop(k, None)
+        _stand += 1
     return len(weg)
 
 
@@ -304,22 +314,127 @@ def _settings_werte() -> frozenset:
                     werte.add(e["key"])
     except Exception:  # noqa: BLE001 - ohne Einstellungen bleiben Muster und angemeldete Werte
         pass
-    _settings_cache = (jetzt, frozenset(werte))
+    neu = frozenset(werte)
+    # Gleiche Menge = dasselbe Objekt: der Erkenner-Cache haengt an ihr
+    _settings_cache = (jetzt, _settings_cache[1] if neu == _settings_cache[1] else neu)
     return _settings_cache[1]
 
 
-def _alle_bekannten(betrachter=ALLE) -> list[str]:
-    """Hinterlegte Werte, die fuer diesen Betrachter gelten: Server-Geheimnisse
-    immer, Werte mit Eigentuemer nur fuer ihn selbst (bei ``ALLE``: alle)."""
+# ── Hinterlegte Werte: EIN Erkenner je Betrachter und Stand (Befund 8) ─────────
+# Befund 8 (Review 2026-12-20): ``_alle_bekannten`` lief fuer JEDE Zeichenkette
+# eines JSON-Baums neu (Liste kopieren, filtern, sortieren) und danach je Wert ein
+# ``str.find`` – 1,3 MB JSON mit 2000 Werten kosteten 40 s im Event-Loop. Jetzt:
+# die Werte werden je Aufruf von ``baum``/``schwaerzen``/``enthaelt`` EINMAL
+# bestimmt und als ein vorkompiliertes Muster (Praefixbaum der Werte) durch den
+# ganzen Baum gereicht; das Muster selbst ist ueber den Stand der Anmeldungen
+# gecacht. Getrennt nach Server-Geheimnissen und Werten mit Eigentuemer – nur so
+# laesst sich ein Treffer eines Server-Geheimnisses erkennen (Befund 13, unten).
+_stand = 0                       # zaehlt jede Aenderung der Menge in _bekannt
+_erk_cache: dict = {}            # (Betrachter, Stand, settings-Menge) -> _Erkenner
+_muster_cache: dict = {}         # frozenset(Werte) -> kompiliertes Muster | None
+_CACHE_MAX = 128
+# Werte, ab denen ein Muster nicht mehr gebaut wird (Schutz gegen Riesenmuster);
+# darueber und bei jedem Baufehler gilt der alte Weg je Wert (``_suche_einzeln``).
+MUSTER_MAX_ZEICHEN = 2_000_000
+
+
+class _Erkenner:
+    """Werte fuer EINEN Betrachter: ``server`` (gilt fuer jeden) und ``eigen``
+    (Werte mit Eigentuemer, die fuer ihn gelten) – je Menge, Muster."""
+    __slots__ = ("server", "eigen", "m_server", "m_eigen")
+
+    def __init__(self, server: frozenset, eigen: frozenset):
+        self.server, self.eigen = server, eigen
+        self.m_server = _muster_fuer(server)
+        self.m_eigen = _muster_fuer(eigen)
+
+
+def _baum_bauen(werte) -> dict:
+    wurzel: dict = {}
+    for w in werte:
+        k = wurzel
+        for c in w:
+            k = k.setdefault(c, {})
+        k[""] = True
+    return wurzel
+
+
+def _baum_regex(knoten: dict, letztes: str) -> str:
+    """Regex fuer einen Knoten des Praefixbaums. Laengere Fortsetzungen stehen VOR
+    dem Ende hier – so gewinnt bei gleichem Anfang der laengste Wert, der an einer
+    Wortgrenze endet (wie frueher "laengere zuerst")."""
+    teile = []
+    for c in sorted(k for k in knoten if k):
+        s, k = c, knoten[c]
+        while len(k) == 1 and "" not in k:      # Kette ohne Abzweig zusammenfassen
+            (c2, k), = k.items()
+            s += c2
+        teile.append(re.escape(s) + _baum_regex(k, s[-1]))
+    if "" in knoten:
+        # Endet der Wert mit Buchstabe/Ziffer, darf dahinter keiner stehen
+        teile.append(r"(?![^\W_])" if letztes.isalnum() else "")
+    if len(teile) == 1:
+        return teile[0]
+    return "(?:" + "|".join(teile) + ")"
+
+
+def _muster_fuer(werte: frozenset):
+    """EIN Muster fuer alle Werte (Wortgrenzen wie ``_an_wortgrenze``:
+    ``[^\\W_]`` ist in Python genau ``str.isalnum``). ``None`` = keine Werte,
+    ``False`` = nicht baubar (dann ``_suche_einzeln``)."""
+    if not werte:
+        return None
+    if werte in _muster_cache:
+        return _muster_cache[werte]
+    muster = False                               # False = nicht baubar
+    if sum(len(w) for w in werte) <= MUSTER_MAX_ZEICHEN:
+        try:
+            vorn = [w for w in werte if w[0].isalnum()]
+            sonst = [w for w in werte if not w[0].isalnum()]
+            alt = []
+            if vorn:
+                alt.append(r"(?<![^\W_])" + _baum_regex(_baum_bauen(vorn), ""))
+            if sonst:
+                alt.append(_baum_regex(_baum_bauen(sonst), ""))
+            muster = re.compile("|".join(alt))
+        except (RecursionError, re.error, OverflowError, MemoryError):
+            muster = False
+    if len(_muster_cache) >= _CACHE_MAX:
+        _muster_cache.clear()
+    _muster_cache[werte] = muster
+    return muster
+
+
+def _erkenner(betrachter) -> _Erkenner:
+    """Erkenner fuer diesen Betrachter: Server-Geheimnisse immer, Werte mit
+    Eigentuemer nur fuer ihn selbst (bei ``ALLE``: alle). Gecacht ueber den Stand
+    der Anmeldungen und die (gecachte) settings-Menge."""
+    settings = _settings_werte()
     with _lock:
-        schluessel = list(_bekannt)
+        stand = _stand
+    schluessel = ("\0ALLE" if betrachter is ALLE else betrachter, stand, settings)
+    erk = _erk_cache.get(schluessel)
+    if erk is not None:
+        return erk
+    with _lock:
+        paare = list(_bekannt)
+    server = frozenset({w for e, w in paare if not e} | settings)
     if betrachter is ALLE:
-        werte = {w for _e, w in schluessel}
+        eigen = frozenset({w for e, w in paare if e}) - server
     else:
-        werte = {w for e, w in schluessel if not e or (betrachter and e == betrachter)}
-    werte |= _settings_werte()
-    # Laengere zuerst: ein Wert, der einen anderen enthaelt, wird ganz geschwaerzt
-    return sorted(werte, key=len, reverse=True)
+        eigen = frozenset({w for e, w in paare if e and betrachter and e == betrachter}) - server
+    erk = _Erkenner(server, eigen)
+    if len(_erk_cache) >= _CACHE_MAX:
+        _erk_cache.clear()
+    _erk_cache[schluessel] = erk
+    return erk
+
+
+def _alle_bekannten(betrachter=ALLE) -> list[str]:
+    """Hinterlegte Werte, die fuer diesen Betrachter gelten (laengere zuerst).
+    Nur noch Auskunft – die Suche selbst laeuft ueber ``_erkenner``."""
+    erk = _erkenner(betrachter)
+    return sorted(erk.server | erk.eigen, key=len, reverse=True)
 
 
 def _wortzeichen(c: str) -> bool:
@@ -338,22 +453,58 @@ def _an_wortgrenze(text: str, a: int, e: int) -> bool:
     return True
 
 
-def treffer(text: str, betrachter=None) -> list[tuple[int, int, str]]:
-    """Bereiche (start, ende, art) aller Geheimnisse in ``text``, ueberlappungsfrei.
-    ``betrachter``: wer das Ergebnis sieht (``None`` = aus dem Kontext)."""
-    if not isinstance(text, str) or not text:
-        return []
-    b = _betrachter(betrachter)
-    roh: list[tuple[int, int, str]] = []
-    for w in _alle_bekannten(b):
+def _suche_einzeln(text: str, werte, roh: list) -> int:
+    """Alter Weg (je Wert ``str.find``) – nur, wenn kein Muster baubar war."""
+    n = 0
+    for w in sorted(werte, key=len, reverse=True):
         if w in text:
             i = text.find(w)
             while i >= 0:
+                # Auch ueberlappende Fundstellen ("2#a2#a2" fuer "2#a2") – wie das Muster
                 if _an_wortgrenze(text, i, i + len(w)):
                     roh.append((i, i + len(w), "hinterlegt"))
-                    i = text.find(w, i + len(w))
-                else:
-                    i = text.find(w, i + 1)
+                    n += 1
+                i = text.find(w, i + 1)
+    return n
+
+
+def _suche(text: str, muster, werte, roh: list) -> int:
+    """Alle Fundstellen hinterlegter Werte (auch ueberlappende: nach jedem Fund
+    geht es eine Stelle weiter, ``treffer`` fasst Ueberlappungen zusammen).
+    Rueckgabe: Anzahl."""
+    if not werte:
+        return 0
+    if not muster:
+        return _suche_einzeln(text, werte, roh)
+    n, pos = 0, 0
+    while True:
+        m = muster.search(text, pos)
+        if m is None:
+            return n
+        # Die Wortgrenzen traegt das Muster selbst (``_baum_regex``)
+        a, e = m.span()
+        roh.append((a, e, "hinterlegt"))
+        n += 1
+        pos = a + 1
+
+
+# Kennwort-Sonderzeichen als Vorfilter der Form-Regel: ein Text ohne eines davon
+# hat kein kennwortartiges Wort (``_kennwortartig`` verlangt es) – exakt, nicht
+# geschaetzt. Bewusst ZUSAETZLICH zur Pflicht im Wort: der Filter sieht den ganzen
+# Text, die Pflicht in ``_kennwortartig`` jedes einzelne Wort.
+_FORM_SONDER_RE = re.compile("[" + re.escape("".join(sorted(_FORM_SONDER))) + "]")
+# Kuerzer als das kuerzeste moegliche Geheimnis (hinterlegt, Form, Muster laut
+# Syntaxbaum): nichts zu suchen. Ohne Angabe der Regeln 0 = nichts ueberspringen.
+_MIN_TEXT = min(MIN_LAENGE, FORM_MIN, getattr(_regeln, "GEHEIMNIS_MIN_LAENGE", 0))
+
+
+def _treffer(text: str, b, erk: _Erkenner) -> tuple:
+    """(Bereiche, Anzahl Treffer von Server-Geheimnissen) – ohne Seiteneffekt."""
+    if len(text) < _MIN_TEXT:
+        return [], 0
+    roh: list[tuple[int, int, str]] = []
+    n_server = _suche(text, erk.m_server, erk.server, roh)
+    _suche(text, erk.m_eigen, erk.eigen, roh)
     for t in _regeln.finden(text, ("geheimnis",)):
         wert = text[t.start:t.ende]
         # "[" ist Platzhalter: auch eine schon geschwaerzte Stelle ("Kennwort: [Kennwort entfernt]")
@@ -364,8 +515,11 @@ def treffer(text: str, betrachter=None) -> list[tuple[int, int, str]]:
         if _URL_TOKEN.search(text[max(0, t.start - 12):t.start]):
             continue
         roh.append((t.start, t.ende, "muster"))
-    for a, e in _form_treffer(text):
-        roh.append((a, e, "form"))
+    if _FORM_SONDER_RE.search(text):
+        for a, e in _form_treffer(text):
+            roh.append((a, e, "form"))
+    if not roh:
+        return [], n_server
     roh.sort(key=lambda b: (b[0], -(b[1] - b[0])))
     aus: list[tuple[int, int, str]] = []
     for a, e, art in roh:
@@ -374,25 +528,42 @@ def treffer(text: str, betrachter=None) -> list[tuple[int, int, str]]:
                 aus[-1] = (aus[-1][0], e, aus[-1][2])
             continue
         aus.append((a, e, art))
+    return aus, n_server
+
+
+def treffer(text: str, betrachter=None) -> list[tuple[int, int, str]]:
+    """Bereiche (start, ende, art) aller Geheimnisse in ``text``, ueberlappungsfrei.
+    ``betrachter``: wer das Ergebnis sieht (``None`` = aus dem Kontext)."""
+    if not isinstance(text, str) or not text:
+        return []
+    b = _betrachter(betrachter)
+    aus, n_server = _treffer(text, b, _erkenner(b))
+    _orakel_pruefen(b, "pruefung", n_server)
     return aus
 
 
-def schwaerzen(text, kanal: str = "", betrachter=None) -> tuple:
-    """(geschwaerzter Text, Anzahl). Nicht-Text kommt unveraendert zurueck."""
-    if not isinstance(text, str) or not text:
-        return text, 0
-    bereiche = treffer(text, betrachter)
-    if not bereiche:
-        return text, 0
+def _ersetzen(text: str, bereiche) -> str:
     teile, pos = [], 0
     for a, e, _art in bereiche:
         teile.append(text[pos:a])
         teile.append(MARKE)
         pos = e
     teile.append(text[pos:])
+    return "".join(teile)
+
+
+def schwaerzen(text, kanal: str = "", betrachter=None) -> tuple:
+    """(geschwaerzter Text, Anzahl). Nicht-Text kommt unveraendert zurueck."""
+    if not isinstance(text, str) or not text:
+        return text, 0
+    b = _betrachter(betrachter)
+    bereiche, n_server = _treffer(text, b, _erkenner(b))
+    _orakel_pruefen(b, kanal or "text", n_server)
+    if not bereiche:
+        return text, 0
     if kanal:
-        melden(kanal, len(bereiche), sorted({b[2] for b in bereiche}))
-    return "".join(teile), len(bereiche)
+        melden(kanal, len(bereiche), sorted({x[2] for x in bereiche}))
+    return _ersetzen(text, bereiche), len(bereiche)
 
 
 def text(t, kanal: str = "", betrachter=None):
@@ -436,44 +607,65 @@ MAX_TIEFE = 30
 def baum(obj, kanal: str = "", _tiefe: int = 0, betrachter=None):
     """(Kopie mit allen Zeichenketten geschwaerzt, Anzahl) – fuer Werkzeugargumente, JSON.
     Auch die SCHLUESSEL von dicts (Q13: ``{"Kennwort: X": 1}``). Was tiefer als
-    ``MAX_TIEFE`` liegt, wird als Ganzes durch ``MARKE`` ersetzt."""
-    if _tiefe > MAX_TIEFE:
-        if isinstance(obj, (str, dict, list, tuple)):
-            return MARKE, 1
-        return obj, 0
-    if _tiefe == 0:
-        betrachter = _betrachter(betrachter)   # einmal je Baum, nicht je Zeichenkette
-    if isinstance(obj, str):
-        if ist_daten(obj):
-            return obj, 0
-        t, n = schwaerzen(obj, "", betrachter)
-        if n and kanal and _tiefe == 0:
-            melden(kanal, n, ["text"])
-        return t, n
-    if isinstance(obj, dict):
-        neu, n = {}, 0
-        for k, v in obj.items():
-            if isinstance(k, str) and not ist_daten(k):
-                k, m = schwaerzen(k, "", betrachter)
-                n += m
-            neu[k], m = baum(v, "", _tiefe + 1, betrachter)
-            n += m
-    elif isinstance(obj, (list, tuple)):
-        neu_l, n = [], 0
-        for v in obj:
-            x, m = baum(v, "", _tiefe + 1, betrachter)
-            neu_l.append(x)
-            n += m
-        neu = type(obj)(neu_l) if isinstance(obj, tuple) else neu_l
-    else:
-        return obj, 0
-    if n and kanal and _tiefe == 0:
-        melden(kanal, n, ["baum"])
+    ``MAX_TIEFE`` liegt, wird als Ganzes durch ``MARKE`` ersetzt.
+    Betrachter und Erkenner werden EINMAL je Baum bestimmt (Befund 8), gleiche
+    Zeichenketten (Schluessel jeder Zeile einer Liste) nur einmal geprueft."""
+    b = _betrachter(betrachter)
+    zustand = {"erk": _erkenner(b), "b": b, "memo": {}, "server": 0}
+    neu, n = _baum(obj, _tiefe, zustand)
+    _orakel_pruefen(b, kanal or "baum", zustand["server"])
+    if n and kanal:
+        melden(kanal, n, ["text" if isinstance(obj, str) else "baum"])
     return neu, n
 
 
+def _baum_text(s: str, z: dict) -> tuple:
+    memo = z["memo"]
+    if s in memo:
+        return memo[s]
+    if ist_daten(s):
+        erg = (s, 0)
+    else:
+        bereiche, n_server = _treffer(s, z["b"], z["erk"])
+        z["server"] += n_server
+        erg = (_ersetzen(s, bereiche), len(bereiche)) if bereiche else (s, 0)
+    memo[s] = erg
+    return erg
+
+
+def _baum(obj, tiefe: int, z: dict):
+    if tiefe > MAX_TIEFE:
+        if isinstance(obj, (str, dict, list, tuple)):
+            return MARKE, 1
+        return obj, 0
+    if isinstance(obj, str):
+        return _baum_text(obj, z)
+    if isinstance(obj, dict):
+        neu, n = {}, 0
+        for k, v in obj.items():
+            if isinstance(k, str):
+                k, m = _baum_text(k, z)
+                n += m
+            neu[k], m = _baum(v, tiefe + 1, z)
+            n += m
+        return neu, n
+    if isinstance(obj, (list, tuple)):
+        neu_l, n = [], 0
+        for v in obj:
+            x, m = _baum(v, tiefe + 1, z)
+            neu_l.append(x)
+            n += m
+        return (type(obj)(neu_l) if isinstance(obj, tuple) else neu_l), n
+    return obj, 0
+
+
 def enthaelt(t, betrachter=None) -> bool:
-    return bool(isinstance(t, str) and t and treffer(t, betrachter))
+    if not isinstance(t, str) or not t:
+        return False
+    b = _betrachter(betrachter)
+    bereiche, n_server = _treffer(t, b, _erkenner(b))
+    _orakel_pruefen(b, "pruefung", n_server)
+    return bool(bereiche)
 
 
 # ── HTML (ausgehende Mail, Weiterleitung) ───────────────────────────────────
@@ -549,11 +741,110 @@ def melden(kanal: str, anzahl: int, arten) -> None:
         pass
 
 
+# ── Server-Geheimnis im Echo an einen Benutzer (Befund 13) ──────────────────
+# Befund 13 (Review 2026-12-20): Server-Geheimnisse (settings.json, Kennwoerter
+# der Netzwerk-Freigaben) werden fuer JEDEN Betrachter geschwaerzt – richtig, sie
+# koennen in Modell- und Werkzeugausgaben stehen. Damit bleibt aber das Orakel aus
+# Q10a fuer sie offen: wer eine Kandidatenliste ueber eine Route schickt, die
+# Eingaben zurueckgibt, erkennt an der Marke das AD-Bind- oder Freigabe-Kennwort.
+# Die Schwaerzung abzuschalten waere schlimmer (Abfluss). Deshalb ERKENNEN und
+# MELDEN: trifft ein Server-Geheimnis in einer Ausgabe an einen feststellbaren
+# Betrachter (nicht ``ALLE`` – dort sieht kein Benutzer zurueck), steht das als
+# Sicherheitsereignis im Protokoll – je Betrachter hoechstens einmal je
+# ``ORAKEL_FENSTER_S`` mit Zaehler der unterdrueckten. Ab ``ORAKEL_HAEUFUNG``
+# Ausgaben im Fenster zusaetzlich als WEICHER Verstoss (``escalate=False``: in der
+# Oberflaeche sichtbar, sperrt NIE und zaehlt nicht zur Auto-Sperre) – ein
+# Administrator kann sich ein Server-Geheimnis rechtmaessig ansehen, und eine
+# Kontosperre aus einer Schwaerzung waere ein Weg, fremde Konten zu sperren.
+# Nur Metadaten: Betrachter, Kanal, Anzahl, Art – NIE der Wert, nie ein Hash.
+# Admin-Merkmal: ueber ``wissen_rechte.ist_admin`` (von main.py eingerichtet,
+# fail-closed), nur aus ``sys.modules`` – dlp importiert main.py nie; ohne
+# Einrichtung steht ``admin: None``. Gemeldet wird fuer Admins trotzdem (sichtbar
+# gekennzeichnet), eskaliert nur fuer Nicht-Admins.
+ORAKEL_FENSTER_S = 600.0
+ORAKEL_HAEUFUNG = 3
+_orakel: dict = {}      # Betrachter -> {"start", "ausgaben", "treffer", "gemeldet", "unterdrueckt", "eskaliert"}
+
+
+def _ist_admin(betrachter: str):
+    """True/False laut wissen_rechte, None = nicht feststellbar."""
+    try:
+        import sys as _sys
+        wr = _sys.modules.get("backend.wissen_rechte")
+        if wr is None or not wr.eingerichtet():
+            return None
+        return bool(wr.ist_admin(betrachter))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _orakel_pruefen(b, kanal: str, n_server: int) -> None:
+    """Treffer von Server-Geheimnissen in EINER Ausgabe an Betrachter ``b``
+    vermerken (gedrosselt). ``ALLE`` = kein Benutzer sieht zurueck: nichts."""
+    if not n_server or b is ALLE:
+        return
+    wer = str(b or "")
+    jetzt = time.monotonic()
+    melden_jetzt = eskalieren = False
+    with _lock:
+        z = _orakel.get(wer)
+        if z is None:
+            z = {"start": jetzt, "ausgaben": 0, "treffer": 0, "gemeldet": None,
+                 "unterdrueckt": 0, "eskaliert": False}
+            _orakel[wer] = z
+            if len(_orakel) > 1000:      # Speicher begrenzen: aelteste Fenster weg
+                for k in sorted(_orakel, key=lambda k: _orakel[k]["start"])[:500]:
+                    if k != wer:
+                        _orakel.pop(k, None)
+        elif jetzt - z["start"] > ORAKEL_FENSTER_S:
+            # Neues Fenster fuer die Haeufung; der Zaehler der unterdrueckten
+            # Ausgaben bleibt bis zur naechsten Meldung stehen
+            z.update(start=jetzt, ausgaben=0, treffer=0, eskaliert=False)
+        z["ausgaben"] += 1
+        z["treffer"] += n_server
+        if z["gemeldet"] is None or jetzt - z["gemeldet"] >= ORAKEL_FENSTER_S:
+            melden_jetzt = True
+            unterdrueckt, z["unterdrueckt"], z["gemeldet"] = z["unterdrueckt"], 0, jetzt
+        else:
+            z["unterdrueckt"] += 1
+        if z["ausgaben"] >= ORAKEL_HAEUFUNG and not z["eskaliert"]:
+            eskalieren, z["eskaliert"] = True, True
+        ausgaben, gesamt = z["ausgaben"], z["treffer"]
+    if not (melden_jetzt or eskalieren):
+        return
+    admin = _ist_admin(wer) if wer else False
+    try:
+        from backend import sicherheits_log
+        sicherheits_log.ereignis(
+            "dlp_server_geheimnis_echo", benutzer=wer or "(nicht angemeldet)",
+            ergebnis="haeufung" if eskalieren else "vermerkt", kanal=str(kanal)[:80],
+            anzahl=n_server, geheimnis_art="server", ausgaben_im_fenster=ausgaben,
+            treffer_im_fenster=gesamt, unterdrueckt=unterdrueckt if melden_jetzt else None,
+            admin=admin)
+    except Exception:  # noqa: BLE001 - die Schwaerzung haengt nicht am Protokoll
+        pass
+    if eskalieren and admin is not True:
+        try:
+            import sys as _sys
+            sg = _sys.modules.get("backend.security_guard")
+            if sg is not None:
+                sg.record_violation(wer or "(nicht angemeldet)", str(kanal)[:80], "dlp-orakel",
+                                    detail="%d Ausgaben mit Server-Geheimnis in %d min"
+                                    % (ausgaben, int(ORAKEL_FENSTER_S // 60)),
+                                    escalate=False, marke="dlp:server-geheimnis")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _zuruecksetzen_fuer_test() -> None:
-    global _settings_cache
+    global _settings_cache, _stand
     with _lock:
         _bekannt.clear()
         _letzte_meldung.clear()
+        _orakel.clear()
+        _stand += 1
+    _erk_cache.clear()
+    _muster_cache.clear()
     _settings_cache = (0.0, frozenset())
 
 
@@ -571,9 +862,18 @@ AUSNAHMEN_HTTP = re.compile(
 # Bis ANTWORT_MAX wird im Event-Loop geschwaerzt, darueber in einem Thread (der
 # Loop bleibt fuer andere Anfragen frei). Ueber ANTWORT_HART wird die Antwort
 # zurueckgehalten (Q13: vorher ging alles ueber 8 MB ungeprueft hinaus).
-ANTWORT_MAX = 8 * 1024 * 1024
+# Befund 8 (2026-12-20): bis dahin 8 MB – eine Antwort von 1,3 MB hielt den Loop
+# ueber eine Sekunde (mit 2000 hinterlegten Werten 40 s) fuer ALLE Benutzer an.
+# Die Schwaerzung kostet grob linear in der Groesse; unter 64 KB bleibt sie im
+# Loop bei wenigen Millisekunden, darueber zahlt sich der Thread-Wechsel aus.
+ANTWORT_MAX = 64 * 1024
 ANTWORT_HART = 64 * 1024 * 1024
 ZURUECKGEHALTEN = "Antwort zurückgehalten (Data Loss Protection)."
+
+
+def _pfad_kurz(pfad: str) -> str:
+    """Pfad fuers Protokoll: Kennungen und Zahlen durch "…" ersetzt."""
+    return re.sub(r"/[0-9a-f-]{8,}|/\d+", "/…", str(pfad or ""))[:80]
 
 
 def http_pfad_pruefen(pfad: str) -> bool:
@@ -589,8 +889,11 @@ def antwort(roh: bytes, pfad: str = "", betrachter=None):
         daten = json.loads(roh)
     except (ValueError, UnicodeDecodeError):
         return None
-    neu, n = baum(daten, betrachter=betrachter)
+    b = _betrachter(betrachter)
+    z = {"erk": _erkenner(b), "b": b, "memo": {}, "server": 0}
+    neu, n = _baum(daten, 0, z)
+    _orakel_pruefen(b, "http:" + _pfad_kurz(pfad), z["server"])
     if not n:
         return None
-    melden("http:" + re.sub(r"/[0-9a-f-]{8,}|/\d+", "/…", pfad)[:80], n, ["antwort"])
+    melden("http:" + _pfad_kurz(pfad), n, ["antwort"])
     return json.dumps(neu, ensure_ascii=False).encode("utf-8")

@@ -3078,6 +3078,12 @@
    "en": "Unknown reasoning depth.",
    "fr": "Profondeur de réflexion inconnue.",
    "nl": "Onbekende denkdiepte."
+  },
+  {
+   "de": "Zu viele Verbindungstests mit geänderten Zugangsdaten. Bitte in {w1} Minuten erneut versuchen.",
+   "en": "Too many connection tests with changed credentials. Please try again in {w1} minutes.",
+   "fr": "Trop de tests de connexion avec des identifiants modifiés. Veuillez réessayer dans {w1} minutes.",
+   "nl": "Te veel verbindingstests met gewijzigde aanmeldgegevens. Probeer het over {w1} minuten opnieuw."
   }
  ]
 }

@@ -91,6 +91,12 @@
             t.push('<p class="ad-hint">' + esc(T('addin.pf_cut', '{n} weitere Nachrichten wurden nicht mit ausgewertet.')
                 .replace('{n}', String(e.weggelassen))) + '</p>');
         }
+        if (e.zurueckgehalten) {
+            // Server liess Nachrichten mit zurueckgehaltenem Text weg (Ueberlast
+            // oder zu aufwendig) – sie fehlen im Ergebnis, das muss sichtbar sein.
+            t.push('<p class="ad-hint">' + esc(T('addin.pf_withheld', '{n} Nachrichten konnten gerade nicht gelesen werden (Server ausgelastet oder Nachricht zu aufwendig) und fehlen in der Auswertung – bitte gleich erneut versuchen.')
+                .replace('{n}', String(e.zurueckgehalten))) + '</p>');
+        }
         if (e.quellen && e.quellen.length) {
             t.push('<details class="ad-pf-quellen"><summary>' + esc(T('addin.pf_sources', 'Quellen')) +
                 ' (' + e.quellen.length + ')</summary><ol>' + e.quellen.map(function (q) {
@@ -193,7 +199,7 @@
             A.melde('ad-vl-status', T('addin.vl_working', 'Lese das Gespräch und werte es aus…'), 'laeuft');
             verlaufAuswerten(cid).then(function (d) {
                 _laeuft = false;
-                _verlauf = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen,
+                _verlauf = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen, zurueckgehalten: d.zurueckgehalten,
                     titel: T('addin.vl_done', '{n} Nachrichten ausgewertet.').replace('{n}', String(d.anzahl || 0)) };
                 A.neuZeichnen();
             }).catch(function (e) {
@@ -433,7 +439,7 @@
         A.melde('ad-pf-status', T('addin.pf_eval_working', 'Lese {n} Nachrichten und werte sie aus…').replace('{n}', String(ids.length)), 'laeuft');
         auswertenMit(ids, art, extra).then(function (d) {
             beschaeftigt(knopf, false);
-            _ergebnis = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen,
+            _ergebnis = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen, zurueckgehalten: d.zurueckgehalten,
                 titel: T('addin.pf_eval_done', '{n} Nachrichten ausgewertet.').replace('{n}', String(d.anzahl || 0)) };
             zeichne();
         }).catch(function (e) {
@@ -473,7 +479,7 @@
         A.melde('ad-nv-status', T('addin.vl_working', 'Lese das Gespräch und werte es aus…'), 'laeuft');
         verlaufAuswerten(g.gespraech).then(function (d) {
             beschaeftigt(knopf, false);
-            _ergebnis = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen,
+            _ergebnis = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen, zurueckgehalten: d.zurueckgehalten,
                 titel: T('addin.vl_head', 'Gesprächsverlauf') + ': ' + (g.betreff || '') };
             zeichne();
             A.melde('ad-nv-status', '');
@@ -491,7 +497,7 @@
         A.melde('ad-nv-status', T('addin.pf_eval_working', 'Lese {n} Nachrichten und werte sie aus…').replace('{n}', String(ids.length)), 'laeuft');
         auswertenMit(ids, 'ueberblick').then(function (d) {
             beschaeftigt(knopf, false);
-            _ergebnis = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen,
+            _ergebnis = { text: d.text, quellen: d.quellen, weggelassen: d.weggelassen, zurueckgehalten: d.zurueckgehalten,
                 titel: T('addin.nv_overview', 'Überblick über diese Gespräche') };
             zeichne();
             A.melde('ad-nv-status', '');

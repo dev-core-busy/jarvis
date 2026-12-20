@@ -1275,15 +1275,27 @@ AUSGELASTET_TEXT = ("Gerade werden zu viele Nachrichten geprüft. Bitte in einem
                     "erneut versuchen.")
 
 
+class PruefungAusgelastet(MailFehler):
+    """Warteschlange der Sichtbarkeitspruefung voll. ``grund`` wie
+    ``mail_sichtbar.Ausgelastet``: ``voll`` (der Engpass gehoert allen -> die
+    Endpunkte antworten 503) oder ``benutzer`` (dieser Benutzer hat schon
+    JE_BENUTZER Auftraege offen -> 429). Eigene Klasse, damit der Status am TYP
+    haengt, nicht am Meldungstext (2026-12-20, vorher immer 400)."""
+
+    def __init__(self, grund: str):
+        super().__init__(AUSGELASTET_TEXT, "grenze")
+        self.grund = grund if grund in ("voll", "benutzer") else "voll"
+
+
 async def addin_pruefen(fn, arg, user: str):
     """``fn(arg)`` – vom Add-in gelieferte Nachricht(en) einlesen samt
     Sichtbarkeitspruefung – im eigenen Pool von ``mail_sichtbar`` mit Budget und
-    Grenze je Benutzer (Q11). Volle Warteschlange = ``MailFehler`` (grenze)."""
+    Grenze je Benutzer (Q11). Volle Warteschlange = ``PruefungAusgelastet``."""
     from backend import mail_sichtbar  # noqa: PLC0415
     try:
         return await mail_sichtbar.ausfuehren(fn, arg, benutzer=user)
     except mail_sichtbar.Ausgelastet as e:
-        raise MailFehler(AUSGELASTET_TEXT, "grenze") from e
+        raise PruefungAusgelastet(getattr(e, "grund", "voll")) from e
 
 
 def _nachricht_aus_addin(d: dict):

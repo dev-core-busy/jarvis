@@ -563,6 +563,16 @@ async def auswerten(user: str, nachrichten: list, art: str, auftrag_text: str = 
         raise MailFehler("Unbekannte Art der Auswertung.", "eingabe")
     if not nachrichten:
         raise MailFehler("Es gibt keine Nachrichten zum Auswerten.", "eingabe")
+    # Zurueckgehaltener Text (Sichtbarkeitspruefung ausgelastet oder Nachricht zu
+    # aufwendig, ``MailNachricht.zurueckgehalten``) ist LEER – das Modell darf ihn
+    # nicht als gelesene Nachricht auswerten. Solche Nachrichten fallen heraus und
+    # werden GEZAEHLT (Anzeige nennt die Zahl); bleibt keine, gilt dasselbe wie bei
+    # einer einzelnen Nachricht (``TextZurueckgehalten`` -> 503).
+    zurueck = sum(1 for n in nachrichten if n.zurueckgehalten)
+    nachrichten = [n for n in nachrichten if not n.zurueckgehalten]
+    if not nachrichten:
+        from backend.mail_runner import TextZurueckgehalten  # noqa: PLC0415
+        raise TextZurueckgehalten()
     weggelassen = max(0, len(nachrichten) - AUSWAHL_MAX)
     nachrichten = list(nachrichten)[:AUSWAHL_MAX]
     vorlage_name = ""
@@ -601,8 +611,8 @@ async def auswerten(user: str, nachrichten: list, art: str, auftrag_text: str = 
         raise MailFehler("Das Sprachmodell hat kein Ergebnis geliefert. Bitte erneut versuchen.",
                          "llm")
     return {"text": text, "quellen": quellen(nachrichten), "anzahl": len(nachrichten),
-            "weggelassen": weggelassen, "stufen": 2 if zwischen else 1,
-            "vorlage": vorlage_name}
+            "weggelassen": weggelassen, "zurueckgehalten": zurueck,
+            "stufen": 2 if zwischen else 1, "vorlage": vorlage_name}
 
 
 # ═══════════════════════════════════════════════════════════════════════════

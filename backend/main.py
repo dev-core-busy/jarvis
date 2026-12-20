@@ -21263,6 +21263,19 @@ def _mail_zurueckgehalten_antwort() -> JSONResponse:
         status_code=503, headers={"Retry-After": str(int(mail_sichtbar.ZEIT_S))})
 
 
+def _mail_ausgelastet_antwort(f) -> JSONResponse:
+    """Antwort bei voller Warteschlange der Sichtbarkeitspruefung
+    (``mail_runner.PruefungAusgelastet``, 2026-12-20, vorher 400) – es lief KEIN
+    Modell. ``voll`` = der Engpass gehoert allen -> 503; ``benutzer`` = dieser
+    Benutzer hat schon zu viele Pruefungen offen -> 429. Beide mit Retry-After
+    (eine Pruefung dauert hoechstens ``mail_sichtbar.ZEIT_S``)."""
+    from backend import mail_sichtbar
+    return JSONResponse(
+        {"ok": False, "ausgelastet": True, "error": str(f)},
+        status_code=429 if getattr(f, "grund", "voll") == "benutzer" else 503,
+        headers={"Retry-After": str(int(mail_sichtbar.ZEIT_S))})
+
+
 @app.post("/api/email/reply/preview")
 async def email_reply_preview(request: Request,
                               user: str = Depends(require_email_access)):
@@ -21320,6 +21333,8 @@ async def email_reply_preview(request: Request,
             postfach=str((body or {}).get("postfach") or ""), antwort_id=antwort_id)
     except mail_runner.TextZurueckgehalten:
         return _mail_zurueckgehalten_antwort()
+    except mail_runner.PruefungAusgelastet as f:
+        return _mail_ausgelastet_antwort(f)
     except mail_client.MailFehler as f:
         return JSONResponse({"ok": False, "error": str(f)}, status_code=400)
     except Exception as e:  # noqa: BLE001
@@ -21467,6 +21482,8 @@ async def email_auswerten(request: Request, user: str = Depends(require_email_ac
             lang=str(b.get("lang") or "de")[:5], ist_admin=_is_admin_user(user))
     except mail_runner.TextZurueckgehalten:
         return _mail_zurueckgehalten_antwort()
+    except mail_runner.PruefungAusgelastet as f:
+        return _mail_ausgelastet_antwort(f)
     except mail_client.MailFehler as f:
         return JSONResponse({"ok": False, "error": str(f)}, status_code=400)
     except Exception as e:  # noqa: BLE001
@@ -21504,7 +21521,13 @@ async def _postfach_rumpf(request: Request):
 
 
 def _postfach_fehler(e: Exception, was: str) -> JSONResponse:
-    from backend import mail_client
+    from backend import mail_client, mail_runner
+    # Zuerst die Unterklassen von MailFehler: zurueckgehaltener Text und volle
+    # Pruefwarteschlange sind voruebergehend (503/429 + Retry-After), kein 400.
+    if isinstance(e, mail_runner.TextZurueckgehalten):
+        return _mail_zurueckgehalten_antwort()
+    if isinstance(e, mail_runner.PruefungAusgelastet):
+        return _mail_ausgelastet_antwort(e)
     if isinstance(e, mail_client.MailFehler):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     from backend.llm import scrub_secrets  # noqa: PLC0415

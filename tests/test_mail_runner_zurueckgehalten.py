@@ -38,7 +38,11 @@ Die zurueckgehaltene Nachricht entsteht ueber die ECHTEN Wege: ``mail_sichtbar._
 (dieselbe Stelle, die der volle Pool nimmt) und ``mail_client._text_setzen``.
 
 ``backend.config`` ist eine Attrappe, alle Datenpfade liegen im Wegwerf-Verzeichnis.
-MAIL_RUNNER_PFAD / MAIL_CLIENT_PFAD / MAIN_PFAD legen sabotierte KOPIEN vor
+Abschnitt 10 (2026-12-20): volle Pruefwarteschlange -> 503 (``voll``) bzw. 429
+(``benutzer``) mit Retry-After statt 400. Abschnitt 11: die Auswertung MEHRERER
+Nachrichten (``mail_postfach.auswerten``) laesst zurueckgehaltene weg und zaehlt sie.
+
+MAIL_RUNNER_PFAD / MAIL_CLIENT_PFAD / MAIN_PFAD / MAIL_POSTFACH_PFAD legen sabotierte KOPIEN vor
 (Gegenprobe tests/gegen_mail_runner_zurueckgehalten.py).
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 """
@@ -56,6 +60,7 @@ sys.path.insert(0, str(ROOT))
 RUNNER = Path(os.environ.get("MAIL_RUNNER_PFAD") or ROOT / "backend" / "mail_runner.py")
 CLIENT = Path(os.environ.get("MAIL_CLIENT_PFAD") or ROOT / "backend" / "mail_client.py")
 MAIN = Path(os.environ.get("MAIN_PFAD") or ROOT / "backend" / "main.py")
+POSTFACH = Path(os.environ.get("MAIL_POSTFACH_PFAD") or ROOT / "backend" / "mail_postfach.py")
 
 OK = FAIL = 0
 
@@ -494,7 +499,8 @@ try:
 except Exception as e:  # noqa: BLE001
     abbruch(f"starlette fehlt: {e!r}")
 _baum = ast.parse(MAIN.read_text(encoding="utf-8"))
-_wahl = {"_mail_zurueckgehalten_antwort", "email_reply_preview", "email_auswerten"}
+_wahl = {"_mail_zurueckgehalten_antwort", "_mail_ausgelastet_antwort", "_postfach_fehler",
+         "email_reply_preview", "email_auswerten", "email_postfach_auswerten"}
 _knoten = [k for k in _baum.body
            if isinstance(k, (ast.FunctionDef, ast.AsyncFunctionDef)) and k.name in _wahl]
 if {k.name for k in _knoten} != _wahl:
@@ -507,9 +513,15 @@ async def _json_objekt(req):
     return req._rumpf
 
 
+async def _postfach_rumpf(req):
+    return req._rumpf, None
+
+
 _ns = {"JSONResponse": JSONResponse, "Request": object, "Depends": lambda f: None,
        "require_email_access": None, "_email_skill_hinweis": lambda: None,
-       "_json_objekt": _json_objekt, "_is_admin_user": lambda u: False}
+       "_json_objekt": _json_objekt, "_is_admin_user": lambda u: False,
+       "_postfach_rumpf": _postfach_rumpf, "_postfach_client_erlaubt": lambda: True,
+       "_POSTFACH_B_AUS": "aus"}
 exec(compile(ast.Module(body=_knoten, type_ignores=[]), str(MAIN), "exec"), _ns)
 
 
@@ -543,6 +555,127 @@ for name, rumpf in (("email_reply_preview", {"nachricht": ADDIN_HTML}),
     pruefe(daten.get("ok") is False and daten.get("error") == mru.ZURUECKGEHALTEN_TEXT,
            f"{name}: Satz im Feld error", daten)
     pruefe(laeufe == 0, f"{name}: kein Agentenlauf", laeufe)
+
+# ── 10. Volle Pruefwarteschlange: 503 bzw. 429 statt 400 ────────────────────
+print("\n10. Volle Pruefwarteschlange: 503 (voll) / 429 (benutzer) + Retry-After")
+if not hasattr(mru, "PruefungAusgelastet"):
+    abbruch("mail_runner.PruefungAusgelastet fehlt")
+try:
+    _pspec = importlib.util.spec_from_file_location("backend.mail_postfach", POSTFACH)
+    mpf = importlib.util.module_from_spec(_pspec)
+    sys.modules["backend.mail_postfach"] = mpf
+    _pspec.loader.exec_module(mpf)
+    backend.mail_postfach = mpf
+except Exception as e:  # noqa: BLE001
+    abbruch(f"mail_postfach nicht ladbar ({POSTFACH}): {e!r}")
+MODELL: list = []
+
+
+async def _modell_attrappe(auftrag, system):
+    MODELL.append(auftrag)
+    return "Zusammenfassung der Nachrichten."
+
+
+mpf._modell = _modell_attrappe
+PF_NACHR = [{"id": "a1", "von": "kunde@beispiel.de", "betreff": "Erste",
+             "html": "<p>LESBAR-EINS</p>", "datum": "2026-12-01T10:00:00Z"},
+            {"id": "a2", "von": "kunde@beispiel.de", "betreff": "Zweite",
+             "html": "<p>LESBAR-ZWEI</p>", "datum": "2026-12-02T10:00:00Z"}]
+_ausfuehren_echt = mail_sichtbar.ausfuehren
+
+
+def mit_warteschlange(grund, coro_fn):
+    """``coro_fn()`` mit voller Warteschlange (``Ausgelastet(grund)``) oder echt."""
+    async def _voll(*a, **k):
+        raise mail_sichtbar.Ausgelastet(grund)
+    mail_sichtbar.ausfuehren = _voll if grund else _ausfuehren_echt
+    MODELL.clear()
+    try:
+        return mit_aus_html(NORMAL, coro_fn)
+    finally:
+        mail_sichtbar.ausfuehren = _ausfuehren_echt
+
+
+FAELLE = (("email_reply_preview", {"nachricht": ADDIN_HTML}),
+          ("email_auswerten", {"nachricht": ADDIN_HTML, "vorlage": "v1"}),
+          ("email_postfach_auswerten", {"nachrichten": PF_NACHR, "art": "ueberblick"}))
+for name, rumpf in FAELLE:
+    (antw, laeufe) = mit_warteschlange(None, lambda: _ns[name](_Req(rumpf), user=USER))
+    if isinstance(antw, Exception) or antw.status_code != 200 or (laeufe + len(MODELL)) < 1:
+        abbruch(f"Positivkontrolle {name} ohne volle Warteschlange: {antw!r}")
+    for grund, status in (("voll", 503), ("benutzer", 429)):
+        (antw, laeufe) = mit_warteschlange(grund, lambda: _ns[name](_Req(rumpf), user=USER))
+        st = getattr(antw, "status_code", antw)
+        pruefe(st == status, f"{name} ({grund}): Status {status}", st)
+        ra = (antw.headers.get("retry-after") if hasattr(antw, "headers") else "") or ""
+        pruefe(ra.isdigit() and int(ra) >= 1, f"{name} ({grund}): Retry-After gesetzt", ra)
+        try:
+            daten = json.loads(antw.body)
+        except Exception:  # noqa: BLE001
+            daten = {}
+        pruefe(daten.get("ok") is False and daten.get("error") == mru.AUSGELASTET_TEXT,
+               f"{name} ({grund}): Satz im Feld error", daten)
+        pruefe(laeufe == 0 and not MODELL, f"{name} ({grund}): kein Modelllauf",
+               (laeufe, len(MODELL)))
+
+# ── 11. Auswertung mehrerer Nachrichten ─────────────────────────────────────
+print("\n11. Postfach-Auswertung mehrerer Nachrichten laesst zurueckgehaltene weg")
+
+
+def mit_teilweise(zurueck_marke, coro_fn):
+    """``aus_html`` haelt jede Nachricht zurueck, deren HTML ``zurueck_marke`` enthaelt."""
+    def _aus(html, *a, **k):
+        if zurueck_marke and zurueck_marke in (html or ""):
+            return ZURUECK()
+        return _aus_html_echt(html, *a, **k)
+    mail_sichtbar.aus_html = _aus
+    MODELL.clear()
+    try:
+        try:
+            return asyncio.run(coro_fn())
+        except Exception as e:  # noqa: BLE001
+            return e
+    finally:
+        mail_sichtbar.aus_html = _aus_html_echt
+
+
+_pf = lambda: _ns["email_postfach_auswerten"](  # noqa: E731
+    _Req({"nachrichten": PF_NACHR, "art": "ueberblick"}), user=USER)
+antw = mit_teilweise(None, _pf)
+try:
+    daten = json.loads(antw.body)
+except Exception:  # noqa: BLE001
+    daten = {}
+if getattr(antw, "status_code", None) != 200 or not MODELL or "LESBAR-ZWEI" not in MODELL[-1] \
+        or daten.get("anzahl") != 2:
+    abbruch(f"Positivkontrolle Postfach-Auswertung: {getattr(antw, 'status_code', antw)} {daten}")
+pruefe(not daten.get("zurueckgehalten"), "ohne Zurueckhalten: Zaehler 0", daten.get("zurueckgehalten"))
+
+antw = mit_teilweise("LESBAR-ZWEI", _pf)
+try:
+    daten = json.loads(antw.body)
+except Exception:  # noqa: BLE001
+    daten = {}
+pruefe(getattr(antw, "status_code", None) == 200, "eine zurueckgehalten: Auswertung laeuft (200)",
+       getattr(antw, "status_code", antw))
+pruefe(daten.get("zurueckgehalten") == 1, "eine zurueckgehalten: Feld zurueckgehalten = 1", daten)
+pruefe(daten.get("anzahl") == 1 and len(daten.get("quellen") or []) == 1,
+       "eine zurueckgehalten: nur die lesbare zaehlt als ausgewertet",
+       (daten.get("anzahl"), daten.get("quellen")))
+_alle = "\n".join(MODELL)
+pruefe("LESBAR-EINS" in _alle and "Zweite" not in _alle,
+       "eine zurueckgehalten: das Modell sieht sie gar nicht (auch nicht den Betreff)",
+       _alle[-400:])
+
+antw = mit_teilweise("LESBAR", _pf)
+st = getattr(antw, "status_code", antw)
+try:
+    daten = json.loads(antw.body)
+except Exception:  # noqa: BLE001
+    daten = {}
+pruefe(st == 503 and daten.get("error") == mru.ZURUECKGEHALTEN_TEXT,
+       "alle zurueckgehalten: 503 mit dem Satz", (st, daten))
+pruefe(not MODELL, "alle zurueckgehalten: kein Modelllauf", len(MODELL))
 
 print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

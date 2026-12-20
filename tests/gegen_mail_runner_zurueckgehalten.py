@@ -37,8 +37,10 @@ DATEIEN = {
     "backend/mail_runner.py": "MAIL_RUNNER_PFAD",
     "backend/mail_client.py": "MAIL_CLIENT_PFAD",
     "backend/main.py": "MAIN_PFAD",
+    "backend/mail_postfach.py": "MAIL_POSTFACH_PFAD",
 }
 R, C, M = "backend/mail_runner.py", "backend/mail_client.py", "backend/main.py"
+P = "backend/mail_postfach.py"
 
 # (Name, Datei, [(alt, neu), …])
 PROBEN = [
@@ -111,6 +113,47 @@ PROBEN = [
     ("ohne Retry-After", M, [
         ('        status_code=503, headers={"Retry-After": str(int(mail_sichtbar.ZEIT_S))})\n',
          '        status_code=503)\n')]),
+    # ── Volle Pruefwarteschlange (2026-12-20) ──
+    ("Warteschlange voll = gewoehnlicher MailFehler (alter Weg, 400)", R, [
+        ('        raise PruefungAusgelastet(getattr(e, "grund", "voll")) from e\n',
+         '        raise MailFehler(AUSGELASTET_TEXT, "grenze") from e\n')]),
+    ("Grund der Warteschlange geht verloren (immer voll)", R, [
+        ('        raise PruefungAusgelastet(getattr(e, "grund", "voll")) from e\n',
+         '        raise PruefungAusgelastet("voll") from e\n')]),
+    ("immer 503, nie 429", M, [
+        ('        status_code=429 if getattr(f, "grund", "voll") == "benutzer" else 503,\n',
+         '        status_code=503,\n')]),
+    ("Ausgelastet ohne Retry-After", M, [
+        ('else 503,\n        headers={"Retry-After": str(int(mail_sichtbar.ZEIT_S))})\n',
+         'else 503)\n')]),
+    ("Endpunkt Vorschlag faengt PruefungAusgelastet nicht", M, [
+        ("antwort_id=antwort_id)\n    except mail_runner.TextZurueckgehalten:\n"
+         "        return _mail_zurueckgehalten_antwort()\n"
+         "    except mail_runner.PruefungAusgelastet as f:\n"
+         "        return _mail_ausgelastet_antwort(f)\n",
+         "antwort_id=antwort_id)\n    except mail_runner.TextZurueckgehalten:\n"
+         "        return _mail_zurueckgehalten_antwort()\n")]),
+    ("Endpunkt Auswertung faengt PruefungAusgelastet nicht", M, [
+        ("ist_admin=_is_admin_user(user))\n    except mail_runner.TextZurueckgehalten:\n"
+         "        return _mail_zurueckgehalten_antwort()\n"
+         "    except mail_runner.PruefungAusgelastet as f:\n"
+         "        return _mail_ausgelastet_antwort(f)\n",
+         "ist_admin=_is_admin_user(user))\n    except mail_runner.TextZurueckgehalten:\n"
+         "        return _mail_zurueckgehalten_antwort()\n")]),
+    ("Postfach-Endpunkte: Warteschlange voll = 400", M, [
+        ("    if isinstance(e, mail_runner.PruefungAusgelastet):\n"
+         "        return _mail_ausgelastet_antwort(e)\n", "")]),
+    ("Postfach-Endpunkte: zurueckgehalten = 400", M, [
+        ("    if isinstance(e, mail_runner.TextZurueckgehalten):\n"
+         "        return _mail_zurueckgehalten_antwort()\n", "")]),
+    # ── Auswertung mehrerer Nachrichten ──
+    ("Zurueckgehaltene gehen mit ins Modell", P, [
+        ("    nachrichten = [n for n in nachrichten if not n.zurueckgehalten]\n", "")]),
+    ("alle zurueckgehalten: Modell laeuft trotzdem", P, [
+        ("    if not nachrichten:\n        from backend.mail_runner import TextZurueckgehalten",
+         "    if False:\n        from backend.mail_runner import TextZurueckgehalten")]),
+    ("Zahl der zurueckgehaltenen fehlt im Ergebnis", P, [
+        ('"zurueckgehalten": zurueck,', '"zurueckgehalten": 0,')]),
 ]
 
 

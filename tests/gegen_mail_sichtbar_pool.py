@@ -84,7 +84,9 @@ PROBEN = [
         ("    n = await addin_pruefen(_nachricht_aus_addin, nachricht, user)\n    postfach_adresse",
          "    n = await asyncio.to_thread(_nachricht_aus_addin, nachricht)\n    postfach_adresse")]),
     ("Ausgelastet nicht zu MailFehler", RUNNER, [
-        ('        raise MailFehler(AUSGELASTET_TEXT, "grenze") from e\n', "        raise\n")]),
+        ('        raise PruefungAusgelastet(getattr(e, "grund", "voll")) from e\n', "        raise\n")]),
+    ("PruefungAusgelastet ist kein MailFehler mehr", RUNNER, [
+        ("class PruefungAusgelastet(MailFehler):\n", "class PruefungAusgelastet(Exception):\n")]),
     ("client_nachrichten am Pool vorbei", POSTFACH, [
         ("    return await addin_pruefen(nachrichten_aus_client, liste, user)\n",
          "    return await asyncio.to_thread(nachrichten_aus_client, liste)\n")]),

@@ -3090,6 +3090,12 @@
    "en": "The message cannot be read right now because the server is busy or the message is too complex – please try again in a moment. If this persists, read the message in your mail program.",
    "fr": "Le message ne peut pas être lu pour le moment, car le serveur est surchargé ou le message est trop complexe – veuillez réessayer dans un instant. Si le problème persiste, lisez le message dans votre programme de messagerie.",
    "nl": "Het bericht kan op dit moment niet worden gelezen, omdat de server overbelast is of het bericht te complex is opgebouwd – probeer het zo dadelijk opnieuw. Blijft dit zo, lees het bericht dan in uw e-mailprogramma."
+  },
+  {
+   "de": "Gerade werden zu viele Nachrichten geprüft. Bitte in einem Moment erneut versuchen.",
+   "en": "Too many messages are being checked right now. Please try again in a moment.",
+   "fr": "Trop de messages sont en cours de vérification. Veuillez réessayer dans un instant.",
+   "nl": "Er worden op dit moment te veel berichten gecontroleerd. Probeer het zo dadelijk opnieuw."
   }
  ]
 }

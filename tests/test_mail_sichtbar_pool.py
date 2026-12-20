@@ -377,12 +377,18 @@ if ap is not None:
     ruft = any(isinstance(a, ast.Await) and isinstance(a.value, ast.Call)
                and _name(a.value.func) == "ausfuehren" for a in ast.walk(ap))
     check("D: addin_pruefen wartet mail_sichtbar.ausfuehren(…)", ruft)
+    # MailFehler selbst oder eine Unterklasse aus mail_runner (seit 2026-12-20
+    # ``PruefungAusgelastet(MailFehler)``, damit die Endpunkte 503/429 waehlen) –
+    # gemessen an den Basisklassen im Syntaxbaum, nicht am Namen.
+    _fehlerklassen = {"MailFehler"} | {
+        k.name for k in _baum(RUNNER).body if isinstance(k, ast.ClassDef)
+        and any(_name(b) == "MailFehler" for b in k.bases)}
     faengt = False
     for h in ast.walk(ap):
         if isinstance(h, ast.ExceptHandler) and h.type is not None and _name(h.type) == "Ausgelastet":
             faengt = any(isinstance(r, ast.Raise) and isinstance(r.exc, ast.Call)
-                         and _name(r.exc.func) == "MailFehler" for r in ast.walk(h))
-    check("D: addin_pruefen macht Ausgelastet zu MailFehler", faengt)
+                         and _name(r.exc.func) in _fehlerklassen for r in ast.walk(h))
+    check("D: addin_pruefen macht Ausgelastet zu MailFehler (oder Unterklasse)", faengt)
 for fn in ("antwort_vorschlag", "vorlage_auswerten"):
     f = fr.get(fn)
     ok_fn = f is not None and any(isinstance(a, ast.Await) and isinstance(a.value, ast.Call)

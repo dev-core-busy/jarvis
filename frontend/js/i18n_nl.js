@@ -1210,6 +1210,7 @@ _I18N.nl = {
     "addin.pf_no_way": "Voor zoeken en gespreksverloop is servertoegang of lezen door de invoegtoepassing nodig – beide schakelt het beheer in onder Instellingen → E-mail. Evalueren en beantwoorden van het geopende bericht werkt toch.",
     "addin.pf_open_fail": "Outlook kon het bericht niet openen.",
     "addin.pf_cut": "{n} verdere berichten zijn niet meegenomen.",
+    "addin.pf_withheld": "{n} berichten konden op dit moment niet worden gelezen (server overbelast of bericht te complex) en ontbreken in de analyse – probeer het zo dadelijk opnieuw.",
     "addin.pf_sources": "Bronnen",
     "addin.pf_vl_none": "Voor dit gesprek zijn geen berichten gevonden.",
     "addin.vl_head": "Gespreksverloop",

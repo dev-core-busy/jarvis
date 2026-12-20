@@ -1209,6 +1209,7 @@ _I18N.fr = {
     "addin.pf_no_way": "La recherche et l'historique de conversation nécessitent soit l'accès serveur, soit la lecture par le complément – les deux sont activés par l'administration sous Paramètres → E-mail. L'analyse et la réponse au message ouvert fonctionnent quand même.",
     "addin.pf_open_fail": "Outlook n'a pas pu ouvrir le message.",
     "addin.pf_cut": "{n} autres messages n'ont pas été pris en compte.",
+    "addin.pf_withheld": "{n} messages n'ont pas pu être lus pour le moment (serveur surchargé ou message trop complexe) et manquent dans l'analyse – veuillez réessayer dans un instant.",
     "addin.pf_sources": "Sources",
     "addin.pf_vl_none": "Aucun message trouvé pour cette conversation.",
     "addin.vl_head": "Historique de la conversation",

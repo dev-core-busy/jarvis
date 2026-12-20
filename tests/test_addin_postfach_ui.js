@@ -231,6 +231,7 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
                 { id: 'S1', von: 'k@beispiel.de', betreff: 'Vom Server', datum: '2026-12-01T10:00:00Z' }] });
             if (pfad === '/api/email/postfach/auswerten' || pfad === '/api/email/postfach/verlauf') {
                 return gib({ ok: true, text: 'ERGEBNIS [1]', anzahl: 1, weggelassen: 0,
+                    zurueckgehalten: pfad === '/api/email/postfach/auswerten' ? (o.zurueck || 0) : 0,
                     quellen: [{ nr: 1, id: 'M1', betreff: 'Angebot Contoso', von: 'k@beispiel.de', datum: '' }] });
             }
             if (pfad === '/api/email/postfach/nachverfolgung') return gib({ ok: true, anzahl: 1, gespraeche: [
@@ -296,6 +297,8 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         check(!!p && p.b.nachrichten.length === 1 && p.b.nachrichten[0].id === 'M3', 'nur die Auswahl wird gelesen');
         check(!!p && p.b.art === 'ueberblick', 'Art Überblick als Vorgabe');
         check(($(w, 'ad-pf-erg-text') || {}).value === 'ERGEBNIS [1]', 'Ergebnis steht im Feld');
+        check(!/konnten gerade nicht gelesen|could not be read/.test(w.document.body.textContent),
+            'ohne zurückgehaltene Nachrichten kein Hinweis darauf');
         const q = w.document.querySelector('[data-pf-open="M1"]');
         if (q) q.click();
         check(geoeffnet.indexOf('M1') >= 0, 'Quelle öffnet die Nachricht in Outlook (displayMessageForm)');
@@ -339,6 +342,28 @@ function vorgangVon(xml) { return (/<soap:Body><m:(\w+)/.exec(xml) || [])[1] || 
         const a = posts.filter((x) => x.pfad === '/api/email/postfach/auswerten')[0];
         check(!!a && Array.isArray(a.b.ids) && a.b.ids[0] === 'S1' && !a.b.nachrichten, 'Weg A schickt KENNUNGEN');
         check(!!a && a.b.frage === 'Was schrieb Contoso?' && a.b.art === 'frage', 'Frage geht mit');
+        await sleep(250); w.close();
+    });
+
+    console.log('\nC2b. Zurückgehaltene Nachrichten werden in der Auswertung genannt');
+    await sicher(async () => {
+        const { w, posts } = await baueFenster({ wege: { client: false, server: true }, zurueck: 2 });
+        reiter(w, 'suche');
+        $(w, 'ad-pf-text').value = 'Angebot';
+        $(w, 'ad-pf-run').click();
+        await warte(() => w.document.querySelectorAll('[data-pf-wahl]').length > 0);
+        $(w, 'ad-pf-eval').click();
+        await warte(() => !!$(w, 'ad-pf-erg-text'));
+        check(posts.some((x) => x.pfad === '/api/email/postfach/auswerten') &&
+            ($(w, 'ad-pf-erg-text') || {}).value === 'ERGEBNIS [1]', 'Positivkontrolle: Auswertung angezeigt');
+        const hinweise = Array.from(w.document.querySelectorAll('.ad-hint')).map((h) => h.textContent);
+        const treffer = hinweise.filter((t) => /\b2\b/.test(t) && /nicht gelesen|could not be read/.test(t));
+        check(treffer.length === 1, 'Hinweis nennt die Zahl der zurückgehaltenen Nachrichten (2)', JSON.stringify(hinweise));
+        const nachText = Array.from(w.document.querySelectorAll('.ad-hint')).filter((h) => treffer.indexOf(h.textContent) >= 0)[0];
+        const feld = $(w, 'ad-pf-erg-text');
+        check(!!nachText && !!feld && nachText.parentNode === feld.parentNode &&
+            !!(nachText.compareDocumentPosition(feld) & w.Node.DOCUMENT_POSITION_PRECEDING),
+            'Hinweis steht beim Ergebnis (hinter dem Ergebnisfeld)');
         await sleep(250); w.close();
     });
 

@@ -236,6 +236,7 @@ import backend.documents as _documents
 import backend.lauf_tmp as _lauf_tmp
 import backend.pfad_sicher as _pfad_sicher
 import backend.sensibel as _sensibel
+import backend.vemas_offline as _vemas_offline
 import backend.prompt_schutz as _prompt_schutz
 import backend.werkzeug_rahmen as _rahmen
 import backend.wirkung as _wirkung
@@ -1833,14 +1834,17 @@ def _mailinhalt_aus_verlauf(verlauf: list) -> int:
         return 0
 
 
-def _vorrunden_kuerzen(verlauf: list) -> int:
+def _vorrunden_kuerzen(verlauf: list, werkzeuge=None) -> int:
     """Werkzeugergebnisse frueherer Runden kuerzen (``verlauf_kuerzen``).
+
+    ``werkzeuge`` (``tools_map``) entscheidet, ob der Hinweis zum erneuten
+    Aufruf einladen darf (nur rein lesende Werkzeuge, ``nachlesbar``).
 
     Scheitert das, bleibt der Verlauf wie er ist und es steht eine Zeile im
     Journal – ein Lauf darf daran nicht abbrechen."""
     try:
         from backend import verlauf_kuerzen
-        n, gespart = verlauf_kuerzen.vorrunden_kuerzen(verlauf)
+        n, gespart = verlauf_kuerzen.vorrunden_kuerzen(verlauf, werkzeuge=werkzeuge)
         if n:
             _log(f"Verlauf: {n} Werkzeugergebnis(se) frueherer Runden gekuerzt "
                  f"({gespart} Zeichen weniger je Modellaufruf)")
@@ -3842,9 +3846,13 @@ KRITISCH – Ausfuehrungs-Regeln:
         # Client-Regeln, Rechte-Hinweise, Instruktionen). Gedaechtnis und
         # persoenliche Anweisung folgen erst danach – sie gehoeren dem Benutzer,
         # und "was weisst du ueber mich?" ist keine Ausspaehung.
+        # Mit Chat-Sitzung: Auswahl ueber die Runden vereinigt, damit der
+        # Prompt-Anfang stabil bleibt (tools/memory.py, _sitzung_auswahl).
+        # Unter-Agenten waehlen je Auftrag wie bisher.
+        _gd_sitzung = "" if self.is_sub_agent else (session_id or "")
         self._prompt_geschuetzt = system_prompt
         _anon_vertraut(system_prompt)
-        memory_context = load_selective_memory(task_text, username=username)
+        memory_context = load_selective_memory(task_text, username=username, sitzung=_gd_sitzung)
         if memory_context:
             system_prompt += gedaechtnis_block(memory_context)
             await self._send_status(ws, "🧠 Memory geladen")
@@ -3896,7 +3904,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             # stammt noch alles im Verlauf aus vorigen Laeufen; der laufende
             # Auftrag sieht seine eigenen Ergebnisse vollstaendig
             # (backend/verlauf_kuerzen.py, Token-Optimierung 2026-12-13).
-            _vorrunden_kuerzen(chat_history)
+            _vorrunden_kuerzen(chat_history, getattr(self, "tools_map", None))
             self._current_chat_history  = chat_history  # Live-Referenz für Context-Stats-API
             if _eingabe_token is not None:
                 _eingabe["verlauf"] = chat_history
@@ -5454,6 +5462,13 @@ KRITISCH – Ausfuehrungs-Regeln:
             return (f"Zugriff verweigert: Das Werkzeug '{name}' gehoert nicht zum Umfang "
                     f"der Rolle '{self._role_id}'. Verfuegbar: "
                     f"{', '.join(sorted(_allow)) or '(keine)'}.")
+
+        # ── Kachel /vemas: kein Werkzeug mit Netz nach aussen ──
+        # Ergaenzt die Internetsperre (Lauf mit ``internet: False``) um die
+        # Werkzeuge, die dort nicht erfasst sind (backend/vemas_offline.py).
+        if _vemas_grund := _vemas_offline.werkzeug_grund(name):
+            print(f"[AGENT {self.agent_id}] Kachel VEMAS: Werkzeug '{name}' abgewiesen", flush=True)
+            return _vemas_grund
 
         # ── Pflichtfelder: VOR jeder Zugriffspruefung ──
         # Sonst beurteilt die Pfad-Freigabe einen leeren Pfad und meldet eine
@@ -7857,8 +7872,22 @@ KRITISCH – Ausfuehrungs-Regeln:
             pass
         if len(text) <= grenze:
             return kopf + text
+        # Zum gezielten Nachfragen laedt der Hinweis nur bei einem rein
+        # lesenden Werkzeug ein – bei einem mit Wirkung (senden, anlegen,
+        # loeschen, Delegation) loeste ein erneuter Aufruf die Aktion doppelt
+        # aus (verlauf_kuerzen.nachlesbar, Review-Optimierung 2026-12-20).
+        # Die Argumente kennt diese Stelle nicht: Werkzeuge, deren Wirkung an
+        # der Aktion haengt, gelten damit fail-closed als nicht nachlesbar.
+        try:
+            from backend import verlauf_kuerzen as _vk
+            _nachlesen = _vk.nachlesbar(tool_name, None, self.tools_map.get(tool_name))
+        except Exception:  # noqa: BLE001
+            _nachlesen = False
         rest = ("vollstaendig in %s" % datei if datei else
-                "Frage gezielt nach dem fehlenden Teil, statt den Rest zu erraten")
+                "Frage gezielt nach dem fehlenden Teil, statt den Rest zu erraten"
+                if _nachlesen else
+                "die Aktion wurde bereits ausgefuehrt – NICHT erneut aufrufen, um den "
+                "Rest zu sehen; den Rest nicht erraten")
         return (kopf + text[:grenze] +
                 "\n\n[… gekuerzt: %d von %d Zeichen gezeigt – %s.]"
                 % (grenze, len(text), rest))

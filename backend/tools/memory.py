@@ -515,7 +515,14 @@ def gedaechtnis_auswahl(memory: dict, task_text: str = "",
     """Gedaechtnis-Block fuer den System-Prompt, hoechstens ``budget`` Zeichen.
 
     Reine Funktion (kein Dateizugriff), damit Waechter und Messung gegen echte
-    Bestaende sie ohne Dienst rufen koennen.
+    Bestaende sie ohne Dienst rufen koennen. Regeln in ``_auswahl``.
+    """
+    return _auswahl(memory, task_text, budget)[0]
+
+
+def _auswahl(memory: dict, task_text: str = "", budget: int = GEDAECHTNIS_BUDGET,
+             vorher: "list | None" = None) -> tuple:
+    """Gedaechtnis-Block samt gewaehlten Schluesseln: (text, schluessel, verdraengt).
 
     1. Praeferenzen (``praeferenz_*``): immer, neueste zuerst, bis
        ``PRAEFERENZ_BUDGET``.
@@ -526,9 +533,14 @@ def gedaechtnis_auswahl(memory: dict, task_text: str = "",
        halber Loesungsweg ist schlimmer als keiner).
     3. Was nicht geladen ist, steht als ANZAHL je Art am Ende, mit dem Weg,
        es zu holen (memory_manage search – der System-Prompt nennt ihn schon).
+
+    ``vorher`` (Sitzung, siehe ``_sitzung_auswahl``): diese Schluessel stehen
+    in IHRER Reihenfolge zuerst, unabhaengig von der Passung zur aktuellen
+    Aufgabe; neu Passendes wird dahinter angehaengt. ``verdraengt`` zaehlt
+    neu passende Eintraege, fuer die kein Platz mehr war.
     """
     if not memory:
-        return ""
+        return "", [], 0
     aufgabe = _staemme(task_text)
     praef, kandidaten = [], []
     for key, entry in memory.items():
@@ -552,6 +564,23 @@ def gedaechtnis_auswahl(memory: dict, task_text: str = "",
             rest -= len(z) + 1
 
     gewaehlt, ausgelassen = [], {}
+    verdraengt = 0
+    # Aus der Sitzung uebernommene Eintraege ZUERST und in ihrer alten Folge –
+    # nur so bleibt der Prompt-Anfang bis hierher byte-gleich (Register:
+    # Cache-Miss). Geloeschte Eintraege fallen weg, Werte gelten wie gespeichert.
+    behalten = set()
+    for key in (vorher or []):
+        key = str(key)
+        if key in behalten or key not in memory or key.lower().startswith("praeferenz_"):
+            continue
+        behalten.add(key)
+        z = f"- {key}: {_wert(memory[key])}"
+        art = key.split("_", 1)[0] if "_" in key else "sonstige"
+        if len(z) + 1 <= rest:
+            gewaehlt.append((art, z, key))
+            rest -= len(z) + 1
+        else:
+            ausgelassen[art] = ausgelassen.get(art, 0) + 1
     # Passung absteigend, dann neuere zuerst, dann Schluessel – drei stabile
     # Sortierungen, letzte zuerst. Derselbe Bestand und dieselbe Aufgabe ergeben
     # damit denselben Block (gleicher Prompt-Anfang, Register: Cache-Miss).
@@ -559,13 +588,17 @@ def gedaechtnis_auswahl(memory: dict, task_text: str = "",
     kandidaten.sort(key=lambda x: x[1], reverse=True)
     kandidaten.sort(key=lambda x: x[0], reverse=True)
     for punkte, _st, key, val in kandidaten:
+        if key in behalten:
+            continue
         z = f"- {key}: {val}"
         art = key.split("_", 1)[0] if "_" in key else "sonstige"
         if punkte > 0 and len(z) + 1 <= rest:
-            gewaehlt.append((art, z))
+            gewaehlt.append((art, z, key))
             rest -= len(z) + 1
         else:
             ausgelassen[art] = ausgelassen.get(art, 0) + 1
+            if punkte > 0 and len(z) + 1 <= budget:
+                verdraengt += 1
     ausgelassen_praef = len(praef) - len(zeilen_praef)
     if ausgelassen_praef:
         ausgelassen["praeferenz"] = ausgelassen.get("praeferenz", 0) + ausgelassen_praef
@@ -579,7 +612,7 @@ def gedaechtnis_auswahl(memory: dict, task_text: str = "",
             if lines:
                 lines.append("")
             lines.append("Zur Aufgabe passende Eintraege (Strategien, Tipps, Wissen – ZUERST pruefen):")
-            lines.extend(z for _art, z in gewaehlt)
+            lines.extend(z for _art, z, _key in gewaehlt)
         if ausgelassen:
             arten = ", ".join(f"{n} {a}" for a, n in sorted(ausgelassen.items(), key=lambda x: (-x[1], x[0])))
             lines.append(f"\n(Nicht geladen, weil nicht zur Aufgabe passend oder ueber dem Umfang: {arten}. "
@@ -597,15 +630,66 @@ def gedaechtnis_auswahl(memory: dict, task_text: str = "",
             art = "praeferenz"
         ausgelassen[art] = ausgelassen.get(art, 0) + 1
         text = _block()
+    return text, [key for _art, _z, key in gewaehlt], verdraengt
+
+
+# ── Auswahl je Chat-Sitzung (Review-Optimierung 2026-12-20) ─────────────────
+#
+# Die Auswahl oben haengt an der AKTUELLEN Nachricht. In einer Sitzung mit
+# grossem Gedaechtnis aenderte sich der Block damit in jeder Runde – und mit
+# ihm alles, was im Prompt dahinter steht (MCP-Block, persoenliche Anweisung,
+# bei Modellservern, die die Werkzeuge hinter dem System-Prompt einsetzen,
+# auch die Werkzeug-Schemata). Register: ein wechselnder Prompt-Praefix
+# kostet +81 %. Deshalb je Sitzung VEREINIGT: was einmal geladen war, bleibt
+# in seiner Folge stehen, neu Passendes wird hinten angehaengt. Die Grenze
+# GEDAECHTNIS_BUDGET gilt weiter fuer den ganzen Block. Passt neu Passendes
+# nicht mehr hinein, wird hoechstens alle SITZUNG_NEUAUFBAU_AB Runden neu
+# ausgewaehlt (bewusst selten – jeder Neuaufbau ist ein Cache-Miss), sonst
+# steht es nur in der Zahl der Hinweiszeile.
+#
+# Gemerkt werden nur SCHLUESSEL, nie Werte, und nur im Arbeitsspeicher –
+# getrennt nach (Benutzer, Sitzung); ein Lauf ohne Sitzung (headless,
+# Unter-Agent) und ein sensibler Lauf waehlen wie bisher je Nachricht.
+SITZUNG_NEUAUFBAU_AB = 5
+SITZUNGEN_MAX = 512
+
+_sitzungen: "dict[tuple, dict]" = {}
+_sitzung_lock = threading.Lock()
+
+
+def _sitzung_auswahl(memory: dict, task_text: str, username: str, sitzung: str,
+                     budget: int = GEDAECHTNIS_BUDGET) -> str:
+    schluessel = (norm_user(username or "") or "jarvis", str(sitzung))
+    with _sitzung_lock:
+        stand = _sitzungen.pop(schluessel, None)
+    if stand is None:
+        text, keys, _v = _auswahl(memory, task_text, budget)
+        runden = 0
+    else:
+        text, keys, verdraengt = _auswahl(memory, task_text, budget, vorher=stand["keys"])
+        runden = stand["runden"] + 1
+        if verdraengt and runden >= SITZUNG_NEUAUFBAU_AB:
+            # Neu aufgebaut wird nur, wenn die frische Auswahl etwas bringt,
+            # das die vereinigte nicht hat – sonst waere es ein Cache-Miss
+            # ohne Gewinn (viele passende Eintraege zum SELBEN Thema).
+            neu = _auswahl(memory, task_text, budget)
+            if not set(neu[1]) <= set(keys):
+                text, keys, runden = neu[0], neu[1], 0
+    with _sitzung_lock:
+        # Zuletzt benutzte Sitzung steht hinten; die aelteste faellt zuerst.
+        _sitzungen[schluessel] = {"keys": list(keys), "runden": runden}
+        while len(_sitzungen) > SITZUNGEN_MAX:
+            _sitzungen.pop(next(iter(_sitzungen)))
     return text
 
 
-def load_selective_memory(task_text: str = "", username: str = "") -> str:
+def load_selective_memory(task_text: str = "", username: str = "", sitzung: str = "") -> str:
     """Gedaechtnis-Block fuer den System-Prompt dieses Auftrags.
 
     Passt das GANZE Gedaechtnis (wie bisher geladen) ins Budget, kommt es
     unveraendert vollstaendig. Sonst waehlt ``gedaechtnis_auswahl`` nach
-    Passung zur Aufgabe aus.
+    Passung zur Aufgabe aus – mit ``sitzung`` (Chat-Sitzung) vereinigt ueber
+    die Runden dieser Sitzung (``_sitzung_auswahl``).
     """
     memory = _load_memory_dict(username)
     if not memory:
@@ -613,4 +697,6 @@ def load_selective_memory(task_text: str = "", username: str = "") -> str:
     voll = load_memory_context(username)
     if len(voll) <= GEDAECHTNIS_BUDGET:
         return voll
+    if sitzung and not _sensibel():
+        return _sitzung_auswahl(memory, task_text, username, sitzung)
     return gedaechtnis_auswahl(memory, task_text)

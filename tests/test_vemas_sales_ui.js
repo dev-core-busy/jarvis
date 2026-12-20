@@ -127,6 +127,30 @@ function waehle(k, id) {
         k.dom.window.close();
     }
 
+    console.log('\n0c. Langsamer Katalog: schnelles Auf-/Zuklappen laedt nur einmal');
+    {
+        let n = 0;
+        const offen = [];
+        const k = await seite({ ok: true, answer: '' }, () => {
+            n++;
+            return new Promise((r) => offen.push(() => r({ ok: true, status: 200, json: () => Promise.resolve(PY.de),
+                text: () => Promise.resolve(JSON.stringify(PY.de)) })));
+        });
+        const sect = k.$('vm-sect-sales');
+        check(n >= 1 && offen.length >= 1, 'Positivkontrolle: Katalog wird beim Aufklappen abgerufen', 'Abrufe ' + n);
+        const erst = n;
+        for (let i = 0; i < 3; i++) {
+            sect.open = false; sect.dispatchEvent(new k.dom.window.Event('toggle'));
+            sect.open = true; sect.dispatchEvent(new k.dom.window.Event('toggle'));
+        }
+        await sleep(30);
+        check(n === erst, 'waehrend der Abruf laeuft, startet Auf-/Zuklappen keinen weiteren', 'Abrufe ' + erst + ' -> ' + n);
+        offen.splice(0).forEach((f) => f());
+        await sleep(80);
+        check(k.$('vm-sales-fn').options.length === PY.de.funktionen.length, 'Liste ist danach gefuellt');
+        k.dom.window.close();
+    }
+
     console.log('\n1. Felder je Funktion');
     {
         const k = await seite({ ok: true, answer: 'ok' });

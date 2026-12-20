@@ -122,10 +122,10 @@ probe("Anhaeng-Schritt entfernt",
 
 # 3) Anhaengen VOR dem Gedaechtnis-Block -> nicht mehr zuletzt.
 probe("angehaengt VOR dem Gedaechtnis-Block",
-      """        memory_context = load_selective_memory(task_text, username=username)""",
+      """        memory_context = load_selective_memory(task_text, username=username, sitzung=_gd_sitzung)""",
       """        if _pre_block:
             system_prompt += _pre_block
-        memory_context = load_selective_memory(task_text, username=username)""")
+        memory_context = load_selective_memory(task_text, username=username, sitzung=_gd_sitzung)""")
 
 # 4) Nachtrag-Zweig zurueck -> nach werkzeuge_anfordern nicht mehr zuletzt.
 probe("Buendel-Nachtrag haengt wieder stumpf an",

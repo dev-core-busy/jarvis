@@ -52,6 +52,11 @@ PROBEN = [
      "frontend/js/wissensquellen.js",
      "                    teile.push(t('wq.sql_badge', '{n} SQL').replace('{n}', String(s.an)));\n",
      "", UI),
+    # Review 2026-12-18: vor der Auskunft (und wenn sie haengt) bleibt der Abschnitt verborgen
+    ("SQL-Bedienelement sichtbar, bevor die Auskunft da ist",
+     "frontend/js/sqlschemafilter.js",
+     "        wrap.hidden = true;      // erst nach der Auskunft sichtbar\n",
+     "        wrap.hidden = false;\n", UI),
     ("SQL-Abschnitt immer sichtbar (auch ohne Freigabe)",
      "frontend/js/wissensquellen.js",
      "            sqlSect.hidden = !sqlSichtbar;\n",
@@ -148,6 +153,7 @@ def main() -> int:
         print("ABBRUCH: node_modules/jsdom fehlt im Repo – die Kopie haette kein jsdom")
         return 2
     fremd = {p[1] for p in PROBEN} - {"frontend/js/wissensquellen.js", "frontend/js/kbgroupfilter.js",
+                                       "frontend/js/sqlschemafilter.js",
                                        "frontend/js/profile_switcher.js", "frontend/js/chat.js",
                                        "frontend/chat.html", "backend/chat_sessions.py", "backend/main.py"}
     if fremd:

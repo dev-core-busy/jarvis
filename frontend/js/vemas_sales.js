@@ -22,6 +22,9 @@
         'faellig', 'in_vemas', 'unsicher'];
 
     var _katalog = null;     // {lang, uiLang, funktionen, ...}
+    // Laufender Abruf je Sprache: schnelles Auf-/Zu-/Aufklappen, solange _katalog
+    // noch null ist, startete sonst parallele Abrufe (Review 2026-12-18).
+    var _katalogAbruf = null, _katalogAbrufLang = null;
     var _abort = null;
     var _letzt = { text: '', lead: null };
 
@@ -62,6 +65,7 @@
     // ── Katalog ─────────────────────────────────────────────────────
     function ladeKatalog() {
         var lg = lang();
+        if (_katalogAbruf && _katalogAbrufLang === lg) return _katalogAbruf;
         // Scheitert der Abruf, steht der Grund am Feld und das naechste Aufklappen
         // versucht es erneut (_katalog bleibt null) – ein still leeres Pulldown
         // sah aus wie "keine Funktionen" (ECHT 12.12.2026: Dienst noch auf altem
@@ -71,7 +75,7 @@
                    'Die Funktionen des Sales-Assistenten konnten nicht geladen werden ({grund}).')
                  .replace('{grund}', grund), 'error');
         }
-        return fetch('/api/vemas/sales/katalog?lang=' + serverLang(), { headers: authHeaders() })
+        var abruf = fetch('/api/vemas/sales/katalog?lang=' + serverLang(), { headers: authHeaders() })
             .then(function (r) {
                 if (r.ok) return r.json();
                 return r.json().catch(function () { return {}; }).then(function (j) {
@@ -95,7 +99,14 @@
                 if (vorher && d.funktionen.some(function (f) { return f.id === vorher; })) sel.value = vorher;
                 anwenden();
             })
-            .catch(function (e) { fehler((e && e.message) || String(e)); });
+            .catch(function (e) { fehler((e && e.message) || String(e)); })
+            .then(function () {
+                // Erfolg wie Fehler geben den Weg frei – nach einem Fehler versucht es
+                // das naechste Aufklappen erneut.
+                if (_katalogAbruf === abruf) { _katalogAbruf = null; _katalogAbrufLang = null; }
+            });
+        _katalogAbruf = abruf; _katalogAbrufLang = lg;
+        return abruf;
     }
 
     function aktuelle() {

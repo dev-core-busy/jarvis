@@ -27,6 +27,11 @@ Eigenschaften, die der Waechter ``tests/test_verlauf_kuerzen.py`` misst:
     still schwaechen.
   * Einmal gekuerzt bleibt gekuerzt (kein zweites Kuerzen): der Anfang des
     Verlaufs aendert sich nicht bei jeder Runde neu (Prompt-Cache).
+  * Zum erneuten Aufruf laedt der Hinweis NUR bei einem rein lesenden Werkzeug
+    ein (``nachlesbar``, Review-Optimierung 2026-12-20). Bei einem Werkzeug mit
+    Wirkung (senden, schreiben, loeschen, Ticket anlegen, Delegation) wuerde
+    die Einladung die Aktion ein zweites Mal ausloesen – dort sagt er, dass sie
+    schon ausgefuehrt ist.
 """
 from __future__ import annotations
 
@@ -69,8 +74,37 @@ def _rahmen_teilen(text: str):
     return kopf, text[zeile_ende + 2:ende], text[ende:]
 
 
-def kuerzen(name: str, text: str) -> str | None:
-    """Gekuerzte Fassung eines Werkzeugergebnisses oder None (bleibt wie es ist)."""
+def nachlesbar(name: str, args=None, tool=None) -> bool:
+    """Darf ein Kuerzungshinweis zum ERNEUTEN Aufruf dieses Werkzeugs einladen?
+
+    Nur, wenn es nach der vorhandenen Einstufung rein liest: keine
+    Wirkungsklasse (``wirkung.einstufen`` – Tabelle oder Attribut ``wirkung``
+    des Werkzeugs), auf der Erlaubnisliste fuer lesende Aufrufe
+    (``wirkung.nach_mail_frei``, je Aktion) und kein Agenten-Auftrag
+    (``liefert_agenten_auftrag``: eine Delegation wiederholt einen ganzen
+    Unter-Lauf samt dessen Aktionen). Fail-closed: ohne Werkzeugobjekt oder
+    bei einem Fehler in der Einstufung gilt "nicht nachlesbar" – die
+    Einladung kostet im Zweifel eine doppelte Aktion, ihr Fehlen nur einen
+    Hinweis zu viel.
+    """
+    if tool is None or getattr(tool, "liefert_agenten_auftrag", False):
+        return False
+    try:
+        from backend import wirkung
+        a = dict(args or {})
+        if wirkung.einstufen(name, a, tool=tool) is not None:
+            return False
+        return bool(wirkung.nach_mail_frei(name, a))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def kuerzen(name: str, text: str, nachlesen: bool = False) -> str | None:
+    """Gekuerzte Fassung eines Werkzeugergebnisses oder None (bleibt wie es ist).
+
+    ``nachlesen``: das Werkzeug liest nur (``nachlesbar``) – dann nennt der
+    Hinweis den erneuten Aufruf als Weg zur Mitte, sonst sagt er, dass die
+    Aktion bereits ausgefuehrt ist."""
     if not isinstance(text, str) or text.startswith(MARKE):
         return None
     try:
@@ -87,9 +121,16 @@ def kuerzen(name: str, text: str) -> str | None:
     mitte = inhalt[ANFANG:len(inhalt) - ENDE]
     hinweis = (f"{MARKE}: von {_zahl(len(inhalt))} Zeichen stehen hier Anfang "
                f"({_zahl(ANFANG)}) und Ende ({_zahl(ENDE)}), die Mitte "
-               f"({_zahl(weg)} Zeichen) fehlt. Wird sie gebraucht: Werkzeug "
-               f"{name or 'dasselbe'} mit denselben Argumenten erneut aufrufen, "
-               f"nichts aus dem Ausschnitt ergaenzen.")
+               f"({_zahl(weg)} Zeichen) fehlt. ")
+    if nachlesen:
+        hinweis += (f"Wird sie gebraucht: Werkzeug {name or 'dasselbe'} mit "
+                    f"denselben Argumenten erneut aufrufen, nichts aus dem "
+                    f"Ausschnitt ergaenzen.")
+    else:
+        hinweis += (f"Die Aktion von {name or 'diesem Werkzeug'} wurde bereits "
+                    f"ausgefuehrt – NICHT erneut aufrufen, um den Rest zu sehen "
+                    f"(sie liefe ein zweites Mal); nichts aus dem Ausschnitt "
+                    f"ergaenzen.")
     if str(name or "").startswith("jira_"):
         alle = sorted(set(_TICKET_RE.findall(mitte)))
         if alle:
@@ -102,22 +143,35 @@ def kuerzen(name: str, text: str) -> str | None:
             + inhalt[len(inhalt) - ENDE:] + schluss)
 
 
-def vorrunden_kuerzen(verlauf) -> tuple[int, int]:
+def vorrunden_kuerzen(verlauf, werkzeuge=None) -> tuple[int, int]:
     """Kuerzt alle Werkzeugergebnisse im Verlauf an Ort und Stelle.
 
     Nur beim Laufstart aufrufen – dann stammt alles im Verlauf aus frueheren
-    Runden. Rueckgabe: (Anzahl gekuerzter Ergebnisse, eingesparte Zeichen)."""
+    Runden. ``werkzeuge``: Name -> Werkzeugobjekt (``tools_map`` des Agenten)
+    fuer ``nachlesbar``; die Argumente kommen aus dem zugehoerigen
+    Werkzeugaufruf im Verlauf (gleicher Name, in Reihenfolge).
+    Rueckgabe: (Anzahl gekuerzter Ergebnisse, eingesparte Zeichen)."""
     n = gespart = 0
+    offen: dict = {}
     for eintrag in (verlauf or []):
         for teil in (getattr(eintrag, "parts", None) or []):
+            aufruf = getattr(teil, "function_call", None)
+            if aufruf is not None:
+                offen.setdefault(getattr(aufruf, "name", "") or "", []).append(
+                    getattr(aufruf, "args", None) or {})
+                continue
             antwort = getattr(teil, "function_response", None)
             if antwort is None:
                 continue
+            wname = getattr(antwort, "name", "") or ""
+            warteschlange = offen.get(wname) or []
+            args = warteschlange.pop(0) if warteschlange else {}
             inhalt = getattr(antwort, "response", None)
             if not isinstance(inhalt, dict) or set(inhalt) != {"result"}:
                 continue   # fremde Form: nicht raten
             alt = inhalt.get("result")
-            neu = kuerzen(getattr(antwort, "name", "") or "", alt)
+            neu = kuerzen(wname, alt, nachlesen=nachlesbar(
+                wname, args, (werkzeuge or {}).get(wname)))
             if neu is None or len(neu) >= len(alt):
                 continue
             antwort.response = {"result": neu}

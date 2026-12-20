@@ -68,6 +68,9 @@ async function seite(opt) {
         let st = 200, body = {};
         if (u === '/api/knowledge/groups') body = { groups: GRUPPEN, darf_ungruppiert: false };
         else if (u === '/api/sql/status') {
+            // ``sqlHaengt``: die Auskunft kommt nie; ``sqlNetzfehler``: sie scheitert
+            if (opt.sqlHaengt) return new Promise(function () {});
+            if (opt.sqlNetzfehler) return Promise.reject(new TypeError('Failed to fetch'));
             if (opt.sqlFrei) body = { ok: true, schemata: SCHEMATA };
             else { st = 403; body = { detail: 'Kein Zugriff' }; }
         }
@@ -164,6 +167,21 @@ function haken(s, el, an) { el.checked = an; el.dispatchEvent(new s.win.Event('c
           s.doc.querySelector('.wq-badge').textContent);
     s.wq.sql.setSelection(['erp']);
     check('… und eine gemerkte Auswahl erscheint dort nicht', !/SQL/.test(s.doc.querySelector('.wq-badge').textContent));
+    s.win.close();
+
+    abschnitt('3c. Waehrend die SQL-Auskunft aussteht (Review 2026-12-18)');
+    s = await seite({ sqlHaengt: true });
+    check('Positivkontrolle: nach dem SQL-Status gefragt, Wissensgruppen da', s.gefragt.indexOf('/api/sql/status') >= 0
+          && s.doc.querySelectorAll('[data-wq="kb"] input[type=checkbox]').length > 0, s.gefragt.join(','));
+    klick(s, s.doc.querySelector('.wq-btn'));
+    check('Fenster offen, SQL-Abschnitt trotzdem verborgen (keine leere Ueberschrift)',
+          s.doc.querySelector('.wq-panel').hidden === false && s.doc.querySelector('[data-wq="sql"]').hidden === true);
+    check('… und das SQL-Bedienelement selbst ebenfalls', s.wq.sql.el.hidden === true);
+    s.win.close();
+    s = await seite({ sqlNetzfehler: true });
+    klick(s, s.doc.querySelector('.wq-btn'));
+    check('Netzfehler: SQL-Abschnitt bleibt verborgen', s.doc.querySelector('[data-wq="sql"]').hidden === true
+          && s.wq.sql.el.hidden === true);
     s.win.close();
 
     abschnitt('6. Modellwahl nur ab zwei Modellen');

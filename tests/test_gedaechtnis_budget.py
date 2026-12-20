@@ -20,6 +20,13 @@ Relevanzpruefung in JEDEN Modellaufruf. Gemessen werden Eigenschaften:
   [7] Gleicher Bestand + gleiche Aufgabe = gleicher Block, auch bei anderer
       Einfuegereihenfolge (Prompt-Anfang stabil).
   [8] Verdrahtung: load_selective_memory nutzt die Auswahl (Wirkung, nicht Text).
+  [9] Je Chat-Sitzung vereinigt (Review-Optimierung 2026-12-20): Folgerunden
+      derselben Sitzung verlaengern den Block nur hinten (Prompt-Anfang
+      stabil), gleiche Runde = byte-gleich; anderer Benutzer sieht nichts
+      davon; ohne Sitzung und im sensiblen Lauf wie bisher; Obergrenze gilt,
+      Neuaufbau erst nach SITZUNG_NEUAUFBAU_AB Runden und nur mit Gewinn;
+      Speicher gedeckelt; Verdrahtung in agent.py (Chat mit, headless und
+      Unter-Agent ohne Sitzung).
 
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 """
@@ -52,6 +59,17 @@ def abbruch(text):
     print("\n%d OK, %d FAIL" % (_ok, _fail))
     sys.exit(2)
 
+
+
+def abbruch_abschnitt(text):
+    """Positivkontrolle eines SPAETEREN Abschnitts fehlt: gibt es schon einen
+    Befund, endet der Lauf als Befund (Exit 1) – sonst verdeckte der Abbruch
+    die FAILs davor (Exit 2 = "konnte nicht laufen")."""
+    if _fail:
+        print("ABSCHNITT ABGEBROCHEN (Befund davor): " + text)
+        print("\n%d OK, %d FAIL" % (_ok, _fail))
+        sys.exit(1)
+    abbruch(text)
 
 def abschnitt(t):
     print("\n── " + t)
@@ -284,6 +302,163 @@ try:
 finally:
     mem.gedaechtnis_auswahl = alt_aw
 check(aufrufe == [AUFGABE], "ueber dem Budget wird ausgewaehlt (mit der Aufgabe), darunter nicht", aufrufe)
+
+# ── 9 ───────────────────────────────────────────────────────────────────────
+abschnitt("[9] Je Chat-Sitzung vereinigt")
+for _n in ("_sitzung_auswahl", "_sitzungen", "SITZUNG_NEUAUFBAU_AB", "SITZUNGEN_MAX", "_auswahl"):
+    if not hasattr(mem, _n):
+        abbruch_abschnitt("memory.%s fehlt" % _n)
+AB = mem.SITZUNG_NEUAUFBAU_AB
+T1, T2, T3 = AUFGABE, "Den VPN-Tunnel bitte pruefen", "Wie spaet ist es"
+
+
+def runde(task, user="k.muster", sitzung="chat-1", bestand=None):
+    return mit_bestand(bestand or GROSS, lambda: mem.load_selective_memory(task, user, sitzung=sitzung))
+
+
+def ohne_hinweis(block):
+    """Block bis vor die Hinweiszeile (ihre ANZAHL aendert sich zwangslaeufig,
+    sobald ein Eintrag dazukommt)."""
+    return block.split("\n\n(Nicht geladen", 1)[0]
+
+
+mem._sitzungen.clear()
+# Positivkontrolle: ohne Sitzung wechselt der Block mit der Nachricht – sonst
+# waere "stabil" unten trivial wahr.
+f1, f2 = runde(T1, sitzung=""), runde(T2, sitzung="")
+if f1 == f2 or "strategie_vpn_tunnel" not in eintraege_im_block(f2) \
+        or "strategie_jira_ticket_suche" in eintraege_im_block(f2):
+    abbruch_abschnitt("Positivkontrolle: ohne Sitzung wechselt der Block nicht mit der Aufgabe")
+check(f1 == mem.gedaechtnis_auswahl(GROSS, T1) and f2 == mem.gedaechtnis_auswahl(GROSS, T2),
+      "ohne Sitzung: Block wie bisher (Auswahl je Nachricht)")
+check(not mem._sitzungen, "ohne Sitzung wird nichts gemerkt", list(mem._sitzungen))
+s1 = runde(T1)
+s2 = runde(T2)
+s3 = runde(T3)
+s3b = runde(T3)
+check(s1 == f1, "erste Runde der Sitzung = Auswahl wie bisher")
+check(s2.startswith(ohne_hinweis(s1)) and s3.startswith(ohne_hinweis(s2)),
+      "Folgerunden verlaengern den Block nur hinten (Anfang byte-gleich)")
+check(eintraege_im_block(s1) <= eintraege_im_block(s2) <= eintraege_im_block(s3),
+      "einmal geladene Eintraege bleiben in der Sitzung")
+check("strategie_vpn_tunnel" in eintraege_im_block(s2), "neu Passendes wird angehaengt")
+z2 = [z for z in s2.splitlines() if z.startswith("- ") and not z.startswith("- praeferenz_")]
+check(z2 and z2[-1].startswith("- strategie_vpn_tunnel"), "und steht HINTEN", z2[-1:])
+check(s3b == s3, "Runde ohne neu Passendes: Block byte-gleich (inkl. Hinweiszeile)")
+check(all(len(b) <= BUDGET for b in (s1, s2, s3)), "Obergrenze gilt fuer jeden Sitzungsblock")
+letzte_s = s2.strip().splitlines()[-1]
+genannt_s = sum(int(n) for n in _re.findall(r"(\d+) [a-z]+", letzte_s.split(":", 1)[-1]))
+check(genannt_s == len(GROSS) - len(eintraege_im_block(s2)),
+      "Hinweiszeile beziffert auch in der Sitzung richtig (%d genannt, %d erwartet)"
+      % (genannt_s, len(GROSS) - len(eintraege_im_block(s2))))
+# Anderer Benutzer, GLEICHE Sitzungskennung: nichts von k.muster.
+b1 = runde(T2, user="b.beispiel")
+check(b1 == mem.gedaechtnis_auswahl(GROSS, T2) and "strategie_jira_ticket_suche" not in eintraege_im_block(b1),
+      "anderer Benutzer mit gleicher Sitzungskennung sieht nichts aus der fremden Sitzung")
+check(len({k[0] for k in mem._sitzungen}) == 2, "Sitzungen je Benutzer getrennt gemerkt", list(mem._sitzungen))
+check(all("Ticket" not in str(v) and set(v) == {"keys", "runden"} for v in mem._sitzungen.values()),
+      "gemerkt werden nur Schluessel, keine Werte")
+# Andere Sitzung desselben Benutzers: beginnt frisch.
+check(runde(T2, sitzung="chat-2") == mem.gedaechtnis_auswahl(GROSS, T2), "andere Sitzung beginnt frisch")
+# Geloeschter Eintrag faellt aus der Sitzung.
+ohne_vpn = {k: v for k, v in GROSS.items() if k != "strategie_vpn_tunnel"}
+check("strategie_vpn_tunnel" not in eintraege_im_block(runde(T3, bestand=ohne_vpn)),
+      "geloeschter Eintrag steht nicht mehr im Sitzungsblock")
+# Sensibler Lauf: wie bisher, nichts gemerkt.
+mem._sitzungen.clear()
+alt_sens = mem._sensibel
+mem._sensibel = lambda: True
+try:
+    runde(T1, sitzung="sens-1")
+    sb = runde(T2, sitzung="sens-1")
+finally:
+    mem._sensibel = alt_sens
+check(sb == mem.gedaechtnis_auswahl(GROSS, T2) and not mem._sitzungen,
+      "sensibler Lauf: Auswahl je Nachricht, nichts gemerkt", list(mem._sitzungen))
+
+# Ueberlauf: Thema A fuellt das Budget, dann Thema B.
+UEBER = {}
+for i in range(12):
+    UEBER["strategie_jira_%02d" % i] = eintrag(("Jira Tickets Kunde Schritt %d. " % i) * 30)
+    UEBER["strategie_firewall_%02d" % i] = eintrag(("Firewall Regel Port Schritt %d. " % i) * 30)
+mem._sitzungen.clear()
+TA, TB = "Jira Tickets des Kunden", "Firewall Regel fuer Port"
+ua = runde(TA, sitzung="ue", bestand=UEBER)
+if not any(k.startswith("strategie_jira_") for k in eintraege_im_block(ua)) \
+        or any(k.startswith("strategie_firewall_") for k in eintraege_im_block(mem.gedaechtnis_auswahl(UEBER, TA))):
+    abbruch_abschnitt("Ueberlauf-Bestand: Thema A laedt nicht oder laedt Thema B mit")
+frisch_b = mem.gedaechtnis_auswahl(UEBER, TB)
+if not any(k.startswith("strategie_firewall_") for k in eintraege_im_block(frisch_b)):
+    abbruch_abschnitt("Ueberlauf-Bestand: Thema B wuerde frisch nichts laden – Neuaufbau nicht messbar")
+bl = [runde(TB, sitzung="ue", bestand=UEBER) for _ in range(AB)]
+vor_neu = bl[:AB - 1]
+check(all(b == ua for b in vor_neu), "Ueberlauf: vor %d Runden kein Neuaufbau (Block byte-gleich)" % AB,
+      [i for i, b in enumerate(vor_neu) if b != ua])
+check(bl[AB - 1] == frisch_b, "Ueberlauf: nach %d Runden bewusst neu aufgebaut (frische Auswahl)" % AB)
+check(all(len(b) <= BUDGET for b in [ua] + bl), "Ueberlauf: Obergrenze gilt in jeder Runde")
+check(runde(TB, sitzung="ue", bestand=UEBER) == frisch_b, "nach dem Neuaufbau wieder stabil")
+# Gleiches Thema mit mehr Passendem als Platz: nie neu aufgebaut (kein Gewinn).
+mem._sitzungen.clear()
+ga = [runde(TA, sitzung="gleich", bestand=UEBER) for _ in range(2 * AB + 1)]
+check(len(set(ga)) == 1, "gleiches Thema ueber %d Runden: byte-gleich, kein Neuaufbau ohne Gewinn" % len(ga))
+# Neuaufbau ohne Gewinn: die frische Auswahl fuer B ist eine TEILMENGE der
+# vereinigten (der verdraengte grosse Eintrag passt auch frisch nicht) – ein
+# Neuaufbau wuerfe nur die A-Eintraege hinaus und braeche den Prompt-Anfang.
+TEIL = {**{"strategie_jira_klein_%d" % i: eintrag("Jira Tickets Kunde " * 25) for i in range(3)},
+        **{"strategie_firewall_klein_%d" % i: eintrag("Firewall Regel Port " * 15) for i in range(2)},
+        "strategie_notiz_gross": eintrag("Firewall " + "n" * (BUDGET - 200))}
+mem._sitzungen.clear()
+runde(TA, sitzung="teil", bestand=TEIL)
+tb = [runde(TB, sitzung="teil", bestand=TEIL) for _ in range(2 * AB)]
+_fb = eintraege_im_block(mem.gedaechtnis_auswahl(TEIL, TB))
+if not (_fb and _fb <= eintraege_im_block(tb[0]) and "strategie_notiz_gross" not in eintraege_im_block(tb[0])):
+    abbruch_abschnitt("Teilmengen-Bestand stellt den Fall nicht her (%s)" % sorted(_fb))
+check(len(set(tb)) == 1 and any(k.startswith("strategie_jira_klein") for k in eintraege_im_block(tb[-1])),
+      "frische Auswahl ohne Gewinn (Teilmenge): kein Neuaufbau, Block bleibt ueber %d Runden" % len(tb))
+# Speicher gedeckelt: die am laengsten unbenutzte Sitzung faellt zuerst.
+mem._sitzungen.clear()
+alt_max = mem.SITZUNGEN_MAX
+mem.SITZUNGEN_MAX = 3
+try:
+    for k in ("a", "b", "c"):
+        runde(T1, sitzung=k)
+    runde(T1, sitzung="a")      # a frisch benutzt
+    runde(T1, sitzung="d")      # verdraengt b
+    gemerkt = sorted(k[1] for k in mem._sitzungen)
+finally:
+    mem.SITZUNGEN_MAX = alt_max
+check(gemerkt == ["a", "c", "d"], "Sitzungsspeicher gedeckelt, aelteste unbenutzte faellt", gemerkt)
+
+# Verdrahtung in agent.py (am Syntaxbaum, Ausdruck WIRKLICH ausgewertet).
+import ast  # noqa: E402
+_baum = ast.parse((ROOT / "backend" / "agent.py").read_text(encoding="utf-8"))
+_fns = {n.name: n for n in ast.walk(_baum) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+if "run_task" not in _fns or "_run_headless" not in _fns:
+    abbruch_abschnitt("run_task/_run_headless nicht gefunden")
+
+
+def _ladeaufrufe(fn):
+    return [c for c in ast.walk(fn) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "load_selective_memory"]
+
+
+_rt = _ladeaufrufe(_fns["run_task"])
+_kw = [k for c in _rt for k in c.keywords if k.arg == "sitzung"]
+check(len(_rt) == 1 and len(_kw) == 1, "run_task laedt das Gedaechtnis mit Sitzung", (len(_rt), len(_kw)))
+_wert = None
+if _kw:
+    _ausdruck = _kw[0].value
+    if isinstance(_ausdruck, ast.Name):
+        _zuw = [n for n in ast.walk(_fns["run_task"]) if isinstance(n, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == _ausdruck.id for t in n.targets)]
+        _ausdruck = _zuw[0].value if len(_zuw) == 1 else None
+    if _ausdruck is not None:
+        _code = compile(ast.Expression(_ausdruck), "agent.py", "eval")
+        _wert = [eval(_code, {}, {"self": types.SimpleNamespace(is_sub_agent=sub), "session_id": sid})  # noqa: S307
+                 for sub, sid in ((False, "s-1"), (True, "s-1"), (False, ""))]
+check(_wert == ["s-1", "", ""], "Sitzung = session_id des Chats; Unter-Agent und ohne Sitzung leer", _wert)
+_hl = _ladeaufrufe(_fns["_run_headless"])
+check(len(_hl) == 1 and not any(k.arg == "sitzung" for k in _hl[0].keywords),
+      "headless laedt ohne Sitzung (wie bisher)")
 
 print("\n%d OK, %d FAIL" % (_ok, _fail))
 sys.exit(1 if _fail else 0)

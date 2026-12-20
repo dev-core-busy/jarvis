@@ -50,9 +50,16 @@ const AN = {
     abgeschaltet: ['/etc/apt/sources.list.d/alt.list'],
     letzte_pruefung: { ok: true, zeit: 1796200000, quellen: [{ quelle: 'debian trixie main', ok: true, label: 'debian trixie' }, { quelle: 'debian-security trixie-security main', ok: false }] } };
 
-async function seite(status, antwort) {
+async function seite(status, antwort, opt) {
+    opt = opt || {};
     const dom = new JSDOM(AUS.html, { url: 'https://localhost/settings', runScripts: 'outside-only' });
     const w = dom.window;
+    // Ein Browser im sicheren Kontext hat WebCrypto + TextEncoder, jsdom nicht.
+    // ``ohneKrypto``: unsicherer Kontext (http) – dann gibt es keinen Abdruck.
+    if (!opt.ohneKrypto) {
+        Object.defineProperty(w, 'crypto', { configurable: true, value: require('crypto').webcrypto });
+        w.TextEncoder = TextEncoder;
+    }
     w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
     w.eval(lies('js/icons.js')); w.eval(lies('js/i18n.js'));
     await warte();
@@ -227,6 +234,42 @@ async function seite(status, antwort) {
     check('Schein: vom Broker abgewiesen – einmal mit Code nachgefragt, ohne zweite Rueckfrage',
           bs.length === 2 && bs[0].pruefschein === 'SCHEIN3' && !bs[1].pruefschein && bs[1].nachweis === '123456'
           && s.w.__codeFragen === 1 && s.w.__fragen.length === 1 && /eingerichtet/.test(s.text('pq-result')), JSON.stringify(bs).slice(0, 240));
+    s.w.close();
+
+    console.log('── 3c. Abdruck des Pruefscheins ohne Klartext (Review 2026-12-18)');
+    s = await seite(stand(AN));
+    s.setze('pq-url', 'https://neu.beispiel.de'); s.setze('pq-privat', PRIV);
+    s.antwort = { ok: true, code: 'probe_ok', werte: { n: 2 }, pruefschein: 'SCHEIN4' };
+    await s.klick('pq-pruefen'); await warte(20);
+    const sch = s.w.PaketQuelle._schein;
+    check('Positivkontrolle: Schein nach Pruefung mit Schluessel gemerkt', !!sch && sch.wert === 'SCHEIN4'
+          && s.posts().length === 1 && s.posts()[0].body.privat === PRIV, JSON.stringify(sch));
+    // Kein Abbruch ohne Schein: "Schein wird nicht gemerkt" ist eine Zusage (3b) und
+    // muss als FAIL zaehlen, nicht als "konnte nicht laufen". Die Folgepruefungen
+    // verlangen den Schein selbst und sind ohne ihn nicht trivial wahr.
+    const merk = JSON.stringify(sch || null);
+    check('Abdruck ist ein SHA-256 (64 Hex), kein Klartext', !!sch && /^[0-9a-f]{64}$/.test(String(sch.abdruck)), merk.slice(0, 120));
+    check('weder Schluessel noch Adresse im gemerkten Schein', !!sch && merk.indexOf('SONDE') < 0 && merk.indexOf('PRIVATE KEY') < 0
+          && merk.indexOf('neu.beispiel.de') < 0, merk.slice(0, 160));
+    s.aufrufe.length = 0; s.w.__codeFragen = 0;
+    s.antwort = { ok: true, code: 'gespeichert', meldung: 'roh' };
+    await s.klick('pq-speichern'); await warte(20);
+    b = (s.posts()[0] || { body: {} }).body;
+    check('derselbe Stand (mit Schluessel) wird ueber den Abdruck erkannt: Schein, kein Code',
+          s.posts().length === 1 && b.pruefschein === 'SCHEIN4' && !('nachweis' in b) && s.w.__codeFragen === 0, JSON.stringify(b).slice(0, 160));
+    s.w.close();
+    s = await seite(stand(AN), null, { ohneKrypto: true });
+    s.setze('pq-url', 'https://neu.beispiel.de'); s.setze('pq-privat', PRIV);
+    s.antwort = { ok: true, code: 'probe_ok', werte: { n: 2 }, pruefschein: 'SCHEIN5' };
+    await s.klick('pq-pruefen'); await warte(20);
+    check('ohne WebCrypto: kein Schein gemerkt, kein 10-Minuten-Hinweis', s.posts().length === 1
+          && !s.w.PaketQuelle._schein && !/10 Minuten/.test(s.text('pq-result')), s.text('pq-result'));
+    s.aufrufe.length = 0; s.w.__codeFragen = 0;
+    s.antwort = { ok: true, code: 'gespeichert', meldung: 'roh' };
+    await s.klick('pq-speichern'); await warte(20);
+    b = (s.posts()[0] || { body: {} }).body;
+    check('ohne WebCrypto: Speichern verlangt den Code', s.posts().length === 1 && b.nachweis === '123456' && !b.pruefschein
+          && s.w.__codeFragen === 1, JSON.stringify(b).slice(0, 160));
     s.w.close();
 
     console.log('── 4. Ausschalten');

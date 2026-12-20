@@ -265,6 +265,13 @@
         klappMerken(liste);
     }
 
+    // Ziel des Ereignisses liegt in einem Bedienelement der Kopfzeile?
+    var BEDIENELEMENTE = 'button, input, label, a, select, textarea';
+    function imBedienelement(ev) {
+        var z = ev.target;
+        return !!(z && z.closest && z.closest(BEDIENELEMENTE));
+    }
+
     function klappInit() {
         var zu = klappZustand();
         document.querySelectorAll('.xp-card[data-klapp]').forEach(function (karte) {
@@ -273,11 +280,15 @@
             klappSetzen(karte, zu.indexOf(karte.getAttribute('data-klapp')) >= 0);
             kopf.addEventListener('click', function (ev) {
                 // Ein Knopf in der Kopfzeile darf den Container nicht zuklappen.
-                if (ev.target.closest('button, input, label, a, select, textarea')) { return; }
+                if (imBedienelement(ev)) { return; }
                 klappUmschalten(karte);
             });
-            // role="button": Enter und Leertaste muessen wirken.
+            // role="button": Enter und Leertaste muessen wirken – aber nicht auf einem
+            // Bedienelement IN der Kopfzeile (dort loesen sie dessen eigene Aktion aus,
+            // ein preventDefault() hier wuerde sie verschlucken). Dieselbe Ausnahme wie
+            // beim Klick, aus EINER Funktion (Review 2026-12-18).
             kopf.addEventListener('keydown', function (ev) {
+                if (imBedienelement(ev)) { return; }
                 if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') {
                     ev.preventDefault();
                     klappUmschalten(karte);

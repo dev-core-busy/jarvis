@@ -1522,6 +1522,7 @@ async def startup_wirkung_bestand():
 # Bis 2026-10-04 nur je IP und nur im Speicher.
 from backend import anmelde_schutz as _anmelde_schutz
 from backend import wirkung as _wirkung_h9
+from backend import vemas_offline as _vemas_offline  # Kachel /vemas ohne Internet
 from backend import sicherheits_log as _sicherheits_log
 from backend import stt_fern as _stt_fern
 # Kette mit Schluessel (Code-Review 2026-10-07, siehe sicherheits_log)
@@ -19401,12 +19402,16 @@ async def vemas_ask(request: Request, user: str = Depends(require_vemas_access))
             _vemas_agent = JarvisAgent(label="VEMAS-Auswertung")
         _vemas_agent._current_username = user
         try:
-            answer = await _wirkung_h9.ohne_dialog(user, _vemas_agent.run_task_headless(
-                task,
-                actor={"user": user, "privileged": False,
-                       "internet": _user_has_internet_access(user),
-                       "vemas": True},
-            ))
+            # Kachel /vemas: kein Internet (backend/vemas_offline.py) – die
+            # Internetsperre greift ueber internet False, die Klammer sperrt
+            # die uebrigen Werkzeuge mit Netz nach aussen.
+            with _vemas_offline.scope():
+                answer = await _wirkung_h9.ohne_dialog(user, _vemas_agent.run_task_headless(
+                    task,
+                    actor={"user": user, "privileged": False,
+                           "internet": False,
+                           "vemas": True},
+                ))
         except Exception as e:  # noqa: BLE001
             print(f"[vemas] Auswertung fehlgeschlagen: {e}", flush=True)
             return JSONResponse({"ok": False, "error": f"Auswertung fehlgeschlagen: {e}"},
@@ -19438,6 +19443,10 @@ async def vemas_sales_katalog(lang: str = "de", user: str = Depends(require_vema
     """Funktionen des Sales-Assistenten in einer Sprache (backend/vemas_sales.py)."""
     from backend import vemas_sales
     return JSONResponse(vemas_sales.katalog(lang))
+
+
+# Deckel fuer die Vorpruefung: die Einstufung kann DNS fragen (Review 2026-12-20).
+_VEMAS_SALES_INTERN_DECKEL_S = 8.0
 
 
 def _vemas_sales_intern_moeglich(user: str) -> bool:
@@ -19501,7 +19510,14 @@ async def vemas_sales_lauf(request: Request, user: str = Depends(require_vemas_a
                                       "Administrator hinterlegt Serveradresse "
                                       "und Zugang unter Einstellungen → Vemas."},
                             status_code=400)
-    if not _vemas_sales_intern_moeglich(user):
+    # Die Einstufung kann DNS fragen – nie im Event-Loop (er bediente sonst
+    # niemanden), mit Deckel; Zeitueberschreitung gilt als "kein internes".
+    try:
+        _intern = await asyncio.wait_for(
+            asyncio.to_thread(_vemas_sales_intern_moeglich, user), _VEMAS_SALES_INTERN_DECKEL_S)
+    except Exception:  # noqa: BLE001
+        _intern = False
+    if not _intern:
         return JSONResponse({"ok": False, "kein_internes": True,
                              "error": "Für den Sales-Assistenten ist kein internes KI-Modell "
                                       "verfügbar. Ein Administrator richtet unter "
@@ -19534,13 +19550,15 @@ async def vemas_sales_lauf(request: Request, user: str = Depends(require_vemas_a
             _vemas_agent = JarvisAgent(label="VEMAS-Auswertung")
         _vemas_agent._current_username = user
         try:
-            async with _sens.anfrage(True):
-                answer = await _wirkung_h9.ohne_dialog(user, _vemas_agent.run_task_headless(
-                    task,
-                    actor={"user": user, "privileged": False,
-                           "internet": _user_has_internet_access(user),
-                           "vemas": True},
-                ))
+            # Kachel /vemas: kein Internet (backend/vemas_offline.py).
+            with _vemas_offline.scope():
+                async with _sens.anfrage(True):
+                    answer = await _wirkung_h9.ohne_dialog(user, _vemas_agent.run_task_headless(
+                        task,
+                        actor={"user": user, "privileged": False,
+                               "internet": False,
+                               "vemas": True},
+                    ))
         except Exception as e:  # noqa: BLE001
             # Nur die Art: im sensiblen Lauf darf kein Inhalt ins Journal.
             print(f"[vemas] Sales-Assistent fehlgeschlagen: {type(e).__name__}", flush=True)

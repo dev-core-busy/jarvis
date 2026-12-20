@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Gegenprobe zu tests/test_verlauf_kuerzen.py: beisst der Waechter?
 
-Jede Probe dreht EINE Zusage der Verlaufskuerzung zurueck, laesst den
-Waechter laufen und erwartet mindestens einen FAIL. Vorher gruener Basislauf,
-danach Byte-Gleichheit per md5. Ohne Bytecode (Register: eine .pyc aus
-derselben Sekunde laedt sonst die Sabotage nach).
-
-NIE in einem Sammellauf mitlaufen lassen – sie patcht Produktdateien.
+Jede Probe dreht EINE Zusage der Verlaufskuerzung zurueck – in einer KOPIE von backend/
+und des Waechters (eigenes Wegwerf-Verzeichnis je Probe; der Waechter rechnet
+seine Wurzel aus dem eigenen Pfad und laeuft damit gegen die Kopie). Der
+Arbeitsbaum wird nie beschrieben; vorher gruener Basislauf in der Kopie,
+danach md5-Vergleich des Arbeitsbaums. Ohne Bytecode. Ein Abbruch ohne
+Bilanz zaehlt NICHT als Biss.
 
 Exit 0 = alle Proben beissen, 1 = mindestens eine nicht, 2 = konnte nicht laufen.
 """
@@ -23,20 +23,32 @@ schreibschutz.aktivieren(__file__)
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WAECHTER = ROOT / "tests" / "test_verlauf_kuerzen.py"
+_PY = ROOT / "venv" / "bin" / "python"
+PY = str(_PY if _PY.exists() else sys.executable)
+NAME = "verlauf_kuerzen"
+WAECHTER = "tests/test_verlauf_kuerzen.py"
+
+
+def md5(pfad: Path) -> str:
+    return hashlib.md5(pfad.read_bytes()).hexdigest()
+
+
 VK = "backend/verlauf_kuerzen.py"
+ANKER_AUFRUF = "            _vorrunden_kuerzen(chat_history, getattr(self, \"tools_map\", None))\n"
 AG = "backend/agent.py"
 
 PROBEN = [
     ("Aufruf im Agenten fehlt", AG,
-     "            _vorrunden_kuerzen(chat_history)\n", ""),
+     ANKER_AUFRUF, ""),
     ("Agent kuerzt einen leeren Verlauf statt chat_history", AG,
-     "            _vorrunden_kuerzen(chat_history)\n", "            _vorrunden_kuerzen([])\n"),
+     ANKER_AUFRUF, "            _vorrunden_kuerzen([])\n"),
     ("Fehler im Kuerzen bricht den Lauf ab", AG,
      "    except Exception as e:  # noqa: BLE001\n        _log(f\"Verlauf: Kuerzen frueherer Runden",
      "    except ZeroDivisionError as e:  # noqa: BLE001\n        _log(f\"Verlauf: Kuerzen frueherer Runden"),
@@ -64,20 +76,51 @@ PROBEN = [
     ("Mitte bleibt drin (nur Hinweis davor)", VK,
      "            + f\"\\n[… {_zahl(weg)} Zeichen ausgelassen …]\\n\"\n",
      "            + mitte + f\"\\n[… {_zahl(weg)} Zeichen ausgelassen …]\\n\"\n"),
+    # ── Aufruf-Hinweis nur bei lesenden Werkzeugen (Review-Optimierung 2026-12-20) ──
+    ("Agent reicht keine Werkzeuge durch", AG, ANKER_AUFRUF, "            _vorrunden_kuerzen(chat_history)\n"),
+    ("Huelle reicht die Werkzeuge nicht weiter", AG,
+     "        n, gespart = verlauf_kuerzen.vorrunden_kuerzen(verlauf, werkzeuge=werkzeuge)\n",
+     "        n, gespart = verlauf_kuerzen.vorrunden_kuerzen(verlauf)\n"),
+    ("Einladung zum erneuten Aufruf immer", VK, "    if nachlesen:\n", "    if True:\n"),
+    ("Einstufung (wirkung.einstufen) ignoriert", VK,
+     "        if wirkung.einstufen(name, a, tool=tool) is not None:\n            return False\n", ""),
+    ("Delegation (liefert_agenten_auftrag) ignoriert", VK,
+     '    if tool is None or getattr(tool, "liefert_agenten_auftrag", False):\n', "    if tool is None:\n"),
+    ("ohne Werkzeugobjekt fail-open", VK,
+     '    if tool is None or getattr(tool, "liefert_agenten_auftrag", False):\n',
+     '    if getattr(tool, "liefert_agenten_auftrag", False):\n'),
+    ("Lese-Liste ignoriert (alles ohne Klasse gilt als lesend)", VK,
+     "        return bool(wirkung.nach_mail_frei(name, a))\n", "        return True\n"),
+    ("Argumente nicht aus dem Aufruf", VK,
+     "            args = warteschlange.pop(0) if warteschlange else {}\n", "            args = {}\n"),
+    ("Argumente in falscher Reihenfolge zugeordnet", VK,
+     "            args = warteschlange.pop(0) if warteschlange else {}\n",
+     "            args = warteschlange.pop() if warteschlange else {}\n"),
+    ("_ergebnis_kappen laedt immer zum Nachfragen ein", AG,
+     "            _nachlesen = _vk.nachlesbar(tool_name, None, self.tools_map.get(tool_name))\n",
+     "            _nachlesen = True\n"),
 ]
 
-DATEIEN = [VK, AG, "tests/test_verlauf_kuerzen.py"]
+KOPIEREN = ["backend", WAECHTER]
+# Dateien, die eine Probe anfassen darf (liegen in der Kopie).
+KOPIEREN_DATEIEN = sorted({p[1] for p in PROBEN} | {WAECHTER})
 
 
-def md5(pfad: str) -> str:
-    return hashlib.md5((ROOT / pfad).read_bytes()).hexdigest()
+def kopie_anlegen(ziel: Path) -> None:
+    for rel in KOPIEREN:
+        q, z = ROOT / rel, ziel / rel
+        z.parent.mkdir(parents=True, exist_ok=True)
+        if q.is_dir():
+            shutil.copytree(q, z, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        else:
+            shutil.copy2(q, z)
 
 
-def lauf() -> tuple[int, int]:
+def lauf(wurzel: Path) -> tuple[int, int]:
+    """(FAIL-Zahl, rc) des Waechters in der Kopie; FAIL -1 = ohne Bilanz/Abbruch."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    py = ROOT / "venv" / "bin" / "python"
-    r = subprocess.run([str(py if py.exists() else sys.executable), str(WAECHTER)],
-                       capture_output=True, text=True, timeout=300, cwd=str(ROOT), env=env)
+    r = subprocess.run([PY, str(wurzel / WAECHTER)], capture_output=True, text=True,
+                       timeout=600, cwd=str(wurzel), env=env)
     m = re.search(r"(\d+) OK, (\d+) FAIL", r.stdout)
     if r.returncode == 2 or not m:
         return -1, r.returncode
@@ -85,48 +128,51 @@ def lauf() -> tuple[int, int]:
 
 
 def main() -> int:
-    if {p[1] for p in PROBEN} - set(DATEIEN):
-        print("ABBRUCH: Probe fasst eine nicht gesicherte Datei an")
+    global PROBEN
+    # Teillauf: <harness> <Teil eines Probennamens> …
+    if sys.argv[1:]:
+        PROBEN = [p for p in PROBEN if any(a.lower() in p[0].lower() for a in sys.argv[1:])]
+        if not PROBEN:
+            print("ABBRUCH: keine Probe mit diesem Namen")
+            return 2
+    if {p[1] for p in PROBEN} - set(KOPIEREN_DATEIEN):
+        print("ABBRUCH: Probe fasst eine Datei ausserhalb der Kopie an")
         return 2
-    sicherung = {d: (ROOT / d).read_bytes() for d in DATEIEN}
-    vorher = {d: md5(d) for d in DATEIEN}
-
-    fails, rc = lauf()
-    if fails != 0:
-        print("ABBRUCH: Basislauf nicht gruen (FAIL=%s, rc=%s)" % (fails, rc))
-        return 2
-    print("Basislauf gruen.\n")
-
-    beissen = 0
-    try:
-        for name, datei, alt, neu in PROBEN:
-            pfad = ROOT / datei
-            text = pfad.read_text(encoding="utf-8")
+    vorher = {d: md5(ROOT / d) for d in KOPIEREN_DATEIEN}
+    with tempfile.TemporaryDirectory(prefix="gegen_%s_" % NAME) as tmp:
+        basis = Path(tmp) / "basis"
+        kopie_anlegen(basis)
+        fails, rc = lauf(basis)
+        if fails != 0:
+            print("ABBRUCH: Basislauf nicht gruen (FAIL=%s, rc=%s)" % (fails, rc))
+            return 2
+        print("Basislauf gruen.\n")
+        beissen = 0
+        for i, (name, datei, alt, neu) in enumerate(PROBEN, 1):
+            w = Path(tmp) / ("p%02d" % i)
+            kopie_anlegen(w)
+            ziel = w / datei
+            text = ziel.read_text(encoding="utf-8")
             if text.count(alt) != 1:
-                print("  ???  %s – Anker %dx gefunden" % (name, text.count(alt)))
+                print("  ???  %-60s Anker %dx gefunden" % (name, text.count(alt)))
+                shutil.rmtree(w, ignore_errors=True)
                 continue
-            pfad.write_text(text.replace(alt, neu), encoding="utf-8")
-            try:
-                fails, rc = lauf()
-            finally:
-                pfad.write_bytes(sicherung[datei])
+            ziel.write_text(text.replace(alt, neu), encoding="utf-8")
+            fails, rc = lauf(w)
             if fails > 0:
                 beissen += 1
-                print("  BISS %-56s %d FAIL" % (name, fails))
+                print("  BISS %-60s %d FAIL" % (name, fails))
             elif fails < 0:
-                print("  ABBR %-56s Waechter konnte nicht laufen (rc=%s)" % (name, rc))
+                print("  ABBR %-60s Waechter ohne Bilanz (rc=%s) – zaehlt NICHT als Biss" % (name, rc))
             else:
-                print("  ZAHN %-56s 0 FAIL – beisst NICHT" % name)
-    finally:
-        for d, inhalt in sicherung.items():
-            (ROOT / d).write_bytes(inhalt)
-
-    nachher = {d: md5(d) for d in DATEIEN}
+                print("  ZAHN %-60s 0 FAIL – beisst NICHT" % name)
+            shutil.rmtree(w, ignore_errors=True)
+    nachher = {d: md5(ROOT / d) for d in KOPIEREN_DATEIEN}
     if nachher != vorher:
-        print("\nABBRUCH: Dateien nach der Probe nicht byte-gleich: %s"
-              % [d for d in DATEIEN if nachher[d] != vorher[d]])
+        print("\nABBRUCH: Arbeitsbaum hat sich waehrend des Laufs geaendert: %s"
+              % [d for d in KOPIEREN_DATEIEN if nachher[d] != vorher[d]])
         return 2
-    print("\n%d/%d Proben beissen (Dateien byte-gleich wiederhergestellt)"
+    print("\n%d/%d Proben beissen (nur Kopien sabotiert, Arbeitsbaum unberuehrt)"
           % (beissen, len(PROBEN)))
     return 0 if beissen == len(PROBEN) else 1
 

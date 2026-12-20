@@ -104,7 +104,7 @@ PC = "frontend/js/prompt_check.js"
 
 # ── Riegel ──
 probe("Riegel-Huelle wird nicht angelegt",
-      (L, "                setattr(cls, _name, _riegel_umhuellen(_f))", "                pass"))
+      (L, "                _f = _riegel_umhuellen(_f)\n", "                pass\n"))
 probe("Riegel laesst alles durch",
       (S, "    intern, grund = ziel_intern(provider_kennung, api_url)\n    if intern:\n        return",
           "    intern, grund = ziel_intern(provider_kennung, api_url)\n    if True:\n        return"))

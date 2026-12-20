@@ -103,6 +103,12 @@ PROBEN = [
     ("ui", "Q14: Schluesselfeld nicht verglichen", "|| !!(b.schluessel || b.ca || b.zert || b.privat);", "|| !!(b.schluessel || b.ca || b.zert);"),
     ("ui", "kein drehender Kreis", "k.className = 'jv-pkg-spin';", "k.className = '';"),
     ("ui", "Ausschalten schickt das Formular mit", "if (aktion === 'aus') return b;", ""),
+    # Review 2026-12-18: der Pruefschein merkt nur einen SHA-256, nie den Rumpf mit Schluessel
+    ("ui", "Abdruck wieder Klartext", "            var k = window.crypto && window.crypto.subtle, Kod = window.TextEncoder;\n",
+     "            return Promise.resolve(JSON.stringify(c));\n"),
+    ("ui", "ohne WebCrypto Klartext als Rueckfall", "if (!k || !Kod) return Promise.resolve('');",
+     "if (!k || !Kod) return Promise.resolve(JSON.stringify(c));"),
+    ("ui", "Schein trotz leerem Abdruck gemerkt", "                              if (abd) {\n", "                              if (true) {\n"),
     ("ui", "Werte nicht eingesetzt", "if (t) return einsetzen(t, d.werte);", "if (t) return t;"),
     ("ui", "Fehler leert die Felder", "                      self._ergebnis('fehler', T('pq.fehler', 'Fehlgeschlagen') + (text ? ': ' + text : ''));",
      "                      FELDER.forEach(function (id) { $(id).value = ''; });\n                      self._ergebnis('fehler', T('pq.fehler', 'Fehlgeschlagen') + (text ? ': ' + text : ''));"),
@@ -136,8 +142,8 @@ PROBEN = [
     ("freigabe", "Vorgang bleibt nach Abweisung stehen", "    _VORGANG.schritt = 0\n    if zweck not in ZWECKE:", "    if zweck not in ZWECKE:"),
     ("meta", "Schein: Audit ohne Vermerk", '            url += " (geprueft mit Freigabe-Code)"', '            url += ""'),
     ("main", "Schein: nicht durchgereicht", '"pruefschein": _t("pruefschein", 64).strip(), ', ""),
-    ("ui", "Schein: nicht gemerkt", "self._schein = { wert: String(d.pruefschein), abdruck: self._abdruck(body) };", ""),
-    ("ui", "Schein: ohne Abgleich der Angaben", "this._schein && this._schein.abdruck === this._abdruck(body)", "this._schein"),
+    ("ui", "Schein: nicht gemerkt", "self._schein = { wert: String(d.pruefschein), abdruck: abd };", ""),
+    ("ui", "Schein: ohne Abgleich der Angaben", "this._schein && this._schein.abdruck === abd", "this._schein"),
     ("ui", "Schein: mehrfach vorgelegt", "if (aktion !== 'pruefen') this._schein = null;", ""),
     ("ui", "Schein: ersetzt die Rueckfrage", "!ohneFrage && !window.confirm(frage)", "!ohneFrage && !schein && !window.confirm(frage)"),
     ("ui", "Schein: Abweisung ohne Nachfrage mit Code", "if (schein && d && !d.ok && d.grund) return 'nochmal';", ""),
@@ -164,8 +170,11 @@ def main():
             return 2
     print("Beide Basislaeufe gruen.")
     nicht = 0
+    # Teillauf: GEGEN_PQ_NUR=<Teil des Probennamens> (Basislauf laeuft trotzdem voll)
+    nur = os.environ.get("GEGEN_PQ_NUR", "")
+    proben = [p for p in PROBEN if nur in p[1]]
     with tempfile.TemporaryDirectory() as d:
-        for art, name, alt, neu in PROBEN:
+        for art, name, alt, neu in proben:
             datei, var, befehl = D[art]
             text = datei.read_text()
             if text.count(alt) != 1:
@@ -177,7 +186,7 @@ def main():
             gut = rc == 1 and "rgebnis" in aus.lower()
             nicht += not gut
             print(f"  {'✓' if gut else '✗'} {name}: {'erkannt' if gut else 'NICHT erkannt'} (rc={rc}, {aus.count('  FAIL ')} FAIL)")
-    print(f"\n{len(PROBEN) - nicht}/{len(PROBEN)} erkannt")
+    print(f"\n{len(proben) - nicht}/{len(proben)} erkannt" + (f" (Teillauf '{nur}')" if nur else ""))
     return 1 if nicht else 0
 
 

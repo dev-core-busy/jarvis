@@ -264,10 +264,27 @@ priv = [v for a in actor if isinstance(a, ast.Dict) for k, v in zip(a.keys, a.va
         if isinstance(k, ast.Constant) and k.value == "privileged"]
 pruefe(len(priv) == 1 and isinstance(priv[0], ast.Constant) and priv[0].value is False, "unprivilegierter Lauf")
 
-# Vorpruefung VOR dem Lauf: ein If, dessen Bedingung die Pruefung ruft und das zurueckkehrt.
-vor = [n for n in ast.walk(lauf) if isinstance(n, ast.If) and aufrufe(n.test, "_vemas_sales_intern_moeglich")
+# Vorpruefung VOR dem Lauf. Die Einstufung kann DNS fragen und laeuft deshalb
+# ueber asyncio.to_thread mit Deckel (wait_for), nie im Event-Loop (Review
+# 2026-12-20); ihr Ergebnis entscheidet ein If, das zurueckkehrt.
+_tt = [c for c in aufrufe(lauf, "to_thread")
+       if c.args and isinstance(c.args[0], ast.Name) and c.args[0].id == "_vemas_sales_intern_moeglich"]
+_wf = [c for c in aufrufe(lauf, "wait_for") if any(x is t for t in _tt for x in ast.walk(c))
+       and len(c.args) >= 2]
+pruefe(bool(_tt) and bool(_wf), "Vorpruefung im Thread mit Deckel (asyncio.to_thread + wait_for)")
+pruefe(not [c for c in aufrufe(lauf, "_vemas_sales_intern_moeglich")],
+       "Vorpruefung nie direkt im Event-Loop gerufen")
+_ziel = {t.id for n in ast.walk(lauf) if isinstance(n, ast.Assign) and any(x is w for w in _wf for x in ast.walk(n.value))
+         for t in n.targets if isinstance(t, ast.Name)}
+vor = [n for n in ast.walk(lauf) if isinstance(n, ast.If)
+       and any(isinstance(x, ast.Name) and x.id in _ziel for x in ast.walk(n.test))
        and any(isinstance(b, ast.Return) for b in n.body)]
 pruefe(bool(vor) and laeufe and vor[0].lineno < laeufe[0].lineno, "Vorpruefung internes Modell vor dem Lauf")
+_ex = [h for h in ast.walk(lauf) if isinstance(h, ast.Try) and any(x is w for w in _wf for x in ast.walk(h))]
+_fz = [n for t in _ex for hd in t.handlers for n in ast.walk(hd) if isinstance(n, ast.Assign)
+       and isinstance(n.value, ast.Constant) and n.value.value is False
+       and any(isinstance(x, ast.Name) and x.id in _ziel for x in n.targets)]
+pruefe(bool(_fz), "Zeitueberschreitung/Fehler der Vorpruefung gilt als 'kein internes' (fail-closed)")
 lead_ruf = aufrufe(lauf, "lead_lesen")
 pruefe(len(lead_ruf) == 1, "Lead wird ueber lead_lesen gelesen")
 antwort = [v for d in ast.walk(lauf) if isinstance(d, ast.Dict) for k, v in zip(d.keys, d.values)

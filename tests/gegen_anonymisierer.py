@@ -297,8 +297,8 @@ PROBEN = [
     ("Fest: Huelle umgeht die Trennung", "backend/anonymisierer.py",
      "(await system_prompt_maskieren(sp, cfg, tresor)", "(await maskieren_baum(sp, cfg, tresor)", "py"),
     ("Fest: Agent meldet den Anfang im Chat-Weg nicht", "backend/agent.py",
-     "        _anon_vertraut(system_prompt)\n        memory_context = load_selective_memory(task_text, username=username)\n",
-     "        memory_context = load_selective_memory(task_text, username=username)\n", "py"),
+     "        _anon_vertraut(system_prompt)\n        memory_context = load_selective_memory(task_text, username=username, sitzung=_gd_sitzung)\n",
+     "        memory_context = load_selective_memory(task_text, username=username, sitzung=_gd_sitzung)\n", "py"),
 ]
 
 KOPIEREN = ["backend", "frontend", "skills/anonymisierer", "skills/email/main.py", "tests/lib",

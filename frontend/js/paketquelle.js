@@ -231,20 +231,37 @@
 
         // Abdruck der Eingaben fuer den Pruefschein: Speichern ohne zweiten Code nur
         // mit genau dem, was eben mit Code geprueft wurde (der Broker prueft dasselbe).
+        // Gemerkt wird NUR der SHA-256: der Rumpf traegt den Client-Schluessel, und der
+        // Schein lebt bis zu 10 Minuten im Seitenspeicher (Review 2026-12-18). Ohne
+        // WebCrypto (unsicherer Kontext) gibt es keinen Abdruck ('') – dann verlangt
+        // Speichern wieder den Code, statt den Klartext zu behalten.
         _abdruck: function (b) {
             var c = Object.assign({}, b);
             delete c.aktion; delete c.nachweis; delete c.pruefschein;
-            return JSON.stringify(c);
+            var k = window.crypto && window.crypto.subtle, Kod = window.TextEncoder;
+            if (!k || !Kod) return Promise.resolve('');
+            return Promise.resolve().then(function () {
+                return k.digest('SHA-256', new Kod().encode(JSON.stringify(c)));
+            }).then(function (h) {
+                return Array.prototype.map.call(new Uint8Array(h), function (x) {
+                    return ('0' + x.toString(16)).slice(-2);
+                }).join('');
+            }).catch(function () { return ''; });
         },
 
         senden: function (aktion, ohneFrage) {
             var self = this;
             var body = this._body(aktion);
-            function zurueck() { self.zeigen(self._stand); }
             var mitCode = aktion !== 'pruefen' || this._neueAngaben(body);
             if (aktion === 'pruefen' && !mitCode) body = { aktion: 'pruefen' };
-            var schein = aktion === 'speichern' && this._schein && this._schein.abdruck === this._abdruck(body)
-                ? this._schein.wert : '';
+            var vorlage = aktion === 'speichern' && this._schein ? this._abdruck(body) : Promise.resolve('');
+            return vorlage.then(function (abd) { return self._senden(aktion, ohneFrage, body, mitCode, abd); });
+        },
+
+        _senden: function (aktion, ohneFrage, body, mitCode, abd) {
+            var self = this;
+            function zurueck() { self.zeigen(self._stand); }
+            var schein = this._schein && this._schein.abdruck === abd ? this._schein.wert : '';
             if (aktion !== 'pruefen') this._schein = null;   // einmal vorgelegt = verbraucht
             if (mitCode) {
                 var frage = aktion === 'aus'
@@ -276,8 +293,13 @@
                   var text = self.meldungText(d);
                   if (d && d.ok) {
                       if (aktion === 'pruefen' && d.pruefschein) {
-                          self._schein = { wert: String(d.pruefschein), abdruck: self._abdruck(body) };
-                          text += ' ' + T('pq.schein_hinweis', 'Speichern innerhalb von 10 Minuten braucht keinen zweiten Code.');
+                          return self._abdruck(body).then(function (abd) {
+                              if (abd) {
+                                  self._schein = { wert: String(d.pruefschein), abdruck: abd };
+                                  text += ' ' + T('pq.schein_hinweis', 'Speichern innerhalb von 10 Minuten braucht keinen zweiten Code.');
+                              }
+                              self._ergebnis('ok', text);
+                          });
                       }
                       self._ergebnis('ok', text);
                       if (aktion !== 'pruefen') {

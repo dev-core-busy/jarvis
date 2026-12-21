@@ -34605,11 +34605,13 @@ async def _rumpf_mit_deckel(request: Request, max_bytes: int) -> "bytes | None":
 
 @app.post("/api/stt")
 async def stt_transcribe(request: Request, user: str = Depends(require_auth)):
-    """Spracheingabe aus dem Browser -> Text, ausschliesslich mit dem LOKALEN Whisper.
+    """Spracheingabe aus dem Browser -> Text, ueber den Server statt ueber die Browser-Cloud.
 
     Ersetzt ``window.SpeechRecognition`` in chat.js und avatar.js: Chrome und Edge
-    schicken das Audio dabei an die Cloud von Google bzw. Microsoft. Hier verlaesst
-    die Aufnahme den Server nicht. Rumpf = rohe Audiodaten (MediaRecorder-Blob),
+    schicken das Audio dabei an die Cloud von Google bzw. Microsoft. Erkannt wird
+    mit dem lokalen Whisper – oder, wenn ein Fern-Dienst eingerichtet ist
+    (``_stt_quelle_fern``, ``stt_fern.py``), dort; dann verlaesst die Aufnahme den
+    Server und das lokale Modell ist nur Ersatz. Rumpf = rohe Audiodaten (MediaRecorder-Blob),
     Sprache als ``?lang=de|en`` (sonst erkennt Whisper sie selbst).
     """
     import tempfile

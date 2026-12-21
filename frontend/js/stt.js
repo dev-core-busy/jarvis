@@ -3,8 +3,11 @@
 
    Vorher nutzten chat.js und avatar.js window.SpeechRecognition – Chrome
    und Edge schicken das Audio dabei an die Cloud von Google bzw. Microsoft.
-   Hier nimmt der Browser nur auf (MediaRecorder), erkannt wird auf dem
-   Jarvis-Server; die Aufnahme verlaesst die Installation nicht.
+   Hier nimmt der Browser nur auf (MediaRecorder) und schickt die Aufnahme
+   an den Jarvis-Server. Erkannt wird dort mit dem eingebauten Whisper –
+   oder, wenn ein Spracherkennungs-Dienst im Netzwerk eingerichtet ist,
+   bei diesem (backend/stt_fern.py, lokal nur als Ersatz); dann verlaesst
+   die Aufnahme den Server.
 
    Ablauf: Mikrofon an -> Pegel beobachten -> nach einer Sprechpause (oder
    per stoppen()) Aufnahme beenden -> Blob an /api/stt -> onText(text).

@@ -4,8 +4,12 @@
    EIN Baustein fuer alle Felder mit Mikrofon (Stichworte beim Verfassen,
    Hinweis bei „Antwort vorschlagen“, Frage im Reiter Suche), damit sich
    alle gleich verhalten:
-   * stt.js nimmt auf, erkannt wird auf dem EIGENEN Server (/api/stt,
-     Whisper lokal) – die Aufnahme verlaesst die Installation nicht.
+   * stt.js nimmt auf, die Aufnahme geht an den EIGENEN Server (/api/stt).
+     Erkannt wird dort mit dem eingebauten Whisper – oder, wenn in den
+     Einstellungen ein Spracherkennungs-Dienst im Netzwerk eingerichtet ist,
+     dort (backend/stt_fern.py; lokal nur noch als Ersatz). Dann verlaesst
+     die Aufnahme den Server; bei Office-Diktat also nicht zwingend die
+     Installation.
    * Der erkannte Text wird an den Feldinhalt ANGEHAENGT und loest NICHTS
      aus (kein Entwurf, keine Suche, kein Vorschlag).
    * Ende nach 800 ms Stille (SPRECHPAUSE_MS) oder per zweitem Klick.

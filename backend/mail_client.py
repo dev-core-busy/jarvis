@@ -55,8 +55,11 @@ from email.message import EmailMessage
 # Kategorie, weil der Aufrufer daran die Rueckfrage aufhaengt (HTTP 409) - ueber
 # "eingabe" waere sie nur am Text der Meldung erkennbar, und ein Waechter, der
 # Meldungstexte vergleicht, bricht beim ersten Umformulieren.
+# "gedrosselt" (Befund R3, 2026-12-21): Anmeldung mit unbewaehrten Zugangsdaten
+# abgewiesen, BEVOR sie den Server erreicht (``anmelde_drossel``). Kein
+# Anmeldefehler – zaehlt nicht gegen den Aussetzer; der Aufrufer antwortet 429.
 KATEGORIEN = ("auth", "kanal", "netz", "nicht_da", "grenze", "eingabe", "vorhanden",
-              "fehler")
+              "gedrosselt", "fehler")
 
 # Kanaele, bei denen ein Rueckfall auf IMAP/SMTP sinnvoll ist.
 _RUECKFALL_KATEGORIEN = {"kanal"}
@@ -104,6 +107,11 @@ class MailKonto:
     ordner_entwuerfe: str = ""       # leer = Standardordner des Kanals
     ordner_gesendet: str = ""
     zeitlimit: int = 30              # Sekunden je Netzaufruf
+    # Befund R3: ``bei_erfolg`` wird nach dem ERSTEN gelungenen Vorgang einmal
+    # gerufen (``mail_accounts.konto_fuer`` vermerkt die Zugangsdaten dann als
+    # bewaehrt), ``bei_anmeldefehler`` bei jeder abgelehnten Anmeldung.
+    bei_erfolg: object = field(default=None, repr=False, compare=False)
+    bei_anmeldefehler: object = field(default=None, repr=False, compare=False)
 
     def gueltig(self) -> tuple[bool, str]:
         """Reicht das zum Anmelden? Rueckgabe (ok, Grund)."""
@@ -418,7 +426,7 @@ def klartext(f: MailFehler) -> str:
         return "Nachricht oder Ordner gibt es nicht (mehr): %s" % f
     if k == "grenze":
         return str(f)
-    if k == "eingabe":
+    if k in ("eingabe", "gedrosselt"):
         return str(f)
     return "Mail-Fehler: %s" % f
 
@@ -1895,11 +1903,14 @@ class MailClient:
             try:
                 ergebnis = getattr(backend, op)(*a, **kw)
                 self.aktiver_kanal = backend.kanal
+                self._erfolg_melden()
                 return ergebnis
             except Exception as e:  # noqa: BLE001
                 f = e if isinstance(e, MailFehler) else _einordnen(e, backend.kanal)
                 letzter = i + 1 >= len(kandidaten)
                 if f.kategorie not in _RUECKFALL_KATEGORIEN or letzter:
+                    if f.kategorie == "auth":
+                        self._anmeldefehler_melden()
                     if vorherige:
                         # Vorgeschichte anhaengen, Kategorie und Kanal des
                         # letzten Versuchs behalten (der Aufrufer entscheidet
@@ -1912,6 +1923,27 @@ class MailClient:
                 print("[Mail] Kanal %s nicht nutzbar (%s) – versuche %s"
                       % (backend.kanal, f, kandidaten[i + 1].kanal), flush=True)
         raise MailFehler("Kein Zugangsweg zum Postfach.", "kanal")
+
+    def _erfolg_melden(self) -> None:
+        """Erste gelungene Anmeldung an ``konto.bei_erfolg`` melden (einmal)."""
+        konto = getattr(self, "konto", None)
+        rueckruf = getattr(konto, "bei_erfolg", None)
+        if not rueckruf:
+            return
+        konto.bei_erfolg = None
+        try:
+            rueckruf()
+        except Exception as e:  # noqa: BLE001
+            print("[Mail] Erfolg nicht vermerkt: %s" % type(e).__name__, flush=True)
+
+    def _anmeldefehler_melden(self) -> None:
+        rueckruf = getattr(getattr(self, "konto", None), "bei_anmeldefehler", None)
+        if not rueckruf:
+            return
+        try:
+            rueckruf()
+        except Exception as e:  # noqa: BLE001
+            print("[Mail] Anmeldefehler nicht vermerkt: %s" % type(e).__name__, flush=True)
 
     def schliessen(self) -> None:
         try:

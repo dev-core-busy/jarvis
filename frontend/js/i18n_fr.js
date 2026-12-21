@@ -4305,6 +4305,8 @@ _I18N.fr = {
     "sprot.art.admin_verweigert": "Accès administrateur refusé",
     "sprot.art.spruehangriff": "Attaque sur de nombreux comptes détectée",
     "sprot.art.verbindungstest_formular": "Test de connexion avec les données du formulaire",
+    "sprot.art.anmeldung_gedrosselt": "Connexion avec des identifiants non vérifiés bloquée",
+    "sprot.art.zugang_fremder_anmeldename": "Accès enregistré avec un identifiant tiers",
     "sprot.art.geheimnis_bestaetigung": "Affichage d'un secret confirmé",
     "sprot.art.geheimnis_schluessel_fehlt": "Clé principale manquante",
     "sprot.art.dienst_start": "Service démarré",

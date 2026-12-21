@@ -2,7 +2,9 @@
 """Gegenprobe: beisst tests/test_verbindungstest_drossel.py?
 
 Befund 12 (2026-12-20): Formular-Verbindungstests (E-Mail, SAP, VEMAS) waren
-ein Kennwort-Orakel ohne Drossel und ohne Spur.
+ein Kennwort-Orakel ohne Drossel und ohne Spur. Befund R3 (2026-12-21): der
+Zaehler sitzt jetzt in backend/anmelde_drossel.py – dessen Proben (je Bereich,
+Normalisierung, Fenster, Admin-Grenze) stehen in gegen_anmelde_drossel.py.
 
 Sabotierte KOPIEN von backend/main.py in einem Wegwerf-Verzeichnis, uebergeben ueber
 VERBINDUNGSTEST_MAIN – die echte Datei wird nie angefasst. Vorher ein gruener Basislauf; eine
@@ -36,20 +38,9 @@ VAR = "VERBINDUNGSTEST_MAIN"
 
 # (Name, [(alt, neu), …])
 PROBEN = [
-    ("keine Drossel", [
-        ("    if len(liste) >= grenze:\n        _formular_tests[wer] = liste\n",
-         "    if False:\n        _formular_tests[wer] = liste\n")]),
-    ("Admin-Grenze fuer alle", [
-        ("    grenze = _FORMULAR_TEST_MAX_ADMIN if _is_admin_user(user) else _FORMULAR_TEST_MAX\n",
-         "    grenze = _FORMULAR_TEST_MAX_ADMIN\n")]),
-    ("Zaehler je Bereich", [
-        ("    wer = _norm_login(user)\n    grenze = ", "    wer = _norm_login(user) + bereich\n    grenze = ")]),
-    ("Zaehler ohne Normalisierung des Anmeldenamens", [
-        ("    wer = _norm_login(user)\n    grenze = ", "    wer = user\n    grenze = ")]),
-    ("Fenster laeuft nie ab", [
-        ("if jetzt - z < _FORMULAR_TEST_FENSTER_S]", "if True]")]),
-    ("kein Deckel", [
-        ("    if len(_formular_tests) > _FORMULAR_TEST_DECKEL:\n", "    if False:\n")]),
+    ("keine Drossel im Formular-Test", [
+        ("        return _gedrosselt_antwort(g)\n    return None\n",
+         "        pass\n    return None\n")]),
     ("Fehlschlag ohne Spur", [
         ('    if ergebnis == "ok" and not fremd:\n', "    if not fremd:\n")]),
     ("fremdes Konto ohne Normalisierung", [
@@ -59,13 +50,21 @@ PROBEN = [
          '    kennwort = str((formular or {}).get("passwort") or "").strip()\n'),
         ("            kennwort_eingegeben=bool(kennwort), **details)\n",
          "            kennwort_eingegeben=kennwort, **details)\n")]),
-    ("gedrosselter E-Mail-Test geht trotzdem hinaus", [
-        ("            return gebremst\n\n    def _tun():\n", "            pass\n\n    def _tun():\n")]),
-    ("gespeicherter Stand wird gedrosselt", [
-        ("    if formular and abweichend:\n", "    if formular:\n")]),
+    ("gedrosselter E-Mail-Test meldet kein 429", [
+        ('        if f.kategorie == "gedrosselt":\n            return _gedrosselt_antwort(f)\n', "")]),
     ("SAP ohne Drossel", [
-        ('    if abweichend:\n        gebremst = _formular_test_bremse(request, user, "sap"',
+        ('    if abweichend or not sap_accounts.bewaehrt(user):\n        gebremst = _formular_test_bremse(request, user, "sap"',
          '    if False:\n        gebremst = _formular_test_bremse(request, user, "sap"')]),
+    ("SAP: unbewaehrter gespeicherter Stand frei (R3)", [
+        ("    if abweichend or not sap_accounts.bewaehrt(user):\n", "    if abweichend:\n")]),
+    ("VEMAS: unbewaehrter gespeicherter Stand frei (R3)", [
+        ("    if abweichend or not vemas_accounts.bewaehrt(user):\n", "    if abweichend:\n")]),
+    ("SAP: Erfolg gibt Zielkonto nicht frei", [
+        ("    if ok:\n        _anmelde_drossel.erfolg(ziel)   # Befund R3: wie badPwdCount nach Erfolg\n", "")]),
+    ("VEMAS: Erfolg gibt Zielkonto nicht frei", [
+        ('    _anmelde_drossel.erfolg(ziel)   # Befund R3: wie badPwdCount nach Erfolg\n'
+         '    _formular_test_spur(request, user, "vemas", ziel, "ok", kennwort)\n',
+         '    _formular_test_spur(request, user, "vemas", ziel, "ok", kennwort)\n')]),
     ("VEMAS-Fehlschlag ohne Spur", [
         ('        _formular_test_spur(request, user, "vemas", ziel, "fehlgeschlagen", kennwort,\n'
          '                            status=getattr(e, "status", 0))\n', "")]),

@@ -4306,6 +4306,8 @@ _I18N.nl = {
     "sprot.art.admin_verweigert": "Beheerderstoegang geweigerd",
     "sprot.art.spruehangriff": "Aanval op veel accounts gedetecteerd",
     "sprot.art.verbindungstest_formular": "Verbindingstest met formuliergegevens",
+    "sprot.art.anmeldung_gedrosselt": "Aanmelding met niet-bevestigde gegevens geblokkeerd",
+    "sprot.art.zugang_fremder_anmeldename": "Toegang opgeslagen met een andere aanmeldnaam",
     "sprot.art.geheimnis_bestaetigung": "Weergave van een geheim bevestigd",
     "sprot.art.geheimnis_schluessel_fehlt": "Hoofdsleutel ontbreekt",
     "sprot.art.dienst_start": "Service gestart",

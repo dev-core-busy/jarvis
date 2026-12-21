@@ -36,6 +36,7 @@ import secrets
 import time
 from pathlib import Path
 
+from backend import anmelde_drossel
 from backend.mail_client import MailFehler, MailKonto
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -1224,6 +1225,10 @@ def speichern(user: str, felder: dict) -> dict:
     alle = _laden()
     k = alle.get(un) or _leer(un)
     k["benutzer_norm"] = un
+    # Befund R3: bewaehrt bleibt ein Zugang nur, solange Anmeldename und
+    # Kennwort dieselben sind wie beim letzten Erfolg.
+    war_bewaehrt, abdruck_vorher = bewaehrt(k), _abdruck(k)
+    name_vorher = _anmeldename(k)
 
     unbekannt = [f for f in (felder or {}) if f not in AENDERBAR]
     if unbekannt:
@@ -1300,10 +1305,16 @@ def speichern(user: str, felder: dict) -> dict:
             k["ausgesetzt_seit"] = 0
             k["ausgesetzt_grund"] = ""
 
+    # Vermerk weitertragen (Befund R3): ob er noch gilt, entscheidet
+    # ``bewaehrt_nach`` am Abdruck – ein neues Kennwort oder ein neuer
+    # Anmeldename ergibt einen anderen, der Stand ist dann unbewaehrt.
+    k["erfolg_abdruck"] = abdruck_vorher if war_bewaehrt else ""
     k["geaendert"] = int(time.time())
     alle[un] = k
     _speichern(alle)
     _dlp_vergessen(norm_user(user))  # DLP: alte Werte abmelden (Befund Q10)
+    if _anmeldename(k) != name_vorher:
+        anmelde_drossel.fremder_name_gespeichert(un, "email", _anmeldename(k))
     return konto_info(user)
 
 
@@ -1351,6 +1362,7 @@ def merke_ergebnis(user: str, ok: bool, fehler: str = "", art: str = "") -> None
     else:
         k["letzter_fehler"] = (fehler or "")[:500]
         if art == "auth":
+            k["erfolg_abdruck"] = ""    # Befund R3: nicht mehr bewaehrt
             k["anmeldefehler"] = int(k.get("anmeldefehler", 0) or 0) + 1
             grenze = max_anmeldefehler()
             if grenze and k["anmeldefehler"] >= grenze and not k.get("ausgesetzt"):
@@ -1482,6 +1494,43 @@ TEST_FELDER = ("adresse", "benutzer", "passwort", "kanal", "aktiv",
                "ordner_eingang", "ordner_entwuerfe", "ordner_gesendet")
 
 
+# ── Bewaehrte Zugangsdaten (Befund R3, 2026-12-21) ─────────────────────────
+# Jede Anmeldung mit Zugangsdaten, die seit dem letzten ERFOLG geaendert wurden
+# (oder nie gelungen sind, oder zuletzt abgelehnt wurden), geht durch die
+# Drossel ``anmelde_drossel`` – gleich ueber welchen Weg (Test, Ordnerliste,
+# Vorschau, Regel-Lauf, Werkzeug). Vorher setzte ein neu GESPEICHERTES Kennwort
+# Fehlerzaehler und Aussetzer zurueck, und der Test ohne Rumpf lief ungebremst:
+# speichern + testen war ein unbegrenztes Kennwort-Orakel gegen jedes AD-Konto.
+# Der Abdruck haengt am verschluesselten Kennwort (``pw_enc`` ist je Speichern
+# neu) und am Anmeldenamen – nie an einem Hash des Klartexts.
+
+def _anmeldename(k: dict) -> str:
+    return (k.get("benutzer") or "").strip() or (k.get("adresse") or "").strip()
+
+
+def _abdruck(k: dict) -> str:
+    return anmelde_drossel.abdruck("mail", _anmeldename(k), [k.get("pw_enc") or ""])
+
+
+def bewaehrt(k: dict) -> bool:
+    """Ist mit GENAU diesen Zugangsdaten schon eine Anmeldung gelungen?"""
+    return anmelde_drossel.bewaehrt_nach(k, _abdruck(k), bool((k.get("pw_enc") or "").strip()))
+
+
+def _abdruck_setzen(un: str, abdruck: str, wert: str) -> None:
+    """``erfolg_abdruck`` setzen – nur, wenn das Konto noch GENAU diese Daten
+    traegt (zwischen Anmeldung und Vermerk kann gespeichert worden sein)."""
+    alle = _laden()
+    k = alle.get(un)
+    if not k or _abdruck(k) != abdruck or k.get("erfolg_abdruck", None) == wert:
+        return
+    k["erfolg_abdruck"] = wert
+    try:
+        _speichern(alle)
+    except Exception as e:  # noqa: BLE001
+        print("[Mail] Konto-Zustand nicht gespeichert: %s" % e, flush=True)
+
+
 def formular_pruefen(formular: dict | None) -> dict:
     """Formularwerte fuer den Verbindungstest pruefen und vereinheitlichen.
 
@@ -1595,8 +1644,37 @@ def konto_fuer(user: str, trotz_aussetzer: bool = False,
             "pruefen und speichern – danach laeuft die Automatik von selbst weiter."
             % int(k.get("anmeldefehler", 0) or 0), "eingabe")
 
+    # Befund R3: unbewaehrte Daten (Formularwerte, die vom Gespeicherten
+    # abweichen, oder ein Gespeichertes ohne gelungene Anmeldung) gehen durch
+    # die Drossel – VOR dem Versuch.
+    anmeldename = _anmeldename(k)
+    abweichend = formular_weicht_ab(user, formular) if f else False
+    ist_bewaehrt = not abweichend and bewaehrt(gespeichert)
+    if not ist_bewaehrt:
+        try:
+            anmelde_drossel.buchen(un, "email", anmeldename, kennwort="passwort" in f,
+                                   anlass="formular" if abweichend else "gespeichert",
+                                   ordner=DATA_DIR)
+        except anmelde_drossel.Gedrosselt as g:
+            raise MailFehler(str(g), "gedrosselt") from None
+    if abweichend:
+        bei_erfolg = (lambda: anmelde_drossel.erfolg(anmeldename, DATA_DIR))
+        bei_anmeldefehler = None
+    else:
+        abdruck = _abdruck(gespeichert)
+
+        def bei_erfolg():
+            _abdruck_setzen(un, abdruck, abdruck)
+            anmelde_drossel.erfolg(anmeldename, DATA_DIR)
+        if ist_bewaehrt:
+            bei_erfolg = None   # nichts zu vermerken – kein Schreiben je Lauf
+
+        def bei_anmeldefehler():
+            _abdruck_setzen(un, abdruck, "")
+
     c = skill_config()
     return MailKonto(
+        bei_erfolg=bei_erfolg, bei_anmeldefehler=bei_anmeldefehler,
         adresse=k.get("adresse", ""),
         benutzer=(k.get("benutzer") or "").strip(),
         passwort=passwort,

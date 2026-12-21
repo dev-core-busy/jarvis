@@ -213,6 +213,9 @@ class VemasClient:
         self.user = (c.get("username") or "").strip()
         self.password = c.get("password") or ""
         self.token = (c.get("api_token") or "").strip()
+        # Befund R3: Anmelde-Wache (``anmelde_drossel.Wache``), gesetzt von
+        # ``vemas_accounts.aufloesen`` – bucht vor dem ersten Netzzugriff.
+        self.wache = None
         # Nur-Lesen: Vorgabe AN. ``is not False`` und nicht ``bool()`` – ein
         # fehlendes Feld (Altbestand, handgeschriebene settings.json) muss die
         # SICHERE Seite treffen, nicht die offene.
@@ -253,6 +256,23 @@ class VemasClient:
         return not self.read_only
 
     # ── Anmeldung ──────────────────────────────────────────────────────────
+    def _wache_vor(self) -> None:
+        """Befund R3: vor dem ersten Netzzugriff buchen (nur unbewaehrte Daten)."""
+        if self.wache is None:
+            return
+        try:
+            self.wache.vor()
+        except Exception as e:  # noqa: BLE001 – Gedrosselt oder unbuchbar: nicht anmelden
+            raise VemasError(429, str(e)) from None
+
+    def _wache_ergebnis(self, fehler: Exception | None) -> None:
+        if self.wache is None:
+            return
+        if fehler is None:
+            self.wache.erfolg()
+        else:
+            self.wache.fehler(fehler)
+
     def _login_token(self) -> str:
         """Token ueber den Anmelde-Endpunkt holen (mit Zwischenspeicher)."""
         if not self.login_path:
@@ -270,6 +290,7 @@ class VemasClient:
 
         url = self._url(_pfad_sauber(self.login_path))
         rumpf = {self.login_user_field: self.user, self.login_pass_field: self.password}
+        self._wache_vor()
         try:
             r = requests.post(url, json=rumpf, verify=self.verify,
                               headers={"Accept": "application/json"},
@@ -279,9 +300,11 @@ class VemasClient:
         if r.status_code in (401, 403):
             # Als ANMELDEFEHLER kenntlich (Status bleibt erhalten) – nur so
             # zaehlt der Aussetzer richtig.
-            raise VemasError(r.status_code,
-                             "Anmeldung abgelehnt (HTTP %s). Benutzer/Kennwort pruefen."
-                             % r.status_code)
+            fehler = VemasError(r.status_code,
+                                "Anmeldung abgelehnt (HTTP %s). Benutzer/Kennwort pruefen."
+                                % r.status_code)
+            self._wache_ergebnis(fehler)
+            raise fehler
         if r.status_code >= 400:
             raise VemasError(r.status_code, "Anmeldung fehlgeschlagen: %s"
                                             % ((r.text or "")[:300] or r.status_code))
@@ -358,6 +381,7 @@ class VemasClient:
             raise VemasError(0, "VEMAS ist nicht konfiguriert (Basis-URL fehlt).")
         m = assert_read_only(method, self.read_only)
         url = self._url(_pfad_sauber(pfad))
+        self._wache_vor()
         try:
             r = requests.request(m, url, params=self._params(params),
                                  json=rumpf if m in _SCHREIBEN else None,
@@ -369,7 +393,10 @@ class VemasClient:
         except requests.RequestException as e:
             raise VemasError(0, "Netzwerkfehler: %s" % e) from None
         if r.status_code >= 400:
-            raise VemasError(r.status_code, self._fehlertext(r))
+            fehler = VemasError(r.status_code, self._fehlertext(r))
+            self._wache_ergebnis(fehler)
+            raise fehler
+        self._wache_ergebnis(None)
         if not (r.text or "").strip():
             return {}
         try:

@@ -49,9 +49,11 @@ import contextvars
 import json
 import os
 import re
+import secrets
 import time
 from pathlib import Path
 
+from backend import anmelde_drossel
 from backend.vemas_client import VemasClient, VemasError, get_vemas_config
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -290,7 +292,10 @@ def sitzung_beenden(user: str) -> bool:
 def _sitzung_setzen(un: str, felder: dict) -> None:
     alt = _sitzung_holen(un)
     alt.update(felder)
-    _SITZUNG[un] = {"felder": alt, "bis": time.time() + SITZUNG_LAUFZEIT}
+    # Kennung je Anmeldung (Befund R3): neue Anmeldung = neuer Abdruck = erst
+    # nach einem Erfolg wieder "bewaehrt". Zufall, nie aus dem Kennwort.
+    _SITZUNG[un] = {"felder": alt, "bis": time.time() + SITZUNG_LAUFZEIT,
+                    "kennung": secrets.token_hex(8)}
 
 
 def kennwort_gespeichert(user: str) -> bool:
@@ -585,6 +590,9 @@ def speichern(user: str, felder: dict) -> dict:
     ist."""
     un, alle, k = _konto_fuer_schreiben(user)
     k["benutzer_norm"] = un
+    # Befund R3: bewaehrt bleibt ein Zugang nur mit denselben Zugangsdaten.
+    war_bewaehrt, abdruck_vorher = _bewaehrt_k(k, un), _abdruck(k, un)
+    name_vorher = _anmeldename(k)
 
     unbekannt = [f for f in (felder or {}) if f not in AENDERBAR]
     if unbekannt:
@@ -637,10 +645,16 @@ def speichern(user: str, felder: dict) -> dict:
             "waere wirkungslos. Ein Administrator traegt den Server unter "
             "Einstellungen → Vemas ein.")
 
+    # Vermerk weitertragen (Befund R3): ob er noch gilt, entscheidet
+    # ``bewaehrt_nach`` am Abdruck – ein neues Kennwort oder ein neuer
+    # Anmeldename ergibt einen anderen, der Stand ist dann unbewaehrt.
+    k["erfolg_abdruck"] = abdruck_vorher if war_bewaehrt else ""
     k["geaendert"] = int(time.time())
     alle[un] = k
     _speichern(alle)
     _dlp_vergessen(norm_user(user))  # DLP: alte Werte abmelden (Befund Q10)
+    if _anmeldename(k) != name_vorher:
+        anmelde_drossel.fremder_name_gespeichert(un, "vemas", _anmeldename(k))
     if sitzung_neu:
         # Erst NACH allen Pruefungen: ein abgelehntes Speichern meldet nicht an.
         _sitzung_setzen(un, sitzung_neu)
@@ -675,6 +689,9 @@ def merke_ergebnis(user: str, ok: bool, fehler: str = "",
     if ok:
         k["letzter_erfolg"] = int(time.time())
         k["letzter_fehler"] = ""
+        # Befund R3: dieser Stand ist bewaehrt (Aufrufer melden ok nur fuer den
+        # GESPEICHERTEN persoenlichen Zugang).
+        k["erfolg_abdruck"] = _abdruck(k, un)
         # Ein Erfolg loest den Aussetzer auf – das ist der eigentliche Rueckweg:
         # Kennwort neu eintragen, "Verbindung testen" druecken, fertig.
         k["anmeldefehler"] = 0
@@ -691,6 +708,7 @@ def merke_ergebnis(user: str, ok: bool, fehler: str = "",
             print("[VEMAS] Anmeldung von '%s' nach Anmeldefehler beendet" % un,
                   flush=True)
         if anmeldefehler:
+            k["erfolg_abdruck"] = ""    # Befund R3: nicht mehr bewaehrt
             k["anmeldefehler"] = int(k.get("anmeldefehler", 0) or 0) + 1
             grenze = max_anmeldefehler()
             if grenze and k["anmeldefehler"] >= grenze and not k.get("ausgesetzt"):
@@ -787,6 +805,74 @@ def sammel_client() -> VemasClient:
     return VemasClient(_sammel_cfg())
 
 
+# ── Bewaehrte Zugangsdaten (Befund R3, 2026-12-21) ─────────────────────────
+# Wie beim Postfach (``mail_accounts.bewaehrt``): jede Anmeldung mit Daten, die
+# seit dem letzten ERFOLG geaendert wurden, geht durch ``anmelde_drossel`` –
+# vorher war "speichern, dann gespeicherten Stand testen" (oder abfragen) ein
+# ungebremstes Kennwort-Orakel, weil ein neues Kennwort Fehlerzaehler und
+# Aussetzer zuruecksetzt. Gebucht wird an der ANMELDUNG (Wache am Client),
+# nicht beim Aufloesen: Statusseiten loesen auf, ohne anzumelden.
+
+def _anmeldename(k: dict) -> str:
+    """Der Anmeldename dieses Zugangs ("" bei reinem Token)."""
+    if str(k.get("auth_kind") or "") == "bearer":
+        return ""
+    return str(k.get("username") or "").strip()
+
+
+def _abdruck(k: dict, un: str) -> str:
+    if kachel_pflicht():
+        teile = [(_SITZUNG.get(un) or {}).get("kennung", "")]
+    else:
+        teile = [k.get(f + "_enc", "") for f in GEHEIMFELDER]
+    return anmelde_drossel.abdruck("vemas", _anmeldename(k), teile)
+
+
+def _bewaehrt_k(k: dict, un: str) -> bool:
+    if kachel_pflicht():
+        geheim = bool(_sitzung_holen(un))
+    else:
+        geheim = any(str(k.get(f + "_enc") or "").strip() for f in GEHEIMFELDER)
+    return anmelde_drossel.bewaehrt_nach(k, _abdruck(k, un), geheim)
+
+
+def bewaehrt(user: str) -> bool:
+    """Ist mit GENAU dem gespeicherten Zugang schon eine Anmeldung gelungen?"""
+    un = norm_user(user)
+    k = _laden().get(un) if un else None
+    return bool(k) and _bewaehrt_k(k, un)
+
+
+def _abdruck_setzen(un: str, abdruck: str, wert: str) -> None:
+    """``erfolg_abdruck`` setzen – nur, wenn der Zugang noch GENAU diese Daten
+    traegt (zwischen Anmeldung und Vermerk kann gespeichert worden sein)."""
+    alle = _laden()
+    k = alle.get(un)
+    if not k or _abdruck(k, un) != abdruck or k.get("erfolg_abdruck", None) == wert:
+        return
+    k["erfolg_abdruck"] = wert
+    try:
+        _speichern(alle)
+    except Exception as e:  # noqa: BLE001
+        print("[VEMAS] Zugangs-Zustand nicht gespeichert: %s" % e, flush=True)
+
+
+def _wache(k: dict, un: str):
+    """Anmelde-Wache fuer den persoenlichen Zugang (siehe Abschnittskopf)."""
+    abdruck = _abdruck(k, un)
+
+    def bei_erfolg():
+        _abdruck_setzen(un, abdruck, abdruck)
+
+    def bei_fehler(fehler):
+        if ist_anmeldefehler(fehler):
+            _abdruck_setzen(un, abdruck, "")
+
+    return anmelde_drossel.Wache(un, "vemas", _anmeldename(k), buchen=not _bewaehrt_k(k, un),
+                                 bei_erfolg=bei_erfolg, bei_fehler=bei_fehler,
+                                 ordner=DATA_DIR)
+
+
 def aufloesen(user: str | None = None, trotz_aussetzer: bool = False) -> dict:
     """Welcher VEMAS-Zugang gilt? Rueckgabe:
     ``{client, quelle, hinweis, benutzer, ausgesetzt}``.
@@ -835,6 +921,7 @@ def aufloesen(user: str | None = None, trotz_aussetzer: bool = False) -> dict:
                 else:
                     c = VemasClient(cfg)
                     if c.configured:
+                        c.wache = _wache(k, un)   # Befund R3
                         return {"client": c, "quelle": QUELLE_PERSOENLICH,
                                 "hinweis": "", "benutzer": un, "ausgesetzt": False}
                     hinweis = ("Es ist keine VEMAS-Serveradresse hinterlegt – "
@@ -927,6 +1014,7 @@ def _aufloesen_kachel(un: str, trotz_aussetzer: bool) -> dict:
     if not c.configured:
         return _kein_zugang(un, "Es ist keine VEMAS-Serveradresse hinterlegt – "
                                 "wende dich an einen Administrator.")
+    c.wache = _wache(k, un)   # Befund R3
     return {"client": c, "quelle": QUELLE_PERSOENLICH, "hinweis": "",
             "benutzer": un, "ausgesetzt": False}
 

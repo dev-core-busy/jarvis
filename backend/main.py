@@ -1524,6 +1524,7 @@ from backend import anmelde_schutz as _anmelde_schutz
 from backend import wirkung as _wirkung_h9
 from backend import vemas_offline as _vemas_offline  # Kachel /vemas ohne Internet
 from backend import sicherheits_log as _sicherheits_log
+from backend import anmelde_drossel as _anmelde_drossel  # Befund R3
 from backend import stt_fern as _stt_fern
 # Kette mit Schluessel (Code-Review 2026-10-07, siehe sicherheits_log)
 _sicherheits_log.schluessel_setzen(config.SECRET_KEY)
@@ -18012,19 +18013,17 @@ async def confluence_admin_accounts(user: str = Depends(require_local_auth)):
 # kein Aussetzer. Ohne Bremse war das ein Kennwort-Orakel fuer jedes AD-Konto
 # (und ein Weg, fremde Konten am Domain-Controller sperren zu lassen).
 #
-# Gedrosselt wird jeder Formular-Test mit ABWEICHENDEN Daten (eingegebenes
-# Kennwort oder anderes Konto) – genau der gespeicherte Stand ist der Weg
-# zurueck aus dem Aussetzer und bleibt frei. EIN Zaehler je angemeldetem
-# Benutzer fuer alle drei Bereiche: ein AD-Konto steht oft hinter allen dreien,
-# getrennte Zaehler verdreifachten die Versuche gegen dasselbe Opfer.
+# Befund R3 (2026-12-21): die Bremse sass nur hier, im Speicher und nur fuer
+# ABWEICHENDE Formulardaten – erst speichern, dann ohne Rumpf testen lief an
+# ihr vorbei. Gezaehlt wird jetzt in ``backend/anmelde_drossel.py`` (auf der
+# Platte, je Benutzer UND je Zielkonto), und zwar jede Anmeldung mit
+# UNBEWAEHRTEN Daten: abweichende Formularwerte ODER ein gespeicherter Stand
+# ohne gelungene Anmeldung seit der letzten Aenderung. Beim E-Mail-Bereich
+# bucht ``mail_accounts.konto_fuer`` selbst (jeder Weg zum Postfach geht dort
+# durch), bei SAP/VEMAS die Wache am Client und hier der Formular-Test.
 # Administratoren duerfen mehr (Einrichtung/Fehlersuche fuer mehrere Zugaenge),
 # aber nicht unbegrenzt: eine uebernommene Admin-Sitzung soll kein Orakel sein.
-# Kein Lock: die Buchung laeuft ohne ``await`` in der Ereignisschleife.
-_FORMULAR_TEST_FENSTER_S = 900
-_FORMULAR_TEST_MAX = 5
-_FORMULAR_TEST_MAX_ADMIN = 15
-_FORMULAR_TEST_DECKEL = 2000          # Benutzer im Speicher, danach die aeltesten weg
-_formular_tests: dict = {}
+_anmelde_drossel.admin_pruefer = _is_admin_user
 
 
 def _formular_test_spur(request: Request, user: str, bereich: str, ziel_konto: str,
@@ -18051,31 +18050,22 @@ def _formular_test_spur(request: Request, user: str, bereich: str, ziel_konto: s
 
 def _formular_test_bremse(request: Request, user: str, bereich: str, ziel_konto: str,
                           kennwort: bool):
-    """Bucht einen Formular-Test mit abweichenden Daten. None = erlaubt, sonst 429."""
-    jetzt = time.time()
-    wer = _norm_login(user)
-    grenze = _FORMULAR_TEST_MAX_ADMIN if _is_admin_user(user) else _FORMULAR_TEST_MAX
-    liste = [z for z in _formular_tests.get(wer, ()) if jetzt - z < _FORMULAR_TEST_FENSTER_S]
-    if len(liste) >= grenze:
-        _formular_tests[wer] = liste
-        minuten = max(1, int((_FORMULAR_TEST_FENSTER_S - (jetzt - liste[0])) // 60) + 1)
-        _formular_test_spur(request, user, bereich, ziel_konto, "gedrosselt", kennwort,
-                            grenze=grenze)
-        return JSONResponse(
-            {"ok": False, "gedrosselt": True,
-             "error": f"Zu viele Verbindungstests mit geänderten Zugangsdaten. "
-                      f"Bitte in {minuten} Minuten erneut versuchen."},
-            status_code=429)
-    liste.append(jetzt)
-    _formular_tests.pop(wer, None)
-    _formular_tests[wer] = liste
-    if len(_formular_tests) > _FORMULAR_TEST_DECKEL:
-        for k in [k for k, v in _formular_tests.items()
-                  if not v or jetzt - v[-1] >= _FORMULAR_TEST_FENSTER_S]:
-            _formular_tests.pop(k, None)
-        while len(_formular_tests) > _FORMULAR_TEST_DECKEL:
-            _formular_tests.pop(next(iter(_formular_tests)))
+    """Bucht einen Test mit unbewaehrten Daten. None = erlaubt, sonst 429.
+
+    Die Spur der Drosselung schreibt ``anmelde_drossel`` selbst
+    (``anmeldung_gedrosselt``)."""
+    try:
+        _anmelde_drossel.buchen(user, bereich, ziel_konto, kennwort=kennwort,
+                                anlass="test")
+    except _anmelde_drossel.Gedrosselt as g:
+        return _gedrosselt_antwort(g)
     return None
+
+
+def _gedrosselt_antwort(fehler) -> JSONResponse:
+    """429 fuer eine abgewiesene Anmeldung (Text aus ``anmelde_drossel``)."""
+    return JSONResponse({"ok": False, "gedrosselt": True, "error": str(fehler)},
+                        status_code=429)
 
 
 def _sap_formular_konto(cfg: dict) -> str:
@@ -18147,10 +18137,10 @@ async def sap_test_formular(request: Request, user: str = Depends(require_sap_ac
         cfg, abweichend = sap_accounts.formular_cfg(user, felder)
     except sap_accounts.SapKontoFehler as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
-    # Befund 12: abweichende Daten = Drossel + Spur (``_formular_test_bremse``)
+    # Befund 12/R3: abweichende oder unbewaehrte Daten = Drossel + Spur
     ziel = _sap_formular_konto(cfg)
     kennwort = any(str((felder or {}).get(f) or "").strip() for f in sap_accounts.GEHEIMFELDER)
-    if abweichend:
+    if abweichend or not sap_accounts.bewaehrt(user):
         gebremst = _formular_test_bremse(request, user, "sap", ziel, kennwort)
         if gebremst is not None:
             return gebremst
@@ -18160,6 +18150,8 @@ async def sap_test_formular(request: Request, user: str = Depends(require_sap_ac
         ok = bool(json.loads(antwort.body).get("ok"))
     except Exception:  # noqa: BLE001
         ok = False
+    if ok:
+        _anmelde_drossel.erfolg(ziel)   # Befund R3: wie badPwdCount nach Erfolg
     _formular_test_spur(request, user, "sap", ziel, "ok" if ok else "fehlgeschlagen",
                         kennwort, status=antwort.status_code)
     return antwort
@@ -19051,10 +19043,10 @@ async def vemas_test_formular(request: Request, user: str = Depends(require_vema
     if not c.configured:
         return JSONResponse({"ok": False, "configured": False,
                              "error": "VEMAS ist nicht konfiguriert."})
-    # Befund 12: abweichende Daten = Drossel + Spur (``_formular_test_bremse``)
+    # Befund 12/R3: abweichende oder unbewaehrte Daten = Drossel + Spur
     ziel = "" if str(cfg.get("auth_kind") or "") == "bearer" else str(cfg.get("username") or "")
     kennwort = any(str((felder or {}).get(f) or "").strip() for f in vemas_accounts.GEHEIMFELDER)
-    if abweichend:
+    if abweichend or not vemas_accounts.bewaehrt(user):
         gebremst = _formular_test_bremse(request, user, "vemas", ziel, kennwort)
         if gebremst is not None:
             return gebremst
@@ -19073,6 +19065,7 @@ async def vemas_test_formular(request: Request, user: str = Depends(require_vema
         _formular_test_spur(request, user, "vemas", ziel, "fehlgeschlagen", kennwort,
                             fehler=type(e).__name__)
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    _anmelde_drossel.erfolg(ziel)   # Befund R3: wie badPwdCount nach Erfolg
     _formular_test_spur(request, user, "vemas", ziel, "ok", kennwort)
     if not abweichend:
         vemas_accounts.merke_ergebnis(user, True)
@@ -21020,17 +21013,13 @@ async def email_test(request: Request, user: str = Depends(require_email_access)
     except MailFehler as f:
         return JSONResponse({"ok": False, "kategorie": f.kategorie,
                              "error": klartext(f)}, status_code=400)
-    # Befund 12: ein Formular-Test mit abweichenden Daten wird gedrosselt und
-    # protokolliert (``_formular_test_bremse``/``_formular_test_spur``). Der
-    # getestete Anmeldename steht erst nach ``konto_fuer`` fest – fuer die
-    # Drossel genuegt das Formularfeld (Benutzer, sonst Adresse).
+    # Befund 12/R3: gedrosselt wird in ``mail_accounts.konto_fuer`` – dort
+    # geht jede Anmeldung mit unbewaehrten Daten durch, auch der Test OHNE
+    # Rumpf nach dem Speichern. Hier nur Spur und 429. Der getestete
+    # Anmeldename steht erst nach ``konto_fuer`` fest.
     kennwort = bool(str((formular or {}).get("passwort") or "").strip())
     ziel = {"konto": str((formular or {}).get("benutzer") or "").strip()
             or str((formular or {}).get("adresse") or "").strip()}
-    if formular and abweichend:
-        gebremst = _formular_test_bremse(request, user, "email", ziel["konto"], kennwort)
-        if gebremst is not None:
-            return gebremst
 
     def _tun():
         # trotz_aussetzer: Der Verbindungstest ist der Rueckweg aus dem
@@ -21047,6 +21036,8 @@ async def email_test(request: Request, user: str = Depends(require_email_access)
     try:
         res = await asyncio.to_thread(_tun)
     except MailFehler as f:
+        if f.kategorie == "gedrosselt":
+            return _gedrosselt_antwort(f)
         # Ergebnis nur an das Konto, wenn GENAU das Gespeicherte getestet
         # wurde – ein Versuch mit ungespeicherten Daten sagt ueber die
         # Automatik nichts (und darf den Aussetzer weder setzen noch loesen).

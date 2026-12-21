@@ -271,6 +271,9 @@ _APP_DENY_REL = (
     #  - `email_log.jsonl` enthaelt Absender und Betreffzeilen fremder Post.
     "data/email_accounts.json", "data/.mailkey",
     "data/email_rules.json", "data/email_state.json", "data/email_log.jsonl",
+    # Anmelde-Drossel (backend/anmelde_drossel.py, Befund R3): SCHREIBEN waere
+    # der Weg, die Zaehler zu leeren und wieder unbegrenzt Kennwoerter zu raten.
+    "data/anmelde_drossel.json",
     # Auswertungs-Vorlagen des Outlook-Add-ins (backend/mail_vorlagen.py):
     # der Text geht in den Auftrag JEDER Auswertung, die gemeinsamen fuer alle
     # Benutzer – gleiche Begruendung wie data/jira_vorlagen.json.
@@ -552,7 +555,7 @@ PRIVATE_FILES = ("data/scheduled_jobs.json", "data/file_watchers.json",
                  "data/knowledge_sync.json", "data/jira_vorlagen.json",
                  "data/email_accounts.json", "data/email_rules.json",
                  "data/email_state.json", "data/email_log.jsonl",
-                 "data/email_vorlagen.json",
+                 "data/email_vorlagen.json", "data/anmelde_drossel.json",
                  "data/addin_links.json", "data/oidc_bindungen.json",
                  "data/sap_accounts.json",
                  "data/jira_accounts.json", "data/vemas_accounts.json",
@@ -1043,6 +1046,8 @@ SHELL_SECRET_PATHS = re.compile(
     # zusammen den Klartext), fremde Regel-Prompts, fremde Absender/Betreffe.
     r'email_accounts\.json\b|\.mailkey\b|email_rules\.json\b|'
     r'email_state\.json\b|email_log\.jsonl\b|'
+    # Anmelde-Drossel (Befund R3): Zaehler gegen Kennwortraten.
+    r'anmelde_drossel\.json\b|'
     # Auswertungs-Vorlagen des Add-ins: Prompt-Abschnitt fuer alle Benutzer.
     r'email_vorlagen\.json\b|'
     # Outlook-Add-in: Postfach → Jarvis-Konto. Beschreibbar waere das die

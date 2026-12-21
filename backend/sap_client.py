@@ -303,6 +303,29 @@ def tabelle_aus(zeilen: list) -> tuple[list[str], list[dict]]:
 
 
 # ── OData (V2/V4) ────────────────────────────────────────────────────
+# ── Anmelde-Wache (Befund R3, 2026-12-21) ──────────────────────────────
+# ``sap_accounts.aufloesen`` haengt an einen PERSOENLICHEN Zugang eine
+# ``anmelde_drossel.Wache``: sie bucht vor dem ersten Netzzugriff (nur bei
+# unbewaehrten Daten) und erfaehrt Erfolg/Fehler. Gebucht wird HIER, an der
+# Anmeldung, nicht beim Aufloesen – Statusseiten loesen auf, ohne anzumelden.
+def _wache_vor(wache) -> None:
+    if wache is None:
+        return
+    try:
+        wache.vor()
+    except Exception as e:  # noqa: BLE001 – Gedrosselt oder unbuchbar: nicht anmelden
+        raise SapError(429, str(e)) from None
+
+
+def _wache_ergebnis(wache, fehler: Exception | None) -> None:
+    if wache is None:
+        return
+    if fehler is None:
+        wache.erfolg()
+    else:
+        wache.fehler(fehler)
+
+
 class _ODataClient:
     """Lesender OData-Zugriff (nur GET) fuer S/4HANA, Gateway, BW/4HANA."""
 
@@ -323,6 +346,7 @@ class _ODataClient:
         # Letzte HTTP-Anfrage {adresse, http_status, dauer_ms} – fuer den
         # Bericht des Verbindungstests, auch im Fehlerfall.
         self.letzte: dict | None = None
+        self.wache = None   # Befund R3, gesetzt von SapClient.wache_setzen
 
     @property
     def configured(self) -> bool:
@@ -406,6 +430,7 @@ class _ODataClient:
         if self.sap_client:
             p.setdefault("sap-client", self.sap_client)
         url = self._url(path)
+        _wache_vor(self.wache)
         t0 = time.monotonic()
         try:
             r = requests.get(url, params=p, headers=self._headers(),
@@ -414,6 +439,8 @@ class _ODataClient:
             self._merke(self._url_mit(url, p), 0, t0)
             raise SapError(0, "Netzwerkfehler: %s" % e)
         self._merke(r.url, r.status_code, t0)
+        _wache_ergebnis(self.wache, SapError(r.status_code, "HTTP %s" % r.status_code)
+                        if r.status_code >= 400 else None)
         if r.status_code >= 400:
             msg = ""
             try:
@@ -440,6 +467,7 @@ class _ODataClient:
             p["sap-client"] = self.sap_client
         h = self._headers()
         h["Accept"] = "application/xml"
+        _wache_vor(self.wache)
         t0 = time.monotonic()
         try:
             r = requests.get(url, params=p, headers=h,
@@ -448,6 +476,8 @@ class _ODataClient:
             self._merke(self._url_mit(url, p), 0, t0)
             raise SapError(0, "Netzwerkfehler: %s" % e)
         self._merke(r.url, r.status_code, t0)
+        _wache_ergebnis(self.wache, SapError(r.status_code, "HTTP %s" % r.status_code)
+                        if r.status_code >= 400 else None)
         if r.status_code >= 400:
             raise SapError(r.status_code, http_fehlertext(r.status_code, r.text))
         return r.text
@@ -763,6 +793,7 @@ class _HanaClient:
             self.port = 443
         self.user = (cfg.get("hana_user") or "").strip()
         self.password = cfg.get("hana_password") or ""
+        self.wache = None   # Befund R3, gesetzt von SapClient.wache_setzen
         self.encrypt = bool(cfg.get("hana_encrypt", True))
         # Zertifikatspruefung standardmaessig AN (verhindert MITM). Nur fuer
         # HANA-Systeme mit selbstsigniertem Zertifikat bewusst abschaltbar.
@@ -835,6 +866,7 @@ class _HanaClient:
             extra["sslTrustStore"] = self.trust_pem
             if self.name_im_zert:
                 extra["sslHostNameInCertificate"] = self.name_im_zert
+        _wache_vor(self.wache)
         try:
             conn = dbapi.connect(
                 address=self.host, port=self.port,
@@ -854,7 +886,9 @@ class _HanaClient:
                          "nicht anerkannt. Es laesst sich unter 'Mein SAP-Zugang' "
                          "(bzw. vom Administrator unter Einstellungen → SAP) "
                          "pruefen und bestaetigen.")
+            _wache_ergebnis(self.wache, SapError(0, text))
             raise SapError(0, text)
+        _wache_ergebnis(self.wache, None)
         return conn
 
     def run_select(self, sql: str, max_rows: int = 500) -> dict:
@@ -942,6 +976,7 @@ class _RfcClient:
             "passwd": cfg.get("rfc_password") or "",
             "lang": (cfg.get("rfc_lang") or "EN").strip(),
         }
+        self.wache = None   # Befund R3, gesetzt von SapClient.wache_setzen
 
     @property
     def configured(self) -> bool:
@@ -955,10 +990,15 @@ class _RfcClient:
             raise SapError(0, "pyrfc/NetWeaver-RFC-SDK ist nicht installiert. RFC ist "
                               "optional; nutze OData oder HANA-SQL, oder installiere das "
                               "SAP NW RFC SDK und pyrfc auf dem Server.")
+        _wache_vor(self.wache)
         try:
-            return Connection(**{k: v for k, v in self.params.items() if v})
+            conn = Connection(**{k: v for k, v in self.params.items() if v})
         except Exception as e:
-            raise SapError(0, "RFC-Verbindung fehlgeschlagen: %s" % e)
+            fehler = SapError(0, "RFC-Verbindung fehlgeschlagen: %s" % e)
+            _wache_ergebnis(self.wache, fehler)
+            raise fehler
+        _wache_ergebnis(self.wache, None)
+        return conn
 
     def call(self, func: str, **kw) -> dict:
         func = (func or "").strip().upper()
@@ -1033,6 +1073,10 @@ class SapClient:
         # Was der letzte ``test()`` geprueft hat – bleibt nach einer Ausnahme
         # stehen, damit der Fehlerbericht dieselben Angaben traegt.
         self.test_info: dict | None = None
+
+    def wache_setzen(self, wache) -> None:
+        """Anmelde-Wache an alle Kanaele haengen (``anmelde_drossel.Wache``)."""
+        self.odata.wache = self.hana.wache = self.rfc.wache = wache
 
     @property
     def configured(self) -> bool:

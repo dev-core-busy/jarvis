@@ -129,6 +129,11 @@ def verschluesseln(klartext: str) -> str:
 _DLP_BEREICH = "mail"
 
 
+# Laengstes Kennwort, das gespeichert wird – gleich ``dlp.WERT_MAX`` (Waechter
+# test_dlp_r2.py [D] vergleicht beide)
+KENNWORT_MAX = 256
+
+
 def _dlp_bekannt(klar: str, eigentuemer: str | None = None) -> None:
     """Klartext bei backend.dlp anmelden (nur im Speicher); ein Fehler dort
     darf das Entschluesseln nicht verhindern. ``eigentuemer``: das Konto, dem
@@ -1278,6 +1283,11 @@ def speichern(user: str, felder: dict) -> dict:
         k["antwort_format"] = _fw
     if "passwort" in felder:
         pw = str(felder.get("passwort") or "")
+        # Befund R2 (2026-12-21): die DLP sucht hinterlegte Kennwoerter nur bis
+        # ``KENNWORT_MAX`` Zeichen (laengere wuerden die Suche zur Bremse fuer den
+        # Dienst) – ein laengeres waere ungeschuetzt, also abweisen.
+        if len(pw.strip()) > KENNWORT_MAX:
+            raise MailFehler(f"Das Kennwort ist zu lang (höchstens {KENNWORT_MAX} Zeichen).", "eingabe")
         if pw.strip():
             k["pw_enc"] = verschluesseln(pw)
             # NEUES Kennwort = neuer Anlauf. Ohne dieses Zuruecksetzen bliebe das

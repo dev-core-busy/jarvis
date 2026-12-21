@@ -10928,7 +10928,7 @@ async def system_cve_pruefen(req: Request, user: str = Depends(require_local_aut
     return JSONResponse({"ok": True, "laeuft": True, "beheben": beheben}, status_code=202)
 
 
-async def _json_objekt(req: Request) -> dict:
+async def _json_objekt(req: Request, grenze: int | None = None) -> dict:
     """JSON-Rumpf eines Endpunkts als Objekt – sonst 400 statt 500.
 
     Code-Review 2026-11-01: rund 150 Endpunkte lasen ``await request.json()``
@@ -10938,14 +10938,40 @@ async def _json_objekt(req: Request) -> dict:
     STILL als "nichts geaendert" gespeichert. Keiner dieser Endpunkte nimmt
     eine Liste an (am Syntaxbaum gezaehlt). Ein Waechter haelt die Regel ueber
     ALLE Fundstellen (tests/test_json_rumpf.py): jeder Rumpf geht hier durch
-    oder wird an Ort und Stelle mit ``isinstance(…, dict)`` geprueft."""
+    oder wird an Ort und Stelle mit ``isinstance(…, dict)`` geprueft.
+    ``grenze``: hoechstens so viele Byte Rumpf (``_rumpf_gedeckelt``)."""
     try:
-        body = await req.json()
+        body = json.loads(await _rumpf_gedeckelt(req, grenze)) if grenze else await req.json()
     except ValueError:
         raise HTTPException(400, "Ungültiger JSON-Rumpf")
     if not isinstance(body, dict):
         raise HTTPException(400, "JSON-Objekt erwartet")
     return body
+
+
+# Befund R2 (2026-12-21): Routen, die ihre Eingabe zurueckgeben (Transkript,
+# geteilter Verlauf), hatten keine Rumpfgrenze – jede Antwort laeuft durch die
+# DLP, 64 MB belegten einen Arbeits-Thread ueber eine Minute. Ein Verlauf traegt
+# nur Text (Anhaenge stehen als Hinweis darin, nie als base64).
+VERLAUF_RUMPF_MAX = 16 * 1024 * 1024
+
+
+async def _rumpf_gedeckelt(req: Request, grenze: int) -> bytes:
+    """Rumpf hoechstens ``grenze`` Byte – sonst 413, ohne den Rest zu lesen.
+    Die Ankuendigung wird VOR dem Lesen geprueft, gezaehlt wird trotzdem."""
+    try:
+        angekuendigt = int(req.headers.get("content-length") or 0)
+    except ValueError:
+        angekuendigt = 0
+    if angekuendigt > grenze:
+        raise HTTPException(413, _rumpf_grenze_mod._text_zu_gross(grenze))
+    teile, n = [], 0
+    async for teil in req.stream():
+        n += len(teil)
+        if n > grenze:
+            raise HTTPException(413, _rumpf_grenze_mod._text_zu_gross(grenze))
+        teile.append(teil)
+    return b"".join(teile)
 
 
 @app.post("/api/system/cve/einzeln")
@@ -13692,7 +13718,7 @@ async def chat_history_get(user: str = Depends(require_auth)):
 async def chat_history_append(request: Request, user: str = Depends(require_auth)):
     """Hängt eine Nachricht an den geteilten Chat-Verlauf an und synchronisiert sie live an andere Fenster."""
     import backend.chat_history as ch
-    body = await _json_objekt(request)
+    body = await _json_objekt(request, VERLAUF_RUMPF_MAX)
     msg = body.get("message")
     result = ch.append(user, msg)
     # Live-Sync: die neue Nachricht an die anderen Fenster desselben Benutzers pushen
@@ -13709,7 +13735,7 @@ async def chat_history_append(request: Request, user: str = Depends(require_auth
 async def chat_history_replace(request: Request, user: str = Depends(require_auth)):
     """Ersetzt den kompletten geteilten Chat-Verlauf des Benutzers."""
     import backend.chat_history as ch
-    body = await _json_objekt(request)
+    body = await _json_objekt(request, VERLAUF_RUMPF_MAX)
     msgs = body.get("messages", [])
     return JSONResponse({"messages": ch.replace(user, msgs)})
 
@@ -14011,8 +14037,8 @@ async def chat_sessions_save_transcript(sid: str, request: Request, user: str = 
     from backend import chat_sessions as cs
     if not cs._valid(user, sid):
         return JSONResponse({"ok": False, "error": "Nicht gefunden"}, status_code=404)
-    body = await request.json()
-    msgs = body.get("messages", []) if isinstance(body, dict) else []
+    body = await _json_objekt(request, VERLAUF_RUMPF_MAX)
+    msgs = body.get("messages", [])
     if isinstance(body, dict) and "kb_groups" in body:
         cs.save_kb_groups(user, sid, body.get("kb_groups"))
     if isinstance(body, dict) and "sql_schemata" in body:
@@ -35145,14 +35171,30 @@ def _dlp_ws_einhaengen(ws, betrachter=None) -> None:
         return (isinstance(data, dict) and data.get("type") == "desktop_command"
                 and _ws_client_types.get(id(ws), "browser") in ("windows_desktop", "android"))
 
+    # Befund R2 (2026-12-21): die Schwaerzung lief fuer JEDE Nachricht in der
+    # Ereignisschleife, ohne Groessengrenze – eine grosse Nachricht hielt alle
+    # Benutzer an. Ueber ``dlp.ANTWORT_MAX`` laeuft sie in einem Thread (wie die
+    # HTTP-Antworten). Die Sperre haelt die Reihenfolge: eine kleine Nachricht
+    # darf eine grosse, die gerade geschwaerzt wird, nicht ueberholen.
+    import asyncio as _asyncio
+    sperre = _asyncio.Lock()
+
+    async def _geschwaerzt(data):
+        wer = betrachter() or ""
+        if _dlp.umfang(data) > _dlp.ANTWORT_MAX:
+            return (await _asyncio.to_thread(_dlp.baum, data, "chat", betrachter=wer))[0]
+        return _dlp.baum(data, "chat", betrachter=wer)[0]
+
     async def send_json(data, mode: str = "text"):
-        if not _ausgenommen(data):
-            data, _n = _dlp.baum(data, "chat", betrachter=betrachter() or "")
-        return await roh_json(data, mode)
+        async with sperre:
+            if not _ausgenommen(data):
+                data = await _geschwaerzt(data)
+            return await roh_json(data, mode)
 
     async def send_text(data: str):
-        data, _n = _dlp.baum(data, "chat", betrachter=betrachter() or "")
-        return await roh_text(data)
+        async with sperre:
+            data = await _geschwaerzt(data)
+            return await roh_text(data)
 
     ws.send_json = send_json
     ws.send_text = send_text

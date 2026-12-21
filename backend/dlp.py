@@ -95,6 +95,16 @@ MARKE = "[Kennwort entfernt]"
 # Kuerzere hinterlegte Werte wuerden gewoehnliche Woerter treffen ("admin")
 MIN_LAENGE = 6
 MAX_BEKANNT = 2000
+# Laengere Werte MIT Eigentuemer werden nicht hinterlegt (Befund R2, 2026-12-21):
+# die Suche setzt nach jedem Fund eine Stelle weiter an (auch ueberlappende
+# Fundstellen), der Aufwand waechst mit Wertlaenge x Textlaenge – ein eigenes
+# Kennwort "!" x 64.000 gegen 1 MB "!" kostete 48 s, und Wert wie Text waehlt der
+# Benutzer selbst. Gedeckelt sind es hoechstens WERT_MAX Schritte je Zeichen.
+# Laengere Geheimnisse (Schluessel, lange Tokens) erkennen die Muster.
+# Server-Geheimnisse (settings.json, Werte ohne Eigentuemer) setzt nur der
+# Administrator; sie gelten bis SERVER_WERT_MAX.
+WERT_MAX = 256
+SERVER_WERT_MAX = 64 * 1024
 SETTINGS_FRIST_S = 30.0
 
 _lock = threading.Lock()
@@ -174,7 +184,7 @@ def _kennwortartig(w: str) -> bool:
 
 def _form_treffer(text: str):
     """Bereiche (start, ende) kennwortartiger Woerter."""
-    for m in _FORM_WORT.finditer(text):
+    for m in _regeln.alle_treffer(_FORM_WORT, text):
         a, e = m.start(), m.end()
         while a < e and text[a] in _FORM_RAND:
             a += 1
@@ -209,10 +219,10 @@ def bekannt(wert, eigentuemer=None, bereich=None) -> None:
     if not isinstance(wert, str):
         return
     w = wert.strip()
-    if len(w) < MIN_LAENGE or w.startswith("JGS1:"):
+    e = norm_benutzer(eigentuemer)
+    if len(w) < MIN_LAENGE or len(w) > (WERT_MAX if e else SERVER_WERT_MAX) or w.startswith("JGS1:"):
         return
     global _stand
-    e = norm_benutzer(eigentuemer)
     k = (e, norm_bereich(bereich), w)
     with _lock:
         if k not in _bekannt:
@@ -320,14 +330,15 @@ def _settings_werte() -> frozenset:
                     lauf(v, geheim, tiefe + 1)
             elif geheim and isinstance(o, str):
                 w = o.strip()
-                if len(w) >= MIN_LAENGE and not w.startswith("JGS1:") \
+                if MIN_LAENGE <= len(w) <= SERVER_WERT_MAX and not w.startswith("JGS1:") \
                         and w not in geheimnis_tresor.KLARTEXT_WERTE:
                     werte.add(w)
 
         lauf(daten if isinstance(daten, dict) else {})
         for liste in ("agent_api_keys",):
             for e in (daten.get(liste) or []) if isinstance(daten, dict) else []:
-                if isinstance(e, dict) and isinstance(e.get("key"), str) and len(e["key"]) >= MIN_LAENGE:
+                if isinstance(e, dict) and isinstance(e.get("key"), str) \
+                        and MIN_LAENGE <= len(e["key"]) <= SERVER_WERT_MAX:
                     werte.add(e["key"])
     except Exception:  # noqa: BLE001 - ohne Einstellungen bleiben Muster und angemeldete Werte
         pass
@@ -358,12 +369,15 @@ MUSTER_MAX_ZEICHEN = 2_000_000
 class _Erkenner:
     """Werte fuer EINEN Betrachter: ``server`` (gilt fuer jeden) und ``eigen``
     (Werte mit Eigentuemer, die fuer ihn gelten) – je Menge, Muster."""
-    __slots__ = ("server", "eigen", "m_server", "m_eigen")
+    __slots__ = ("server", "eigen", "m_server", "m_eigen", "l_server", "l_eigen")
 
     def __init__(self, server: frozenset, eigen: frozenset):
         self.server, self.eigen = server, eigen
         self.m_server = _muster_fuer(server)
         self.m_eigen = _muster_fuer(eigen)
+        # laengster Wert je Menge: so weit liest ein Suchfenster ueber seine Grenze
+        self.l_server = max(map(len, server), default=0)
+        self.l_eigen = max(map(len, eigen), default=0)
 
 
 def _baum_bauen(werte) -> dict:
@@ -485,7 +499,7 @@ def _suche_einzeln(text: str, werte, roh: list) -> int:
     return n
 
 
-def _suche(text: str, muster, werte, roh: list) -> int:
+def _suche(text: str, muster, werte, roh: list, laengste: int = SERVER_WERT_MAX) -> int:
     """Alle Fundstellen hinterlegter Werte (auch ueberlappende: nach jedem Fund
     geht es eine Stelle weiter, ``treffer`` fasst Ueberlappungen zusammen).
     Rueckgabe: Anzahl."""
@@ -493,16 +507,26 @@ def _suche(text: str, muster, werte, roh: list) -> int:
         return 0
     if not muster:
         return _suche_einzeln(text, werte, roh)
+    # Fensterweise (Befund R2): ein Suchlauf ohne Fund ueber den ganzen Text ist
+    # EIN C-Aufruf und haelt den GIL; je Fenster hoechstens STUECK Zeichen plus
+    # ``laengste`` (ein Fund, der vor der Grenze beginnt, endet vor
+    # ``ende`` – die Wortgrenzen-Vorausschau sieht dahinter noch ein Zeichen).
+    n_text = len(text)
+    stueck = _regeln.STUECK
     n, pos = 0, 0
-    while True:
-        m = muster.search(text, pos)
-        if m is None:
-            return n
+    while pos < n_text:
+        grenze = min(pos + stueck, n_text)
+        ende = min(grenze + laengste + 1, n_text)
+        m = muster.search(text, pos, ende)
+        if m is None or m.start() >= grenze:
+            pos = grenze
+            continue
         # Die Wortgrenzen traegt das Muster selbst (``_baum_regex``)
         a, e = m.span()
         roh.append((a, e, "hinterlegt"))
         n += 1
         pos = a + 1
+    return n
 
 
 # Kennwort-Sonderzeichen als Vorfilter der Form-Regel: ein Text ohne eines davon
@@ -520,8 +544,8 @@ def _treffer(text: str, b, erk: _Erkenner) -> tuple:
     if len(text) < _MIN_TEXT:
         return [], 0
     roh: list[tuple[int, int, str]] = []
-    n_server = _suche(text, erk.m_server, erk.server, roh)
-    _suche(text, erk.m_eigen, erk.eigen, roh)
+    n_server = _suche(text, erk.m_server, erk.server, roh, erk.l_server)
+    _suche(text, erk.m_eigen, erk.eigen, roh, erk.l_eigen)
     for t in _regeln.finden(text, ("geheimnis",)):
         wert = text[t.start:t.ende]
         # "[" ist Platzhalter: auch eine schon geschwaerzte Stelle ("Kennwort: [Kennwort entfernt]")
@@ -593,11 +617,26 @@ _DATEN_PRUEFLAENGE = 4096
 # "data:" am Anfang als Binaerdaten (auch ein Werkzeugergebnis "data: Kennwort: …"),
 # und bei langen Zeichenketten wurden nur die ersten 4.096 Zeichen angesehen – Text
 # dahinter ging ungeprueft hinaus. Jetzt muss die GANZE Zeichenkette passen.
-_DATEN_ADRESSE = re.compile(r"data:[A-Za-z0-9.+/-]{1,64}(?:;[A-Za-z0-9.+=-]{1,64}){0,4};base64,"
-                            r"[A-Za-z0-9+/=\r\n]*")
-_DATEN_BILD = re.compile(r"IMAGE_BASE64:[\w./\\-]{0,255}\|[A-Za-z0-9+/=\r\n]+")
+# Kopf einer data:-Adresse bzw. eines Werkzeugbilds. Der Kopf endet am ERSTEN ","
+# bzw. "|" (beide stehen im Kopf nicht und im base64-Rumpf nicht) – Kopf und Rumpf
+# lassen sich deshalb getrennt pruefen.
+_DATEN_ADRESSE_KOPF = re.compile(r"data:[A-Za-z0-9.+/-]{1,64}(?:;[A-Za-z0-9.+=-]{1,64}){0,4};base64,")
+_DATEN_BILD_KOPF = re.compile(r"IMAGE_BASE64:[\w./\\-]{0,255}\|")
+_DATEN_RUMPF = re.compile(r"[A-Za-z0-9+/=\r\n]+")
 _DATEN_PRAEFIX = re.compile(r"[A-Za-z0-9_./;-]{1,40}[:,]")
 _BASE64 = re.compile(r"[A-Za-z0-9+/=_\-\r\n]+")
+# Stueckweise geprueft (Befund R2): ein fullmatch ueber 64 MB ist EIN Aufruf,
+# der den GIL haelt
+_DATEN_STUECK = 1024 * 1024
+
+
+def _nur(muster: re.Pattern, s: str, ab: int) -> bool:
+    """Besteht ``s[ab:]`` ganz aus Zeichen von ``muster`` (leer = ja)?"""
+    n = len(s)
+    for i in range(ab, n, _DATEN_STUECK):
+        if not muster.fullmatch(s, i, min(n, i + _DATEN_STUECK)):
+            return False
+    return True
 
 
 def ist_daten(s: str) -> bool:
@@ -605,15 +644,18 @@ def ist_daten(s: str) -> bool:
     Ein Token-Muster (``AKIA…``) traefe darin zufaellig und zerstoerte das Bild.
     Nur, wenn die GANZE Zeichenkette aus Kopf und base64 besteht (Q13)."""
     if s.startswith("data:"):
-        return bool(_DATEN_ADRESSE.fullmatch(s))
+        m = _DATEN_ADRESSE_KOPF.match(s)
+        return bool(m) and _nur(_DATEN_RUMPF, s, m.end())
     if s.startswith("IMAGE_BASE64:"):
-        return bool(_DATEN_BILD.fullmatch(s))
+        m = _DATEN_BILD_KOPF.match(s)
+        return bool(m) and m.end() < len(s) and _nur(_DATEN_RUMPF, s, m.end())
     if len(s) <= _DATEN_PRUEFLAENGE:
         return False
     # Kurzes Praefix ("png,") darf davor stehen, danach NUR base64-Zeichen bis
     # zum Ende – minifiziertes JSON ohne Leerzeichen ist Lesetext.
     m = _DATEN_PRAEFIX.match(s)
-    return bool(_BASE64.fullmatch(s, m.end() if m else 0))
+    ab = m.end() if m else 0
+    return ab < len(s) and _nur(_BASE64, s, ab)
 
 
 # Tiefer verschachtelt wird nicht geprueft, sondern ersetzt (Q13: vorher ging
@@ -885,6 +927,27 @@ AUSNAHMEN_HTTP = re.compile(
 # Loop bei wenigen Millisekunden, darueber zahlt sich der Thread-Wechsel aus.
 ANTWORT_MAX = 64 * 1024
 ANTWORT_HART = 64 * 1024 * 1024
+
+
+def umfang(obj, grenze: int = ANTWORT_MAX) -> int:
+    """Groesse eines JSON-Baums fuer die Wahl Schleife/Thread: Zeichen aller
+    Zeichenketten (auch Schluessel) plus ein Zeichen je Element. Die Zaehlung
+    endet, sobald ``grenze`` ueberschritten ist (ohne Rekursion)."""
+    n, stapel = 0, [obj]
+    while stapel:
+        o = stapel.pop()
+        if isinstance(o, str):
+            n += len(o)
+        elif isinstance(o, dict):
+            n += len(o)
+            stapel.extend(o.keys())
+            stapel.extend(o.values())
+        elif isinstance(o, (list, tuple)):
+            n += len(o)
+            stapel.extend(o)
+        if n > grenze:
+            break
+    return n
 ZURUECKGEHALTEN = "Antwort zurückgehalten (Data Loss Protection)."
 
 

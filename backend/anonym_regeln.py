@@ -25,6 +25,59 @@ import bisect
 import re
 from dataclasses import dataclass
 
+# ── Stueckweise Suche (Befund R2, 2026-12-21) ───────────────────────────────
+# Ein Suchlauf des re-Moduls gibt den GIL nicht ab: ``finditer`` ueber 32 MB ohne
+# Treffer ist EIN C-Aufruf, und waehrend dessen steht die Ereignisschleife – auch
+# wenn die DLP in einem Thread laeuft (gemessen 43,6 s Stillstand). Lange Texte
+# werden deshalb in Fenstern von ``STUECK`` Zeichen durchsucht; zwischen zwei
+# Fenstern kann der Interpreter umschalten. Jedes Fenster liest ``UEBERLAPP``
+# Zeichen ueber seine Grenze hinaus, damit ein Treffer, der kurz davor beginnt,
+# ganz gesehen wird; angenommen werden nur Treffer, die VOR der Grenze beginnen.
+# Rueckschau, ``\b`` und ``^`` sehen auch den Text vor dem Fenster (``pos`` ist
+# kein Abschneiden). Reicht ein Treffer bis ans Fensterende (offener Quantor: ein
+# langer Wert, ein langes JWT), wird er an seinem Anfang ohne Fenster neu gelesen.
+# GRENZEN: ein Treffer, der erst mehr als ``UEBERLAPP`` Zeichen nach seinem Anfang
+# BESTAETIGT ist (Stichwort, > 16.000 Leerzeichen, dann der Wert), wird in einem
+# langen Text nicht gefunden – im ganzen gelesenen Text haette er getroffen; und
+# ein Treffer endet spaetestens ``NEU_LESEN_MAX`` Zeichen nach seinem Anfang.
+STUECK = 128 * 1024
+UEBERLAPP = 16 * 1024
+# Neulesen ohne Fenster hoechstens so weit: ein Wert von 32 MB aus "&" waere sonst
+# ein Aufruf von 2 s. Ein Treffer, der auch hier noch nicht zu Ende ist, gilt bis
+# dorthin – den Rest liest das naechste Fenster als gewoehnlichen Text (ein
+# "Wert" ueber 1 MB ohne Leerzeichen ist kein Kennwort mehr).
+NEU_LESEN_MAX = 1024 * 1024
+# Rueckschau-/Vorausschau-Rand am Fensterende: so nah am Ende wird neu gelesen
+_RAND = 64
+
+
+def alle_treffer(muster: re.Pattern, text: str):
+    """Wie ``muster.finditer(text)``, aber stueckweise (siehe oben)."""
+    n = len(text)
+    if n <= STUECK + UEBERLAPP:
+        yield from muster.finditer(text)
+        return
+    pos = 0
+    while pos < n:
+        grenze = min(pos + STUECK, n)
+        ende = min(grenze + UEBERLAPP, n)
+        weiter = grenze
+        for m in muster.finditer(text, pos, ende):
+            if m.start() >= grenze:
+                break
+            if ende < n and m.end() + _RAND >= ende:
+                # Am Fensterende abgeschnitten (oder Vorausschau ins Leere):
+                # ohne Fenster neu lesen, danach hinter dem Treffer weiter
+                voll = muster.match(text, m.start(), min(n, m.start() + NEU_LESEN_MAX))
+                if voll is not None:
+                    yield voll
+                weiter = max(voll.end() if voll is not None else 0, m.start() + 1)
+                break
+            yield m
+            weiter = max(weiter, m.end())
+        pos = weiter
+
+
 # Art -> Kategorie. Die Kategorien schaltet der Administrator einzeln.
 KATEGORIE = {
     "GEHEIMNIS": "geheimnis",
@@ -171,13 +224,21 @@ _GEHEIM_PRAEFIX = re.compile(
 # NICHT als Wortzeichen – sonst fielen "__password__ = W", "db_password = W",
 # "MYSQL_PWD=W" durch (``\b`` sieht im Unterstrich ein Wortzeichen). Dazu die
 # Umgebungsvariablen, deren Name das Stichwort ohne Trenner traegt.
+# Unquotierter Wert: Zeichen ausser Leerraum/Trennern, "<" nur ohne folgendes Tag,
+# "&" nur ohne folgende Entitaet. POSSESSIV (Befund R2, 2026-12-21): die fruehere
+# Form "(?:[^…]|<(?!…)|&(?!…)){3,}" legte je Zeichen einen Rueckweg-Eintrag an –
+# ein Wert von 32 MB brauchte 16,8 s in EINEM Aufruf (GIL gehalten). Possessiv
+# gibt es keinen Rueckweg (der Wert endet ohnehin am ersten fremden Zeichen), die
+# Mindestlaenge 3 prueft die Vorausschau davor: 32 MB in 0,5 s.
+_WERT_UNQUOTIERT = (r"(?=(?:[^\s\"',;<&]|<(?![A-Za-z/!?])|&(?![#A-Za-z0-9]{1,32};)){3})"
+                    r"(?:[^\s\"',;<&]++|<(?![A-Za-z/!?])|&(?![#A-Za-z0-9]{1,32};))++")
 _GEHEIM_SCHLUESSEL = re.compile(
     r"(?i)(?<![^\W_])(?:passwor[dt]|kennwort|passwd|pwd|pw|pass|passphrase|secret|geheimnis|"
     r"client[_-]?secret|api[_-]?key|apikey|access[_-]?key|auth[_-]?token|token|"
     r"private[_-]?key|pin|pgpassword|sshpass|smbpass)(?![^\W_])"
     r"[\"'*_`~]{0,4}(?:[ \t]{1,3}\([^()\n]{1,24}\))?[\"'*_`~]{0,4}"
     r"\s*(?P<t>[:=|]|=>|(?:\bist\b|\bis\b|\blautet\b)(?:[ \t]{0,3}:)?)[*_`~]{0,4}\s*"
-    r"(?P<w>\"[^\"\n]{3,}\"|'[^'\n]{3,}'|(?:[^\s\"',;<&]|<(?![A-Za-z/!?])|&(?![#A-Za-z0-9]{1,32};)){3,})"
+    r"(?P<w>\"[^\"\n]{3,}\"|'[^'\n]{3,}'|" + _WERT_UNQUOTIERT + ")"
 )
 # Der unquotierte Wert endet an Auszeichnung (2026-12-18, ausgehende HTML-Mail):
 # vorher frass er "<br>Geheim99</p>" oder "&nbsp" mit – bei "Kennwort:&nbsp;W"
@@ -192,31 +253,83 @@ _AUSSAGE_TRENNER = frozenset(("ist", "is"))
 # Kopfzeile einer Markdown-Tabelle: unter ihr steht die Trennzeile "|---|---|";
 # "| Token | Anzahl |" ist eine Spaltenueberschrift, kein Wert.
 _TABELLEN_TRENNZEILE = re.compile(r"[ \t]{0,8}\|?[ \t]{0,8}:?-{3,}")
-# Kennwort direkt am Schalter: "mysql -u root -pGEHEIM" (auch mysqldump/-admin,
-# mariadb). Nur an diese Programme gebunden – "-pXYZ" heisst anderswo anderes
-# (mkdir -p, ssh -p2222). Suche hoechstens 200 Zeichen hinter dem Programmnamen.
-_GEHEIM_SCHALTER = re.compile(
-    r"(?i)\b(?:mysql(?:dump|admin|import|check)?|mariadb(?:-dump|-admin)?)\b"
-    r"[^\n|;&]{0,200}?(?<!\S)-p(?P<w>[^\s\"',;]{3,})"
-)
-# Weitere Programme mit Kennwort am Schalter, je an den Programmnamen gebunden und
-# hoechstens 200 bzw. 300 Zeichen dahinter (wie oben):
-#   sshpass -p W / -pW · ldapsearch & Co. -w W (klein – "-W" fragt nach) ·
-#   redis-cli -a W (bei ldapmodify heisst "-a" "hinzufuegen") · curl/wget
-#   -u benutzer:W, --user=benutzer:W · smbclient & Co. -U benutzer%W.
+# Kennwort am Schalter eines Programms – je an den Programmnamen gebunden, der
+# Schalter hoechstens ``weite`` Zeichen dahinter, ohne Zeilenende, "|", ";" oder
+# "&" dazwischen ("-pXYZ" heisst anderswo anderes: mkdir -p, ssh -p2222):
+#   mysql & Co. -pW · sshpass -p W / -pW · ldapsearch & Co. -w W (klein – "-W"
+#   fragt nach) · redis-cli -a W (bei ldapmodify heisst "-a" "hinzufuegen") ·
+#   curl/wget -u benutzer:W, --user=benutzer:W · smbclient & Co. -U benutzer%W.
+# ZWEISTUFIG (Befund R2, 2026-12-21): bis dahin EIN Muster je Programm
+# ("prog[^\n|;&]{0,300}?(?<!\S)-u…") – linear, aber jeder Programmname probierte
+# bis zu 300 Stellen: "curl " x 200.000 kostete 2,2 s je MB, "net -U a" 1,2 s, und
+# ein Suchlauf gibt den GIL nicht ab. Jetzt werden Programmnamen und Schalter je
+# EINMAL gesucht (``schalter_werte``) und per bisect verbunden: der naechste
+# Programmname vor dem Schalter, Abstand <= ``weite``, kein Trenner dazwischen.
+# Gefunden wird dabei JEDER Schalter einer Zeile (vorher nur der erste je
+# Programmname: "curl -u a:x1 -u b:y2" liess y2 stehen). Die Schalter beginnen
+# mit dem Literal "-" (schnelle Vorsuche), die Rueckschau "(?<!\S-)" verlangt
+# davor Leerraum oder den Textanfang – wie frueher "(?<!\S)-".
 _WERT = r"(?P<w>[^\s\"',;]{3,})"
-_SCHALTER_MUSTER = (
-    _GEHEIM_SCHALTER,
-    re.compile(r"(?i)\bsshpass\b[^\n|;&]{0,200}?(?<!\S)-p[ \t]?" + _WERT),
-    re.compile(r"(?i)\bldap(?:search|modify|add|delete|passwd|whoami|compare|modrdn|exop)\b"
-               r"[^\n|;&]{0,200}?(?<!\S)(?-i:-w)[ \t]?" + _WERT),
-    re.compile(r"(?i)\bredis-cli\b[^\n|;&]{0,200}?(?<!\S)(?-i:-a)[ \t]?" + _WERT),
-    re.compile(r"(?i)\b(?:curl|wget)\b[^\n|;&]{0,300}?(?<!\S)(?:-u|--user|--http-user)(?:[ \t]{1,3}|=)?"
-               r"[\"']?[^\s:\"']{1,64}:(?P<w>[^\s\"',;]{3,})"),
-    re.compile(r"(?i)\b(?:smbclient|rpcclient|smbcacls|smbget|smbmap|smbtree|winexe|net)\b"
-               r"[^\n|;&]{0,200}?(?<!\S)(?:-U|--user(?:name)?)(?:[ \t]{1,3}|=)"
-               r"[\"']?[^\s%\"']{1,64}%(?P<w>[^\s\"',;]{3,})"),
+
+
+@dataclass(frozen=True)
+class _Schalter:
+    name: str           # Gruppe in ``_SCHALTER_PROG``
+    opt: re.Pattern
+    weite: int
+
+
+# Alle Programmnamen in EINEM Muster (ein Durchlauf statt sechs), je Programm eine
+# benannte Gruppe
+_SCHALTER_PROG = re.compile(
+    r"(?i)\b(?:(?P<mysql>mysql(?:dump|admin|import|check)?|mariadb(?:-dump|-admin)?)"
+    r"|(?P<sshpass>sshpass)"
+    r"|(?P<ldap>ldap(?:search|modify|add|delete|passwd|whoami|compare|modrdn|exop))"
+    r"|(?P<redis>redis-cli)"
+    r"|(?P<curl>curl|wget)"
+    r"|(?P<smb>smbclient|rpcclient|smbcacls|smbget|smbmap|smbtree|winexe|net))\b")
+_SCHALTER_MYSQL_OPT = re.compile(r"(?i)-(?<!\S-)p" + _WERT)
+_SCHALTER_SSHPASS_OPT = re.compile(r"(?i)-(?<!\S-)p[ \t]?" + _WERT)
+_SCHALTER_LDAP_OPT = re.compile(r"-(?<!\S-)w[ \t]?" + _WERT)
+_SCHALTER_REDIS_OPT = re.compile(r"-(?<!\S-)a[ \t]?" + _WERT)
+_SCHALTER_CURL_OPT = re.compile(
+    r"(?i)-(?<!\S-)(?:u|-user|-http-user)(?:[ \t]{1,3}|=)?[\"']?[^\s:\"']{1,64}:" + _WERT)
+_SCHALTER_SMB_OPT = re.compile(
+    r"(?i)-(?<!\S-)(?:U|-user(?:name)?)(?:[ \t]{1,3}|=)[\"']?[^\s%\"']{1,64}%" + _WERT)
+_SCHALTER = (
+    _Schalter("mysql", _SCHALTER_MYSQL_OPT, 200),
+    _Schalter("sshpass", _SCHALTER_SSHPASS_OPT, 200),
+    _Schalter("ldap", _SCHALTER_LDAP_OPT, 200),
+    _Schalter("redis", _SCHALTER_REDIS_OPT, 200),
+    _Schalter("curl", _SCHALTER_CURL_OPT, 300),
+    _Schalter("smb", _SCHALTER_SMB_OPT, 200),
 )
+_SCHALTER_TRENNER = re.compile(r"[\n|;&]")
+
+
+def schalter_werte(text: str) -> list[tuple[int, int]]:
+    """Bereiche der Kennwoerter an Programmschaltern (``_SCHALTER``). Linear:
+    Programmnamen und je gefundenem Programm die Schalter einmal gesucht,
+    verbunden per bisect; die Trennerprobe liest hoechstens ``weite`` Zeichen
+    je Schalter."""
+    enden: dict[str, list[int]] = {}
+    for m in alle_treffer(_SCHALTER_PROG, text):
+        enden.setdefault(m.lastgroup, []).append(m.end())
+    raus: list[tuple[int, int]] = []
+    for s in _SCHALTER:
+        e_liste = enden.get(s.name)
+        if not e_liste:
+            continue
+        for m in alle_treffer(s.opt, text):
+            a = m.start()
+            k = bisect.bisect_right(e_liste, a) - 1
+            if k < 0 or a - e_liste[k] > s.weite:
+                continue
+            if _SCHALTER_TRENNER.search(text, e_liste[k], a):
+                continue
+            raus.append((m.start("w"), m.end("w")))
+    return raus
+
 
 # Spaltenwerte unter einer Kennwort-Ueberschrift (Markdown-Tabelle):
 #   | Benutzer | Kennwort |
@@ -260,7 +373,7 @@ def tabellen_werte(text: str) -> list[tuple[int, int]]:
         return []
     raus: list[tuple[int, int]] = []
     belegt_bis = 0      # jede Zeile wird hoechstens EINMAL als Datenzeile gelesen
-    for m in _TRENNZEILE_ANFANG.finditer(text):
+    for m in alle_treffer(_TRENNZEILE_ANFANG, text):
         z_a = m.start()
         if z_a < belegt_bis:
             continue
@@ -361,7 +474,7 @@ def schluesselbloecke(text: str) -> list[tuple[int, int]]:
     trotzdem einer."""
     if "-----BEGIN " not in text:
         return []
-    enden = [(m.start(), m.end()) for m in _SCHLUESSEL_ENDE.finditer(text)]
+    enden = [(m.start(), m.end()) for m in alle_treffer(_SCHLUESSEL_ENDE, text)]
     starts = [a for a, _e in enden]
     raus: list[tuple[int, int]] = []
     belegt_bis = 0
@@ -455,7 +568,7 @@ def geburtsdatum_neben_namen(text: str, treffer, jahr: int) -> list[Treffer]:
     starts = [p.start for p in personen]
     enden = sorted(p.ende for p in personen)
     raus: list[Treffer] = []
-    for m in _NEBEN_DATUM.finditer(text):
+    for m in alle_treffer(_NEBEN_DATUM, text):
         j = _geburtsjahr(m, jahr)
         if j is None or not (jahr - ALTER_MAX <= j <= jahr - ALTER_MIN):
             continue
@@ -501,7 +614,7 @@ _ZAHL_ALS_MENGE = "token"
 
 # Alle Muster der Kategorie "geheimnis" (EINE Liste fuer ``finden`` und die
 # Mindestlaenge darunter).
-_GEHEIM_RX = (_GEHEIM_PRAEFIX, _GEHEIM_SCHLUESSEL, *_SCHALTER_MUSTER, _BEARER, _URL_KENNWORT)
+_GEHEIM_RX = (_GEHEIM_PRAEFIX, _GEHEIM_SCHLUESSEL, _BEARER, _URL_KENNWORT)
 
 
 def _mindestlaenge() -> int:
@@ -515,6 +628,9 @@ def _mindestlaenge() -> int:
         except ImportError:  # pragma: no cover
             import sre_parse as _sp  # type: ignore
         breiten = [_sp.parse(rx.pattern, rx.flags).getwidth()[0] for rx in _GEHEIM_RX]
+        # Schalter: Programmname, mindestens ein Leerzeichen, Schalter samt Wert
+        _prog = _sp.parse(_SCHALTER_PROG.pattern, _SCHALTER_PROG.flags).getwidth()[0]
+        breiten += [_prog + 1 + _sp.parse(sch.opt.pattern, sch.opt.flags).getwidth()[0] for sch in _SCHALTER]
         return max(0, min(breiten + [len("|") + len("---") + 3, len("-----BEGIN ")]))
     except Exception:  # noqa: BLE001
         return 0
@@ -545,46 +661,48 @@ def finden(text: str, kategorien=KATEGORIEN) -> list[Treffer]:
             roh.append(Treffer(a, e, "GEHEIMNIS"))
         for a, e in tabellen_werte(text):
             roh.append(Treffer(a, e, "GEHEIMNIS"))
+        for a, e in schalter_werte(text):
+            roh.append(Treffer(a, e, "GEHEIMNIS"))
         for rx in _GEHEIM_RX:
-            for m in rx.finditer(text):
+            for m in alle_treffer(rx, text):
                 if rx is _GEHEIM_SCHLUESSEL and not _schluessel_wert_gilt(text, m):
                     continue
                 dazu(m, "GEHEIMNIS")
     if "finanz" in kat:
-        for m in _IBAN.finditer(text):
+        for m in alle_treffer(_IBAN, text):
             if iban_gueltig(m.group(0)):
                 dazu(m, "IBAN")
-        for m in _KARTE.finditer(text):
+        for m in alle_treffer(_KARTE, text):
             if luhn_gueltig(m.group(0)) and m.group(0).strip()[0] in "3456":
                 dazu(m, "KREDITKARTE")
-        for m in _STEUER_ID.finditer(text):
+        for m in alle_treffer(_STEUER_ID, text):
             if steuer_id_gueltig(m.group(0)):
                 dazu(m, "STEUER_ID")
-        for m in _KVNR.finditer(text):
+        for m in alle_treffer(_KVNR, text):
             if kvnr_gueltig(m.group(0)):
                 dazu(m, "KV_NUMMER")
-        for m in _SV.finditer(text):
+        for m in alle_treffer(_SV, text):
             if sv_nummer_gueltig(m.group(0)):
                 dazu(m, "SV_NUMMER")
-        for m in _BIC.finditer(text):
+        for m in alle_treffer(_BIC, text):
             dazu(m, "BIC")
-        for m in _AUSWEIS.finditer(text):
+        for m in alle_treffer(_AUSWEIS, text):
             dazu(m, "AUSWEIS")
     if "kontakt" in kat:
-        for m in _EMAIL.finditer(text):
+        for m in alle_treffer(_EMAIL, text):
             dazu(m, "EMAIL")
-        for m in _GEBURT.finditer(text):
+        for m in alle_treffer(_GEBURT, text):
             dazu(m, "GEBURTSDATUM")
-        for m in _STRASSE.finditer(text):
+        for m in alle_treffer(_STRASSE, text):
             dazu(m, "ADRESSE")
-        for m in _TELEFON.finditer(text):
+        for m in alle_treffer(_TELEFON, text):
             wert = m.group(0)
             ziffern = sum(c.isdigit() for c in wert)
             beginn = wert.lstrip("(")
             if 7 <= ziffern <= 15 and beginn[:1] in "+0" and not re.fullmatch(_DATUM, wert.strip()):
                 dazu(m, "TELEFON")
     if "person" in kat:
-        for m in _ANREDE_NAME.finditer(text):
+        for m in alle_treffer(_ANREDE_NAME, text):
             dazu(m, "PERSON")
     return bereinigen(roh)
 
@@ -595,7 +713,21 @@ def bereinigen(treffer) -> list[Treffer]:
     das Kennwort nicht verdraengen, sonst kaeme es ueber den Rueckweg wieder
     an ein Werkzeug). Sonst gewinnt der laengere Treffer, bei gleicher Laenge
     die wichtigere Kategorie (Finanz vor Kontakt vor Person). Ergebnis nach
-    Startposition sortiert."""
+    Startposition sortiert.
+
+    Ueberlappende GEHEIMNIS-Treffer werden VEREINIGT, nicht gegeneinander
+    abgewogen (Befund R2, 2026-12-21, beim Vergleich alt/neu gesehen): verlor
+    ein Schluesselblock gegen einen laengeren Schalterwert, der in seine
+    Anfangszeile reichte, blieb der Rest des Blocks im Klartext."""
+    geheim = sorted((t for t in set(treffer) if t.kategorie == "geheimnis"), key=lambda t: t.start)
+    vereint: list[Treffer] = []
+    for t in geheim:
+        if vereint and t.start < vereint[-1].ende:
+            if t.ende > vereint[-1].ende:
+                vereint[-1] = Treffer(vereint[-1].start, t.ende, vereint[-1].art)
+            continue
+        vereint.append(t)
+    treffer = vereint + [t for t in treffer if t.kategorie != "geheimnis"]
     sortiert = sorted(set(treffer), key=lambda t: (t.kategorie != "geheimnis", -(t.ende - t.start),
                                                    _RANG.get(t.kategorie, 9), t.start))
     # Belegte Bereiche sortiert und ueberlappungsfrei: es genuegt, die beiden

@@ -122,13 +122,18 @@
                 return d.ok ? { z: 'an' } : { z: 'teil', text: T('bsi.t_unvollstaendig', 'eingeschaltet, aber nicht vollständig eingerichtet') };
             }
         },
-        {   // security_incidents.js renderAide: eingerichtet, zustand 'offen' = nicht erklaerte Aenderungen
+        {   // security_incidents.js renderAide: eingerichtet, Schalter ``aktiv``, zustand 'offen' = nicht erklaerte Aenderungen
             id: 'aide', gruppe: 'system', bezug: 'Härtung B7',
             titel: 'Integritätsprüfung (AIDE)', url: '/api/security/updates', ziel: 'sec-aide',
             werten: function (d) {
                 var a = d && d.aide;
                 if (!a || a.fehler) return { z: 'unbekannt' };
                 if (!a.eingerichtet) return { z: 'aus' };
+                // Schalter "Integritaetspruefung aktiv" (AIDE_PRUEFUNG=aus): bis
+                // 2026-12-21 hier nicht gelesen – ECHT stand ausgeschaltet und die
+                // Zeile meldete "an". Lesart wie renderAide: fehlt das Feld
+                // (aelterer Broker), gilt die Pruefung als an.
+                if (a.aktiv === false) return { z: 'aus' };
                 var z = a.zustand || {};
                 if (z.zustand === 'offen') {
                     return { z: 'teil', text: T('bsi.t_aide_offen', '{n} Änderungen nicht erklärt').replace('{n}', z.offen_anzahl || 0) };

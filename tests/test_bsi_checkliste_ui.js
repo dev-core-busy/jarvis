@@ -225,6 +225,23 @@ const warte = () => new Promise((r) => setTimeout(r, 30));
     }
     f.w.close();
 
+    // AIDE: der Schalter "Integritaetspruefung aktiv" entscheidet vor dem Zustand
+    // (ECHT 2026-12-21: ausgeschaltet, Zeile meldete "an"); fehlt das Feld = an
+    for (const [fall, a, z] of [
+        ['ausgeschaltet, nichts offen', { eingerichtet: true, aktiv: false, zustand: { zustand: 'unveraendert' } }, 'aus'],
+        ['ausgeschaltet, alter Zustand offen', { eingerichtet: true, aktiv: false, zustand: { zustand: 'offen', offen_anzahl: 3 } }, 'aus'],
+        ['eingeschaltet, nichts offen', { eingerichtet: true, aktiv: true, zustand: { zustand: 'unveraendert' } }, 'an'],
+        ['Feld fehlt (aelterer Broker)', { eingerichtet: true, zustand: { zustand: 'unveraendert' } }, 'an'],
+    ]) {
+        const b = baue({ upd: { ok: true, pakete: [], aide: a } });
+        b.w.BsiCheckliste.laden();
+        await warte();
+        const zl = b.w.document.querySelector('[data-bsi-id="aide"]');
+        pruefe(!!zl && zl.getAttribute('data-bsi-z') === z, 'aide (' + fall + ') = ' + z,
+            zl ? zl.getAttribute('data-bsi-z') : 'Zeile fehlt');
+        b.w.close();
+    }
+
     // Anonymisierer: Skill aus = "aus" (mit Grund), Vorgabe aus ohne Pflicht = "aus"
     for (const [fall, d, z, muster] of [
         ['Skill aus', { aktiv: false, pflicht: false, vorgabe_chat: false, vorgabe_sensibel: false }, 'aus', /ausgeschaltet/],

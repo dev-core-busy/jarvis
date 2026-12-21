@@ -60,7 +60,8 @@ PROBEN = [
     ("linker Rand der Kurzform ignoriert", S, "                  (links_rand, True)]", '                  ("", True)]'),
     ("unberechenbare Lage gilt als sichtbar", S, "            if _unberechenbar(w):\n                z.weg = True\n            continue\n",
      "            continue\n"),
-    ("unberechenbare Abschneidehoehe gilt als sichtbar", S, " or (px is None and _unberechenbar(s(name)))", ""),
+    ("unberechenbare Abschneidehoehe gilt als sichtbar", S,
+     "            if px is None and _unberechenbar(s(name)):\n                z.weg = True\n", ""),
     ("filter blur ignoriert", S, "            if px is None or px >= UNSCHARF_PX:\n", "            if False:\n"),
     ("unbekannter filter erlaubt", S,
      '        elif name in ("grayscale", "sepia", "saturate", "hue-rotate", "invert", "drop-shadow"):\n            continue\n        else:\n            z.weg = True\n            return\n',
@@ -89,36 +90,70 @@ PROBEN = [
     ("Gewicht per [\\d.]+ erkannt", S, '        if re.fullmatch(r"\\d+(?:\\.\\d+)?", t) and float(t):\n            continue\n        if _schrift(t, 16.0)',
      '        if re.fullmatch(r"[\\d.]+", t) and float(t or 0):\n            continue\n        if _schrift(t, 16.0)'),
     # Q9: ungueltige Angaben
-    ("ungueltige Angaben gelten", S, "        if not gekuerzt and not _gueltig(n, w):\n            continue\n", ""),
-    ("display ohne Pruefung", S, "        return 0 < len(t) <= 3 and all(x in _DISPLAY for x in t)\n", "        return True\n"),
-    ("Farbe ohne Pruefung", S, '        return w == "currentcolor" or farbe(w) is not None\n    if n == "background":',
-     '        return True\n    if n == "background":'),
-    ("background ohne Pruefung", S, "        return _grund_gueltig(w)\n", "        return True\n"),
-    ("font-Kurzform ohne Pruefung", S, "        return _schrift_kurz_gueltig(w)\n", "        return True\n"),
+    # Seit R4 zwei Schranken fuer "darf diese Angabe ein Versteck aufheben":
+    # ``_gueltig`` (wie der Browser verwerfen – haelt Fehlalarme klein) und
+    # ``_streng`` (enge Positivliste). Die Proben treffen deshalb BEIDE.
+    ("ungueltige Angaben gelten", S, [("        if not gekuerzt and not _gueltig(n, w):\n            continue\n", ""),
+                                      ("        sicher = not gekuerzt and _streng(n, w)\n", "        sicher = True\n")], None),
+    ("display ohne Pruefung", S, [("        return 0 < len(t) <= 3 and all(x in _DISPLAY for x in t)\n", "        return True\n"),
+                                  ("        return _display_streng(w)\n", "        return True\n")], None),
+    ("Farbe ohne Pruefung", S, [('        return w == "currentcolor" or farbe(w) is not None\n    if n == "background":',
+                                 '        return True\n    if n == "background":'),
+                                ('        return _farbe_streng(w)\n    if n == "background":',
+                                 '        return True\n    if n == "background":')], None),
+    ("background ohne Pruefung", S, [("        return _grund_gueltig(w)\n", "        return True\n"),
+                                     ("        return _grund_streng(w)\n", "        return True\n")], None),
+    ("font-Kurzform ohne Pruefung", S, [("        return _schrift_kurz_gueltig(w)\n", "        return True\n"),
+                                        ("        return _schrift_streng(w)\n", "        return True\n")], None),
     ("Systemfarben fehlen", S, '"buttonface f0f0f0|buttontext 000000|', '"x_buttonface f0f0f0|x_buttontext 000000|'),
     ("font nicht als font-size abgelegt", S, '            if g is not None:\n                n, w = "font-size", g\n', ""),
     ("Funktionswert in display sichtbar", S,
      ' \\\n            or any(_unberechenbar(s(n)) for n in ("display", "mso-hide", "content-visibility")):', ":"),
     # Q9: ungewisse Geltung
-    ("ungewisse Regeln gelten immer", S, "        sicher = [t for t in treffer if not t[3]]\n", "        sicher = treffer\n"),
-    ("ungewisse Regeln gelten nie", S, "            if not z2.text_sichtbar():\n                return z2\n", ""),
+    ("ungewisse Regeln gelten immer", S, '                if ungewiss and ("r", folge) not in an:\n', "                if False:\n"),
+    ("ungewisse Regeln gelten nie", S, '            if ungewiss:\n                teile.append(("r", folge))\n', ""),
     ("Pseudoklasse gilt als sicher", S, "                self.ungewiss = True\n", ""),
     ("Geschwister gelten als sicher", S, 'any(g.ungewiss or v in ("+", "~") for v, g in glieder)', "any(g.ungewiss for v, g in glieder)"),
-    ("@supports gilt als sicher", S, '            elif art in ("supports", "layer", "container", "scope"):\n                # Bedingung bzw. Rang (``@layer`` verliert gegen Regeln ohne\n                # Ebene) rechnet das Modul nicht nach – UNGEWISS (Q9).\n                ungewiss = True\n',
-     '            elif art in ("supports", "layer", "container", "scope"):\n                pass\n'),
-    ("unbekannte @media-Bedingung gilt als erfuellt", S, "            elif not _MEDIEN_JA.match(b):\n                trifft = None\n", ""),
+    ("@supports gilt als sicher", S, "                # die Kaskade ein (R4: eine ``!important``-Angabe in einer Ebene\n                # schlaegt die ohne Ebene).\n                ungewiss = True\n",
+     "                # die Kaskade ein (R4: eine ``!important``-Angabe in einer Ebene\n                # schlaegt die ohne Ebene).\n"),
+    ("unbekannte @media-Bedingung gilt als erfuellt", S, "    return True if _MEDIEN_JA.match(b) else None\n", "    return True\n"),
     # Q9: Verschachtelung, Ausschneiden, logische Eigenschaften, SVG
     ("verschachtelter Block nicht erkannt", S, '        elif c == "{" and not tiefe:\n', '        elif False:\n'),
     ("verschachtelte Regeln nicht abgelegt", S, "        for kopf, innen in _rumpf_zerlegen(rumpf)[1]:\n", "        for kopf, innen in []:\n"),
     ("logische Eigenschaften ignoriert", S, "        n = _LOGISCH.get(n, n)\n        if not gekuerzt", "        if n in _LOGISCH:\n            continue\n        if not gekuerzt"),
-    ("Kurzform inset ignoriert", S, "            raus += [(x, v, wichtig) for x, v in zip(ziele, st)]\n", ""),
+    ("Kurzform inset ignoriert", S, "            raus += [(x, v, wichtig, sicher) for x, v in zip(ziele, st)]\n", ""),
     ("clip:rect nur im alten Muster", S, "    return hoehe < schwelle or breite < schwelle\n", "    return False\n"),
     ("clip-path nur inset/circle", S, '    m = re.fullmatch(r"inset\\((.*)\\)(?:\\s+[a-z-]+)?", w)\n    if not m:\n        return True\n',
      '    m = re.fullmatch(r"inset\\((.*)\\)(?:\\s+[a-z-]+)?", w)\n    if not m:\n        return False\n'),
     ("Masken ignoriert", S, '        # Eine Maske kann jeden Teil ausblenden; ob sie Text stehen laesst,\n        # rechnet das Modul nicht nach (Q9).\n        z.weg = True\n',
      "        pass\n"),
-    ("Abschneidehoehe fest 1 px", S, "    schwelle = max(1.01, em * 0.5)\n", "    schwelle = 1.01\n"),
+    ("Abschneidehoehe fest 1 px", S, "        if self.kappe < max(1.01, self.schrift * min(1.0, self.massstab) * 0.5):\n",
+     "        if self.kappe < 1.01:\n"),
+    ("clip:rect-Schwelle fest 1 px", S, "    schwelle = max(1.01, em * 0.5)\n", "    schwelle = 1.01\n"),
     ("SVG-Text sichtbar", S, ' or self.offen.get("svg"):\n', ":\n"),
+    # R4 (2026-12-21): Positivliste, Kombinationen, Vererbung, Listen, @media, @layer, Ueberlauf
+    ("Positivliste nimmt alles an", S, "        sicher = not gekuerzt and _streng(n, w)\n", "        sicher = not gekuerzt\n"),
+    ("strenge Zahl erlaubt 1.", S, '_ZAHL_STRENG = r"[+-]?(?:\\d+(?:\\.\\d+)?', '_ZAHL_STRENG = r"[+-]?(?:\\d+(?:\\.\\d*)?'),
+    ("strenge Laenge ohne Einheit", S, "        return float(m.group(1)) == 0\n    return m.group(2) in _BEKANNT\n",
+     "        return True\n    return m.group(2) in _BEKANNT\n"),
+    ("unbekannte Einheit: null zaehlt nicht", S, '    return 0.0 if z == 0 and re.fullmatch(r"[a-z]+", e or "") else None\n', "    return None\n"),
+    ("unbekannte Einheit gilt als berechenbar", S, '    return "(" in wert or _unbekannte_einheit(wert)\n', '    return "(" in wert\n'),
+    ("Fenster-Einheiten fehlen", S, "_BEKANNT = set(_EINHEIT) | set(_FENSTER_EINHEIT)", "_BEKANNT = set(_EINHEIT)"),
+    ("Kombinationen nur einzeln", S, "        n = len(teile)\n        if n <= KOMBI_MAX:\n",
+     "        return [frozenset()] + [frozenset((t,)) for t in teile]\n        n = len(teile)\n        if n <= KOMBI_MAX:\n"),
+    ("Zustaende nicht vererbt", S, "        for p in eltern:\n            for st in stile:\n", "        for p in eltern[:1]:\n            for st in stile:\n"),
+    ("Text sichtbar, wenn EIN Zustand sichtbar", S, "not all(x.text_sichtbar() for x in z)", "not any(x.text_sichtbar() for x in z)"),
+    ("Deckel der Zustaende kuerzt still", S, "        if weg is None:\n            weg = raus[0].kopie()\n            weg.weg = True\n", ""),
+    ("kaputte Liste bleibt sicher", S, "            if any(_auswahl_kaputt(a) for a in auswahlen):\n                ungewiss = True\n", ""),
+    ("unbekannte Pseudoklasse gilt", S, "                if name not in _PSEUDO_BEKANNT:\n                    self.kaputt = True\n", ""),
+    ("leere Auswahl gilt", S, "    return glieder if glieder and not verb else None\n", "    return glieder\n"),
+    ("@media locker gelesen", S, "        if not m:\n            trifft = None\n", "        if not m:\n            trifft = True\n"),
+    ("@media mit Laenge ohne Einheit", S, "        if not _laenge_streng(w, False):\n            return None\n", ""),
+    ("@layer ohne Rang", S, "                (1, r[0], -r[1]) if r[4] else (0, r[0], r[1])) if wichtig", "                (0, r[0], r[1])) if wichtig"),
+    ("maskierter Doppelpunkt trennt", S, "        d = _doppelpunkt(t)\n", "        t = _entkommen(t)\n        d = t.find(\":\")\n"),
+    ("Regelueberlauf gibt Text mit Vermerk", S, '            return _zurueck("zu viele Stilregeln (mehr als %d)" % REGELN_MAX)\n',
+     "            e.ungeprueft = True\n"),
+    ("Abschneidekasten nicht vererbt", S, "                z.kappe = min(z.kappe, px)\n", "                pass\n"),
     # 2026-12-18: Abschneiden der Sammelstelle als eigenes Merkmal
     ("Sammelstelle merkt volles Sammeln nicht", S,
      "        elif n:\n            self.verborgen_abgeschnitten = True\n", ""),
@@ -171,11 +206,19 @@ try:
                 print(f"  ANKER HEAD  {name} (rc={r.returncode}, gleich={r.stdout == orig})")
                 continue
             sabotiert = r.stdout
-        elif orig.count(alt) != 1:
-            print(f"  ANKER {orig.count(alt)}x  {name}")
-            continue
         else:
-            sabotiert = orig.replace(alt, neu)
+            # Eine Probe kann mehrere Stellen in EINEM Zug treffen (zwei Schranken
+            # fuer dieselbe Frage, R4) – jeder Anker genau einmal.
+            paare = alt if isinstance(alt, list) else [(alt, neu)]
+            sabotiert, kaputt = orig, ""
+            for a, b in paare:
+                if sabotiert.count(a) != 1:
+                    kaputt = f"{sabotiert.count(a)}x"
+                    break
+                sabotiert = sabotiert.replace(a, b)
+            if kaputt:
+                print(f"  ANKER {kaputt}  {name}")
+                continue
         p.write_text(sabotiert, encoding="utf-8")
         try:
             rc, f = lauf()

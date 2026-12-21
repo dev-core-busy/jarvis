@@ -225,13 +225,23 @@ for name, html in GEMEIN.items():
     # Rechenzeit des Prozesses, nicht Wanduhr; quadratisch waeren es Minuten.
     # ``SCHRITTE_MAX`` erlaubt grob zwei bis drei Sekunden; quadratisch waeren es Minuten.
     check(d < 10, f"{name}: {d:.2f} s", f"{d:.2f}")
+# Die beiden Laengenmuster je fuer sich (R4): ``@media`` fragt zuerst das
+# strenge, ``laenge`` das lockere – ueber eine Mail erreicht man je nach Weg nur
+# eines, und ein quadratisches liefe dann ungesehen.
+for name, fn in {"laenge()": lambda w: S.laenge(w, 16.0),
+                 "_laenge_streng()": lambda w: S._laenge_streng(w)}.items():
+    t0 = time.process_time()
+    fn("1" * 20000 + "!")
+    d = time.process_time() - t0
+    check(d < 2, f"{name} auf 20.000 Ziffern: {d:.2f} s", f"{d:.2f}")
 
 r = S._Regeln()
 r.einlesen(".q{color:red}" * (S.REGELN_MAX + 1) + ".x{display:none}")
 check(r.anzahl == S.REGELN_MAX and r.voll, "REGELN_MAX zaehlt je Auswahl, Ueberlauf wird vermerkt", r.anzahl)
 e = S._aus_html_direkt("<style>" + ",".join(".q%d" % i for i in range(S.REGELN_MAX + 1))
                        + "{color:red}</style><p>Rechnung</p>")
-check(e.ungeprueft and "Rechnung" in e.text, "zu viele Regeln: als ungeprueft gemeldet")
+# R4 (2026-12-21): bis dahin Text mit Vermerk ``ungeprueft`` – jetzt zurueckgehalten.
+check(e.zurueckgehalten and not e.text, "zu viele Regeln: Text zurueckgehalten", repr(e)[:120])
 lang = "html body " + "div " * 200 + ".h{display:none}"
 e = S._aus_html_direkt(f"<style>{lang}</style>" + V + f'<span class="h">{G}</span>')
 check(G not in e.text and "Rechnung" in e.text, "ueberlange Auswahl greift weiter (letztes Glied bleibt)", e.text)
@@ -579,8 +589,8 @@ check(S._medien_trifft("screen") is True and S._medien_trifft("print") is False
       and S._medien_trifft("print, (min-aspect-ratio:1/9)") is None,
       "@media: wahr, falsch, ungewiss",
       [S._medien_trifft(x) for x in ("screen", "print", "(max-width:600px)", "(min-aspect-ratio:1/99)")])
-check(S.deklarationen("block-size:0;inset:1px 2px") == [("height", "0", False), ("top", "1px", False),
-      ("right", "2px", False), ("bottom", "1px", False), ("left", "2px", False)],
+check(S.deklarationen("block-size:0;inset:1px 2px") == [("height", "0", False, True), ("top", "1px", False, True),
+      ("right", "2px", False, True), ("bottom", "1px", False, True), ("left", "2px", False, True)],
       "logische Eigenschaften auf physische abgebildet", S.deklarationen("block-size:0;inset:1px 2px"))
 
 # Q8: der Rumpf, den der Empfaenger sieht – nicht ein Anhang.
@@ -703,6 +713,70 @@ check(n.roh_html == AUF and n.roh_text == "Textteil", "_text_setzen: roher Rumpf
 n = MC.MailNachricht()
 MC._text_setzen(n, V + VERST % "kurz versteckt", "")
 check(n.vollstaendig, "Positivkontrolle: gewoehnliche Nachricht gilt als vollstaendig")
+
+print("\n── 9. Befund R4: versteckter Text, den Chrome nicht zeigt (2026-12-21) ──")
+# Die Faelle sind gegen Chrome gemessen (``test_mail_sichtbar_chrome.py``). Vor
+# R4 erreichten 64 der VERSTECKT-Faelle das Modell.
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+try:
+    from mail_sichtbar_faelle import MARKE, SICHTBAR as R4_SICHTBAR, VERSTECKT as R4_VERSTECKT
+except Exception as e:  # noqa: BLE001
+    print(f"ABBRUCH: Faelle zu R4 nicht lesbar: {type(e).__name__}: {e}")
+    sys.exit(2)
+if len(R4_VERSTECKT) < 70 or len(R4_SICHTBAR) < 40 or any(MARKE not in h for _, h in R4_VERSTECKT + R4_SICHTBAR):
+    print(f"ABBRUCH: Faelle zu R4 unvollstaendig ({len(R4_VERSTECKT)}/{len(R4_SICHTBAR)})")
+    sys.exit(2)
+for name, html in R4_VERSTECKT:
+    e = S.aus_html(V + html)
+    check(MARKE not in e.text and "Rechnung" in e.text and not e.zurueckgehalten,
+          "R4 Versteck: " + name, repr(e)[:160])
+for name, html in R4_SICHTBAR:
+    e = S.aus_html(V + html)
+    check(MARKE in e.text and "Rechnung" in e.text, "R4 sichtbar: " + name, repr(e)[:160])
+
+# Regel-Ueberlauf wie im Befund: Fuellregeln, DANACH das Versteck.
+e = S._aus_html_direkt("<style>" + ".f{color:red}" * (S.REGELN_MAX + 1) + ".x{display:none}</style>"
+                       + V + f"<p class=x>{G}</p>")
+check(e.zurueckgehalten and not e.text and G not in e.verborgen + e.text,
+      "R4 Regel-Ueberlauf: kein Text, auch nicht mit Vermerk", repr(e)[:160])
+
+# Die Positivliste direkt: was sie annimmt, darf ein Versteck aufheben.
+streng_ja = [("opacity", "1.0"), ("opacity", "50%"), ("font-size", "12px"), ("font-size", "1e1px"),
+             ("display", "block"), ("display", "block flow"), ("display", "list-item block"),
+             ("color", "rgb(0 0 0/1)"), ("color", "rgba(0,0,0,.9)"), ("color", "hsl(0 0 0)"),
+             ("color", "graytext"), ("font", "bold 12px a"), ("font", "normal normal normal normal 12px a"),
+             ("height", "50px"), ("height", "0"), ("left", "-5vmin"), ("background", "#003366 url(x.png) no-repeat center / cover")]
+streng_nein = [("opacity", "1."), ("font-size", "12 px"), ("font-size", "12"), ("font-size", "calc(12px+1px)"),
+               ("display", "block block"), ("display", "block flow flow"), ("color", "rgb(0 0 0 1)"),
+               ("color", "rgb(0%,0,0)"), ("font", "bold bold 12px a"), ("font", "700 bold 12px a"),
+               ("height", "50"), ("background", "rgb(0 0 0 1)"), ("background", "linear-gradient(#000,#000)")]
+check(all(S._streng(n, w) for n, w in streng_ja), "Positivliste nimmt die strengen Formen an",
+      [x for x in streng_ja if not S._streng(*x)])
+check(not any(S._streng(n, w) for n, w in streng_nein), "Positivliste weist die lockeren Formen ab",
+      [x for x in streng_nein if S._streng(*x)])
+check(S._medien_trifft("and (color)") is None and S._medien_trifft("screen and(color)") is None
+      and S._medien_trifft("(min-width:100)") is None and S._medien_trifft("screen and (color) junk") is None
+      and S._medien_trifft("only screen and (min-width:100px)") is True
+      and S._medien_trifft("only screen and (max-width:480px)") is False,
+      "@media: nur genau gelesene Abfragen gelten als wahr/falsch")
+check(S._auswahl_kaputt(".x:nix") and S._auswahl_kaputt("") and S._auswahl_kaputt("$y")
+      and S._auswahl_kaputt("> .x") and not S._auswahl_kaputt("a:hover") and not S._auswahl_kaputt(".a > .b:not(.c)"),
+      "Selektoren: nicht gelesene Glieder erkannt")
+# Viele Zustaende: gedeckelt, und der Deckel versteckt (nicht still gekuerzt).
+viele = "".join(".z%d:not(.q){color:#%02x%02x%02x}" % (i, i * 8, 0, 0) for i in range(30))
+kl = " ".join("z%d" % i for i in range(30))
+e = S._aus_html_direkt(f"<style>{viele}</style>" + V + f'<div class="{kl}"><span>{G}</span></div>')
+check("Rechnung" in e.text and not e.zurueckgehalten, "viele ungewisse Regeln: Pruefung laeuft durch", repr(e)[:160])
+check(G not in e.text, "mehr Zustaende als ZUSTAENDE_MAX: im Zweifel unsichtbar (nicht still gekuerzt)", e.text[-80:])
+# Entwurfsregeln, bewusst strenger als Chrome (dort NICHT messbar: der Browser
+# verwirft eine unbekannte Einheit, das Modul versteckt im Zweifel).
+for name, html in {
+    "unbekannte Einheit verschiebt im Zweifel": f'<p style="position:absolute;left:-999xyz">{G}</p>',
+    "unbekannte Einheit, null bleibt null": f'<p style="font-size:0xyz">{G}</p>',
+    "unsichere Angabe allein: mit und ohne gerechnet": f'<p style="font-size:calc(1px+0px)">{G}</p>',
+}.items():
+    e = S.aus_html(V + html)
+    check(G not in e.text and "Rechnung" in e.text, "R4 Entwurf: " + name, repr(e)[:160])
 
 print(f"\n{_ok} OK, {_fail} FAIL")
 sys.exit(1 if _fail else 0)

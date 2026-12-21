@@ -255,7 +255,18 @@ class EmailZusammenfassenTool(_Base):
 
     async def execute(self, **kwargs):
         from backend import mail_zusammenfassung as mz
-        roh = kwargs.get("mail_ids") or kwargs.get("mail_id") or []
+        # ⚠ KEINE ERSATZNAMEN (Code-Review 2026-12-21): hier stand `mail_id`.
+        # Ein unbekanntes Feld wird ABGEWIESEN statt ignoriert – ohne
+        # `mail_ids` fasste der Aufruf sonst still die neuesten Nachrichten
+        # zusammen statt der gemeinten. Interne Werte des Dispatch tragen '_'.
+        # Erst NACH der Identitaet (wie ueberall im Skill: der Benutzer zuerst,
+        # dann die Eingabe) – ohne Benutzer kommt die Absage aus `_client`.
+        fremd = sorted(k for k in kwargs if not str(k).startswith("_")
+                       and k not in self.parameters_schema()["properties"])
+        if fremd and _wer():
+            return ("❌ Unbekannte Angabe(n): " + ", ".join(fremd)
+                    + ". Kennungen gehoeren als Liste in 'mail_ids'.")
+        roh = kwargs.get("mail_ids") or []
         if isinstance(roh, str):
             # Nur Kommas/Umbrueche trennen: eine EWS-Kennung enthaelt beides nicht.
             roh = roh.strip().strip("[]").replace("\n", ",").split(",")
@@ -491,9 +502,14 @@ class EmailSendenTool(_Base):
         }, "required": ["betreff", "text"]}
 
     async def execute(self, **kwargs):
-        an = kwargs.get("an") or kwargs.get("to") or ""
-        betreff = str(kwargs.get("betreff") or kwargs.get("subject") or "").strip()
-        text = str(kwargs.get("text") or kwargs.get("body") or "")
+        # ⚠ NUR DIE FELDER DES SCHEMAS (Code-Review 2026-12-21). Hier standen
+        # Ersatznamen `to`/`subject`/`body`. Karte, `wirkung.PFLICHT` und
+        # Adressbuch kennen nur `an` – ein Empfaenger in `to` lief an ihnen
+        # vorbei und ging im Lauf ohne Karte trotzdem hinaus. Ein unbekanntes
+        # Feld wird jetzt ignoriert; ohne `an` greift der Weg "kein Empfaenger".
+        an = kwargs.get("an") or ""
+        betreff = str(kwargs.get("betreff") or "").strip()
+        text = str(kwargs.get("text") or "")
         cc = kwargs.get("cc") or ""
         # ⚠ OHNE OBERFLAECHE GIBT ES KEINE VERSENDEMASKE (Code-Review
         # 2026-10-24). Seit `an` nicht mehr required ist, kommt der Aufruf ohne
@@ -709,7 +725,7 @@ class EmailVerschiebenTool(_Base):
 
     async def execute(self, **kwargs):
         mid = self._id(kwargs)
-        ziel = str(kwargs.get("ziel") or kwargs.get("ordner") or "").strip()
+        ziel = str(kwargs.get("ziel") or "").strip()
         if not mid or not ziel:
             return "❌ Es fehlt die Nachrichten-Kennung oder der Zielordner."
 
@@ -763,7 +779,7 @@ class EmailKategorieTool(_Base):
 
     async def execute(self, **kwargs):
         mid = self._id(kwargs)
-        kat = str(kwargs.get("kategorie") or kwargs.get("name") or "").strip()
+        kat = str(kwargs.get("kategorie") or "").strip()
         if not mid or not kat:
             return "❌ Es fehlt die Nachrichten-Kennung oder der Kategoriename."
 
@@ -818,8 +834,7 @@ class EmailAdresseSuchenTool(_Base):
             return ("❌ Es ist kein Benutzer bekannt, dem ein Postfach zugeordnet "
                     "waere. Die Adressbuch-Suche steht nur in einem Auftrag mit "
                     "angemeldetem Benutzer zur Verfuegung.")
-        frage = str(kwargs.get("name") or kwargs.get("suche")
-                    or kwargs.get("q") or "").strip()
+        frage = str(kwargs.get("name") or "").strip()
         if not frage:
             return "❌ Es fehlt der Name, zu dem die Adresse gesucht werden soll."
         try:

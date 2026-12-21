@@ -2027,6 +2027,75 @@ finally:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+section("16. Werkzeuge lesen NUR Felder ihres Schemas (Code-Review 2026-12-21)")
+# Anlass: email_senden nahm Ersatznamen `to`/`subject`/`body` an. Karte,
+# `wirkung.PFLICHT` und Adressbuch kennen nur `an` – ein Empfaenger in `to`
+# lief an ihnen vorbei. REGEL am Syntaxbaum: jedes `kwargs.get("<x>")` /
+# `kwargs["<x>"]` in `execute` muss ein Schluessel von `properties` sein.
+import ast as _ast                           # noqa: E402
+
+_quelle = (ROOT / "skills" / "email" / "main.py").read_text(encoding="utf-8")
+_baum = _ast.parse(_quelle)
+
+
+def _schema_felder(fn):
+    for k in _ast.walk(fn):
+        if isinstance(k, _ast.Dict):
+            for s, w in zip(k.keys, k.values):
+                if (isinstance(s, _ast.Constant) and s.value == "properties"
+                        and isinstance(w, _ast.Dict)):
+                    return {x.value for x in w.keys
+                            if isinstance(x, _ast.Constant) and isinstance(x.value, str)}
+    return None
+
+
+def _gelesene_felder(fn):
+    felder = set()
+    for k in _ast.walk(fn):
+        if (isinstance(k, _ast.Call) and isinstance(k.func, _ast.Attribute)
+                and k.func.attr == "get" and isinstance(k.func.value, _ast.Name)
+                and k.func.value.id == "kwargs" and k.args
+                and isinstance(k.args[0], _ast.Constant)):
+            felder.add(k.args[0].value)
+        elif (isinstance(k, _ast.Subscript) and isinstance(k.value, _ast.Name)
+                and k.value.id == "kwargs" and isinstance(k.slice, _ast.Constant)):
+            felder.add(k.slice.value)
+    return felder
+
+
+_geprueft = {}
+for _kl in _baum.body:
+    if not isinstance(_kl, _ast.ClassDef):
+        continue
+    _m = {f.name: f for f in _kl.body
+          if isinstance(f, (_ast.FunctionDef, _ast.AsyncFunctionDef))}
+    if "parameters_schema" in _m and "execute" in _m:
+        _geprueft[_kl.name] = (_schema_felder(_m["parameters_schema"]),
+                               _gelesene_felder(_m["execute"]))
+
+# Positivkontrolle: die Erkennung findet email_senden samt seiner Felder –
+# sonst waere die Regel unten trivial wahr.
+_senden = [v for v in _geprueft.values()
+           if v[0] and {"an", "betreff", "text"} <= v[0] and "an" in v[1]
+           and "betreff" in v[1]]
+if len(_geprueft) < 5 or not _senden:
+    print("  Positivkontrolle gescheitert: Werkzeug-Klassen nicht erkannt "
+          f"({sorted(_geprueft)}) – Exit 2")
+    sys.exit(2)
+check(True, f"Positivkontrolle: {len(_geprueft)} Werkzeuge mit Schema erkannt")
+
+# KEINE Ausnahmen: auch die frueheren Ersatznamen der lesenden Werkzeuge
+# (`ordner`, `name`, `suche`/`q`, `mail_id`) sind gestrichen. Ein Werkzeug,
+# das einen falschen Feldnamen erkennen will, prueft `set(kwargs)` gegen das
+# Schema und WEIST AB (email_zusammenfassen, test_bsi_h9) – es liest ihn nie.
+for _name, (_schema, _gelesen) in sorted(_geprueft.items()):
+    _fremd = sorted(_gelesen - (_schema or set()))
+    check(_schema is not None and not _fremd,
+          f"{_name}.execute liest nur Schema-Felder",
+          f"nicht im Schema: {_fremd}")
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 print(f"\n{'=' * 62}")
 print(f"  {_ok} OK, {_fail} FAIL  (Sandkasten: {TMP})")
 print(f"{'=' * 62}")

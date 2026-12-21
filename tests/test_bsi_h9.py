@@ -1354,6 +1354,20 @@ pruefe(auf.find("nur Fristen") < auf.find("Bitte zahlen") and len(auf) < MZ.TEXT
        "Wunsch vor dem Fremdtext, Umfang gedeckelt", str(len(auf)))
 erg = fassen(limit=1)
 pruefe("Zusammenfassung von 1 Nachricht" in erg, "ohne Kennungen: die neuesten aus dem Ordner", erg[:80])
+# Code-Review 2026-12-21: `mail_id` war ein Ersatzname. Ein unbekanntes Feld
+# wird abgewiesen – sonst fasste der Aufruf still die NEUESTEN Nachrichten
+# zusammen statt der gemeinten. Interne Werte des Dispatch ('_') gehen durch.
+# Die Abweisung greift erst mit Benutzer (Identitaet zuerst) – also setzen.
+_mu = _skill.mail_accounts.current_mail_user.set("probe.benutzer")
+try:
+    erg = fassen(mail_id="1")
+    pruefe(erg.startswith("❌") and "mail_id" in erg and "mail_ids" in erg and _rufe == [],
+           "unbekanntes Feld (mail_id) wird abgewiesen, kein Modellaufruf", erg[:120])
+    erg = fassen(mail_ids=["1"], _username="x", _status_callback=None)
+    pruefe(not erg.startswith("❌") and len(_rufe) == 1,
+           "Gegenkontrolle: interne '_'-Werte des Dispatch weisen nichts ab", erg[:120])
+finally:
+    _skill.mail_accounts.current_mail_user.reset(_mu)
 _c = _Client(MailFehler("Kennwort falsch", "auth"))
 erg = fassen(_c, mail_ids=["1", "2"])
 pruefe(erg.startswith("❌") and _c.gelesen == ["1"] and _rufe == [],

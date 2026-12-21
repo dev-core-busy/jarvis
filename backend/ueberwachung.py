@@ -196,7 +196,7 @@ def konf_laden(pfad: Path = KONF_DATEI) -> dict:
     if st.st_uid != 0 or st.st_mode & 0o022 or not pfad.is_file() or pfad.is_symlink():
         konf["_konf_fehler"] = "%s ist nicht root-eigen oder fremd beschreibbar - ignoriert" % pfad
         return konf
-    for zeile in pfad.read_text(encoding="utf-8", errors="replace").splitlines():
+    for zeile in pfad.read_text(encoding="utf-8", errors="replace").split("\n"):  # nur an \n (Befund R1)
         zeile = zeile.strip()
         if not zeile or zeile.startswith("#") or "=" not in zeile:
             continue
@@ -403,7 +403,7 @@ def _ausgang_sperre() -> bool | None:
 def _konf_wert(text: str, schluessel: str) -> str:
     """Letzte Zeile gewinnt, Anfuehrungszeichen weg – wie ``_netze_aus_konf`` in firewall.sh."""
     wert = ""
-    for z in text.splitlines():
+    for z in text.split("\n"):  # nur an \n (Befund R1)
         m = re.match(r"\s*" + schluessel + r"\s*=\s*(.*)$", z)
         if m:
             wert = m.group(1).replace('"', "").replace("'", "")
@@ -444,7 +444,7 @@ def _dienst_freigabe(pfad: Path | None = None) -> list[str] | None:
     uebergangen, die Anzeige soll nicht an ihm haengen."""
     import ipaddress
     try:
-        text = (pfad or BROKER_KONF).read_text(encoding="utf-8")
+        text = (pfad or BROKER_KONF).read_bytes().decode(encoding="utf-8")
     except FileNotFoundError:
         return []
     except (OSError, UnicodeDecodeError):
@@ -468,7 +468,7 @@ def _dienst_sperre(pfad: Path | None = None) -> list[str]:
     dann faellt nichts heraus, es bleibt bei der Meldung (sicherer Fehler)."""
     import ipaddress
     try:
-        text = (pfad or BROKER_KONF).read_text(encoding="utf-8")
+        text = (pfad or BROKER_KONF).read_bytes().decode(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return []
     netze = []

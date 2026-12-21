@@ -2366,7 +2366,7 @@ def entwicklungsserver() -> bool:
         return False
     quelle = ""
     try:
-        for zeile in pfad.read_text(errors="replace").splitlines():
+        for zeile in pfad.read_bytes().decode(errors="replace").split("\n"):  # nur an \n (Befund R1)
             m = re.fullmatch(r'QUELLE="?(github|lokal)"?', zeile)
             if m:
                 quelle = m.group(1)

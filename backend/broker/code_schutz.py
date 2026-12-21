@@ -139,7 +139,7 @@ def konf() -> dict:
            "RUECKWEG_HALTEN": "7", "FIGUREN_SHA256": ""}
     if not root_privat(KONF, 0o022):
         return erg
-    for zeile in KONF.read_text(encoding="utf-8", errors="replace").splitlines():
+    for zeile in KONF.read_bytes().decode(encoding="utf-8", errors="replace").split("\n"):  # nur an \n (Befund R1)
         s, _, w = zeile.partition("=")
         if s in muster and re.fullmatch(muster[s], w.strip('"')):
             erg[s] = w.strip('"')

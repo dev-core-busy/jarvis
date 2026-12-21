@@ -534,8 +534,8 @@ def _konf_lesen(pfad: str = None) -> dict:
     import re
     werte = {}
     try:
-        with open(pfad or BROKER_CONF, encoding="utf-8", errors="replace") as f:
-            for z in f.read().splitlines():
+        with open(pfad or BROKER_CONF, encoding="utf-8", errors="replace", newline="") as f:
+            for z in f.read().split("\n"):  # nur an \n (Befund R1)
                 m = re.match(r"\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*)$", z)
                 if m:
                     werte[m.group(1)] = m.group(2).strip().strip("'\"")

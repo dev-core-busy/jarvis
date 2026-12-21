@@ -149,11 +149,37 @@ def _lauf(befehl: list[str], timeout: int = 60, eingabe: str | None = None,
 
 # ── Konfiguration ────────────────────────────────────────────────────────────
 
+def konf_zeilen(text: str) -> list[str]:
+    """broker.conf in Zeilen teilen – NUR an ``\\n``, wie ``read`` in den Skripten.
+
+    Nie ``str.splitlines()``: das trennt auch an U+0085, U+2028, U+2029, \\v, \\f
+    und \\x1c-\\x1e. Ein solches Zeichen in einem Wert (Betreff ohne Freigabe-Code)
+    waere sonst fuer Python eine eigene Zeile ``CODE_SCHUTZ=aus`` (Befund R1,
+    2026-12-21) und wuerde beim naechsten Schreiben zur echten Zeile."""
+    zeilen = text.split("\n")
+    if zeilen and zeilen[-1] == "":
+        zeilen.pop()
+    return zeilen
+
+
+def konf_zeile_pruefen(schluessel: str, wert: str) -> str:
+    """Eine Zeile ``SCHLUESSEL=wert`` fuer broker.conf – oder ``ValueError``.
+
+    Riegel an JEDER Schreibstelle: der Schluessel ist ein Bezeichner, und die
+    ganze Zeile bleibt nach jeder Lesart (``\\n`` und ``splitlines``) genau eine."""
+    if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", str(schluessel)):
+        raise ValueError("broker.conf: ungueltiger Schluessel")
+    zeile = "%s=%s" % (schluessel, wert)
+    if len(zeile.splitlines()) != 1 or "\n" in zeile or "\x00" in zeile:
+        raise ValueError("broker.conf: Wert fuer %s ist nicht einzeilig" % schluessel)
+    return zeile
+
+
 def _konf_roh() -> dict[str, str]:
     """broker.conf lesen – letzte Zeile gewinnt, wie in den Skripten."""
     werte: dict[str, str] = {}
     try:
-        for z in _p(BROKER_CONF).read_text(encoding="utf-8").splitlines():
+        for z in konf_zeilen(_p(BROKER_CONF).read_bytes().decode(encoding="utf-8")):
             m = re.match(r"\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*)$", z)
             if m:
                 werte[m.group(1)] = m.group(2).strip().strip("'\"")
@@ -224,7 +250,9 @@ def absender_pruefen(text) -> tuple[str, str]:
 def text_pruefen(text, was: str) -> tuple[str, str]:
     """Einzeiliger Text fuer Anzeigename/Betreff (kein Kopf-Einschleusen)."""
     t = str(text or "").strip()
-    if re.search(r"[\x00-\x1f\x7f]", t):
+    # isprintable statt nur \x00-\x1f: auch U+0085/U+2028/U+2029 trennen
+    # Zeilen (str.splitlines) – Befund R1, 2026-12-21.
+    if not t.isprintable():
         return "", Meldung("steuerzeichen", "%s darf keine Steuerzeichen enthalten" % was, feld=was.lower())
     if len(t) > TEXT_MAX:
         return "", Meldung("zu_lang", "%s: höchstens %d Zeichen" % (was, TEXT_MAX), feld=was.lower(), max=TEXT_MAX)
@@ -259,14 +287,17 @@ def _absender_adresse(k: dict, fqdn: str) -> str:
 
 
 def _konf_schreiben(werte: dict[str, str]) -> None:
-    """Zeilen ``SCHLUESSEL=wert`` ersetzen oder anhaengen; Rechte bleiben."""
+    """Zeilen ``SCHLUESSEL=wert`` ersetzen oder anhaengen; Rechte bleiben.
+
+    Erst ALLE Werte pruefen, dann schreiben – ein mehrzeiliger Wert bricht ab,
+    bevor irgendetwas in der Datei steht."""
+    neue = {s: konf_zeile_pruefen(s, w) for s, w in werte.items()}
     pfad = _p(BROKER_CONF)
     try:
-        zeilen = pfad.read_text(encoding="utf-8").splitlines()
+        zeilen = konf_zeilen(pfad.read_bytes().decode(encoding="utf-8"))
     except OSError:
         zeilen = []
-    for schluessel, wert in werte.items():
-        neu = "%s=%s" % (schluessel, wert)
+    for schluessel, neu in neue.items():
         treffer = False
         for i, z in enumerate(zeilen):
             if re.match(r"\s*%s\s*=" % schluessel, z):

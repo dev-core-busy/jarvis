@@ -86,7 +86,7 @@ def _konf() -> dict[str, str]:
     """broker.conf lesen – letzte Zeile gewinnt, wie in den Skripten."""
     werte: dict[str, str] = {}
     try:
-        for z in BROKER_CONF.read_text(encoding="utf-8").splitlines():
+        for z in BROKER_CONF.read_bytes().decode(encoding="utf-8").split("\n"):  # nur an \n (Befund R1)
             m = re.match(r"\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*)$", z)
             if m:
                 werte[m.group(1)] = m.group(2).strip().strip("'\"")
@@ -95,13 +95,28 @@ def _konf() -> dict[str, str]:
     return werte
 
 
-def _konf_setzen(schluessel: str, wert: str) -> None:
-    """Eine Zeile ersetzen oder anhaengen; Eigentuemer/Rechte bleiben."""
+def _konf_text_zeilen(streng: bool = False) -> list[str]:
+    """broker.conf in Zeilen – nur an ``\\n`` (Befund R1, nie ``splitlines``)."""
     try:
-        zeilen = BROKER_CONF.read_text(encoding="utf-8").splitlines()
+        zeilen = BROKER_CONF.read_bytes().decode(encoding="utf-8").split("\n")
     except OSError:
-        zeilen = []
+        if streng:
+            raise
+        return []
+    if zeilen and zeilen[-1] == "":
+        zeilen.pop()
+    return zeilen
+
+
+def _konf_setzen(schluessel: str, wert: str) -> None:
+    """Eine Zeile ersetzen oder anhaengen; Eigentuemer/Rechte bleiben.
+
+    Die Zeile bleibt nach jeder Lesart genau eine (Befund R1)."""
     neu = f"{schluessel}={wert}"
+    if (not re.fullmatch(r"[A-Z_][A-Z0-9_]*", str(schluessel))
+            or len(neu.splitlines()) != 1 or "\x00" in neu):
+        raise ValueError("broker.conf: Wert fuer %s ist nicht einzeilig" % schluessel)
+    zeilen = _konf_text_zeilen()
     treffer = False
     for i, z in enumerate(zeilen):
         if re.match(rf"\s*{schluessel}\s*=", z):
@@ -116,7 +131,7 @@ def _konf_setzen(schluessel: str, wert: str) -> None:
 def _konf_entfernen(schluessel: str) -> None:
     """Alle Zeilen ``schluessel=…`` entfernen (Gegenstueck zu _konf_setzen)."""
     try:
-        zeilen = BROKER_CONF.read_text(encoding="utf-8").splitlines()
+        zeilen = _konf_text_zeilen(streng=True)
     except OSError:
         return
     rest = [z for z in zeilen if not re.match(rf"\s*{schluessel}\s*=", z)]

@@ -197,10 +197,10 @@ def _norm_text(t) -> str:
 def _konf_roh() -> dict[str, str]:
     werte: dict[str, str] = {}
     try:
-        text = Path(BROKER_CONF).read_text(encoding="utf-8")
+        text = Path(BROKER_CONF).read_bytes().decode(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         text = ""
-    for z in text.splitlines():
+    for z in text.split("\n"):  # nur an \n (Befund R1)
         m = re.match(r"\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*)$", z)
         if m:
             werte[m.group(1)] = m.group(2).strip().strip("'\"")
@@ -208,14 +208,25 @@ def _konf_roh() -> dict[str, str]:
 
 
 def _konf_schreiben(werte: dict[str, str]) -> None:
-    """Zeilen ersetzen oder anhaengen; Eigentuemer/Rechte der Datei bleiben."""
-    pfad = Path(BROKER_CONF)    # eigener Pfad (Umgebung), nicht unter der Testwurzel
-    try:
-        zeilen = pfad.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        zeilen = []
+    """Zeilen ersetzen oder anhaengen; Eigentuemer/Rechte der Datei bleiben.
+
+    Jede Zeile bleibt nach jeder Lesart genau eine (Befund R1): erst alle Werte
+    pruefen, dann schreiben; gelesen wird nur an ``\\n``."""
+    neue = {}
     for k, v in werte.items():
         neu = '%s="%s"' % (k, v)
+        if (not re.fullmatch(r"[A-Z_][A-Z0-9_]*", str(k)) or '"' in str(v)
+                or len(neu.splitlines()) != 1 or "\x00" in neu):
+            raise ValueError("broker.conf: Wert fuer %s ist nicht einzeilig" % k)
+        neue[k] = neu
+    pfad = Path(BROKER_CONF)    # eigener Pfad (Umgebung), nicht unter der Testwurzel
+    try:
+        zeilen = pfad.read_bytes().decode(encoding="utf-8").split("\n")
+    except OSError:
+        zeilen = []
+    if zeilen and zeilen[-1] == "":
+        zeilen.pop()
+    for k, neu in neue.items():
         treffer = False
         for i, z in enumerate(zeilen):
             if re.match(rf"\s*{k}\s*=", z):

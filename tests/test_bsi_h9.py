@@ -63,6 +63,27 @@ except Exception as e:  # noqa: BLE001
     print(f"ABBRUCH: backend.wirkung nicht importierbar: {type(e).__name__}: {e}")
     sys.exit(2)
 
+# ⚠ Die Datenschutz-Erkennung des Anonymisierers (``W.datenschutz_pruefen``)
+# laeuft vor JEDER Karte fuer ein E-Mail-Werkzeug mit Betreff/Text und startet
+# beim ersten Aufruf den Hilfsprozess (Presidio/onnxruntime). Ob sie das tut,
+# hing an der Umgebung: lokal ohne Modell scheitert er in 0,05 s, in der CI
+# laedt er erst und scheitert dann – unter Last laenger als ``DECKEL_S``. Die
+# Positivkontrolle in 3b meldete dann HAENGT (CI 21.12.2026, Lauf 50790974821;
+# derselbe Commit 25 min spaeter gruen). Dieser Waechter misst die Freigabe,
+# nicht die Erkennung (die hat ``test_anonymisierer.py``) – deshalb eine
+# Attrappe mit der echten Signatur und Antwortform: nichts erkannt.
+from backend import anonymisierer as _anon  # noqa: E402
+
+_ANON_AUFRUFE: list = []
+
+
+async def _anon_pruefen_attrappe(obj) -> dict:
+    _ANON_AUFRUFE.append(obj)
+    return {}
+
+
+_anon.pruefen = _anon_pruefen_attrappe
+
 # ── 1. Einstufung ────────────────────────────────────────────────────────────
 abschnitt("1. einstufen()")
 

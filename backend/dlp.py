@@ -544,8 +544,7 @@ def _treffer(text: str, b, erk: _Erkenner) -> tuple:
     if len(text) < _MIN_TEXT:
         return [], 0
     roh: list[tuple[int, int, str]] = []
-    n_server = _suche(text, erk.m_server, erk.server, roh, erk.l_server)
-    _suche(text, erk.m_eigen, erk.eigen, roh, erk.l_eigen)
+    n_server = _hinterlegte(text, erk, roh)
     for t in _regeln.finden(text, ("geheimnis",)):
         wert = text[t.start:t.ende]
         # "[" ist Platzhalter: auch eine schon geschwaerzte Stelle ("Kennwort: [Kennwort entfernt]")
@@ -559,8 +558,13 @@ def _treffer(text: str, b, erk: _Erkenner) -> tuple:
     if _FORM_SONDER_RE.search(text):
         for a, e in _form_treffer(text):
             roh.append((a, e, "form"))
+    return _zusammenfassen(roh), n_server
+
+
+def _zusammenfassen(roh: list) -> list:
+    """Bereiche sortieren und Ueberlappungen vereinen."""
     if not roh:
-        return [], n_server
+        return []
     roh.sort(key=lambda b: (b[0], -(b[1] - b[0])))
     aus: list[tuple[int, int, str]] = []
     for a, e, art in roh:
@@ -569,7 +573,28 @@ def _treffer(text: str, b, erk: _Erkenner) -> tuple:
                 aus[-1] = (aus[-1][0], e, aus[-1][2])
             continue
         aus.append((a, e, art))
-    return aus, n_server
+    return aus
+
+
+def _treffer_daten(text: str, b, erk: _Erkenner) -> tuple:
+    """Wie ``_treffer`` fuer Binaerdaten (``ist_daten``): nur HINTERLEGTE Werte.
+    Muster (Token-Formen) traefen im base64 zufaellig und zerstoerten das Bild,
+    ein hinterlegter Wert an einer Wortgrenze (eigene Zeile, hinter "+" oder
+    "/") tut das praktisch nie – und bis R5 ging er in einer solchen
+    Zeichenkette ungeprueft hinaus."""
+    if len(text) < _MIN_TEXT:
+        return [], 0
+    roh: list[tuple[int, int, str]] = []
+    n_server = _hinterlegte(text, erk, roh)
+    return _zusammenfassen(roh), n_server
+
+
+def _hinterlegte(text: str, erk: _Erkenner, roh: list) -> int:
+    """Hinterlegte Werte (Server und eigene) – EINE Stelle fuer beide Wege
+    (``_treffer`` und ``_treffer_daten``). Rueckgabe: Anzahl Server-Treffer."""
+    n_server = _suche(text, erk.m_server, erk.server, roh, erk.l_server)
+    _suche(text, erk.m_eigen, erk.eigen, roh, erk.l_eigen)
+    return n_server
 
 
 def treffer(text: str, betrachter=None) -> list[tuple[int, int, str]]:
@@ -593,12 +618,17 @@ def _ersetzen(text: str, bereiche) -> str:
     return "".join(teile)
 
 
-def schwaerzen(text, kanal: str = "", betrachter=None) -> tuple:
-    """(geschwaerzter Text, Anzahl). Nicht-Text kommt unveraendert zurueck."""
+def schwaerzen(text, kanal: str = "", betrachter=None, daten: bool = False) -> tuple:
+    """(geschwaerzter Text, Anzahl). Nicht-Text kommt unveraendert zurueck.
+    ``daten=True``: ist der Text Binaerdaten (``ist_daten``), gelten nur die
+    hinterlegten Werte (``_treffer_daten``) – fuer Werkzeugergebnisse."""
     if not isinstance(text, str) or not text:
         return text, 0
     b = _betrachter(betrachter)
-    bereiche, n_server = _treffer(text, b, _erkenner(b))
+    if daten and ist_daten(text):
+        bereiche, n_server = _treffer_daten(text, b, _erkenner(b))
+    else:
+        bereiche, n_server = _treffer(text, b, _erkenner(b))
     _orakel_pruefen(b, kanal or "text", n_server)
     if not bereiche:
         return text, 0
@@ -655,7 +685,32 @@ def ist_daten(s: str) -> bool:
     # zum Ende – minifiziertes JSON ohne Leerzeichen ist Lesetext.
     m = _DATEN_PRAEFIX.match(s)
     ab = m.end() if m else 0
-    return ab < len(s) and _nur(_BASE64, s, ab)
+    return ab < len(s) and _nur(_BASE64, s, ab) and _zeilen_wie_daten(s, ab)
+
+
+# Befund R5 (Rest von Q13): eine Zeichenkette ueber 4.096 Zeichen nur aus
+# Buchstaben, Ziffern, "+/=_-" und Zeilenumbruechen galt als Binaerdaten – auch
+# eine Liste kurzer Zeilen (Wortliste, Kennwortliste). Umgebrochenes base64
+# (MIME 76, PEM 64) hat volle Zeilen; nur die LETZTE darf kuerzer sein.
+DATEN_ZEILE_MIN = 60
+
+
+def _zeilen_wie_daten(s: str, ab: int) -> bool:
+    """Jede Zeile ausser der letzten mindestens ``DATEN_ZEILE_MIN`` Zeichen
+    (ohne "\r"); eine einzige Zeile ist immer recht. Leere Zeilen am Ende
+    zaehlen nicht."""
+    ende = len(s)
+    while ende > ab and s[ende - 1] in "\r\n":
+        ende -= 1
+    pos = ab
+    while True:
+        nl = s.find("\n", pos, ende)
+        if nl < 0:
+            return True
+        laenge = nl - pos - (1 if nl > pos and s[nl - 1] == "\r" else 0)
+        if laenge < DATEN_ZEILE_MIN:
+            return False
+        pos = nl + 1
 
 
 # Tiefer verschachtelt wird nicht geprueft, sondern ersetzt (Q13: vorher ging
@@ -683,11 +738,11 @@ def _baum_text(s: str, z: dict) -> tuple:
     if s in memo:
         return memo[s]
     if ist_daten(s):
-        erg = (s, 0)
+        bereiche, n_server = _treffer_daten(s, z["b"], z["erk"])
     else:
         bereiche, n_server = _treffer(s, z["b"], z["erk"])
-        z["server"] += n_server
-        erg = (_ersetzen(s, bereiche), len(bereiche)) if bereiche else (s, 0)
+    z["server"] += n_server
+    erg = (_ersetzen(s, bereiche), len(bereiche)) if bereiche else (s, 0)
     memo[s] = erg
     return erg
 

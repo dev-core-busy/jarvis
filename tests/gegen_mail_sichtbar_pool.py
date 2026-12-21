@@ -33,9 +33,9 @@ DATEIEN = [MODUL, MAIN, RUNNER, POSTFACH]
 
 # (Name, Datei, [(alt, neu), …]) – Ersetzungen in der KOPIE
 PROBEN = [
-    ("belegte Plaetze: wieder warten", MODUL, [
-        ("    if not _plaetze.acquire(blocking=False):\n",
-         "    if not _plaetze.acquire(timeout=ZEIT_S):\n")]),
+    ("belegte Plaetze: Gesamtgrenze weg", MODUL, [
+        ("            if self.belegt >= GLEICHZEITIG:\n",
+         "            if False:\n")]),
     ("Budget wird nicht gelesen", MODUL, [
         ("    ende = _frist.get()\n    if ende is not None:\n        frist = min(",
          "    ende = None\n    if ende is not None:\n        frist = min(")]),
@@ -69,8 +69,8 @@ PROBEN = [
          "            _offen_je.pop(schluessel, None)\n\n\ndef _zurueck(",
          "        pass\n\n\ndef _zurueck(")]),
     ("Auftrag ohne Budget", MODUL, [
-        ("        with budget(sekunden):\n            return fn(*args)\n",
-         "        return fn(*args)\n")]),
+        ("        with budget(sekunden), fuer(schluessel or \"?\"):\n            return fn(*args)\n",
+         "        with fuer(schluessel or \"?\"):\n            return fn(*args)\n")]),
     ("Endpunkt Verlauf wieder ueber to_thread", MAIN, [
         ('            liste = await mail_postfach.client_nachrichten(user, b.get("nachrichten"))\n            liste.sort',
          '            liste = await asyncio.to_thread(mail_postfach.nachrichten_aus_client, b.get("nachrichten"))\n            liste.sort')]),
@@ -91,9 +91,9 @@ PROBEN = [
         ("    return await addin_pruefen(nachrichten_aus_client, liste, user)\n",
          "    return await asyncio.to_thread(nachrichten_aus_client, liste)\n")]),
     ("Server-Verlauf ohne Budget", POSTFACH, [
-        ("    with c, mail_sichtbar.budget():\n        liste = await", "    with c:\n        liste = await")]),
+        ("    with c, mail_sichtbar.budget(), mail_sichtbar.fuer(user):\n        liste = await", "    with c, mail_sichtbar.fuer(user):\n        liste = await")]),
     ("Server-Nachrichten ohne Budget", POSTFACH, [
-        ("    with c, mail_sichtbar.budget():\n        for i in", "    with c:\n        for i in")]),
+        ("    with c, mail_sichtbar.budget(), mail_sichtbar.fuer(user):\n        for i in", "    with c, mail_sichtbar.fuer(user):\n        for i in")]),
 ]
 
 

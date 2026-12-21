@@ -304,7 +304,10 @@ def _speichern_mit(pw):
     gesetzt = []
     ns = {"MailFehler": MailFehler, "norm_user": lambda u: u, "_laden": lambda: {},
           "_leer": lambda u: {}, "AENDERBAR": {"passwort"}, "KENNWORT_MAX": dlp.WERT_MAX,
-          "verschluesseln": lambda w: gesetzt.append(w) or "enc", "re": re}
+          "verschluesseln": lambda w: gesetzt.append(w) or "enc", "re": re,
+          # seit R3 (427e4d81) liest ``speichern`` vor dem Verschluesseln den
+          # Bewaehrt-Stand; ohne die Namen brach der Ausschnitt mit NameError ab
+          "bewaehrt": lambda k: False, "_abdruck": lambda k: "", "_anmeldename": lambda k: ""}
     exec(compile(ast.Module(body=[_sp], type_ignores=[]), "mail_speichern", "exec"), ns)
     try:
         ns["speichern"]("anna", {"passwort": pw})

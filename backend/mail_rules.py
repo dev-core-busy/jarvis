@@ -627,7 +627,47 @@ def zustand_regel(regel_id: str) -> dict:
     z = _zustand().get(regel_id) or {}
     return {"gesehen": list(z.get("gesehen") or []),
             "letzter_stempel": float(z.get("letzter_stempel") or 0.0),
-            "letzter_lauf": int(z.get("letzter_lauf") or 0)}
+            "letzter_lauf": int(z.get("letzter_lauf") or 0),
+            "offen": dict(z.get("offen") or {})}
+
+
+# ── Stempel und offene Nachrichten (Befund R5, 2026-12-21) ──────────────────
+# ``letzter_stempel`` ist die Untergrenze der naechsten Abfrage (``liste(seit=…)``
+# liefert nur Nachrichten STRENG danach). Bis R5 hob JEDE verarbeitete Nachricht
+# ihn an – auch ueber eine aeltere, die noch offen war (zurueckgehalten oder
+# gescheitert, ``wird beim naechsten Durchgang erneut versucht``). Nachgestellt:
+# Mail 1 zurueckgehalten, Mail 2 verarbeitet, danach drei Durchgaenge ohne
+# Vorlage und ohne Aufgabe-Vermerk – ein Absender entzog so eine Mail der Regel.
+# Jetzt merkt sich die Regel je offener Nachricht ihren Stempel (``offen``), den
+# hoechsten gesehenen getrennt (``hoechster_stempel``), und ``letzter_stempel``
+# bleibt unter der aeltesten offenen. Die dazwischen schon verarbeiteten kommen
+# wieder in die Liste und fallen ueber ``gesehen`` heraus.
+STEMPEL_ABSTAND = 1.0       # Exchange-Zeiten haben Sekundenaufloesung
+
+
+def _stempel_neu(e: dict) -> None:
+    """``letzter_stempel`` aus ``hoechster_stempel`` und ``offen`` herleiten."""
+    hoechster = float(e.get("hoechster_stempel") or e.get("letzter_stempel") or 0.0)
+    e["hoechster_stempel"] = hoechster
+    offen = [float(v) for v in (e.get("offen") or {}).values() if v]
+    if offen:
+        e["letzter_stempel"] = max(0.0, min(hoechster, min(offen) - STEMPEL_ABSTAND))
+    else:
+        e["letzter_stempel"] = hoechster
+
+
+def offen_eintragen(e: dict, schluessel: str, stempel: float) -> None:
+    """Nachricht als offen vermerken (im Zustandseintrag ``e`` der Regel, ohne
+    zu speichern). Ohne Stempel laesst sich nichts festhalten."""
+    if not schluessel or not stempel:
+        return
+    offen = dict(e.get("offen") or {})
+    offen.pop(schluessel, None)
+    offen[schluessel] = float(stempel)
+    if len(offen) > MAX_GESEHEN:
+        offen = dict(list(offen.items())[-MAX_GESEHEN:])
+    e["offen"] = offen
+    _stempel_neu(e)
 
 
 def schon_verarbeitet(regel_id: str, schluessel: str) -> bool:
@@ -642,8 +682,13 @@ def merke_verarbeitet(regel_id: str, schluessel: str, stempel: float = 0.0) -> N
     gesehen = [g for g in (e.get("gesehen") or []) if g != schluessel]
     gesehen.append(schluessel)
     e["gesehen"] = gesehen[-MAX_GESEHEN:]
+    _stempel_neu(e)       # Altbestand ohne ``hoechster_stempel`` uebernehmen
     if stempel:
-        e["letzter_stempel"] = max(float(e.get("letzter_stempel") or 0.0), float(stempel))
+        e["hoechster_stempel"] = max(float(e["hoechster_stempel"]), float(stempel))
+    offen = dict(e.get("offen") or {})
+    offen.pop(schluessel, None)
+    e["offen"] = offen
+    _stempel_neu(e)
     z[regel_id] = e
     _zustand_speichern(z)
 
@@ -665,7 +710,7 @@ def merke_lauf(regel_id: str, zeit: float | None = None) -> None:
     _zustand_speichern(z)
 
 
-def merke_fehlversuch(regel_id: str, schluessel: str) -> int:
+def merke_fehlversuch(regel_id: str, schluessel: str, stempel: float = 0.0) -> int:
     """Zaehlt einen GESCHEITERTEN Versuch und gibt den neuen Stand zurueck.
 
     WARUM ES DAS GIBT: bis 2026-08-12 wurde eine Nachricht auch nach einem
@@ -692,6 +737,8 @@ def merke_fehlversuch(regel_id: str, schluessel: str) -> int:
     if len(versuche) > MAX_GESEHEN:
         versuche = dict(list(versuche.items())[-MAX_GESEHEN:])
     e["versuche"] = versuche
+    # Offen bis zum Erfolg oder Aufgeben: der Stempel bleibt darunter (R5)
+    offen_eintragen(e, schluessel, stempel)
     z[regel_id] = e
     _zustand_speichern(z)
     return n

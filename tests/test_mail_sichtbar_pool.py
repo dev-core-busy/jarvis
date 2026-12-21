@@ -81,7 +81,7 @@ except Exception as e:  # noqa: BLE001
     abbruch(f"Modul nicht ladbar: {e!r}")
 
 for name in ("aus_html", "ausfuehren", "budget", "Ausgelastet", "GLEICHZEITIG", "ZEIT_S",
-             "POOL_GROESSE", "WARTEND_MAX", "JE_BENUTZER", "DIREKT_MAX", "_plaetze"):
+             "POOL_GROESSE", "WARTEND_MAX", "JE_BENUTZER", "DIREKT_MAX", "_plaetze", "fuer"):
     if not hasattr(ms, name):
         abbruch(f"mail_sichtbar.{name} fehlt")
 
@@ -161,8 +161,10 @@ if alt <= FREMD_GRENZE:
 print("\n=== A. Belegte Plaetze ===")
 spur_leeren()
 belegt = 0
+# Alle als Regel-Laeufer belegt (R5): dann haelt NUR die Gesamtgrenze – Deckel je
+# Benutzer und Reserve greifen nicht, die Probe misst genau eine Schranke
 for _ in range(ms.GLEICHZEITIG):
-    if ms._plaetze.acquire(blocking=False):
+    if ms._plaetze.nehmen("fuell", True) is None:
         belegt += 1
 if belegt != ms.GLEICHZEITIG:
     abbruch(f"Plaetze nicht belegbar ({belegt}/{ms.GLEICHZEITIG})")
@@ -179,7 +181,7 @@ th = threading.Thread(target=_a, daemon=True)
 th.start()
 th.join(FREMD_GRENZE * 4)
 for _ in range(belegt):
-    ms._plaetze.release()
+    ms._plaetze.geben("fuell", True)
 th.join(ms.ZEIT_S + 5)
 dauer_a = ergebnis.get("t", 99.0)
 e_a = ergebnis.get("e")

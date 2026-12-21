@@ -237,7 +237,9 @@ _GEHEIM_SCHLUESSEL = re.compile(
     r"client[_-]?secret|api[_-]?key|apikey|access[_-]?key|auth[_-]?token|token|"
     r"private[_-]?key|pin|pgpassword|sshpass|smbpass)(?![^\W_])"
     r"[\"'*_`~]{0,4}(?:[ \t]{1,3}\([^()\n]{1,24}\))?[\"'*_`~]{0,4}"
-    r"\s*(?P<t>[:=|]|=>|(?:\bist\b|\bis\b|\blautet\b)(?:[ \t]{0,3}:)?)[*_`~]{0,4}\s*"
+    r"(?:\s*(?P<t>[:=|]|=>|->|\u2192|[\u2013\u2014]"
+    r"|(?:\bist\b|\bis\b|\blautet\b|\bhei(?:\u00df|ss)t\b)(?:[ \t]{0,3}:)?)"
+    r"|[ ]{0,3}(?P<tab>\t))[*_`~]{0,4}\s*"
     r"(?P<w>\"[^\"\n]{3,}\"|'[^'\n]{3,}'|" + _WERT_UNQUOTIERT + ")"
 )
 # Der unquotierte Wert endet an Auszeichnung (2026-12-18, ausgehende HTML-Mail):
@@ -249,7 +251,11 @@ _GEHEIM_SCHLUESSEL = re.compile(
 # Hinter "ist"/"is" steht oft eine Aussage statt eines Werts ("Kennwort ist
 # abgelaufen", "password is incorrect") – dort gilt nur ein Wert, der mehr als
 # Kleinbuchstaben traegt (Satzzeichen am Ende zaehlen nicht).
-_AUSSAGE_TRENNER = frozenset(("ist", "is"))
+# Befund R5: "Kennwort – W", "Kennwort<Tab>W", "Kennwort -> W" und "Das
+# Kennwort heisst W" gingen durch. Gedankenstrich und "heisst" leiten ebenso oft
+# eine Aussage ein ("Kennwort – bitte ändern") und gelten deshalb wie "ist";
+# Pfeil und Tabulator (Tabelle aus einer Tabellenkalkulation) nehmen jeden Wert.
+_AUSSAGE_TRENNER = frozenset(("ist", "is", "hei\u00dft", "heisst", "\u2013", "\u2014"))
 # Kopfzeile einer Markdown-Tabelle: unter ihr steht die Trennzeile "|---|---|";
 # "| Token | Anzahl |" ist eine Spaltenueberschrift, kein Wert.
 _TABELLEN_TRENNZEILE = re.compile(r"[ \t]{0,8}\|?[ \t]{0,8}:?-{3,}")
@@ -346,7 +352,6 @@ _KOPF_STICHWORT = re.compile(
     r"private[_ -]?key|pin|zugangsdaten[_ -]?kennwort)"
     r"(?:[ \t]{1,3}\([^()\n]{1,24}\))?")
 _ZELLE_RAND = " \t*_`~"
-TABELLE_MAX_ZEILEN = 2000
 
 
 def _zellen(text: str, a: int, e: int) -> list[tuple[int, int]]:
@@ -398,8 +403,10 @@ def tabellen_werte(text: str) -> list[tuple[int, int]]:
                     nur_zeichenkette.add(i)
         if not spalten:
             continue
-        pos, n = z_e + 1, 0
-        while pos < len(text) and n < TABELLE_MAX_ZEILEN:
+        # Ohne Zeilendeckel (Befund R5): bis dahin blieb ab Zeile 2.001 alles
+        # Klartext. Jede Zeile wird einmal gelesen (``belegt_bis``) – linear.
+        pos = z_e + 1
+        while pos < len(text):
             d_e = text.find("\n", pos)
             d_e = len(text) if d_e < 0 else d_e
             if "|" not in text[pos:d_e]:
@@ -419,7 +426,7 @@ def tabellen_werte(text: str) -> list[tuple[int, int]]:
                         if any(c.isspace() for c in z) or z.isalpha():
                             continue
                     raus.append((a, e))
-            pos, n = d_e + 1, n + 1
+            pos = d_e + 1
         belegt_bis = pos
     return raus
 
@@ -427,7 +434,7 @@ def tabellen_werte(text: str) -> list[tuple[int, int]]:
 def _schluessel_wert_gilt(text: str, m: re.Match) -> bool:
     """Ist der Treffer von ``_GEHEIM_SCHLUESSEL`` ein Wert (und keine Aussage
     oder Spaltenueberschrift)?"""
-    t = m.group("t").lower()
+    t = (m.group("t") or "\t").lower()
     # Stichwort "token" als Teil eines Bezeichners ("max_token = 4000",
     # "input_token: 512"): eine reine Zahl ist dort eine Mengenangabe, kein
     # Geheimnis. NUR fuer "token" (Befund 9, 2026-12-20): bis dahin galt die
@@ -437,6 +444,10 @@ def _schluessel_wert_gilt(text: str, m: re.Match) -> bool:
     # (fail-closed: lieber eine Einstellung zu viel als ein Kennwort zu wenig).
     if (m.start() > 0 and text[m.start() - 1] == "_" and text[m.start():m.start() + len(_ZAHL_ALS_MENGE)].lower() == _ZAHL_ALS_MENGE
             and m.group("w").strip("\"'").isdigit()):
+        return False
+    if (t == "\t" and m.group(0)[:5].lower() == "token"
+            and m.group("w").strip("\"'").isdigit()):
+        # "Token<Tab>4000" in einer Verbrauchstabelle ist eine Menge
         return False
     if t in _AUSSAGE_TRENNER:
         w = m.group("w").rstrip(".,!?:;")

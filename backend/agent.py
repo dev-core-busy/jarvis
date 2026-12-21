@@ -6043,10 +6043,13 @@ KRITISCH – Ausfuehrungs-Regeln:
                     # Mail, Shell) erreicht weder Anzeige noch Modell
                     if isinstance(result, str):
                         from backend import dlp as _dlp_e
-                        if not _dlp_e.ist_daten(result):
-                            result, _dlp_erg = _dlp_e.schwaerzen(result, "werkzeugergebnis:" + str(name))
-                            if _dlp_erg:
-                                result = _DLP_HINWEIS_ERGEBNIS % _dlp_erg + result
+                        # Binaerdaten (Bild als base64): nur hinterlegte Werte (R5),
+                        # und kein Hinweis davor – der Bildmarker steht am Anfang
+                        _dlp_daten = _dlp_e.ist_daten(result)
+                        result, _dlp_erg = _dlp_e.schwaerzen(
+                            result, "werkzeugergebnis:" + str(name), daten=True)
+                        if _dlp_erg:
+                            result = result if _dlp_daten else _DLP_HINWEIS_ERGEBNIS % _dlp_erg + result
                     if _dlp_anzahl and isinstance(result, str):
                         result = _DLP_HINWEIS % _dlp_anzahl + result
                     # Pentest C6: ab hier steht ein Werkzeugergebnis (Fremdtext)

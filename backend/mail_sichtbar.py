@@ -118,6 +118,13 @@ DIREKT_MAX = 2000
 ZEIT_S = 10
 SPEICHER_BYTES = 1024 ** 3
 GLEICHZEITIG = 4
+# Plaetze je Benutzer und fuer den Regel-Laeufer (Befund R5, Rest von Q11): bis
+# dahin belegte EIN Benutzer alle vier (eine 690-KB-Mail haelt einen Platz 10 s),
+# und jede andere Mail – auch die der Regel-Automatik – wurde sofort
+# zurueckgehalten. Jetzt hoechstens PLAETZE_JE_BENUTZER je Benutzer, und
+# PLAETZE_REGEL bleiben fuer den Regel-Laeufer frei.
+PLAETZE_JE_BENUTZER = 2
+PLAETZE_REGEL = 1
 # Zeitbudget einer Anfrage fuer ALLE ihre Pruefungen zusammen (Q11): eine
 # Auswertung bringt bis zu 30 Nachrichten mit – je ZEIT_S waeren das Minuten.
 BUDGET_S = 30
@@ -2627,7 +2634,77 @@ def _aus_html_direkt(html: str) -> Ergebnis:
 #     aufgebraucht, wird ohne Kindprozess zurueckgehalten,
 #   * die Add-in-Wege rechnen ueber ``ausfuehren`` in einem EIGENEN kleinen Pool
 #     mit gedeckelter Warteschlange, gesamt und je Benutzer.
-_plaetze = threading.BoundedSemaphore(GLEICHZEITIG)
+class _Plaetze:
+    """Die GLEICHZEITIG Plaetze fuer Kindprozesse, gedeckelt je Benutzer und mit
+    Reserve fuer den Regel-Laeufer (R5). Nimmt NIE wartend: ``nehmen`` gibt
+    ``None`` (genommen) oder den Grund der Abweisung."""
+
+    def __init__(self):
+        self._sperre = threading.Lock()
+        self.belegt = 0
+        self.regel = 0
+        self.je: dict = {}
+
+    def nehmen(self, wer: str, regel: bool):
+        with self._sperre:
+            if self.belegt >= GLEICHZEITIG:
+                return "alle %d Plaetze belegt" % GLEICHZEITIG
+            if regel:
+                # Der Laeufer arbeitet je Regel nacheinander; er zaehlt nicht
+                # gegen den Deckel des Besitzers – sonst saehe ein Benutzer,
+                # der seine eigenen Plaetze belegt, seine Regel stehen.
+                self.regel += 1
+            else:
+                if self.belegt - self.regel >= GLEICHZEITIG - PLAETZE_REGEL:
+                    return "freie Plaetze nur fuer den Regel-Laeufer"
+                if self.je.get(wer, 0) >= PLAETZE_JE_BENUTZER:
+                    return "Benutzer belegt schon %d Plaetze" % PLAETZE_JE_BENUTZER
+                self.je[wer] = self.je.get(wer, 0) + 1
+            self.belegt += 1
+            return None
+
+    def geben(self, wer: str, regel: bool) -> None:
+        with self._sperre:
+            self.belegt = max(0, self.belegt - 1)
+            if regel:
+                self.regel = max(0, self.regel - 1)
+                return
+            rest = self.je.get(wer, 1) - 1
+            if rest > 0:
+                self.je[wer] = rest
+            else:
+                self.je.pop(wer, None)
+
+
+_plaetze = _Plaetze()
+# Wer prueft: (Benutzer, Regel-Laeufer?). Gesetzt ueber ``fuer``; ohne Angabe
+# gilt der Postfach-Inhaber aus ``mail_accounts.current_mail_user`` (Werkzeuge
+# im Chat), sonst ein gemeinsamer Schluessel "?" (wie ein Benutzer gedeckelt).
+_inhaber: contextvars.ContextVar = contextvars.ContextVar("mail_sichtbar_inhaber", default=None)
+
+
+@contextlib.contextmanager
+def fuer(benutzer: str, regel: bool = False):
+    """Pruefungen im Block zaehlen fuer ``benutzer``; ``regel=True`` nur fuer
+    den Regel-Laeufer der Automatik (nicht fuer Testlauf oder Add-in – das sind
+    Handlungen des Benutzers). ``asyncio.to_thread`` reicht den Kontext weiter."""
+    marke = _inhaber.set((str(benutzer or "").strip().lower(), bool(regel)))
+    try:
+        yield
+    finally:
+        _inhaber.reset(marke)
+
+
+def _wer() -> tuple:
+    w = _inhaber.get()
+    if w is not None and w[0]:
+        return w
+    try:
+        from backend import mail_accounts  # noqa: PLC0415
+        u = str(mail_accounts.current_mail_user.get() or "").strip().lower()
+    except Exception:  # noqa: BLE001
+        u = ""
+    return (u or "?", bool(w and w[1]))
 # Monotone Endzeit des laufenden Budgets (``None`` = keins). ``asyncio.to_thread``
 # und ``ausfuehren`` reichen den Kontext in den Thread weiter.
 _frist: contextvars.ContextVar = contextvars.ContextVar("mail_sichtbar_frist", default=None)
@@ -2691,7 +2768,7 @@ async def ausfuehren(fn, *args, benutzer: str = "", sekunden: float = BUDGET_S):
     _offen_je[schluessel] = _offen_je.get(schluessel, 0) + 1
 
     def lauf():
-        with budget(sekunden):
+        with budget(sekunden), fuer(schluessel or "?"):
             return fn(*args)
     try:
         kontext = contextvars.copy_context()
@@ -2721,7 +2798,8 @@ def aus_html(html: str) -> Ergebnis:
 
     Blockiert bis zu ``ZEIT_S`` bzw. bis zum Ende des laufenden ``budget()``
     (Warten auf den Kindprozess, ohne GIL), wartet aber NIE auf einen freien
-    Platz: sind alle GLEICHZEITIG belegt, wird sofort zurueckgehalten (Q11).
+    Platz: sind alle GLEICHZEITIG belegt, die des Benutzers voll oder nur noch
+    die Reserve des Regel-Laeufers frei, wird sofort zurueckgehalten (Q11, R5).
     Aus der Ereignisschleife nur ueber ``ausfuehren`` oder ``asyncio.to_thread``.
     """
     roh = str(html or "")
@@ -2733,8 +2811,10 @@ def aus_html(html: str) -> Ergebnis:
         frist = min(frist, ende - time.monotonic())
         if frist <= 0.1:
             return _zurueck("Zeitbudget der Anfrage aufgebraucht")
-    if not _plaetze.acquire(blocking=False):
-        return _zurueck("alle %d Plaetze belegt" % GLEICHZEITIG)
+    wer, regel = _wer()
+    grund = _plaetze.nehmen(wer, regel)
+    if grund:
+        return _zurueck(grund)
     try:
         p = subprocess.run(
             [sys.executable, "-I", os.path.abspath(__file__), str(SPEICHER_BYTES), str(ZEIT_S)],
@@ -2745,7 +2825,7 @@ def aus_html(html: str) -> Ergebnis:
     except OSError as f:
         return _zurueck("Pruefprozess nicht startbar (%s)" % f)
     finally:
-        _plaetze.release()
+        _plaetze.geben(wer, regel)
     if p.returncode != 0:
         return _zurueck("Pruefprozess endete mit %s" % p.returncode)
     try:

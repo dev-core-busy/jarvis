@@ -408,6 +408,11 @@ def _neue_nachrichten(client: MailClient, regel: dict, kategorie: str) -> list:
     """
     z = mail_rules.zustand_regel(regel["id"])
     limit = max(1, int(regel.get("max_je_lauf") or 3)) * 4
+    if z["offen"]:
+        # Der Stempel steht unter der aeltesten offenen Nachricht (R5); die
+        # Liste kommt neueste zuerst – ohne groesseres Fenster fiele die offene
+        # hinter den schon verarbeiteten neueren wieder heraus.
+        limit = max(limit, mail_rules.MAX_GESEHEN)
     mails = client.liste(
         ordner=regel.get("ordner") or "INBOX",
         seit=z["letzter_stempel"],
@@ -471,6 +476,11 @@ async def regel_lauf(regel: dict, testlauf: bool = False,
 
     kategorie = mail_accounts.kategorie_name()
     client = MailClient(konto)
+    # Sichtbarkeitspruefung: der Takt nimmt den fuer ihn freigehaltenen Platz,
+    # Testlauf und "nur eine" zaehlen fuer den Benutzer (R5)
+    from backend import mail_sichtbar  # noqa: PLC0415
+    sicht = mail_sichtbar.fuer(owner, regel=not manuell)
+    sicht.__enter__()
     try:
         try:
             nachrichten = await asyncio.to_thread(
@@ -496,6 +506,7 @@ async def regel_lauf(regel: dict, testlauf: bool = False,
             await _verarbeite_eine(client, regel, n, konto, werkzeuge, actor,
                                    kategorie, testlauf, bericht)
     finally:
+        sicht.__exit__(None, None, None)
         try:
             client.schliessen()
         except Exception:  # noqa: BLE001
@@ -565,7 +576,7 @@ async def _verarbeite_eine(client: MailClient, regel: dict, n, konto, werkzeuge,
             await _markieren(client, n, kategorie, regel)
         elif zurueck:
             # Ueberlast: eigener Deckel statt Fehlversuch (``_zurueck_deckel``).
-            anzahl, seit = _zurueck_merken(regel["id"], n.schluessel)
+            anzahl, seit = _zurueck_merken(regel["id"], n.schluessel, n.zeitstempel)
             if _zurueck_deckel(anzahl, seit):
                 _zurueck_vergessen(regel["id"], n.schluessel)
                 mail_rules.merke_verarbeitet(regel["id"], n.schluessel, n.zeitstempel)
@@ -580,7 +591,7 @@ async def _verarbeite_eine(client: MailClient, regel: dict, n, konto, werkzeuge,
                 ergebnis += (" Die Nachricht bleibt offen und wird beim naechsten "
                              "Durchgang erneut versucht.")
         else:
-            versuch = mail_rules.merke_fehlversuch(regel["id"], n.schluessel)
+            versuch = mail_rules.merke_fehlversuch(regel["id"], n.schluessel, n.zeitstempel)
             if versuch >= mail_rules.MAX_FEHLVERSUCHE:
                 _zurueck_vergessen(regel["id"], n.schluessel)
                 mail_rules.merke_verarbeitet(regel["id"], n.schluessel, n.zeitstempel)
@@ -656,6 +667,9 @@ async def nachricht_lauf(regel: dict, msg_id: str, ordner: str = "",
 
     kategorie = mail_accounts.kategorie_name()
     client = MailClient(konto)
+    from backend import mail_sichtbar  # noqa: PLC0415
+    sicht = mail_sichtbar.fuer(owner)       # Handlung des Benutzers (R5)
+    sicht.__enter__()
     try:
         try:
             n = await asyncio.to_thread(client.lesen, msg_id, ordner or "")
@@ -673,6 +687,7 @@ async def nachricht_lauf(regel: dict, msg_id: str, ordner: str = "",
         await _verarbeite_eine(client, regel, n, konto, werkzeuge, actor,
                                kategorie, testlauf, bericht)
     finally:
+        sicht.__exit__(None, None, None)
         try:
             client.schliessen()
         except Exception:  # noqa: BLE001
@@ -837,7 +852,7 @@ def _zurueck_deckel(anzahl: int, seit: float, jetzt: float | None = None) -> boo
     return anzahl >= ZURUECK_MIN_DURCHGAENGE and (t - float(seit)) >= ZURUECK_FRIST_S
 
 
-def _zurueck_merken(regel_id: str, schluessel: str) -> tuple:
+def _zurueck_merken(regel_id: str, schluessel: str, stempel: float = 0.0) -> tuple:
     """Einen zurueckgehaltenen Durchgang zaehlen; Rueckgabe ``(anzahl, seit)``.
 
     Liegt in der Zustandsdatei der Regeln (``mail_rules``), Feld neben
@@ -858,6 +873,9 @@ def _zurueck_merken(regel_id: str, schluessel: str) -> tuple:
     if len(feld) > mail_rules.MAX_GESEHEN:
         feld = dict(list(feld.items())[-mail_rules.MAX_GESEHEN:])
     e[_ZURUECK_FELD] = feld
+    # Offen: der Stempel der Regel bleibt darunter, sonst faellt die Nachricht
+    # aus der naechsten Abfrage, sobald eine neuere verarbeitet ist (R5)
+    mail_rules.offen_eintragen(e, schluessel, stempel)
     z[regel_id] = e
     mail_rules._zustand_speichern(z)
     return anzahl, seit

@@ -847,7 +847,7 @@ async def server_verlauf(user: str, gespraech: str) -> tuple:
     konto, c = _client(user)
     # Budget fuer alle Sichtbarkeitspruefungen des Verlaufs (Q11); der Kontext
     # reist mit ``to_thread`` in den Thread.
-    with c, mail_sichtbar.budget():
+    with c, mail_sichtbar.budget(), mail_sichtbar.fuer(user):
         liste = await asyncio.to_thread(c.verlauf, g, VERLAUF_MAX)
     if not liste:
         raise MailFehler("Zu diesem Gespräch wurden keine Nachrichten gefunden.", "nicht_da")
@@ -859,7 +859,7 @@ async def server_nachrichten(user: str, ids: list) -> tuple:
         raise MailFehler("Es fehlen die Nachrichten.", "eingabe")
     konto, c = _client(user)
     raus = []
-    with c, mail_sichtbar.budget():
+    with c, mail_sichtbar.budget(), mail_sichtbar.fuer(user):
         for i in [str(x)[:400] for x in ids if x][:AUSWAHL_MAX]:
             raus.append(await asyncio.to_thread(c.lesen, i, ""))
     return konto.adresse, raus

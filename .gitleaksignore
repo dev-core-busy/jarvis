@@ -1,79 +1,86 @@
-# gitleaks: gepruefte Fehlalarme (BSI M6, neu gefasst 2026-10-15 beim Neustart der
-# Historie). Je Zeile ein Fingerabdruck <datei>:<regel>:<zeile> OHNE Commit-SHA –
-# die fruehere Form <commit>:... hing an Commits, die es nach dem Neustart nicht
-# mehr gibt, und haette danach nichts mehr abgedeckt.
+# gitleaks: gepruefte Fehlalarme (BSI M6). Je Zeile ein VOLLER Fingerabdruck
+# <commit>:<datei>:<regel>:<zeile> – so, wie gitleaks ihn im Bericht ausgibt.
+# Seit 2026-12-21 NUR noch diese Form. Gemessen mit gitleaks 8.28.0 im Sandkasten:
+# ein Eintrag OHNE Commit (<datei>:<regel>:<zeile>) gilt fuer JEDEN Commit und
+# verdeckt auch einen spaeter auf dieselbe Zeile gerutschten, ANDEREN Wert – ein
+# echtes Kennwort dort wuerde nie gemeldet. Die Form mit Commit deckt genau den
+# einen angesehenen Fund. (Bis 2026-12-21 stand hier die Form ohne Commit; Anlass
+# damals: nach dem Neustart der Historie am 2026-10-15 passten die alten SHAs nicht.)
+# ⚠ Wird die Historie je wieder neu geschrieben, passen die SHAs nicht mehr: dann
+# ohne diese Datei scannen (Klon, Datei loeschen, `gitleaks git -f json`) und die
+# Fingerabdruecke aus dem Bericht neu eintragen – nicht auf die Form ohne Commit
+# zurueckweichen.
 # Alle Funde sind Platzhalter in der API-Doku (DEIN_API_KEY) oder erfundene
-# Testwerte in tests/ – einzeln angesehen. Ein NEUER Fund (andere Zeile, andere
-# Regel) ist davon nicht gedeckt; verschiebt sich eine Zeile, meldet gitleaks
-# sie erneut und sie wird neu bewertet.
-frontend/settings.html:curl-auth-header:333
-frontend/settings.html:curl-auth-header:421
-frontend/settings.html:curl-auth-header:477
-frontend/settings.html:curl-auth-header:526
-frontend/settings.html:curl-auth-header:561
-frontend/settings.html:curl-auth-header:635
-frontend/settings.html:curl-auth-header:723
-frontend/settings.html:curl-auth-header:779
-frontend/settings.html:curl-auth-header:828
-frontend/settings.html:curl-auth-header:863
-frontend/support-api.html:curl-auth-header:161
-frontend/support-api.html:curl-auth-header:249
-frontend/support-api.html:curl-auth-header:305
-frontend/support-api.html:curl-auth-header:354
-frontend/support-api.html:curl-auth-header:389
-frontend/support-api.html:curl-auth-header:487
-frontend/support-api.html:curl-auth-header:575
-frontend/support-api.html:curl-auth-header:631
-frontend/support-api.html:curl-auth-header:680
-frontend/support-api.html:curl-auth-header:715
-tests/gegen_secret_key_platzhalter.py:generic-api-key:32
-tests/test_agent_keys_ui.js:generic-api-key:51
+# Testwerte – einzeln angesehen. Ein neuer Fund (anderer Commit, andere Zeile,
+# andere Regel) ist davon nicht gedeckt.
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/settings.html:curl-auth-header:333
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/settings.html:curl-auth-header:421
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/settings.html:curl-auth-header:477
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/settings.html:curl-auth-header:526
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/settings.html:curl-auth-header:561
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/settings.html:curl-auth-header:635
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/settings.html:curl-auth-header:723
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/settings.html:curl-auth-header:779
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/settings.html:curl-auth-header:828
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/settings.html:curl-auth-header:863
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/support-api.html:curl-auth-header:161
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/support-api.html:curl-auth-header:249
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/support-api.html:curl-auth-header:305
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/support-api.html:curl-auth-header:354
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/support-api.html:curl-auth-header:389
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/support-api.html:curl-auth-header:487
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/support-api.html:curl-auth-header:575
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/support-api.html:curl-auth-header:631
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/support-api.html:curl-auth-header:680
+fb16573bc1bb077ad218bb787cfe5d363838fce9:frontend/support-api.html:curl-auth-header:715
+fb16573bc1bb077ad218bb787cfe5d363838fce9:tests/gegen_secret_key_platzhalter.py:generic-api-key:32
+fb16573bc1bb077ad218bb787cfe5d363838fce9:tests/test_agent_keys_ui.js:generic-api-key:51
 # 2026-11-20, Commit a2feecc6: derselbe erfundene Testwert wie Zeile 51 (Key des
 # Bestands "kundenverwaltung"), die Zeile wurde um Bereiche/Ablauf erweitert und
 # steht seitdem in Zeile 52 - gitleaks meldet sie als neu hinzugefuegt. Zeile 51
 # bleibt fuer den Wurzel-Commit stehen. Fundstelle lokal nachgerechnet (Regel,
 # Entropie knapp ueber 3.5), nicht mit gitleaks selbst bestaetigt.
-tests/test_agent_keys_ui.js:generic-api-key:52
-tests/test_bildmasse.py:generic-api-key:234
-tests/test_bsi_m5.py:generic-api-key:911
-tests/test_jira_nur_lesen.py:generic-api-key:178
-tests/test_jira_nur_lesen.py:generic-api-key:179
-tests/test_jira_nur_lesen.py:generic-api-key:214
-tests/test_knowledge_sync.py:generic-api-key:168
-tests/test_knowledge_sync_ui.js:generic-api-key:126
-tests/test_knowledge_sync_ui.js:generic-api-key:129
-tests/test_knowledge_sync_ui.js:generic-api-key:298
-tests/test_knowledge_sync_ui.js:generic-api-key:428
-tests/test_knowledge_sync_ui.js:generic-api-key:466
-tests/test_totp_setup_knopf_ui.js:generic-api-key:73
+a2feecc690b5b13b83c2ee7aa813c2ddf9d07cf6:tests/test_agent_keys_ui.js:generic-api-key:52
+fb16573bc1bb077ad218bb787cfe5d363838fce9:tests/test_bildmasse.py:generic-api-key:234
+fb16573bc1bb077ad218bb787cfe5d363838fce9:tests/test_bsi_m5.py:generic-api-key:911
+98a5334809057e9b6dc47bc10d1415e3605570f7:tests/test_jira_nur_lesen.py:generic-api-key:178
+98a5334809057e9b6dc47bc10d1415e3605570f7:tests/test_jira_nur_lesen.py:generic-api-key:179
+98a5334809057e9b6dc47bc10d1415e3605570f7:tests/test_jira_nur_lesen.py:generic-api-key:214
+fb16573bc1bb077ad218bb787cfe5d363838fce9:tests/test_knowledge_sync.py:generic-api-key:168
+fb16573bc1bb077ad218bb787cfe5d363838fce9:tests/test_knowledge_sync_ui.js:generic-api-key:126
+fb16573bc1bb077ad218bb787cfe5d363838fce9:tests/test_knowledge_sync_ui.js:generic-api-key:129
+fb16573bc1bb077ad218bb787cfe5d363838fce9:tests/test_knowledge_sync_ui.js:generic-api-key:298
+fb16573bc1bb077ad218bb787cfe5d363838fce9:tests/test_knowledge_sync_ui.js:generic-api-key:428
+fb16573bc1bb077ad218bb787cfe5d363838fce9:tests/test_knowledge_sync_ui.js:generic-api-key:466
+fb16573bc1bb077ad218bb787cfe5d363838fce9:tests/test_totp_setup_knopf_ui.js:generic-api-key:73
 # Erfundener Base32-Testwert in der Positivkontrolle "verpackt der Tresor
 # ueberhaupt?" (2026-10-20). In der AKTUELLEN Fassung steht dort laengst ein
 # lesbarer Platzhalter ohne Entropie – dieser Eintrag deckt nur den Fund in
 # Commit c5d69120 ab, den die Historien-Pruefung weiterhin sieht.
-tests/test_broker_totp.py:generic-api-key:302
+eea020d3b9494109866e57c93238bb06d75ff602:tests/test_broker_totp.py:generic-api-key:302
 # 2026-11-02 einzeln angesehen: erfundene Sondenwerte der Waechter fuer das
 # Schwaerzen von Geheimnissen (Sonde1Kw, sonde-geheim-123456, Tok-geheim-0815 …)
 # und zwei Kommentare in conv_log.py, die das Muster beschreiben.
-backend/conv_log.py:curl-auth-user:290
-backend/conv_log.py:curl-auth-user:304
-tests/live_review_fixes_dev.py:generic-api-key:106
-tests/test_conv_log_geheimnisse.py:curl-auth-header:79
-tests/test_conv_log_geheimnisse.py:curl-auth-header:87
-tests/test_conv_log_geheimnisse.py:curl-auth-user:135
-tests/test_conv_log_geheimnisse.py:curl-auth-user:79
-tests/test_conv_log_geheimnisse.py:curl-auth-user:81
-tests/test_mcp_umleitung.py:generic-api-key:80
-tests/test_sap_verbindungstest.py:generic-api-key:83
-tests/test_skills_liste_geheim.py:generic-api-key:53
-tests/test_skills_liste_geheim.py:generic-api-key:49
+50fe122bd668c1f3692c466a133f3e561e3b3800:backend/conv_log.py:curl-auth-user:290
+50fe122bd668c1f3692c466a133f3e561e3b3800:backend/conv_log.py:curl-auth-user:304
+50fe122bd668c1f3692c466a133f3e561e3b3800:tests/live_review_fixes_dev.py:generic-api-key:106
+50fe122bd668c1f3692c466a133f3e561e3b3800:tests/test_conv_log_geheimnisse.py:curl-auth-header:79
+50fe122bd668c1f3692c466a133f3e561e3b3800:tests/test_conv_log_geheimnisse.py:curl-auth-header:87
+50fe122bd668c1f3692c466a133f3e561e3b3800:tests/test_conv_log_geheimnisse.py:curl-auth-user:135
+50fe122bd668c1f3692c466a133f3e561e3b3800:tests/test_conv_log_geheimnisse.py:curl-auth-user:79
+50fe122bd668c1f3692c466a133f3e561e3b3800:tests/test_conv_log_geheimnisse.py:curl-auth-user:81
+50fe122bd668c1f3692c466a133f3e561e3b3800:tests/test_mcp_umleitung.py:generic-api-key:80
+419c73f345fd4c86f5a14d26020fce1d4d5fd468:tests/test_sap_verbindungstest.py:generic-api-key:83
+e82f9b6573fadc761ba21dd82417242beb0c8a48:tests/test_skills_liste_geheim.py:generic-api-key:53
+8c94647b590c4235ad7284dd06619956545a5851:tests/test_skills_liste_geheim.py:generic-api-key:49
 # SQL-DDL im Test ("PRIMARY KEY, <spalte>") – kein Geheimnis; Fundstelle lokal
 # nachgerechnet, nicht mit gitleaks selbst bestaetigt (2026-11-11).
-tests/test_schema_graph_zugang.py:generic-api-key:449
+1ec75aac59c2832ba9d7191e5577f14023c9a3bf:tests/test_schema_graph_zugang.py:generic-api-key:449
 # Erfundener Altschluessel im Test ("legacy-schluessel-1234567": eigener Key darf
 # den Legacy-Key nicht wiederholen) – kein Geheimnis. Seit be9a8743 der einzige
 # Fund (CI: "leaks found: 1" ab genau diesem Commit); Fundstelle lokal mit Regel
 # und Entropie nachgerechnet, nicht mit gitleaks selbst bestaetigt (2026-11-16).
-tests/test_agent_key_eigen.py:generic-api-key:164
+be9a87432fb394f355f54d32030e3d2e421f63b0:tests/test_agent_key_eigen.py:generic-api-key:164
 # 2026-11-20, Commit 820f2e52: zwei erfundene Werte in der Positivkontrolle der
 # Ausgangspruefung von mail_schutz ("3. Ausgangspruefung") - die Proben belegen,
 # dass genau diese Muster erkannt werden, also MUSS das Muster dort stehen.
@@ -88,61 +95,71 @@ tests/test_agent_key_eigen.py:generic-api-key:164
 # Erstmals mit gitleaks 8.28.0 SELBST gemessen (Fingerabdruecke uebernommen,
 # nicht nachgerechnet): der Privatschluessel eine Zeile darueber ist kein Fund,
 # weil der Rumpf zu kurz ist - ein geratener dritter Eintrag waere falsch gewesen.
-tests/test_mail_schutz.py:aws-access-token:276
-tests/test_mail_schutz.py:jwt:277
+820f2e5208056885aba0c26facfee05203bd316b:tests/test_mail_schutz.py:aws-access-token:276
+820f2e5208056885aba0c26facfee05203bd316b:tests/test_mail_schutz.py:jwt:277
 a78fdcc85116cc60e0eaca3b4d4994fe8f43b116:.gitleaksignore:aws-access-token:74
 # Fehlalarm (2026-11-25): i18n-Schluessel "app.key_show" mit dem FR-Text
 # "Afficher/masquer" – generic-api-key haelt den Text fuer einen Schluessel.
 # Zeile im Commit 449bc0b4, in dem die Datei entstand (bleibt dort fest).
-frontend/js/i18n_fr.js:generic-api-key:4477
+449bc0b4483804a544defce299a00e5da7dd8fec:frontend/js/i18n_fr.js:generic-api-key:4477
 # Fehlalarm (2026-12-01, seit Commit 47b198d5): "key" im Chrome-Manifest der
 # Browser-Erweiterung ist der OEFFENTLICHE RSA-2048-Schluessel (SubjectPublicKeyInfo,
 # mit openssl -pubin dekodiert), der die Extension-ID festlegt (Befund N5, Kennung in
 # oidc_anmeldung.BROWSER_KENNUNGEN). Muss im Repo stehen. Mit gitleaks 8.28.0 gemessen.
-browser-addon/manifest.json:generic-api-key:3
+47b198d5d178aa3d4309baad70be53d0ef6a60f2:browser-addon/manifest.json:generic-api-key:3
 # 2026-12-07, Commit a0015247 (Benutzerverlauf): erfundener Pfad-Token
 # "PFADGEHEIM123" - der Waechter prueft, dass er NICHT im Zugriffsprotokoll
 # landet. Regel generic-api-key, Entropie 3.55 knapp ueber 3.5; Fundstelle
 # lokal nachgerechnet (Regel + Entropie), zwei Funde wie in der CI gemeldet.
-tests/test_zugriffs_log.py:generic-api-key:102
-tests/test_zugriffs_log.py:generic-api-key:250
+a00152472e36d988f4cc557dd2231ed90e0b050d:tests/test_zugriffs_log.py:generic-api-key:102
+a00152472e36d988f4cc557dd2231ed90e0b050d:tests/test_zugriffs_log.py:generic-api-key:250
 # 2026-12-07, Commit edc34ed3 (Paket-Spiegel): erfundener, abgeschnittener
 # Client-Schluessel (Kopf eines EC-PKCS8-Blocks + "SONDE") fuer den UI-Waechter
 # der Paketquelle - kein gueltiger Schluessel. Regel private-key, lokal nachgerechnet.
-tests/test_paketquelle_ui.js:private-key:39
+edc34ed35af29e9bb70a62f525d8fbcb7f61c07d:tests/test_paketquelle_ui.js:private-key:39
 # 2026-12-10, Commit 01c58f04 (DLP fuer Kennwoerter): erfundene Sondenwerte im
 # Waechter test_dlp.py - ein Stub-LLM-Schluessel in den Test-Einstellungen, ein
 # client_secret in einer Erkennungsprobe und ein Abruf-Token in einer Probe-URL
 # ("bleibt stehen"). Der Waechter MUSS genau solche Werte tragen, um das
 # Schwaerzen zu messen. CI ab diesem Commit "leaks found: 3"; Fundstellen lokal
 # nachgerechnet (Regel + Entropie 4.45 / 3.58 / 3.58), nicht mit gitleaks selbst.
-tests/test_dlp.py:generic-api-key:45
-tests/test_dlp.py:generic-api-key:95
-tests/test_dlp.py:generic-api-key:268
+01c58f04fe9eb7b40c9447f20dfc399e0dbe17a1:tests/test_dlp.py:generic-api-key:45
+01c58f04fe9eb7b40c9447f20dfc399e0dbe17a1:tests/test_dlp.py:generic-api-key:95
+01c58f04fe9eb7b40c9447f20dfc399e0dbe17a1:tests/test_dlp.py:generic-api-key:268
 # 2026-12-15: CI "leaks found: 4" seit 14.12. Fundstellen lokal nachgerechnet
 # (Regeln private-key, curl-auth-user je Hunk wie `git log -p -U0`), nicht mit
-# gitleaks selbst – 5 Kandidaten fuer 4 Funde, alle eingetragen.
+# gitleaks selbst – 5 Kandidaten fuer 4 Funde. Am 2026-12-21 mit gitleaks 8.28.0
+# nachgemessen: Zeile 7 war kein Fund, der Eintrag ist entfernt.
 # Commit 19ea15a5 (DLP-Muster linear, Befund Q1): Kommentar und Sonden des
-# Laufzeit-Waechters – Kopfzeile "-----BEGIN PRIVATE KEY-----" OHNE Rumpf bzw.
+# Laufzeit-Waechters – Kopfzeile eines privaten Schluessels (BEGIN … KEY mit Strichen) OHNE Rumpf bzw.
 # mit Fuellzeichen; die Regel reicht ueber Zeilen bis zum naechsten "KEY-----".
-tests/test_anonym_regeln_laufzeit.py:private-key:7
-tests/test_anonym_regeln_laufzeit.py:private-key:318
-tests/test_anonym_regeln_laufzeit.py:private-key:359
+19ea15a52a49c25c7de61fa5c48042b9d6364a6a:tests/test_anonym_regeln_laufzeit.py:private-key:318
+19ea15a52a49c25c7de61fa5c48042b9d6364a6a:tests/test_anonym_regeln_laufzeit.py:private-key:359
 # Commit 3d38180b (DLP-Ausnahmen, Befund Q13): Kommentar "curl/wget -u benutzer:W"
 # und die Sonde "curl -u admin:" + Q13W im Waechter – erfundene Werte, die das
 # Schwaerzen messen.
-backend/anonym_regeln.py:curl-auth-user:199
-tests/test_dlp.py:curl-auth-user:673
+3d38180bef9fe09727105b00790650ff341fe2ae:backend/anonym_regeln.py:curl-auth-user:199
+3d38180bef9fe09727105b00790650ff341fe2ae:tests/test_dlp.py:curl-auth-user:673
 # 2026-12-17: CI "leaks found: 2" – diesmal mit gitleaks 8.28.0 selbst gemessen (lokal, --redact).
 # Commit c8261252: der Kommentar oben (Zeile 126) nennt die Kopfzeile eines privaten
 # Schluessels woertlich – die Regel trifft die Ausnahmeliste selbst. Kein Schluessel.
-.gitleaksignore:private-key:126
+c826125272c21fd281201055944d4b05cfe3e92b:.gitleaksignore:private-key:126
 # Commit 5601446e (Verbindung testen prueft das Formular): erfundenes Kennwort
 # "gespeichert-4711" der Positivkontrolle im Waechter.
-tests/test_verbindungstest_formular.py:generic-api-key:143
+5601446e4298668a6dae8078bac97ac8d6c54eb2:tests/test_verbindungstest_formular.py:generic-api-key:143
 # 2026-12-21: CI "leaks found: 1" seit 20.12. Fundstelle lokal nachgerechnet (Regel
 # private-key je Hunk wie `git log -p -U0`), nicht mit gitleaks selbst – einziger
 # Kandidat ausserhalb dieser Liste. Commit 46f987f9 (Laufzeit-Waechter): zwei Sonden
 # "BEGIN ohne END" und "BEGIN RSA ohne END" stehen untereinander, die Regel reicht
 # von der ersten Kopfzeile bis zum "KEY-----" der zweiten. Kein Schluessel.
-tests/test_anonym_regeln_laufzeit.py:private-key:399
+46f987f9040b9b1510b186a98d53934ecab14656:tests/test_anonym_regeln_laufzeit.py:private-key:399
+# 2026-12-21: CI "leaks found: 5" seit Commit a08634a9 (Befund R2, DLP stueckweise
+# Suche). Mit gitleaks 8.28.0 selbst gemessen, Fundstellen einzeln angesehen: der
+# Kommentar in anonym_regeln.py beschreibt die Schalterform "curl/wget -u benutzer:W",
+# die vier Funde in test_dlp_r2.py sind erfundene Sondenwerte (Zeitmessung, Liste
+# GEHEIM, zwei -u-Schalter in einer Zeile). Kein Schluessel, kein Kennwort.
+a08634a92a095dc3bcf39215567c5ac39eba5a77:backend/anonym_regeln.py:curl-auth-user:261
+a08634a92a095dc3bcf39215567c5ac39eba5a77:tests/test_dlp_r2.py:private-key:210
+a08634a92a095dc3bcf39215567c5ac39eba5a77:tests/test_dlp_r2.py:curl-auth-user:186
+a08634a92a095dc3bcf39215567c5ac39eba5a77:tests/test_dlp_r2.py:curl-auth-user:205
+a08634a92a095dc3bcf39215567c5ac39eba5a77:tests/test_dlp_r2.py:curl-auth-user:250

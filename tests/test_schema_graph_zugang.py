@@ -1093,7 +1093,11 @@ check("chat.js schickt sql_schemata nur bei Auswahl und speichert sie je Sitzung
       # Seit 2026-12-13: gespeicherte Auswahl der Sitzung (auch "bewusst keins",
       # `sql_schemata_set`), sonst bei einem NEUEN Chat die Vorauswahl aus dem Zahnrad.
       and "if (_sdata && (_sdata.sql_schemata_set || _sqGes.length)) _sqlFilter.setSelection(_sqGes);" in chatjs
-      and "else if (_chatHistory.length === 0) _sqlFilter.setSelection(await _sqlDefLaden());" in chatjs)
+      # Seit 2026-12-20 (fa6e621b): die Vorauswahl wird erst gesetzt, wenn
+      # waehrend des Ladens kein anderer Chat gewaehlt wurde.
+      and re.search(r"else if \(_chatHistory\.length === 0\) \{\s*const _sqlDef = await _sqlDefLaden\(\);"
+                    r"\s*if \(gen !== _restoreGen \|\| sid !== _activeSid\) return;"
+                    r"\s*_sqlFilter\.setSelection\(_sqlDef\);", chatjs) is not None)
 # Ende = das NAECHSTE Reiter-Panel, nicht ein fest benannter Nachbar: seit dem
 # Reiter "Mustererkennung" (2026-11-30) liegt zwischen SQL und Tracks ein
 # weiteres Panel, dessen Felder sonst dem SQL-Reiter zugerechnet wurden.

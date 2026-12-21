@@ -140,3 +140,9 @@ tests/test_dlp.py:curl-auth-user:673
 # Commit 5601446e (Verbindung testen prueft das Formular): erfundenes Kennwort
 # "gespeichert-4711" der Positivkontrolle im Waechter.
 tests/test_verbindungstest_formular.py:generic-api-key:143
+# 2026-12-21: CI "leaks found: 1" seit 20.12. Fundstelle lokal nachgerechnet (Regel
+# private-key je Hunk wie `git log -p -U0`), nicht mit gitleaks selbst – einziger
+# Kandidat ausserhalb dieser Liste. Commit 46f987f9 (Laufzeit-Waechter): zwei Sonden
+# "BEGIN ohne END" und "BEGIN RSA ohne END" stehen untereinander, die Regel reicht
+# von der ersten Kopfzeile bis zum "KEY-----" der zweiten. Kein Schluessel.
+tests/test_anonym_regeln_laufzeit.py:private-key:399

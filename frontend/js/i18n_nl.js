@@ -4305,6 +4305,7 @@ _I18N.nl = {
     "sprot.art.rechte_aenderung": "Rechten gewijzigd",
     "sprot.art.admin_verweigert": "Beheerderstoegang geweigerd",
     "sprot.art.spruehangriff": "Aanval op veel accounts gedetecteerd",
+    "sprot.art.verbindungstest_formular": "Verbindingstest met formuliergegevens",
     "sprot.art.geheimnis_bestaetigung": "Weergave van een geheim bevestigd",
     "sprot.art.geheimnis_schluessel_fehlt": "Hoofdsleutel ontbreekt",
     "sprot.art.dienst_start": "Service gestart",

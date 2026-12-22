@@ -509,7 +509,11 @@ for k in _knoten:
     k.decorator_list = []
 
 
-async def _json_objekt(req):
+class _RumpfZuGross(Exception):
+    """Wie main._RumpfZuGross (413) – kommt hier nicht vor."""
+
+
+async def _json_objekt(req, grenze=None):
     return req._rumpf
 
 
@@ -519,7 +523,8 @@ async def _postfach_rumpf(req):
 
 _ns = {"JSONResponse": JSONResponse, "Request": object, "Depends": lambda f: None,
        "require_email_access": None, "_email_skill_hinweis": lambda: None,
-       "_json_objekt": _json_objekt, "_is_admin_user": lambda u: False,
+       "_json_objekt": _json_objekt, "_RumpfZuGross": _RumpfZuGross,
+       "EMAIL_INHALT_RUMPF_MAX": 1, "_is_admin_user": lambda u: False,
        "_postfach_rumpf": _postfach_rumpf, "_postfach_client_erlaubt": lambda: True,
        "_POSTFACH_B_AUS": "aus"}
 exec(compile(ast.Module(body=_knoten, type_ignores=[]), str(MAIN), "exec"), _ns)

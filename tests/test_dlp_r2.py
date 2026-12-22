@@ -417,7 +417,10 @@ class _Req:
 
 _ns = {"HTTPException": HTTPException, "json": json, "Request": object,
        "_rumpf_grenze_mod": types.SimpleNamespace(_text_zu_gross=lambda g: "zu gross")}
-exec(compile(ast.Module(body=[_rg, _jo], type_ignores=[]), "main_ausschnitt", "exec"), _ns)
+_zg = next((n for n in MAIN_BAUM.body if isinstance(n, ast.ClassDef) and n.name == "_RumpfZuGross"), None)
+if _zg is None:
+    abbruch("_RumpfZuGross fehlt in main.py")
+exec(compile(ast.Module(body=[_zg, _rg, _jo], type_ignores=[]), "main_ausschnitt", "exec"), _ns)
 
 
 async def _rumpf(req, grenze):

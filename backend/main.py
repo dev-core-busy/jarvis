@@ -10965,6 +10965,18 @@ async def _json_objekt(req: Request, grenze: int | None = None) -> dict:
 # nur Text (Anhaenge stehen als Hinweis darin, nie als base64).
 VERLAUF_RUMPF_MAX = 16 * 1024 * 1024
 
+# E-Mail-Bereich (Restliste 2026-12-14): jeder Rumpf unter /api/email/ ist
+# gedeckelt. Mit Nachrichteninhalt gross genug fuer das, was das Outlook-Add-in
+# hoechstens schickt (40 Nachrichten mit je 150.000 Zeichen HTML, ews.js, bzw.
+# eine mit 1 Mio. Zeichen); alles andere sind Formulare.
+EMAIL_INHALT_RUMPF_MAX = 16 * 1024 * 1024
+EMAIL_FORM_RUMPF_MAX = 1024 * 1024
+
+
+class _RumpfZuGross(HTTPException):
+    """413 aus ``_rumpf_gedeckelt`` – eigene Klasse, damit Endpunkte mit
+    ``except Exception`` sie gezielt durchreichen statt "Ungueltiger Rumpf"."""
+
 
 async def _rumpf_gedeckelt(req: Request, grenze: int) -> bytes:
     """Rumpf hoechstens ``grenze`` Byte – sonst 413, ohne den Rest zu lesen.
@@ -10974,12 +10986,12 @@ async def _rumpf_gedeckelt(req: Request, grenze: int) -> bytes:
     except ValueError:
         angekuendigt = 0
     if angekuendigt > grenze:
-        raise HTTPException(413, _rumpf_grenze_mod._text_zu_gross(grenze))
+        raise _RumpfZuGross(413, _rumpf_grenze_mod._text_zu_gross(grenze))
     teile, n = [], 0
     async for teil in req.stream():
         n += len(teil)
         if n > grenze:
-            raise HTTPException(413, _rumpf_grenze_mod._text_zu_gross(grenze))
+            raise _RumpfZuGross(413, _rumpf_grenze_mod._text_zu_gross(grenze))
         teile.append(teil)
     return b"".join(teile)
 
@@ -18811,6 +18823,9 @@ async def sap_instructions_set(request: Request, user: str = Depends(require_sap
 # beliebige Parallelitaet an Leseabfragen).
 _sap_agent = None
 _sap_agent_lock = asyncio.Lock()
+# Wem der Lauf gehoert – ``/api/<x>/stop`` trifft nur eigene (backend/lauf_sperre.py).
+from backend.lauf_sperre import LaufSperre as _LaufSperre  # noqa: E402
+_sap_laeufe = _LaufSperre(_sap_agent_lock)
 
 
 @app.post("/api/sap/ask")
@@ -18876,7 +18891,9 @@ async def sap_ask(request: Request, user: str = Depends(require_sap_access)):
 
     global _sap_agent
     from backend.agent import JarvisAgent
-    async with _sap_agent_lock:
+    async with _sap_laeufe.lauf(user) as _lauf:
+        if _lauf.stopp:      # waehrend des Wartens abgebrochen
+            return JSONResponse({"ok": False, "error": "Abgebrochen"}, status_code=499)
         if _sap_agent is None:
             _sap_agent = JarvisAgent(label="SAP-Analyse")
         _sap_agent._current_username = user
@@ -18904,12 +18921,11 @@ async def sap_ask(request: Request, user: str = Depends(require_sap_access)):
 
 @app.post("/api/sap/stop")
 async def sap_stop(user: str = Depends(require_sap_access)):
-    """Bricht die laufende SAP-Analyse ab (der Bereich kennt nur einen Lauf)."""
-    if _sap_agent is not None:
-        try:
-            _sap_agent.stop()
-        except Exception as e:
-            return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    """Bricht die EIGENEN SAP-Analysen ab, laufende wie wartende."""
+    try:
+        _sap_laeufe.stoppen(user, _sap_agent)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
     return JSONResponse({"ok": True})
 
 
@@ -19369,6 +19385,7 @@ async def vemas_instructions_set(request: Request,
 # sie auf dem geteilten Hauptagenten, blockierte sie den Chat aller anderen.
 _vemas_agent = None
 _vemas_agent_lock = asyncio.Lock()
+_vemas_laeufe = _LaufSperre(_vemas_agent_lock)
 
 
 @app.post("/api/vemas/ask")
@@ -19434,7 +19451,9 @@ async def vemas_ask(request: Request, user: str = Depends(require_vemas_access))
 
     global _vemas_agent
     from backend.agent import JarvisAgent
-    async with _vemas_agent_lock:
+    async with _vemas_laeufe.lauf(user) as _lauf:
+        if _lauf.stopp:      # waehrend des Wartens abgebrochen
+            return JSONResponse({"ok": False, "error": "Abgebrochen"}, status_code=499)
         if _vemas_agent is None:
             _vemas_agent = JarvisAgent(label="VEMAS-Auswertung")
         _vemas_agent._current_username = user
@@ -19466,12 +19485,11 @@ async def vemas_ask(request: Request, user: str = Depends(require_vemas_access))
 
 @app.post("/api/vemas/stop")
 async def vemas_stop(user: str = Depends(require_vemas_access)):
-    """Bricht die laufende VEMAS-Auswertung ab (der Bereich kennt einen Lauf)."""
-    if _vemas_agent is not None:
-        try:
-            _vemas_agent.stop()
-        except Exception as e:  # noqa: BLE001
-            return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    """Bricht die EIGENEN VEMAS-Auswertungen ab, laufende wie wartende."""
+    try:
+        _vemas_laeufe.stoppen(user, _vemas_agent)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
     return JSONResponse({"ok": True})
 
 
@@ -19582,7 +19600,9 @@ async def vemas_sales_lauf(request: Request, user: str = Depends(require_vemas_a
 
     global _vemas_agent
     from backend.agent import JarvisAgent
-    async with _vemas_agent_lock:
+    async with _vemas_laeufe.lauf(user) as _lauf:
+        if _lauf.stopp:      # waehrend des Wartens abgebrochen
+            return JSONResponse({"ok": False, "error": "Abgebrochen"}, status_code=499)
         if _vemas_agent is None:
             _vemas_agent = JarvisAgent(label="VEMAS-Auswertung")
         _vemas_agent._current_username = user
@@ -20649,7 +20669,9 @@ async def email_account_set(request: Request, user: str = Depends(require_email_
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     # KEIN Vorfiltern auf die Whitelist: der Rumpf geht unveraendert an
@@ -20706,7 +20728,9 @@ async def email_styles_add(request: Request, user: str = Depends(require_email_a
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     try:
@@ -20730,7 +20754,9 @@ async def email_styles_set(stil_id: str, request: Request,
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     erlaubt = {k: v for k, v in (body or {}).items() if k in ("name", "text", "standard")}
@@ -20799,7 +20825,9 @@ async def email_signatures_add(request: Request,
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     try:
@@ -20845,7 +20873,9 @@ async def email_signatures_import(request: Request,
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         body = {}
     ersetzen = bool((body or {}).get("ersetzen"))
@@ -20895,7 +20925,9 @@ async def email_signatures_set(sig_id: str, request: Request,
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     erlaubt = {k: v for k, v in (body or {}).items()
@@ -20947,7 +20979,9 @@ async def email_answers_add(request: Request, user: str = Depends(require_email_
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     try:
@@ -20971,7 +21005,9 @@ async def email_answers_set(antwort_id: str, request: Request,
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     erlaubt = {k: v for k, v in (body or {}).items() if k in ("name", "text", "standard")}
@@ -21016,7 +21052,9 @@ async def email_test(request: Request, user: str = Depends(require_email_access)
     formular = None
     if (request.headers.get("content-length") or "0") not in ("", "0"):
         try:
-            formular = await _json_objekt(request)
+            formular = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+        except _RumpfZuGross:
+            raise
         except Exception:  # noqa: BLE001
             return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     try:
@@ -21139,7 +21177,9 @@ async def email_adressbuch(request: Request,
     """
     from backend import adressbuch
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         body = {}
     q = str((body or {}).get("q") or "").strip()
@@ -21183,7 +21223,9 @@ async def email_rules_create(request: Request, user: str = Depends(require_email
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     try:
@@ -21201,7 +21243,9 @@ async def email_rules_update(regel_id: str, request: Request,
     """Eigene Regel aendern. ``id``/``owner`` sind unveraenderlich (Whitelist)."""
     from backend import mail_rules
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     try:
@@ -21283,7 +21327,9 @@ async def email_rules_run_message(regel_id: str, request: Request,
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     msg_id = str((body or {}).get("msg_id") or "").strip()
@@ -21372,7 +21418,9 @@ async def email_reply_preview(request: Request,
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_INHALT_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     msg_id = str((body or {}).get("msg_id") or "").strip()
@@ -21422,7 +21470,9 @@ async def email_reply_form(request: Request,
     """
     from backend import mail_accounts, mail_body
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     text = str((body or {}).get("text") or "")
@@ -21467,7 +21517,9 @@ async def email_vorlagen_save(request: Request,
     """
     from backend import mail_vorlagen
     try:
-        b = await _json_objekt(request)
+        b = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     b = b or {}
@@ -21505,7 +21557,9 @@ async def email_vorlagen_standard(request: Request,
     """Persoenliche Standard-Vorlage setzen (``id`` leer = aufheben)."""
     from backend import mail_vorlagen
     try:
-        b = await _json_objekt(request)
+        b = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     try:
@@ -21530,7 +21584,9 @@ async def email_auswerten(request: Request, user: str = Depends(require_email_ac
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        b = await _json_objekt(request)
+        b = await _json_objekt(request, EMAIL_INHALT_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     b = b or {}
@@ -21580,7 +21636,9 @@ async def _postfach_rumpf(request: Request):
     if hinweis:
         return None, JSONResponse(hinweis, status_code=400)
     try:
-        b = await _json_objekt(request)
+        b = await _json_objekt(request, EMAIL_INHALT_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return None, JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     return (b or {}), None
@@ -21779,7 +21837,9 @@ async def email_reply_send(request: Request,
     if hinweis:
         return JSONResponse(hinweis, status_code=400)
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     msg_id = str((body or {}).get("msg_id") or "").strip()
@@ -21805,9 +21865,9 @@ async def email_reply_send(request: Request,
 
 @app.post("/api/email/stop")
 async def email_stop(user: str = Depends(require_email_access)):
-    """Laufenden Regel-Lauf abbrechen (der Bereich kennt einen Lauf zur Zeit)."""
+    """Eigene Laeufe abbrechen (Regeln, Vorschlag, Auswertung), auch wartende."""
     from backend import mail_runner
-    mail_runner.stop()
+    mail_runner.stop(user)
     return JSONResponse({"ok": True})
 
 
@@ -21874,7 +21934,9 @@ async def email_admin_serverzugriff_set(request: Request,
     abgelehnt wird mit Namen, nicht still verworfen."""
     from backend import mail_accounts
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     roh = (body or {}).get("benutzer")
@@ -21971,7 +22033,7 @@ async def email_zertifikat_probe_api(request: Request, user: str = Depends(requi
     {kanal, url? | host?, port?, ssl?, starttls?} – Formularfelder vor dem
     Speichern, sonst die gespeicherte Konfiguration. Antwort ohne PEM."""
     from backend import mail_tls, sap_cert
-    body = await _json_rumpf(request)
+    body = await _json_rumpf(request, EMAIL_FORM_RUMPF_MAX)
     try:
         kanal, (host, port, starttls) = _email_zert_ziel(body)
         erg = await asyncio.to_thread(mail_tls.pruefen, kanal, host, port, starttls)
@@ -21990,7 +22052,7 @@ async def email_zertifikat_trust_api(request: Request, user: str = Depends(requi
     Rumpf wie /probe plus {fingerprint}; der Server holt das Zertifikat selbst
     erneut – ein PEM aus dem Request wird nie angenommen."""
     from backend import mail_tls, sap_cert
-    body = await _json_rumpf(request)
+    body = await _json_rumpf(request, EMAIL_FORM_RUMPF_MAX)
     try:
         kanal, (host, port, starttls) = _email_zert_ziel(body)
         eintrag = await asyncio.to_thread(mail_tls.bestaetigen, kanal, host, port,
@@ -22043,7 +22105,9 @@ async def email_admin_areas(request: Request, user: str = Depends(require_local_
     Trennung wie bei den SAP-Sichtbarkeiten)."""
     from backend import mail_rules
     try:
-        body = await _json_objekt(request)
+        body = await _json_objekt(request, EMAIL_FORM_RUMPF_MAX)
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
     roh = body.get("bereiche")
@@ -25929,10 +25993,16 @@ async def kv_test_formular_api(request: Request, user: str = Depends(require_loc
         test_connection, str(cfg.get("ibs_api_url") or ""), str(cfg.get("ibs_api_key") or "")))
 
 
-async def _json_rumpf(request: Request) -> dict:
-    """JSON-Rumpf als dict; kaputter oder fehlender Rumpf -> {}."""
+async def _json_rumpf(request: Request, grenze: int | None = None) -> dict:
+    """JSON-Rumpf als dict; kaputter oder fehlender Rumpf -> {}.
+    ``grenze``: hoechstens so viele Byte, darueber 413 (``_rumpf_gedeckelt``)."""
     try:
-        body = await request.json()
+        if grenze:
+            body = json.loads(await _rumpf_gedeckelt(request, grenze))
+        else:
+            body = await request.json()
+    except _RumpfZuGross:
+        raise
     except Exception:  # noqa: BLE001
         return {}
     return body if isinstance(body, dict) else {}

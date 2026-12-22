@@ -37,6 +37,7 @@ import secrets
 import time
 
 from backend import mail_accounts, mail_body, mail_rules
+from backend.lauf_sperre import LaufSperre
 from backend.mail_client import MailClient, MailFehler, klartext
 
 # Ein eigener Agent mit eigener Sperre – wie beim SAP-Bereich und beim Avatar.
@@ -46,6 +47,19 @@ from backend.mail_client import MailClient, MailFehler, klartext
 # gleichzeitig verschieben.
 _agent = None
 _agent_lock = asyncio.Lock()
+# Wem der Lauf gehoert: ``stop`` trifft nur eigene (backend/lauf_sperre.py).
+_laeufe = LaufSperre(_agent_lock)
+
+
+def _abgebrochen(lauf) -> None:
+    """Hat der Benutzer DIESEN Lauf gestoppt, endet er hier als Fehlschlag.
+
+    Gerufen vor dem Start (Stopp waehrend des Wartens) und vor dem Neuversuch
+    mit knapper Denktiefe: ein gestoppter Lauf liefert "kein Ergebnis" und
+    begaenne sonst sofort von vorn."""
+    if lauf.stopp:
+        raise MailFehler("Abgebrochen.", "abbruch")
+
 
 # Deckel je Durchgang ueber ALLE Regeln. Ohne ihn kann ein Postfach mit 300
 # neuen Nachrichten 300 LLM-Laeufe ausloesen – das ist kein Sicherheitsproblem,
@@ -968,7 +982,8 @@ async def _lauf_fuer_nachricht(regel: dict, n, konto, werkzeuge, actor: dict) ->
 
     auftrag = _auftrag(regel, n, konto.adresse)
 
-    async with _agent_lock:
+    async with _laeufe.lauf(actor.get("user") or "") as lauf:
+        _abgebrochen(lauf)
         if _agent is None:
             _agent = JarvisAgent(label="E-Mail-Regel")
         _agent._current_username = actor.get("user") or ""
@@ -1013,6 +1028,7 @@ async def _lauf_fuer_nachricht(regel: dict, n, konto, werkzeuge, actor: dict) ->
                 # Neuversuch in dieselbe Grenze laeuft (Review 2026-11-10).
                 raise RuntimeError(antwort)
             if _kein_ergebnis(antwort):
+                _abgebrochen(lauf)
                 # EINMALIGER Neuversuch mit knapper Denktiefe. Beobachtet am
                 # 2026-08-12 mit Qwen3.6-35B: das Modell verbrauchte die 8192
                 # Token im Reasoning und lieferte nichts. Eine Regel ist eine
@@ -1492,7 +1508,8 @@ async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
              "internet": internet, "sap": sap, "vemas": vemas}
 
     genutzt: list[str] = []
-    async with _agent_lock:
+    async with _laeufe.lauf(actor["user"]) as lauf:
+        _abgebrochen(lauf)
         if _agent is None:
             _agent = JarvisAgent(label="E-Mail-Regel")
         _agent._current_username = actor["user"]
@@ -1510,6 +1527,7 @@ async def antwort_vorschlag(user: str, msg_id: str = "", ordner: str = "",
                 # Die Warnung des Lauf-Deckels ist kein Antwortvorschlag.
                 raise MailFehler(antwort, "llm")
             if _kein_ergebnis(antwort):
+                _abgebrochen(lauf)
                 # Gleiche Beobachtung wie beim Regel-Lauf: das Modell verbraucht
                 # sein Budget im Reasoning. Eine Antwort zu formulieren ist eine
                 # kurze Aufgabe – 'low' laesst Platz fuer den Text selbst.
@@ -1701,7 +1719,8 @@ async def vorlage_auswerten(user: str, vorlage_id: str, nachricht: dict,
     actor = {"user": mail_rules.norm_user(user), "privileged": False,
              "internet": internet, "sap": sap, "vemas": vemas}
 
-    async with _agent_lock:
+    async with _laeufe.lauf(actor["user"]) as lauf:
+        _abgebrochen(lauf)
         if _agent is None:
             _agent = JarvisAgent(label="E-Mail-Regel")
         _agent._current_username = actor["user"]
@@ -1713,6 +1732,7 @@ async def vorlage_auswerten(user: str, vorlage_id: str, nachricht: dict,
             if _lauf_abgewiesen(antwort):
                 raise MailFehler(antwort, "llm")
             if _kein_ergebnis(antwort):
+                _abgebrochen(lauf)
                 antwort = await _agent.run_task_headless(
                     auftrag, actor=actor, reasoning_effort="low")
         finally:
@@ -1834,10 +1854,9 @@ async def automatik_durchgang() -> dict:
     return {"laeufe": gelaufen, "berichte": berichte}
 
 
-def stop() -> None:
-    """Laufende Regel abbrechen (der Bereich kennt einen Lauf zur Zeit)."""
-    if _agent is not None:
-        try:
-            _agent.stop()
-        except Exception as e:  # noqa: BLE001
-            print("[Mail] Stop fehlgeschlagen: %s" % e, flush=True)
+def stop(user: str) -> None:
+    """Laeufe DIESES Benutzers abbrechen, laufende wie wartende – nie fremde."""
+    try:
+        _laeufe.stoppen(user, _agent)
+    except Exception as e:  # noqa: BLE001
+        print("[Mail] Stop fehlgeschlagen: %s" % e, flush=True)

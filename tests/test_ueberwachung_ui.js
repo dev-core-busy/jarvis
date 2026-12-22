@@ -445,8 +445,10 @@ const ANTW = (stufe, befunde) => ({ ok: true, eingerichtet: true, stufe, zeit: 1
         const vorherF = !!detF && !detF.open && sb.contains(detF) && detF !== det3;
         pruefe(vorherF, 'Fehlanmeldungen liegen zugeklappt in einem eigenen Unter-Container (Messaufbau)');
         if (a > 0 && b > a) w3.eval('(function(){' + app.slice(a, b) + '\n_oeffneAbschnitt("ssh");})()');
-        pruefe(vorherF && detF.open && ziel3 === 'sec-ssh-fehl',
-               'Sprung "ssh" klappt den Unter-Container der Fehlanmeldungen auf und springt dorthin',
+        // Ziel ist die UEBERSCHRIFT (summary) des Unter-Containers, nicht die Statuszeile darin (2026-12-22)
+        const kopfF = detF && detF.querySelector('summary');
+        pruefe(vorherF && detF.open && !!kopfF && kopfF.id === 'sec-ssh-fehl-h' && ziel3 === kopfF.id,
+               'Sprung "ssh" klappt den Unter-Container der Fehlanmeldungen auf und springt zu dessen Ueberschrift',
                (detF && detF.open) + '/' + ziel3);
         w3.close();
     }

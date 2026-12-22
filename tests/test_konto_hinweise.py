@@ -4,7 +4,8 @@
 Kette: POST /api/admin/totp/reset vermerkt am Zielkonto ``totp_zurueckgesetzt``
 (wer, wann) -> GET /api/auth/hinweise liefert ihn dem Betroffenen -> er
 quittiert (POST /api/auth/hinweise/gelesen) ODER richtet die 2FA neu ein
-(/api/auth/totp/verify raeumt den Vermerk ab).
+(/api/auth/totp/verify ODER als Administrator am Zahnrad ueber
+/api/admin/erhoehen – beide raeumen den Vermerk ab).
 
 ⚠ auth_state.json ist nach der TIPPFORM beim Anmelden verschluesselt – dieselbe
 Person steht auf DEV unter "contoso\\x.y" UND "x.y". Gemessen wird deshalb
@@ -58,7 +59,8 @@ def route(fn):
 
 
 ROUTEN = {("post", "/api/admin/totp/reset"): "reset", ("get", "/api/auth/hinweise"): "liste",
-          ("post", "/api/auth/hinweise/gelesen"): "gelesen", ("post", "/api/auth/totp/verify"): "verify"}
+          ("post", "/api/auth/hinweise/gelesen"): "gelesen", ("post", "/api/auth/totp/verify"): "verify",
+          ("post", "/api/admin/erhoehen"): "erhoehen"}
 HELFER = {"_totp_aktive_benutzer", "_totp_protokoll", "_norm_login", "_konto_hinweise",
           "_konto_hinweis_abraeumen", "_totp_fehlertext",
           # Code-Review 2026-10-07: verify weist App-Sitzungen ab
@@ -75,7 +77,7 @@ for n in baum.body:
         elif n.name in HELFER:
             teile.append(n)
 print("Positivkontrolle")
-check("vier Endpunkte gefunden", set(namen) == set(ROUTEN.values()), str(namen))
+check("alle Endpunkte gefunden", set(namen) == set(ROUTEN.values()), str(namen))
 check("alle Helfer gefunden", {n.name for n in teile} >= HELFER, str([n.name for n in teile]))
 if set(namen) != set(ROUTEN.values()) or not {n.name for n in teile} >= HELFER:
     abbruch("Funktionen nicht gefunden")
@@ -115,6 +117,8 @@ class JSONResponse:
 
 
 class Anfrage:
+    client = None
+
     def __init__(self, body):
         self._b = body
 
@@ -158,7 +162,14 @@ ns = {**_abh, "JSONResponse": JSONResponse, "Request": Anfrage, "Depends": lambd
       "_sprot_angaben": lambda **angaben: None,
       "_load_auth_state": _load_auth_state, "_set_user_auth_state": _set_user_auth_state,
       "_get_user_auth_state": lambda u: copy.deepcopy((ZUSTAND.get("users") or {}).get(u, {})),
-      "authenticate_linux_user": lambda u, p, details=None: (u, p) == ("jarvis", "admin-geheim"),
+      "authenticate_linux_user": lambda u, p, details=None: (u, p) in (
+          ("jarvis", "admin-geheim"), ("a.admin", "a-geheim")),
+      # Zahnrad (admin_erhoehen): Sitzung und Abschluss misst test_bsi_m3 [E]
+      "_abruf_sitzung": lambda u: (1, "kennung"), "_konto_ist_admin": lambda u: u == "a.admin",
+      "_sitzung": types.SimpleNamespace(per_idp_kennung=lambda k: False),
+      "_erhoehung_protokoll": lambda *a, **k: None, "_record_login_attempt": lambda *a: None,
+      "_totp_vormerken": lambda u: {},
+      "_erhoehung_abschliessen": lambda u, ip, kx, k, ts, weg: JSONResponse({"ok": True, "weg": weg}),
       "_display_name": lambda u: "Anzeige " + u, "_note_activity": lambda u, r: None,
       "_sitzung_kontext": contextvars.ContextVar("_sk", default=None),
       # seit 2026-10-18 auch an der Admin-Ruecksetzung (BSI N4, test_totp_admin_reset)
@@ -250,6 +261,30 @@ _set_user_auth_state("m.muster", {"totp_enabled": False, "totp_secret": None})
 _set_user_auth_state("FIRMA\\m.muster", {"totp_enabled": False, "totp_secret": None})
 check("2FA spaeter selbst abgeschaltet: KEIN alter Hinweis taucht wieder auf",
       hinweise("m.muster") == [], str(hinweise("m.muster")))
+
+print("\nAls Administrator am Zahnrad neu einrichten")
+
+
+def erhoehen(body):
+    ns["_sitzung_kontext"].set(("a.admin", False, False))   # angemeldet, noch ohne Admin-Rechte
+    return asyncio.run(F["erhoehen"](Anfrage(body), username="a.admin"))
+
+
+frisch()
+ZUSTAND["users"]["FIRMA\\a.admin"] = {"totp_enabled": True, "totp_secret": "ASECRET"}
+run("reset", {"user": "FIRMA\\a.admin", "password": "admin-geheim"}, "jarvis")
+_set_user_auth_state("a.admin", {"totp_pending_secret": "NEUSECRET"})
+check("(Positivkontrolle) Hinweis offen", hinweise("a.admin") != [])
+r = erhoehen({"code": "000000", "password": "a-geheim"})
+check("falscher Code: 401, Hinweis bleibt", r.status_code == 401 and hinweise("a.admin") != [], str(r.content))
+r = erhoehen({"code": "123456", "password": "a-geheim"})
+check("(Positivkontrolle) 2FA am Zahnrad eingerichtet",
+      r.status_code == 200 and r.content.get("weg") == "einrichtung", str(r.content))
+check("das Zahnrad raeumt den Vermerk ab",
+      not any(st.get("totp_zurueckgesetzt") for st in ZUSTAND["users"].values()))
+_set_user_auth_state("a.admin", {"totp_enabled": False, "totp_secret": None})
+check("2FA spaeter abgeschaltet: KEIN alter Hinweis taucht wieder auf",
+      hinweise("a.admin") == [], str(hinweise("a.admin")))
 
 print("\nAnwesenheitsliste")
 tab = [n for n in baum.body if isinstance(n, ast.Assign) and any(

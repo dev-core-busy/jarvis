@@ -15,7 +15,8 @@ ZUSAGEN (Auftrag des Betreibers 2026-12-03):
       argumente ohne Geheimnis; ausserhalb eines Laufs nur mit Pflicht/Vorgabe;
       ausgeschaltet BYTE-GLEICH (dieselben Objekte gehen durch); Maskieren
       scheitert -> kein Aufruf (fail-closed); Namenserkennung faellt aus ->
-      Luecke im Bericht, Regeln wirken weiter; Geltung "extern" laesst interne
+      bei internem Ziel Luecke im Bericht, Regeln wirken weiter, bei externem
+      oder unbekanntem Ziel KEIN Aufruf; Geltung "extern" laesst interne
       Ziele unmaskiert.
   [5] Forensik: verschluesselt, aufdeckbar, Frist, im sensiblen Lauf nichts.
   [6] Jira-Rueckfrage (wirkung.py): Hinweis in der Karte, "ausgeblendet"
@@ -289,6 +290,118 @@ class Attrappe:
 Attrappe.generate_response = A.umhuellen(Attrappe.generate_response)
 
 
+async def ausfall_extern(LS):
+    """Restliste 2026-12-14: ohne Namenserkennung kein Klarname an ein externes Modell."""
+    alt, alt_h = LS.ziel_intern, HELFER[0]
+    ziel = {"intern": False}
+
+    def ziel_intern(k, a, profile=None):
+        if ziel["intern"] is None:
+            raise RuntimeError("Einstufung kaputt")
+        return ziel["intern"], "test"
+
+    async def ruf(p, text, bild=False):
+        """Fehlertext des Aufrufs oder None."""
+        try:
+            await p.generate_response(model="m", system_prompt=text, contents=[], tools=[])
+        except A.AnonymFehler as e:
+            return str(e)
+        return None
+    LS.ziel_intern = ziel_intern
+    A.erkennung_vergessen()
+    try:
+        for fall, wert, fehler in (("extern", False, RuntimeError("Paket fehlt")),
+                                   ("extern, Fristablauf", False, asyncio.TimeoutError()),
+                                   ("Standort unbekannt", None, RuntimeError("Paket fehlt"))):
+            ziel["intern"], HELFER[0] = wert, _Helfer(fehler=fehler)
+            p = Attrappe()
+            with A.lauf(True):
+                f = await ruf(p, "Frage zu Anna Schulz")
+                b = A.bericht()
+            check(f == A.NAMEN_FEHLEN and not p.gesehen, f"Ausfall, {fall}: kein Modellaufruf, klarer Satz", f)
+            check(b and "namen" in b["luecken"], f"Ausfall, {fall}: Bericht nennt die Luecke", b)
+
+        # Zu wenige Ergebnisse sind ein Ausfall, kein stilles "nichts gefunden".
+        ziel["intern"], HELFER[0] = False, _Helfer()
+
+        async def leer(auftrag, frist=None):
+            return {"ok": True, "treffer": []}
+        HELFER[0].anfrage = leer
+        p = Attrappe()
+        with A.lauf(True):
+            f = await ruf(p, "Kurz zu Anna Schulz")
+        check(f and not p.gesehen, "Antwort ohne Ergebnisse gilt als Ausfall", f)
+
+        # Wiederholung im selben Lauf: der Laufspeicher macht den Text nicht "geprueft".
+        HELFER[0] = _Helfer(fehler=RuntimeError("Paket fehlt"))
+        p = Attrappe()
+        with A.lauf(True):
+            await ruf(p, "Noch einmal Anna Schulz")
+            f2 = await ruf(p, "Noch einmal Anna Schulz")
+            check(f2 and not p.gesehen, "zweiter Versuch im selben Lauf: wieder kein Aufruf", f2)
+            HELFER[0] = _Helfer()
+            f3 = await ruf(p, "Noch einmal Anna Schulz")
+            check(f3 is None and len(p.gesehen) == 1 and "Anna Schulz" not in p.gesehen[0]["system_prompt"],
+                  "ist sie wieder da: Aufruf geht maskiert hinaus", (f3, p.gesehen))
+
+        # Erst intern (Luecke geduldet), dann extern: derselbe Text wird nachgeprueft.
+        ziel["intern"], HELFER[0] = True, _Helfer(fehler=RuntimeError("Paket fehlt"))
+        p = Attrappe()
+        with A.lauf(True):
+            check(await ruf(p, "Akte Anna Schulz") is None and len(p.gesehen) == 1,
+                  "Positivkontrolle: intern laeuft trotz Luecke weiter")
+            ziel["intern"] = False
+            f = await ruf(p, "Akte Anna Schulz")
+            check(f and len(p.gesehen) == 1, "danach extern: kein Aufruf aus dem Laufspeicher", f)
+            HELFER[0] = _Helfer()
+            await ruf(p, "Akte Anna Schulz")
+            check(len(p.gesehen) == 2 and "Anna Schulz" not in p.gesehen[1]["system_prompt"],
+                  "danach extern, Erkennung wieder da: neu erkannt und maskiert", p.gesehen[1:])
+            HELFER[0].auftraege.clear()
+            A.erkennung_vergessen()      # sonst antwortet der Speicher ueber Laeufe
+            await ruf(p, "Akte Anna Schulz")
+            check(len(p.gesehen) == 3 and not HELFER[0].auftraege, "nachgeholt heisst geprueft: kein weiterer Aufruf")
+
+        # Kategorie Person abgewaehlt: Namen sind gar nicht verlangt.
+        skill(True, kategorien="finanz")
+        HELFER[0] = _Helfer(fehler=RuntimeError("Paket fehlt"))
+        p = Attrappe()
+        with A.lauf(True):
+            check(await ruf(p, "Ohne Namen " + IBAN) is None and len(p.gesehen) == 1,
+                  "Personen abgewaehlt: kein Abbruch")
+        # Zusatzstufe faellt aus, Grunderkennung laeuft: kein Abbruch.
+        skill(True, llm_nachpruefung=True)
+        HELFER[0] = _Helfer()
+        alt_l = A._llm_namen
+
+        async def kaputt(*a):
+            raise RuntimeError("Nachpruefer weg")
+        A._llm_namen = kaputt
+        try:
+            p = Attrappe()
+            with A.lauf(True):
+                f = await ruf(p, "Zusatz fuer Anna Schulz")
+                b = A.bericht()
+            check(f is None and len(p.gesehen) == 1 and "Anna Schulz" not in p.gesehen[0]["system_prompt"]
+                  and "llm" in b["luecken"], "nur eine Zusatzstufe faellt aus: Aufruf geht maskiert hinaus", (f, b))
+        finally:
+            A._llm_namen = alt_l
+        # Der Agent reicht den Satz unveraendert durch.
+        fn = next((n for n in ast.parse((ROOT / "backend/agent.py").read_text(encoding="utf-8")).body
+                   if isinstance(n, ast.FunctionDef) and n.name == "_friendly_api_error"), None)
+        ns = {}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "agent.py", "exec"), ns)
+        try:
+            satz = ns["_friendly_api_error"](A.AnonymFehler(A.NAMEN_FEHLEN))
+        except NameError as e:           # lief in die Anbieter-Muster weiter
+            satz = repr(e)
+        check(satz == "🔒 " + A.NAMEN_FEHLEN, "der Agent zeigt den Satz unveraendert", satz)
+    finally:
+        LS.ziel_intern, HELFER[0] = alt, alt_h
+        A.erkennung_vergessen()
+        skill(True)
+
+
 def verlauf():
     return [
         gt.Content(role="user", parts=[gt.Part.from_text(text="Schreib Anna Schulz wegen IBAN " + IBAN)]),
@@ -399,10 +512,11 @@ async def ablauf_huelle():
     finally:
         LS.ziel_intern = alt
 
-    # Namenserkennung faellt aus: Luecke, Regeln wirken weiter.
+    # Namenserkennung faellt aus, Ziel intern: Luecke, Regeln wirken weiter.
     skill(True)
     alt_h = HELFER[0]
     HELFER[0] = _Helfer(fehler=RuntimeError("Paket fehlt"))
+    LS.ziel_intern = lambda k, a, profile=None: (True, "test")
     try:
         p8 = Attrappe()
         with A.lauf(True):
@@ -412,6 +526,8 @@ async def ablauf_huelle():
         check(b8 and "namen" in b8["luecken"], "Ausfall wird im Bericht genannt", b8)
     finally:
         HELFER[0] = alt_h
+        LS.ziel_intern = alt
+    await ausfall_extern(LS)
 
     # Maskieren scheitert: KEIN Aufruf.
     alt_f = R.finden

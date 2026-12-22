@@ -6730,7 +6730,7 @@ _I18N.fr = {
     "anadm.llm": "Le modèle d’IA interne recherche aussi des noms (un appel de modèle supplémentaire par message)",
     "anadm.faehig_laeuft": "Vérification de la détection …",
     "anadm.faehig_namen_ok": "Reconnaissance des noms prête.",
-    "anadm.faehig_namen_fehlt": "Reconnaissance des noms NON disponible – les noms ne sont détectés que par les formules d’appel.",
+    "anadm.faehig_namen_fehlt": "Reconnaissance des noms NON disponible – les noms ne sont détectés que par les formules d’appel. Les demandes aux modèles d’IA externes ne sont donc pas envoyées.",
     "anadm.faehig_gliner_ok": "Reconnaissance renforcée des noms installée.",
     "anadm.faehig_gliner_fehlt": "Reconnaissance renforcée des noms non installée.",
     "anadm.faehig_fehler": "Impossible de vérifier la détection : {e}",

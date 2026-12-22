@@ -2190,11 +2190,25 @@ check("keine Lücke gemeldet", _l25 == set(), _l25)
 # 2026-12-10) wuerde dieses Ergebnis liefern und die Namenserkennung gar nicht
 # fragen. Gemessen werden soll aber der Ausfall der Stufe.
 _an.erkennung_vergessen()
+
+
+async def _laden25(key, _):
+    return _t25
 HelferAttrappe.aus = True
 try:
-    _m25b, _l25b = asyncio.run(la.ticket_maskieren(_t25))
+    _ziel_alt = _an.ziel_extern
+    _an.ziel_extern = lambda provider: provider != "intern"
+    _m25b, _l25b = asyncio.run(la.ticket_maskieren(_t25, "intern"))
+    _e25x = wirft(asyncio.run, la.ticket_maskieren(_t25, "extern"))
+    _p25x = ProviderAttrappe()
+    _e25y = wirft(asyncio.run, la.ticket_analysieren(f"{BEREICH}-9925", _p25x, "m", _laden25))
 finally:
     HelferAttrappe.aus = False
+    _an.ziel_extern = _ziel_alt
+check("⚠ ohne Namenserkennung an ein externes Modell: Fehler, das Ticket bleibt offen",
+      isinstance(_e25x, _an.AnonymFehler), _e25x)
+check("⚠ das gilt im echten Weg: kein Modellaufruf",
+      isinstance(_e25y, _an.AnonymFehler) and not _p25x.aufrufe, (_e25y, len(_p25x.aufrufe)))
 _mt25b = json.dumps(_m25b, ensure_ascii=False)
 check("⚠ ohne Namenserkennung: Lücke gemeldet, Regeln und Ticketnamen greifen trotzdem",
       "namen" in _l25b and GEHEIM25 not in _mt25b and "Testhausen" not in _mt25b, (_l25b, _mt25b))
@@ -2246,7 +2260,7 @@ finally:
 
 # Fail-closed: scheitert das Maskieren, geht das Ticket NICHT unmaskiert hinaus.
 _orig_mask = la.ticket_maskieren
-async def _mask_kaputt(t):
+async def _mask_kaputt(t, provider=None):
     raise RuntimeError("Maskieren gescheitert")
 la.ticket_maskieren = _mask_kaputt
 _p25c = ProviderAttrappe()

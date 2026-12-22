@@ -135,6 +135,13 @@ class AnonymFehler(RuntimeError):
     """Maskieren gescheitert – der Aufruf geht NICHT unmaskiert hinaus."""
 
 
+NAMEN_FEHLEN = (
+    "Die Namenserkennung des Anonymisierers ist gerade nicht verfügbar. Damit keine "
+    "Klarnamen an ein externes KI-Modell gehen, wurde die Anfrage nicht gesendet. "
+    "Bitte gleich noch einmal versuchen oder ein internes KI-Modell wählen."
+)
+
+
 # ── Einstellungen ──────────────────────────────────────────────────────────
 
 def _wahr(w) -> bool:
@@ -220,6 +227,10 @@ class Tresor:
     namensteile: set = field(default_factory=set)
     zurueck: dict = field(default_factory=dict)
     luecken: set = field(default_factory=set)
+    # Hashes der Texte im ``cache``, die OHNE Namenserkennung geprueft sind (sie
+    # fiel bei einem internen Ziel aus). Fuer ein externes Ziel zaehlen sie als
+    # ungeprueft – sonst ginge der Klarname beim naechsten Aufruf doch hinaus.
+    ohne_namen: set = field(default_factory=set)
     # Kategorie "kontakt" eingeschaltet: Datum neben einem Namen wird beim
     # Maskieren als Geburtsdatum erkannt (gesetzt von ``erkennen``).
     datum_neben_namen: bool = False
@@ -483,12 +494,37 @@ async def _llm_namen(texte: list, tresor: Tresor) -> list:
     return raus
 
 
+def ziel_extern(provider) -> bool:
+    """Liegt das Ziel dieses Providers ausserhalb? Unbekannt gilt als extern."""
+    try:
+        from backend import llm_standort  # noqa: PLC0415
+        kennung, adresse = provider._standort_ziel()
+        return not llm_standort.ziel_intern(kennung, adresse)[0]
+    except Exception:  # noqa: BLE001
+        return True
+
+
+async def _namen_pflicht(cfg: dict) -> bool:
+    """Darf dieser Aufruf nicht ohne Namenserkennung hinaus? ``cfg["ziel_extern"]``
+    setzt, wer ein Modell ruft (Huelle, Loesungsarchiv). Gefragt wird nur im
+    Ausfall, und im Thread: die Einstufung kann DNS brauchen."""
+    f = cfg.get("ziel_extern")
+    return bool(f) and bool(await asyncio.to_thread(f))
+
+
 async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
     """Texthash -> Treffer (bereinigt). Nach der Rueckkehr steht JEDER Text aus
     ``texte`` in ``tresor.cache`` – auch wenn der Laufspeicher dafuer geleert
     werden musste (bis 2026-12-10 leerte er sich mitten im Stapel, und schon
-    erkannte Texte desselben Stapels gingen ohne Treffer in die Ersetzung)."""
+    erkannte Texte desselben Stapels gingen ohne Treffer in die Ersetzung).
+
+    Faellt die Namenserkennung aus, nennt der Bericht die Luecke; geht der Text
+    an ein EXTERNES Modell, wirft es stattdessen ``AnonymFehler`` (Restliste
+    2026-12-14: Klarnamen gingen dann mit). Die Zusatzstufen (GLiNER,
+    Nachpruefung) brechen nichts ab."""
     kats = cfg["kategorien"]
+    mit_namen = "person" in kats and cfg.get("namen_erkennung", True) is not False
+    nachholen = mit_namen and bool(tresor.ohne_namen) and await _namen_pflicht(cfg)
     tresor.datum_neben_namen = "kontakt" in kats
     merken = not _sensibel_aktiv()
     abdruck = _abdruck(cfg) if merken else ""
@@ -498,7 +534,7 @@ async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
         h = _schluessel(t)
         if h in stapel:
             continue
-        if h in tresor.cache:
+        if h in tresor.cache and not (nachholen and h in tresor.ohne_namen):
             stapel[h] = tresor.cache[h]
             continue
         gemerkt = _ERKANNT.get((abdruck, h)) if merken else None
@@ -516,17 +552,24 @@ async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
         funde = await asyncio.to_thread(lambda: {t: regeln.finden(t, kats) for t in neu})
 
         # ``namen_erkennung=False``: nur Regeln (fester Prompt-Anfang, s. _vertraut).
-        if "person" in kats and cfg.get("namen_erkennung", True) is not False:
+        if mit_namen:
             try:
                 antw = await _helfer().anfrage({"op": "pii", "texte": neu, "arten": ["PERSON"]},
                                                frist=HELFER_FRIST_S)
-                for t, f in zip(neu, antw.get("treffer") or []):
+                treffer = antw.get("treffer") or []
+                if len(treffer) != len(neu):     # sonst blieben Texte still ungeprueft
+                    raise RuntimeError(f"{len(treffer)} Ergebnisse fuer {len(neu)} Texte")
+                for t, f in zip(neu, treffer):
                     funde[t] += _person_treffer(t, f)
+                tresor.ohne_namen.difference_update(_schluessel(t) for t in neu)
             except Exception as e:  # noqa: BLE001
                 luecke = True
                 tresor.luecken.add("namen")
                 print(f"[Anonymisierer] Namenserkennung nicht verfuegbar: {type(e).__name__}: "
                       f"{str(e)[:160]}", flush=True)
+                if await _namen_pflicht(cfg):
+                    raise AnonymFehler(NAMEN_FEHLEN) from e
+                tresor.ohne_namen.update(_schluessel(t) for t in neu)
             if cfg.get("gliner"):
                 try:
                     # Nur aus dem geprueften Katalog und erst, wenn es abgelegt ist (Mythos P17);
@@ -736,15 +779,9 @@ def _plan(provider) -> tuple | None:
         if not (cfg["pflicht"] or cfg["vorgabe_chat"]):
             return None
         tresor = Tresor()
-    if cfg["geltung"] == "extern":
-        try:
-            from backend import llm_standort  # noqa: PLC0415
-            kennung, adresse = provider._standort_ziel()
-            if llm_standort.ziel_intern(kennung, adresse)[0]:
-                return None
-        except Exception:  # noqa: BLE001
-            pass  # Einstufung unbekannt -> wie extern behandeln (maskieren)
-    return lf, tresor, cfg
+    if cfg["geltung"] == "extern" and not ziel_extern(provider):
+        return None
+    return lf, tresor, dict(cfg, ziel_extern=functools.partial(ziel_extern, provider))
 
 
 def _antwort_demaskieren(resp, tresor: Tresor):
@@ -786,6 +823,8 @@ def umhuellen(original):
                 if isinstance(sp, str):
                     ba.arguments["system_prompt"] = (await system_prompt_maskieren(sp, cfg, tresor)
                                                      + SYSTEM_HINWEIS)
+        except AnonymFehler:
+            raise                   # traegt schon den Satz fuer den Benutzer
         except Exception as e:  # noqa: BLE001
             print(f"[Anonymisierer] Maskieren fehlgeschlagen: {type(e).__name__}: {e}", flush=True)
             raise AnonymFehler("Anonymisierung fehlgeschlagen – die Anfrage wurde nicht an das "

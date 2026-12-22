@@ -12,6 +12,10 @@ Je Probe GENAU EINE Ersetzung an EINER Stelle (Anker muss genau einmal stehen,
 sonst "???" und Exit 1). Erwartet wird Exit 1 (Befund) – ein Absturz zaehlt
 nicht als Biss (Exit 2 oder fehlende Bilanz ist "ZAHN?").
 
+Parallel (``GEGEN_ANON_PARALLEL``, Vorgabe 4), Teillauf
+``GEGEN_ANON_NUR=teil1,teil2`` (Namensteile). Quelltexte kommen aus der Kopie vom
+Start – waehrend des Laufs darf im Arbeitsbaum weitergearbeitet werden.
+
 Exit 0 = alle Proben beissen, 1 = mindestens eine nicht, 2 = konnte nicht laufen
 """
 
@@ -27,6 +31,7 @@ import shutil  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
 import tempfile  # noqa: E402
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 HIER = Path(__file__).resolve().parent
@@ -73,8 +78,28 @@ PROBEN = [
     ("Ausfall der Namenserkennung verschwiegen", "backend/anonymisierer.py",
      "            tresor.luecken.add(\"namen\")\n", "            pass\n", "py"),
     ("Geltung 'extern' ignoriert", "backend/anonymisierer.py",
-     "            if llm_standort.ziel_intern(kennung, adresse)[0]:\n                return None\n",
-     "            if llm_standort.ziel_intern(kennung, adresse)[0]:\n                pass\n", "py"),
+     "    if cfg[\"geltung\"] == \"extern\" and not ziel_extern(provider):\n",
+     "    if False:\n", "py"),
+    ("Ausfall: extern laeuft trotzdem weiter", "backend/anonymisierer.py",
+     "                    raise AnonymFehler(NAMEN_FEHLEN) from e\n", "                    pass\n", "py"),
+    ("Ausfall: Huelle nennt das Ziel nicht", "backend/anonymisierer.py",
+     "dict(cfg, ziel_extern=functools.partial(ziel_extern, provider))", "cfg", "py"),
+    ("Ausfall: unbekannter Standort gilt als intern", "backend/anonymisierer.py",
+     "        return not llm_standort.ziel_intern(kennung, adresse)[0]\n    except Exception:  # noqa: BLE001\n        return True\n",
+     "        return not llm_standort.ziel_intern(kennung, adresse)[0]\n    except Exception:  # noqa: BLE001\n        return False\n", "py"),
+    ("Ausfall: Laufspeicher gilt extern als geprueft", "backend/anonymisierer.py",
+     "        if h in tresor.cache and not (nachholen and h in tresor.ohne_namen):\n",
+     "        if h in tresor.cache:\n", "py"),
+    ("Ausfall: ungepruefte Texte nicht vermerkt", "backend/anonymisierer.py",
+     "                tresor.ohne_namen.update(_schluessel(t) for t in neu)\n", "", "py"),
+    ("Ausfall: Vermerk wird nie geloescht", "backend/anonymisierer.py",
+     "                tresor.ohne_namen.difference_update(_schluessel(t) for t in neu)\n", "", "py"),
+    ("Ausfall: fehlende Ergebnisse unbemerkt", "backend/anonymisierer.py",
+     "                if len(treffer) != len(neu): ", "                if False: ", "py"),
+    ("Ausfall: allgemeiner Satz statt Grund", "backend/anonymisierer.py",
+     "        except AnonymFehler:\n            raise ", "        except ZeroDivisionError:\n            raise ", "py"),
+    ("Agent deutet den Satz um", "backend/agent.py",
+     "in (\"ExternGesperrt\", \"AnonymFehler\")", "in (\"ExternGesperrt\",)", "py"),
     ("Forensik im sensiblen Lauf abgelegt", "backend/anonym_forensik.py",
      "    if _sensibel() or not zuordnung:\n", "    if not zuordnung:\n", "py"),
     ("Forensik im Klartext", "backend/anonym_forensik.py",
@@ -283,8 +308,8 @@ PROBEN = [
      "        i = ende - ueberlapp\n", "        i = ende\n", "py"),
     # Fester Prompt-Anfang nur per Regeln (ECHT 2026-12-10).
     ("Fest: Namenserkennung laeuft trotzdem", "backend/anonymisierer.py",
-     '        if "person" in kats and cfg.get("namen_erkennung", True) is not False:\n',
-     '        if "person" in kats:\n', "py"),
+     "    mit_namen = \"person\" in kats and cfg.get(\"namen_erkennung\", True) is not False\n",
+     "    mit_namen = \"person\" in kats\n", "py"),
     ("Fest: Anfang nicht auf Gleichheit geprueft", "backend/anonymisierer.py",
      "    if not fest or not sp.startswith(fest):\n", "    if not fest:\n", "py"),
     ("Fest: vor dem Rest maskiert (Vault leer)", "backend/anonymisierer.py",
@@ -345,24 +370,32 @@ def main() -> int:
                 print(f"ABBRUCH: Basislauf ({art}) nicht gruen (Exit {rc}, {fails} FAIL)")
                 return 2
         print("Basislauf gruen (py + js).\n")
-        treffer = 0
-        for name, rel, alt, neu, art in PROBEN:
-            text = (ROOT / rel).read_text(encoding="utf-8")
+        nur = [x.strip().lower() for x in os.environ.get("GEGEN_ANON_NUR", "").split(",") if x.strip()]
+        proben = [p for p in PROBEN if not nur or any(x in p[0].lower() for x in nur)]
+
+        def probe(nr: int, name: str, rel: str, alt: str, neu: str, art: str) -> tuple:
+            text = (basis / rel).read_text(encoding="utf-8")
             if text.count(alt) != 1:
-                print(f"  ???  {name} – Anker {text.count(alt)}x gefunden")
-                continue
-            wurzel = Path(tmp) / "probe"
-            if wurzel.exists():
-                shutil.rmtree(wurzel)
+                return False, f"  ???  {name} – Anker {text.count(alt)}x gefunden"
+            wurzel = Path(tmp) / f"probe{nr}"
             shutil.copytree(basis, wurzel)
-            (wurzel / rel).write_text(text.replace(alt, neu), encoding="utf-8")
-            rc, bil, fails = lauf(wurzel, art)
+            try:
+                (wurzel / rel).write_text(text.replace(alt, neu), encoding="utf-8")
+                rc, bil, fails = lauf(wurzel, art)
+            finally:
+                shutil.rmtree(wurzel, ignore_errors=True)
             biss = rc == 1 and bil and fails >= 1
-            treffer += biss
-            print(f"  {'OK  ' if biss else 'ZAHN'} {name:<52} Exit {rc}, {fails} FAIL"
-                  + ("" if bil else " (ohne Bilanz)"))
-    print(f"\n{treffer}/{len(PROBEN)} Proben beissen")
-    return 0 if treffer == len(PROBEN) else 1
+            return biss, (f"  {'OK  ' if biss else 'ZAHN'} {name:<52} Exit {rc}, {fails} FAIL"
+                          + ("" if bil else " (ohne Bilanz)"))
+
+        treffer = 0
+        parallel = max(1, int(os.environ.get("GEGEN_ANON_PARALLEL", "4") or 1))
+        with ThreadPoolExecutor(parallel) as pool:
+            for biss, zeile in pool.map(lambda x: probe(x[0], *x[1]), enumerate(proben)):
+                treffer += biss
+                print(zeile, flush=True)
+    print(f"\n{treffer}/{len(proben)} Proben beissen")
+    return 0 if proben and treffer == len(proben) else 1
 
 
 if __name__ == "__main__":

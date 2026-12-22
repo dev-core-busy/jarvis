@@ -1194,16 +1194,19 @@ def _anonym_cfg(**aenderung) -> dict:
     return cfg
 
 
-async def ticket_maskieren(t: dict) -> tuple[dict, set]:
+async def ticket_maskieren(t: dict, provider=None) -> tuple[dict, set]:
     """Das Ticket fuer das Modell: (maskierte Kopie, ausgefallene Stufen).
 
     Die Namen von Melder, Bearbeiter und Kommentarschreibern stehen VORAB im
     Vault – sie werden damit auch dort ersetzt, wo die Namenserkennung sie nicht
     faende ("Schulz hat zurueckgerufen"). Ein zweiter Durchgang setzt die Namen,
-    die erst spaeter im Ticket erkannt wurden, auch in den frueheren Feldern ein."""
+    die erst spaeter im Ticket erkannt wurden, auch in den frueheren Feldern ein.
+
+    ``provider``: wohin das Ticket geht. Bei einem externen Modell (oder ohne
+    Angabe) wirft ein Ausfall der Namenserkennung – das Ticket bleibt offen."""
     from backend import anonymisierer as an
     from backend import loesungsarchiv_filter as filter_
-    cfg = _anonym_cfg()
+    cfg = _anonym_cfg(ziel_extern=lambda: an.ziel_extern(provider))
     tresor = an.Tresor()
     for vor, nach in filter_.namen_aus([t.get("melder"), t.get("bearbeiter"),
                                         *(k.get("autor") for k in t.get("kommentare") or [])]):
@@ -1811,7 +1814,7 @@ async def ticket_analysieren(key: str, provider, modell: str, laden=None,
     # ⚠ Das Modell sieht NUR die maskierte Fassung; ``t`` selbst bleibt fuer
     # Link und Namensliste unveraendert. Scheitert das Maskieren, wirft es –
     # das Ticket bleibt offen, es geht nie unmaskiert hinaus.
-    t_modell, luecken = await ticket_maskieren(t)
+    t_modell, luecken = await ticket_maskieren(t, provider)
     z.luecken |= luecken
     auftrag = auftrag_analyse(jira_assist._ticket_text(t_modell, kennung))
     z.prompt_zeichen += len(auftrag)

@@ -71,7 +71,7 @@ PROBEN = [
     ("Rumpf: Ankuendigung nicht geprueft", MAIN,
      "    if angekuendigt > grenze:\n", "    if False:\n"),
     ("Rumpf: gelesene Menge nicht gezaehlt", MAIN,
-     "        if n > grenze:\n            raise HTTPException(413", "        if False:\n            raise HTTPException(413"),
+     "        if n > grenze:\n            raise _RumpfZuGross(413", "        if False:\n            raise _RumpfZuGross(413"),
     ("Verlauf anhaengen ohne Rumpfgrenze", MAIN,
      '    body = await _json_objekt(request, VERLAUF_RUMPF_MAX)\n    msg = body.get("message")',
      '    body = await _json_objekt(request)\n    msg = body.get("message")'),

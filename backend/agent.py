@@ -44,9 +44,9 @@ def _headless_herkunft(agent, actor) -> dict:
 
 def _friendly_api_error(exc: Exception) -> str:
     """Wandelt rohe API-Fehler in verständliche Meldungen um."""
-    # Riegel "sensible Daten": der Text ist schon fuer den Benutzer geschrieben,
-    # und die Anbieter-Muster unten duerften ihn nicht umdeuten.
-    if type(exc).__name__ == "ExternGesperrt":
+    # Riegel "sensible Daten" und Anonymisierer: der Text ist schon fuer den
+    # Benutzer geschrieben, die Anbieter-Muster unten duerften ihn nicht umdeuten.
+    if type(exc).__name__ in ("ExternGesperrt", "AnonymFehler"):
         return "🔒 " + str(exc)
     raw = str(exc)
     _type = type(exc).__name__

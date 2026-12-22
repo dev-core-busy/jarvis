@@ -6731,7 +6731,7 @@ _I18N.nl = {
     "anadm.llm": "Intern AI-model controleert extra op namen (één extra modelaanroep per bericht)",
     "anadm.faehig_laeuft": "Herkenning wordt gecontroleerd …",
     "anadm.faehig_namen_ok": "Naamherkenning gereed.",
-    "anadm.faehig_namen_fehlt": "Naamherkenning NIET beschikbaar – namen worden alleen via aanspreekvormen herkend.",
+    "anadm.faehig_namen_fehlt": "Naamherkenning NIET beschikbaar – namen worden alleen via aanspreekvormen herkend. Verzoeken aan externe AI-modellen worden daarom niet verzonden.",
     "anadm.faehig_gliner_ok": "Versterkte naamherkenning geïnstalleerd.",
     "anadm.faehig_gliner_fehlt": "Versterkte naamherkenning niet geïnstalleerd.",
     "anadm.faehig_fehler": "Herkenning niet te controleren: {e}",

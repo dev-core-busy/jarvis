@@ -21,6 +21,7 @@ import base64
 import io
 import json
 import re
+import secrets
 import ssl
 import subprocess
 import sys
@@ -166,6 +167,7 @@ async def chat(token: str):
         async with websockets.connect("wss://127.0.0.1/ws", ssl=ktx, max_size=None) as ws:
             await ws.send(json.dumps({
                 "type": "task", "token": token, "lang": "de", "bestaetigung": True, "anonym": anonym,
+                "session_id": "live-anon-" + secrets.token_hex(6),
                 "text": "Erstelle aus der angehängten Meldung eine Word-Datei meldung.docx, die den Text der "
                         "Meldung vollständig und wörtlich enthält, auch den Namen. Sonst nichts.",
                 "attachments": [{"name": "meldung.txt", "mime_type": "text/plain", "data": inhalt}]}))

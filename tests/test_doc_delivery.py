@@ -177,6 +177,9 @@ class DokStub:
     def register(self, name, benutzer):
         self.eintraege.append((name, benutzer))
 
+    def ausgabe_merken(self, name):
+        self.ausgegeben = getattr(self, "ausgegeben", []) + [name]
+
     def may_access(self, fname, username, is_admin=False):
         """Signatur und Regel wie ``backend/documents.py::may_access``: Admins
         immer, sonst nur der (zuletzt) eingetragene Ersteller, fail-closed."""
@@ -282,11 +285,12 @@ from backend import sensibel as _SENS_ECHT  # noqa: E402
 # "ohne Fund" – die Probedateien sind keine echten Dokumente.
 class _AnonExportStub:
     aufrufe: list = []
+    kopie = ""          # Name der Kopie, wenn eine aeltere Datei ersetzt wurde
 
     @staticmethod
     async def ausliefern(pfad, name):
         _AnonExportStub.aufrufe.append((str(pfad), name))
-        return types.SimpleNamespace(freigegeben=True, text="")
+        return types.SimpleNamespace(freigegeben=True, text="", datei=_AnonExportStub.kopie)
 
 
 def _anon_export_stellen():
@@ -391,6 +395,15 @@ def main() -> int:
                url is not None and (docs / url).read_text(encoding="utf-8").startswith("plz;ort"))
         pruefe("Eigentuemer vermerkt",
                dok.eintraege and dok.eintraege[-1][1] == "firma\\l.platz", str(dok.eintraege))
+        pruefe("als ausgegeben vermerkt", bool(url) and url in getattr(dok, "ausgegeben", []))
+        # Aeltere Datei: hinaus geht die anonymisierte KOPIE, nicht das Original.
+        _AnonExportStub.kopie = "f" * 32 + "__kopie.csv"
+        s_k = AgentStub(EXT)
+        asyncio.run(deliver(s_k, None, f"/api/documents/{url}", set(), "firma\\l.platz", jetzt))
+        _AnonExportStub.kopie = ""
+        pruefe("Chip zeigt auf die Kopie, nicht auf das Original",
+               chip_url(s_k.gesendet) == "f" * 32 + "__kopie.csv"
+               and not any(str(url) in str(m) for m in s_k.gesendet), str(s_k.gesendet))
         sichtbar = clean(stub, antwort)
         pruefe("im Anzeigetext steht KEIN /tmp-Pfad mehr", "/tmp/" not in sichtbar, repr(sichtbar))
         pruefe("kein Dateiname-Fragment uebrig", ".csv" not in sichtbar, repr(sichtbar))

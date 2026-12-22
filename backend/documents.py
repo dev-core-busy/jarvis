@@ -152,6 +152,38 @@ def register(fname: str, username: str) -> bool:
         return _save(data)
 
 
+def _stand(fname: str) -> list | None:
+    try:
+        st = (DOCS_DIR / fname).stat()
+        return [st.st_mtime_ns, st.st_size]
+    except OSError:
+        return None
+
+
+def ausgabe_merken(fname: str) -> bool:
+    """Vermerkt, dass die Datei in GENAU diesem Stand beim Benutzer ist (nach
+    ``register``). ``anonym_export`` fasst sie dann nicht mehr an."""
+    fname = os.path.basename(fname or "")
+    stand = _stand(fname)
+    with _lock:
+        data = _load()
+        eintrag = data.get(fname)
+        if stand is None or not isinstance(eintrag, dict):
+            return False
+        if eintrag.get("ausgegeben") == stand:
+            return True
+        eintrag["ausgegeben"] = stand
+        return _save(data)
+
+
+def ausgegeben(fname: str) -> bool:
+    """War die Datei in ihrem heutigen Stand schon einmal beim Benutzer?"""
+    fname = os.path.basename(fname or "")
+    eintrag = _load().get(fname)
+    stand = _stand(fname)
+    return stand is not None and isinstance(eintrag, dict) and eintrag.get("ausgegeben") == stand
+
+
 def register_upload(fname: str, username: str) -> bool:
     """Vermerkt den Eigentuemer einer ROH-Datei (hochgeladener Chat-Anhang).
 

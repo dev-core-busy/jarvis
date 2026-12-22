@@ -8115,12 +8115,17 @@ KRITISCH – Ausfuehrungs-Regeln:
                     await self._send_status(ws, _hinweis.text, highlight=True, persist=True)
                 if not _hinweis.freigegeben:
                     return
+                if _hinweis.datei:
+                    # Aeltere Datei: die anonymisierte KOPIE geht hinaus.
+                    url = f"/api/documents/{_hinweis.datei}"
+                    delivered.add(str((docs_dir / _hinweis.datei).resolve()))
             # Bilder inline im Chat anzeigen (Frontend rendert ![..](/api/documents/..)
             # als <img>) PLUS Download-Chip, alles andere nur als Download-Chip.
             # Vorher: Datei an den Ersteller binden – ohne Eintrag ist sie nur fuer
             # Admins ladbar (backend/documents.py, fail-closed).
             try:
                 _documents.register(url.rsplit("/", 1)[-1], _owner)
+                _documents.ausgabe_merken(url.rsplit("/", 1)[-1])
             except Exception as e:
                 _log(f"Eigentuemer-Eintrag fehlgeschlagen fuer {url}: {e}")
             # Sensibler Lauf (backend/sensibel.py): diese Ablage ist ein

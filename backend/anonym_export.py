@@ -28,6 +28,7 @@ import html
 import io
 import json
 import re
+import secrets
 import tempfile
 import zipfile
 from dataclasses import dataclass, field
@@ -77,6 +78,8 @@ class Ergebnis:
 class Hinweis:
     freigegeben: bool
     text: str = ""
+    # Neuer Name der Capability-Datei, wenn eine KOPIE herausgeht.
+    datei: str = ""
 
 
 # ── Textkern ───────────────────────────────────────────────────────────────
@@ -823,12 +826,22 @@ async def ausliefern(pfad: Path, name: str) -> Hinweis:
 
     ``pfad`` ist die Capability-Datei in ``data/documents``; sie wird an Ort und
     Stelle ersetzt bzw. bei Verweigerung geloescht. Die Wahl des Benutzers gilt
-    fuer alle Dateien dieses Auftrags."""
+    fuer alle Dateien dieses Auftrags.
+
+    An Ort und Stelle NUR, was dieser Auftrag erzeugt hat. WARUM (DEV
+    2026-12-22): eine Antwort nannte eine schon im Klartext gelieferte Datei
+    noch einmal – das Original beim Benutzer wurde ueberschrieben, eine
+    Ablehnung haette es geloescht. Schon Ausgegebenes bleibt, wie es ist;
+    Aelteres ohne Vermerk geht als Kopie hinaus."""
     m = anonym_ausgang.modus()
     if m == anonym_ausgang.AUS or anonym_ausgang.nichts_eingelesen():
         return Hinweis(True)
     pfad = Path(pfad)
+    from backend import documents
+    if await asyncio.to_thread(documents.ausgegeben, pfad.name):
+        return Hinweis(True)
     try:
+        aelter = _aelter_als_auftrag(pfad)
         daten = await asyncio.to_thread(pfad.read_bytes)
     except OSError:
         return Hinweis(True)          # keine Datei, nichts herauszugeben
@@ -848,30 +861,45 @@ async def ausliefern(pfad: Path, name: str) -> Hinweis:
         print(f"[Anonymisierer] Export {pfad.suffix}: auf Wunsch im Klartext", flush=True)
         return Hinweis(True)
     if wahl == "ausblenden" and erg.status == "ersetzt":
+        neu = ""
         try:
-            await asyncio.to_thread(_ersetzen, pfad, erg.daten)
+            if aelter:
+                neu = f"{secrets.token_hex(16)}__{pfad.name.split('__', 1)[-1]}"
+                await asyncio.to_thread(_ersetzen, pfad, erg.daten, pfad.with_name(neu))
+            else:
+                await asyncio.to_thread(_ersetzen, pfad, erg.daten)
         except OSError as e:
             print(f"[Anonymisierer] Export {pfad.suffix} nicht ersetzbar: {e}", flush=True)
-            await asyncio.to_thread(_loeschen, pfad)
+            if not aelter:
+                await asyncio.to_thread(_loeschen, pfad)
             return Hinweis(False, f"⚠️ {name} wurde nicht bereitgestellt: "
                                   "die anonymisierte Fassung ließ sich nicht speichern.")
         n = sum(erg.arten.values())
         print(f"[Anonymisierer] Export {pfad.suffix}: {n} Angaben ersetzt "
               f"({', '.join(sorted(erg.arten))})", flush=True)
-        return Hinweis(True, f"🔒 {name}: personenbezogene Angaben wurden anonymisiert.")
-    await asyncio.to_thread(_loeschen, pfad)
+        return Hinweis(True, f"🔒 {name}: personenbezogene Angaben wurden anonymisiert.", neu)
+    if not aelter:
+        await asyncio.to_thread(_loeschen, pfad)
     if wahl == "ausblenden":
         return Hinweis(False, f"⚠️ {name} wurde nicht bereitgestellt: die Datei lässt sich nicht "
                               f"anonymisieren ({erg.grund}).")
     return Hinweis(False, f"⚠️ {name} wurde auf Ihren Wunsch nicht bereitgestellt.")
 
 
-def _ersetzen(pfad: Path, daten: bytes) -> None:
+def _aelter_als_auftrag(pfad: Path) -> bool:
+    """Lag die Datei schon vor diesem Auftrag da? Gemessen an der ctime – die
+    mtime uebernimmt das Einsammeln von der Quelle. Ohne Lauf: ja (Kopie).
+    Die Zugabe deckt den groberen Takt der Dateizeiten."""
+    lf = anonymisierer.aktueller()
+    return lf is None or pfad.stat().st_ctime + 0.05 < lf.beginn
+
+
+def _ersetzen(pfad: Path, daten: bytes, ziel: Path | None = None) -> None:
     neu = pfad.with_name(pfad.name + ".anon")
     modus = pfad.stat().st_mode & 0o777
     neu.write_bytes(daten)
     neu.chmod(modus)
-    neu.replace(pfad)
+    neu.replace(ziel or pfad)
 
 
 def _loeschen(pfad: Path) -> None:

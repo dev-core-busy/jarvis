@@ -571,6 +571,54 @@ k = Kanal()
 (h, inhalt), = liefern(kanal=k.k, eingelesen=False, verlauf=[])
 check(b"Anna Schulz" in inhalt and not k.karten, "nichts eingelesen: unveraendert, keine Karte")
 
+# Schon Geliefertes und Aelteres (DEV 2026-12-22: das Original beim Benutzer
+# wurde von einer spaeteren Antwort ueberschrieben).
+from backend import documents as DOK  # noqa: E402
+
+
+def nochmal(vermerkt: bool, danach: bytes = b"", **kw):
+    """Datei liegt VOR dem Auftrag; Rueckgabe (Hinweis, Original, alle Dateien)."""
+    alt_dir, alt_reg = DOK.DOCS_DIR, DOK._REGISTRY
+    with tempfile.TemporaryDirectory() as tmp:
+        DOK.DOCS_DIR, DOK._REGISTRY = Path(tmp), Path(tmp) / ".owners.json"
+        try:
+            p = Path(tmp) / ("a" * 32 + "__b.txt")
+            p.write_bytes(b"Anna Schulz rief an")
+            if vermerkt:
+                DOK.register(p.name, "alice")
+                if not (DOK.ausgabe_merken(p.name) and DOK.ausgegeben(p.name)):
+                    print("ABBRUCH: Ausgabe-Vermerk greift nicht"); sys.exit(2)
+            if danach:
+                p.write_bytes(danach)
+            import time
+            time.sleep(0.12)
+
+            async def tun():
+                with Gespraech(**kw):
+                    return await EX.ausliefern(p, "b.txt")
+            h = lauf(tun())
+            return h, p.read_bytes() if p.exists() else None, {
+                f.name: f.read_bytes() for f in Path(tmp).glob("*.txt")}
+        finally:
+            DOK.DOCS_DIR, DOK._REGISTRY = alt_dir, alt_reg
+
+
+k = Kanal(ausblenden=True)
+h, orig, alle = nochmal(True, kanal=k.k)
+check(h.freigegeben and not h.datei and orig == b"Anna Schulz rief an" and not k.karten,
+      "schon geliefert: unveraendert, keine Karte", (h, orig))
+k = Kanal(ausblenden=True)
+h, orig, alle = nochmal(True, danach=b"Neu: Anna Schulz rief an", kanal=k.k)
+check(len(k.karten) == 1 and h.datei and b"Schulz" not in alle.get(h.datei, b"Schulz"),
+      "nach der Lieferung geaendert: wird wieder geprueft", (h, alle))
+k = Kanal(ausblenden=True)
+h, orig, alle = nochmal(False, kanal=k.k)
+check(orig == b"Anna Schulz rief an" and re.fullmatch(r"[0-9a-f]{32}__b\.txt", h.datei or "")
+      and b"Schulz" not in alle.get(h.datei, b"Schulz"), "aeltere Datei: Kopie ersetzt, Original bleibt", (h, alle))
+k = Kanal(erlaubt=False)
+h, orig, alle = nochmal(False, kanal=k.k)
+check(not h.freigegeben and orig == b"Anna Schulz rief an", "aeltere Datei abgelehnt: Original bleibt", (h, orig))
+
 # ════════════════════════════════════════════════════════════════════════════
 print("[6] E-Mail")
 

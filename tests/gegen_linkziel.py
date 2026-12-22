@@ -203,10 +203,10 @@ PROBEN = [
                 "                    _pressWithheld = false;\n                    break;\n                }\n\n",
                 ""),
         ersetze("ai-mouse/src/AiMouse/Input/MouseGestureHook.cs",
-                "                _pressWithheld = true;\n                _start = point;",
-                "                _pressWithheld = true;\n                _start = point;\n\n"
+                "                _pressWithheld = true;\n                _durchgereicht = false;\n",
+                "                _pressWithheld = true;\n                _durchgereicht = false;\n\n"
                 "                if (TasteGehalten(Durchreichen))\n                {\n"
-                "                    _pressWithheld = false;\n                    break;\n                }"))),
+                "                    _pressWithheld = false;\n                    break;\n                }\n"))),
 
     ("Gestentaste: auch das NIEDRIGE Bit zaehlt (losgelassene Taste wirkt nach)",
      "gtaste", lambda: ersetze(

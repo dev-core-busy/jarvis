@@ -877,6 +877,8 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
     await warte(10);
     check('Rueckfrage abgelehnt -> kein POST', !s.aufrufe.some(a => a.pfad === DWZ));
     s.w.__confirm = true; s.w.__prompt = null;      // eine Code-Abfrage wuerde hier abbrechen
+    badgeNeu = 0;
+    s.w.JarvisSettingsBtn = { aktualisiere: () => { badgeNeu++; return Promise.resolve(null); } };
     D3.getElementById('sec-dienst-warn-weg').click();
     await warte(20);
     const pdw = s.aufrufe.find(a => a.pfad === DWZ);
@@ -884,6 +886,7 @@ function text(w, id) { const el = w.document.getElementById(id); return el ? el.
           && Object.keys(pdw.body || {}).length === 0, pdw && JSON.stringify(pdw.body));
     check('…Erfolgsmeldung mit Anzahl', /Warnung zurückgesetzt \(7 Zugriffe\)/.test(text(s.w, 'sec-dienst-warn-result')),
           text(s.w, 'sec-dienst-warn-result'));
+    check('…Zahnrad-Badge sofort nachgezogen', badgeNeu === 1, String(badgeNeu));
     s.w.close();
 
     s = await seite(dStand(), { [UE3]: { ok: true, eingerichtet: true, befunde: [], quittiert: {} } });

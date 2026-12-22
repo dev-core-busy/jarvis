@@ -142,8 +142,8 @@ def p_jira_addon_unterstrich():
 def p_toter_eintrag():
     """Ein Eintrag, den keine Route erzeugt – nur die Gegenrichtung sieht ihn."""
     ersetze("backend/main.py",
-            '    "confluence-addon": "Confluence",\n}',
-            '    "confluence-addon": "Confluence",\n    "gibtsnicht": "Nirgendwo",\n}')
+            '    "wissensgraph": "Wissensgraph",\n}',
+            '    "wissensgraph": "Wissensgraph",\n    "gibtsnicht": "Nirgendwo",\n}')
 
 
 def p_eintrag_fehlt():

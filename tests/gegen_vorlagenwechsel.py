@@ -239,7 +239,8 @@ def _():
 
 @probe("STAND nicht hochgezaehlt (halb aktualisiertes Paket faellt nicht auf)")
 def _():
-    ersetze("browser-addon/background.js", "const STAND = 9;", "const STAND = 8;")
+    # Muster statt fester Zahl, wie bei der Version darunter
+    resub("browser-addon/background.js", r"const STAND = \d+;", "const STAND = 1;")
 
 
 @probe("Version nicht hochgezaehlt (niemand erfaehrt vom neuen Haken)")

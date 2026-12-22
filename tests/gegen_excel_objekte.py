@@ -290,7 +290,7 @@ def _p21():
        "backend/excel_ask.py")
 def _p22():
     patch("backend/excel_ask.py",
-          "    if gesamt <= MAX_SPALTEN_ANZEIGE:\n        return \"\"",
+          "    if gesamt <= gelistet:\n        return \"\"",
           "    if True:\n        return \"\"")
 
 
@@ -363,8 +363,8 @@ def _p27():
     # Der benutzte Bereich beginnt nicht immer bei A1 – die Nachforderung
     # laege sonst eine Spalte daneben, und das faellt niemandem auf.
     patch("backend/excel_ask.py",
-          "    naechste = spaltenbuchstabe(spalte_ab + MAX_SPALTEN_ANZEIGE)",
-          "    naechste = spaltenbuchstabe(1 + MAX_SPALTEN_ANZEIGE)")
+          "    naechste = spaltenbuchstabe(spalte_ab + gelistet)",
+          "    naechste = spaltenbuchstabe(1 + gelistet)")
 
 
 @probe("Prompt deutet den Hinweis nicht mehr", "backend/excel_ask.py")
@@ -395,9 +395,9 @@ def _p30():
        "backend/main.py")
 def _p31():
     patch("backend/main.py",
-          "        if verworfen:\n"
+          "        elif verworfen:\n"
           '            grund = "runden_erschoepft"',
-          "        if False:\n"
+          "        elif False:\n"
           '            grund = "runden_erschoepft"')
 
 
@@ -575,8 +575,8 @@ def _p50():
        "backend/excel_ask.py")
 def _p51():
     patch("backend/excel_ask.py",
-          '        return wert.strip().lower() in ("", "0", "-", "n/a", "na", "null")',
-          '        return wert.strip().lower() in ("x-nie-x",)')
+          '_FUELL_TEXTE = frozenset({\n    "", "-",',
+          '_FUELL_TEXTE = frozenset({\n    "-",')
 
 
 @probe("Deckel so hoch, dass er nie greift", "backend/excel_ask.py")

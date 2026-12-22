@@ -659,13 +659,16 @@ for fn in [k for k in ast.walk(ast.parse(SIG_OHNE))
         if not isinstance(c, ast.Call):
             continue
         ziel = getattr(c.func, "attr", "")
-        if ziel in ("replace", "chmod", "write_bytes", "write_text"):
+        # modul_schluessel legt die Schluesseldatei an (BSI M5) – ohne diesen
+        # Namen fiel ``_fernet`` aus der Regel heraus.
+        if ziel in ("replace", "chmod", "write_bytes", "write_text", "modul_schluessel"):
             if _namen(c) & ABLAGEN:
                 schreibt = True
     if schreibt:
         schreiber.append(fn)
 
-check("Positivkontrolle: es wurden Schreibwege gefunden", len(schreiber) >= 2)
+check("Positivkontrolle: es wurden Schreibwege gefunden – je Ablage einer",
+      ABLAGEN <= set().union(*(_namen(fn) for fn in schreiber)))
 for fn in schreiber:
     ruft = any(isinstance(c, ast.Call)
                and getattr(c.func, "id", "") == "_eigentuemer_erhalten"

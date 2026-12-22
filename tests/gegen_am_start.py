@@ -24,6 +24,7 @@ import schreibschutz  # noqa: E402
 schreibschutz.aktivieren(__file__)
 
 import atexit
+import re
 import signal
 import subprocess
 import sys
@@ -31,6 +32,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "ai-mouse/src/AiMouse"
+# Version und Chronik aus der csproj gelesen: eine feste Nummer hier verfehlte ihr
+# Ziel ab dem naechsten Hochzaehlen.
+_csproj = (SRC / "AiMouse.csproj").read_text(encoding="utf-8")
+VER = re.search(r"<Version>([\d.]+)</Version>", _csproj).group(1)
+VER_ALT = sorted((v for v in re.findall(r"<!--\s*(\d+\.\d+\.\d+)\s*\(", _csproj) if v != VER),
+                 key=lambda v: [int(x) for x in v.split(".")])[-1]
 WAECHTER = ROOT / "tests/test_ai_mouse.py"
 SICHER = Path.home() / ".gegen-am-start"
 MARKE = SICHER / "laeuft"
@@ -140,7 +147,7 @@ PROBEN = [
      "            MitWindowsStarten = _ausgang.MitWindowsStarten,"),
 
     ("die Version wurde nicht hochgezaehlt", SRC / "AiMouse.csproj",
-     "<Version>1.0.3</Version>", "<Version>1.0.2</Version>"),
+     f"<Version>{VER}</Version>", f"<Version>{VER_ALT}</Version>"),
 
     ("ein i18n-Schluessel fehlt", SRC / "Localization/Texte.cs",
      "    public static string MitWindowsStarten => T(\"Mit Windows starten\",\n                                                \"Start with Windows\");",

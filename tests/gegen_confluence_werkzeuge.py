@@ -112,8 +112,8 @@ PROBEN = [
      'if z["quelle"] == "persoenlich":',
      'if z["quelle"] == "persoenlich_x":'),
     ("client_fuer_lauf haengt keine Zugangsangabe an", "konten",
-     '        c.zugang = {"quelle"',
-     '        c._x = {"quelle"'),
+     '        c.zugang = {"quelle": z.get(',
+     '        c._x = {"quelle": z.get('),
     # ── Journal der Sitzungsanmeldung ──
     ("Erfolg wird nicht protokolliert", "konten",
      '    s = _SITZUNG.info(un)\n    print(',

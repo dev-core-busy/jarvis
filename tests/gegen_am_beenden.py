@@ -29,6 +29,9 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# Aus der csproj gelesen: eine feste Nummer verfehlt ab dem naechsten Hochzaehlen
+VER = re.search(r"<Version>([\d.]+)</Version>",
+                (ROOT / "ai-mouse/src/AiMouse/AiMouse.csproj").read_text(encoding="utf-8")).group(1)
 ABL = pathlib.Path.home() / ".gegen-am-beenden"
 MARKE = ABL / "LAUF"
 # Ablage nach geordnetem Ende abraeumen (tests/lib/gegen_ablage.py) - VOR jedem
@@ -273,7 +276,7 @@ def _():
 @probe("die Version ist nicht hochgezaehlt")
 def _():
     ersetze("ai-mouse/src/AiMouse/AiMouse.csproj",
-            "<Version>1.0.6</Version>", "<Version>1.0.5</Version>")
+            f"<Version>{VER}</Version>", "<Version>1.0.5</Version>")
 
 
 @probe("der Fehler ist in der Chronik nicht benannt")

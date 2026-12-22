@@ -24,6 +24,7 @@ schreibschutz.aktivieren(__file__)
 
 import atexit
 import hashlib
+import re
 import shutil
 import signal
 import subprocess
@@ -31,6 +32,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# Aus der csproj gelesen: eine feste Nummer verfehlt ab dem naechsten Hochzaehlen
+VER = re.search(r"<Version>([\d.]+)</Version>",
+                (ROOT / "ai-mouse/src/AiMouse/AiMouse.csproj").read_text(encoding="utf-8")).group(1)
 WAECHTER = ROOT / "tests" / "test_ai_mouse.py"
 ABLAGE = Path.home() / ".gegen-aimouse-update"
 
@@ -127,14 +131,20 @@ def lauf():
     return p.returncode, (p.stdout or "").count("  FAIL "), bilanz
 
 
+STUMM = []
+
+
 def probe(name, datei, alt, neu, anzahl=1):
     s = ORIG[datei]
     if alt not in s:
+        STUMM.append(name)
         print("  ⚠ %-48s ANKER NICHT GETROFFEN" % name)
         return
     ZIELE[datei].write_text(s.replace(alt, neu, anzahl), encoding="utf-8")
     rc, fails, bilanz = lauf()
     ZIELE[datei].write_text(s, encoding="utf-8")
+    if not bilanz or rc == 0:
+        STUMM.append(name)
     if not bilanz:
         print("  ⚠ %-48s ABBRUCH OHNE BILANZ (rc=%d)" % (name, rc))
     elif rc == 0:
@@ -158,7 +168,7 @@ probe("Kurzanleitung wieder im ZIP", "backend",
 
 # ── 2) Version ─────────────────────────────────────────────────────────────
 probe("<Version> aus der csproj entfernt", "csproj",
-      "    <Version>1.0.0</Version>\n", "")
+      f"    <Version>{VER}</Version>\n", "")
 
 probe("klient_version liefert eine Konstante statt der csproj", "backend",
       '    m = _re.search(r"<Version>\\s*([0-9]+(?:\\.[0-9]+){0,3})\\s*</Version>", text)\n'
@@ -292,3 +302,5 @@ probe("eigener Pfad ueber Assembly.Location", "upd",
 
 print("=" * 80)
 print("✓ = beisst · ✗ = Testmangel · ⚠ = Probe/Waechter untauglich")
+print("Alle Proben beissen" if not STUMM else "STUMM: " + "; ".join(STUMM))
+sys.exit(1 if STUMM else 0)

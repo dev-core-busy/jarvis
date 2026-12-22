@@ -177,8 +177,8 @@ probe("cleanup ruft das Aufraeumen nicht", "backend/attachments.py",
       "    pass  # kein Aufraeumen")
 # 8
 probe("rmdir -> rmtree (nimmt volle Verzeichnisse mit)", "backend/attachments.py",
-      "            d.rmdir()                              # scheitert, wenn NICHT leer",
-      "            __import__('shutil').rmtree(d)")
+      "                d.rmdir()                          # scheitert, wenn NICHT leer",
+      "                __import__('shutil').rmtree(d)")
 # 9
 probe("Eigentuemer wird nicht geprueft", "backend/attachments.py",
       "            if st.st_uid != uid or st.st_mtime >= grenze:",
@@ -189,8 +189,8 @@ probe("Frist wird ignoriert", "backend/attachments.py",
       "            if st.st_uid != uid:")
 # 11
 probe("Symlink wird verfolgt (lstat -> stat)", "backend/attachments.py",
-      "            st = d.lstat()\n            import stat as _stat\n            if not _stat.S_ISDIR(st.st_mode):",
-      "            st = d.stat()\n            import stat as _stat\n            if not _stat.S_ISDIR(st.st_mode):")
+      "            with ANH_VERZ_SPERRE:\n                st = d.lstat()\n",
+      "            with ANH_VERZ_SPERRE:\n                st = d.stat()\n")
 # 12 – DER EIGENE MANGEL AUS LAUF 1: sabotiert wird der FILTER, nicht der
 #      Docstring. Ohne Docstring-Entfernung liest der Waechter seine eigene
 #      Begruendung ("rmdir statt rmtree" steht dreimal im Docstring) und meldet

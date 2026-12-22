@@ -98,14 +98,14 @@ PROBEN = [
         ('                        and v not in KLARTEXT_WERTE \\\n', ''),
     ]),
     ("Notweg totp-aus entfernt", ADMIN, [
-        ('if befehl in ("totp-uebernehmen", "totp-aus"):',
-         'if befehl in ("totp-uebernehmen",):'),
+        ('if befehl in ("totp-uebernehmen", "totp-aus", "totp-zeigen"):',
+         'if befehl in ("totp-uebernehmen", "totp-zeigen"):'),
     ]),
     ("chmod vor chown (chown loescht setgid)", ADMIN, [
-        ('    os.chown(tmp, st.st_uid, st.st_gid)\n'
-         '    os.chmod(tmp, st.st_mode & 0o7777)   # chmod NACH chown – chown loescht setgid',
-         '    os.chmod(tmp, st.st_mode & 0o7777)\n'
-         '    os.chown(tmp, st.st_uid, st.st_gid)'),
+        ('            os.fchown(fd, st.st_uid, st.st_gid)\n'
+         '            os.fchmod(fd, st.st_mode & 0o7777)   # NACH fchown – chown loescht setgid',
+         '            os.fchmod(fd, st.st_mode & 0o7777)\n'
+         '            os.fchown(fd, st.st_uid, st.st_gid)'),
     ]),
 ]
 

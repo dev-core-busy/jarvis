@@ -51,8 +51,8 @@ PROBEN = [
      "                os.replace(_AUTH_STATE_FILE, bak)",
      "                pass"),
     ("login faengt die Ausnahme nicht", MAIN,
-     "    except AuthStateUnlesbar:\n        # Fail-closed",
-     "    except ZeroDivisionError:\n        # Fail-closed"),
+     "        except AuthStateUnlesbar:\n            # Fail-closed",
+     "        except ZeroDivisionError:\n            # Fail-closed"),
 ]
 DATEIEN = sorted({p[1] for p in PROBEN})
 _ok = _fail = 0

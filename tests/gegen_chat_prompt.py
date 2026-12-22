@@ -140,8 +140,8 @@ probe("Endpunkt prueft die Zugehoerigkeit der Sitzung nicht (Speichern)", lambda
 
 probe("Sprechblase gar nicht gerendert", lambda: ersetze(
     "frontend/js/chat.js",
-    "item.appendChild(title); item.appendChild(pr); item.appendChild(ren); item.appendChild(del);",
-    "item.appendChild(title); item.appendChild(ren); item.appendChild(del);"))
+    "if (!_istSensibel(s.id)) item.appendChild(pr);",
+    ""))
 
 probe("nur EINE Form (gefuellt = hohl)", lambda: ersetze(
     "frontend/js/icons.js",

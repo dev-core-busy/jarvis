@@ -83,7 +83,9 @@ async def haupt():
     check("... und der Prozess lebt nicht mehr", not lebt(p.pid))
 
     print("\n[2] Mengendeckel")
-    p = await starten("head -c 5000000 /dev/zero | tr '\\\\0' 'a'")
+    # Krummer erster Happen: nur in 64-KiB-Schritten gelesen traefe die Summe die
+    # Grenze genau, und ein fehlender Schnitt am letzten Stueck fiele nicht auf.
+    p = await starten("printf abc; sleep 0.3; head -c 5000000 /dev/zero | tr '\\\\0' 'a'")
     aus, fehl, ab, gek = await S._lesen(p, 30)
     check("5 MB: gesammelt hoechstens SAMMEL_MAX", len(aus.encode()) <= S.SAMMEL_MAX, str(len(aus)))
     check("... Kuerzung gemeldet", gek is True)

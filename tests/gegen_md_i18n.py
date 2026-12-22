@@ -172,9 +172,9 @@ PROBEN = [
     #   Faelle. Eine Quelltext-Sabotage waere hier folgerichtig zahnlos; die
     #   Gegenprobe gehoert an den Ort der Messung, nicht an diesen.
     ("Fehler ergibt ZIEHBAR statt nicht", "pruef",
-     "                ergebnis = false;\n            }", "                ergebnis = true;\n            }"),
+     "                ergebnis = false;\n                automation = null;", "                ergebnis = true;\n                automation = null;"),
     ("Abfrage ohne Zeitgrenze", "pruef",
-     "return t.Join(grenze) && ergebnis;", "t.Join(); return ergebnis;"),
+     "return _fertig.WaitOne(grenze) && _ergebnis;", "_fertig.WaitOne(); return _ergebnis;"),
     ("Verweilzeit ungeprueft uebernommen", "sysw",
      "return (int)Math.Clamp(wert, VerweilMin, VerweilMax);", "return (int)wert;"),
     ("Toleranz 0 wird uebernommen", "sysw",
@@ -185,7 +185,7 @@ PROBEN = [
      "        _pressWithheld = false;\n        _durchgereicht = true;\n\n        if (InputReplay.SendRightDown() is { } fehler)",
      "        if (InputReplay.SendRightDown() is { } fehler)"),
     ("Bewegung stoppt den Halte-Timer nicht", "hook",
-     "if (_halten.Enabled && SystemWerte.UeberToleranz(_start, point))", "if (false)"),
+     "if (_halten.Enabled && SystemWerte.UeberToleranz(_haltenAnker, point))", "if (false)"),
     ("gescheiterte Injektion bleibt still", "hook",
      "            Post(() => ReplayFailed?.Invoke(fehler));\n            return;", "            return;"),
     ("Timer nicht beim Aufraeumen gestoppt", "hook",

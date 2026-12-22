@@ -322,10 +322,6 @@ PROBEN = [
      "            '<a href=\"$2\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"jv-ext\">$1</a>');", JS_W),
 
     ("fremdes Bild-Schema wird durchgelassen", JS,
-     "            if (/^data:image\\/(png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/=]+$/.test(url)\n"
-     "                || /^https?:\\/\\//.test(url)) {\n"
-     "                return '<img src=\"' + url + '\" alt=\"' + alt + '\">';\n"
-     "            }\n"
      "            return alt || '';   // alles andere: nur der Alt-Text",
      "            return '<img src=\"' + url + '\" alt=\"' + alt + '\">';", JS_W),
 
@@ -377,11 +373,11 @@ PROBEN = [
      "", JS_W),
 
     ("Container nicht bei den Klapp-Containern registriert", WJS,
-     "'wi-sec-destillat',", "", JS_W),
+     "'wi-sec-destillat',\n", "\n", JS_W),
 
     ("Entwurfsliste wird nach der Uebernahme nicht nachgezogen", WJS,
-     "    window.WissenPortal = { reloadPending: function () { loadPending(); } };",
-     "", JS_W),
+     "    window.WissenPortal = { reloadPending: function () { loadPending(); },\n",
+     "    window.WissenPortal = {\n", JS_W),
 
     # ── Bilder an der FUNDSTELLE (2026-09-27) ──────────────────────────────
     ("⚠ Bilder im Fliesstext werden ignoriert (landen wieder am Dateiende)", WD,

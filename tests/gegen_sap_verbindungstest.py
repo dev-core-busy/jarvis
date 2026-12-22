@@ -53,7 +53,12 @@ PROBEN = [
      "            if e.status == 404:\n                info[\"variante\"] = \"katalog_fehlt\"\n",
      "            if e.status in (401, 404):\n                info[\"variante\"] = \"katalog_fehlt\"\n", 1),
     ("Erfolgreiche Anfrage wird nicht gemerkt", "client",
-     "        self._merke(r.url, r.status_code, t0)\n        if r.status_code >= 400:\n            msg = \"\"\n",
+     "        self._merke(r.url, r.status_code, t0)\n"
+     "        _wache_ergebnis(self.wache, SapError(r.status_code, \"HTTP %s\" % r.status_code)\n"
+     "                        if r.status_code >= 400 else None)\n"
+     "        if r.status_code >= 400:\n            msg = \"\"\n",
+     "        _wache_ergebnis(self.wache, SapError(r.status_code, \"HTTP %s\" % r.status_code)\n"
+     "                        if r.status_code >= 400 else None)\n"
      "        if r.status_code >= 400:\n            msg = \"\"\n", 1),
     ("Anfrage ohne Antwort wird nicht gemerkt", "client",
      "            r = requests.get(url, params=p, headers=self._headers(),\n"

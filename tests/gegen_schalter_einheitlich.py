@@ -44,8 +44,8 @@ PROBEN = [
      '<button type="button" id="sec-broker-ein" data-i18n="security.broker_setup">x</button>'
      '<button type="button" id="sec-broker-refresh"', 1),
     ("Sicherheitsupdates-Schalter ohne Schalterzeile", "html",
-     'Reparieren nur im eingeschalteten Zustand. -->\n                                    <div class="jv-schalter-zeile">',
-     'Reparieren nur im eingeschalteten Zustand. -->\n                                    <div style="display:flex;">', 1),
+     'Reparieren nur im eingeschalteten Zustand. -->\n                                            <div class="jv-schalter-zeile">',
+     'Reparieren nur im eingeschalteten Zustand. -->\n                                            <div style="display:flex;">', 1),
     ("Einstellungs-Kaestchen wieder als einfaches Kaestchen", "html",
      '<div class="jv-schalter-zeile"><label class="toggle-switch"><input type="checkbox" id="sap-verify-ssl" checked />'
      '<span class="toggle-slider"></span></label><span class="jv-schalter-text">SSL-Zertifikat prüfen</span></div>',

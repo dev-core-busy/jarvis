@@ -55,6 +55,11 @@ MAIN = "backend/main.py"
 _m = re.search(r'<script src="/static/js/stt\.js\?v=\d+"></script>\n',
                (WURZEL / CHAT_HTML).read_text(encoding="utf-8"))
 _STT_TAG = _m.group(0) if _m else "<stt.js-Einbindung nicht gefunden>"
+# Alles von stt.js bis einschliesslich chat.js: dazwischen stehen weitere Skripte
+_m = re.search(re.escape(_STT_TAG) + r'(.*?<script src="/static/js/chat\.js\?v=\d+"></script>\n)',
+               (WURZEL / CHAT_HTML).read_text(encoding="utf-8"), re.S)
+_STT_BIS_CHAT = _m.group(0) if _m else "<chat.js hinter stt.js nicht gefunden>"
+_CHAT_DANN_STT = (_m.group(1) if _m else "") + _STT_TAG
 
 # (Name, Datei, alt, neu, Waechter)
 PROBEN = [
@@ -71,8 +76,7 @@ PROBEN = [
      "fetch('/api/stt' + (lang ? '?lang=' + lang : ''), {",
      "fetch('https://speech.example/api/stt' + (lang ? '?lang=' + lang : ''), {", JS_W),
     ("stt.js steht in chat.html HINTER chat.js", CHAT_HTML,
-     _STT_TAG + '<script src="/static/js/chat.js?v=',
-     '<script src="/static/js/chat.js?v=', JS_W),
+     _STT_BIS_CHAT, _CHAT_DANN_STT, JS_W),
     ("Endpunkt ohne Anmeldung", MAIN,
      "async def stt_transcribe(request: Request, user: str = Depends(require_auth)):",
      "async def stt_transcribe(request: Request, user: str = None):", PY_W),
@@ -80,8 +84,8 @@ PROBEN = [
      "                os.unlink(pfad)\n            except OSError:\n                pass\n    # _transcribe_audio",
      "                pass\n            except OSError:\n                pass\n    # _transcribe_audio", PY_W),
     ("Aufnahme fuer alle lesbar", MAIN,
-     "            pfad = f.name\n        text = await asyncio.to_thread(",
-     "            pfad = f.name\n        os.chmod(pfad, 0o644)\n        text = await asyncio.to_thread(", PY_W),
+     "            pfad = f.name\n        async with _stt_sem:\n",
+     "            pfad = f.name\n        os.chmod(pfad, 0o644)\n        async with _stt_sem:\n", PY_W),
     ("'[Keine Sprache erkannt]' geht als Text an den Browser", MAIN,
      '    if text == "[Keine Sprache erkannt]":\n        return JSONResponse({"text": ""})\n',
      "", PY_W),

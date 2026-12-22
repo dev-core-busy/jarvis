@@ -198,8 +198,8 @@ probe("Widerspruch Kopf/Block wird wieder verschwiegen", "py", lambda: patch(
 # ── Client ────────────────────────────────────────────────────────────────
 probe("Eingabefeld wird nicht gezeichnet", "js", lambda: patch(
     "frontend/js/knowledge.js",
-    '            <textarea id="kb-cl-anw-text" class="kb-cl-anw-text" rows="3" spellcheck="false"',
-    '            <textarea id="kb-cl-anw-text-x" class="kb-cl-anw-text" rows="3" spellcheck="false"'))
+    ' id="kb-cl-anw-text" class="kb-cl-anw-text" rows="3" spellcheck="false"',
+    ' id="kb-cl-anw-text-x" class="kb-cl-anw-text" rows="3" spellcheck="false"'))
 
 probe("Knopf ist nicht gesperrt, solange das Feld leer ist", "js", lambda: patch(
     "frontend/js/knowledge.js",

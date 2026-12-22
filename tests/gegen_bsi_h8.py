@@ -46,7 +46,8 @@ PROBEN = [
      "                        types.Part.from_function_response(\n"
      "                            name=tool_name,\n"
      "                            response={\"result\": _rahmen.rahmen(\n"
-     "                                tool_name, result_str, _laufkennung)},\n",
+     "                                tool_name, _wirkung.verlauf_kennzeichnen(\n"
+     "                                    tool_name, result_str, chat_history), _laufkennung)},\n",
      "                    # Laufkennung) – alles darueber arbeitet mit dem rohen Text.\n"
      "                    function_response_parts.append(\n"
      "                        types.Part.from_function_response(\n"

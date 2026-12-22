@@ -153,15 +153,17 @@ def lauf() -> tuple[int, int, str]:
     return summe, (1 if summe else 0), " | ".join(zeilen)
 
 
-def ersetze(rel: str, alt: str, neu: str, anzahl: int = 1) -> None:
+def ersetze(rel: str, alt: str, neu: str, anzahl: int | None = 1) -> None:
+    """``anzahl=None``: alle Vorkommen, mindestens eines (Zahl waechst mit)."""
     # REGEL statt gepflegter Liste: eine Probe darf nur gesicherte Dateien
     # anfassen, sonst bleibt ihre Sabotage nach dem Lauf stehen (Register).
     assert rel in DATEIEN, "%s steht nicht in DATEIEN – Probe waere nicht rueckholbar" % rel
     p = ROOT / rel
     s = p.read_text(encoding="utf-8")
-    assert s.count(alt) == anzahl, \
-        "Anker trifft %dx statt %dx in %s – Probe waere wertlos" % (
-            s.count(alt), anzahl, rel)
+    n = s.count(alt)
+    assert n >= 1 if anzahl is None else n == anzahl, \
+        "Anker trifft %dx statt %sx in %s – Probe waere wertlos" % (
+            n, anzahl or "mindestens 1", rel)
     p.write_text(s.replace(alt, neu), encoding="utf-8")
 
 
@@ -233,22 +235,22 @@ def p_test_nimmt_geltenden():
     """
     ersetze("backend/confluence_accounts.py",
             '    c = ConfluenceClient({"base_url": basis,\n'
-            '                          "api_token": entschluesseln(k.get("api_token_enc", ""))})',
+            '                          "api_token": getippt or entschluesseln(k.get("api_token_enc", ""), un)})',
             "    c = client_fuer_lauf(user)")
 
 
 def p_test_faellt_immer_zurueck():
     """Der 404-Rueckfall gilt fuer JEDEN Fehler – ein 401 wird gruengefaerbt."""
     ersetze("backend/confluence_accounts.py",
-            '        if getattr(e, "status", 0) != 404:',
-            "        if False:")
+            '        if getattr(e, "status", 0) != 404:\n            _merke(user, False, str(e))\n',
+            "        if False:\n            _merke(user, False, str(e))\n")
 
 
 def p_test_ohne_rueckfall():
     """Kein 404-Rueckfall – ein funktionierender Token gilt als kaputt."""
     ersetze("backend/confluence_accounts.py",
-            '        if getattr(e, "status", 0) != 404:',
-            "        if True:")
+            '        if getattr(e, "status", 0) != 404:\n            _merke(user, False, str(e))\n',
+            "        if True:\n            _merke(user, False, str(e))\n")
 
 
 def p_contextvar_weg():
@@ -314,7 +316,7 @@ def p_endpunkt_admin():
     Admin-Feature, und genau die Benutzer, um die es geht, bleiben aussen."""
     ersetze("backend/main.py",
             "Depends(require_confluence_account_access)",
-            "Depends(require_local_auth)", anzahl=4)
+            "Depends(require_local_auth)", anzahl=None)
 
 
 def p_route_weg():
@@ -423,7 +425,7 @@ def p_feld_nicht_geleert():
     """Das Token-Feld bleibt nach dem Speichern stehen – Klartext im Formular,
     und das naechste Speichern meint dann nicht mehr "unveraendert"."""
     ersetze("frontend/js/confluence_addon.js",
-            "            if ($('ca-acc-token')) $('ca-acc-token').value = '';\n", "")
+            "            if ($('ca-acc-token') && !/\\/test$/.test(pfad)) $('ca-acc-token').value = '';\n", "")
 
 
 def p_rueckfrage_ignoriert():

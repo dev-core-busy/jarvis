@@ -96,8 +96,10 @@ probe("Prompt-Regel 'erfinde keine Adresse' raus", "backend/agent.py",
       "    - ERFINDE NIEMALS SELBST EINE `/api/generated/...`-ADRESSE.",
       "    - Hinweis zu Adressen.")
 
-probe("Prompt-Regel 'kein Bearbeiten' raus", "backend/agent.py",
-      "    - DU KANNST EIN VORHANDENES BILD NICHT BEARBEITEN.",
+# Zusage seit 2026-09-15: Bildtext geht ueber `bild_text_ersetzen` (vorher hiess
+# die Regel "kein Bearbeiten"). Der Waechter misst Weg UND Verbot.
+probe("Prompt-Regel 'Bildtext nie ueber generate_image' raus", "backend/agent.py",
+      "    - TEXT IN EINEM VORHANDENEN BILD ERSETZEN -> `bild_text_ersetzen`, NIEMALS `generate_image`.",
       "    - Hinweis zur Bildbearbeitung.")
 
 

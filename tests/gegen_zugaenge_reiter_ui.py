@@ -38,10 +38,10 @@ PROBEN = [
     # ueber den ORT (und liess den Waechter frueher abstuerzen statt beissen).
     ("VEMAS: Schalter ausserhalb von Verbindung", "settings.html", "VERSCHIEBE", None, 1),
     ("SAP: Schalter fehlt ganz", "settings.html",
-     'id="sap-persoenlich" checked>', 'id="sap-persoenlich-weg" checked>', 1),
+     'id="sap-persoenlich" checked />', 'id="sap-persoenlich-weg" checked />', 1),
     ("Confluence: anderer Schaltertext", "settings.html",
-     '<span data-i18n="cf.persoenlich">Speichern persönlicher Zugänge auf Server erlauben</span>',
-     '<span data-i18n="cf.persoenlich">Eigene Token erlauben</span>', 1),
+     'data-i18n="cf.persoenlich">Speichern persönlicher Zugänge auf Server erlauben</span>',
+     'data-i18n="cf.persoenlich">Eigene Token erlauben</span>', 1),
     ("SAP: Container nicht klappbar gebunden", "js/app.js",
      "                { hdr: 'sap-sect-acc-hdr',  body: 'sap-sect-acc-body',  tog: 'sap-sect-acc-tog'  },\n", "", 1),
     ("VEMAS: Bindung beim Oeffnen nicht aufgerufen", "js/app.js",
@@ -60,8 +60,8 @@ PROBEN = [
      "if ($('vemas-persoenlich')) $('vemas-persoenlich').checked = !c.kachel_anmeldung;",
      "if ($('vemas-persoenlich')) $('vemas-persoenlich').checked = c.persoenliche_zugaenge !== false;", 1),
     ("SAP: zweiter Kachel-Haken wieder im Markup", "settings.html",
-     '<input type="checkbox" id="sap-persoenlich" checked>',
-     '<input type="checkbox" id="sap-persoenlich" checked><input type="checkbox" id="sap-kachel-pflicht">', 1),
+     '<input type="checkbox" id="sap-persoenlich" checked />',
+     '<input type="checkbox" id="sap-persoenlich" checked /><input type="checkbox" id="sap-kachel-pflicht">', 1),
     ("VEMAS: Container folgt dem Haken nicht", "js/vemas.js",
      "                    if (window.SkillCfg) window.SkillCfg.persoenlichAnwenden('vemas', !c.kachel_anmeldung);\n",
      "", 1),
@@ -91,12 +91,12 @@ PROBEN = [
 
 
 def verschiebe_vemas_schalter(t: str):
-    """Schneidet den form-group-Block mit #vemas-persoenlich aus und setzt ihn
+    """Schneidet die Schalterzeile mit #vemas-persoenlich aus und setzt ihn
     hinter das Ende des Containers #vemas-sect-acc."""
     i = t.find('id="vemas-persoenlich"')
     if i < 0:
         return None
-    anfang = t.rfind('<div class="form-group">', 0, i)
+    anfang = t.rfind('<div class="jv-schalter-zeile">', 0, i)
     ende = t.find("</div>", t.find("</span>", i)) + len("</div>")
     block = t[anfang:ende]
     rest = t[:anfang] + t[ende:]

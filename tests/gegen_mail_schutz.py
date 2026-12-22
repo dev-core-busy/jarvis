@@ -72,7 +72,7 @@ PROBEN = [
      '    if art == "stil":\n        for name, rx in _STIL_AKTION:\n',
      '    if False:\n        for name, rx in _STIL_AKTION:\n'),
     ("Injektionsmuster nicht geprueft", S,
-     '    if art in ("regel", "stil"):\n', "    if False:\n"),
+     '    if art in ("regel", "stil", "antwort"):\n', "    if False:\n"),
     ("Signatur: versteckter Text erlaubt", S,
      "        if sonde.versteckt:\n", "        if False:\n"),
     ("Signatur: fremde Bilder erlaubt", S,

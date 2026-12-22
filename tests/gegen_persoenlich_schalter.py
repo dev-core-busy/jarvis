@@ -42,7 +42,7 @@ PROBEN = [
      '    gruenfaerben."""\n    if False:', 1),
     ("Confluence: alle_entfernen loescht nicht", "confluence_accounts.py",
      "        n = len(alle)\n        if n:\n            _speichern({})",
-     "        n = len(alle)", 1),
+     "        n = len(alle)\n        if n:\n            pass", 1),
     ("Confluence: zugang_info ohne Schalter", "confluence_accounts.py",
      '        "persoenlich_erlaubt": persoenlich_erlaubt(),', "", 1),
     ("Vorgabe kippt: Feld fehlt = verboten", "confluence_accounts.py",
@@ -74,11 +74,12 @@ PROBEN = [
      "    if z.get(\"quelle\") != QUELLE_KEINE or not sammel_nutzbar():\n",
      "    if z.get(\"quelle\") != QUELLE_KEINE or not SapClient().configured:\n", 1),
     ("SAP: alle_entfernen loescht die Zugaenge nicht", "sap_accounts.py",
-     "    if n or KONTEN_DATEI.exists():\n        _speichern({})\n    _SITZUNG.clear()\n",
+     "    if n or KONTEN_DATEI.exists():\n        _speichern({})\n"
+     "        _dlp_vergessen()  # DLP: alte Werte abmelden (Befund Q10)\n    _SITZUNG.clear()\n",
      "    _SITZUNG.clear()\n", 1),
     ("VEMAS: alle_entfernen laesst Anmeldungen im Speicher", "vemas_accounts.py",
-     "        _speichern({})\n    _SITZUNG.clear()\n    return n\n",
-     "        _speichern({})\n    return n\n", 1),
+     "        _dlp_vergessen()  # DLP: alte Werte abmelden (Befund Q10)\n    _SITZUNG.clear()\n    return n\n",
+     "        _dlp_vergessen()  # DLP: alte Werte abmelden (Befund Q10)\n    return n\n", 1),
 ]
 
 

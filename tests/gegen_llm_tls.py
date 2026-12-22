@@ -60,8 +60,8 @@ PROBEN = [
      "if _shared_client is None or _shared_client.is_closed or stand != _shared_anker:",
      "if _shared_client is None or _shared_client.is_closed:"),
     ("update_profile nimmt 'cert' an", CONFIG,
-     "\"prompt_tool_calling\", \"allowed_users\", \"allowed_group\"]:",
-     "\"prompt_tool_calling\", \"allowed_users\", \"allowed_group\", \"cert\"]:"),
+     "\"standort\"]:\n                    if key in data:",
+     "\"standort\", \"cert\"]:\n                    if key in data:"),
 ]
 DATEIEN = sorted({p[1] for p in PROBEN})
 

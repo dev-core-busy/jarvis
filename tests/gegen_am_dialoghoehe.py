@@ -118,6 +118,12 @@ print("gruen\n")
 SW = "ai-mouse/src/AiMouse/Ui/SettingsWindow.cs"
 LW = "ai-mouse/src/AiMouse/Ui/LoginWindow.cs"
 CS = "ai-mouse/src/AiMouse/AiMouse.csproj"
+# Version und Chronik aus der csproj gelesen: eine feste Nummer hier verfehlte ihr
+# Ziel ab dem naechsten Hochzaehlen.
+_csproj = (ROOT / CS).read_text(encoding="utf-8")
+VER = re.search(r"<Version>([\d.]+)</Version>", _csproj).group(1)
+VER_ALT = sorted((v for v in re.findall(r"<!--\s*(\d+\.\d+\.\d+)\s*\(", _csproj) if v != VER),
+                 key=lambda v: [int(x) for x in v.split(".")])[-1]
 
 PROBEN = [
     # ── Netz 2: der Rollbalken ─────────────────────────────────────────────
@@ -131,6 +137,8 @@ PROBEN = [
     # ── Netz 1: die gerechnete Hoehe ───────────────────────────────────────
     ("Hoehe wird nicht mehr gebunden (Aufruf raus)",
      SW, "        HoeheAnInhaltBinden(layout, kopf, buttons);", ""),
+    ("Hoehe nach dem Ein-/Ausklappen nicht neu gerechnet",
+     SW, "        HoeheAnInhaltBinden(_layout, _kopf, _knoepfe);", ""),
     ("Hoehe wieder aus einer festen Zahl statt aus dem Inhalt",
      SW, "layout.GetPreferredSize(new Size(ClientSize.Width, 0)).Height",
          "420"),
@@ -149,15 +157,16 @@ PROBEN = [
 
     # ── Die Versionsregel ──────────────────────────────────────────────────
     ("Version gesenkt, Chronik bleibt (Arbeitsplatz bekaeme kein Update)",
-     CS, "<Version>1.0.4</Version>", "<Version>1.0.3</Version>"),
+     CS, f"<Version>{VER}</Version>", f"<Version>{VER_ALT}</Version>"),
     ("Version geaendert ohne Chronik-Eintrag",
-     CS, "<!-- 1.0.4 (2026-09-14):", "<!-- 1.0.9 (2026-09-14):"),
+     CS, f"<!-- {VER} (", "<!-- 99.0.0 ("),
 
     # ── Der Waechter selbst ────────────────────────────────────────────────
     ("Waechter nimmt die feste Zahl zurueck (Zeitbombe)",
      "tests/test_ai_mouse.py",
      '''check("und sie ist die juengste – die Chronik hinkt nicht hinterher",
-      bool(_chronik26) and _teile26(_ver26) == max(_teile26(v) for v in _chronik26))''',
+      bool(_chronik26) and bool(_teile26(_ver26))
+      and _teile26(_ver26) == max(_teile26(v) for v in _chronik26))''',
      '''check("und sie ist die juengste – die Chronik hinkt nicht hinterher",
       _ver26 == "1.0.3")'''),
 ]

@@ -81,6 +81,9 @@ def lauf(skript: str) -> tuple[int, int, bool]:
     return (int(m.group(1)), int(m.group(2)), True)
 
 
+STUMM: list[str] = []
+
+
 def probe(name: str, rel: str, alt: str, neu: str, skript: str) -> None:
     pfad = ROOT / rel
     txt = pfad.read_text(encoding="utf-8")
@@ -88,6 +91,8 @@ def probe(name: str, rel: str, alt: str, neu: str, skript: str) -> None:
     pfad.write_text(txt.replace(alt, neu, 1), encoding="utf-8")
     try:
         ok, fail, bilanz = lauf(skript)
+        if not bilanz or not fail:
+            STUMM.append(name.strip())
         if not bilanz:
             print(f"  ⚠ {name}: ABGEBROCHEN ohne Bilanz")
         else:
@@ -192,7 +197,8 @@ def main() -> int:
     fehlt = [r for r in DATEIEN if md5(ROOT / r) != md5(ABLAGE / r.replace("/", "__"))]
     print("\nWiederhergestellt: " + ("byte-gleich" if not fehlt
                                      else "⚠ ABWEICHUNG " + str(fehlt)))
-    return 1 if fehlt else 0
+    print("Alle Proben beissen" if not STUMM else "STUMM: " + "; ".join(STUMM))
+    return 1 if fehlt or STUMM else 0
 
 
 if __name__ == "__main__":

@@ -66,20 +66,15 @@ PROBEN = [
      "                m.attach(xl.FileAttachment(name=name, content=inhalt))",
      "                pass"),
     ("Werkzeug reicht die Anhaenge nicht durch", "skills/email/main.py",
-     "            return (\"✅ \" + c.senden(an, betreff, text, cc=cc, entwurf=False,\n"
-     "                                    anhaenge=anh)",
-     "            return (\"✅ \" + c.senden(an, betreff, text, cc=cc, entwurf=False,\n"
-     "                                    anhaenge=[])"),
+     "cc=cc, entwurf=bool(gruende),\n                                    anhaenge=anh)",
+     "cc=cc, entwurf=bool(gruende),\n                                    anhaenge=[])"),
+    # Sabotage: erst verbinden, dann pruefen – genau die Reihenfolge, die am
+    # Exchange einen Anmeldeversuch kostet.
     ("Anhaenge erst NACH dem Verbindungsaufbau geprueft", "skills/email/main.py",
-     "            anh = await asyncio.to_thread(_anhaenge, kwargs)\n        except MailFehler as f:\n"
-     "            return \"❌ \" + klartext(f)\n\n        def _tun(c: MailClient):\n"
-     "            from backend import mail_anhang\n"
-     "            return (\"✅ \" + c.senden(an, betreff, text, cc=cc,",
-     "            anh = None\n        except MailFehler as f:\n"
-     "            return \"❌ \" + klartext(f)\n\n        def _tun(c: MailClient):\n"
-     "            from backend import mail_anhang\n"
-     "            anh = _anhaenge(kwargs)\n"
-     "            return (\"✅ \" + c.senden(an, betreff, text, cc=cc,"),
+     "            # Anmeldeversuch am Exchange kosten (Sperrpolitik).\n"
+     "            anh = await asyncio.to_thread(_anhaenge, kwargs)\n",
+     "            await self._mit_client(lambda c: \"\")\n"
+     "            anh = await asyncio.to_thread(_anhaenge, kwargs)\n"),
 ]
 
 

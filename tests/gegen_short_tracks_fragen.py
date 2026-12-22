@@ -180,11 +180,11 @@ probe("Referenz-Upload mit blossem Benutzungsrecht", "py",
             '''    if not dump or not _st.darf_benutzen(dump, user):
         # 404 auch fuer eine fremde Ablage – kein Existenz-Orakel.'''))
 probe("zu lange Frage wird gekuerzt statt abgewiesen", "py",
-      (MAIN, '''    if len(frage) > _st.FRAGE_MAX:
-        return JSONResponse({"ok": False, "error":
-                             "Die Frage ist zu lang (hoechstens %d Zeichen)."
-                             % _st.FRAGE_MAX}, status_code=400)''',
-            '''    frage = frage[:_st.FRAGE_MAX]'''))
+      (MAIN, '''        if len(frage) > _st.FRAGE_MAX:
+            return JSONResponse({"ok": False, "error":
+                                 "Die Frage ist zu lang (hoechstens %d Zeichen)."
+                                 % _st.FRAGE_MAX}, status_code=400)''',
+            '''        frage = frage[:_st.FRAGE_MAX]'''))
 probe("Referenz-Upload ohne Magie-Byte-Pruefung", "py",
       (MAIN, '''        grund = _anhang_ausfuehrbar(endung, f.content_type or "", daten)
         if grund:
@@ -227,8 +227,7 @@ probe("leere Frage wird gesendet", "js",
             toast(T('tracks.ask_empty''', '''        if (false) {
             toast(T('tracks.ask_empty'''))
 probe("Speichern sendet `fragen` nicht", "js",
-      (TJ, "            enabled: $('st-f-enabled').checked,\n            fragen: $('st-f-fragen').checked\n",
-           "            enabled: $('st-f-enabled').checked\n"))
+      (TJ, "            fragen: $('st-f-fragen').checked,\n", ""))
 probe("Haken wird nicht vorbelegt", "js",
       (TJ, "        $('st-f-fragen').checked = !!d.fragen;", "        $('st-f-fragen').checked = false;"))
 probe("Referenzname auf der Karte nicht escaped", "js",

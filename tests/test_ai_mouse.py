@@ -635,22 +635,21 @@ check("es gibt keine prompts.json mehr", not hasattr(am, "_prompts_vorgabe"))
 
 # Das Paket enthaelt NUR die Anwendung und die Kurzanleitung.
 #
-# ⚠ `paket_bauen` SCHREIBT Vorgaben.cs im Arbeitsbaum (die Hauswerte gehen ja
-# in die Anwendung). Genau so sind am 2026-09-09 die Testplatzhalter "M" und
-# "https://h" ins Repo gelangt – und weil der automatische Bau sie damals nicht
-# ueberschrieb, trug die ausgelieferte EXE sie. Der Wächter sichert die Datei
-# deshalb und stellt sie danach wieder her; ein Test, der den echten Bestand
-# veraendert, ist teurer als der Fehler, den er sucht (Register).
-if am.paket_vorhanden():
-    # ⚠ MIT DEN ECHTEN HAUSWERTEN rufen, nicht mit erfundenen. `_hauswerte_
-    # schreiben` ist dann idempotent, es wird nichts geschrieben und KEIN Bau
-    # angestossen. Mit "Testhaus"/"https://h" schrieb der Waechter die Quelle um
-    # UND startete einen Hintergrund-Thread, der sie NACH der Wiederherstellung
-    # noch einmal anfasste – so sind die Platzhalter ins Repo gelangt.
-    # Leerer `basis` heisst "bisherige Adresse behalten".
-    _mk, _ak = am.branding()
-    name, daten = am.paket_bauen("", _mk, _ak)
-    import io as _io, zipfile as _z
+# ⚠ `_exe_bereit` IST HIER EINE ATTRAPPE: es schreibt sonst Vorgaben.cs im
+# Arbeitsbaum und stoesst einen Bau an – so sind am 2026-09-09 die Testplatz-
+# halter "M" und "https://h" ins Repo gelangt. Gefragt ist nur, was INS ZIP kommt.
+# Und die Pruefung laeuft damit IMMER: bis 2026-12-22 entfiel sie ohne gebaute
+# EXE, und die Gegenprobe "Kurzanleitung wieder im ZIP" biss dort nicht.
+import io as _io, tempfile as _tfz, zipfile as _z  # noqa: E401
+_bereit_echt = am._exe_bereit
+with _tfz.TemporaryDirectory() as _dz:
+    _exe_z = Path(_dz) / "AiMouse.exe"
+    _exe_z.write_bytes(b"MZ Attrappe")
+    am._exe_bereit = lambda *a, **k: _exe_z
+    try:
+        name, daten = am.paket_bauen("", "Testhaus", "")
+    finally:
+        am._exe_bereit = _bereit_echt
     innen = sorted(x.filename for x in _z.ZipFile(_io.BytesIO(daten)).infolist())
     # ⚠ GENAU EINE DATEI (Vorgabe 2026-09-11): die Kurzanleitung ist raus,
     # derselbe Inhalt steht in der Kachel. Geprueft wird auf GLEICHHEIT, nicht
@@ -661,8 +660,6 @@ if am.paket_vorhanden():
           not any(x.endswith(".json") for x in innen))
     check("keine Kurzanleitung im Paket",
           not any("LIESMICH" in x.upper() or "README" in x.upper() for x in innen))
-else:
-    check("Paketinhalt geprueft (uebersprungen: keine EXE gebaut)", True)
 
 
 # ⚠ HIER, NICHT SPAETER: ab der naechsten Zeile ist `paket_vorhanden` ein Stub.
@@ -2045,11 +2042,15 @@ check("und der Pruefer benutzt sie, statt selbst zu entscheiden",
 # ⚠ NICHT auf das VORKOMMEN von `ergebnis = false` pruefen: das steht auch
 # als Initialisierung da und bleibt bei jeder Sabotage stehen (Gegenprobe war
 # damit zahnlos). Gemessen wird die EIGENSCHAFT: der catch-Zweig setzt false.
-_i_catch = pruef_code.find("catch")
-_i_ende = pruef_code.find("})", _i_catch)
-_catchblock = pruef_code[_i_catch:_i_ende] if 0 < _i_catch < _i_ende else ""
+# ⚠ Geschnitten wird ueber die Klammerbilanz: "bis zum naechsten })" reichte seit
+# dem Umbau auf den Dauer-Worker (2026-09) bis in fremden Code, und die Sabotage
+# blieb unbemerkt. Gemeint ist der catch-Zweig, der den UIA-Proxy verwirft.
+_catchblock = next((k for k in (cs_block(pruef_code[m.start():], "catch")
+                                for m in re.finditer(r"\bcatch\b", pruef_code))
+                    if "automation = null" in k), "")
 check("der catch-Zweig der Abfrage setzt 'nicht ziehbar'",
-      "ergebnis = false;" in _catchblock and "ergebnis = true" not in _catchblock)
+      re.search(r"(?<!\w)ergebnis = false;", _catchblock) is not None
+      and "ergebnis = true" not in _catchblock)
 check("Positivkontrolle: der catch-Block wurde ueberhaupt gefunden",
       len(_catchblock) > 20)
 # ⚠ HIER STAND `"Join(grenze)" in pruef_code` – eine Pruefung auf die
@@ -2437,8 +2438,10 @@ check("er ist zunaechst gesperrt und wird mit dem Bild freigegeben",
 check("das Fenster gibt den Ausschnitt beim Schliessen frei",
       "_bild?.Dispose();" in _rw[_rw.index("OnFormClosed"):])
 check("  … und auch, wenn es beim Uebergeben schon zu ist (kein Leck)",
-      "if (IsDisposed)" in _rw[_rw.index("BildUebernehmen"):
-                               _rw.index("public void ShowAnswer")])
+      # Am Block gemessen: bis `ShowAnswer` geschnitten zaehlte auch die Pruefung
+      # in `KopfHinweis` mit, und der fehlende Schutz fiel nicht auf.
+      re.search(r"if \(IsDisposed\)\s*\{\s*bild\.Dispose\(\);\s*return;",
+                cs_block(_rw, "public void BildUebernehmen(Bitmap bild)")) is not None)
 # ⚠ ERFOLG UND FEHLSCHLAG SIND BEIDE EINE AUSKUNFT.
 _bk = _rw[_rw.index("private void BildKopieren"):]
 check("Erfolg wird gemeldet", "Texte.BildInZwischenablage" in _bk)
@@ -3513,7 +3516,13 @@ check("SettingsWindow: HoeheAnInhaltBinden existiert",
       "private void HoeheAnInhaltBinden(" in _set25)
 
 check("SettingsWindow: der Konstruktor RUFT sie auch auf",
-      re.search(r"^\s*HoeheAnInhaltBinden\(", _set25, re.M) is not None)
+      re.search(r"^\s*HoeheAnInhaltBinden\(",
+                cs_block(_set25, "public SettingsWindow("), re.M) is not None)
+# Je Stelle gemessen: seit die Kennwortzeilen ein- und ausklappen, gibt es zwei
+# Aufrufe – "irgendwo steht einer" blieb gruen, wenn der im Konstruktor fehlte.
+check("SettingsWindow: nach dem Ein-/Ausklappen wird die Hoehe neu gerechnet",
+      re.search(r"^\s*HoeheAnInhaltBinden\(",
+                cs_block(_set25, "private void IdpAnzeigen()"), re.M) is not None)
 
 _m26 = re.search(r"private void HoeheAnInhaltBinden\([^)]*\)\s*\{", _set25)
 _rumpf26 = ""
@@ -4185,7 +4194,8 @@ check("die gesetzte Version ist in der csproj-Chronik begruendet",
 _chr29 = [tuple(int(x) for x in v.split("."))
           for v in re.findall(r"<!--\s*(\d+\.\d+\.\d+)\s*\(", _csp29)]
 check("und sie ist die hoechste dort genannte",
-      bool(_chr29) and max(_chr29) == tuple(int(x) for x in _vers29.split(".")))
+      bool(_chr29 and _vers29)
+      and max(_chr29) == tuple(int(x) for x in _vers29.split(".")))
 
 
 # ════════════════════════════════════════════════════════════════════════════

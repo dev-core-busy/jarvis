@@ -74,9 +74,9 @@ PROBEN = [
      "        if (s !== undefined) return String(s == null ? '' : s);\n"
      "        return String(s == null ? '' : s).replace(/[&<>\"]/g, function (c) {"),
 
-    ("Jira: kein Deckel in der Anfrage", "jira_js",
-     "                                + encodeURIComponent('ORDER BY updated DESC') + '&limit=5',",
-     "                                + encodeURIComponent('ORDER BY updated DESC'),"),
+    # Abfrage und Obergrenze stehen seit 2026-11-16 fest auf dem Server.
+    ("Jira: der Browser gibt die Obergrenze vor", "jira_js",
+     "fetch('/api/jira/account/vorgaenge',", "fetch('/api/jira/account/vorgaenge?limit=500',"),
 
     ("Jira: Knopf steht VOR dem Speichern-Knopf", "jira_html",
      '            <div class="ja-dl">\n'
@@ -89,9 +89,9 @@ PROBEN = [
      '                <button type="button" class="ja-btn ja-btn-haupt" id="ja-acc-save"'),
 
     ("Confluence: Serverfehler wird verschluckt", "conf_js",
-     "                throw new Error((d && (d.error || d.detail))\n"
-     "                                || T('caddon.probe_fail', 'Abfrage fehlgeschlagen.'));",
-     "                throw new Error(T('caddon.probe_fail', 'Abfrage fehlgeschlagen.'));"),
+     "                var grund = (d && (d.error || d.detail))\n"
+     "                            || T('caddon.probe_fail', 'Abfrage fehlgeschlagen.');",
+     "                var grund = T('caddon.probe_fail', 'Abfrage fehlgeschlagen.');"),
 
     ("Confluence: Kasten traegt kein hidden", "conf_html",
      '            <div class="ja-probe" id="ca-acc-probe-out" hidden></div>',

@@ -67,8 +67,8 @@ PROBEN = [
      'def _cf_kein_schreibrecht(quelle: str, space: str) -> str:',
      'def _cf_x(c):\n    return c.create_page\n\n\ndef _cf_kein_schreibrecht(quelle: str, space: str) -> str:'),
     ("Kaestchen abschaltbar", "settings",
-     '<input type="checkbox" id="cf-read-only" checked disabled>',
-     '<input type="checkbox" id="cf-read-only" checked>'),
+     '<input type="checkbox" id="cf-read-only" checked disabled />',
+     '<input type="checkbox" id="cf-read-only" checked />'),
 ]
 
 

@@ -241,7 +241,7 @@ PROBEN = [
      "        if not frisch and eintrag is not None and eintrag[0] == stempel:\n", "        if False:\n", SKC),
     # ── Frontend / Bridge ──
     ("F chatlib: Adresse ohne Attribut-Escape", "frontend/js/chatlib.js",
-     "                return _hold(`<img src=\"${_A(safe)}\" alt=\"${_A(alt)}\"",
+     "                return _hold(`<img src=\"${_U(safe)}\" alt=\"${_A(alt)}\"",
      "                return _hold(`<img src=\"${safe}\" alt=\"${alt}\"", CHA),
     ("F Webhook ohne Zertifikats-Pin", SCH,
      "            checkServerIdentity: (_host, zert) => (zert && zert.fingerprint256 === pin.fp)\n",

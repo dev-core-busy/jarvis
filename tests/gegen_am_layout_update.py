@@ -27,6 +27,9 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# Aus der csproj gelesen: eine feste Nummer verfehlt ab dem naechsten Hochzaehlen
+VER = re.search(r"<Version>([\d.]+)</Version>",
+                (ROOT / "ai-mouse/src/AiMouse/AiMouse.csproj").read_text(encoding="utf-8")).group(1)
 ABL = pathlib.Path.home() / ".gegen-am-layout"
 MARKE = ABL / "LAUF"
 # Ablage nach geordnetem Ende abraeumen (tests/lib/gegen_ablage.py) - VOR jedem
@@ -36,6 +39,7 @@ gegen_ablage.abraeumen_bei_ende(ABL, marke=MARKE)
 
 DATEIEN = [
     "ai-mouse/src/AiMouse/Program.cs",
+    "ai-mouse/src/AiMouse/TrayApplicationContext.cs",
     "ai-mouse/src/AiMouse/Ui/SettingsWindow.cs",
     "ai-mouse/src/AiMouse/Localization/Texte.cs",
     "ai-mouse/src/AiMouse/AiMouse.csproj",
@@ -104,41 +108,40 @@ def probe(name):
 
 PROG = "ai-mouse/src/AiMouse/Program.cs"
 SET = "ai-mouse/src/AiMouse/Ui/SettingsWindow.cs"
+TRAY = "ai-mouse/src/AiMouse/TrayApplicationContext.cs"
 
 
 # ── a) Der Update-Neustart ────────────────────────────────────────────────
 @probe("DER GEMELDETE FALL: nur ReleaseMutex, kein Dispose")
 def _():
-    ersetze(PROG, "            instanceLock.Dispose();\n            instanceLock = null;\n", "")
+    ersetze(PROG, "        m.Dispose();\n", "")
 
 
-@probe("Dispose erst NACH dem Einwechseln (wirkungslos)")
+@probe("Sperre erst NACH dem Start der neuen Fassung geschlossen (wirkungslos)")
 def _():
-    s = lies(PROG)
-    s = s.replace("            instanceLock.Dispose();\n            instanceLock = null;\n", "", 1)
-    s = s.replace("            if (Aktualisierung.BeimStartEinwechseln())",
-                  "            instanceLock.Dispose();\n"
-                  "            if (Aktualisierung.BeimStartEinwechseln())", 1)
-    (ROOT / PROG).write_text(s, encoding="utf-8")
+    ersetze(TRAY, "        Program.EinzelinstanzFreigeben();\n\n"
+                  "        if (Aktualisierung.NeueFassungStarten())\n        {\n",
+            "        if (Aktualisierung.NeueFassungStarten())\n        {\n"
+            "            Program.EinzelinstanzFreigeben();\n")
 
 
 @probe("die Sperre wird nach einem Fehlschlag nicht zurueckgeholt")
 def _():
     ersetze(PROG,
-            "            instanceLock = new Mutex(initiallyOwned: true, SingleInstanceName, out isOnlyInstance);",
+            "            _instanceLock = new Mutex(initiallyOwned: true, SingleInstanceName, out _);",
             "")
 
 
 @probe("`using var` zurueck (kann die Neubelegung nicht abbilden)")
 def _():
     ersetze(PROG,
-            "        Mutex? instanceLock = new Mutex(initiallyOwned: true, SingleInstanceName, out bool isOnlyInstance);",
+            "        _instanceLock = new Mutex(initiallyOwned: true, SingleInstanceName, out bool isOnlyInstance);",
             "        using var instanceLock = new Mutex(initiallyOwned: true, SingleInstanceName, out bool isOnlyInstance);")
 
 
 @probe("kein Dispose im finally")
 def _():
-    ersetze(PROG, "            instanceLock?.Dispose();", "")
+    ersetze(PROG, "            _instanceLock?.Dispose();", "")
 
 
 # ── b) Die Platzierung im Dialog ──────────────────────────────────────────
@@ -183,15 +186,15 @@ def _():
 @probe("Version nicht hochgezaehlt")
 def _():
     ersetze("ai-mouse/src/AiMouse/AiMouse.csproj",
-            "<Version>1.0.5</Version>", "<Version>1.0.4</Version>")
+            f"<Version>{VER}</Version>", "<Version>1.0.4</Version>")
 
 
-@probe("KOMPLETTER ALTSTAND (Program.cs + SettingsWindow.cs)")
+@probe("KOMPLETTER ALTSTAND (alle Sabotagen zugleich)")
 def _():
-    for rel in (PROG, SET):
-        alt = subprocess.run(["git", "show", "HEAD:" + rel], cwd=ROOT,
-                             capture_output=True, text=True, check=True).stdout
-        (ROOT / rel).write_text(alt, encoding="utf-8")
+    # Nicht ueber `git show HEAD:` - HEAD IST seit dem Commit der heutige Stand,
+    # die Probe aenderte dann nichts. Nachgebaut aus den Einzelproben.
+    for _name, fn in PROBEN[:-1]:
+        fn()
 
 
 def main():

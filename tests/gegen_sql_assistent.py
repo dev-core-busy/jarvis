@@ -180,7 +180,7 @@ PROBEN = [
      "                exec_args.setdefault('_sql_schemata', list(getattr(self, '_current_sql_schemata', None) or []))"),
     ("Sub-Agent erbt die Auswahl nicht", AG, W_ZUG, "            agent._current_sql_schemata = sql_schemata\n", ""),
     # ── Sandbox
-    ("Ablage fuer Dateiwerkzeuge offen", SB, W_ZUG, '    "data/sql_schema_graph",\n    # Claude Subagent', "    # Claude Subagent"),
+    ("Ablage fuer Dateiwerkzeuge offen", SB, W_ZUG, '    "data/sql_schema_graph",\n    # Mustererkennung', "    # Mustererkennung"),
     ("Shell darf die Ablage lesen", SB, W_ZUG, "    r'sql_schema_graph\\b|'\n", ""),
     # ── Seite
     ("Seite maskiert nicht", SJ, W_UI,

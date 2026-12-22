@@ -53,7 +53,7 @@ PROBEN = [
     ("ticket fehlt in der Namensliste", UG,
      '    "key", "api_key", "apikey", "ticket",\n', '    "key", "api_key", "apikey",\n'),
     ("Kennwort in user:pw@ bleibt stehen", UG,
-     '    return _USERINFO.sub(lambda m: m.group("vor") + ERSATZ, t)\n', '    return t\n'),
+     '    t = _USERINFO.sub(lambda m: m.group("vor") + ERSATZ, t)\n', ''),
     ("Wert bis zum Zeilenende (frisst Folgeparameter)", UG,
      '    r"(?P<wert>(?:(?!%26)[^&#\\s\\"\'])+)",\n', '    r"(?P<wert>\\S+)",\n'),
     ("main.py installiert den Filter nicht", MA,

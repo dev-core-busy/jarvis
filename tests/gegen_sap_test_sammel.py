@@ -37,8 +37,8 @@ DATEIEN = {
 # (Name, Datei, alt, neu)
 PROBEN = [
     ("Admin-Knopf ruft wieder /api/sap/test (Stand vor dem Fix)", "sapjs",
-     "            fetch('/api/sap/test/sammel', { headers: authHeaders() })\n",
-     "            fetch('/api/sap/test', { headers: authHeaders() })\n"),
+     "            fetch('/api/sap/test/sammel', { method: 'POST', ",
+     "            fetch('/api/sap/test', { method: 'POST', "),
     ("Sammel-Test loest den Zugang auf (persoenlich mit Vorrang)", "main",
      "    return await _sap_test_antwort(SapClient(), \"sammel\", \"\", user)\n",
      "    z = _sap_zugang(user, trotz_aussetzer=True)\n"
@@ -47,13 +47,12 @@ PROBEN = [
      "async def sap_test_sammel(user: str = Depends(require_local_auth)):\n",
      "async def sap_test_sammel(user: str = Depends(require_sap_access)):\n"),
     ("Anmeldefehler zaehlt immer beim persoenlichen Zugang", "main",
-     "    except SapError as e:\n"
-     "        # Ein Anmeldefehler zaehlt gegen den Aussetzer – aber nur, wenn wirklich\n"
-     "        # der persoenliche Zugang getestet wurde (sonst rechnete man dem\n"
-     "        # Benutzer einen Fehler des Sammelzugangs an).\n"
-     "        if quelle == \"persoenlich\":\n",
-     "    except SapError as e:\n"
-     "        if True:\n"),
+     "        if quelle == \"persoenlich\" and merken:\n            try:\n"
+     "                from backend import sap_accounts\n"
+     "                sap_accounts.melde_fehler(user, e)\n",
+     "        if True:\n            try:\n"
+     "                from backend import sap_accounts\n"
+     "                sap_accounts.melde_fehler(user, e)\n"),
     ("Sammel-Test meldet sich als persoenlich", "main",
      "    return await _sap_test_antwort(SapClient(), \"sammel\", \"\", user)\n",
      "    return await _sap_test_antwort(SapClient(), \"persoenlich\", \"\", user)\n"),

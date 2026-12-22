@@ -79,18 +79,19 @@ PROBEN = [
 
     ("Vorgaben landen in global_ statt beim Benutzer (nicht anpassbar)", lambda: ersetze(
         "backend/ai_mouse_fragen.py",
-        "    eigen = d[\"benutzer\"].setdefault(k, [])\n    frei = max(0, MAX_JE_BENUTZER - len(eigen))",
-        "    eigen = d.setdefault(\"global_\", [])\n    frei = max(0, MAX_JE_BENUTZER - len(eigen))")),
+        "    eigen = d[\"benutzer\"].setdefault(k, [])\n    geaendert = False",
+        "    eigen = d.setdefault(\"global_\", [])\n    geaendert = False")),
 
     ("Kopien behalten die Kennung der Vorgabe", lambda: ersetze(
         "backend/ai_mouse_fragen.py",
-        "            eigen.append(_neu(e.get(\"titel\", \"\"), e.get(\"prompt\", \"\")))",
-        "            eigen.append(dict(e))")),
+        "        eigen.append(_neu(e.get(\"titel\", \"\"), e.get(\"prompt\", \"\"), vid,\n"
+        "                          _aktion_oder_leer(e.get(\"aktion\"))))",
+        "        eigen.append(dict(e))")),
 
     ("⚠ kein Marker je Benutzer: Geloeschtes kommt zurueck", lambda: ersetze(
         "backend/ai_mouse_fragen.py",
-        "    if k in gesaet:\n        return False",
-        "    if d[\"benutzer\"].get(k):\n        return False")),
+        "        if not vid or vid in have:",
+        "        if not vid or any(x.get(\"von_vorgabe\") == vid for x in eigen):")),
 
     ("Uebernahme nicht verdrahtet (liste ruft sie nicht)", lambda: ersetze(
         "backend/ai_mouse_fragen.py",
@@ -116,8 +117,8 @@ PROBEN = [
 
     ("Deckel beim Kopieren raus", lambda: ersetze(
         "backend/ai_mouse_fragen.py",
-        "    for e in (d.get(\"vorgaben\") or [])[:frei]:",
-        "    for e in (d.get(\"vorgaben\") or []):")),
+        "        if len(eigen) >= MAX_JE_BENUTZER:\n            continue\n        have.append(vid)",
+        "        have.append(vid)")),
 
     ("Endpunkt nicht mehr Admin", lambda: ersetze(
         "backend/main.py",
@@ -165,15 +166,15 @@ PROBEN = [
         ".am-vorg-main { flex: 1; overflow-wrap: anywhere; }")),
 
     ("i18n nur deutsch", lambda: ersetze(
-        "frontend/js/i18n.js", "        'amvorg.h':              'Default questions for new users',\n", "")),
+        "frontend/js/i18n.js", "        'amvorg.h':              'Default questions for the menu',\n", "")),
 
-    ("Hinweis (DE) verschweigt, dass Bestandsbenutzer nichts bekommen", lambda: ersetze(
+    ("Hinweis (DE) verschweigt, dass Geaendertes nicht rueckwirkend gilt", lambda: ersetze(
         "frontend/js/i18n.js",
-        "die AI-Maus <b>noch nie</b> benutzt haben", "die AI-Maus benutzt haben")),
+        "Vorgabe wirkt nicht rückwirkend: wer sie", "Vorgabe wirkt sofort: wer sie")),
 
     ("Hinweis (EN) ebenso", lambda: ersetze(
         "frontend/js/i18n.js",
-        "who have <b>never</b> used AI-Mouse", "who have used AI-Mouse")),
+        "default does not apply retroactively: anyone", "default applies at once: anyone")),
 ]
 
 

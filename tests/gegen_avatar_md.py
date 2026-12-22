@@ -21,6 +21,8 @@ import atexit, os, re, shutil, signal, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+_BUSTER = (re.findall(r"avatar\.js\?v=\d+", (ROOT / "frontend/chat.html").read_text(encoding="utf-8"))
+           or ["<Einbindung von avatar.js nicht gefunden>"])[0]
 WAECHTER = ROOT / "tests" / "test_avatar_md.js"
 
 # ⚠ JEDE Datei, die eine Probe anfasst, MUSS hier stehen - sonst bleibt eine
@@ -149,7 +151,8 @@ proben = [
     ("fester Ton statt --accent (Branding ignoriert)", "frontend/css/avatar.css",
      "color-mix(in srgb, var(--accent, #6366f1) 55%, #000)", "#4a2d72"),
     ("Cache-Buster auf einer Seite vergessen", "frontend/chat.html",
-     "avatar.js?v=15", "avatar.js?v=14"),
+     # Zahl aus der Seite gelesen: ein fester Stand verfehlt nach dem naechsten Hochzaehlen
+     _BUSTER, "avatar.js?v=1"),
 ]
 
 # ⚠ REGEL STATT GEPFLEGTER LISTE: jede Datei, die eine Probe anfasst, muss in

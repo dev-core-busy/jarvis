@@ -149,6 +149,13 @@ def lauf() -> tuple[int, int, bool]:
 
 
 # ── Regel: jede angefasste Datei muss gesichert sein ────────────────────────
+# Version und Chronik aus der csproj gelesen: eine feste Nummer hier verfehlte ihr
+# Ziel ab dem naechsten Hochzaehlen.
+_csproj = (WURZEL / "ai-mouse/src/AiMouse/AiMouse.csproj").read_text(encoding="utf-8")
+VER = re.search(r"<Version>([\d.]+)</Version>", _csproj).group(1)
+VER_ALT = sorted((v for v in re.findall(r"<!--\s*(\d+\.\d+\.\d+)\s*\(", _csproj) if v != VER),
+                 key=lambda v: [int(x) for x in v.split(".")])[-1]
+
 PROBEN: list[tuple[str, str, str, str]] = [
     # (Name, Datei, alt, neu)
     ("Zertifikat wird VOR der Pruefung gespeichert",
@@ -203,8 +210,8 @@ PROBEN: list[tuple[str, str, str, str]] = [
      '    "data/ai_mouse_signatur.json", "data/.aimousesignkey",'),
     ("Sperrliste: PRIVATE_FILES_STRENG ohne die PFX",
      "backend/sandbox.py",
-     '                        "data/.aimouse_sign.pfx", "data/.aimousesignkey")',
-     '                        "data/.aimousesignkey")'),
+     '                        "data/.aimouse_sign.pfx", "data/.aimousesignkey",\n',
+     '                        "data/.aimousesignkey",\n'),
     ("Sperrliste: SHELL_SECRET_PATHS ohne die Muster",
      "backend/sandbox.py",
      "    r'ai_mouse_signatur\\.json\\b|\\.aimousesignkey\\b|\\.aimouse_sign\\.pfx\\b|'\n",
@@ -278,9 +285,7 @@ PROBEN: list[tuple[str, str, str, str]] = [
      "            os.chmod(PFX_DATEI, PFX_MODUS)"),
     ("Schluesseldatei laesst den Eigentuemer bei root",
      "backend/ai_mouse_signatur.py",
-     "        os.chmod(SCHLUESSEL_DATEI, SCHLUESSEL_MODUS)\n"
-     "        _eigentuemer_erhalten(SCHLUESSEL_DATEI)",
-     "        os.chmod(SCHLUESSEL_DATEI, SCHLUESSEL_MODUS)"),
+     "    if neu_angelegt:\n        _eigentuemer_erhalten(SCHLUESSEL_DATEI)\n", ""),
     ("der Helfer faellt nicht auf das Verzeichnis zurueck",
      "backend/ai_mouse_signatur.py",
      "            dst = _DATA.stat()",
@@ -311,8 +316,16 @@ PROBEN: list[tuple[str, str, str, str]] = [
      "            fetch('/api/ai-mouse/paket')"),
     ("der Paket-Endpunkt hat keinen Admin-Zweig",
      "backend/main.py",
-     "    if _user_may_use_aimouse(user) or _is_admin_user(user):\n        return user\n    raise HTTPException(status_code=403,\n        detail=\"Kein Zugriff auf AI Mouse – nicht in der Benutzerliste/-Gruppe \"\n               \"freigeschaltet (Einstellungen → Sicherheit → Berechtigungen → \"\n               \"AI Mouse; ggf. neu einloggen für Gruppen-Aktualisierung)\")\n\n\n@app.get(\"/api/ai-mouse/paket\")",
-     "    if _user_may_use_aimouse(user):\n        return user\n    raise HTTPException(status_code=403,\n        detail=\"Kein Zugriff auf AI Mouse – nicht in der Benutzerliste/-Gruppe \"\n               \"freigeschaltet (Einstellungen → Sicherheit → Berechtigungen → \"\n               \"AI Mouse; ggf. neu einloggen für Gruppen-Aktualisierung)\")\n\n\n@app.get(\"/api/ai-mouse/paket\")"),
+     "    if _user_may_use_aimouse(user) or _is_admin_user(user):\n        return user\n    raise HTTPException(status_code=403,\n"
+     "        detail=\"Kein Zugriff auf AI Mouse – nicht in der Benutzerliste/-Gruppe \"\n"
+     "               \"freigeschaltet (Einstellungen → Sicherheit → Berechtigungen, \"\n"
+     "               \"Spalte „AI-Maus“; ggf. neu einloggen für Gruppen-Aktualisierung)\")\n\n\n"
+     "@app.get(\"/api/ai-mouse/paket\")",
+     "    if _user_may_use_aimouse(user):\n        return user\n    raise HTTPException(status_code=403,\n"
+     "        detail=\"Kein Zugriff auf AI Mouse – nicht in der Benutzerliste/-Gruppe \"\n"
+     "               \"freigeschaltet (Einstellungen → Sicherheit → Berechtigungen, \"\n"
+     "               \"Spalte „AI-Maus“; ggf. neu einloggen für Gruppen-Aktualisierung)\")\n\n\n"
+     "@app.get(\"/api/ai-mouse/paket\")"),
     ("der tote i18n-Schluessel kehrt zurueck",
      "frontend/js/i18n.js",
      "        'aimouse.share_lab':     'Im Netz bereitgestellt',",
@@ -353,7 +366,7 @@ PROBEN: list[tuple[str, str, str, str]] = [
      '"aktualisiert sich nicht selbst.",'),
     ("die Version ist nicht hochgezaehlt",
      "ai-mouse/src/AiMouse/AiMouse.csproj",
-     "<Version>1.0.10</Version>", "<Version>1.0.9</Version>"),
+     f"<Version>{VER}</Version>", f"<Version>{VER_ALT}</Version>"),
 ]
 
 _dateien = {p[1] for p in PROBEN}

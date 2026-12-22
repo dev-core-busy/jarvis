@@ -381,8 +381,13 @@ abschnitt('8. i18n: jeder benutzte Schluessel in BEIDEN Sprachen');
 abschnitt('9. Klapp-Registrierung und Einbindung');
 {
     const WJS = fs.readFileSync(path.join(ROOT, 'frontend/js/wissen.js'), 'utf8');
+    // In der Klapp-Liste selbst gemessen: der Name steht auch in PFLEGE_ABSCHNITTE,
+    // "irgendwo in der Datei" blieb deshalb gruen, wenn er hier fehlte.
+    const klapp = (WJS.match(/\[[^\]]*\]\.forEach\(function \(id\) \{\s*var sec = \$\(id\);[^}]*?wi-sec-tog/) || [''])[0];
+    check('Positivkontrolle: die Liste der Klapp-Container wurde gefunden',
+          klapp.indexOf("'wi-sec-upload'") >= 0);
     check('wi-sec-destillat ist bei den Klapp-Containern registriert',
-          WJS.indexOf("'wi-sec-destillat'") >= 0);
+          klapp.indexOf("'wi-sec-destillat'") >= 0);
     check('wissen.js ruft WissenDestillat.init', WJS.indexOf('WissenDestillat.init') >= 0);
     check('… und uebergibt Scope UND Token',
           /WissenDestillat\.init\(\{\s*scope:\s*SCOPE,\s*token:\s*token\s*\}\)/.test(WJS));

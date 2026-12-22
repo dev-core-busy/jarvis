@@ -241,7 +241,7 @@ PROBEN = [
     ("cron: Platzhalter wieder als zweites Argument (Protokoll-Pruefstand)", CRON,
      "window.t('cron.log_load_err').replace('{e}', d.fehler)", "window.t('cron.log_load_err', { e: d.fehler })", W_CL),
     ("cron: Datum wieder fest deutsch", CRON,
-     "function _cronOrt() { return window._lang === 'en' ? 'en-GB' : 'de-DE'; }",
+     "function _cronOrt() { return ({ en: 'en-GB', fr: 'fr-FR', nl: 'nl-NL' }[window._lang] || 'de-DE'); }",
      "function _cronOrt() { return 'de-DE'; }", W_UI),
     ("Destillat: Nicht-JSON wirft wieder", DES,
      "        return r.json().catch(function () { return null; })\n", "        return r.json()\n", W_UI),

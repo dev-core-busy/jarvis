@@ -142,8 +142,8 @@ PROBEN = [
      "            if False:\n", W_CSP),
     # ── Event-Loop ──
     ("/api/stt: Modell wieder im Event-Loop", MAIN,
-     "    if await asyncio.to_thread(_get_whisper_model, source=\"voice_browser\") is None:\n",
-     "    if _get_whisper_model(source=\"voice_browser\") is None:\n", W_LOOP),
+     "            and await asyncio.to_thread(_get_whisper_model, source=\"voice_browser\") is None):\n",
+     "            and _get_whisper_model(source=\"voice_browser\") is None):\n", W_LOOP),
     ("Sammel-Loeschen: rmtree wieder im Event-Loop", MAIN,
      "    ergebnis = await asyncio.to_thread(lambda: [(sid, cs.delete_session(user, sid)) for sid in ids])\n",
      "    ergebnis = [(sid, cs.delete_session(user, sid)) for sid in ids]\n", W_LOOP),

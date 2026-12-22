@@ -57,11 +57,11 @@ PROBEN = [
      '            r = _pip("install", *basis, *hebungen)\n'),
     # ── Lock-Modus ──
     ("Lock-Modus ohne Schalter an (Vorgabe 'an')", M,
-     '    return os.environ.get("JARVIS_ABH_LOCK", "0") == "1" and LOCK.is_file()\n',
-     '    return os.environ.get("JARVIS_ABH_LOCK", "1") == "1" and LOCK.is_file()\n'),
+     '    return LOCK.is_file() and (os.environ.get("JARVIS_ABH_LOCK", "0") == "1" or code_schutz.gesperrt(WURZEL))\n',
+     '    return LOCK.is_file() and (os.environ.get("JARVIS_ABH_LOCK", "1") == "1" or code_schutz.gesperrt(WURZEL))\n'),
     ("Lock-Modus ohne Lock-Datei", M,
-     '    return os.environ.get("JARVIS_ABH_LOCK", "0") == "1" and LOCK.is_file()\n',
-     '    return os.environ.get("JARVIS_ABH_LOCK", "0") == "1"\n'),
+     '    return LOCK.is_file() and (os.environ.get("JARVIS_ABH_LOCK", "0") == "1" or code_schutz.gesperrt(WURZEL))\n',
+     '    return (os.environ.get("JARVIS_ABH_LOCK", "0") == "1" or code_schutz.gesperrt(WURZEL))\n'),
     # lock_fuehrt: steht das Paket ueberhaupt in der Lock? (2026-11-06, oauthlib)
     ("lock_fuehrt haelt jedes Paket fuer gefuehrt", M,
      '    return {n for n in namen if _norm(n) in soll}\n',

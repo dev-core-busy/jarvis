@@ -182,9 +182,10 @@ PROBEN = [
     # ── Rechtsziehen per Taste (2026-09-10) ─────────────────────────────────
     ("Gestentaste: Pruefung ganz raus", "gtaste", lambda: ersetze(
         "ai-mouse/src/AiMouse/Input/MouseGestureHook.cs",
-        "                if (TasteGehalten(Durchreichen))\n                {\n"
-        "                    _pressWithheld = false;\n                    break;\n                }\n",
-        "")),
+        # Bedingung abgeschaltet statt Block entfernt: ohne den Aufruf bricht die
+        # Live-Probe an ihrer Schnitt-Kontrolle ab und misst nichts.
+        "                if (TasteGehalten(Durchreichen))\n",
+        "                if (TasteGehalten(Durchreichen) && false)\n")),
 
     ("⚠ Gestentaste: _pressWithheld bleibt stehen (Klick geht verloren)",
      "gtaste", lambda: ersetze(
@@ -263,7 +264,8 @@ def main():
             PROBE = ("tests/live_gestentaste_dev.py" if wo == "gtaste"
                      else "tests/live_linkziel_dev.py")
             rc, bil, f = lauf_dev()
-        gebissen = rc != 0
+        # Ohne Bilanz ist "konnte nicht laufen" (Exit 2), kein Biss
+        gebissen = rc != 0 and bil and f > 0
         print(("  ✔ " if gebissen else "  ✗ ZAHNLOS ") + f"[{wo}] {name}"
               + f"  [exit={rc} " + (f"FAIL={f}]" if bil else "OHNE BILANZ]"))
         if not gebissen:

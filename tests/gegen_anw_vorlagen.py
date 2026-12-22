@@ -90,7 +90,7 @@ def vorlage_unter_das_feld():
     p = REPO / 'frontend/js/knowledge.js'
     s = p.read_text(encoding='utf-8')
     a0 = s.index('            <div class="kb-cl-anw-vorl-zeile">')
-    a1 = s.index('            <textarea id="kb-cl-anw-text"', a0)
+    a1 = s.index('            <textarea ', a0)
     b1 = s.index('</textarea>', a1) + len('</textarea>')
     block_vorl, block_feld = s[a0:a1].rstrip('\n'), s[a1:b1]
     p.write_text(s[:a0] + block_feld + '\n' + block_vorl + '\n' + s[b1:],

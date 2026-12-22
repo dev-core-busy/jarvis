@@ -70,7 +70,8 @@ def bewerte(cmd):
     aus = p.stdout + p.stderr
     bil = [z for z in aus.splitlines() if "Ergebnis:" in z]
     if not bil:
-        return True, "ABGEBROCHEN (keine Bilanz)"
+        n = sum(1 for z in aus.splitlines() if "✗" in z)   # ein Abbruch allein ist kein Beweis
+        return n > 0, f"ABGEBROCHEN nach {n} FAIL (keine Bilanz)"
     fails = sum(1 for z in aus.splitlines() if "✗" in z)
     return (p.returncode != 0), f"{bil[-1].strip()} / {fails} FAIL"
 
@@ -98,10 +99,9 @@ PROBEN = [
     flex-wrap: wrap;
 }""", "/* entfernt */", W),
 
-    # ⚠ Der Dialogkopf ist eine EINZELN begruendete Ausnahme – faellt die
-    # Begruendung weg, meldet der Waechter ihn wieder.
-    ("Dialogkopf-Ausnahme aufgehoben", TW,
-     'LEISTEN_AUSNAHMEN = {"modal-header"}', "LEISTEN_AUSNAHMEN = set()", W),
+    ("Kopf des Einstellungs-Dialogs bricht nicht mehr um", CSS,
+     "#settings-modal .modal-header { flex-wrap: wrap; row-gap: 6px; }",
+     "#settings-modal .modal-header { row-gap: 6px; }", W),
 
     # ⚠ NICHT die Positivkontrolle schwaechen – dass ein Waechter geschwaecht
     # wurde, meldet nur ein Waechter darueber (Register). Hergestellt wird die

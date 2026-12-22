@@ -30,6 +30,8 @@ Eine „fremde" Aenderung schreibt ein ZWEITER Prozess, so wie im Vorfall.
       eigene Probe nimmt Regel 4 heraus)
   S14 war der letzte eigene Schreibvorgang ein Zuruecklegen, wird nichts
       „zurueckgenommen" (sonst kaeme die Probe wieder hinein)
+  S15 ``open(…, 'w').write(…)`` ohne ``close``: der eigene Schreibvorgang wird
+      verbucht, eine fremde Aenderung danach trotzdem erkannt
   R   Regel: jeder ``tests/gegen_*.py`` schaltet den Schutz VOR seiner
       ersten Anweisung ein (AST), Ausnahmen nur benannt
 
@@ -315,6 +317,25 @@ rc, inh, aus, sb = szenario('''
 ''', vorher=C); aufraeumen.append(sb)
 pruefe("Positivkontrolle: Verweigerung gemeldet", "NICHT geschrieben" in aus, aus[-300:])
 pruefe("die fremde Fassung bleibt unveraendert (keine Probe kommt zurueck)", inh == OP, repr(inh[-200:]))
+
+print("── S15 open(…, 'w').write(…) ohne close")
+rc, inh, aus, sb = szenario('''
+    s = P.read_text()
+    open(P, "w").write(s.replace("ANKER", "X"))
+    import subprocess                                  # fremder Leser, wie der Waechter:
+    print("PROBE LIEGT:", subprocess.run(               # selbst lesen gaelte als „gesehen"
+        ["grep", "-c", "^X$", str(P)], capture_output=True, text=True).stdout.strip())
+    open(P, "w").write(s)
+'''); aufraeumen.append(sb)
+pruefe("Positivkontrolle: die Probe lag wirklich in der Datei", "PROBE LIEGT: 1" in aus, aus[-300:])
+pruefe("die eigene Probe gilt nicht als fremde Aenderung", inh == A and rc == 0, (rc, inh, aus[-300:]))
+rc, inh, aus, sb = szenario('''
+    s = P.read_text()
+    open(P, "w").write(s.replace("ANKER", "X"))
+    fremd(%r)
+    open(P, "w").write(s)
+''' % B); aufraeumen.append(sb)
+pruefe("… eine fremde Aenderung danach bleibt geschuetzt", inh == B and rc == 2, (rc, inh))
 
 for t in aufraeumen:
     shutil.rmtree(t, ignore_errors=True)

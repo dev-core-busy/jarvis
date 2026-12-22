@@ -214,7 +214,7 @@ probe("die Verdrahtung wird gar nicht gerufen", "js", lambda: patch(
 probe("Analysieren liest das Feld selbst aus", "js", lambda: patch(
     "frontend/js/knowledge.js",
     "    async cleanupAnalysieren(anweisung = '') {",
-    "    async cleanupAnalysieren(anweisung = (document.getElementById('kb-cl-anw-text')||{}).value || '') {"))
+    "    async cleanupAnalysieren(anweisung = (document.getElementById('kb-cl-anw-text') || '').value || '') {"))
 
 probe("Anweisung geht nicht im Rumpf mit", "js", lambda: patch(
     "frontend/js/knowledge.js",
@@ -309,7 +309,7 @@ def main():
             print(f"  \033[31m✗\033[0m {name}: {e}")
             continue
         f, b = lauf(w)
-        gut = (f > 0) or (not b)
+        gut = b and f > 0   # ein Abbruch ist kein Beweis
         beisst += 1 if gut else 0
         marke = "\033[32m✓\033[0m" if gut else "\033[31m✗ BEISST NICHT\033[0m"
         print(f"  {marke} {name} -> {f} FAIL" + ("" if b else " (ABGEBROCHEN)"))

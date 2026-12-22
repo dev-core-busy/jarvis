@@ -47,7 +47,8 @@ VERFAELSCHUNGEN = [
      "        if genutzt:\n            stufe = 2 if (aktion == \"entfernen\" or not _enger_gleiches(neu, alt)) else 1\n"),
     (KI, "Selbstersetzung bleibt als verworfener Vorschlag",
      "            continue    # keine Aenderung", "            pass    # keine Aenderung"),
-    (KI, "Notizen gehen nicht ans Modell", '                    z["notiz"] = notiz[f.get("zeile")]\n', ''),
+    (KI, "Notizen gehen nicht ans Modell", '                    z["notiz"] = notiz[f.get("zeile")]\n',
+     '                    pass\n'),
     (KI, "Leerzeile trennt Notizblock nicht", "            block = []\n            continue\n        if roh.startswith", "            continue\n        if roh.startswith"),
     (KI, "Begruendung ungekuerzt", '        grund = _kurz(v.get("grund"), MAX_GRUND)', '        grund = str(v.get("grund") or "")'),
     (KI, "Denken bleibt an", "        provider.denken_aus = True\n", "        pass\n"),
@@ -154,7 +155,7 @@ def main():
             kopie = Path(d) / datei.name
             kopie.write_text(text.replace(alt, neu))
             rc, aus = lauf({VARIABLE[datei]: str(kopie)})
-            if rc == 1:
+            if rc == 1 and "  FAIL " in aus:   # Absturz endet auch mit 1, misst aber nichts
                 print(f"  ✓ {name}: erkannt ({aus.count('  FAIL ')} FAIL)")
             else:
                 nicht += 1

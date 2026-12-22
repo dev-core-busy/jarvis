@@ -102,6 +102,10 @@ try:
     repo, draussen = lesespur.einteilen(
         {"/w/a.py", "/w/.git/HEAD", "/w/x/__pycache__/a.cpython-313.pyc", "/proc/self/status",
          "/tmp/z", str(Path.home() / ".cache/jarvis/k.json"), "/usr/lib/python3/os.py"}, W)
+    # Liegt das Home selbst unter einer fluechtigen Ablage (/var/tmp), faellt JEDER
+    # Pfad darin heraus und die Home-Pruefungen darunter waeren trivial wahr.
+    pruefe("Positivkontrolle: ein gewoehnlicher Pfad im Home bleibt Abhaengigkeit",
+           not lesespur.fluechtig(str(Path.home() / "projekt/x.py")), Path.home())
     pruefe("einteilen: Repo relativ, .git/Bytecode/Fluechtiges weg, Bibliothek bleibt",
            repo == {"a.py"} and draussen == {"/usr/lib/python3/os.py"}, (repo, draussen))
     # Ein Verweis auf Fluechtiges ist fluechtig (/etc/mtab -> /proc/self/mounts:

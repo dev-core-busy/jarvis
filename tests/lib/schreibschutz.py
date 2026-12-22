@@ -404,10 +404,30 @@ class _VerworfeneDatei:
 
 
 class _SchreibDatei:
-    """Echte Datei, deren ``close`` den eigenen Schreibvorgang verbucht."""
+    """Echte Datei, deren ``close`` den eigenen Schreibvorgang verbucht.
+
+    ``open(p, "w").write(text)`` ruft NIE ``close``: die Datei schliesst sich mit
+    dem Verschwinden des Objekts. Unverbucht hielt der Schutz die eigene Probe fuer
+    eine fremde Aenderung und brach ab (gegen_viol_filter, gegen_tracks_global:
+    2026-12-22). Deshalb ``__del__`` – und ``write`` als eigene Methode, sonst
+    verschwaende das Objekt schon VOR dem Schreiben."""
     def __init__(self, f, p):
         self._f = f
         self._p = p
+        self._verbucht = False
+
+    def _verbuchen(self):
+        if not self._verbucht:
+            self._verbucht = True
+            _zustand.nach_schreiben(self._p)
+
+    def write(self, daten):
+        return self._f.write(daten)
+
+    def __del__(self):
+        if not self._verbucht:
+            self._f.close()
+            self._verbuchen()
 
     def __getattr__(self, name):
         return getattr(self._f, name)
@@ -421,12 +441,12 @@ class _SchreibDatei:
 
     def __exit__(self, *a):
         r = self._f.__exit__(*a)
-        _zustand.nach_schreiben(self._p)
+        self._verbuchen()
         return r
 
     def close(self):
         self._f.close()
-        _zustand.nach_schreiben(self._p)
+        self._verbuchen()
 
 
 def _open(file, mode="r", *a, **k):

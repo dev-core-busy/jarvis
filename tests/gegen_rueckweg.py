@@ -119,7 +119,7 @@ PROBEN = [
      "fest[:max(0, len(fest) - anzahl)] if _fest_seit(d) < grenze]", "fest[:max(0, len(fest) - anzahl)]]"),
     (RW, "Haltedauer: Bestaetigung zaehlt nicht als fest seit",
      'max(int(d.get("zeit") or 0), int(d.get("bestaetigt") or 0))', 'int(d.get("zeit") or 0)'),
-    (CS, "Haltedauer: Vorgabe 0 statt 7 Tage", '"RUECKWEG_HALTEN": "7"}', '"RUECKWEG_HALTEN": "0"}'),
+    (CS, "Haltedauer: Vorgabe 0 statt 7 Tage", '"RUECKWEG_HALTEN": "7",', '"RUECKWEG_HALTEN": "0",'),
     (RW, "Haltedauer: Sichern raeumt ohne Frist",
      "behalten={name, *behalten}, halten=halten_s(k))", "behalten={name, *behalten})"),
     (RW, "Haltedauer: Bestaetigen raeumt ohne Frist",

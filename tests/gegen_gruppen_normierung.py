@@ -77,7 +77,8 @@ def bewerte(cmd) -> tuple[bool, str]:
     rc, aus = lauf(cmd)
     bilanz = [z for z in aus.splitlines() if "Ergebnis:" in z]
     if not bilanz:
-        return True, "ABGEBROCHEN (keine Bilanz)"
+        n = sum(1 for z in aus.splitlines() if "✗" in z)   # ein Abbruch allein ist kein Beweis
+        return n > 0, f"ABGEBROCHEN nach {n} FAIL (keine Bilanz)"
     fails = sum(1 for z in aus.splitlines() if "✗" in z)
     return (rc != 0), f"{bilanz[-1].strip()} / {fails} FAIL"
 

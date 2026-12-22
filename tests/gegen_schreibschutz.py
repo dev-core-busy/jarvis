@@ -47,6 +47,8 @@ MODUL = [
      "    def _journal_schreiben(self):\n",
      "    def _journal_schreiben(self):\n        return\n"),
     ("open() ist nicht gehakt", "    builtins.open = _open\n", ""),
+    ("open(…).write(…) ohne close wird nicht verbucht",
+     "        if not self._verbucht:\n            self._f.close()\n", "        if False:\n            self._f.close()\n"),
     ("os.replace ist nicht gehakt", '    os.replace = _os_replace_haken("os_replace")\n', ""),
     ("shutil.copyfile (und damit copy2) ist nicht gehakt", '    shutil.copyfile = _kopie("copyfile")\n', ""),
     # Vorfall 2026-12-10 (gegen_bsi_n): Abbruch und Ruecknahme. Die Pruefung

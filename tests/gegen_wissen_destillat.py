@@ -89,12 +89,13 @@ def lauf(cmd) -> tuple[int, str]:
 
 
 def bewerte(cmd) -> tuple[bool, str]:
-    """(hat gemeldet?, Kurztext). Eine fehlende Bilanzzeile zaehlt als Meldung
-    MIT Vorbehalt – sie bedeutet Abbruch, nicht Erfolg."""
+    """(hat gemeldet?, Kurztext). Bricht der Waechter ohne Bilanz ab, zaehlen nur
+    bis dahin gemeldete Fehlschlaege – der Abbruch selbst ist kein Beweis."""
     rc, aus = lauf(cmd)
     bilanz = [z for z in aus.splitlines() if "Ergebnis:" in z]
     if not bilanz:
-        return True, "ABGEBROCHEN (keine Bilanz)"
+        n = sum(1 for z in aus.splitlines() if "✗" in z)   # ein Abbruch allein ist kein Beweis
+        return n > 0, f"ABGEBROCHEN nach {n} FAIL (keine Bilanz)"
     fails = sum(1 for z in aus.splitlines() if "✗" in z)
     return (rc != 0), f"{bilanz[-1].strip()} / {fails} FAIL"
 

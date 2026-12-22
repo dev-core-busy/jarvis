@@ -68,7 +68,9 @@ def lauf(cmd):
     """(exit, hat_bilanz, fails)."""
     p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=180)
     aus = p.stdout + p.stderr
-    m = re.search(r"Ergebnis:\s*(\d+)\s*OK,\s*(\d+)\s*FAIL", aus)
+    # Bricht der Waechter NACH gemeldeten Fehlschlaegen ab, zaehlen diese.
+    m = re.search(r"Ergebnis:\s*(\d+)\s*OK,\s*(\d+)\s*FAIL", aus) \
+        or re.search(r"(\d+) OK, (\d+) FAIL bis zum Abbruch", aus)
     return p.returncode, bool(m), int(m.group(2)) if m else -1
 
 
@@ -218,7 +220,7 @@ def main():
         gebissen = False
         for wn, cmd in WAECHTER:
             rc, bilanz, fails = lauf(cmd)
-            if rc != 0:
+            if rc != 0 and bilanz and fails > 0:
                 gebissen = True
             teil.append(f"{wn}: exit={rc} " + (f"FAIL={fails}" if bilanz else "OHNE BILANZ"))
         print(("  ✔ " if gebissen else "  ✗ ZAHNLOS ") + name + "  [" + " · ".join(teil) + "]")

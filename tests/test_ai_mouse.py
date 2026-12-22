@@ -1576,9 +1576,10 @@ check("…und zwar GENAU EINMAL (kein Zuwachs bei jedem Abruf)",
 check("ein WEITERER neuer Benutzer bekommt sie ebenfalls",
       "Ganz neue Vorgabe" in _titel(amf.liste("zweiter.benutzer")))
 # ⚠ DIE GEGENRICHTUNG BLEIBT: geloescht ist geloescht.
-_id = [e["id"] for e in amf.liste("bestand.benutzer")
-       if e["titel"] == "Ganz neue Vorgabe"][0]
-amf.loeschen("bestand.benutzer", _id)
+_id = next((e["id"] for e in amf.liste("bestand.benutzer")
+            if e["titel"] == "Ganz neue Vorgabe"), "")
+check("Positivkontrolle: die Kopie ist zum Loeschen da", bool(_id))
+sicher(amf.loeschen, "bestand.benutzer", _id)
 check("⚠ und einmal geloescht kommt sie NICHT zurueck",
       "Ganz neue Vorgabe" not in _titel(amf.liste("bestand.benutzer")))
 # Eine GEAENDERTE Vorgabe wirkt weiterhin nicht rueckwirkend.
@@ -4518,6 +4519,8 @@ with _tf32.TemporaryDirectory() as _sk32:
     sys.modules["backend.lauf_tmp"] = _lt32
     try:
         _pfad32 = _echt_ablegen(PNG, "image/png", "tester")
+    except Exception:  # noqa: BLE001  – ein Wurf ist hier ein FAIL, kein Abbruch
+        _pfad32 = ""
     finally:
         if _alt_lt is None:
             sys.modules.pop("backend.lauf_tmp", None)

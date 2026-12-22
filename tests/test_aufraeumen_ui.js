@@ -775,9 +775,11 @@ M._cleanupDateien = [
 ];
 window.fetch = async () => ({ ok: true, json: async () => ({ ok: true }) });
 M._cleanupListe();
-const feld = document.getElementById('kb-cl-anw-text');
+// Fehlt das Feld, ist das EIN Fehlschlag – mit Ersatzfeld laeuft der Rest bis zur Bilanz.
+const anwFeld = () => document.getElementById('kb-cl-anw-text') || document.createElement('textarea');
+const feld = anwFeld();
 const anwKnopf = document.getElementById('kb-cl-anw-start');
-check('das Eingabefeld wird gezeichnet', !!feld && feld.tagName === 'TEXTAREA');
+check('das Eingabefeld wird gezeichnet', feld.isConnected && feld.tagName === 'TEXTAREA');
 check('der zweite Knopf steht daneben', !!anwKnopf);
 check('das Feld erklaert sich selbst (Platzhalter mit Beispiel)',
       !!feld && (feld.getAttribute('placeholder') || '').length > 20);
@@ -840,7 +842,7 @@ gesendet10.length = 0;
 M._cleanupDateien = [{ schluessel: 'anweisung:style.md', art: 'anweisung',
                        name: 'style.md', bytes: 900, herkunft: 'geaendert', zu_gross: false }];
 M._cleanupListe();
-const feld2 = document.getElementById('kb-cl-anw-text');
+const feld2 = anwFeld();
 feld2.value = 'Das hier soll NICHT gelten.';
 feld2.dispatchEvent(new window.Event('input'));
 await M.cleanupAnalysieren();
@@ -920,7 +922,7 @@ const f10d = async (url, opt) => {
 window.fetch = f10d; global.fetch = f10d;
 M._cleanupListe();
 const vorl = document.getElementById('kb-cl-anw-vorlage');
-const feld3 = document.getElementById('kb-cl-anw-text');
+const feld3 = anwFeld();
 const knopf3 = document.getElementById('kb-cl-anw-start');
 // Die ECHTE Liste aus dem Produktivcode - keine Zweitliste im Test.
 const VORL = M._anwVorlagen();

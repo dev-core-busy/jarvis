@@ -191,7 +191,7 @@ def main():
             kopie = Path(d) / "ausgangsfilter.js"
             kopie.write_text(text.replace(alt, neu))
             rc, aus = lauf(kopie)
-            if rc == 1:
+            if rc == 1 and "  FAIL " in aus:   # Absturz endet auch mit 1, misst aber nichts
                 print(f"  ✓ {name}: erkannt ({aus.count('  FAIL ')} FAIL)")
             else:
                 nicht += 1

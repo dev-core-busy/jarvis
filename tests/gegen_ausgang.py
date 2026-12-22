@@ -188,7 +188,7 @@ def main():
             kopie.write_text(neu_text)
             rc, aus = lauf(kopie)
             fails = aus.count("✗")
-            if rc == 1:
+            if rc == 1 and fails:   # Absturz endet auch mit 1, misst aber nichts
                 print(f"  ✓ {name}: erkannt ({fails} FAIL)")
             else:
                 nicht_erkannt += 1

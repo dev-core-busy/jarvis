@@ -9,11 +9,12 @@ schreibschutz.aktivieren(__file__)
 
 import re, subprocess, sys
 from pathlib import Path
-Q = Path("/opt/jarvis/ai-mouse/src/AiMouse/Input/ZiehbarRegel.cs")
+ROOT = Path(__file__).resolve().parent.parent   # auf DEV /opt/jarvis, sonst der Klon
+Q = ROOT / "ai-mouse/src/AiMouse/Input/ZiehbarRegel.cs"
 O = Q.read_text(encoding="utf-8")
 
 def lauf():
-    r = subprocess.run([sys.executable, "/opt/jarvis/tests/live_ziehbar_dev.py"],
+    r = subprocess.run([sys.executable, str(ROOT / "tests/live_ziehbar_dev.py")],
                        capture_output=True, text=True, timeout=600)
     m = re.search(r"(\d+) OK, (\d+) FAIL", r.stdout)
     return r.returncode, bool(m), int(m.group(2)) if m else -1

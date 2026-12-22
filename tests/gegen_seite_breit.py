@@ -53,7 +53,7 @@ DATEIEN = [
 ]
 
 UI = ["node", str(ROOT / "tests" / "test_seite_breit_ui.js")]
-LIVE = ["python3", str(ROOT / "tests" / "live_seite_breit_ui.py")]
+LIVE = [sys.executable, str(ROOT / "tests" / "live_seite_breit_ui.py")]
 LIVE_ENV = {"SEITEN_NUR": "/wissen,/feedback,/api"}
 
 SB = "frontend/js/seite_breit.js"

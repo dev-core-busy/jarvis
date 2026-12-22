@@ -26,7 +26,19 @@ from pathlib import Path
 
 ROOT = Path("/opt/jarvis") if Path("/opt/jarvis/ai-mouse").is_dir() else \
     Path(__file__).resolve().parent.parent
-DOTNET = Path("/opt/jarvis/vendor/dotnet/dotnet")
+
+def _dotnet():
+    """Auf DEV unter ``vendor/``, auf der Arbeitsmaschine im PATH (wie live_ziehbar_dev)."""
+    import shutil as _sh
+    for kandidat in (Path("/opt/jarvis/vendor/dotnet/dotnet"),
+                     ROOT / "vendor" / "dotnet" / "dotnet"):
+        if kandidat.exists():
+            return kandidat
+    gefunden = _sh.which("dotnet")
+    return Path(gefunden) if gefunden else Path("dotnet")
+
+
+DOTNET = _dotnet()
 SRC = ROOT / "ai-mouse" / "src" / "AiMouse"
 TRAY = SRC / "TrayApplicationContext.cs"
 

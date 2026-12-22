@@ -59,6 +59,9 @@ def check(name, bed, detail=""):
 
 def abbruch(grund):
     print("ABBRUCH: " + grund)
+    if FAIL:   # „konnte nicht laufen" verschwiege, dass vorher schon etwas durchfiel
+        print(f"\nERGEBNIS: {OK} OK, {FAIL} FAIL (abgebrochen)")
+        sys.exit(1)
     sys.exit(2)
 
 

@@ -446,7 +446,12 @@ check("Ziele mit den gefragten Namen, zuletzt gefragter zuerst; ohne = leer",
 check("freigegebener Name: was er gerade oeffnet", st.get("aufgeloest") == {"*.beispiel.de": {"anzahl": 2, "adressen": ["203.0.113.5", "203.0.113.7"]}}, st.get("aufgeloest"))
 check("Dienst fuer die Namen laeuft", st.get("namen_dienst") is True)
 (SK / "nft_json").write_text("kaputt")
-check("Mengen nicht lesbar: Status steht trotzdem", ag.status().get("aufgeloest") == {})
+try:
+    st = ag.status()
+except Exception as e:  # noqa: BLE001  – ein Wurf ist hier ein FAIL, kein Abbruch
+    st = {"aufgeloest": repr(e)}
+check("Mengen nicht lesbar: Status steht trotzdem", st.get("aufgeloest") == {}, st.get("aufgeloest"))
+(SK / "nft_json").write_text('{"nftables": []}')
 (SK / "namen_aktiv").unlink()
 check("Dienst steht: gemeldet", ag.status().get("namen_dienst") is False)
 LOG.write_text("")

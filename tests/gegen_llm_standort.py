@@ -161,7 +161,7 @@ probe("Agent ersetzt das externe Profil nicht",
 probe("Statuszeile wird nicht gesendet",
       (AG, "        _sens_zeile = self._sensibel_statuszeile()\n", "        _sens_zeile = ''\n"))
 probe("Sperrtext wird von den Anbieter-Mustern umgedeutet",
-      (AG, '    if type(exc).__name__ == "ExternGesperrt":\n        return "🔒 " + str(exc)\n', ""))
+      (AG, '    if type(exc).__name__ in ("ExternGesperrt", "AnonymFehler"):\n        return "🔒 " + str(exc)\n', ""))
 # ── Verdrahtung ──
 probe("Prompt-Pruefung ohne sensiblen Rahmen",
       (MA, '        async with _sensibel.anfrage(body.get("sensibel") is True):\n            erg = await',

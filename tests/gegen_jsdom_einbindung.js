@@ -111,10 +111,10 @@ const PROBEN = [
          * also "kandidat": kein Treffer, kein Fund, und die Datei fiel komplett
          * aus Abschnitt 2 UND 3. 29 Dateien standen so da. Diese Probe wuerde
          * vor der Umstellung STUMM bleiben – sie ist der Beleg, dass die neuen
-         * Wege (.JSDOM / Kandidatenliste) tragen. Die Gestalt ist die echte aus
-         * tests/test_alpha_sort_ui.js, nicht erfunden. */
+         * Wege (.JSDOM / Kandidatenliste) tragen. Die Gestalt stand frueher
+         * so in tests/test_alpha_sort_ui.js, sie ist nicht erfunden. */
         name: "eigene Suchschleife mit VARIABLEM require-Argument (die blinde Gestalt)",
-        datei: "tests/test_alpha_sort_ui.js",
+        datei: "tests/test_activity_ui.js",
         um: (s) => s.replace("const { JSDOM } = require('./lib/jsdom_laden')();",
             "let JSDOM = null;\n"
             + "for (const kandidat of [process.env.JSDOM_PATH, 'jsdom', '/tmp/node_modules/jsdom']) {\n"

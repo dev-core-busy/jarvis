@@ -264,10 +264,10 @@ internal static class P
         #   `deploy/ai_mouse_build.sh` es ablegt. Ohne diesen Griff meldet die
         #   Probe dort „FileNotFoundError: dotnet" und man sucht den Fehler im
         #   Code, statt in der Umgebung.
-        dn = shutil.which("dotnet")
-        if dn is None:
-            eigen = ROOT / "vendor/dotnet/dotnet"
-            dn = str(eigen) if eigen.exists() else None
+        # ⚠ `vendor/` ZUERST: das ist die Fassung, mit der die AI-Maus gebaut wird.
+        #   Ein aelteres SDK im PATH baut ihr Ziel nicht (2026-12-22: NETSDK1045).
+        eigen = ROOT / "vendor/dotnet/dotnet"
+        dn = str(eigen) if eigen.exists() else shutil.which("dotnet")
         if dn is None:
             print("  FAIL kein dotnet-SDK gefunden (weder im PATH noch unter "
                   "vendor/dotnet) – die Messung kann nicht laufen.")

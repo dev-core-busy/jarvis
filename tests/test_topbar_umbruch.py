@@ -27,20 +27,10 @@ CSS = WURZEL / "frontend" / "css" / "theme.css"
 # auch keine bekommen (eine Navigation dorthin waere dort ein Fehler).
 AUSNAHMEN = {"addin/taskpane.html", "excel-addin/taskpane.html"}
 
-# ⚠ EIN DIALOGKOPF IST KEINE TITELLEISTE – einzeln eingetragen und begruendet,
-# keine Sammelfreigabe. `.modal-header` ist der Kopf von Dialogen (Kennwort
-# aendern, Zertifikat-Hilfe, Einstellungen); der Anker greift dort, seit der
-# Einstellungs-Dialog mit dem Suchfeld (2026-09-20) ein Haus-Symbol traegt.
-# Er hat eigene Maasse (`.modal-content` mit `max-width`), und die Eindaemmung
-# darin ist an derselben Stelle schon geloest: das Trefferpanel des Suchfelds
-# misst seit dem Tag gegen die KOPFbreite (`max-width: calc(100% - 4rem)`),
-# nachdem es bei 520 px 115 px links aus dem Dialog ragte.
-# ⚠ NICHT GEMESSEN: ob der Kopf selbst ueberlaeuft. Der Dialog liess sich im
-# Messaufbau nicht oeffnen (`_openSettingsModal` griff ueber CDP nicht), und
-# ohne Ueberlauf waere die Regel dort eine Zeile ohne Wirkung. Wer es misst und
-# einen Ueberlauf findet, nimmt `.modal-header` in die Regel auf und diesen
-# Eintrag heraus.
-LEISTEN_AUSNAHMEN = {"modal-header"}
+# Der Kopf des Einstellungs-Dialogs (`.modal-header`) war hier bis 2026-12-22
+# ausgenommen, weil sein Ueberlauf nicht gemessen war. Seit 2026-11-16 ist er es
+# (520 px: lief rechts heraus) und bricht per Regel um – die Ausnahme verdeckte
+# danach nur noch, falls diese Regel wieder verschwindet.
 
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
         "meta", "param", "source", "track", "wbr"}
@@ -142,8 +132,6 @@ for p in sorted(HTML.rglob("*.html")):
         if schluessel in gesehen:
             continue
         gesehen.add(schluessel)
-        if set(leiste) & LEISTEN_AUSNAHMEN:
-            continue
         if leiste and not (set(leiste) & WRAP):
             offen.append("%s: Leiste .%s nicht in der flex-wrap-Regel"
                          % (rel, ".".join(leiste)))

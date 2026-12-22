@@ -206,7 +206,7 @@ def main():
             zahnlos.append(name + " (Sabotage verfehlt)")
             continue
         rc, bil, f = lauf()
-        gebissen = rc != 0
+        gebissen = rc != 0 and bil and f > 0   # ein Abbruch ist kein Beweis
         print(("  ✔ " if gebissen else "  ✗ ZAHNLOS ") + name
               + f"  [exit={rc} " + (f"FAIL={f}]" if bil else "OHNE BILANZ]"))
         if not gebissen:

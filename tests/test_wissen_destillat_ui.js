@@ -177,6 +177,9 @@ abschnitt('3. Markdown-Renderer: Fremdtext kann kein Markup einschleusen');
         '![a](https://x/"onload="alert(1))',
         '[![[i](https://q)](https://b/onerror=alert``)](https://c)',
         '![![x](https://q)](https://a/onerror=alert``)',
+        // Seit fremde Bilder ein Link sind, entsteht nur aus data:-Bildern noch ein
+        // <img> – ohne diese Zeile griff keine Eingabe mehr in dessen alt-Attribut.
+        '![[t](data:image/png;base64,AAAA)](https://a/onerror=alert``)',
     ];
     for (const eingabe of ANGRIFFE) {
         const d = dom(md(eingabe));

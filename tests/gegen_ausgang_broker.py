@@ -139,7 +139,7 @@ def main():
             kopie = Path(d) / datei.name
             kopie.write_text(text.replace(alt, neu))
             rc, aus = lauf({VARIABLE[datei]: str(kopie)})
-            if rc == 1:
+            if rc == 1 and "  FAIL " in aus:   # Absturz endet auch mit 1, misst aber nichts
                 print(f"  ✓ {name}: erkannt ({aus.count('  FAIL ')} FAIL)")
             else:
                 nicht += 1

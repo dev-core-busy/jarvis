@@ -290,29 +290,19 @@ def _():
 # ── f) Der Ablauf ─────────────────────────────────────────────────────────
 @probe("das Bild wird gar nicht nachgeholt")
 def _():
-    ersetze(TR, "            await ErgebnisBildZeigenAsync(window, ergebnis.BildUrl, cts.Token)\n"
-                "                .ConfigureAwait(true);\n", "")
+    ersetze(TR, "        await ErgebnisBildZeigenAsync(window, ergebnis.BildUrl, ct)\n"
+                "            .ConfigureAwait(true);\n", "")
 
 
 @probe("der Text wartet auf das Bild (Fenster bleibt leer)")
 def _():
+    bild = ("        await ErgebnisBildZeigenAsync(window, ergebnis.BildUrl, ct)\n"
+            "            .ConfigureAwait(true);\n")
+    text = "        window.ShowAnswer(answer, _settings.CopyResultToClipboard);\n"
     s = lies(TR)
-    alt = """            if (!window.IsDisposed)
-            {
-                window.ShowAnswer(answer, _settings.CopyResultToClipboard);
-            }
-
-            await ErgebnisBildZeigenAsync(window, ergebnis.BildUrl, cts.Token)
-                .ConfigureAwait(true);"""
-    assert alt in s, "Anker fehlt"
-    neu = """            await ErgebnisBildZeigenAsync(window, ergebnis.BildUrl, cts.Token)
-                .ConfigureAwait(true);
-
-            if (!window.IsDisposed)
-            {
-                window.ShowAnswer(answer, _settings.CopyResultToClipboard);
-            }"""
-    (ROOT / TR).write_text(s.replace(alt, neu, 1), encoding="utf-8")
+    assert s.count(bild) == 1 and s.count(text) == 1, "Anker fehlt"
+    ersetze(TR, bild, "")
+    ersetze(TR, text, bild + text)
 
 
 @probe("ein gescheiterter Bildabruf bleibt still")
@@ -326,10 +316,14 @@ def _():
     ersetze(TR, "        window.KopfHinweis(Texte.BildWirdGeholt, fehler: false);\n", "")
 
 
-@probe("der Wiederholungs-Zweig zeigt kein Bild")
+@probe("der Wiederholungs-Zweig umgeht den Helfer (zeigt kein Bild)")
 def _():
-    ersetze(TR, "                        await ErgebnisBildZeigenAsync(window, zweit.BildUrl, cts.Token)\n"
-                "                            .ConfigureAwait(true);\n", "")
+    ersetze(TR, "                    await AuswertenUndZeigenAsync(\n"
+                "                        window, prompt, ScreenCapture.ToDataUri(capture), cts.Token)\n",
+            "                    window.ShowAnswer((await _client.AnalysierenAsync(prompt.Prompt,\n"
+            "                        ScreenCapture.ToDataUri(capture), new List<string>(), cts.Token)\n"
+            "                        .ConfigureAwait(true)).Text, false);\n"
+            "                    await Task.CompletedTask\n")
 
 
 # ── g) Texte und Version ──────────────────────────────────────────────────
@@ -477,21 +471,20 @@ def _():
             '    public static string FragenLeer => "der Server hat keine geliefert.";')
 
 
-@probe("KOMPLETTER ALTSTAND (backend/ai_mouse.py)")
+@probe("KOMPLETTER ALTSTAND (alle Sabotagen zugleich)")
 def _():
-    # ⚠ NICHT `HEAD`: sobald die Aenderung committet ist, IST HEAD der neue
-    # Stand – und die Probe sabotiert nichts mehr (genau so passiert, sie war
-    # stumm). Gesucht wird der Commit, der `BILD_WERKZEUG` eingefuehrt hat;
-    # sein Vorgaenger ist der Altstand. Ein fester Hash waere eine Zeitbombe
-    # (Historie-Rewrites gab es in diesem Projekt zweimal).
-    einf = subprocess.run(["git", "log", "-S", "BILD_WERKZEUG", "--format=%H",
-                           "--", AM], cwd=ROOT, capture_output=True, text=True,
-                          check=True).stdout.split()
-    assert einf, "Einfuehrungs-Commit nicht gefunden"
-    alt = subprocess.run(["git", "show", einf[-1] + "~1:" + AM], cwd=ROOT,
-                         capture_output=True, text=True, check=True).stdout
-    assert "BILD_WERKZEUG" not in alt, "der geholte Stand ist nicht der Altstand"
-    (ROOT / AM).write_text(alt, encoding="utf-8")
+    # Nicht aus git geholt: HEAD IST der neue Stand, und der Vorgaenger des
+    # Einfuehrungs-Commits fehlt seit dem Neustart der Historie (2026-10-15).
+    # Nachgebaut aus den Einzelproben; wer dieselbe Stelle ein zweites Mal
+    # sucht, findet sie schon sabotiert und wird uebergangen.
+    angewandt = 0
+    for _name, fn in PROBEN[:-1]:
+        try:
+            fn()
+            angewandt += 1
+        except AssertionError:
+            continue
+    assert angewandt > len(PROBEN) // 2, "nur %d Sabotagen angewandt" % angewandt
 
 
 def main():

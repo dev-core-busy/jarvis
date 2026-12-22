@@ -550,6 +550,21 @@ for _r in ("Boese/agent.js", "Clippy/extra.js", "Verweis/agent.js"):
           not os.path.lexists(JARVIS / (FIG + _r)) and FIG + _r in lauf.d["aussortiert"], lauf.d["aussortiert"])
 check("Q14: lose Datei im Figuren-Ordner aussortiert", "frontend/vendor/clippy/boese.js" in lauf.d["aussortiert"]
       and not (JARVIS / "frontend/vendor/clippy/boese.js").exists(), lauf.d["aussortiert"])
+# Zwei Laeufe in derselben Sekunde (Uhr angehalten): keiner ueberschreibt den anderen
+_uhr, _ziele = B.time.strftime, []
+B.time.strftime = lambda *_a: "20260101-000000"
+try:
+    for _t in ("eins", "zwei"):
+        (JARVIS / "doppelt.txt").write_text(_t)
+        _ziele.append(B.aussortieren(["doppelt.txt"]))
+    _inhalt = [(z / "doppelt.txt").read_text() for z in _ziele]
+except Exception as e:  # noqa: BLE001  – ein Wurf ist hier ein FAIL, kein Abbruch
+    _inhalt = repr(e)
+finally:
+    B.time.strftime = _uhr
+check("zwei Aufraeumlaeufe in derselben Sekunde: beide Staende bleiben", _inhalt == ["eins", "zwei"], _inhalt)
+for _z in _ziele:
+    shutil.rmtree(_z, ignore_errors=True)
 check("P15: Bytecode auch ausserhalb von backend/skills verworfen", not (JARVIS / "services/whatsapp-bridge/__pycache__").exists())
 pyc = JARVIS / f"backend/__pycache__/main.{sys.implementation.cache_tag}.pyc"
 check("Bytecode ist neu und von root", pyc.is_file() and b"untergeschoben" not in pyc.read_bytes() and os.lstat(pyc).st_uid == 0)

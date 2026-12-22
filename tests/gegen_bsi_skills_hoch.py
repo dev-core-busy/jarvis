@@ -104,8 +104,8 @@ PROBEN = [
 DATEIEN = [MT, MC, SSO, EJ, ME, AG]
 
 WAECHTER = [
-    ["python3", "tests/test_mail_tls.py"],
-    ["python3", "tests/test_gedaechtnis_sperre.py"],
+    [sys.executable, "tests/test_mail_tls.py"],
+    [sys.executable, "tests/test_gedaechtnis_sperre.py"],
     ["node", "tests/test_email_ui.js"],
 ]
 BILANZ = re.compile(r"(\d+) OK, (\d+) FAIL")

@@ -50,6 +50,13 @@
     // 'status' = Update-Zustand, 'verlauf' = Aenderungsverlauf. Die periodische
     // Pruefung darf den Verlauf nicht unter dem Leser wegziehen.
     var _ansicht = 'status', _verlaufLimit = 50;
+    // _laeuft: ein Update wird gerade eingespielt. Seit 2026-12-07 ist das
+    // Popup schon beim Laden der Seite gefuellt (gepufferter Stand), open()
+    // fragt dann frisch nach (git fetch, Sekunden). Wer in dieser Zeit
+    // "Update" klickte, startete es - und die eintreffende frische Antwort
+    // zeichnete Fusszeile und Hinweis neu: Knopf wieder aktiv, Kreis und
+    // "wird eingespielt" weg. Gemeldet als "muss 2x geklickt werden".
+    var _laeuft = false;
 
     function init() {
         widget = document.getElementById('version-pill');
@@ -152,7 +159,7 @@
     }
 
     function buildBody(d, schedule) {
-        if (!body) return;
+        if (!body || _laeuft) return;
         var statusDot = d.has_update ? 'pending' : (d.ok ? 'ok' : 'error');
         var statusText = d.has_update
             ? (d.commits_behind === 1
@@ -225,7 +232,7 @@
        Die Liste "ausstehend" oben ist auf einem aktuellen Server leer – ohne
        diese Ansicht waren die bisherigen Aenderungen nirgends einsehbar. */
     function zeigeVerlauf() {
-        if (!body) return;
+        if (!body || _laeuft) return;
         _ansicht = 'verlauf';
         body.innerHTML = '<p class="kb-hint" style="margin:0;">' + esc(T('update.verlauf_laedt')) + '</p>';
         var f = foot();
@@ -300,6 +307,8 @@
         // Der gemerkte Stand ist nach dem Update falsch (alte Version, rote
         // Pille) – verwerfen, damit die naechste Seite neu fragt.
         if (window.JarvisKopf) window.JarvisKopf.merke('update', null);
+        if (_laeuft) return;
+        _laeuft = true;
         var btn = document.getElementById('upd-apply-btn');
         if (btn) { btn.disabled = true; btn.textContent = T('update.applying'); }
         kreiselZeigen(btn);
@@ -339,11 +348,13 @@
                         err.textContent = T('update.error', { msg: d.error || d.detail || T('update.unknown_error') });
                         body.prepend(err); body.scrollTop = 0;
                     }
+                    _laeuft = false;
                     kreiselEntfernen();
                     if (btn) { btn.disabled = false; btn.textContent = T('update.apply_btn'); }
                 }
             })
             .catch(function () {
+                _laeuft = false;
                 kreiselEntfernen();
                 if (btn) { btn.disabled = false; btn.textContent = T('update.apply_btn'); }
             });

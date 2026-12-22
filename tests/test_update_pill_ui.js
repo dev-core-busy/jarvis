@@ -434,6 +434,46 @@ const gleich = () => new Promise((r) => setImmediate(r));
                'theme.css: rote Fassung des Kreises aus --danger');
     }
 
+    abschnitt('7. Frische Antwort waehrend des Updates zeichnet nichts neu (ein Klick genuegt)');
+    {
+        // Ablauf aus der Meldung: Popup ist vom gepufferten Stand schon gefuellt,
+        // Klick auf "Update", DANACH trifft die frische Antwort von open() ein.
+        // Vorher stand dann der Knopf wieder aktiv da, ohne Kreis und Hinweis.
+        const w = starte(2, true, { ok: false, error: 'kaputt' });
+        let freigeben = null, statusAbrufe = 0;
+        const roh = w.fetch;
+        w.fetch = (u) => {
+            if (String(u).indexOf('/api/update/apply') === 0) return new Promise((r) => { freigeben = r; });
+            if (String(u).indexOf('/api/update/status') === 0) statusAbrufe++;
+            return roh(u);
+        };
+        for (let i = 0; i < 6; i++) await gleich();
+        const d = w.document;
+        const btn = d.getElementById('upd-apply-btn');
+        if (!btn) { console.log('ABBRUCH: kein Anwenden-Knopf'); process.exit(2); }
+        btn.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        for (let i = 0; i < 3; i++) await gleich();
+        if (!freigeben) { console.log('ABBRUCH: Anwenden wurde nicht abgerufen'); process.exit(2); }
+        const vorher = statusAbrufe;
+        d.getElementById('version-pill').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        for (let i = 0; i < 8; i++) await gleich();
+        if (statusAbrufe <= vorher) {
+            console.log('ABBRUCH: Oeffnen hat keinen frischen Status abgerufen - Messung blind'); process.exit(2);
+        }
+        const jetzt = d.getElementById('upd-apply-btn');
+        pruefe(jetzt === btn, 'der Knopf wird waehrend des Updates nicht ersetzt');
+        pruefe(!!jetzt && jetzt.disabled, '... und bleibt gesperrt');
+        pruefe(!!d.querySelector('#upd-apply-zeile .jv-pkg-spin'), '... der Kreis bleibt stehen');
+        pruefe(d.getElementById('upd-body').textContent.indexOf('update.in_progress') >= 0,
+               '... und der Hinweis "wird eingespielt" auch');
+        // Fehler gibt den Knopf frei - danach darf wieder gezeichnet werden.
+        freigeben({ ok: true, json: () => Promise.resolve({ ok: false, error: 'kaputt' }) });
+        for (let i = 0; i < 6; i++) await gleich();
+        pruefe(!!d.getElementById('upd-apply-btn') && !d.getElementById('upd-apply-btn').disabled,
+               'nach Fehler ist der Knopf wieder klickbar');
+        w.close();
+    }
+
     console.log('\n' + ok + ' OK, ' + fail + ' FAIL');
     process.exit(fail ? 1 : 0);
 })();

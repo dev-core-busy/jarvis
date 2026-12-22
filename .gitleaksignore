@@ -163,3 +163,8 @@ a08634a92a095dc3bcf39215567c5ac39eba5a77:tests/test_dlp_r2.py:private-key:210
 a08634a92a095dc3bcf39215567c5ac39eba5a77:tests/test_dlp_r2.py:curl-auth-user:186
 a08634a92a095dc3bcf39215567c5ac39eba5a77:tests/test_dlp_r2.py:curl-auth-user:205
 a08634a92a095dc3bcf39215567c5ac39eba5a77:tests/test_dlp_r2.py:curl-auth-user:250
+# 2026-12-22: CI "leaks found: 1" seit Commit 7760d5cb (Waechter test_dlp_r2.py
+# gekuerzt). Mit gitleaks 8.28.0 selbst gemessen: die Zeitmessung mit vielen
+# curl-Treffern steht seit a08634a9 im Waechter (dort Zeile 186) und wurde nur
+# umgeschrieben – neuer Commit, neuer Fingerabdruck. Erfundener Sondenwert, kein Kennwort.
+7760d5cbce3777c30d976bdfa32790d6cac7c85d:tests/test_dlp_r2.py:curl-auth-user:192

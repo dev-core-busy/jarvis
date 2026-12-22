@@ -360,7 +360,7 @@ try:
     mail_tls.ziel_aus_angabe("ews", {}, {})
     check(False, "ohne EWS-Adresse: Klartext-Grund statt Ziel")
 except sap_cert.ZertFehler as ex:
-    check("Autodiscover" in str(ex), "ohne EWS-Adresse: Klartext-Grund statt Ziel", ex)
+    check("keinen EWS-Kanal" in str(ex), "ohne EWS-Adresse: Klartext-Grund statt Ziel", ex)
 check(mail_tls.ziel_aus_angabe("smtp", {"host": H, "port": str(P_SMTP), "starttls": True}, {})
       == (H, P_SMTP, "smtp"), "Ziel aus den Formularfeldern (vor dem Speichern)")
 

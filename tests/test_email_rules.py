@@ -587,7 +587,8 @@ check([b.kanal for b in c._kandidaten()] == ["ews", "imap"],
 c.aktiver_kanal = "imap"
 check([b.kanal for b in c._kandidaten()] == ["imap"],
       "der einmal erfolgreiche Kanal wird festgehalten")
-c2 = mc.MailClient(mc.MailKonto(adresse="a@b.de", passwort="x", kanal="ews"))
+c2 = mc.MailClient(mc.MailKonto(adresse="a@b.de", passwort="x", kanal="ews",
+                                ews_url="exchange.beispiel.de"))
 check([b.kanal for b in c2._kandidaten()] == ["ews"], "kanal=ews laesst IMAP aus")
 c3 = mc.MailClient(mc.MailKonto(adresse="a@b.de", passwort="x", kanal="imap",
                                 imap_host="h"))
@@ -762,16 +763,96 @@ check("except Exception:  # noqa: BLE001\n            pass" not in _such,
 check("gruende" in _such and "Versuche:" in _such,
       "die Fehlermeldung nennt die gescheiterten Versuche")
 
-# Eine eingetragene URL GEWINNT gegen den Autodiscover-Haken. Vorher galt
-# `ews_url and not autodiscover` – wer den Server eintrug und den Haken stehen
-# liess, dessen Eingabe wurde stillschweigend ignoriert.
-ews_quelle = (ROOT / "backend/mail_client.py").read_text()
-check("if k.ews_url:" in ews_quelle,
-      "die Weiche fragt nur noch, OB eine URL eingetragen ist")
-check("if k.ews_url and not k.autodiscover:" not in ews_quelle,
-      "die alte Weiche (URL nur ohne Autodiscover) ist weg")
-check("ews_url_normieren(k.ews_url)" in ews_quelle,
-      "die eingetragene URL wird vor der Benutzung normiert")
+# OHNE EWS-URL KEIN EWS, NIE AUTODISCOVER (2026-12-22). Autodiscover leitete
+# den Server aus der Domain der FREI eintippbaren Postfachadresse ab und
+# lieferte dort die Anmeldedaten ab. Gemessen wird die WIRKUNG an einer
+# exchangelib-Attrappe (echte Signatur: Account(primary_smtp_address=…,
+# config=…|credentials=…, autodiscover=…, access_type=…)), nicht der Text.
+class _XlAttrappe:
+    DELEGATE = "delegate"
+    NTLM = "NTLM"
+    BASIC = "basic"
+
+    def __init__(self):
+        self.konten = []      # kwargs jedes Account-Aufrufs
+        self.anmeldungen = 0
+
+    def Credentials(self, username, password):
+        self.anmeldungen += 1
+        return ("cred", username)
+
+    def Configuration(self, **kw):
+        return dict(kw)
+
+    def Account(self, **kw):
+        self.konten.append(kw)
+        return types.SimpleNamespace(primary_smtp_address=kw.get("primary_smtp_address"),
+                                     inbox=None)
+
+
+def _ews_mit_attrappe(**konto):
+    e = mc._Ews(mc.MailKonto(adresse="a@fremde-domain.example", passwort="x", **konto))
+    e._mod = _XlAttrappe()
+    return e
+
+
+# Positivkontrolle: mit URL baut die Attrappe GENAU ein Konto – sonst messen
+# die Proben ohne URL (kein Konto) nichts.
+_e = _ews_mit_attrappe(ews_url="exchange.beispiel.de")
+try:
+    _e._konto()
+except Exception as _f:  # noqa: BLE001
+    print("ABBRUCH: Positivkontrolle EWS-Attrappe wirft: %r" % _f)
+    sys.exit(2)
+if len(_e._mod.konten) != 1:
+    print("ABBRUCH: Positivkontrolle EWS-Attrappe – kein Account-Aufruf gemessen")
+    sys.exit(2)
+_kw = _e._mod.konten[0]
+check(_kw.get("autodiscover") is False,
+      "mit eingetragener URL: Account mit autodiscover=False", repr(_kw.get("autodiscover")))
+check((_kw.get("config") or {}).get("service_endpoint")
+      == "https://exchange.beispiel.de/EWS/Exchange.asmx",
+      "mit eingetragener URL: die normierte Adresse ist der Endpunkt", repr(_kw.get("config")))
+
+for _kanal in ("ews", "auto"):
+    for _url in ("", "   "):
+        _e = _ews_mit_attrappe(ews_url=_url, kanal=_kanal)
+        try:
+            _e._konto()
+            check(False, "ohne URL (kanal=%s, url=%r) bricht EWS ab" % (_kanal, _url))
+        except mc.MailFehler as _f:
+            check(_f.kategorie == "kanal" and _f.kanal == "ews",
+                  "ohne URL (kanal=%s, url=%r) Kanalfehler statt Autodiscover" % (_kanal, _url),
+                  "%s/%s" % (_f.kategorie, _f.kanal))
+        check(_e._mod.konten == [] and _e._mod.anmeldungen == 0,
+              "ohne URL (kanal=%s, url=%r): kein Account, keine Anmeldedaten gebaut"
+              % (_kanal, _url), repr(_e._mod.konten))
+
+# Kanal "auto" ohne URL: weiter zu IMAP, ohne dass EWS etwas versucht.
+cl = mc.MailClient(mc.MailKonto(adresse="a@fremde-domain.example", passwort="x",
+                                imap_host="h", kanal="auto"))
+cl._ews._mod = _XlAttrappe()
+cl._imap = _Backend("imap")
+check(cl.test()["kanal"] == "imap" and cl._ews._mod.konten == [],
+      "Kanal auto ohne EWS-URL faellt auf IMAP zurueck, EWS baut kein Konto")
+
+ok, grund = mc.MailKonto(adresse="a@b.de", passwort="x", kanal="ews").gueltig()
+check(not ok and "EWS-URL" in grund, "Kanal EWS ohne URL ist ungueltig", grund)
+ok, _ = mc.MailKonto(adresse="a@b.de", passwort="x", kanal="ews", ews_url="h").gueltig()
+check(ok, "Kanal EWS mit URL ist gueltig")
+
+# Am Syntaxbaum: nirgends ein Aufruf mit autodiscover=<nicht False>.
+import ast as _ast  # noqa: E402
+_baum = _ast.parse((ROOT / "backend/mail_client.py").read_text())
+_ad = [k for n in _ast.walk(_baum) if isinstance(n, _ast.Call)
+       for k in n.keywords if k.arg == "autodiscover"]
+check(len(_ad) >= 1, "Positivkontrolle: der Account-Aufruf mit autodiscover= ist auffindbar")
+check(all(isinstance(k.value, _ast.Constant) and k.value.value is False for k in _ad),
+      "jeder autodiscover=-Parameter ist das Literal False",
+      repr([_ast.unparse(k.value) for k in _ad]))
+check(not any(isinstance(n, _ast.Attribute) and n.attr == "autodiscover"
+              for n in _ast.walk(_baum)),
+      "kein Code liest mehr einen Autodiscover-Schalter")
 
 check(mc.MailKonto(adresse="a@b.de", benutzer="FIRMA\\ab").anmeldename() == "FIRMA\\ab",
       "Anmeldename gewinnt gegen die Adresse")

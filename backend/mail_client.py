@@ -92,8 +92,10 @@ class MailKonto:
     passwort: str = ""
     kanal: str = "auto"              # auto | ews | imap
     # EWS
+    # Ohne ews_url gibt es KEINEN EWS-Kanal: Autodiscover ist entfernt
+    # (2026-12-22). Es leitete den Server aus der Domain der frei eintippbaren
+    # Postfachadresse ab und schickte die Anmeldedaten dorthin.
     ews_url: str = ""                # z.B. https://mail.firma.de/EWS/Exchange.asmx
-    autodiscover: bool = True
     auth_typ: str = "auto"           # auto | basic | ntlm
     # IMAP/SMTP (Rueckfall)
     imap_host: str = ""
@@ -121,8 +123,8 @@ class MailKonto:
             return False, "Es fehlt das Kennwort."
         if self.kanal == "imap" and not (self.imap_host or "").strip():
             return False, "Kanal IMAP gewaehlt, aber kein IMAP-Server hinterlegt."
-        if self.kanal == "ews" and not self.autodiscover and not (self.ews_url or "").strip():
-            return False, "Kanal EWS ohne Autodiscover gewaehlt, aber keine EWS-URL hinterlegt."
+        if self.kanal == "ews" and not (self.ews_url or "").strip():
+            return False, "Kanal EWS gewaehlt, aber keine EWS-URL hinterlegt."
         return True, ""
 
     def anmeldename(self) -> str:
@@ -468,33 +470,35 @@ class _Ews:
     def _konto(self):
         if self._acc is not None:
             return self._acc
-        xl = self._lib()
         k = self.konto
+        # OHNE EINGETRAGENE URL KEIN EWS (2026-12-22). Vorher lief hier
+        # Autodiscover: exchangelib leitete den Server aus der Domain von
+        # ``k.adresse`` ab – die tippt der Benutzer frei ein. Mit
+        # ``x@fremde-domain`` baute der Server Verbindungen zu einer fremden
+        # Domain auf und lieferte dort Anmeldename und Kennwort ab. Gemessen
+        # 2026-12-22: DEV und ECHT tragen beide eine ews_url, der Weg wurde
+        # nicht gebraucht. Kategorie "kanal": bei Kanal "auto" geht es ohne
+        # Netzrundreise weiter zu IMAP.
+        if not (k.ews_url or "").strip():
+            raise MailFehler("Keine EWS-URL hinterlegt – der EWS-Kanal steht nicht "
+                             "zur Verfuegung (Autodiscover wird nicht benutzt).",
+                             "kanal", "ews")
+        xl = self._lib()
         try:
             _tls_adapter_setzen()
 
             creds = xl.Credentials(username=k.anmeldename(), password=k.passwort)
             zugriff = getattr(xl, "DELEGATE", "delegate")
 
-            # EINE EINGETRAGENE URL GEWINNT – auch wenn der Autodiscover-Haken
-            # gesetzt ist. Vorher galt `ews_url and not autodiscover`: wer den
-            # Server eintrug und den Haken stehen liess, dessen Eingabe wurde
-            # stillschweigend ignoriert (auf DEV genau so passiert, Eintrag
-            # "exchange.beispiel.de" bei autodiscover=true). Wer eine Adresse
-            # hinschreibt, meint sie; der Haken entscheidet nur noch, was ohne
-            # Eintrag geschieht.
-            if k.ews_url:
-                kwargs = {"service_endpoint": ews_url_normieren(k.ews_url),
-                          "credentials": creds}
-                auth = self._auth_typ(xl)
-                if auth is not None:
-                    kwargs["auth_type"] = auth
-                cfg = xl.Configuration(**kwargs)
-                self._acc = xl.Account(primary_smtp_address=k.adresse, config=cfg,
-                                       autodiscover=False, access_type=zugriff)
-            else:
-                self._acc = xl.Account(primary_smtp_address=k.adresse, credentials=creds,
-                                       autodiscover=True, access_type=zugriff)
+            # Immer die eingetragene Adresse, nie Autodiscover (siehe oben).
+            kwargs = {"service_endpoint": ews_url_normieren(k.ews_url),
+                      "credentials": creds}
+            auth = self._auth_typ(xl)
+            if auth is not None:
+                kwargs["auth_type"] = auth
+            cfg = xl.Configuration(**kwargs)
+            self._acc = xl.Account(primary_smtp_address=k.adresse, config=cfg,
+                                   autodiscover=False, access_type=zugriff)
             return self._acc
         except Exception as e:  # noqa: BLE001
             raise _einordnen(e, "ews") from e

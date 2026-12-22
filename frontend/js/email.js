@@ -82,9 +82,6 @@
                 var c = (antwort && antwort.config) || {};
                 setzeWert('em-kanal', c.kanal || 'auto');
                 setzeWert('em-ews-url', c.ews_url);
-                // NICHT auf Falsyness pruefen: ein gespeichertes `false` muss als
-                // false erscheinen, ein FEHLENDES Feld dagegen als Vorgabe true.
-                setzeHaken('em-autodiscover', c.autodiscover === undefined ? true : !!c.autodiscover);
                 setzeWert('em-auth-typ', c.auth_typ || 'auto');
                 setzeWert('em-imap-host', c.imap_host);
                 setzeWert('em-imap-port', c.imap_port == null ? 993 : c.imap_port);
@@ -170,7 +167,6 @@
         var daten = {
             kanal: ($('em-kanal') || {}).value || 'auto',
             ews_url: (($('em-ews-url') || {}).value || '').trim(),
-            autodiscover: !!(($('em-autodiscover') || {}).checked),
             auth_typ: ($('em-auth-typ') || {}).value || 'auto',
             imap_host: (($('em-imap-host') || {}).value || '').trim(),
             imap_port: zahl('em-imap-port', 993),

@@ -959,8 +959,6 @@ _I18N.fr = {
     "mailadm.ch_imap": "IMAP/SMTP uniquement",
     "mailadm.channel_hint": "En cas d'<b>erreur de connexion</b>, le canal n'est jamais changé – une deuxième tentative avec le mauvais mot de passe compte dans la stratégie de verrouillage du domaine et pourrait verrouiller le compte.",
     "mailadm.h_ews": "EWS (Exchange Web Services)",
-    "mailadm.autodiscover": "Utiliser Autodiscover",
-    "mailadm.autodiscover_hint": "Détermine lui-même l'adresse EWS. Ne s'applique que si <b>aucune</b> URL n'est saisie ci-dessous – une adresse saisie est toujours utilisée.",
     "mailadm.ews_url": "URL EWS",
     "mailadm.ews_url_hint": "Le nom d'hôte suffit (<code>exchange.company.com</code>) – le schéma et le chemin par défaut <code>/EWS/Exchange.asmx</code> sont ajoutés. Le test de connexion dans l'espace E-mail indique quelle adresse a réellement été utilisée.",
     "mailadm.auth": "Méthode d'authentification",

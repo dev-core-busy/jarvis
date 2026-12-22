@@ -960,8 +960,6 @@ _I18N.nl = {
     "mailadm.ch_imap": "Alleen IMAP/SMTP",
     "mailadm.channel_hint": "Bij een <b>aanmeldfout</b> wordt het kanaal nooit gewisseld – een tweede poging met het verkeerde wachtwoord telt mee voor het vergrendelingsbeleid van het domein en kan het account blokkeren.",
     "mailadm.h_ews": "EWS (Exchange Web Services)",
-    "mailadm.autodiscover": "Autodiscover gebruiken",
-    "mailadm.autodiscover_hint": "Bepaalt het EWS-adres zelf. Geldt alleen als hieronder <b>geen</b> URL is ingevoerd – een ingevoerd adres wordt altijd gebruikt.",
     "mailadm.ews_url": "EWS-URL",
     "mailadm.ews_url_hint": "De hostnaam volstaat (<code>exchange.company.com</code>) – schema en het standaardpad <code>/EWS/Exchange.asmx</code> worden aangevuld. De verbindingstest in het gebied E-mail toont welk adres daadwerkelijk is gebruikt.",
     "mailadm.auth": "Verificatiemethode",

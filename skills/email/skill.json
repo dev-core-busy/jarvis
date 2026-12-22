@@ -23,14 +23,8 @@
         "ews_url": {
             "type": "string",
             "label": "EWS-URL",
-            "description": "z.B. https://mail.firma.de/EWS/Exchange.asmx - der Hostname genuegt, Schema und Standardpfad /EWS/Exchange.asmx werden ergaenzt. EINE EINGETRAGENE ADRESSE WIRD IMMER BENUTZT, auch bei gesetztem Autodiscover-Haken. Leer lassen, wenn Autodiscover entscheiden soll.",
+            "description": "z.B. https://mail.firma.de/EWS/Exchange.asmx - der Hostname genuegt, Schema und Standardpfad /EWS/Exchange.asmx werden ergaenzt. Ohne eingetragene Adresse gibt es keinen EWS-Kanal (Autodiscover wird nicht benutzt).",
             "default": ""
-        },
-        "autodiscover": {
-            "type": "boolean",
-            "label": "Autodiscover benutzen",
-            "description": "Ermittelt die EWS-URL selbst ueber DNS/SCP. Gilt nur, wenn KEINE EWS-URL eingetragen ist - eine eingetragene Adresse gewinnt immer.",
-            "default": true
         },
         "auth_typ": {
             "type": "enum",
@@ -136,7 +130,7 @@
     "knowledge_docs": [],
     "permissions": ["network"],
     "help": {
-        "details": "Bindet den firmeninternen Exchange an. Der Administrator hinterlegt hier EINMAL die Serverdaten (EWS-URL bzw. Autodiscover, optional IMAP/SMTP als Rueckfall) und gibt frei, welche Werkzeug-Bereiche eine Regel benutzen darf. Jeder freigegebene Benutzer hinterlegt danach im Bereich 'E-Mail' im Portal SEIN Postfach mit eigenem Kennwort (verschluesselt gespeichert, verlaesst den Server nie) und legt beliebig viele Regeln an. Jede Regel hat ein frei editierbares Prompt; trifft eine neue Nachricht ein, entscheidet das Modell anhand des Prompts, was zu tun ist. Der Regel-Lauf ist immer unprivilegiert und laeuft unter der Kennung des Regel-Besitzers. Verarbeitete Nachrichten werden in einer Zustandsdatei vermerkt UND im Postfach mit einer Kategorie markiert (der Name kommt aus dem Branding). Wer den Bereich betreten darf, wird unter Einstellungen -> Sicherheit -> Berechtigungen, Spalte 'E-Mail', festgelegt - ohne Eintrag darf niemand.",
+        "details": "Bindet den firmeninternen Exchange an. Der Administrator hinterlegt hier EINMAL die Serverdaten (EWS-URL, optional IMAP/SMTP als Rueckfall) und gibt frei, welche Werkzeug-Bereiche eine Regel benutzen darf. Jeder freigegebene Benutzer hinterlegt danach im Bereich 'E-Mail' im Portal SEIN Postfach mit eigenem Kennwort (verschluesselt gespeichert, verlaesst den Server nie) und legt beliebig viele Regeln an. Jede Regel hat ein frei editierbares Prompt; trifft eine neue Nachricht ein, entscheidet das Modell anhand des Prompts, was zu tun ist. Der Regel-Lauf ist immer unprivilegiert und laeuft unter der Kennung des Regel-Besitzers. Verarbeitete Nachrichten werden in einer Zustandsdatei vermerkt UND im Postfach mit einer Kategorie markiert (der Name kommt aus dem Branding). Wer den Bereich betreten darf, wird unter Einstellungen -> Sicherheit -> Berechtigungen, Spalte 'E-Mail', festgelegt - ohne Eintrag darf niemand.",
         "tools": [
             {"name": "email_liste", "label": "Nachrichten auflisten", "desc": "Kopfdaten aus einem Ordner des eigenen Postfachs."},
             {"name": "email_lesen", "label": "Nachricht lesen", "desc": "Sichtbarer Volltext samt Anhangsnamen (HTML wird zu Text vereinfacht)."},

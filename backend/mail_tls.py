@@ -177,8 +177,8 @@ def ziel_aus_angabe(kanal: str, angabe: dict, cfg: dict | None = None):
         return z
     if kanal == "ews":
         raise sap_cert.ZertFehler(
-            "Keine EWS-Adresse eingetragen. Mit Autodiscover gilt die gewöhnliche "
-            "Zertifikatsprüfung – verankern lässt sich nur eine eingetragene Adresse.")
+            "Keine EWS-Adresse eingetragen – ohne sie gibt es keinen EWS-Kanal "
+            "und kein Zertifikat zu prüfen.")
     raise sap_cert.ZertFehler("Kein Server eingetragen, oder die Verbindung ist ohne "
                               "Verschlüsselung eingestellt – dann gibt es kein "
                               "Zertifikat zu prüfen.")

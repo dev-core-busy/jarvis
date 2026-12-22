@@ -20587,7 +20587,7 @@ async def email_status(lang: str = "de", user: str = Depends(require_email_acces
             # Nur, WAS konfiguriert ist – nicht die Zugangsdaten. Der Benutzer
             # soll erkennen koennen, ob ueberhaupt ein Weg hinterlegt ist.
             "kanal": cfg.get("kanal") or "auto",
-            "ews": bool((cfg.get("ews_url") or "").strip()) or bool(cfg.get("autodiscover", True)),
+            "ews": bool((cfg.get("ews_url") or "").strip()),
             "imap": bool((cfg.get("imap_host") or "").strip()),
             "smtp": bool((cfg.get("smtp_host") or "").strip()),
         },

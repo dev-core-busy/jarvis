@@ -689,8 +689,10 @@ function baueReiter(opt) {
     await warte(80);
     pruefe(w.document.getElementById('em-ews-url').value.indexOf('mail.firma.de') > -1,
         'die Serverdaten werden geladen');
-    pruefe(w.document.getElementById('em-autodiscover').checked === false,
-        'autodiscover=false erscheint als false (nicht ueber Falsyness geraten)');
+    // Autodiscover ist entfernt (2026-12-22): ohne EWS-URL gibt es keinen
+    // EWS-Kanal. Ein Haken, der nichts mehr bewirkt, darf nicht stehen bleiben.
+    pruefe(w.document.getElementById('em-autodiscover') === null,
+        'es gibt keinen Autodiscover-Haken mehr');
     // BSI-Abgleich (Skill email): die Zertifikatspruefung ist nicht mehr
     // abschaltbar – der Haken ist weg, an seiner Stelle je Kanal der Baustein
     // zum Verankern (sapcert.js). Die Antwort oben traegt bewusst noch den
@@ -736,8 +738,11 @@ function baueReiter(opt) {
     pruefe(gespeichert.body.ews_url === 'https://mail.firma.de/EWS/Exchange.asmx',
         'Laden und direktes Speichern verliert die URL nicht', 
         String(gespeichert.body.ews_url));
-    pruefe(gespeichert.body.auth_typ === 'ntlm' && gespeichert.body.autodiscover === false,
-        'auch Auswahl und Haken bleiben erhalten');
+    pruefe(gespeichert.body.auth_typ === 'ntlm',
+        'auch die Auswahl bleibt erhalten');
+    pruefe(!Object.prototype.hasOwnProperty.call(gespeichert.body, 'autodiscover'),
+        'Speichern sendet keinen Autodiscover-Schalter (auch nicht den geladenen Altwert)',
+        JSON.stringify(gespeichert.body));
     pruefe(!Object.prototype.hasOwnProperty.call(gespeichert.body, 'verify_ssl'),
         'Speichern sendet keinen Schalter fuer die Zertifikatspruefung (auch nicht den geladenen Altwert)',
         JSON.stringify(gespeichert.body));
@@ -746,18 +751,24 @@ function baueReiter(opt) {
 }
 {
     // Die Hinweistexte duerfen nicht das Gegenteil des Verhaltens versprechen
-    // (dieselbe Fehlerklasse wie WA_TASK_PROMPT): eine eingetragene URL GEWINNT
-    // jetzt gegen den Autodiscover-Haken.
+    // (dieselbe Fehlerklasse wie WA_TASK_PROMPT): Autodiscover gibt es nicht
+    // mehr, also darf weder Reiter noch Manifest es anbieten.
     const panel2 = reiterPanel('email');
-    pruefe(panel2.indexOf('den Haken entfernen und die URL eintragen') === -1,
-        'der alte, falsche Hinweis ist weg');
-    pruefe(panel2.indexOf('eingetragene Adresse wird immer benutzt') > -1,
-        'der Hinweis sagt, dass eine eingetragene URL gewinnt');
     pruefe(panel2.indexOf('Hostname') > -1,
-        'und dass der Hostname genuegt');
+        'Positivkontrolle: der Reiter mit dem EWS-Hinweis ist gelesen');
+    pruefe(!/autodiscover/i.test(panel2),
+        'der Reiter erwaehnt Autodiscover nicht mehr');
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'skills/email/skill.json'), 'utf8'));
-    pruefe(manifest.config_schema.autodiscover.description.indexOf('gewinnt immer') > -1,
-        'auch das Manifest beschreibt den Vorrang richtig');
+    pruefe(!!manifest.config_schema.ews_url, 'Positivkontrolle: das Manifest-Schema ist gelesen');
+    pruefe(!('autodiscover' in manifest.config_schema),
+        'das Manifest bietet keinen Autodiscover-Schalter mehr an');
+    pruefe(manifest.config_schema.ews_url.description.indexOf('keinen EWS-Kanal') > -1,
+        'das Manifest sagt, dass es ohne URL keinen EWS-Kanal gibt');
+    ['i18n.js', 'i18n_fr.js', 'i18n_nl.js'].forEach(function (d) {
+        const q = fs.readFileSync(path.join(ROOT, 'frontend/js', d), 'utf8');
+        pruefe(q.indexOf('mailadm.autodiscover') === -1,
+            d + ': keine Texte mehr fuer den entfernten Haken');
+    });
 }
 {
     // ZWEI KNOEPFE, ZWEI TEILMENGEN
@@ -771,7 +782,7 @@ function baueReiter(opt) {
     pruefe(!('bereiche' in conn.body),
         'der Verbindungs-Knopf sendet NIE bereiche (sonst ueberschriebe er die Freigabe)');
     pruefe(conn.body.ews_url.indexOf('mail.firma.de') > -1, 'die Serverdaten gehen mit');
-    pruefe(typeof conn.body.autodiscover === 'boolean',
+    pruefe(typeof conn.body.imap_ssl === 'boolean',
         'Haken werden als echte Wahrheitswerte gesendet');
     pruefe(typeof conn.body.imap_port === 'number', 'Ports werden als Zahl gesendet');
 }

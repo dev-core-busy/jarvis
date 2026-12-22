@@ -2442,6 +2442,7 @@ _ACTION_DETAILS = [
     ("PUT",    r"/api/admin/muster/einstellungen",      "Einstellungen · Mustererkennung · Repository-Server geändert"),
     ("POST",   r"/api/muster/analysen/[^/]+/quellen/[^/]+/repo", "Mustererkennung · Repository abgerufen"),
     # Anonymisierer (Einstellungen -> Anonymisierer)
+    ("POST",   r"/api/anonymisierer/export",            "Chat · PDF · Anonymisierung"),
     ("POST",   r"/api/anonymisierer/probe",             "Einstellungen · Anonymisierer · Probe"),
     ("POST",   r"/api/anonymisierer/forensik/[^/]+/aufdecken", "Einstellungen · Anonymisierer · Zuordnung aufgedeckt"),
     # Fehleranalyse (Einstellungen -> Fehleranalyse)
@@ -16378,7 +16379,8 @@ async def anonymisierer_zustand(user: str = Depends(require_auth)):
     """Fuer den Chat-Schalter: aktiv? vorgeschrieben? Vorgaben je Chatart.
 
     Jeder angemeldete Benutzer: der Schalter steht in seinem Chat. Es geht
-    nichts heraus ausser fuenf Wahrheitswerten. ``nur_extern``: maskiert wird
+    nichts heraus ausser sechs Wahrheitswerten. ``extern_immer``: externe Modelle
+    bekommen auch bei Schalter "aus" nur Platzhalter. ``nur_extern``: maskiert wird
     nur vor KI-Modellen ausserhalb des eigenen Netzes (Einstellung "Gilt fuer",
     gelesen von der BSI-Checkliste)."""
     from backend import anonymisierer as _anon
@@ -16387,7 +16389,36 @@ async def anonymisierer_zustand(user: str = Depends(require_auth)):
     nur_extern = bool(normal["aktiv"]) and _anon.einstellungen()["geltung"] == "extern"
     return JSONResponse({"aktiv": normal["aktiv"], "pflicht": normal["gesperrt"],
                          "vorgabe_chat": normal["an"], "vorgabe_sensibel": sens["an"],
-                         "nur_extern": nur_extern})
+                         "nur_extern": nur_extern,
+                         "extern_immer": bool(normal["aktiv"])
+                         and _anon.einstellungen()["extern_immer"]})
+
+
+@app.post("/api/anonymisierer/export")
+async def anonymisierer_export(request: Request, user: str = Depends(require_auth)):
+    """Chat als PDF: das Dokument entsteht im Browser, die Texte kommen vorher
+    hierher und anonymisiert zurueck. Nichts wird gespeichert oder protokolliert.
+
+    ``modus``: aus (nichts zu tun) | frage (Benutzer waehlt) | immer
+    (vorgeschrieben). Nicht pruefbar = 503 – die Oberflaeche gibt dann bei
+    "immer" kein Dokument heraus."""
+    from backend import anonym_export as _ae, anonymisierer as _anon
+    body = await _json_objekt(request, VERLAUF_RUMPF_MAX)
+    gruppen, koepfe = body.get("gruppen"), body.get("koepfe")
+    if (not isinstance(gruppen, list) or not isinstance(koepfe, list) or len(koepfe) != len(gruppen)
+            or not all(isinstance(g, list) and all(isinstance(t, str) for t in g) for g in gruppen)
+            or not all(isinstance(k, str) for k in koepfe)):
+        return JSONResponse({"ok": False, "error": "Ungültige Anfrage."}, status_code=400)
+    try:
+        erg = await _ae.verlauf_schuetzen(
+            gruppen, koepfe, str(body.get("getippt") or ""), user,
+            _anon_wunsch(body), body.get("sensibel") is True)
+    except (_anon.AnonymFehler, _ae.Unpruefbar) as e:
+        print(f"[Anonymisierer] Chat-PDF nicht pruefbar: {type(e).__name__}", flush=True)
+        pflicht = _anon.entscheiden(None)["gesperrt"]
+        return JSONResponse({"ok": False, "modus": "immer" if pflicht else "frage",
+                             "error": "Die Anonymisierung ist gerade nicht möglich."}, status_code=503)
+    return JSONResponse({"ok": True, **erg})
 
 
 @app.get("/api/anonymisierer/status")
@@ -28457,6 +28488,7 @@ async def export_knowledge_zip(embeddings: int = 0, llm: int = 0, split: int = 0
     enrich_errors = 0
     if llm and documents:
         from backend.web_extractor import extract_structured_from_text
+        from backend import anonym_wissen as _aw
         sem = asyncio.Semaphore(4)   # begrenzte Parallelitaet gegen Token-/Last-Spitzen
 
         async def _enrich(doc):
@@ -28464,6 +28496,8 @@ async def export_knowledge_zip(embeddings: int = 0, llm: int = 0, split: int = 0
             async with sem:
                 try:
                     ex = await extract_structured_from_text(doc["content"], doc["title"])
+                    # Abgeleitete Angaben ohne Personenbezug; geht das nicht, bleiben sie weg.
+                    ex = await _aw.entwurf(ex)
                     doc["title"] = ex["title"] or doc["title"]
                     doc["summary"] = ex["summary"]
                     doc["facts"] = ex["facts"]
@@ -32039,6 +32073,12 @@ async def wissen_destillat_uebernehmen(request: Request,
             "created_by": _norm_login(user),
             "status": "pending",
         }
+        from backend import anonym_wissen as _aw
+        from backend.anonymisierer import AnonymFehler
+        try:
+            doc = await _aw.entwurf(doc)
+        except AnonymFehler:
+            return JSONResponse({"error": "Die Anonymisierung ist gerade nicht möglich."}, status_code=503)
         await asyncio.to_thread(save_pending, doc)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": str(e)}, status_code=500)
@@ -32124,6 +32164,11 @@ async def wissen_destillat_confluence(request: Request,
     # Die Antwort kommt als `anonym` im zweiten Aufruf.
     from backend import anonymisierer as _anon
     _anon_wahl = str(body.get("anonym") or "")
+    # Vorgeschrieben: der Benutzer kann nicht waehlen (Betreiberentscheid
+    # 2026-12-22) – auch nicht mit einer von Hand gebauten Anfrage.
+    _anon_pflicht = _anon.skill_aktiv() and _anon.einstellungen()["pflicht"]
+    if _anon_pflicht:
+        _anon_wahl = "ausblenden"
     if _anon.ziel_rueckfrage("confluence") and _anon_wahl not in ("ausblenden", "klartext"):
         _anon_arten = await _anon.pruefen({"titel": titel, "text": markdown})
         if _anon_arten:
@@ -32131,7 +32176,11 @@ async def wissen_destillat_confluence(request: Request,
                                  "error": "Der Text enthält personenbezogene Daten oder Geheimnisse."},
                                 status_code=409)
     if _anon_wahl == "ausblenden" and _anon.skill_aktiv():
-        _anon_neu = await _anon.einweg({"titel": titel, "text": markdown})
+        try:
+            _anon_neu = await _anon.einweg({"titel": titel, "text": markdown}, streng=_anon_pflicht)
+        except _anon.AnonymFehler:
+            return JSONResponse({"ok": False, "error": "Die Anonymisierung ist gerade nicht möglich."},
+                                status_code=503)
         titel, markdown = _anon_neu["titel"], _anon_neu["text"]
     # ABGEWIESEN, NICHT GEKUERZT: ein stillschweigend gekuerzter Titel ist ein
     # ANDERER Titel – die Seite hiesse dann anders, als der Benutzer gelesen
@@ -35581,6 +35630,7 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
         _PDF_PROMPT_MAX_CHARS = 120_000
         image_attachments  = []
         _text_prepend      = []   # Transkripte + PDF-Texte die dem task_text vorangestellt werden
+        _anon_getippt      = None # selbst Getipptes eines Auftrags MIT Anhang
         _bild_ablagen      = []   # {name, mime_type, doc} – Rueckmeldung an /chat (Verlauf)
 
         if _raw_attachments:
@@ -35889,6 +35939,8 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
                     except Exception as _de:
                         print(f"[attach] Dokument speichern fehlgeschlagen ({_name}): {_de}", flush=True)
                         _text_prepend.append(f"[Datei {_name}: konnte nicht bereitgestellt werden – {_de}]")
+            # Fuer die Anonymisierung am Ausgang: was der Benutzer selbst tippte.
+            _anon_getippt = task_text
             if _text_prepend:
                 task_text = "\n\n".join(_text_prepend) + "\n\n" + task_text
             # /chat speichert im Verlauf nur Text (kein base64) – ohne diese
@@ -35980,7 +36032,7 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
                 from backend import anonymisierer as _anon
                 _hintergrund(_sensibel.uebergeben(_anon.mit_lauf(target.run_task(task_text, ws, client_type=client_type, client_ip=client_ip, username=_ws_user, lang=ui_lang, attachments=image_attachments, kb_groups=kb_groups, sql_schemata=sql_schemata, reasoning_effort=reasoning_effort, bestaetigung=_kann_bestaetigen, rechte=_ws_rechte),
                     _anon_wunsch(msg), sensibel=_sensibel.aktiv(), benutzer=_ws_user,
-                    sitzung=chat_sid, kanal="chat")), "Folgeauftrag")
+                    sitzung=chat_sid, kanal="chat", getippt=_anon_getippt)), "Folgeauftrag")
                 return
 
         agent = agent_manager.get_or_create_main()
@@ -36089,7 +36141,7 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
         from backend import anonymisierer as _anon
         _hintergrund(_sensibel.uebergeben(_anon.mit_lauf(
             _run_main_agent_and_notify(), _anon_wunsch(msg), sensibel=_sensibel.aktiv(),
-            benutzer=_ws_user, sitzung=chat_sid, kanal="chat")), "Hauptlauf")
+            benutzer=_ws_user, sitzung=chat_sid, kanal="chat", getippt=_anon_getippt)), "Hauptlauf")
 
     elif msg_type == "spawn_agent":
         # Sub-Agent starten (vom Frontend oder Hauptagent)

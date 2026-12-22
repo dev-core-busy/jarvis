@@ -328,6 +328,8 @@ async def compact_learned(trigger: str = "manuell") -> dict:
 
             # Sicherheits-Filter: rechte-/secret-bezogene Zeilen niemals uebernehmen
             bestand = _sanitize_learned(bestand)
+            from backend import anonym_wissen
+            bestand = await anonym_wissen.schuetzen(bestand)
             topics = _parse_topics(bestand)
             if not topics:
                 raise ValueError("Konsolidat enthielt keine Themen-Abschnitte")

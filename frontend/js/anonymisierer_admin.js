@@ -67,13 +67,14 @@
     // gespeicherten Konfiguration, gilt dieser Wert (die Schema-Vorgaben werden
     // nicht in die Konfiguration geschrieben).
     var VORGABEN = {
-        pflicht: false, vorgabe_chat: false, vorgabe_sensibel: false, geltung: 'alle',
+        pflicht: false, extern_immer: true, vorgabe_chat: false, vorgabe_sensibel: false, geltung: 'alle',
         kategorien: 'geheimnis,person,kontakt,finanz', ausnahmen: '', gliner: false,
         llm_nachpruefung: false, jira_rueckfrage: true, confluence_rueckfrage: true,
         email_rueckfrage: true, forensik: true
     };
     var SCHALTER = {
-        'anadm-pflicht': 'pflicht', 'anadm-vorgabe-chat': 'vorgabe_chat',
+        'anadm-pflicht': 'pflicht', 'anadm-extern': 'extern_immer',
+        'anadm-vorgabe-chat': 'vorgabe_chat',
         'anadm-vorgabe-sensibel': 'vorgabe_sensibel', 'anadm-gliner': 'gliner',
         'anadm-llm': 'llm_nachpruefung', 'anadm-jira': 'jira_rueckfrage',
         'anadm-confluence': 'confluence_rueckfrage', 'anadm-email': 'email_rueckfrage',
@@ -165,7 +166,7 @@
 
         _vorgabenSperren: function () {
             var an = !!($('anadm-pflicht') && $('anadm-pflicht').checked);
-            ['anadm-vorgabe-chat', 'anadm-vorgabe-sensibel'].forEach(function (id) {
+            ['anadm-vorgabe-chat', 'anadm-vorgabe-sensibel', 'anadm-extern'].forEach(function (id) {
                 var el = $(id); if (el) el.disabled = an;
             });
         },

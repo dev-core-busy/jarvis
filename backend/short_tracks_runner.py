@@ -1466,7 +1466,11 @@ async def _lauf(job: dict, dump: dict, auftrag: str,
     agent._role_max_steps = int(dump.get("max_steps") or 0)
 
     effort = dump.get("reasoning_effort") or None
-    antwort = await agent.run_task_headless(auftrag, reasoning_effort=effort, actor=actor)
+    from backend import anonym_ausgang as _anon_ausgang  # noqa: PLC0415
+    # Hier gibt es weder Chat-Schalter noch Karte: was erzeugt wird, folgt der
+    # Vorgabe des Administrators (anonym_ausgang.modus).
+    with _anon_ausgang.ohne_wahl():
+        antwort = await agent.run_task_headless(auftrag, reasoning_effort=effort, actor=actor)
     if _ist_lauf_abgewiesen(antwort):
         # Der Lauf-Deckel je Benutzer hat den Auftrag gar nicht gestartet: ein
         # Fehlschlag mit Grund – kein Ergebnis, und kein Fall fuer den
@@ -1482,7 +1486,8 @@ async def _lauf(job: dict, dump: dict, auftrag: str,
               "reasoning_effort=low" % dump.get("name"), flush=True)
         job["schritte"].append({"t": round(time.time() - (job.get("gestartet") or 0), 1),
                                 "werkzeug": "neuversuch"})
-        zweite = await agent.run_task_headless(auftrag, reasoning_effort="low", actor=actor)
+        with _anon_ausgang.ohne_wahl():
+            zweite = await agent.run_task_headless(auftrag, reasoning_effort="low", actor=actor)
         if not _kein_ergebnis(zweite):
             antwort = zweite
         else:
@@ -1535,7 +1540,9 @@ async def _lauf(job: dict, dump: dict, auftrag: str,
     # Verlassen wird nichts geloescht. Es ist also dasselbe Verzeichnis, in dem
     # der Lauf gerade gearbeitet hat.
     from backend import lauf_tmp as _lauf_tmp  # noqa: PLC0415
-    with _lauf_tmp.lauf_scope(actor.get("user") or "", bool(actor.get("privileged"))):
+    from backend import anonym_ausgang as _anon_ausgang  # noqa: PLC0415
+    with (_lauf_tmp.lauf_scope(actor.get("user") or "", bool(actor.get("privileged"))),
+          _anon_ausgang.ohne_wahl()):
         for _text in ergebnisse + [antwort]:
             if not _text:
                 continue

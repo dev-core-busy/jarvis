@@ -1,0 +1,683 @@
+#!/usr/bin/env python3
+"""Waechter: Anonymisierung am Ausgang (anonym_ausgang.py, anonym_export.py,
+wirkung.py, agent.py, skills/email) – Auftrag des Betreibers 2026-12-22.
+
+ZUSAGEN
+  [1] Externe Modelle: maskiert auch bei Chat-Schalter AUS; der Admin-Schalter
+      ``extern_immer`` hebt es auf; interne Modelle bleiben Klartext; PDF-Anhaenge
+      gehen nicht hinaus; der Bericht nennt es.
+  [2] Modus: vorgeschrieben = immer; ohne Oberflaeche = immer; Schalter an =
+      Frage; Schalter aus = Klartext; Short Tracks nach Vorgabe.
+  [3] Umfang: selbst getippte Namen, Empfaenger, Anrede und Unterschrift bleiben;
+      Anhangstext und Eingefuegtes zaehlen nicht als getippt; ohne Einlesen
+      nichts; Geheimnisse immer.
+  [4] Dateien: docx, xlsx, pptx, csv, json, html, txt, zip, pdf, png, gif – der
+      Klartext ist aus der Datei VERSCHWUNDEN, die Datei bleibt lesbar;
+      Unpruefbares wird benannt; Ausfall der Namenserkennung = unpruefbar.
+  [5] Auslieferung: immer / Frage (Wahl gilt fuer den Auftrag) / aus / abgelehnt.
+  [6] E-Mail: vorgeschrieben = ersetzt VOR der Karte, kein Klartext-Weg; Anhaenge
+      werden mit ersetzt; Erkennung faellt aus = nichts geht hinaus.
+
+``backend.config`` nur als Stub, Presidio als Attrappe mit echter Signatur.
+Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
+"""
+from __future__ import annotations
+
+import ast
+import asyncio
+import io
+import json
+import re
+import sys
+import tempfile
+import types
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+OK = FAIL = 0
+
+
+def check(bed, text, detail=""):
+    global OK, FAIL
+    if bed:
+        OK += 1
+        print(f"  OK   {text}")
+    else:
+        FAIL += 1
+        print(f"  FAIL {text}" + (f"  ({str(detail)[:300]})" if detail != "" else ""))
+
+
+def abbruch(grund):
+    print(f"\nABBRUCH (konnte nicht laufen): {grund}")
+    sys.exit(2)
+
+
+_ZUSTAND: dict = {}
+
+
+class _Cfg:
+    profiles: list = []
+
+    def get_setting(self, key, default=None):
+        return default
+
+    def get_skill_states(self):
+        return _ZUSTAND
+
+    def __getattr__(self, name):
+        return None
+
+
+_cfg_mod = types.ModuleType("backend.config")
+_cfg_mod.config = _Cfg()
+sys.modules["backend.config"] = _cfg_mod
+
+
+def skill(enabled=True, **cfg):
+    _ZUSTAND.clear()
+    _ZUSTAND["anonymisierer"] = {"enabled": enabled, "config": dict(cfg)}
+
+
+try:
+    from google.genai import types as gt
+    from PIL import Image, ImageDraw, ImageFont
+    import docx
+    import openpyxl
+    import pdfplumber
+    import pptx
+    from backend import agent, wirkung
+    from backend import anonym_ausgang as AUS, anonym_export as EX, anonymisierer as A
+except Exception as e:  # noqa: BLE001
+    abbruch(f"Import: {type(e).__name__}: {e}")
+
+NAMEN = ("Anna Schulz", "Bernd Vogt", "Carla Wirth")
+
+
+class _Helfer:
+    fehler = None
+
+    async def anfrage(self, auftrag, frist=None):
+        if self.fehler:
+            raise self.fehler
+        return {"ok": True, "treffer": [
+            [{"start": m.start(), "end": m.end(), "typ": "PERSON", "score": 0.85}
+             for n in NAMEN for m in re.finditer(re.escape(n), t)] for t in auftrag["texte"]]}
+
+
+HELFER = _Helfer()
+A._helfer = lambda: HELFER
+
+
+class Gespraech:
+    """Lauf mit den ECHTEN ContextVars des Agenten."""
+
+    def __init__(self, text="Mach mir eine Auswertung", verlauf=None, an=True,
+                 eingelesen=True, kanal=None, benutzer="max.muster", oberflaeche=True, getippt=None):
+        self.a = (text, verlauf, an, eingelesen, kanal, benutzer, oberflaeche)
+        self.getippt = getippt
+
+    def __enter__(self):
+        text, verlauf, an, ein, kanal, benutzer, ob = self.a
+        self.t1 = agent._benutzer_eingabe_cv.set({"text": text, "verlauf": verlauf})
+        self.t2 = agent._fremdtext_cv.set({"gruende": set(), **({"eingelesen": True} if ein else {})})
+        self.t3 = wirkung.kanal_cv.set((kanal or Kanal().k) if ob else None)
+        self.kl = A.lauf(an, benutzer=benutzer, getippt=self.getippt)
+        self.lf = self.kl.__enter__()
+        self.lf.sensibel = True            # keine Forensik-Ablage im Test
+        return self.lf
+
+    def __exit__(self, *e):
+        self.kl.__exit__(None, None, None)
+        wirkung.kanal_cv.reset(self.t3)
+        agent._fremdtext_cv.reset(self.t2)
+        agent._benutzer_eingabe_cv.reset(self.t1)
+
+
+class Kanal:
+    """WebSocket-Attrappe, die jede Karte sofort beantwortet."""
+
+    def __init__(self, erlaubt=True, ausblenden=True):
+        self.karten = []
+        self.antwort = (erlaubt, ausblenden)
+        self.k = wirkung.Kanal(ws=self, username="max.muster", kann_bestaetigen=True)
+
+    async def send_json(self, n):
+        if n.get("type") == "bestaetigung_anfrage":
+            self.karten.append(n)
+            asyncio.get_running_loop().call_soon(
+                lambda: wirkung.antwort(n["id"], "max.muster", self, self.antwort[0],
+                                        ausblenden=self.antwort[1]))
+
+
+def lauf(coro):
+    return asyncio.run(coro)
+
+
+def frage(text):
+    return gt.Content(role="user", parts=[gt.Part.from_text(text=text)])
+
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[1] Externe Modelle")
+
+
+class Provider:
+    gesehen = None
+
+    def __init__(self, extern):
+        self.extern = extern
+
+    async def generate_response(self, model="", system_prompt="", contents=None, tools=None):
+        Provider.gesehen = (system_prompt, contents)
+        return types.SimpleNamespace(parts=[types.SimpleNamespace(text="Hallo «PERSON_1»", function_call=None)])
+
+
+Provider.generate_response = A.umhuellen(Provider.generate_response)
+A.ziel_extern = lambda p: p.extern
+
+
+def senden(extern, an, contents=None):
+    async def tun():
+        with Gespraech(an=an):
+            r = await Provider(extern).generate_response(
+                contents=contents or [frage("Bericht zu Anna Schulz")])
+            return str(Provider.gesehen[1]), r.parts[0].text, A.bericht()
+    return lauf(tun())
+
+
+skill()
+g, antw, ber = senden(True, False)
+check("Anna Schulz" not in g and "PERSON_1" in g, "Schalter aus, extern: maskiert", g)
+check(antw == "Hallo Anna Schulz", "Antwort wieder im Klartext", antw)
+check(ber and ber["nur_extern"] is True and ber["verborgen"] == 1, "Bericht nennt es", ber)
+g, _a, ber = senden(False, False)
+check("Anna Schulz" in g and ber is None, "Schalter aus, intern: Klartext, kein Bericht", ber)
+g, _a, _b = senden(False, True)
+check("Anna Schulz" not in g, "Schalter an, intern: maskiert wie bisher")
+pdf_teil = gt.Content(role="user", parts=[gt.Part.from_bytes(data=b"%PDF-1.4 x", mime_type="application/pdf")])
+g, _a, ber = senden(True, False, [pdf_teil])
+check("%PDF" not in g and "nicht übermittelt" in g, "extern: PDF-Anhang geht nicht hinaus", g)
+g, _a, _b = senden(False, False, [pdf_teil])
+check("%PDF" in g, "intern: PDF-Anhang wie bisher")
+skill(extern_immer=False)
+g, _a, _b = senden(True, False)
+check("Anna Schulz" in g, "Administrator hat es abgeschaltet: Klartext")
+skill(pflicht=True, extern_immer=False)
+g, _a, _b = senden(True, False)
+check("Anna Schulz" not in g, "vorgeschrieben schlaegt den Schalter weiter")
+skill(enabled=False)
+g, _a, _b = senden(True, False)
+check("Anna Schulz" in g, "Skill aus: nichts")
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[2] Modus")
+
+
+def modus(**kw):
+    ohne = kw.pop("ohne_wahl", False)
+    with Gespraech(**kw):
+        if ohne:
+            with AUS.ohne_wahl():
+                return AUS.modus()
+        return AUS.modus()
+
+
+skill()
+check(modus(an=True) == "frage", "Schalter an: Frage")
+check(modus(an=False) == "aus", "Schalter aus: Klartext")
+check(modus(an=False, oberflaeche=False) == "immer", "ohne Oberflaeche: immer")
+check(modus(ohne_wahl=True, oberflaeche=False) == "aus", "Short Tracks, Vorgabe aus: Klartext")
+skill(vorgabe_chat=True)
+check(modus(ohne_wahl=True, oberflaeche=False) == "immer", "Short Tracks, Vorgabe an: immer")
+skill(pflicht=True)
+check(modus(an=False) == "immer", "vorgeschrieben: immer, auch bei Schalter aus")
+check(modus(ohne_wahl=True, oberflaeche=False) == "immer", "vorgeschrieben gilt auch in Short Tracks")
+skill(enabled=False)
+check(modus(an=True, oberflaeche=False) == "aus", "Skill aus: aus")
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[3] Umfang: nur Eingelesenes")
+skill()
+
+
+def text(t, empf="", **kw):
+    async def tun():
+        with Gespraech(**kw):
+            return (await AUS.text_schuetzen(t, empf))[0]
+    return lauf(tun())
+
+
+check("Anna Schulz" not in text("Befund von Anna Schulz"), "eingelesener Name ersetzt")
+
+
+async def vorwissen():
+    with Gespraech() as lf:
+        lf.tresor.platzhalter("Dora Klein", "PERSON")     # im Lauf vor dem Modell verborgen
+        return (await AUS.text_schuetzen("Klein ruft an"))[0]
+check("Klein" not in lauf(vorwissen()), "im Lauf schon Erkanntes gilt am Ausgang weiter")
+check("Anna Schulz" in text("Befund von Anna Schulz", text="Schreib etwas ueber Anna Schulz"),
+      "selbst getippter Name bleibt")
+check("Anna Schulz" not in text("Befund von Anna Schulz", text="Schreib Anna eine Nachricht"),
+      "nur der Vorname getippt: voller Name wird ersetzt")
+check("Erika Musterfrau" in text("Info fuer Erika Musterfrau", "erika.musterfrau@beispiel.de"), "Empfaenger bleibt")
+brief = "Sehr geehrte Frau Anna Schulz,\n\nBernd Vogt meldet einen Fehler.\n\nViele Grüße\nCarla Wirth"
+neu = text(brief)
+check("Anna Schulz" in neu and "Carla Wirth" in neu, "Anrede und Unterschrift bleiben", neu)
+check("Bernd Vogt" not in neu, "Name im Text wird ersetzt", neu)
+lang = "Viele Grüße\n" + "\n".join(f"Zeile {i}" for i in range(9)) + "\nBernd Vogt"
+check("Bernd Vogt" not in text(lang), "Grussformel oeffnet keinen Weg fuer langen Text")
+check("Bernd Vogt" not in text("Hallo Team, der Kunde ist laut Ticket. Bernd Vogt"),
+      "Anrede endet am Satz")
+anhang = gt.Content(role="user", parts=[gt.Part.from_text(text="Fasse zusammen"),
+                                        gt.Part.from_text(text="\n\n[Angehängte Datei: a.txt]\nAnna Schulz")])
+check("Anna Schulz" not in text("Befund von Anna Schulz", verlauf=[anhang], eingelesen=False),
+      "Anhangstext gilt nicht als getippt – und als eingelesen")
+check("Anna Schulz" in text("Befund von Anna Schulz", verlauf=[frage("hallo")], eingelesen=False),
+      "nichts eingelesen: nichts ersetzt")
+fr = gt.Content(role="user", parts=[gt.Part.from_function_response(name="jira_get_issue", response={"r": "x"})])
+check("Anna Schulz" not in text("Befund von Anna Schulz", verlauf=[fr], eingelesen=False),
+      "Werkzeugergebnis im Verlauf zaehlt als eingelesen")
+fr2 = gt.Content(role="user", parts=[gt.Part.from_function_response(name="office_create_word", response={"r": "x"})])
+check("Anna Schulz" in text("Befund von Anna Schulz", verlauf=[fr2], eingelesen=False),
+      "reines Erzeugen zaehlt nicht als Einlesen")
+# Live 2026-12-22: ``main`` stellt den Anhangstext dem Auftrag voran.
+AUFTRAG = "Mach daraus eine Word-Datei fuer Bernd Vogt"
+MIT_ANHANG = ("[Angehängte Datei 'meldung.txt' liegt unter: /tmp/x (per Shell lesbar).]\n"
+              "[Inhalt von meldung.txt]:\nGemeldet von Anna Schulz\n\n" + AUFTRAG)
+check("Anna Schulz" not in text("Befund von Anna Schulz", text=MIT_ANHANG, eingelesen=False, getippt=AUFTRAG),
+      "Anhang im Auftrag: gilt als eingelesen, sein Text nicht als getippt")
+check("Bernd Vogt" in text("Info: Bernd Vogt", text=MIT_ANHANG, eingelesen=False, getippt=AUFTRAG),
+      "neben dem Anhang Getipptes bleibt")
+check("Anna Schulz" not in text("Befund von Anna Schulz", text="ok", eingelesen=False, getippt="ok"),
+      "Anhang ohne erkennbaren Vorspann: das Merkmal des Laufs genuegt")
+check("Anna Schulz" not in text("Befund von Anna Schulz", verlauf=[frage(MIT_ANHANG)], eingelesen=False),
+      "Folgefrage: der Anhang steht nur noch im Verlauf")
+
+
+def anhang_vorspanne():
+    """Womit beginnt jeder Text, den ``main`` als Anhang voranstellt (AST)?"""
+    baum = ast.parse((ROOT / "backend" / "main.py").read_text(encoding="utf-8"))
+    werte: dict = {}
+    for k in ast.walk(baum):
+        if isinstance(k, ast.Assign) and len(k.targets) == 1 and isinstance(k.targets[0], ast.Name):
+            werte.setdefault(k.targets[0].id, []).append(k.value)
+        if isinstance(k, ast.FunctionDef) and k.name == "_bild_als_datei":
+            werte["_bild_als_datei"] = [r.value for r in ast.walk(k) if isinstance(r, ast.Return)]
+
+    def anfang(w):
+        if isinstance(w, ast.Constant) and isinstance(w.value, str):
+            return [w.value]
+        if isinstance(w, ast.JoinedStr):
+            return ["".join(str(t.value) if isinstance(t, ast.Constant) else "x" for t in w.values)]
+        if isinstance(w, ast.Name):
+            return [a for v in werte.get(w.id, []) for a in anfang(v)]
+        if isinstance(w, ast.Call) and isinstance(w.func, ast.Name):
+            return [a for v in werte.get(w.func.id, []) for a in anfang(v)]
+        return []
+    stellen = [k.args[0] for k in ast.walk(baum) if isinstance(k, ast.Call) and isinstance(k.func, ast.Attribute)
+               and k.func.attr == "append" and isinstance(k.func.value, ast.Name)
+               and k.func.value.id == "_text_prepend"]
+    return [[a for a in anfang(s) if a] for s in stellen], baum
+
+
+vorspanne, _baum_main = anhang_vorspanne()
+if len(vorspanne) < 8:
+    abbruch("Anhang-Stellen in main.py nicht gefunden")
+falsch = [v[:1] for v in vorspanne if not v or not all(agent._ist_anhangstext(a) for a in v)]
+check(not falsch, "jeder Anhang-Vorspann aus main.py wird als Anhang erkannt", falsch)
+laeufe = [k for k in ast.walk(_baum_main) if isinstance(k, ast.Call) and isinstance(k.func, ast.Attribute)
+          and k.func.attr == "mit_lauf"]
+check(len(laeufe) >= 2 and all(any(w.arg == "getippt" and getattr(w.value, "id", "") == "_anon_getippt"
+                                   for w in k.keywords) for k in laeufe),
+      "beide Chat-Laeufe geben das selbst Getippte mit")
+zu = [k for k in ast.walk(_baum_main) if isinstance(k, ast.Assign) and getattr(k.targets[0], "id", "") == "_anon_getippt"]
+check([getattr(k.value, "id", None) for k in zu] == [None, "task_text"], "gemerkt wird der Text vor dem Voranstellen")
+geheim = "Kennwort: Xy7!abcdQ9"
+check("Xy7!abcdQ9" not in text(geheim, text=geheim), "Geheimnis wird immer ersetzt")
+check("max.mueller@beispiel.de" not in text("Kontakt max.mueller@beispiel.de"), "Adresse ersetzt")
+check("max.mueller@beispiel.de" in text("Kontakt max.mueller@beispiel.de", text="nimm max.mueller@beispiel.de"),
+      "selbst getippte Adresse bleibt")
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[4] Dateien")
+IBAN = "DE89 3704 0044 0532 0130 00"
+
+
+def datei(name, daten, **kw):
+    async def tun():
+        with Gespraech(**kw):
+            return await EX.schuetzen(name, daten)
+    return lauf(tun())
+
+
+def innen(daten):
+    """Alles, was in einem ZIP-Format steht – auch das nicht Angezeigte."""
+    z = zipfile.ZipFile(io.BytesIO(daten))
+    return "\n".join(z.read(n).decode("utf-8", "replace") for n in z.namelist())
+
+
+def bild(texte, fmt="PNG", gif=None):
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 34)
+
+    def eins(t):
+        b = Image.new("RGB", (900, 160), "white")
+        ImageDraw.Draw(b).text((30, 50), t, fill="black", font=font)
+        return b
+    rahmen = [eins(t) for t in texte]
+    aus = io.BytesIO()
+    if gif:
+        rahmen[0].save(aus, "GIF", save_all=True, append_images=rahmen[1:], duration=200, loop=0)
+    else:
+        rahmen[0].save(aus, fmt)
+    return aus.getvalue()
+
+
+def ocr(img):
+    with tempfile.TemporaryDirectory() as tmp:
+        return EX._lesen(img, Path(tmp))[1]
+
+
+aus = io.BytesIO()
+d = docx.Document()
+p = d.add_paragraph("Patientin: ")
+p.add_run("An").bold = True
+p.add_run("na Sch")
+p.add_run("ulz").italic = True
+p.add_run(", IBAN " + IBAN)
+d.add_table(1, 1).cell(0, 0).text = "Bernd Vogt"
+d.sections[0].header.paragraphs[0].text = "Akte Carla Wirth"
+d.core_properties.title = "Befund Anna Schulz"
+d.add_picture(io.BytesIO(bild(["Anna Schulz"])))
+d.save(aus)
+e = datei("a.docx", aus.getvalue())
+check(e.status == "ersetzt", "docx: ersetzt", (e.status, e.grund))
+nd = docx.Document(io.BytesIO(e.daten))
+satz = nd.paragraphs[0].text
+check(re.fullmatch(r"Patientin: «PERSON_\d+», IBAN «IBAN_1»", satz), "docx: Name ueber Formatgrenzen, IBAN", satz)
+roh = innen(e.daten)
+check(not any(w in roh for w in ("Schulz", "ulz<", "Vogt", "Wirth", "0532")), "docx: Tabelle, Kopfzeile, Titel sauber")
+check(e.arten.get("PERSON") == 3, "docx: gezaehlt", e.arten)
+z = zipfile.ZipFile(io.BytesIO(e.daten))
+medien = [n for n in z.namelist() if "/media/" in n]
+check(medien and "Schulz" not in ocr(Image.open(io.BytesIO(z.read(medien[0])))), "docx: Bild darin geschwaerzt")
+
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.append(["Nr", "Nachname", "Status"])
+for i, n in enumerate(["Quintana", "Zimmerling", "Anna Schulz"]):
+    ws.append([i, n, "offen"])
+ws["D2"] = "=1+1"
+ws2 = wb.create_sheet("Notiz")
+ws2["A1"] = "Rueckruf bei Zimmerling am Montag"
+aus = io.BytesIO()
+wb.save(aus)
+e = datei("a.xlsx", aus.getvalue())
+roh = innen(e.daten)
+check(e.status == "ersetzt" and not any(n in roh for n in ("Quintana", "Zimmerling", "Schulz")),
+      "xlsx: Namensspalte ersetzt, auch in anderen Blaettern", (e.status, e.grund))
+nw = openpyxl.load_workbook(io.BytesIO(e.daten))
+check(nw.active["B1"].value == "Nachname" and nw.active["C2"].value == "offen" and nw.active["D2"].value == "=1+1",
+      "xlsx: Kopf, uebrige Zellen und Formel unveraendert")
+
+pr = pptx.Presentation()
+f = pr.slides.add_slide(pr.slide_layouts[5])
+f.shapes.title.text = "Fall Anna Schulz"
+f.notes_slide.notes_text_frame.text = "Quelle Bernd Vogt"
+aus = io.BytesIO()
+pr.save(aus)
+e = datei("a.pptx", aus.getvalue())
+roh = innen(e.daten)
+check(e.status == "ersetzt" and "Schulz" not in roh and "Vogt" not in roh, "pptx: Titel und Notizen", e.grund)
+check("PERSON" in pptx.Presentation(io.BytesIO(e.daten)).slides[0].shapes.title.text, "pptx: weiter lesbar")
+
+e = datei("a.csv", "Name;Ort\nQuintana;Ulm\nAnna Schulz;Bonn\n".encode())
+check(e.daten.decode().startswith("Name;Ort\n") and "Quintana" not in e.daten.decode() and ";Ulm" in e.daten.decode(),
+      "csv: Spaltenkopf bleibt, Namen weg", e.daten)
+e = datei("a.json", json.dumps({"a": ["M Anna Schulz"], "nachname": "Quintana", "n": 1}).encode())
+o = json.loads(e.daten)
+check("Schulz" not in str(o) and "Quintana" not in str(o) and o["n"] == 1, "json: Werte und Namensfeld", o)
+e = datei("a.html", ('<html><head><title>Anna Schulz</title><script>var d=["Bernd Vogt"];</script></head>'
+                     '<body class="x"><p title="Anna Schulz">Fall &amp; Carla&#32;Wirth</p></body></html>').encode())
+h = e.daten.decode()
+check(not any(n in h for n in NAMEN) and "Wirth" not in h and 'class="x"' in h and "&amp;" in h,
+      "html: Text, Attribut, Skriptdaten, Entitaeten", h)
+e = datei("a.txt", "Anna Schulz rief für uns an".encode("cp1252"))
+check(e.daten == "«PERSON_1» rief für uns an".encode("cp1252"), "txt: ersetzt, Kodierung bleibt", e.daten)
+unver = "Nichts Besonderes, Umsatz 12".encode()
+e = datei("a.txt", unver)
+check(e.status == "sauber" and e.daten is unver, "ohne Fund: byte-gleich")
+
+aus = io.BytesIO()
+with zipfile.ZipFile(aus, "w") as z:
+    z.writestr("ordner/liste.csv", "Name;Ort\nQuintana;Ulm\n")
+    z.writestr("Anna Schulz.txt", "x")
+e = datei("a.zip", aus.getvalue())
+z = zipfile.ZipFile(io.BytesIO(e.daten))
+check("Quintana" not in innen(e.daten) and not any("Schulz" in n for n in z.namelist()),
+      "zip: Inhalt und Dateiname", z.namelist())
+
+Bild = bild(["Patient Anna Schulz ruft an"])
+if "Anna Schulz" not in ocr(Image.open(io.BytesIO(Bild))):
+    abbruch("Texterkennung liest die Probe nicht")
+e = datei("a.png", Bild)
+gelesen = ocr(Image.open(io.BytesIO(e.daten)))
+check(e.status == "ersetzt" and "Schulz" not in gelesen and "Patient" in gelesen, "png: Name schwarz, Rest lesbar", gelesen)
+e = datei("a.gif", bild(["erste Seite", "Patient Bernd Vogt"], gif=True))
+g = Image.open(io.BytesIO(e.daten))
+g.seek(g.n_frames - 1)
+gelesen = ocr(g)
+check(e.status == "ersetzt" and g.n_frames == 2 and "Vogt" not in gelesen, "gif: zweites Einzelbild", (e.status, gelesen))
+
+seiten = [Image.open(io.BytesIO(bild(["Patient Anna Schulz"]))), Image.open(io.BytesIO(bild(["Seite zwei"])))]
+aus = io.BytesIO()
+seiten[0].save(aus, "PDF", save_all=True, append_images=seiten[1:])
+e = datei("scan.pdf", aus.getvalue())
+import pypdfium2 as pdfium  # noqa: E402
+
+
+def pdf_bild(daten, nr):
+    dok = pdfium.PdfDocument(daten)
+    try:
+        return dok[nr].render(scale=2).to_pil()
+    finally:
+        dok.close()
+
+
+check(e.status == "ersetzt" and "Schulz" not in ocr(pdf_bild(e.daten, 0)) and "zwei" in ocr(pdf_bild(e.daten, 1)),
+      "pdf (gescannt): Name schwarz, andere Seite bleibt", (e.status, e.grund))
+
+
+def text_pdf(zeile):
+    """Kleinstes PDF mit echter Textebene."""
+    strom = f"BT /F1 18 Tf 50 700 Td ({zeile}) Tj ET".encode()
+    teile = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+             b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+             b"<</Length %d>>stream\n%s\nendstream" % (len(strom), strom),
+             b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+    raus, orte = b"%PDF-1.4\n", []
+    for i, t in enumerate(teile, 1):
+        orte.append(len(raus))
+        raus += b"%d 0 obj\n%s\nendobj\n" % (i, t)
+    x = len(raus)
+    raus += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % o for o in orte)
+    return raus + b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % x
+
+
+probe = text_pdf("Befund Anna Schulz vom Montag")
+with pdfplumber.open(io.BytesIO(probe)) as pdf:
+    if "Anna Schulz" not in (pdf.pages[0].extract_text() or ""):
+        abbruch("Probe-PDF hat keine Textebene")
+e = datei("a.pdf", probe)
+with pdfplumber.open(io.BytesIO(e.daten)) as pdf:
+    ebene = pdf.pages[0].extract_text() or ""
+gelesen = ocr(pdf_bild(e.daten, 0))
+check(e.status == "ersetzt" and "Schulz" not in ebene and "Schulz" not in gelesen and "Befund" in gelesen,
+      "pdf: Name weder in Textebene noch im Bild", (ebene, gelesen))
+
+e = datei("a.mp3", b"ID3\x00\x01" + bytes(range(256)))
+check(e.status == "unpruefbar" and e.grund, "Ton: unpruefbar mit Grund", e.grund)
+e = datei("a.docx", b"PK\x03\x04kaputt")
+check(e.status == "unpruefbar", "beschaedigt: unpruefbar")
+HELFER.fehler = RuntimeError("weg")
+e = datei("neu.txt", b"Anna Schulz rief gestern an")
+check(e.status == "unpruefbar", "Namenserkennung aus: unpruefbar, nicht still durch", e.status)
+HELFER.fehler = None
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[5] Auslieferung")
+
+
+def liefern(name="b.txt", inhalt=b"Anna Schulz rief an", zweite=False, **kw):
+    with tempfile.TemporaryDirectory() as tmp:
+        async def tun():
+            with Gespraech(**kw):
+                raus = []
+                for i in range(2 if zweite else 1):
+                    p = Path(tmp) / f"{i}__{name}"
+                    p.write_bytes(inhalt)
+                    h = await EX.ausliefern(p, name)
+                    raus.append((h, p.read_bytes() if p.exists() else None))
+                return raus
+        return lauf(tun())
+
+
+skill(pflicht=True)
+k = Kanal()
+(h, inhalt), = liefern(kanal=k.k, an=False)
+check(h.freigegeben and b"Schulz" not in inhalt and not k.karten, "vorgeschrieben: ersetzt ohne Karte", inhalt)
+(h, inhalt), = liefern("b.mp3", b"ID3\x00" + bytes(range(256)))
+check(not h.freigegeben and inhalt is None and "b.mp3" in h.text, "vorgeschrieben, unpruefbar: zurueckgehalten", h.text)
+skill()
+k = Kanal(ausblenden=True)
+r = liefern(kanal=k.k, zweite=True)
+check(all(h.freigegeben and b"Schulz" not in i for h, i in r) and len(k.karten) == 1,
+      "Frage: ersetzt, Wahl gilt fuer den ganzen Auftrag", len(k.karten))
+check(k.karten and k.karten[0]["werkzeug"] == "datei_export" and k.karten[0]["datenschutz"]["arten"] == {"PERSON": 1},
+      "Karte nennt Datei und Arten", k.karten)
+k = Kanal(ausblenden=False)
+(h, inhalt), = liefern(kanal=k.k)
+check(h.freigegeben and b"Anna Schulz" in inhalt, "Frage: Klartext gewaehlt")
+k = Kanal(erlaubt=False)
+(h, inhalt), = liefern(kanal=k.k)
+check(not h.freigegeben and inhalt is None, "Frage: abgelehnt, Datei weg")
+k = Kanal()
+(h, inhalt), = liefern(kanal=k.k, an=False)
+check(h.freigegeben and b"Anna Schulz" in inhalt and not k.karten, "Schalter aus: Klartext ohne Karte")
+(h, inhalt), = liefern(oberflaeche=False, an=False)
+check(h.freigegeben and b"Schulz" not in inhalt, "ohne Oberflaeche: ersetzt")
+k = Kanal()
+(h, inhalt), = liefern(kanal=k.k, eingelesen=False, verlauf=[])
+check(b"Anna Schulz" in inhalt and not k.karten, "nichts eingelesen: unveraendert, keine Karte")
+
+# ════════════════════════════════════════════════════════════════════════════
+print("[6] E-Mail")
+
+
+def mail(kanal=None, args=None, werkzeug="email_senden", **kw):
+    a = args or {"an": "kunde@beispiel.de", "betreff": "Fall Anna Schulz", "text": "Bernd Vogt meldet sich."}
+    ex = dict(a)
+
+    async def tun():
+        with Gespraech(kanal=kanal.k if kanal else None, **kw):
+            m = wirkung.auftrag_cv.set(wirkung.Auftrag("probe", True))
+            try:
+                return await wirkung.freigabe(werkzeug, a, wirkung.AUSSEN, ex)
+            finally:
+                wirkung.auftrag_cv.reset(m)
+    return lauf(tun()), ex
+
+
+skill(pflicht=True)
+k = Kanal(ausblenden=False)
+r, ex = mail(k, an=False)
+check(r is None and "Schulz" not in ex["betreff"] and "Vogt" not in ex["text"], "vorgeschrieben: kein Klartext-Weg", ex)
+check(k.karten and "Vogt" not in json.dumps(k.karten[0]["argumente"], ensure_ascii=False)
+      and k.karten[0]["datenschutz"]["vorgeschrieben"] is True, "Karte zeigt die ersetzte Fassung", k.karten)
+check(ex.get("_anonym") is True, "Merker fuer die Anhaenge gesetzt")
+HELFER.fehler = RuntimeError("weg")
+k = Kanal()
+r, ex = mail(k, args={"an": "a@beispiel.de", "betreff": "neu", "text": "Carla Wirth kommt morgen"})
+check(isinstance(r, str) and "NICHT AUSGEFÜHRT" in r and not k.karten, "Erkennung aus: nichts geht hinaus", r)
+HELFER.fehler = None
+r, ex = mail(Kanal(), werkzeug="jira_add_comment", args={"issue": "PRJA-1", "comment": "Anna Schulz meldet"}, an=False)
+check("Schulz" not in ex["comment"], "vorgeschrieben: auch Jira ohne Wahl", ex)
+skill()
+k = Kanal(ausblenden=True)
+r, ex = mail(k)
+check("Vogt" not in ex["text"] and ex.get("_anonym") and k.karten[0]["datenschutz"]["vorgeschrieben"] is False,
+      "Frage: ausgeblendet", ex)
+k = Kanal(ausblenden=False)
+r, ex = mail(k, args={"an": "a@beispiel.de", "betreff": "x", "text": "Bernd Vogt", "_anonym": True})
+check(ex["text"] == "Bernd Vogt" and "_anonym" not in ex, "Frage: Klartext gewaehlt; Merker vom Modell zaehlt nicht", ex)
+k = Kanal(ausblenden=False)
+r, ex = mail(k, an=False)
+check("Vogt" in ex["text"] and "datenschutz" not in k.karten[0], "Schalter aus: Klartext, kein Hinweis")
+r, ex = mail(oberflaeche=False, an=False)
+check(r is None and "Vogt" not in ex["text"], "ohne Oberflaeche: ersetzt")
+
+
+k = Kanal()
+r, ex = mail(k, {"mail_id": "1", "an": "a@beispiel.de", "text": "zur Info"}, "email_weiterleiten")
+check(k.karten[0].get("datenschutz", {}).get("unveraendert") == ["weitergeleitet"],
+      "Weiterleitung ohne Fund im Vorwort: Karte nennt das Original", k.karten)
+
+
+async def absturz():
+    alt = EX._nach_format
+
+    async def kaputt(*_a, **_k):
+        raise ValueError("defekt")
+    EX._nach_format = kaputt
+    try:
+        with Gespraech():
+            return await EX.schuetzen("x.txt", b"Anna Schulz")
+    finally:
+        EX._nach_format = alt
+check(lauf(absturz()).status == "unpruefbar", "Absturz der Pruefung gilt als unpruefbar, nie als sauber")
+
+
+async def anh():
+    with Gespraech():
+        gut = await EX.anhaenge_schuetzen([("a.txt", b"Anna Schulz rief an"), ("b.txt", b"nichts")])
+        try:
+            await EX.anhaenge_schuetzen([("c.mp3", b"ID3\x00" + bytes(range(256)))])
+            return gut, ""
+        except A.AnonymFehler as f:
+            return gut, str(f)
+gut, fehler = lauf(anh())
+check(b"Schulz" not in gut[0][1] and gut[1] == ("b.txt", b"nichts"), "Anhang ersetzt, sauberer unveraendert", gut)
+check("c.mp3" in fehler, "unpruefbarer Anhang: Mail geht nicht hinaus", fehler)
+
+print("[7] Chat als PDF")
+GR = [["Rueckruf an ", "Anna", " Schulz", " morgen"], ["Bernd Vogt fragt"], ["Wirth"], ["Titel zu Anna Schulz"]]
+KO = ["", "", "Ansprechpartner", ""]
+
+
+def pdf(anonym, **k):
+    return lauf(EX.verlauf_schuetzen(GR, KO, "Schreib an Bernd Vogt", "test", anonym, **k))
+skill()
+e = pdf(True)
+flach = str(e.get("gruppen"))
+check(e["modus"] == "frage" and "Schulz" not in flach and "Anna" not in flach and "Wirth" not in flach,
+      "Schalter an: Frage, Namen ueber Textstuecke, Spaltenkopf und Titel ersetzt", e)
+check([len(g) for g in e["gruppen"]] == [len(g) for g in GR] and e["gruppen"][0][3] == " morgen",
+      "Aufteilung der Stuecke bleibt", e)
+check(e["gruppen"][1] == ["Bernd Vogt fragt"], "selbst Getipptes bleibt", e)
+check(pdf(False) == {"modus": "aus"}, "Schalter aus: nichts zu tun")
+skill(pflicht=True)
+check(pdf(False)["modus"] == "immer", "vorgeschrieben schlaegt den Schalter")
+skill(enabled=False)
+check(pdf(True) == {"modus": "aus"}, "Skill aus")
+skill()
+HELFER.fehler = RuntimeError("weg")
+try:
+    lauf(EX.verlauf_schuetzen([["Neuer Text ueber Carla Wirth"]], [""], "", "test", True))
+    check(False, "ohne Namenserkennung: Fehler")
+except A.AnonymFehler:
+    check(True, "ohne Namenserkennung: Fehler")
+HELFER.fehler = None
+
+print(f"\n{OK} OK, {FAIL} FAIL")
+sys.exit(1 if FAIL else 0)

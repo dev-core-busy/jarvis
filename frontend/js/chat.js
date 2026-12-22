@@ -1738,6 +1738,18 @@
     // nach dem Bildladen. Gemeldet war ein Absturz beim PDF aus einer Antwort
     // (ECHT, nicht nachgestellt) - zwei Fassungen fuer denselben Vorgang laufen
     // auseinander, deshalb gibt es jetzt nur noch die in chatlib.
+    // Anonymisierung vor dem Druck; ohne das Modul bleibt der Export wie bisher.
+    function _pdfSchuetzen(wurzel, titel, dokument) {
+        const getippt = Array.from(messagesEl.querySelectorAll('.msg-row.user'))
+            .map(r => (r.dataset && r.dataset.rawText) || (r.querySelector('.msg-bubble') || {}).textContent || '')
+            .join('\n');
+        return window.JarvisAnonymText.exportSchuetzen(wurzel, {
+            token, titel, dokument, getippt,
+            anonym: window.JarvisAnonym ? window.JarvisAnonym.wert() : null,
+            sensibel: _istSensibel(_activeSid),
+        });
+    }
+
     function _exportBubblePdf(bubble) {
         const lib = window.JarvisChatLib;
         const row = bubble && bubble.closest ? bubble.closest('.msg-row') : null;
@@ -1748,6 +1760,7 @@
             titel: (s && s.title) || (window.t ? window.t('chat.untitled') : 'Chat'),
             userName: _currentUser || (window.t ? window.t('chatpdf.you') : 'Du'),
             botName: window.jarvisMarke ? window.jarvisMarke() : 'Jarvis',
+            schuetzen: _pdfSchuetzen,
         });
     }
 
@@ -1788,6 +1801,7 @@
             titel: (s && s.title) || (window.t ? window.t('chat.untitled') : 'Chat'),
             userName: _currentUser || (window.t ? window.t('chatpdf.you') : 'Du'),
             botName: window.jarvisMarke ? window.jarvisMarke() : 'Jarvis',
+            schuetzen: _pdfSchuetzen,
             hinweise: hinweise,
         });
     }

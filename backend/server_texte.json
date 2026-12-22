@@ -3102,6 +3102,18 @@
    "en": "Too many messages are being checked right now. Please try again in a moment.",
    "fr": "Trop de messages sont en cours de vérification. Veuillez réessayer dans un instant.",
    "nl": "Er worden op dit moment te veel berichten gecontroleerd. Probeer het zo dadelijk opnieuw."
+  },
+  {
+   "de": "Ungültige Anfrage.",
+   "en": "Invalid request.",
+   "fr": "Requête non valide.",
+   "nl": "Ongeldig verzoek."
+  },
+  {
+   "de": "Die Anonymisierung ist gerade nicht möglich.",
+   "en": "Anonymisation is not possible right now.",
+   "fr": "L’anonymisation n’est pas possible pour le moment.",
+   "nl": "Anonimiseren is op dit moment niet mogelijk."
   }
  ]
 }

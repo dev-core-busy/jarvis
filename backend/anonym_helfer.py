@@ -132,6 +132,30 @@ def _stuecke(text: str):
         pos += PII_STUECK - PII_UEBERLAPP
 
 
+# Haeufige Nachnamen, die zugleich Hauptwoerter sind: hier entscheidet die
+# Namenserkennung allein (gemessen 2026-12-22: sonst fielen 17 von 118 Treffern weg).
+_NACHNAME_UND_WORT = frozenset("""
+Acker Bach Bauer Baum Becker Berg Bergmann Blum Brandt Braun Brunner Busch Decker Engel Fink
+Fischer Förster Frank Fuchs Gärtner Graf Groß Haas Hahn Hammer Hase Herbst Herzog Hirsch Hof
+Holz Horn Jäger Kaiser Kaufmann Kern Klein Koch König Kraft Krämer Krug Kühn Lang Lange Lehmann
+Lorenz Maurer Meister Metzger Müller Nagel Pfeiffer Pohl Reich Richter Ritter Roth Sauer Schäfer
+Schmidt Schmied Schneider Schreiber Schreiner Schulz Schuster Schwarz Seiler Sommer Stein Stern
+Stock Straub Strauß Vogel Vogt Wagner Walter Weber Weiß Winkler Winter Wirth Wolf Ziegler Zimmermann
+""".split())
+
+
+def _nur_hauptwort(doc, start: int, ende: int) -> bool:
+    """EIN Wort, das die Wortart-Bestimmung als gewoehnliches Hauptwort liest.
+
+    Live gemessen 2026-12-22: 13 von 14 Fehlalarmen an kurzen Fachtexten
+    ("Papierstau", "Rechner haengt", "Problem") waren solche Einzelwoerter
+    (``NOUN``), alle erkannten echten Namen dagegen ``PROPN``. Mehrteilige
+    Treffer ("Frau Klein") bleiben immer."""
+    span = doc.char_span(start, ende, alignment_mode="expand")
+    return (span is not None and len(span) == 1 and span[0].pos_ == "NOUN"
+            and span[0].text not in _NACHNAME_UND_WORT)
+
+
 def pii(texte: list, arten: list) -> list:
     """Je Text die Presidio-Treffer der gewuenschten Arten (Anonymisierer)."""
     if _analyzer is None:
@@ -144,8 +168,12 @@ def pii(texte: list, arten: list) -> list:
         for versatz, stueck in _stuecke(text):
             if not stueck.strip():
                 continue
-            for r in _analyzer.analyze(text=stueck, language="de", entities=arten):
+            nlp = _analyzer.nlp_engine.process_text(stueck, "de")
+            for r in _analyzer.analyze(text=stueck, language="de", entities=arten,
+                                       nlp_artifacts=nlp):
                 if r.score < MIN_SCORE:
+                    continue
+                if r.entity_type == "PERSON" and _nur_hauptwort(nlp.tokens, r.start, r.end):
                     continue
                 schl = (versatz + int(r.start), versatz + int(r.end), str(r.entity_type))
                 if schl in gesehen:

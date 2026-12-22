@@ -57,7 +57,9 @@
             ? T('anon.schalter_pflicht', 'Vom Administrator vorgeschrieben: Namen, Kontaktdaten, Kennnummern und Geheimnisse werden vor dem KI-Modell verborgen.')
             : (cb.checked
                 ? T('anon.schalter_an', 'Anonymisierung an: Namen, Kontaktdaten, Kennnummern und Geheimnisse werden vor dem KI-Modell verborgen und in der Antwort wieder eingesetzt.')
-                : T('anon.schalter_aus', 'Anonymisierung aus: das KI-Modell sieht die Angaben im Klartext.'));
+                : (_zustand.extern_immer
+                    ? T('anon.schalter_aus_extern', 'Anonymisierung aus: Interne KI-Modelle, E-Mails und Dateien enthalten die Angaben im Klartext. Externe KI-Modelle bekommen weiter nur Platzhalter.')
+                    : T('anon.schalter_aus', 'Anonymisierung aus: KI-Modelle, E-Mails und Dateien enthalten die Angaben im Klartext.')));
     }
 
     async function laden() {
@@ -130,6 +132,7 @@
     }
 
     var LUECKEN = {
+        anhang: ['anon.luecke_anhang', 'Ein Anhang wurde nicht an das KI-Modell übermittelt, weil er sich nicht anonymisieren lässt.'],
         namen: ['anon.luecke_namen', 'Namenserkennung nicht verfügbar – nur Regeln und Anreden wurden geprüft.'],
         gliner: ['anon.luecke_gliner', 'Verstärkte Namenserkennung nicht verfügbar.'],
         llm: ['anon.luecke_llm', 'Nachprüfung durch das interne KI-Modell fehlgeschlagen.'],
@@ -146,6 +149,8 @@
         var alt = ziel.querySelector(':scope > .anon-fuss');
         if (alt) alt.remove();
         var n = Number(bericht.verborgen || 0);
+        // Schalter aus, nur fuer das externe Modell maskiert, nichts gefunden: keine Fusszeile.
+        if (bericht.nur_extern && !n && !(bericht.luecken || []).length) return;
         var fuss = document.createElement('div');
         fuss.className = 'anon-fuss';
         var ico = document.createElement('span');

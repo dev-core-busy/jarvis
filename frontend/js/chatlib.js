@@ -1512,6 +1512,10 @@
             + '.jv-pdf-titel{font-size:1.35rem;font-weight:700;margin:0 0 4px;}'
             + '.jv-pdf-meta{color:#555;font-size:.85rem;margin:0 0 4px;}'
             + '.jv-pdf-warn{color:#8a4b00;font-size:.85rem;margin:2px 0 0;}'
+            + '.anon-dialog{border:1px solid ' + akzent + ';border-radius:10px;padding:16px;max-width:520px;margin:24px auto;}'
+            + '.anon-dialog h3{margin:0 0 8px;font-size:1rem;}.anon-dialog-knoepfe{display:flex;flex-wrap:wrap;gap:8px;}'
+            + '.anon-dialog button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid #888;background:#fff;color:#111;cursor:pointer;}'
+            + '.anon-dialog button.anon-haupt{background:' + akzent + ';border-color:' + akzent + ';color:#fff;}'
             + '.jv-pdf-head{border-bottom:2px solid ' + akzent + ';padding-bottom:10px;margin-bottom:18px;}'
             + '.jv-pdf-datum{text-align:center;color:#555;font-size:.8rem;margin:18px 0 10px;'
             + 'border-top:1px solid #ddd;padding-top:8px;}'
@@ -1622,7 +1626,7 @@
         var titel = (opts.titel || _tt('chatpdf.fallback_title', 'Chat')).trim()
                  || _tt('chatpdf.fallback_title', 'Chat');
         var stand = new Date();
-        var datei = titel + ' – ' + stand.toLocaleDateString();
+        var datei = (opts.schuetzen ? _tt('chatpdf.fallback_title', 'Chat') : titel) + ' – ' + stand.toLocaleDateString();
         var akzent = _cssWert('--accent', '#6366f1');
 
         // (1) Fenster ZUERST, synchron. Kein await davor!
@@ -1642,10 +1646,34 @@
         }
 
         var gebaut = transcriptToPrintDom(rows, opts);
+        // Anonymisierer: NACH dem Oeffnen des Fensters (Benutzergeste, siehe (1)),
+        // VOR allem, was darin sichtbar wird. Die Rueckfrage steht im neuen
+        // Fenster – das liegt vorn, ein Dialog in der Chatseite bliebe ungesehen.
+        var schutzHinweis = '';
+        if (typeof opts.schuetzen === 'function') {
+            var ps = null, uhr = null;
+            // Schliesst der Benutzer das Fenster mit offener Rueckfrage, kaeme nie
+            // eine Antwort, und die Doppelstart-Sperre hielte den naechsten Export auf.
+            var weg = new Promise(function (res) {
+                uhr = setInterval(function () { if (w.closed) res(null); }, 500);
+            });
+            try { ps = await Promise.race([opts.schuetzen(gebaut.el, titel, w.document), weg]); } catch (_) { ps = null; }
+            clearInterval(uhr);
+            if (w.closed) return false;
+            if (!ps || !ps.ok) {
+                try { w.close(); } catch (_) { /* Fenster schon zu */ }
+                _toast((ps && ps.hinweis) || _tt('chatpdf.failed', 'Der PDF-Export ist fehlgeschlagen.'), true);
+                return false;
+            }
+            titel = ps.titel || titel;
+            schutzHinweis = ps.hinweis || '';
+            try { w.document.title = titel + ' – ' + stand.toLocaleDateString(); } catch (_) { /* nur der Dateivorschlag */ }
+        }
         var bilder = { eingebettet: 0, verlinkt: 0 };
         try { bilder = await _pdfBilderEinbetten(gebaut.el); } catch (_) {}
 
         var hinweise = (opts.hinweise || []).slice();
+        if (schutzHinweis) hinweise.push(schutzHinweis);
         if (bilder.verlinkt > 0) {
             hinweise.push(_tt('chatpdf.img_linked',
                 '{n} Bild(er) konnten nicht eingebettet werden – sie fehlen im PDF womöglich.')

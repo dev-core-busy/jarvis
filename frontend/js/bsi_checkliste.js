@@ -223,8 +223,9 @@
                         ? { z: 'teil', text: T('bsi.t_anon_nur_extern', 'vorgeschrieben, aber nur für externe KI-Modelle') }
                         : { z: 'an' };
                 }
-                return d.vorgabe_chat
-                    ? { z: 'teil', text: T('bsi.t_anon_vorgabe', 'nur als Vorgabe, im Chat abschaltbar') }
+                if (d.vorgabe_chat) return { z: 'teil', text: T('bsi.t_anon_vorgabe', 'nur als Vorgabe, im Chat abschaltbar') };
+                return d.extern_immer
+                    ? { z: 'teil', text: T('bsi.t_anon_extern', 'fest nur vor externen KI-Modellen') }
                     : { z: 'aus' };
             }
         }

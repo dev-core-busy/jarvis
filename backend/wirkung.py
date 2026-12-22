@@ -806,19 +806,16 @@ ANONYM_FELDER: dict[str, tuple] = {
 }
 
 
+# Kein Werkzeug: Name der Karte vor der Herausgabe einer erzeugten Datei.
+EXPORT = "datei_export"
+
+
 def anonym_unveraendert(name: str, args: dict) -> list:
     """Was beim Anonymisieren UNVERAENDERT hinausgeht und die Karte deshalb
-    nennt: ``anhaenge`` (Dateien lassen sich nicht maskieren) und
-    ``weitergeleitet`` (die Originalnachricht einer Weiterleitung)."""
-    if ANONYM_ZIELE.get(name) != "email":
-        return []
-    raus = []
-    anh = (args or {}).get("anhaenge")
-    if (isinstance(anh, (list, tuple)) and anh) or (isinstance(anh, str) and anh.strip()):
-        raus.append("anhaenge")
-    if name == "email_weiterleiten":
-        raus.append("weitergeleitet")
-    return raus
+    nennt: ``weitergeleitet`` – die Originalnachricht einer Weiterleitung geht
+    so hinaus, wie sie im Postfach liegt (Jarvis verarbeitet sie nicht).
+    Anhaenge werden seit 2026-12-22 mit anonymisiert (``anonym_export``)."""
+    return ["weitergeleitet"] if name == "email_weiterleiten" else []
 
 
 # ── Ticketinhalt aus dem Verlauf statt frisch aus Jira (ECHT 2026-12-11) ──
@@ -937,14 +934,128 @@ async def datenschutz_pruefen(name: str, args: dict) -> dict | None:
         return None
 
 
-async def _ausblenden(name: str, exec_args: dict) -> None:
+async def _ausblenden(name: str, exec_args: dict) -> dict:
     """Erkannte Angaben in ``exec_args`` einweg durch Platzhalter ersetzen –
-    nur in den Feldern aus ``_anonym_teil``; alle anderen bleiben unberuehrt."""
-    from backend import anonymisierer
+    nur in den Feldern aus ``_anonym_teil``; alle anderen bleiben unberuehrt.
+    E-Mail: nur EINGELESENE Angaben (``anonym_ausgang``), und die Anhaenge
+    ersetzt das Werkzeug beim Laden (Merker ``_anonym``). Rueckgabe: die
+    ersetzten Felder."""
+    from backend import anonym_ausgang, anonymisierer
+    email = ANONYM_ZIELE.get(name) == "email"
+    if email:
+        exec_args["_anonym"] = True
     teil = _anonym_teil(name, exec_args)
     if not teil:
-        return
-    exec_args.update(await anonymisierer.einweg(teil))
+        return {}
+    if email:
+        neu, _arten = await anonym_ausgang.text_schuetzen(teil, _empfaenger(exec_args))
+    else:
+        neu = await anonymisierer.einweg(teil, streng=anonymisierer.einstellungen()["pflicht"])
+    exec_args.update(neu)
+    return neu
+
+
+async def _sicher_ausblenden(name: str, exec_args: dict) -> bool:
+    """``False`` = Anonymisieren gescheitert, der Aufruf darf nicht hinaus."""
+    try:
+        await _ausblenden(name, exec_args)
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"[H9] {name}: Anonymisieren fehlgeschlagen – nicht ausgefuehrt: "
+              f"{type(e).__name__}: {str(e)[:160]}", flush=True)
+        return False
+
+
+def _empfaenger(args: dict) -> str:
+    return " ".join(str((args or {}).get(f) or "") for f in ("an", "cc", "bcc", "to"))
+
+
+# Art auf der Karte, wenn sich etwas nicht pruefen liess.
+UNGEPRUEFT = "UNGEPRUEFT"
+
+
+async def _datenschutz_lage(name: str, exec_args: dict, benutzer: str) -> tuple:
+    """``(modus, {art: anzahl} | None)`` fuer ein Werkzeug nach aussen.
+
+    E-Mail folgt ``anonym_ausgang.modus``. Jira behaelt seinen eigenen
+    Rueckfrage-Schalter; schreibt der Administrator die Anonymisierung vor, gibt
+    es auch dort keine Wahl (Betreiber 2026-12-22)."""
+    ziel = ANONYM_ZIELE.get(name)
+    if not ziel:
+        return "aus", None
+    from backend import anonym_ausgang, anonym_export, anonymisierer
+    if ziel != "email":
+        if not anonymisierer.skill_aktiv():
+            return "aus", None
+        if anonymisierer.einstellungen()["pflicht"]:
+            try:
+                return "immer", await anonymisierer.pruefen(_anonym_teil(name, exec_args)) or None
+            except Exception:  # noqa: BLE001 - _ausblenden scheitert dann ebenso und weist ab
+                return "immer", {UNGEPRUEFT: 1}
+        arten = await datenschutz_pruefen(name, exec_args)
+        return ("frage" if arten else "aus"), arten
+    modus = anonym_ausgang.modus()
+    if modus == "aus" or (modus == "frage" and not anonymisierer.ziel_rueckfrage(ziel)):
+        return "aus", None
+    an = _empfaenger(exec_args)
+    try:
+        _neu, arten = await anonym_ausgang.text_schuetzen(_anonym_teil(name, exec_args), an)
+        if modus == "frage":
+            mehr, offen = await anonym_export.anhaenge_pruefen(
+                exec_args.get("anhaenge"), benutzer, an)
+            for art, n in mehr.items():
+                arten[art] = arten.get(art, 0) + n
+            if offen:
+                arten[UNGEPRUEFT] = 1
+    except Exception as e:  # noqa: BLE001
+        print(f"[H9] Datenschutz-Pruefung fuer {name} fehlgeschlagen: {type(e).__name__}: {e}",
+              flush=True)
+        arten = {UNGEPRUEFT: 1}
+    return modus, arten or None
+
+
+def hinweis_nicht_anonymisierbar(name: str) -> str:
+    return (f"NICHT AUSGEFÜHRT: '{name}' muss anonymisiert werden, und das ist gerade nicht "
+            "möglich (Erkennung nicht verfügbar). Es wurde nichts gesendet. Nicht im Klartext "
+            "und nicht auf anderem Weg versuchen, sondern den Benutzer informieren.")
+
+
+async def export_fragen(dateiname: str, arten: dict, grund: str = "") -> str:
+    """Karte vor der Herausgabe einer erzeugten Datei mit eingelesenen Angaben:
+    ``ausblenden`` | ``klartext`` | ``abgelehnt``. Ohne Karte oder Antwort die
+    vorsichtige Seite: ``ausblenden``."""
+    kanal = kanal_cv.get()
+    if kanal is None or not kanal.kann_bestaetigen or kanal.ws is None:
+        return "ausblenden"
+    kennung = secrets.token_urlsafe(12)
+    eintrag = _Offen(zukunft=asyncio.get_running_loop().create_future(), kanal=kanal,
+                     werkzeug=EXPORT, klasse=AUSSEN, angelegt=asyncio.get_running_loop().time())
+    _offen[kennung] = eintrag
+    erledigt = "abgebrochen"
+    try:
+        if not await _senden(kanal.ws, {
+                "type": "bestaetigung_anfrage", "id": kennung, "werkzeug": EXPORT,
+                "klasse": AUSSEN, "argumente": [["datei", str(dateiname)[:200]]],
+                "aenderbar": [], "herkunft": {}, "werte": {}, "mehrzeilig": [], "pflicht": [],
+                "frist_s": FRIST_S, "agent_id": kanal.agent_id,
+                "datenschutz": {"arten": dict(arten) if arten else {UNGEPRUEFT: 1},
+                                "unveraendert": ["ungeprueft"] if grund else []}}):
+            erledigt = "nicht_zustellbar"
+            return "ausblenden"
+        try:
+            erlaubt, _korr = await asyncio.wait_for(eintrag.zukunft, FRIST_S)
+        except asyncio.TimeoutError:
+            erledigt = "frist"
+            return "ausblenden"
+        erledigt = "erlaubt" if erlaubt else "abgelehnt"
+        if not erlaubt:
+            return "abgelehnt"
+        return "ausblenden" if eintrag.ausblenden else "klartext"
+    finally:
+        _offen.pop(kennung, None)
+        if erledigt != "nicht_zustellbar":
+            asyncio.ensure_future(_senden(kanal.ws, {
+                "type": "bestaetigung_erledigt", "id": kennung, "grund": erledigt}))
 
 
 @dataclass(frozen=True)
@@ -1144,16 +1255,19 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict,
     ``tickets_nicht_frisch``; ohne ihn zaehlen nur die Jira-Aufrufe des Laufs.
     """
     kanal = kanal_cv.get()
-    datenschutz = await datenschutz_pruefen(name, exec_args)
+    exec_args.pop("_anonym", None)      # setzt nur dieser Code, nie das Modell
+    modus, datenschutz = await _datenschutz_lage(
+        name, exec_args, kanal.username if kanal is not None else "")
     if kanal is None:
         a = auftrag_cv.get()
         if a is not None and a.aussenwirkung is True:
             # Ohne Oberflaeche kann niemand gefragt werden: erkannte Angaben
             # gehen dann ausgeblendet hinaus (die vorsichtige Seite).
-            if datenschutz:
-                await _ausblenden(name, exec_args)
+            if datenschutz or modus == "immer":
+                if not await _sicher_ausblenden(name, exec_args):
+                    return hinweis_nicht_anonymisierbar(name)
                 print(f"[H9] {name}: Lauf ohne Oberflaeche – erkannte Angaben "
-                      f"ausgeblendet ({', '.join(sorted(datenschutz))})", flush=True)
+                      f"ausgeblendet ({', '.join(sorted(datenschutz or {})) or 'keine'})", flush=True)
             return None
         quelle = a.quelle if a is not None else None
         print(f"[H9] {name} ({klasse}) abgewiesen: Lauf ohne Oberflaeche "
@@ -1175,10 +1289,20 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict,
               f"abgewiesen (zuvor {_schon}) – keine neue Karte", flush=True)
         return hinweis_schon_verweigert(name, _schon)
 
+    if modus == "immer":
+        # Vorgeschrieben: ersetzt wird VOR der Karte – der Mensch sieht genau,
+        # was hinausgeht, und hat keinen Klartext-Knopf.
+        if not await _sicher_ausblenden(name, exec_args):
+            return hinweis_nicht_anonymisierbar(name)
+        args = {**(args or {}), **_anonym_teil(name, exec_args)}
+
     tickets = tickets_nicht_frisch(name, exec_args, verlauf)
     if tickets:
         print(f"[H9] {name}: nennt {', '.join(tickets)} – in diesem Auftrag nicht "
               "aus Jira gelesen (Hinweis auf der Karte)", flush=True)
+    # Auch ohne Fund: dass die Originalnachricht so hinausgeht, wie sie ist,
+    # muss auf der Karte stehen, sobald sonst anonymisiert wuerde.
+    unveraendert = anonym_unveraendert(name, args) if modus != "aus" else []
     karte = {
         "type": "bestaetigung_anfrage",
         "werkzeug": name,
@@ -1192,9 +1316,10 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict,
         "pflicht": pflichtfelder(name),
         "frist_s": FRIST_S,
         "agent_id": kanal.agent_id,
-        **({"datenschutz": {"arten": datenschutz,
-                            "unveraendert": anonym_unveraendert(name, args)}}
-           if datenschutz else {}),
+        **({"datenschutz": {"arten": datenschutz or {},
+                            "vorgeschrieben": modus == "immer",
+                            "unveraendert": unveraendert}}
+           if datenschutz or unveraendert else {}),
         **({"tickets_ungelesen": tickets} if tickets else {}),
     }
     # ⚠ BEFUND Q5 (2026-12-14): die Karte geht ueber ws.send_json, und das schwaerzt
@@ -1265,8 +1390,10 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict,
             print(f"[H9] {name} fuer '{kanal.username}': freigegeben, aber "
                   f"Pflichtfeld(er) leer {fehlt} – NICHT ausgefuehrt", flush=True)
             return hinweis_pflicht_fehlt(name, fehlt)
-        if datenschutz and eintrag.ausblenden:
-            await _ausblenden(name, exec_args)
+        if datenschutz and modus == "frage" and eintrag.ausblenden:
+            if not await _sicher_ausblenden(name, exec_args):
+                erledigt_grund = "abgebrochen"
+                return hinweis_nicht_anonymisierbar(name)
             print(f"[H9] {name} fuer '{kanal.username}': erkannte Angaben auf "
                   f"Wunsch ausgeblendet ({', '.join(sorted(datenschutz))})", flush=True)
         return None

@@ -72,9 +72,9 @@ PROBEN = [
     # Exchange einen Anmeldeversuch kostet.
     ("Anhaenge erst NACH dem Verbindungsaufbau geprueft", "skills/email/main.py",
      "            # Anmeldeversuch am Exchange kosten (Sperrpolitik).\n"
-     "            anh = await asyncio.to_thread(_anhaenge, kwargs)\n",
+     "            anh = await _anhaenge_anonym(kwargs, await asyncio.to_thread(_anhaenge, kwargs))\n",
      "            await self._mit_client(lambda c: \"\")\n"
-     "            anh = await asyncio.to_thread(_anhaenge, kwargs)\n"),
+     "            anh = await _anhaenge_anonym(kwargs, await asyncio.to_thread(_anhaenge, kwargs))\n"),
 ]
 
 

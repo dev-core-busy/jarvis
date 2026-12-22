@@ -36,6 +36,7 @@ import secrets
 import time
 from collections import deque
 
+from backend import anonym_wissen
 from backend import wissensgraph as wg
 
 EINSTELLUNG = "wissensgraph"
@@ -537,6 +538,7 @@ async def extrahiere_datei(chunks: list[str], st: dict, provider, modell: str,
             zaehler["bloecke_verworfen"] = zaehler.get("bloecke_verworfen", 0) + 1
             continue
         b_ents, b_rels, teil_verw = gep
+        b_ents, b_rels = await anonym_wissen.graph(b_ents, b_rels)
         zaehler["teile_verworfen"] = zaehler.get("teile_verworfen", 0) + teil_verw
         neue_namen = [e["name"] for e in b_ents]
         kand = await asyncio.to_thread(kandidaten.suchen, neue_namen,
@@ -824,6 +826,9 @@ async def eine_datei_bearbeiten(m: str, eintrag: dict, st: dict, provider, model
                 z = _zustand["zaehler"]
                 z["unveraendert"] = z.get("unveraendert", 0) + 1
                 return "unveraendert"
+    # Stoerung der Namenserkennung ist kein Mangel der Datei: der Wurf geht an den
+    # Arbeiter (Pause, neuer Versuch), ohne Modellaufruf und ohne Fehlversuch.
+    await anonym_wissen.bereit()
     _zustand["aktuell"] = m
     try:
         erg = await extrahiere_datei(chunks, st, provider, modell, kandidaten, _drossel,

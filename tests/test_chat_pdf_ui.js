@@ -363,9 +363,9 @@ abschnitt('3. exportTranscriptPdf: Reihenfolge, Einbettung, Hinweise');
 abschnitt('4. chat.js: Kontextmenue-Eintrag in BEIDEN Zweigen');
 
 {
-    const teile = ['_ctxPdfItem', '_buildBubbleCtxItems', '_exportChatPdf']
+    const teile = ['_ctxPdfItem', '_buildBubbleCtxItems', '_exportChatPdf', '_pdfSchuetzen']
         .map(n => schneide(CHATJS, n));
-    pruefe(teile.every(t => t.length > 0), 'alle drei Funktionen gefunden',
+    pruefe(teile.every(t => t.length > 0), 'alle vier Funktionen gefunden',
         teile.map((t, i) => i + ':' + t.length).join(' '));
 
     const dom = new JSDOM('<!doctype html><html><body><div id="messages"></div></body></html>',
@@ -402,6 +402,8 @@ abschnitt('4. chat.js: Kontextmenue-Eintrag in BEIDEN Zweigen');
         + 'var _activeSid = "s1";\n'
         + 'var _currentUser = "firma\\\\sven";\n'
         + 'function _editUserBubble(){}\n'
+        + 'var token = "TOK123";\n'
+        + 'function _istSensibel(){ return false; }\n'
         + 'var messagesEl = document.getElementById("messages");\n';
     sicher(() => w.eval(prolog + teile.join('\n')), 'Schnitt laeuft in jsdom');
 
@@ -481,8 +483,8 @@ abschnitt('6. Einzelne Antwort als PDF: EIN Weg, und kein Doppelstart');
  * exportTranscriptPdf, mit genau seiner Zeile – und oeffnet selbst kein
  * Fenster mehr. */
 {
-    const teil = schneide(CHATJS, '_exportBubblePdf');
-    pruefe(teil.length > 0, '_exportBubblePdf gefunden (Positivkontrolle)');
+    const teil = schneide(CHATJS, '_exportBubblePdf') + '\nfunction _pdfSchuetzen() {}\n';
+    pruefe(teil.length > 60, '_exportBubblePdf gefunden (Positivkontrolle)');
     const dom = new JSDOM('<!doctype html><html><body><div id="messages"></div></body></html>',
         { url: 'https://jarvis.example/chat', runScripts: 'outside-only' });
     const w = dom.window;
@@ -570,6 +572,35 @@ abschnitt('6. Einzelne Antwort als PDF: EIN Weg, und kein Doppelstart');
     w.JarvisChatLib.exportTranscriptPdf({ rows, titel: 'spaeter' });
     pruefe(spur.filter(s => s === 'open').length === 2,
         'nach dem Zeitdeckel (60 s) oeffnet ein neuer Export trotz haengendem Abruf', JSON.stringify(spur));
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+abschnitt('Anonymisierung vor dem Druck');
+{
+    const lauf = async (schuetzen, danach) => {
+        const { w, spur } = fenster();
+        const rows = verlaufBauen(w).filter(r => r.style.display !== 'none');
+        const p = w.JarvisChatLib.exportTranscriptPdf({ rows, titel: 'Fall Anna Schulz', schuetzen });
+        const sofort = spur.indexOf('open') >= 0;
+        if (danach) danach(w, spur);
+        return { erg: await p, spur, sofort, w };
+    };
+    let gesehen = null;
+    let r = await lauf(async (el, titel, dok) => {
+        gesehen = { titel, dok: !!dok, text: el.textContent };
+        return { ok: true, titel: 'Fall «PERSON_1»', hinweis: 'Anonymisiert – ersetzt: 1× Name' };
+    });
+    pruefe(r.sofort, 'das Fenster oeffnet weiter synchron, vor der Pruefung');
+    pruefe(gesehen && gesehen.titel === 'Fall Anna Schulz' && gesehen.dok && gesehen.text.length > 0,
+        'geprueft werden Dokument, Titel und Fenster', JSON.stringify(gesehen).slice(0, 120));
+    pruefe(r.erg === true, 'geschuetzt: PDF wird angeboten');
+    r = await lauf(async () => ({ ok: false, hinweis: 'x' }));
+    pruefe(r.erg === false && !r.spur.includes('print'), 'abgelehnt: kein Druck', JSON.stringify(r.spur));
+    r = await lauf(async () => { throw new Error('weg'); });
+    pruefe(r.erg === false && !r.spur.includes('print'), 'Fehler in der Pruefung: kein Druck', JSON.stringify(r.spur));
+    const aufrufe = CHATJS.split('schuetzen: _pdfSchuetzen').length - 1;
+    const exporte = CHATJS.split('exportTranscriptPdf({').length - 1;
+    pruefe(aufrufe > 0 && aufrufe === exporte, 'jeder Export in chat.js geht durch die Pruefung', aufrufe + '/' + exporte);
 }
 
 _bilanz = true;

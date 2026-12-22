@@ -38,6 +38,10 @@ stub = _pt.ModuleType("backend.config")
 stub.config = _pt.SimpleNamespace(LLM_MAX_TOKENS=100000)
 sys.modules["backend.config"] = stub
 try:
+    # Hier geht es um die Nachrichtenform; die Anonymisierung vor externen
+    # Modellen (test_anonymisierer.py) schriebe Text und System-Prompt um.
+    import backend.anonymisierer as _anon
+    _anon.skill_aktiv = lambda: False
     import backend.llm as L
     from google.genai import types
 except Exception as e:  # noqa: BLE001

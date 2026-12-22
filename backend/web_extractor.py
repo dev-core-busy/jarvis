@@ -321,7 +321,7 @@ async def extract_to_pending(text: str, title: str = "", source: str = "",
         "created_at": int(time.time()),
         "status": "pending",
     }
-    save_pending(pending)
+    pending = await _entwurf_sichern(pending)
     return pending
 
 
@@ -478,7 +478,7 @@ async def extract_from_url(url: str, qa_count=None, prof: dict = None) -> dict:
         "status": "pending",
     }
 
-    save_pending(pending)
+    pending = await _entwurf_sichern(pending)
     return pending
 
 
@@ -486,6 +486,15 @@ async def extract_from_url(url: str, qa_count=None, prof: dict = None) -> dict:
 
 def _ensure_dir():
     PENDING_DIR.mkdir(parents=True, exist_ok=True)
+
+
+async def _entwurf_sichern(pending: dict) -> dict:
+    """Frisch erzeugter Entwurf: anonymisiert speichern (``anonym_wissen``). Eine
+    spaetere Aenderung des Benutzers (``update_pending``) wird nicht angefasst."""
+    from backend import anonym_wissen
+    pending = await anonym_wissen.entwurf(pending)
+    save_pending(pending)
+    return pending
 
 
 def save_pending(doc: dict) -> str:
@@ -818,7 +827,7 @@ async def extract_from_file(filename: str, content: bytes, source_url: str | Non
             "created_at":  int(time.time()),
             "status":      "pending",
         }
-        save_pending(pending)
+        pending = await _entwurf_sichern(pending)
         return pending
 
     # ── Ab hier nur noch der BILD-Pfad (Vision) ────────────────────────────
@@ -889,5 +898,5 @@ async def extract_from_file(filename: str, content: bytes, source_url: str | Non
         "status":      "pending",
     }
 
-    save_pending(pending)
+    pending = await _entwurf_sichern(pending)
     return pending

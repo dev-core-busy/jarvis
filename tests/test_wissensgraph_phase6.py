@@ -74,6 +74,9 @@ class _Cfg:
 _cfgmod = types.ModuleType("backend.config")
 _cfgmod.config = _Cfg()
 sys.modules["backend.config"] = _cfgmod
+# Anonymisierung der abgeleiteten Daten: eigener Waechter (test_anonym_wissen.py).
+from backend import anonym_wissen as _aw_aus  # noqa: E402
+_aw_aus.aktiv = lambda: False
 
 try:
     from backend import wissensgraph as wg

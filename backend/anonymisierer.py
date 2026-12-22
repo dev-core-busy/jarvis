@@ -13,6 +13,9 @@ Antwort wieder eingesetzt. Festlegungen:
 * **Geheimnisse nur EINWEG**: ``«GEHEIMNIS_1»`` geht nie zurueck – weder in die
   Antwort noch an ein Werkzeug. Ein Kennwort aus einem Dokument soll das Modell
   nicht weiterreichen koennen.
+* **Externe Modelle immer** (``extern_immer``, Vorgabe an, 2026-12-22): vor
+  einem Modell ausserhalb des eigenen Netzes wird maskiert, auch wenn der
+  Chat-Schalter aus ist; abschalten darf es nur der Administrator.
 * **Geltung** einstellbar: alle Modelle (Vorgabe) oder nur externe
   (Einstufung ``llm_standort``).
 * **Chat-Schalter** je Auftrag; schreibt der Administrator die Anonymisierung
@@ -83,6 +86,10 @@ VORGABEN = {
     "vorgabe_chat": False,
     "vorgabe_sensibel": False,
     "geltung": "alle",            # alle | extern
+    # Vor KI-Modellen AUSSERHALB des eigenen Netzes wird immer anonymisiert,
+    # gleich wie Chat-Schalter, Vorgaben und Pflicht stehen (Betreiber
+    # 2026-12-22). Abschalten darf das nur der Administrator.
+    "extern_immer": True,
     "kategorien": "geheimnis,person,kontakt,finanz",
     "ausnahmen": "",
     "gliner": False,
@@ -180,7 +187,8 @@ def einstellungen() -> dict:
         if k in cfg:
             cfg[k] = v
     for k in ("pflicht", "vorgabe_chat", "vorgabe_sensibel", "gliner", "llm_nachpruefung",
-              "jira_rueckfrage", "confluence_rueckfrage", "email_rueckfrage", "forensik"):
+              "jira_rueckfrage", "confluence_rueckfrage", "email_rueckfrage", "forensik",
+              "extern_immer"):
         cfg[k] = _wahr(cfg[k])
     cfg["geltung"] = "extern" if str(cfg["geltung"]).strip().lower() == "extern" else "alle"
     kats = [k.strip() for k in str(cfg["kategorien"] or "").split(",")]
@@ -234,6 +242,10 @@ class Tresor:
     # Kategorie "kontakt" eingeschaltet: Datum neben einem Namen wird beim
     # Maskieren als Geburtsdatum erkannt (gesetzt von ``erkennen``).
     datum_neben_namen: bool = False
+    # Ausgang (``anonym_ausgang``): ``f(text, start, ende, art) -> bool`` – True
+    # laesst die Angabe stehen (vom Benutzer selbst getippt, Anrede, Gruss).
+    # Geheimnisse fragt niemand: sie werden immer ersetzt.
+    behalten: object = None
 
     def platzhalter(self, original: str, art: str) -> str:
         vorhanden = self.werte.get(original)
@@ -263,7 +275,8 @@ class Tresor:
                 raus.append(regeln.Treffer(m.start(), m.end(), art))
         return raus
 
-    def maskieren(self, text: str, treffer) -> str:
+    def stellen(self, text: str, treffer) -> list:
+        """Was in ``text`` zu ersetzen ist: bereinigte Treffer samt Vault."""
         alle = regeln.bereinigen(list(treffer) + self._bekannte(text))
         if self.datum_neben_namen and alle:
             # HIER und nicht in ``erkennen``: auch ein Name, den nur der Vault
@@ -271,6 +284,13 @@ class Tresor:
             daten = regeln.geburtsdatum_neben_namen(text, alle, time.localtime().tm_year)
             if daten:
                 alle = regeln.bereinigen(alle + daten)
+        if self.behalten is not None:
+            alle = [t for t in alle if t.art == GEHEIM
+                    or not self.behalten(text, t.start, t.ende, t.art)]
+        return alle
+
+    def maskieren(self, text: str, treffer) -> str:
+        alle = self.stellen(text, treffer)
         if not alle:
             return text
         teile, pos = [], 0
@@ -312,6 +332,16 @@ class Lauf:
     tresor: Tresor = field(default_factory=Tresor)
     beginn: float = field(default_factory=time.time)
     kennung: str = field(default_factory=lambda: secrets.token_hex(8))
+    # Schalter aus, aber ein Aufruf ging an ein externes Modell und wurde
+    # deshalb trotzdem maskiert (``extern_immer``) – fuer Bericht und Forensik.
+    extern: bool = False
+    # Wahl des Benutzers fuer erzeugte Dateien dieses Auftrags
+    # (``anonym_export``): None = noch nicht gefragt.
+    export_wahl: str | None = None
+    # Auftrag MIT Anhang: nur der selbst getippte Teil. ``main`` stellt den
+    # Anhangstext dem Auftrag voran, danach sind beide nicht mehr zu trennen.
+    # ``None`` = kein Anhang.
+    getippt: str | None = None
 
 
 _cv: contextvars.ContextVar = contextvars.ContextVar("jarvis_anonym", default=None)
@@ -340,14 +370,14 @@ def aktueller() -> Lauf | None:
 
 @contextlib.contextmanager
 def lauf(gewuenscht=None, *, sensibel: bool = False, benutzer: str = "",
-         sitzung: str = "", kanal: str = "chat"):
+         sitzung: str = "", kanal: str = "chat", getippt: str | None = None):
     """Klammer um einen Auftrag. Verschachtelt: der aeussere Lauf gilt."""
     if _cv.get() is not None:
         yield _cv.get()
         return
     z = entscheiden(gewuenscht, sensibel)
     lf = Lauf(an=z["an"], gesperrt=z["gesperrt"], sensibel=bool(sensibel),
-              benutzer=str(benutzer or ""), sitzung=str(sitzung or ""), kanal=kanal)
+              benutzer=str(benutzer or ""), sitzung=str(sitzung or ""), kanal=kanal, getippt=getippt)
     token = _cv.set(lf)
     try:
         yield lf
@@ -360,17 +390,18 @@ def lauf(gewuenscht=None, *, sensibel: bool = False, benutzer: str = "",
 
 
 async def mit_lauf(coro, gewuenscht=None, *, sensibel: bool = False, benutzer: str = "",
-                   sitzung: str = "", kanal: str = "chat"):
+                   sitzung: str = "", kanal: str = "chat", getippt: str | None = None):
     """``await``-Fassung fuer einen Hintergrundlauf (die WebSocket-Behandlung
     kehrt zurueck, bevor der Lauf fertig ist)."""
-    with lauf(gewuenscht, sensibel=sensibel, benutzer=benutzer, sitzung=sitzung, kanal=kanal):
+    with lauf(gewuenscht, sensibel=sensibel, benutzer=benutzer, sitzung=sitzung, kanal=kanal,
+              getippt=getippt):
         return await coro
 
 
 def ablegen(lf: Lauf) -> None:
     """Zuordnung des Laufs fuer die Forensik ablegen – nie im sensiblen Lauf,
     nie leer, nie wenn der Administrator die Ablage abgeschaltet hat."""
-    if not lf.an or not lf.tresor.zuordnung or lf.sensibel:
+    if not (lf.an or lf.extern) or not lf.tresor.zuordnung or lf.sensibel:
         return
     try:
         if not einstellungen().get("forensik"):
@@ -388,14 +419,15 @@ def ablegen(lf: Lauf) -> None:
 def bericht(lf: Lauf | None = None) -> dict | None:
     """Fuer die Oberflaeche: was wurde verborgen, was wieder eingesetzt."""
     lf = lf or _cv.get()
-    if lf is None or not lf.an:
+    if lf is None or not (lf.an or lf.extern):
         return None
     t = lf.tresor
     werte = [{"wert": t.zuordnung[n][0], "art": t.zuordnung[n][1]}
              for n in t.zurueck if n in t.zuordnung]
     return {"an": True, "gesperrt": lf.gesperrt, "verborgen": len(t.zuordnung),
             "geheim": sum(1 for v in t.zuordnung.values() if v[1] == GEHEIM),
-            "werte": werte, "luecken": sorted(t.luecken)}
+            "werte": werte, "luecken": sorted(t.luecken),
+            "nur_extern": not lf.an}
 
 
 # ── Erkennung ──────────────────────────────────────────────────────────────
@@ -688,7 +720,7 @@ def _part(p, fn):
     return p.model_copy(update=aenderung) if aenderung else p
 
 
-ANHANG_HINWEIS = ("[Anhang ({mime}) nicht übermittelt: die Anonymisierung ist vorgeschrieben, "
+ANHANG_HINWEIS = ("[Anhang ({mime}) nicht übermittelt: für dieses KI-Modell ist die Anonymisierung vorgeschrieben, "
                   "und Inhalte dieser Art lassen sich nicht maskieren.]")
 
 
@@ -698,7 +730,8 @@ def _anhang_erlaubt(blob) -> bool:
 
 
 def anhaenge_zurueckhalten(contents, tresor: "Tresor"):
-    """Bei vorgeschriebener Anonymisierung (Mythos P7): Inline- und
+    """Bei vorgeschriebener Anonymisierung (Mythos P7) und vor externen Modellen
+    (``extern_immer``): Inline- und
     Datei-Anhaenge, die keine Bilder sind (PDF, Audio, Video …), gehen NICHT an
     das Modell – an ihrer Stelle steht ein Hinweis. Bilder bleiben (bewusste,
     in skill.json genannte Grenze). Der Vermerk ``anhang`` erscheint im Bericht."""
@@ -766,22 +799,29 @@ async def system_prompt_maskieren(sp: str, cfg: dict, tresor: Tresor) -> str:
 # ── Huelle fuer die Provider ───────────────────────────────────────────────
 
 def _plan(provider) -> tuple | None:
-    """``(lauf_oder_None, tresor, cfg)`` wenn dieser Aufruf maskiert wird."""
+    """``(lauf_oder_None, tresor, cfg)`` wenn dieser Aufruf maskiert wird.
+
+    Zwei unabhaengige Gruende: der Lauf will es (Schalter, Vorgabe, Pflicht)
+    oder das Ziel liegt ausserhalb und ``extern_immer`` steht an. ``cfg["streng"]``
+    sagt der Huelle, dass nicht pruefbare Anhaenge zurueckbleiben. Kann DNS
+    brauchen – die Huelle ruft es im Thread."""
     if _umgehen.get() or not skill_aktiv():
         return None
     cfg = einstellungen()
     lf = _cv.get()
-    if lf is not None:
-        if not lf.an:
-            return None
-        tresor = lf.tresor
-    else:
-        if not (cfg["pflicht"] or cfg["vorgabe_chat"]):
-            return None
-        tresor = Tresor()
-    if cfg["geltung"] == "extern" and not ziel_extern(provider):
+    gewollt = lf.an if lf is not None else (cfg["pflicht"] or cfg["vorgabe_chat"])
+    extern = (ziel_extern(provider)
+              if cfg["extern_immer"] or (gewollt and cfg["geltung"] == "extern") else False)
+    if gewollt and cfg["geltung"] == "extern" and not extern:
+        gewollt = False
+    erzwungen = cfg["extern_immer"] and extern
+    if not (gewollt or erzwungen):
         return None
-    return lf, tresor, dict(cfg, ziel_extern=functools.partial(ziel_extern, provider))
+    if lf is not None and not lf.an:
+        lf.extern = True
+    return (lf, lf.tresor if lf is not None else Tresor(),
+            dict(cfg, ziel_extern=functools.partial(ziel_extern, provider),
+                 streng=bool(cfg["pflicht"] or erzwungen)))
 
 
 def _antwort_demaskieren(resp, tresor: Tresor):
@@ -805,7 +845,8 @@ def umhuellen(original):
 
     @functools.wraps(original)
     async def _mit_anonym(self, *args, **kwargs):
-        plan = _plan(self)
+        plan = (None if _umgehen.get() or not skill_aktiv()
+                else await asyncio.to_thread(_plan, self))
         if plan is None:
             return await original(self, *args, **kwargs)
         lf, tresor, cfg = plan
@@ -816,7 +857,7 @@ def umhuellen(original):
                     ba.arguments["prompt"] = await maskieren_baum(ba.arguments["prompt"], cfg, tresor)
             else:
                 inhalt = ba.arguments.get("contents") or []
-                if cfg.get("pflicht"):
+                if cfg.get("streng"):
                     inhalt = anhaenge_zurueckhalten(inhalt, tresor)
                 ba.arguments["contents"] = await maskieren_baum(inhalt, cfg, tresor, contents=True)
                 sp = ba.arguments.get("system_prompt")
@@ -852,21 +893,30 @@ def _sensibel_aktiv() -> bool:
 
 # ── Rueckfrage Jira/Confluence/E-Mail, Probe ──────────────────────────────────────
 
-async def pruefen(obj) -> dict:
-    """Art -> Anzahl der erkannten Angaben in ``obj`` (Text/dict/Liste) mit
-    den eingestellten Kategorien. Leer = nichts gefunden."""
-    cfg = einstellungen()
-    tresor = Tresor()
-    await maskieren_baum(obj, cfg, tresor)
+def arten_zaehlen(tresor: Tresor) -> dict:
     zaehl: dict = {}
     for _orig, art in tresor.zuordnung.values():
         zaehl[art] = zaehl.get(art, 0) + 1
     return zaehl
 
 
-async def einweg(obj):
-    """``obj`` mit Platzhaltern, ohne Rueckweg (fuer Jira/Confluence/E-Mail)."""
-    return await maskieren_baum(obj, einstellungen(), Tresor())
+async def pruefen(obj, behalten=None) -> dict:
+    """Art -> Anzahl der erkannten Angaben in ``obj`` (Text/dict/Liste) mit
+    den eingestellten Kategorien. Leer = nichts gefunden."""
+    tresor = Tresor(behalten=behalten)
+    await maskieren_baum(obj, einstellungen(), tresor)
+    return arten_zaehlen(tresor)
+
+
+async def einweg(obj, behalten=None, tresor: Tresor | None = None, streng: bool = False):
+    """``obj`` mit Platzhaltern, ohne Rueckweg (fuer Jira/Confluence/E-Mail/Export).
+
+    ``streng``: faellt die Namenserkennung aus, wirft es ``AnonymFehler`` statt
+    mit einer Luecke weiterzuarbeiten (Ausgang nach aussen, Speichern)."""
+    cfg = einstellungen()
+    if streng:
+        cfg = dict(cfg, ziel_extern=lambda: True)
+    return await maskieren_baum(obj, cfg, tresor or Tresor(behalten=behalten))
 
 
 async def probe(text: str) -> dict:

@@ -521,24 +521,37 @@
             }
         }
 
-        // Anonymisierer: das Werkzeug schreibt nach aussen (Jira, E-Mail), und
-        // im Text stehen erkannte Angaben. Hinweis plus dritter Knopf
-        // "Anonymisiert ausführen" – dann gehen Platzhalter statt der Angaben
-        // hinaus. Anhaenge erreicht das nicht; traegt der Aufruf welche, sagt
-        // die Karte es (ECHT 2026-12-11: PDF mit Namen an eine Gmail-Adresse).
+        // Anonymisierer: das Werkzeug schreibt nach aussen (Jira, E-Mail) oder
+        // gibt eine erzeugte Datei heraus (datei_export), und darin stehen
+        // erkannte Angaben. Hinweis plus dritter Knopf "Anonymisiert ausführen".
+        // `vorgeschrieben`: der Server hat schon ersetzt, es gibt keine Wahl.
+        // UNGEPRUEFT in der Liste: ein Teil liess sich nicht pruefen.
+        var istDatei = msg.werkzeug === 'datei_export';
+        var _vorgeschrieben = !!(msg.datenschutz && msg.datenschutz.vorgeschrieben);
+        var _nurUngeprueft = false;
         var aus = null;
         var _ds = msg.datenschutz && msg.datenschutz.arten;
-        if (_ds && typeof _ds === 'object' && Object.keys(_ds).length) {
+        if (_ds && typeof _ds === 'object') {
             // Tabelle der Datenarten: anonym_rueckfrage.js (eine Quelle).
-            var _liste = window.JarvisAnonymText ? window.JarvisAnonymText.liste(_ds)
-                : Object.keys(_ds).sort().map(function (a) { return _ds[a] + '× ' + a; }).join(', ');
-            karte.appendChild(_el('div', 'anon-hinweis',
-                T('anon.karte_hinweis', 'Der Text enthält erkannte Angaben: {liste}. „Anonymisiert ausführen“ ersetzt sie durch Platzhalter.')
-                    .replace('{liste}', _liste)));
+            var _erkannt = Object.keys(_ds).filter(function (a) { return a !== 'UNGEPRUEFT'; });
+            _nurUngeprueft = !_erkannt.length;
+            if (_erkannt.length) {
+                var _arten = {};
+                _erkannt.forEach(function (a) { _arten[a] = _ds[a]; });
+                var _liste = window.JarvisAnonymText ? window.JarvisAnonymText.liste(_arten)
+                    : _erkannt.sort().map(function (a) { return _ds[a] + '× ' + a; }).join(', ');
+                var _satz = _vorgeschrieben
+                    ? T('anon.karte_vorgeschrieben', 'Anonymisierung ist vorgeschrieben. Durch Platzhalter ersetzt: {liste}.')
+                    : istDatei
+                        ? T('anon.karte_datei', 'Die Datei enthält eingelesene Angaben: {liste}. „Anonymisiert bereitstellen“ ersetzt sie durch Platzhalter. Die Wahl gilt für alle Dateien dieses Auftrags.')
+                        : T('anon.karte_hinweis', 'Text oder Anhänge enthalten eingelesene Angaben: {liste}. „Anonymisiert ausführen“ ersetzt sie durch Platzhalter.');
+                karte.appendChild(_el('div', 'anon-hinweis', _satz.replace('{liste}', _liste)));
+            }
             var _unv = Array.isArray(msg.datenschutz.unveraendert) ? msg.datenschutz.unveraendert : [];
-            if (_unv.indexOf('anhaenge') >= 0) {
-                karte.appendChild(_el('div', 'anon-hinweis anon-hinweis-anhang',
-                    T('anon.karte_anhang', 'Anhänge werden nicht anonymisiert – sie gehen unverändert hinaus.')));
+            if (_ds.UNGEPRUEFT || _unv.indexOf('ungeprueft') >= 0) {
+                karte.appendChild(_el('div', 'anon-hinweis anon-hinweis-anhang', istDatei
+                    ? T('anon.karte_datei_ungeprueft', 'Diese Datei lässt sich nicht auf personenbezogene Angaben prüfen und deshalb nur unverändert bereitstellen.')
+                    : T('anon.karte_ungeprueft', 'Ein Teil lässt sich nicht auf personenbezogene Angaben prüfen. Anonymisiert kann das nicht ausgeführt werden.')));
             }
             if (_unv.indexOf('weitergeleitet') >= 0) {
                 karte.appendChild(_el('div', 'anon-hinweis anon-hinweis-anhang',
@@ -556,15 +569,18 @@
                     .replace('{liste}', _tick.join(', '))));
         }
         var knoepfe = _el('div', 'jv-best-knoepfe');
-        var ja = _el('button', 'jv-best-btn jv-best-ja',
-                     T('bestaetigung.ausfuehren', 'Ausführen'));
+        var ja = _el('button', 'jv-best-btn jv-best-ja', istDatei
+            ? T('anon.datei_klartext', 'Im Klartext bereitstellen')
+            : T('bestaetigung.ausfuehren', 'Ausführen'));
         ja.type = 'button';
-        var nein = _el('button', 'jv-best-btn jv-best-nein',
-                       T('bestaetigung.ablehnen', 'Ablehnen'));
+        var nein = _el('button', 'jv-best-btn jv-best-nein', istDatei
+            ? T('anon.datei_nicht', 'Nicht bereitstellen')
+            : T('bestaetigung.ablehnen', 'Ablehnen'));
         nein.type = 'button';
-        if (_ds && Object.keys(_ds).length) {
-            aus = _el('button', 'jv-best-btn jv-best-ja jv-best-aus',
-                      T('anon.ausgeblendet_ausfuehren', 'Anonymisiert ausführen'));
+        if (_ds && Object.keys(_ds).length && !_vorgeschrieben && !_nurUngeprueft && !_ds.UNGEPRUEFT) {
+            aus = _el('button', 'jv-best-btn jv-best-ja jv-best-aus', istDatei
+                ? T('anon.datei_anonym', 'Anonymisiert bereitstellen')
+                : T('anon.ausgeblendet_ausfuehren', 'Anonymisiert ausführen'));
             aus.type = 'button';
             knoepfe.appendChild(aus);
         }

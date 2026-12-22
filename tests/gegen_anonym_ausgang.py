@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Gegenprobe: beissen test_anonym_ausgang.py, test_anonym_wissen.py,
+test_anonymisierer_ui.js und test_chat_pdf_ui.js bei den Zusagen vom 2026-12-22
+(E-Mail, Export, externe Modelle, abgeleitete Wissensdaten)?
+
+DER ARBEITSBAUM WIRD NIE ANGEFASST – jede Probe laeuft in einer frischen Kopie
+(Aufbau wie gegen_anonymisierer.py). Ein Absturz ohne Bilanz zaehlt nicht als Biss.
+Parallel ``GEGEN_ANON_PARALLEL`` (4), Teillauf ``GEGEN_ANON_NUR=teil1,teil2``.
+
+Exit 0 = alle Proben beissen, 1 = mindestens eine nicht, 2 = konnte nicht laufen
+"""
+
+# Schreibschutz (2026-11-18): dieser Harness ueberschreibt keine fremde Arbeit –
+# Regeln und Vorfall in tests/lib/schreibschutz.py.
+import sys as _sys, pathlib as _pathlib  # noqa: E401
+_sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parent / "lib"))
+import schreibschutz  # noqa: E402
+schreibschutz.aktivieren(__file__)
+
+import os  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+import tempfile  # noqa: E402
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+HIER = Path(__file__).resolve().parent
+ROOT = HIER.parent
+PY = str(ROOT / "venv" / "bin" / "python") if (ROOT / "venv" / "bin" / "python").exists() else sys.executable
+NODE = shutil.which("node")
+JSDOM = ROOT / "node_modules" / "jsdom"
+
+# (Name, Datei relativ zur Wurzel, alt, neu, Waechter)
+PROBEN = [
+    ("Wissensexport: KI-Fakten ungeschuetzt", "backend/main.py",
+     "                    ex = await _aw.entwurf(ex)\n", "", "wis"),
+    ("Anhang im Auftrag zaehlt nicht als eingelesen", "backend/agent.py",
+     "    if _getippt_neben_anhang() is not None:\n        return True\n", "", "aus"),
+    ("Anhangstext gilt als getippt", "backend/agent.py",
+     'if neben is None else neben]', 'if True else neben]', "aus"),
+    ("Vorspann 'Datei x liegt unter' unbekannt", "backend/agent.py",
+     'r"^\\[(?:Angehängte Datei|', 'r"^\\[(?:Angehängte Datei:|', "aus"),
+    ("Hauptlauf ohne das Getippte", "backend/main.py",
+     'kanal="chat", getippt=_anon_getippt)), "Hauptlauf")', 'kanal="chat")), "Hauptlauf")', "aus"),
+    ("Karte: unveraendert nicht mitgeschickt", "backend/wirkung.py",
+     '                            "unveraendert": unveraendert}}\n', '                            "unveraendert": []}}\n', "aus"),
+    ('extern_immer ab Werk aus', 'backend/anonymisierer.py',
+     '    "extern_immer": True,\n',
+     '    "extern_immer": False,\n', 'aus'),
+    ('externes Modell haengt am Chat-Schalter', 'backend/anonymisierer.py',
+     'erzwungen = cfg["extern_immer"] and extern\n',
+     'erzwungen = False\n', 'aus'),
+    ('Pflicht gilt am Ausgang nicht', 'backend/anonym_ausgang.py',
+     '["pflicht"]:\n        return IMMER\n',
+     '["pflicht"]:\n        return FRAGE\n', 'aus'),
+    ('Lauf ohne Benutzer: Klartext', 'backend/anonym_ausgang.py',
+     'else AUS\n        return IMMER\n',
+     'else AUS\n        return AUS\n', 'aus'),
+    ('Schalter aus fragt trotzdem', 'backend/anonym_ausgang.py',
+     '    return FRAGE if an else AUS\n',
+     '    return FRAGE\n', 'aus'),
+    ('ohne Einlesung wird ersetzt', 'backend/anonym_ausgang.py',
+     '        return lambda *_a: True\n',
+     '        pass\n', 'aus'),
+    ('Vorname im Auftrag gibt den ganzen Namen frei', 'backend/anonym_ausgang.py',
+     'teile and any(teile <= q for q',
+     'teile and any(teile & q for q', 'aus'),
+    ('Unterschrift wird ersetzt', 'backend/anonym_ausgang.py',
+     '    return len(zeilen) <= GRUSS_ZEILEN\n',
+     '    return False\n', 'aus'),
+    ('Anrede wird ersetzt', 'backend/anonym_ausgang.py',
+     '    return not re.search(r"[!:;.?]|,.*,", zwischen)\n',
+     '    return False\n', 'aus'),
+    ('Vorwissen des Laufs fehlt am Ausgang', 'backend/anonym_ausgang.py',
+     '            t.vormerken(wert, art)\n',
+     '            pass\n', 'aus'),
+    ('Unpruefbares geht als sauber durch', 'backend/anonym_export.py',
+     '        return Ergebnis("unpruefbar", daten, grund="Prüfung fehlgeschlagen")\n',
+     '        return Ergebnis("sauber", daten)\n', 'aus'),
+    ('zurueckgehaltene Datei bleibt liegen', 'backend/anonym_export.py',
+     '    await asyncio.to_thread(_loeschen, pfad)\n    if wahl == "ausblenden":\n',
+     '    if wahl == "ausblenden":\n', 'aus'),
+    ('unpruefbarer Anhang geht hinaus', 'backend/anonym_export.py',
+     '        if erg.status == "unpruefbar":\n            raise',
+     '        if False:\n            raise', 'aus'),
+    ('Name ueber mehrere Textstuecke', 'backend/anonym_export.py',
+     '            if von < e and bis > a:\n',
+     '            if von <= a and bis >= e:\n', 'aus'),
+    ('Chat-PDF: Schalter aus uebergangen', 'backend/anonym_export.py',
+     '    if not z["aktiv"] or not z["an"]:\n',
+     '    if not z["aktiv"]:\n', 'aus'),
+    ('Chat-PDF: Getipptes nicht beachtet', 'backend/anonym_export.py',
+     'set({"text": getippt, "verlauf": None})',
+     'set({"text": "", "verlauf": None})', 'aus'),
+    ('Chat-PDF: Pflicht nicht gemeldet', 'backend/anonym_export.py',
+     '"modus": anonym_ausgang.IMMER if z["gesperrt"] else',
+     '"modus": anonym_ausgang.FRAGE if z["gesperrt"] else', 'aus'),
+    ('Merker _anonym vom Modell zaehlt', 'backend/wirkung.py',
+     '    exec_args.pop("_anonym", None)      # setzt nur dieser Code, nie das Modell\n',
+     '    pass\n', 'aus'),
+    ('Wissen: Skill aus nicht beachtet', 'backend/anonym_wissen.py',
+     '    if not aktiv():\n        return obj\n',
+     '', 'wis'),
+    ('Wissen: ohne Namenserkennung weiter', 'backend/anonym_wissen.py',
+     'llm_nachpruefung=False, ziel_extern=lambda: True)',
+     'llm_nachpruefung=False)', 'wis'),
+    ('Wissen: einzelnes Hauptwort gilt als Name', 'backend/anonym_wissen.py',
+     'if h.art == "PERSON" and not _plausibler_name(wert)',
+     'if False and not _plausibler_name(wert)', 'wis'),
+    ('Wissen: Funktionsadresse entfernt', 'backend/anonym_wissen.py',
+     'if h.art == "EMAIL" and filter_',
+     'if False and filter_', 'wis'),
+    ('Wissen: Nachname allein bleibt', 'backend/anonym_wissen.py',
+     '            vault.vormerken(wert, h.art)\n',
+     '            pass\n', 'wis'),
+    ('Wissen: Bereitschaft mit festem Text', 'backend/anonym_wissen.py',
+     'secrets.token_hex(6)',
+     '"x"', 'wis'),
+    ('Wissen: Personen bleiben im Graphen', 'backend/anonym_wissen.py',
+     'if e.get("typ") != "person" and n["name"]',
+     'if n["name"]', 'wis'),
+    ('Extraktor speichert Klartext', 'backend/web_extractor.py',
+     '    pending = await anonym_wissen.entwurf(pending)\n',
+     '    pass\n', 'wis'),
+    ('Lernnotiz im Klartext', 'backend/learning.py',
+     '        facts_text = await anonym_wissen.schuetzen(facts_text)\n',
+     '        pass\n', 'wis'),
+    ('Verdichtung ungeschuetzt', 'backend/knowledge_compactor.py',
+     '            bestand = await anonym_wissen.schuetzen(bestand)\n',
+     '            pass\n', 'wis'),
+    ('Wiki-Seite ungeschuetzt', 'backend/wissensgraph_wiki.py',
+     '    md = await anonym_wissen.schuetzen(md)\n',
+     '', 'wis'),
+    ('Karte: Klartext-Wahl trotz Pflicht', 'frontend/js/bestaetigung.js',
+     'Object.keys(_ds).length && !_vorgeschrieben && !_nurUngeprueft',
+     'Object.keys(_ds).length && !_nurUngeprueft', 'ui'),
+    ('Karte: anonymisiert trotz unpruefbar', 'frontend/js/bestaetigung.js',
+     '!_nurUngeprueft && !_ds.UNGEPRUEFT)',
+     '!_nurUngeprueft)', 'ui'),
+    ('PDF: ohne Auskunft trotzdem', 'frontend/js/anonym_rueckfrage.js',
+     'if (!d || (status !== 200 && !d.modus)) return nein;',
+     'if (!d || (status !== 200 && !d.modus)) return { ok: true, titel: u.titel };', 'ui'),
+    ('PDF: Pflicht unmoeglich, trotzdem', 'frontend/js/anonym_rueckfrage.js',
+     "if (d.modus === 'immer' && status !== 200) return nein;",
+     "if (d.modus === 'immer' && status !== 200) return { ok: true };", 'ui'),
+    ('PDF: mailto bleibt', 'frontend/js/anonym_rueckfrage.js',
+     'wurzel.querySelectorAll(\'a[href^="mailto:" i],a[href^="tel:" i]\')',
+     "wurzel.querySelectorAll('nichts')", 'ui'),
+    ('PDF: Spaltenkopf fehlt', 'frontend/js/anonym_rueckfrage.js',
+     "kopf = k.textContent || '';",
+     "kopf = '';", 'ui'),
+    ('PDF: abgelehnt, trotzdem Druck', 'frontend/js/chatlib.js',
+     '            if (!ps || !ps.ok) {\n',
+     '            if (!ps) {\n', 'pdf'),
+    ('PDF: Export in chat.js ohne Pruefung', 'frontend/js/chat.js',
+     "            rows: [row],\n            titel: (s && s.title) || (window.t ? window.t('chat.untitled') : 'Chat'),\n            userName: _currentUser || (window.t ? window.t('chatpdf.you') : 'Du'),\n            botName: window.jarvisMarke ? window.jarvisMarke() : 'Jarvis',\n            schuetzen: _pdfSchuetzen,\n",
+     "            rows: [row],\n            titel: (s && s.title) || (window.t ? window.t('chat.untitled') : 'Chat'),\n            userName: _currentUser || (window.t ? window.t('chatpdf.you') : 'Du'),\n            botName: window.jarvisMarke ? window.jarvisMarke() : 'Jarvis',\n", 'pdf'),
+]
+
+WAECHTER = {"aus": "test_anonym_ausgang.py", "wis": "test_anonym_wissen.py",
+            "ui": "test_anonymisierer_ui.js", "pdf": "test_chat_pdf_ui.js"}
+KOPIEREN = ["backend", "frontend", "skills/anonymisierer", "skills/email", "tests/lib"] + [
+    f"tests/{w}" for w in WAECHTER.values()]
+
+
+def kopie_anlegen(ziel: Path) -> None:
+    for rel in KOPIEREN:
+        q = ROOT / rel
+        z = ziel / rel
+        z.parent.mkdir(parents=True, exist_ok=True)
+        if q.is_dir():
+            shutil.copytree(q, z, ignore=shutil.ignore_patterns("__pycache__", "vendor", "*.pyc"))
+        else:
+            shutil.copy2(q, z)
+
+
+def lauf(wurzel: Path, art: str) -> tuple:
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", JSDOM_PATH=str(JSDOM))
+    w = wurzel / "tests" / WAECHTER[art]
+    cmd = [NODE if w.suffix == ".js" else PY, str(w)]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=env, cwd=str(wurzel))
+    # Bilanzzeile "<n> OK, <m> FAIL" schreiben alle vier.
+    treffer = re.findall(r"\d+ OK, (\d+) FAIL", r.stdout)
+    bilanz = bool(treffer)
+    fails = int(treffer[-1]) if treffer else 0
+    return r.returncode, bilanz, fails
+
+
+def main() -> int:
+    if NODE is None or not JSDOM.exists():
+        print("ABBRUCH: node oder jsdom fehlt")
+        return 2
+    datei_fehlt = sorted({p[1] for p in PROBEN if not (ROOT / p[1]).is_file()})
+    if datei_fehlt:
+        print(f"ABBRUCH: Dateien der Proben fehlen: {datei_fehlt}")
+        return 2
+    with tempfile.TemporaryDirectory(prefix="gegen_anonym_ausgang_") as tmp:
+        basis = Path(tmp) / "basis"
+        kopie_anlegen(basis)
+        for art in WAECHTER:
+            rc, bil, fails = lauf(basis, art)
+            if rc != 0 or not bil:
+                print(f"ABBRUCH: Basislauf ({art}) nicht gruen (Exit {rc}, {fails} FAIL)")
+                return 2
+        print("Basislauf gruen.\n")
+        nur = [x.strip().lower() for x in os.environ.get("GEGEN_ANON_NUR", "").split(",") if x.strip()]
+        proben = [p for p in PROBEN if not nur or any(x in p[0].lower() for x in nur)]
+
+        def probe(nr: int, name: str, rel: str, alt: str, neu: str, art: str) -> tuple:
+            text = (basis / rel).read_text(encoding="utf-8")
+            if text.count(alt) != 1:
+                return False, f"  ???  {name} – Anker {text.count(alt)}x gefunden"
+            wurzel = Path(tmp) / f"probe{nr}"
+            shutil.copytree(basis, wurzel)
+            try:
+                (wurzel / rel).write_text(text.replace(alt, neu), encoding="utf-8")
+                rc, bil, fails = lauf(wurzel, art)
+            finally:
+                shutil.rmtree(wurzel, ignore_errors=True)
+            biss = rc == 1 and bil and fails >= 1
+            return biss, (f"  {'OK  ' if biss else 'ZAHN'} {name:<52} Exit {rc}, {fails} FAIL"
+                          + ("" if bil else " (ohne Bilanz)"))
+
+        treffer = 0
+        parallel = max(1, int(os.environ.get("GEGEN_ANON_PARALLEL", "4") or 1))
+        with ThreadPoolExecutor(parallel) as pool:
+            for biss, zeile in pool.map(lambda x: probe(x[0], *x[1]), enumerate(proben)):
+                treffer += biss
+                print(zeile, flush=True)
+    print(f"\n{treffer}/{len(proben)} Proben beissen")
+    return 0 if proben and treffer == len(proben) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

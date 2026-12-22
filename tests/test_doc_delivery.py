@@ -34,6 +34,7 @@ import sys
 import tempfile
 import textwrap
 import time
+import types
 import uuid
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
@@ -277,7 +278,25 @@ from backend import pfad_sicher as _PS_ECHT  # noqa: E402
 from backend import sensibel as _SENS_ECHT  # noqa: E402
 
 
+# Anonymisierung am Ausgang: eigener Waechter (test_anonym_ausgang.py). Hier gilt
+# "ohne Fund" – die Probedateien sind keine echten Dokumente.
+class _AnonExportStub:
+    aufrufe: list = []
+
+    @staticmethod
+    async def ausliefern(pfad, name):
+        _AnonExportStub.aufrufe.append((str(pfad), name))
+        return types.SimpleNamespace(freigegeben=True, text="")
+
+
+def _anon_export_stellen():
+    import backend
+    sys.modules["backend.anonym_export"] = _AnonExportStub
+    backend.anonym_export = _AnonExportStub
+
+
 def baue(tmpdir: Path, dok: DokStub, lauf=None):
+    _anon_export_stellen()
     """Liefert (deliver, clean) – beide gegen ein gefaelschtes Projektverzeichnis."""
     umg = {
         "re": re, "os": os, "time": time, "uuid": uuid, "asyncio": asyncio,

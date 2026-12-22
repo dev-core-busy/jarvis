@@ -178,13 +178,29 @@ async function main() {
                                          datenschutz: { arten: { PERSON: 1 } } }));
     const aus2 = k.w.document.querySelector('.jv-best-aus');
     check('Pflichtfeld leer sperrt auch "Anonymisiert ausführen"', aus2 && aus2.disabled === true);
-    // E-Mail mit Anhang (ECHT 2026-12-11): die Karte sagt, was NICHT anonymisiert wird.
+    k = karte(Object.assign({}, basis, { werkzeug: 'email_weiterleiten', datenschutz: { arten: {}, unveraendert: ['weitergeleitet'] } }));
+    check('Weiterleitung ohne Fund: Hinweis, kein dritter Knopf',
+          k.w.document.querySelectorAll('.anon-hinweis').length === 1 && !k.w.document.querySelector('.jv-best-aus'));
+    // Vorgeschrieben: der Server hat ersetzt, es gibt keine Wahl.
     k = karte(Object.assign({}, basis, { werkzeug: 'email_senden',
-        argumente: [['an', 'a@beispiel.de'], ['text', 'Anna Schulz'], ['anhaenge', '["/tmp/t.pdf"]']],
-        datenschutz: { arten: { PERSON: 1 }, unveraendert: ['anhaenge'] } }));
-    const anh = k.w.document.querySelectorAll('.anon-hinweis-anhang');
-    check('E-Mail mit Anhang: Hinweis "Anhänge werden nicht anonymisiert"',
-          anh.length === 1 && /Anhänge werden nicht anonymisiert/.test(anh[0].textContent), anh.length && anh[0].textContent);
+        datenschutz: { arten: { PERSON: 1 }, vorgeschrieben: true } }));
+    check('vorgeschrieben: Hinweis, aber kein dritter Knopf',
+          /vorgeschrieben/.test(k.w.document.querySelector('.anon-hinweis').textContent) && !k.w.document.querySelector('.jv-best-aus'));
+    k = karte(Object.assign({}, basis, { werkzeug: 'email_senden', datenschutz: { arten: { PERSON: 1, UNGEPRUEFT: 1 } } }));
+    check('nicht pruefbarer Anhang: eigener Hinweis, "Anonymisiert" nicht angeboten',
+          k.w.document.querySelectorAll('.anon-hinweis-anhang').length === 1 && !k.w.document.querySelector('.jv-best-aus'));
+    // Erzeugte Datei
+    const datei = Object.assign({}, basis, { werkzeug: 'datei_export', argumente: [['datei', 'bericht.pdf']] });
+    const knoepfe = function (x) { return Array.from(x.w.document.querySelectorAll('.jv-best-btn')).map(function (b) { return b.textContent; }).sort().join('|'); };
+    k = karte(Object.assign({}, datei, { datenschutz: { arten: { PERSON: 2 }, vorgeschrieben: false } }));
+    check('Datei: drei benannte Knoepfe',
+          knoepfe(k) === 'Anonymisiert bereitstellen|Im Klartext bereitstellen|Nicht bereitstellen', knoepfe(k));
+    k.w.document.querySelector('.jv-best-aus').click();
+    check('Datei anonymisiert: ausblenden geht mit', k.gesendet[0] && k.gesendet[0].erlaubt === true && k.gesendet[0].ausblenden === true);
+    k = karte(Object.assign({}, datei, { datenschutz: { arten: { UNGEPRUEFT: 1 }, unveraendert: ['ungeprueft'] } }));
+    check('nicht pruefbare Datei: nur Klartext oder nicht',
+          knoepfe(k) === 'Im Klartext bereitstellen|Nicht bereitstellen'
+          && /nicht auf personenbezogene/.test(k.w.document.querySelector('.anon-hinweis').textContent), knoepfe(k));
     k = karte(Object.assign({}, basis, { werkzeug: 'email_weiterleiten', argumente: [['an', 'a@beispiel.de'], ['text', 'Anna Schulz']],
         datenschutz: { arten: { PERSON: 1 }, unveraendert: ['weitergeleitet'] } }));
     const wl = k.w.document.querySelectorAll('.anon-hinweis-anhang');
@@ -219,6 +235,50 @@ async function main() {
     p = w4.JarvisAnonymText.fragen({ PERSON: 1 });
     w4.document.dispatchEvent(new w4.KeyboardEvent('keydown', { key: 'Escape' }));
     check('Escape = Abbruch (null)', (await p) === null && !w4.document.querySelector('.anon-dialog'));
+
+    // ── [4b] Chat als PDF ────────────────────────────────────────────────
+    section('[4b] Chat als PDF');
+    async function pdf(antwort, status, klick) {
+        const w = seite('<div id="v"><p>Anruf <b>Anna</b> Schulz</p><p class="jv-pdf-kopf">Anna Schulz</p>'
+            + '<table><tr><th>Kunde</th></tr><tr><td>Wirth</td></tr></table><a href="mailto:a@beispiel.de">Mail</a></div>');
+        w.eval(RUECK);
+        let rumpf = null;
+        w.fetch = function (u, o) {
+            rumpf = JSON.parse(o.body);
+            return Promise.resolve({ status: status || 200, json: function () { return Promise.resolve(antwort(rumpf)); } });
+        };
+        const v = w.document.getElementById('v');
+        const p2 = w.JarvisAnonymText.exportSchuetzen(v, { token: 't', titel: 'Fall', anonym: true, getippt: '' });
+        await new Promise(function (r) { setTimeout(r, 20); });
+        const dialog = w.document.querySelector('.anon-dialog');
+        const text = dialog && dialog.textContent;
+        if (dialog && klick) dialog.querySelector(klick).click();
+        else if (dialog) dialog.querySelector('button').click();
+        return { erg: await p2, v: v, dialog: !!dialog, text: text, rumpf: rumpf };
+    }
+    const ersetzt = function (modus) { return function (r) {
+        return { ok: true, modus: modus, arten: { PERSON: 1 },
+                 gruppen: r.gruppen.map(function (g) { return g.map(function (t) { return t.replace(/Anna|Schulz|Wirth/g, 'N'); }); }) }; }; };
+    let e = await pdf(ersetzt('immer'));
+    check('vorgeschrieben: ersetzt ohne Frage', e.erg.ok && !e.dialog && !/Wirth/.test(e.v.textContent), e.v.textContent);
+    check('Absatz als EINE Gruppe, Spaltenkopf an der Zelle, Titel zuletzt',
+          JSON.stringify(e.rumpf.gruppen[0]) === '["Anruf ","Anna"," Schulz"]'
+          && e.rumpf.koepfe[e.rumpf.gruppen.findIndex(function (g) { return g[0] === 'Wirth'; })] === 'Kunde'
+          && e.rumpf.gruppen[e.rumpf.gruppen.length - 1][0] === 'Fall', JSON.stringify(e.rumpf));
+    check('Absenderzeile des Dokuments bleibt', /Anna Schulz/.test(e.v.querySelector('.jv-pdf-kopf').textContent));
+    check('mailto-Ziel faellt weg', !e.v.querySelector('a[href]'));
+    e = await pdf(ersetzt('frage'), 200, '.anon-haupt');
+    check('Frage, anonymisiert: ersetzt', e.dialog && e.erg.ok && !/Wirth/.test(e.v.textContent));
+    e = await pdf(ersetzt('frage'), 200, 'button:nth-child(2)');
+    check('Frage, Klartext: unveraendert', e.erg.ok && /Wirth/.test(e.v.textContent) && !!e.v.querySelector('a[href]'));
+    e = await pdf(ersetzt('frage'));
+    check('Frage, abgebrochen: kein PDF', !e.erg.ok && !!e.erg.hinweis);
+    e = await pdf(function () { return { ok: false, modus: 'immer' }; }, 503);
+    check('vorgeschrieben, nicht moeglich: kein PDF', !e.erg.ok && !e.dialog);
+    e = await pdf(function () { return { detail: 'x' }; }, 500);
+    check('ohne Auskunft: kein PDF', !e.erg.ok && !e.dialog);
+    e = await pdf(function () { return { modus: 'aus' }; });
+    check('Schalter aus: ohne Frage, unveraendert', e.erg.ok && !e.dialog && /Wirth/.test(e.v.textContent));
 
     // ── [5] Admin-Reiter ─────────────────────────────────────────────────
     section('[5] Admin-Reiter');

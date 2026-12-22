@@ -379,6 +379,86 @@ def _fremdtext_gruende() -> list:
     return sorted(gruende)
 
 
+# Werkzeuge, die nichts einlesen, sondern aus dem Text des Modells etwas bauen.
+# Jedes andere Werkzeugergebnis zaehlt als Einlesen (im Zweifel ja).
+_LIEST_NICHTS_EIN = frozenset({
+    "office_create_word", "office_create_excel", "office_create_powerpoint",
+    "office_template_info", "create_chart"})
+
+
+def eingelesen_im_gespraech() -> bool:
+    """Wurde in diesem Gespraech etwas von aussen eingelesen (Datei, Upload,
+    Jira, Confluence, eingefuegter Text)? Ausserhalb eines Laufs und ohne
+    Oberflaeche: ja. Gelesen von ``anonym_ausgang``."""
+    cur = _fremdtext_cv.get()
+    if not isinstance(cur, dict) or cur.get("eingelesen"):
+        return True
+    if cur["gruende"] - {"Werkzeugergebnis"}:
+        return True
+    if _getippt_neben_anhang() is not None:
+        return True
+    from backend import security_guard as _sg
+    eingabe = _benutzer_eingabe_cv.get() or {}
+    text = str(eingabe.get("text") or "")
+    if _ist_anhangstext(text) or _sg.wirkt_eingefuegt(text):
+        return True
+    for eintrag in (eingabe.get("verlauf") or []):
+        if getattr(eintrag, "role", None) != "user":
+            continue
+        teile = getattr(eintrag, "parts", None) or []
+        antworten = [getattr(t, "function_response", None) for t in teile]
+        antworten = [a for a in antworten if a is not None]
+        if antworten:
+            if any(str(getattr(a, "name", "") or "") not in _LIEST_NICHTS_EIN for a in antworten):
+                return True
+            continue
+        # Zusammenfassung oder Notiz statt einer Frage: Herkunft unbekannt.
+        if not ist_benutzerfrage(eintrag):
+            return True
+        for t in teile:
+            text = getattr(t, "text", None) or ""
+            if (getattr(t, "inline_data", None) is not None or _ist_anhangstext(text)
+                    or _sg.wirkt_eingefuegt(text)):
+                return True
+    return False
+
+
+# Zeilenanfaenge, mit denen ``main`` (Auftrag) und ``run_task`` (Verlauf)
+# Anhaenge in den Text stellen. Live gemessen 2026-12-22: gesucht wurde nur
+# "[Angehaengte Datei:" (mit Umlaut), ``main`` schreibt aber "... Datei 'x' liegt
+# unter" – ein hochgeladenes Dokument galt als selbst getippt, und die daraus
+# erzeugte Datei ging ohne Rueckfrage im Klartext hinaus.
+_ANHANGSTEXT = re.compile(
+    r"^\[(?:Angehängte Datei|Anhang:|Datei |Die Datei liegt |PDF |PDF-Inhalt von |Bild |"
+    r"Transkript von |Inhalt von )", re.M)
+
+
+def _ist_anhangstext(text: str) -> bool:
+    return bool(_ANHANGSTEXT.search(text or ""))
+
+
+def _getippt_neben_anhang():
+    """Selbst getippter Teil des laufenden Auftrags, wenn er Anhaenge traegt –
+    sonst ``None``."""
+    from backend import anonymisierer as _anon
+    lf = _anon.aktueller()
+    return getattr(lf, "getippt", None)
+
+
+def selbst_getippt() -> str:
+    """Was der Benutzer in diesem Gespraech selbst getippt hat – ohne
+    Anhangstext und ohne Eingefuegtes (das ist eingelesen)."""
+    from backend import security_guard as _sg
+    eingabe = _benutzer_eingabe_cv.get() or {}
+    neben = _getippt_neben_anhang()
+    teile = [str(eingabe.get("text") or "") if neben is None else neben]
+    for eintrag in (eingabe.get("verlauf") or []):
+        if ist_benutzerfrage(eintrag):
+            teile += [(getattr(p, "text", None) or "") for p in (getattr(eintrag, "parts", None) or [])]
+    return "\n".join(t for t in teile
+                     if t and not _ist_anhangstext(t) and not _sg.wirkt_eingefuegt(t))
+
+
 def _mail_im_gespraech() -> bool:
     """Steht im Kontext Text aus einer E-Mail – aus diesem Lauf oder dem Verlauf?
 
@@ -6055,6 +6135,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                     # Pentest C6: ab hier steht ein Werkzeugergebnis (Fremdtext)
                     # im Kontext dieses Laufs.
                     _fremdtext_merken("Werkzeugergebnis")
+                    if name not in _LIEST_NICHTS_EIN and isinstance(_fremdtext_cv.get(), dict):
+                        _fremdtext_cv.get()["eingelesen"] = True
                     _wirkung.mail_merken(name)
                     _wirkung.jira_merken(name, exec_args, result)
                     if _mcp_weggelassen and isinstance(result, str):
@@ -8020,7 +8102,19 @@ KRITISCH – Ausfuehrungs-Regeln:
         # parallelen Anfragen zweier Nutzer wuerde die Datei dem falschen zugeordnet.
         _owner = username or getattr(self, "_current_username", "")
 
-        async def _emit(name, url):
+        async def _emit(name, url, unveraendert: bool = False):
+            # Anonymisierung am Ausgang (backend/anonym_export.py): EINE Stelle
+            # fuer alle Zweige – hier liegt die Datei schon als Capability-Datei
+            # in data/documents und ist noch niemandem gezeigt.
+            # ``unveraendert``: der eigene Upload des Benutzers, Byte fuer Byte
+            # zurueck – daran wurde nichts verarbeitet.
+            if not unveraendert:
+                from backend import anonym_export as _anon_export
+                _hinweis = await _anon_export.ausliefern(docs_dir / url.rsplit("/", 1)[-1], name)
+                if _hinweis.text:
+                    await self._send_status(ws, _hinweis.text, highlight=True, persist=True)
+                if not _hinweis.freigegeben:
+                    return
             # Bilder inline im Chat anzeigen (Frontend rendert ![..](/api/documents/..)
             # als <img>) PLUS Download-Chip, alles andere nur als Download-Chip.
             # Vorher: Datei an den Ersteller binden – ohne Eintrag ist sie nur fuer
@@ -8097,6 +8191,17 @@ KRITISCH – Ausfuehrungs-Regeln:
                 return not _documents.may_access(pfad.name, _owner, is_admin=False)
             except Exception:  # noqa: BLE001
                 return True          # fail-closed: nicht pruefbar = nicht ausliefern
+
+        def _eigener_upload(pfad) -> bool:
+            """Unveraenderter Anhang/Upload des Benutzers (nicht: ein Download
+            aus Jira oder Confluence – der ist eingelesen)."""
+            try:
+                if _lauf_tmp.ist_anhang_kopie(pfad):
+                    return True
+                return (pfad.parent == _docs_root
+                        and _documents.ist_upload(pfad.name, pfad.stat().st_mtime))
+            except Exception:  # noqa: BLE001
+                return False
 
         def _ist_eingabe(pfad) -> bool:
             """Ist ``pfad`` eine EINGABE des Laufs statt eines Ergebnisses?
@@ -8272,11 +8377,12 @@ KRITISCH – Ausfuehrungs-Regeln:
                 # Ein Marker ist eine AUSDRUECKLICHE Bitte – auch eine Eingabe
                 # (Download) darf so heraus, aber als KOPIE: der Lauf kann sie
                 # im naechsten Schritt noch brauchen.
+                _upload = _eigener_upload(rp)
                 _ingest(rp, docs_dir / fname, behalten=_ist_eingabe(rp))
             except Exception as e:
                 _verfehlt_merken(raw, disp_name, f"Ingest fehlgeschlagen: {e}")
                 continue
-            await _emit(f"{base}.{safe_ext}", f"/api/documents/{fname}")
+            await _emit(f"{base}.{safe_ext}", f"/api/documents/{fname}", unveraendert=_upload)
 
         # (b) Lokale Dateipfade zu AGENT-ERZEUGTEN Dokumenten -> nach data/documents/ ziehen
         for m in re.finditer(r"(?:/[\w.\-]+)+\.(?:" + _EXT_RE + r")|data/documents/[\w.\-]+\.(?:" + _EXT_RE + ")", _suchtext):

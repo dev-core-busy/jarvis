@@ -21,6 +21,7 @@ totes CIFS-Freigabe den Dienst 20 s lahmlegte).
 import asyncio
 
 from backend import mail_accounts
+from backend.anonymisierer import AnonymFehler
 from backend.mail_client import MailClient, MailFehler, klartext
 from backend.tools.base import BaseTool
 
@@ -418,6 +419,45 @@ def _anhaenge(kwargs) -> list:
     return mail_anhang.laden(roh, _wer())
 
 
+async def _anhaenge_anonym(kwargs, anh: list) -> list:
+    """Anhaenge anonymisiert, wenn die Freigabe es verlangt (``wirkung`` setzt
+    ``_anonym``; vorgeschrieben, auf Wunsch oder ohne Oberflaeche)."""
+    if not (anh and kwargs.get("_anonym")):
+        return anh
+    from backend import anonym_export
+    return await anonym_export.anhaenge_schuetzen(
+        anh, " ".join(str(kwargs.get(f) or "") for f in ("an", "cc")))
+
+
+async def _entwurf_anonym(kwargs, felder: dict, anh: list) -> tuple:
+    """Ein Entwurf hat keine Freigabekarte wie der Versand – hier dieselbe Regel
+    (``anonym_ausgang.modus``). Rueckgabe ``(felder, anhaenge)``; ``AnonymFehler``
+    mit dem Satz fuer den Benutzer, wenn kein Entwurf entstehen darf."""
+    from backend import anonym_ausgang, anonym_export, anonymisierer, wirkung
+    # Ohne Postfach entsteht kein Entwurf – die Absage dazu kommt gleich danach.
+    if not _wer():
+        return felder, anh
+    modus = anonym_ausgang.modus()
+    if modus == "aus" or (modus == "frage" and not anonymisierer.ziel_rueckfrage("email")):
+        return felder, anh
+    an = " ".join(str(kwargs.get(f) or "") for f in ("an", "cc"))
+    neu, arten = await anonym_ausgang.text_schuetzen(felder, an)
+    if modus == "frage":
+        mehr, offen = await anonym_export.anhaenge_pruefen(kwargs.get("anhaenge"), _wer(), an)
+        if not (arten or mehr or offen):
+            return felder, anh
+        for art, n in mehr.items():
+            arten[art] = arten.get(art, 0) + n
+        wahl = await wirkung.export_fragen("E-Mail: " + str(felder.get("betreff") or ""), arten,
+                                           "ungeprueft" if offen else "")
+        if wahl == "klartext":
+            return felder, anh
+        if wahl != "ausblenden":
+            raise anonymisierer.AnonymFehler(
+                "Der Benutzer hat den Entwurf soeben selbst abgelehnt – es wurde nichts gespeichert.")
+    return neu, await anonym_export.anhaenge_schuetzen(anh, an)
+
+
 def _fremde_nachricht(mid: str) -> bool:
     """Ist ``mid`` NICHT die Nachricht, fuer die der Regel-Lauf gestartet wurde?
 
@@ -533,9 +573,11 @@ class EmailSendenTool(_Base):
         try:
             # VOR dem Verbindungsaufbau: ein unzulaessiger Anhang soll keinen
             # Anmeldeversuch am Exchange kosten (Sperrpolitik).
-            anh = await asyncio.to_thread(_anhaenge, kwargs)
+            anh = await _anhaenge_anonym(kwargs, await asyncio.to_thread(_anhaenge, kwargs))
         except MailFehler as f:
             return "❌ " + klartext(f)
+        except AnonymFehler as f:
+            return "❌ " + str(f)
 
         # Schutz vor Datenabfluss (backend/mail_schutz.py): im Regel-Lauf wird
         # ein Versand an fremde Empfaenger, mit Befund im Inhalt oder mit
@@ -592,8 +634,12 @@ class EmailEntwurfTool(_Base):
         text = str(kwargs.get("text") or "")
         try:
             anh = await asyncio.to_thread(_anhaenge, kwargs)
+            neu, anh = await _entwurf_anonym(kwargs, {"betreff": betreff, "text": text}, anh)
+            betreff, text = neu["betreff"], neu["text"]
         except MailFehler as f:
             return "❌ " + klartext(f)
+        except AnonymFehler as f:
+            return "❌ " + str(f)
 
         def _tun(c: MailClient):
             from backend import mail_anhang

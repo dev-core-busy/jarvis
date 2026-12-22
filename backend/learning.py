@@ -331,9 +331,9 @@ def _sanitize_learned(facts_text: str) -> str:
     Konfigurationsdateien. Eine Lernnotiz laeuft nie ab und wird spaeteren
     Laeufen anderer Benutzer mitgegeben; ein Kennwort darin waere ein dauerhaftes
     Leck. Geschwaerzt wird ueber die DLP (Muster UND hinterlegte Kennwoerter)
-    plus Kennnummern mit Pruefziffer (IBAN, Steuer-ID …). Namen bleiben: die
-    Notizen sind Verfahrenswissen ("Ansprechpartner fuer X ist …") und tragen
-    ohnehin ihre Herkunft. Gilt auch fuer die Verdichtung (``knowledge_compactor``)."""
+    plus Kennnummern mit Pruefziffer (IBAN, Steuer-ID …). Namen und Kontakte
+    nimmt seit 2026-12-22 ``anonym_wissen.schuetzen`` heraus, an beiden
+    Speicherstellen. Gilt auch fuer die Verdichtung (``knowledge_compactor``)."""
     from backend import dlp
     kept = []
     for line in (facts_text or "").splitlines():
@@ -427,6 +427,10 @@ async def learn_from_conversation(
         if not facts_text:
             _log.info("Lernen uebersprungen: nur sicherheitsrelevante/gefilterte Inhalte")
             return
+
+        # Namen und Kontakte heraus; ohne Namenserkennung wird nichts gelernt.
+        from backend import anonym_wissen
+        facts_text = await anonym_wissen.schuetzen(facts_text)
 
         # Fakten-Datei schreiben (NICHT indizieren, siehe Modul-Kopf)
         await asyncio.to_thread(_save_and_index, task, facts_text, benutzer)

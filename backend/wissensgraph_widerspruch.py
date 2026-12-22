@@ -31,6 +31,7 @@ import re
 import secrets
 import time
 
+from backend import anonym_wissen
 from backend import wissensgraph as wg
 from backend import wissensgraph_extraktion as wgx
 
@@ -279,6 +280,7 @@ async def begriff_pruefen(kid: str, quellen: dict, provider, modell: str, drosse
         await asyncio.to_thread(_vermerken, kid, quellen, [])
         return {"aufrufe": 0, "befunde": []}
     aufrufe = 0
+    await anonym_wissen.bereit()          # wirft bei Stoerung – kein Vermerk
     try:
         await drossel.warten(st["rate_min_abstand_s"], st["rate_max_pro_stunde"])
         roh, _u = await wgx.pflege_aufruf(provider, modell,
@@ -318,6 +320,7 @@ async def begriff_pruefen(kid: str, quellen: dict, provider, modell: str, drosse
                             "mtime_a": quellen[a], "mtime_b": quellen[b],
                             "aussage_a": za, "aussage_b": zb, "frage": beleg["frage"],
                             "erklaerung": p["erklaerung"], "zeit": time.time()})
+        befunde = await anonym_wissen.befunde(befunde)
     except Exception as e:  # noqa: BLE001
         await asyncio.to_thread(_vermerken, kid, quellen, None, f"{type(e).__name__}: {e}")
         return {"aufrufe": aufrufe, "befunde": []}

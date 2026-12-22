@@ -26,6 +26,7 @@ import secrets
 import time
 import zipfile
 
+from backend import anonym_wissen
 from backend import wissensgraph as wg
 from backend import wissensgraph_extraktion as wgx
 from backend import wissensgraph_widerspruch as ww
@@ -246,7 +247,8 @@ def _vermerken(kid: str, quellen: dict, datei: str = "", modell: str = "", fehle
 async def seite_erzeugen(kid: str, provider, modell: str, drossel, chunks_fuer,
                          st: dict | None = None) -> dict:
     """EINE Seite erzeugen und ablegen. Rueckgabe ``{"ok": bool, "grund"?}``;
-    Fehler werden vermerkt, nicht geworfen."""
+    Fehler werden vermerkt, nicht geworfen – ausser einer Stoerung der
+    Namenserkennung (``AnonymFehler``): die zaehlt nicht als Versuch."""
     # ⚠ ALLES ausser dem Modellaufruf laeuft im Thread (ECHT 2026-11-16): Graph
     # (127 MB) durchsuchen, Inhaltsstand bilden und vor allem ``_vermerken`` –
     # das liest und schreibt den ganzen Wiki-Index (19 MB, fsync). In der
@@ -256,6 +258,10 @@ async def seite_erzeugen(kid: str, provider, modell: str, drossel, chunks_fuer,
     if k is None:
         return {"ok": False, "grund": "unbekannter Begriff"}
     quellen = await asyncio.to_thread(_stand, k)
+    if k.get("typ") == "person" and anonym_wissen.aktiv():
+        await asyncio.to_thread(_vermerken, kid, quellen, fehler="Personen bekommen keine Seite")
+        return {"ok": False, "grund": "Personen bekommen keine Seite"}
+    await anonym_wissen.bereit()
     g = await asyncio.to_thread(wg.graph)
     text, verwandt = await asyncio.to_thread(angaben, k, g, chunks_fuer)
     if not text:
@@ -272,6 +278,7 @@ async def seite_erzeugen(kid: str, provider, modell: str, drossel, chunks_fuer,
         await asyncio.to_thread(_vermerken, kid, quellen,
                                 fehler="Antwort hatte nicht die Form einer Seite")
         return {"ok": False, "grund": "Antwort hatte nicht die Form einer Seite"}
+    md = await anonym_wissen.schuetzen(md)
     datei = datei_name(kid, k["name"])
     await asyncio.to_thread(_seite_ablegen, datei, md)
     await asyncio.to_thread(_vermerken, kid, quellen, datei=datei, modell=modell)

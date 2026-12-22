@@ -5827,10 +5827,14 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <span class="sk-sektion-toggle" id="an-sect-grund-tog">▼</span>
                             </div>
                             <div class="kb-collapse-body" id="an-sect-grund-body">
-                                <p class="kb-hint" data-i18n-html="anadm.grund_hint">Der Chat-Schalter <b>Anonymisieren</b> gilt je Chat. Hier stehen seine Vorgaben – oder die Pflicht: dann ist er für <b>alle</b> Benutzer an und gesperrt, auch für Administratoren und in sensiblen Chats.</p>
+                                <p class="kb-hint" data-i18n-html="anadm.grund_hint">Der Chat-Schalter <b>Anonymisieren</b> gilt je Chat und bestimmt auch, ob E-Mails und Dateien aus dem Chat anonymisiert werden. Hier stehen seine Vorgaben – oder die Pflicht: dann ist er für <b>alle</b> Benutzer an und gesperrt, auch für Administratoren und in sensiblen Chats, und es gibt nirgends eine Klartext-Wahl.</p>
                                 <div class="jv-schalter-zeile">
                                     <label class="toggle-switch"><input type="checkbox" id="anadm-pflicht" /><span class="toggle-slider"></span></label>
                                     <span class="jv-schalter-text" data-i18n="anadm.pflicht">Anonymisierung vorschreiben</span>
+                                </div>
+                                <div class="jv-schalter-zeile">
+                                    <label class="toggle-switch"><input type="checkbox" id="anadm-extern" /><span class="toggle-slider"></span></label>
+                                    <span class="jv-schalter-text" data-i18n="anadm.extern">Vor externen KI-Modellen immer anonymisieren, auch wenn der Chat-Schalter aus ist</span>
                                 </div>
                                 <div class="jv-schalter-zeile">
                                     <label class="toggle-switch"><input type="checkbox" id="anadm-vorgabe-chat" /><span class="toggle-slider"></span></label>
@@ -5888,11 +5892,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
 
                         <div class="kb-section" id="an-sect-ziele">
                             <div class="kb-section-header kb-collapse-header" id="an-sect-ziele-hdr">
-                                <h3 data-i18n="anadm.ziele_h">Jira, Confluence und E-Mail</h3>
+                                <h3 data-i18n="anadm.ziele_h">Jira, Confluence, E-Mail und Dateien</h3>
                                 <span class="sk-sektion-toggle" id="an-sect-ziele-tog">▼</span>
                             </div>
                             <div class="kb-collapse-body" id="an-sect-ziele-body">
-                                <p class="kb-hint" data-i18n="anadm.ziele_hint">Enthält ein Text, der nach Jira oder Confluence geschrieben oder per E-Mail versendet werden soll, erkannte Angaben, fragt {marke} vorher: anonymisiert ausführen, im Klartext ausführen oder abbrechen. Bei E-Mails werden Betreff und Text geprüft, Empfänger und Anhänge nicht.</p>
+                                <p class="kb-hint" data-i18n="anadm.ziele_hint">Enthält etwas, das nach Jira, Confluence oder per E-Mail hinausgeht, erkannte Angaben, fragt {marke} vorher: anonymisiert, im Klartext oder abbrechen. Bei E-Mails gilt das für Betreff, Text und Anhänge, bei erzeugten Dateien vor dem Bereitstellen. Bei E-Mails und Dateien bleiben Angaben lesbar, die der Benutzer selbst getippt hat, ebenso Empfänger, Anrede und Unterschrift. Ist die Anonymisierung vorgeschrieben, wird ohne Rückfrage ersetzt. Eine weitergeleitete Nachricht bleibt unverändert.</p>
                                 <div class="jv-schalter-zeile">
                                     <label class="toggle-switch"><input type="checkbox" id="anadm-jira" /><span class="toggle-slider"></span></label>
                                     <span class="jv-schalter-text" data-i18n="anadm.jira">Rückfrage vor dem Schreiben nach Jira</span>
@@ -7234,7 +7238,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                     <span id="bsi-summe" class="kb-hint" style="margin:0;"></span>
                                 </div>
                                 <div id="bsi-liste" class="bsi-liste"></div>
-                                <script src="/static/js/bsi_checkliste.js?v=6"></script>
+                                <script src="/static/js/bsi_checkliste.js?v=7"></script>
                             </div>
                         </div>
 
@@ -7840,9 +7844,9 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/konto_hinweise.js?v=4"></script>
     <script src="/static/js/pwreveal.js?v=5"></script>
     <script src="/static/js/auswahlliste.js?v=1"></script>
-    <script src="/static/js/i18n.js?v=665"></script>
-    <script src="/static/js/i18n_fr.js?v=139"></script>
-    <script src="/static/js/i18n_nl.js?v=123"></script>
+    <script src="/static/js/i18n.js?v=666"></script>
+    <script src="/static/js/i18n_fr.js?v=140"></script>
+    <script src="/static/js/i18n_nl.js?v=124"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
     <script src="/static/js/cron.js?v=43"></script>
     <!-- context.js entfiel 2026-08-05 mit dem Abschnitt „Kontext / History" -->
@@ -7854,7 +7858,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/kbgroups.js?v=7"></script>
     <script src="/static/js/skills.js?v=62"></script>
     <script src="/static/js/linkwarnung.js?v=1"></script>
-    <script src="/static/js/chatlib.js?v=36"></script>
+    <script src="/static/js/chatlib.js?v=37"></script>
     <script src="/static/js/skillcfg.js?v=22"></script>
     <script src="/static/js/google.js?v=18"></script>
     <script src="/static/js/copilot.js?v=2"></script>
@@ -7880,8 +7884,8 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/newsfeed_admin.js?v=3"></script>
     <script src="/static/js/sql_admin.js?v=10"></script>
     <script src="/static/js/muster_admin.js?v=4"></script>
-    <script src="/static/js/anonym_rueckfrage.js?v=2"></script>
-    <script src="/static/js/anonymisierer_admin.js?v=4"></script>
+    <script src="/static/js/anonym_rueckfrage.js?v=3"></script>
+    <script src="/static/js/anonymisierer_admin.js?v=5"></script>
     <script src="/static/js/kundenverwaltung.js?v=11"></script>
     <script src="/static/js/support_admin.js?v=13"></script>
     <script src="/static/js/telemetry.js?v=17"></script>

@@ -612,6 +612,55 @@ _ANREDE_NAME = re.compile(
     r"(?P<w>[A-ZÄÖÜ][a-zäöüß]+(?:[\s\-][A-ZÄÖÜ][a-zäöüß]+){0,2})")
 
 
+# Gaengiger Vorname + Nachname. Die Namenserkennung (Presidio, mittleres
+# Modell) uebersieht Namen je nach Satzbau: in "Gemeldet hat das <Vorname>
+# <Nachname>" fand sie live (2026-12-22) nur den Nachnamen oder gar nichts. Die
+# Regel ergaenzt sie, sie ersetzt sie nicht.
+_VORNAMEN = """
+Achim Adam Adrian Agnes Ahmed Alexander Alexandra Ali Alina Amelie Andrea Andreas Angela
+Angelika Anita Anja Anke Anna Anne Annette Antje Anton Antonia Armin Astrid Axel Ayse
+Barbara Bastian Beate Beatrice Benjamin Bernd Bernhard Bettina Birgit Birgitta Britta
+Brigitte Bruno Carina Carla Carmen Carolin Caroline Carsten Cathrin Charlotte Christa
+Christian Christiane Christina Christine Christof Christoph Clara Claudia Clemens
+Cornelia Dagmar Daniel Daniela David Denise Dennis Detlef Dieter Dietmar Dirk Dominik
+Doris Dorothea Edith Elena Elfriede Elias Elisabeth Elke Ella Emil Emilia Emma Emre
+Erich Erik Erika Erwin Esther Eva Fabian Fatma Felix Ferdinand Finn Florian Franz
+Franziska Friederike Friedrich Fritz Gabriele Gabi Georg Gerald Gerd Gerda Gerhard
+Gertrud Gisela Gregor Guido Gudrun Günter Günther Gustav Hannah Hannelore Hans Harald
+Hartmut Hedwig Heike Heiko Heiner Heinrich Heinz Helena Helene Helga Helmut Hendrik
+Henning Henrik Herbert Hermann Hildegard Holger Horst Hubert Ibrahim Ina Ines Inge
+Ingeborg Ingo Ingrid Irene Iris Irmgard Isabel Isabell Isabella Jacqueline Jana Janina
+Jennifer Jens Jessica Joachim Jochen Johann Johanna Johannes Jonas Jonathan Jörg
+Josef Josefine Judith Julia Julian Juliane Jürgen Jutta Karin Karl Karla Karsten Katharina
+Kathrin Katja Katrin Kerstin Kevin Kirsten Klara Klaus Konrad Konstantin Kristina Kurt
+Lars Laura Lea Lena Leonie Lina Linda Lisa Lothar Louisa Luca Lucas Ludwig Luisa Lukas
+Lutz Magdalena Maik Manfred Manuel Manuela Marcel Marco Marcus Mareike Margarete Margit
+Margot Maria Marianne Marie Marina Mario Marion Marius Markus Marlene Marta Martha
+Martin Martina Mathias Matthias Maximilian Mehmet Melanie Mia Michael Michaela Mike
+Miriam Mohamed Mohammed Monika Moritz Murat Mustafa Nadine Nadja Natalie Nicole Niklas
+Nikolaus Nils Nina Norbert Olaf Oliver Olga Otto Pascal Patricia Patrick Paul Paula
+Pauline Peter Petra Philip Philipp Pia Piotr Rainer Ralf Ralph Ramona Raphael Rebecca
+Regina Reiner Reinhard Reinhold Renate Rita Robert Roland Rolf Roman Rosemarie Rudi
+Rudolf Ruth Sabine Sabrina Sandra Sara Sarah Sascha Sebastian Sibylle Siegfried Sigrid
+Silke Silvia Simon Simone Sina Sofia Sofie Sonja Sophia Sophie Stefan Stefanie Steffen
+Steffi Stephan Stephanie Susanne Svenja Sven Svetlana Sylvia Tamara Tanja Tatjana
+Theodor Theresa Thomas Thorsten Tim Tina Tobias Torben Torsten Udo Ulf Ulrich Ulrike
+Ursula Ute Uwe Valentin Vanessa Vera Verena Veronika Viktor Viktoria Vincent Volker
+Volkmar Walter Waltraud Werner Wilfried Wilhelm Willi Winfried Wolfgang Xaver Yannick
+Yusuf Yvonne
+""".split()
+# Haeuser, Orte und Gegenstaende, die nach einem Vornamen benannt sind
+# ("Elisabeth Krankenhaus"), sind keine Person.
+_KEIN_NACHNAME = (r"(?:[A-ZÄÖÜ][a-zäöüß]+-)*(?:Krankenhaus|Klinik|Klinikum|Hospital|Spital|Stift|Stiftung|"
+                  r"Kirche|Schule|Universität|Platz|Straße|Heim|Haus|Station|Server)\b")
+_VOR_NACHNAME = re.compile(
+    r"(?<![\w\-«])(?:" + "|".join(sorted(_VORNAMEN, key=len, reverse=True)) + r")"
+    r"(?:-[A-ZÄÖÜ][a-zäöüß]{1,20})?(?:[ \t\xa0]{1,3}[A-ZÄÖÜ]\.)?"
+    r"(?:[ \t\xa0]{1,3}(?:von|van|de|der|den|zu|zur|vom|di|da|el|al)){0,2}"
+    r"[ \t\xa0]{1,3}(?!" + _KEIN_NACHNAME + r")"
+    r"[A-ZÄÖÜ][a-zäöüßéèçñšžćčł]{1,30}(?:-[A-ZÄÖÜ][a-zäöüß]{1,30})?(?!\w)")
+
+
 def _gruppe(m: re.Match) -> tuple[int, int]:
     if "w" in m.re.groupindex and m.group("w") is not None:
         return m.start("w"), m.end("w")
@@ -714,6 +763,8 @@ def finden(text: str, kategorien=KATEGORIEN) -> list[Treffer]:
                 dazu(m, "TELEFON")
     if "person" in kat:
         for m in alle_treffer(_ANREDE_NAME, text):
+            dazu(m, "PERSON")
+        for m in alle_treffer(_VOR_NACHNAME, text):
             dazu(m, "PERSON")
     return bereinigen(roh)
 

@@ -331,7 +331,44 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms || 60));
     ({ w, d } = baue(null));
     w.MailVersand.onShow(); await warte();
     pruefe(sch(d).disabled === true, 'Zustand nicht abfragbar: Schalter nicht bedienbar');
-
     w.close();
+
+    // Ausschalten/Umleiten: vorher geht eine Mail an die bisherigen Empfaenger
+    // (2026-12-22). Ihr Ergebnis steht am Knopf; ein Scheitern bleibt als Fehler stehen.
+    abschnitt('7. Letzte Mail an die bisherigen Empfaenger');
+    const nachSpeichern = async (abschied) => {
+        const b = baue(STATUS, { ok: true, meldung: '', abschied: abschied });
+        b.w.MailVersand.onShow(); await warte();
+        b.d.getElementById('mv-empfaenger').value = 'neu@beispiel.de';
+        b.d.getElementById('mv-speichern').click(); await warte(150);
+        const r = b.d.getElementById('mv-result');
+        const erg = { text: r.textContent, fehler: /fehler/.test(r.className), sichtbar: r.style.display !== 'none' };
+        b.w.close();
+        return erg;
+    };
+    let e7 = await nachSpeichern(undefined);
+    pruefe(e7.sichtbar && !e7.fehler && /^Gespeichert\.$/.test(e7.text), 'Positivkontrolle: ohne Mitteilung nur "Gespeichert."', e7.text);
+    e7 = await nachSpeichern({ ok: true, code: 'abschied_gesendet', zugestellt: null });
+    pruefe(!e7.fehler && /Gespeichert/.test(e7.text) && /bisherigen Empfänger wurden per E-Mail benachrichtigt/.test(e7.text),
+           'Mitteilung verschickt: Erfolg nennt die Benachrichtigung', e7.text);
+    e7 = await nachSpeichern({ ok: false, code: 'abschied_fehler', zugestellt: false });
+    pruefe(e7.sichtbar && e7.fehler && /ging nicht hinaus/.test(e7.text),
+           'Mitteilung gescheitert: Hinweis in Fehlerfarbe', e7.text);
+    e7 = await nachSpeichern({ ok: false, code: 'abschied_wartet', zugestellt: false });
+    pruefe(e7.sichtbar && e7.fehler && /Warteschlange/.test(e7.text),
+           'Mitteilung haengt in der Warteschlange: eigener Hinweis in Fehlerfarbe', e7.text);
+    {
+        const b = baue(STATUS, { ok: false, code: 'aenderung_gedrosselt', werte: { n: 20 }, meldung: 'x' });
+        b.w.MailVersand.onShow(); await warte();
+        b.d.getElementById('mv-speichern').click(); await warte(150);
+        const r = b.d.getElementById('mv-result');
+        pruefe(/fehler/.test(r.className) && /höchstens 20/.test(r.textContent), 'Drosselung: Meldung mit Grenze in der Oberflaechensprache', r.textContent);
+        b.w.close();
+    }
+    pruefe(/dernier message/.test((lies('frontend/js/i18n_fr.js').split('"mv.aus_frage"')[1] || '').split('\n')[0]),
+           'Rueckfrage beim Ausschalten nennt die letzte Nachricht (FR)');
+    pruefe(/letzte Nachricht/.test((lies('frontend/js/i18n.js').split("'mv.aus_frage'")[1] || '').split('\n')[0]),
+           'Rueckfrage beim Ausschalten nennt die letzte Nachricht (DE)');
+
     bilanz();
 })().catch((e) => { console.log('  ✗ ABBRUCH: ' + (e && e.stack || e)); bilanz(2); });

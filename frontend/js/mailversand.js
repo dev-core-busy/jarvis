@@ -213,6 +213,18 @@
                   if (d && d.ok && d.gedrosselt) self._ergebnis(false, T('mv.gedrosselt', 'Zu viele Testnachrichten in der letzten Stunde – bitte später erneut versuchen.'));
                   // ok, aber nichts verschickt (kein Empfaenger, Art aus): sagen, warum
                   else if (d && d.ok && d.gesendet === false) self._ergebnis(false, meldungText(d));
+                  // Ausschalten/Umleiten: vorher ging eine Mail an die bisherigen
+                  // Empfaenger. Scheiterte sie, bleibt der Hinweis stehen (Fehlerfarbe).
+                  else if (d && d.ok && d.abschied && !d.abschied.ok) {
+                      gelungen = true;
+                      self._ergebnis(false, d.abschied.code === 'abschied_wartet'
+                          ? T('mv.abschied_wartet', 'Übernommen – die Benachrichtigung an die bisherigen Empfänger lag noch in der Warteschlange und geht jetzt über den neuen Mailserver hinaus. Bitte prüfen Sie, ob sie ankommt.')
+                          : T('mv.abschied_fehler', 'Übernommen – aber die Benachrichtigung an die bisherigen Empfänger ging nicht hinaus. Bitte informieren Sie sie selbst.'));
+                  }
+                  else if (d && d.ok && d.abschied) {
+                      gelungen = true;
+                      self._ergebnis(true, okText + ' ' + T('mv.abschied_ok', 'Die bisherigen Empfänger wurden per E-Mail benachrichtigt.'));
+                  }
                   else if (d && d.ok) { gelungen = true; self._ergebnis(true, okText); }
                   else {
                       var text = meldungText(d);

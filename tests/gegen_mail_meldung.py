@@ -63,7 +63,7 @@ PROBEN = [
     ("Absender ungeprueft", MM, '    if t and not _ABSENDER.match(t):\n        return "", Meldung("absender_ungueltig"',
      '    if False:\n        return "", Meldung("absender_ungueltig"', 1),
     ("Absender wieder mit Punktpflicht", MM, '    if t and not _ABSENDER.match(t):', '    if t and not _ADRESSE.match(t):', 1),
-    ("Name/Betreff mit Steuerzeichen", MM, '    if re.search(r"[\\x00-\\x1f\\x7f]", t):', '    if False:', 1),
+    ("Name/Betreff mit Steuerzeichen", MM, '    if not t.isprintable():', '    if False:', 1),
     ("Umschlag-Absender fest", MM, '    r = _lauf([SENDMAIL, "-oi", "-f", _absender_adresse(k, fqdn), "--"]',
      '    r = _lauf([SENDMAIL, "-oi", "-f", "jarvis@" + fqdn, "--"]', 1),
     ("Betreff-Anfang fest", MM, '    praefix = (k.get("betreff") or VORGABE_BETREFF).replace("{server}", kurz)',
@@ -143,7 +143,8 @@ PROBEN = [
      'jarvis-ueberwachung.timer.d/81-jarvis-mail.conf', 1),
     # Herkunft der Sicherheitsmeldung (Befund DEV 2026-11-27: Testlauf mailte echt)
     ("Sicherheitsmeldung von jedem Prozess", "backend/broker/meta.py",
-     "        ok, grund = vom_dienst(peer)\n", '        ok, grund = True, ""\n', 1),
+     '    if op == "broker.mail_melden":\n        ok, grund = vom_dienst(peer)\n',
+     '    if op == "broker.mail_melden":\n        ok, grund = True, ""\n', 1),
     ("Einheit per Suffix statt exakt", "backend/broker/meta.py",
      '        if p.rstrip("/") == DIENST_CGROUP:', '        if p.endswith("jarvis.service"):', 1),
     # Befund Mythos 5.2, N8: gleichnamige Benutzer-Einheit des Dienstbenutzers
@@ -158,7 +159,50 @@ PROBEN = [
      "        pid = os.getpid()\n", '        return True, ""\n', 1),
     ("Abweisung ohne Audit", "backend/broker/meta.py",
      '            policy.audit(by, op, str(args.get("art", ""))[:40], "abgewiesen",\n'
-     '                         detail="nicht vom Dienst: " + grund, peer=peer)\n', "", 1),
+     '                         detail="nicht vom Dienst: " + grund, peer=peer)\n', "", 1),    # Letzte Mail an die bisherigen Empfaenger (Betreiberentscheid 2026-12-22)
+    ("Ausschalten ohne Mitteilung", "backend/broker/meta.py",
+     'abschied = mail_meldung.aenderung_melden({"aktiv": args.get("an") is True}, by, peer)',
+     'abschied = {"weiter": True}', 1),
+    ("Speichern ohne Mitteilung", "backend/broker/meta.py",
+     'abschied = mail_meldung.aenderung_melden({"empfaenger": empf, "relay": relay, "quellen": quellen},\n'
+     '                                                     by, peer)', 'abschied = {"weiter": True}', 1),
+    ("Mitteilung erst NACH dem Ausschalten", "backend/broker/meta.py",
+     '            abschied = mail_meldung.aenderung_melden({"aktiv": args.get("an") is True}, by, peer)\n'
+     '            if not abschied.get("weiter"):\n'
+     '                return _abschied_abgewiesen(mail_meldung, abschied, by, op, audit_key, peer)\n'
+     '            erg = mail_meldung.aktiv_setzen(args.get("an") is True)',
+     '            erg = mail_meldung.aktiv_setzen(args.get("an") is True)\n'
+     '            abschied = mail_meldung.aenderung_melden({"aktiv": args.get("an") is True}, by, peer)', 1),
+    ("Mitteilung an die NEUEN Empfaenger", MM,
+     '    r = _lauf([SENDMAIL, "-oi", "-f", absender, "--"] + alt["empfaenger"],',
+     '    r = _lauf([SENDMAIL, "-oi", "-f", absender, "--"] + (neu["empfaenger"] or alt["empfaenger"]),', 1),
+    ("Drossel laesst Aenderung durch", MM,
+     '        return {"weiter": False, "noetig": True, "ok": False, "code": "aenderung_gedrosselt",',
+     '        return {"weiter": True, "noetig": True, "ok": False, "code": "aenderung_gedrosselt",', 1),
+    ("Drossel mit Vorgabegrenze", MM, '                    "aenderung": GRENZE_AENDERUNG}', '                    }', 1),
+    ("gescheiterte Mitteilung blockiert", MM,
+     '        return {"weiter": True, "noetig": True, "ok": False, "code": "abschied_fehler",\n'
+     '                "fehler": eintrag["fehler"]',
+     '        return {"weiter": False, "noetig": True, "ok": False, "code": "abschied_fehler",\n'
+     '                "fehler": eintrag["fehler"]', 1),
+    ("Relay-Wechsel ohne Warten", MM, '    if any(f == "relay" for f, _, _ in liste):', '    if False:', 1),
+    ("aeltere Nachricht zaehlt als haengend", MM,
+     'and float(d.get("arrival_time") or 0) >= int(seit)):', 'and float(d.get("arrival_time") or 0) >= 0):', 1),
+    ("Abwahl einer Art nicht erkannt", MM, '    if weg:\n', '    if False:\n', 1),
+    ("Ausschalten nicht erkannt", MM,
+     '    if alt.get("aktiv", True) and not neu.get("aktiv", True):', '    if False:', 1),
+    ("Relay-Wechsel nicht erkannt", MM,
+     '    if (alt.get("relay") or "") != (neu.get("relay") or ""):', '    if False:', 1),
+    ("Empfaenger nach Reihenfolge verglichen", MM,
+     '    if sorted(a_e) != sorted(n_e):', '    if (alt.get("empfaenger") or []) != (neu.get("empfaenger") or []):', 1),
+    ("Mitteilung trotz Versand aus", MM,
+     '    if not liste or not alt.get("aktiv", True) or not alt["empfaenger"]',
+     '    if not liste or not alt["empfaenger"]', 1),
+    ("Aufrufer nicht genannt", MM, 'aufrufer=_einzeilig(aufrufer, 200) or "?")]', 'aufrufer="?")]', 1),
+    ("Ergebnis nicht in der Antwort", "backend/broker/meta.py",
+     '            erg["abschied"] = {"ok": bool(abschied.get("ok"))', '            _weg = {"ok": bool(abschied.get("ok"))', 1),
+    ("Endpunkt verwirft das Ergebnis", "backend/main.py",
+     '"abschied": res.get("abschied") if', '"abschied_": res.get("abschied") if', 1),
 ]
 
 

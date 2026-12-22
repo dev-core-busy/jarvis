@@ -93,7 +93,11 @@ UEBERW_DROPIN = "/etc/systemd/system/jarvis-ueberwachung.service.d/81-jarvis-mai
 MAILDROP = "/var/spool/postfix/maildrop"
 
 QUELLEN = ("ueberwachung", "aide", "sicherheit", "system")
-GRENZE_JE_STUNDE = {"ueberwachung": 20, "aide": 6, "sicherheit": 12, "test": 5}
+# Mitteilungen an die bisherigen Empfaenger je Stunde (aenderung_melden);
+# darueber wird die Aenderung ABGEWIESEN
+GRENZE_AENDERUNG = 20
+GRENZE_JE_STUNDE = {"ueberwachung": 20, "aide": 6, "sicherheit": 12, "test": 5,
+                    "aenderung": GRENZE_AENDERUNG}
 EMPFAENGER_MAX = 10
 ABSENDER_LOKAL = "jarvis"
 # Lokale Ablage der Zustellungsfehler (Rueckmeldungen) – nie an den Relay
@@ -819,6 +823,7 @@ QUELLEN_TEXT = {
     "sicherheit": ("mvm.q_sicherheit", "Sicherheitsverletzung"),
     "system": ("mvm.q_system", "System"),
     "test": ("mvm.q_test", "Testnachricht"),
+    "aenderung": ("mvm.q_aenderung", "Einstellungen des E-Mail-Versands"),
 }
 
 
@@ -898,6 +903,140 @@ def _senden(quelle: str, betreff: str, text: str) -> dict:
     m = Meldung("uebergeben", "An die Warteschlange übergeben") if ok else \
         Meldung("sendmail", "sendmail: %s" % eintrag["fehler"], fehler=eintrag["fehler"])
     return antwort(ok, m, gesendet=ok)
+
+
+# ── Letzte Mail an die bisherigen Empfaenger (Betreiberentscheid 2026-12-22) ──
+# Ausschalten, Umleiten (Empfaenger, Relay) und Abwaehlen einer Meldungsart
+# gehen weiter OHNE Freigabe-Code (Entscheid 2026-11-24). An den Mails haengen
+# aber Sicherungen (heikle AIDE-Uebernahme, AIDE aus, Haeufung von
+# Rueckweg-Staenden – bei dieser ist die Mail der EINZIGE Schutz). Damit ein
+# uebernommener Dienst sie nicht unbemerkt stummschaltet, erfahren die
+# BISHERIGEN Empfaenger ueber den BISHERIGEN Weg davon, BEVOR die Aenderung
+# wirkt. Scheitert diese Mail, wirkt die Aenderung trotzdem (sonst liesse sich
+# ein kaputter Versand nie reparieren) – die Antwort und das Audit sagen es.
+WARTE_RELAY_S = 30      # so lange darf die Mitteilung vor einem Relay-Wechsel die Warteschlange verlassen
+
+
+def aenderungen(alt: dict, neu: dict) -> list[tuple[str, str, str]]:
+    """Meldungsrelevante Unterschiede ``(feld, alt, neu)`` zwischen zwei ``konf()``.
+    Nur was Meldungen stummschaltet oder umleitet; Absender/Betreff/Sprache nicht."""
+    aus: list[tuple[str, str, str]] = []
+    if alt.get("aktiv", True) and not neu.get("aktiv", True):
+        aus.append(("aktiv", "an", "aus"))
+    a_e = [e.lower() for e in alt.get("empfaenger") or []]
+    n_e = [e.lower() for e in neu.get("empfaenger") or []]
+    if sorted(a_e) != sorted(n_e):
+        aus.append(("empfaenger", ", ".join(alt.get("empfaenger") or []), ", ".join(neu.get("empfaenger") or [])))
+    if (alt.get("relay") or "") != (neu.get("relay") or ""):
+        aus.append(("relay", alt.get("relay") or "", neu.get("relay") or ""))
+    weg = [q for q in alt.get("quellen") or [] if q not in (neu.get("quellen") or [])]
+    if weg:
+        aus.append(("quellen", ",".join(weg), ""))
+    return aus
+
+
+def _noch_in_warteschlange(absender: str, empfaenger: list[str], seit: float) -> bool | None:
+    """Liegt eine nach ``seit`` abgegebene Nachricht von ``absender`` an genau
+    diese Empfaenger noch in der Warteschlange? None = nicht feststellbar."""
+    try:
+        r = _lauf(["postqueue", "-j"], timeout=20)
+    except Exception:  # noqa: BLE001
+        return None
+    if r.returncode != 0:
+        return None
+    ziel = sorted(e.lower() for e in empfaenger)
+    for z in r.stdout.splitlines():
+        try:
+            d = json.loads(z)
+        except ValueError:
+            continue
+        if not isinstance(d, dict):
+            continue
+        an = sorted(str(e.get("address", "")).lower() for e in d.get("recipients") or [] if isinstance(e, dict))
+        if (str(d.get("sender", "")).lower() == absender.lower() and an == ziel
+                and float(d.get("arrival_time") or 0) >= int(seit)):
+            return True
+    return False
+
+
+def aenderung_melden(neu_teil: dict, wer: str = "", aufrufer: str = "") -> dict:
+    """VOR einer Aenderung am Versand aufrufen. ``neu_teil`` = die geaenderten
+    Felder im Format von ``konf()``. Antwort:
+    ``{"weiter": bool, "noetig": bool, "ok": bool, "code": …, "zugestellt": bool|None}``.
+    ``weiter`` False = Aenderung NICHT ausfuehren (Drosselung). Wirft nie."""
+    try:
+        return _aenderung_melden(neu_teil, wer, aufrufer)
+    except Exception as e:  # noqa: BLE001
+        return {"weiter": True, "noetig": True, "ok": False, "code": "abschied_fehler",
+                "fehler": _einzeilig(e, 200), "zugestellt": None}
+
+
+def _aenderung_melden(neu_teil: dict, wer: str, aufrufer: str) -> dict:
+    alt = konf()
+    neu = dict(alt, **neu_teil)
+    liste = aenderungen(alt, neu)
+    # Wer bisher nichts bekam, verliert nichts: Versand aus, kein Empfaenger,
+    # kein Mailserver – dann gibt es keine bisherigen Empfaenger zu warnen.
+    if not liste or not alt.get("aktiv", True) or not alt["empfaenger"] or not installiert():
+        return {"weiter": True, "noetig": False, "ok": True, "code": "", "zugestellt": None}
+    jetzt = time.time()
+    z = _zustand_lesen()
+    erlaubt, _ = _drossel(z, "aenderung", jetzt)
+    if not erlaubt:
+        # Abweisen statt still durchlassen: sonst schaltete man nach 20
+        # Mitteilungen unbemerkt ab – genau das, was diese Mail verhindern soll.
+        _zustand_schreiben(z)
+        return {"weiter": False, "noetig": True, "ok": False, "code": "aenderung_gedrosselt",
+                "zugestellt": None, "max": GRENZE_AENDERUNG}
+    sp = alt["sprache"]
+    keine = text("mvm.keine", "keine", sp)
+    zeilen = [text("mvm.aenderung_text", "{wer} hat die Einstellungen des E-Mail-Versands geändert. Diese Nachricht "
+                   "geht an die bisherigen Empfänger, bevor die Änderung wirkt:", sp,
+                   wer=_einzeilig(wer, 120) or "?"), ""]
+    for feld, a, n in liste:
+        if feld == "aktiv":
+            zeilen.append("- " + text("mvm.aenderung_aus", "Versand ausgeschaltet: es gehen keine Meldungen mehr "
+                                      "per E-Mail hinaus.", sp))
+        elif feld == "empfaenger":
+            zeilen.append("- " + text("mvm.aenderung_empfaenger", "Empfänger: {alt} → {neu}", sp,
+                                      alt=a or keine, neu=n or keine))
+        elif feld == "relay":
+            relay_keiner = text("mvm.relay_keiner", "keiner (direkte Zustellung)", sp)
+            zeilen.append("- " + text("mvm.aenderung_relay", "Weiterleitender Mailserver: {alt} → {neu}", sp,
+                                      alt=a or relay_keiner, neu=n or relay_keiner))
+        elif feld == "quellen":
+            zeilen.append("- " + text("mvm.aenderung_quellen", "Nicht mehr gemeldet: {liste}", sp,
+                                      liste=", ".join(quelle_name(q, sp) for q in a.split(","))))
+    zeilen += ["", text("mvm.aenderung_hinweis", "Melden Sie sich, wenn Sie diese Änderung nicht kennen. Den Namen "
+                        "hat die Anfrage angegeben; belegt ist der Aufrufer: {aufrufer}.", sp,
+                        aufrufer=_einzeilig(aufrufer, 200) or "?")]
+    fqdn = _fqdn()
+    absender = _absender_adresse(alt, fqdn)
+    m = nachricht("aenderung", text("mvm.aenderung_betreff", "E-Mail-Versand geändert", sp),
+                  "\n".join(zeilen), alt, fqdn)
+    r = _lauf([SENDMAIL, "-oi", "-f", absender, "--"] + alt["empfaenger"], timeout=60, eingabe=m.as_string())
+    ok = r.returncode == 0
+    eintrag = {"zeit": jetzt, "quelle": "aenderung", "betreff": _einzeilig(m["Subject"], 160), "ok": ok,
+               "fehler": "" if ok else _einzeilig(r.stderr or r.stdout, 300)}
+    z["letzte"] = ((z.get("letzte") or []) + [eintrag])[-20:]
+    _zustand_schreiben(z)
+    if not ok:
+        return {"weiter": True, "noetig": True, "ok": False, "code": "abschied_fehler",
+                "fehler": eintrag["fehler"], "zugestellt": False}
+    zugestellt = None
+    if any(f == "relay" for f, _, _ in liste):
+        # Postfix stellt aus der Warteschlange zu – nach dem Relay-Wechsel
+        # ginge die Mitteilung ueber den NEUEN Weg. Also warten, bis sie raus ist.
+        ende = time.time() + WARTE_RELAY_S
+        while True:
+            noch = _noch_in_warteschlange(absender, alt["empfaenger"], jetzt)
+            if noch is not True or time.time() >= ende:
+                break
+            time.sleep(1)
+        zugestellt = None if noch is None else not noch
+        if zugestellt is False:
+            return {"weiter": True, "noetig": True, "ok": False, "code": "abschied_wartet", "zugestellt": False}
+    return {"weiter": True, "noetig": True, "ok": True, "code": "abschied_gesendet", "zugestellt": zugestellt}
 
 
 def aktiv_setzen(an: bool) -> dict:

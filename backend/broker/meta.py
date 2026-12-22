@@ -128,6 +128,17 @@ def behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         return {"ok": False, "error": policy.MELDUNG_UNLESBAR % e}
 
 
+def _abschied_abgewiesen(mail_meldung, abschied: dict, by: str, op: str, audit_key: str, peer: str) -> dict:
+    """Aenderung am Mailversand abgewiesen, weil die Mitteilung an die bisherigen
+    Empfaenger gedrosselt ist – sonst schaltete man nach der Grenze unbemerkt ab."""
+    policy.audit(by, op, audit_key, "abgewiesen",
+                 detail="Mitteilung an bisherige Empfaenger gedrosselt", peer=peer)
+    n = int(abschied.get("max") or mail_meldung.GRENZE_AENDERUNG)
+    return mail_meldung.antwort(False, mail_meldung.Meldung(
+        "aenderung_gedrosselt", "Zu viele Änderungen am E-Mail-Versand in der letzten Stunde (höchstens %d) – "
+        "bitte später erneut versuchen" % n, n=n))
+
+
 def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
     args = args or {}
     by = str(args.get("by", ""))
@@ -602,6 +613,7 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         from backend import mail_meldung
         aktion = str(args.get("aktion", ""))
         audit_key = f"{op}:{aktion}"
+        abschied: dict = {}
         if aktion == "test":
             erg = mail_meldung.test()
             policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
@@ -612,6 +624,9 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         elif aktion == "aktiv":
             # Schalter "E-Mail-Versand einschalten" (wie "RDP erlauben", 2026-11-29);
             # nur ein echtes True schaltet ein – alles andere ist "aus".
+            abschied = mail_meldung.aenderung_melden({"aktiv": args.get("an") is True}, by, peer)
+            if not abschied.get("weiter"):
+                return _abschied_abgewiesen(mail_meldung, abschied, by, op, audit_key, peer)
             erg = mail_meldung.aktiv_setzen(args.get("an") is True)
         elif aktion == "sprache":
             # Nur Sprache und Markenname (beim Umschalten der Oberflaechensprache)
@@ -640,6 +655,12 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
             fehler = f1 or f2 or f3 or f4 or f5 or f6 or f7 or f8
             if fehler:
                 return mail_meldung.antwort(False, fehler)
+            # Letzte Mail an die bisherigen Empfaenger, BEVOR die Aenderung wirkt
+            # (Betreiberentscheid 2026-12-22, mail_meldung.aenderung_melden).
+            abschied = mail_meldung.aenderung_melden({"empfaenger": empf, "relay": relay, "quellen": quellen},
+                                                     by, peer)
+            if not abschied.get("weiter"):
+                return _abschied_abgewiesen(mail_meldung, abschied, by, op, audit_key, peer)
             mail_meldung._konf_schreiben({"MAIL_EMPFAENGER": ",".join(empf), "MAIL_RELAY": relay,
                                           "MAIL_QUELLEN": ",".join(quellen), "MAIL_ABSENDER": absender,
                                           "MAIL_ABSENDER_NAME": name, "MAIL_BETREFF": betreff,
@@ -654,8 +675,14 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         else:
             return mail_meldung.antwort(False, mail_meldung.Meldung(
                 "aktion_unbekannt", f"Unbekannte Aktion: {aktion}", wert=aktion[:40]))
+        detail = str(erg.get("meldung", ""))[:200]
+        if abschied.get("noetig"):
+            # Ergebnis der letzten Mail an die bisherigen Empfaenger: in Antwort UND Audit
+            erg["abschied"] = {"ok": bool(abschied.get("ok")), "code": str(abschied.get("code") or ""),
+                               "zugestellt": abschied.get("zugestellt")}
+            detail = ("%s; Mitteilung an bisherige Empfaenger: %s" % (detail, abschied.get("code") or "?"))[:300]
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
-                     detail=str(erg.get("meldung", ""))[:200],
+                     detail=detail,
                      info=str(erg.get("gespeichert", ""))[:300], peer=peer)
         return erg
     # Sicherheitsmeldung des Dienstes: nur feste Arten und wenige gekuerzte

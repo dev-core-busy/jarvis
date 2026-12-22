@@ -174,18 +174,24 @@ try:
                                           "relay": "relay.beispiel.de", "quellen": ["aide", "system"]})
     pruefe(mm._p(mm.BROKER_CONF).stat().st_mode & 0o777 == 0o644, "broker.conf behaelt ihre Rechte")
     pruefe(mm.konf()["absender"] == "" and mm.konf()["betreff"] == "", "leere Felder = zurueck auf die Vorgabe")
-    for feld, wert, text in (("empfaenger", "x y", "ungueltige Adresse"),
-                             ("absender", "kein-at", "ungueltiger Absender"),
-                             ("absender", "a@b.de -oQ/tmp", "Absender mit Option"),
-                             ("absender_name", "Name\nBcc: x@y.de", "Name mit Zeilenumbruch"),
-                             ("betreff", "B\rX-Kopf: 1", "Betreff mit Steuerzeichen"),
-                             ("betreff", "x" * 81, "Betreff zu lang")):
+    # Abgewiesen wird mit der KENNUNG der Eingabepruefung – nicht erst durch die
+    # zweite Schranke beim Schreiben (konf_zeile_pruefen wirft; ohne Kennung sieht
+    # die Oberflaeche nur "Fehlgeschlagen", und ein Wurf darf den Waechter nicht beenden).
+    for feld, wert, text, code in (("empfaenger", "x y", "ungueltige Adresse", "empfaenger_ungueltig"),
+                                   ("absender", "kein-at", "ungueltiger Absender", "absender_ungueltig"),
+                                   ("absender", "a@b.de -oQ/tmp", "Absender mit Option", "absender_ungueltig"),
+                                   ("absender_name", "Name\nBcc: x@y.de", "Name mit Zeilenumbruch", "steuerzeichen"),
+                                   ("betreff", "B\rX-Kopf: 1", "Betreff mit Steuerzeichen", "steuerzeichen"),
+                                   ("betreff", "x" * 81, "Betreff zu lang", "zu_lang")):
         args = {"aktion": "speichern", "empfaenger": "b@beispiel.de", "relay": "", "quellen": []}
         args[feld] = wert
         vorher = mm._p(mm.BROKER_CONF).read_text()
-        r = meta.behandeln("broker.mailversand", args)
-        pruefe(not r.get("ok") and mm._p(mm.BROKER_CONF).read_text() == vorher,
-               "%s abgewiesen, broker.conf unveraendert" % text)
+        try:
+            r = meta.behandeln("broker.mailversand", args)
+        except Exception as e:  # noqa: BLE001
+            r = {"ok": False, "wurf": repr(e)[:80]}
+        pruefe(not r.get("ok") and r.get("code") == code and mm._p(mm.BROKER_CONF).read_text() == vorher,
+               "%s abgewiesen (%s), broker.conf unveraendert%s" % (text, code, " – WURF " + r["wurf"] if "wurf" in r else ""))
 
     # ── 3. Postfix-Konfiguration ─────────────────────────────────────────────
     print("[3] Postfix")
@@ -688,6 +694,186 @@ try:
     t_fr = gesendet()[0]["eingabe"] if gesendet() else ""
     pruefe("Canal: Connexion" in t_fr and "Comptes concern" in t_fr and "Anmeldung" not in t_fr,
            "Sicherheitsmail FR: Kanal und Konten uebersetzt")
+
+    # ── 12. Letzte Mail an die bisherigen Empfaenger (2026-12-22) ────────────
+    # Ausschalten/Umleiten bleibt ohne Code, aber die BISHERIGEN Empfaenger
+    # erfahren es ueber den BISHERIGEN Weg, BEVOR die Aenderung wirkt.
+    print("[12] Letzte Mail an die bisherigen Empfaenger")
+    SCHNAPPSCHUSS = []      # broker.conf im Augenblick jedes sendmail-/postqueue-Aufrufs
+    QUEUE = {"zeilen": ""}  # Antwort von postqueue -j
+    SENDMAIL_RC = {"rc": 0}
+
+    def lauf_abschied(befehl, timeout=60, eingabe=None, umgebung=None):
+        if befehl[0] in (mm.SENDMAIL, "postqueue"):
+            SCHNAPPSCHUSS.append((befehl[0], mm._p(mm.BROKER_CONF).read_text(encoding="utf-8")))
+        if befehl[0] == mm.SENDMAIL:
+            AUFRUFE.append({"befehl": list(befehl), "eingabe": eingabe})
+            return Erg(SENDMAIL_RC["rc"], "", "" if SENDMAIL_RC["rc"] == 0 else "relay kaputt")
+        if befehl[:2] == ["postqueue", "-j"]:
+            return Erg(0, QUEUE["zeilen"])
+        return lauf_attrappe(befehl, timeout, eingabe, umgebung)
+
+    mm._lauf = lauf_abschied
+    mm.WARTE_RELAY_S = 0
+
+    def koerper(eingabe):
+        """Inhalt der Mail DEKODIERT (Umlaute kommen als quoted-printable/base64)."""
+        import email
+        import email.policy
+        try:
+            return email.message_from_string(eingabe or "", policy=email.policy.default).get_content()
+        except Exception:  # noqa: BLE001
+            return ""
+    GRUND = ("MAIL_EMPFAENGER=a@beispiel.de,c@beispiel.de\nMAIL_RELAY=relay.beispiel.de:25\n"
+             "MAIL_QUELLEN=ueberwachung,aide,sicherheit,system\nMAIL_AKTIV=1\n")
+
+    def neu_start():
+        konf_setzen(GRUND)
+        mm._p(mm.ZUSTAND).unlink(missing_ok=True)
+        AUFRUFE.clear()
+        SCHNAPPSCHUSS.clear()
+        AUDIT.clear()
+        QUEUE["zeilen"] = ""
+        SENDMAIL_RC["rc"] = 0
+
+    def speichern(**w):
+        args = {"aktion": "speichern", "empfaenger": "a@beispiel.de,c@beispiel.de",
+                "relay": "relay.beispiel.de:25", "quellen": list(mm.QUELLEN), "by": "admin"}
+        args.update(w)
+        return meta.behandeln("broker.mailversand", args, peer="pid=4711 einheit=jarvis.service")
+
+    # Positivkontrolle: das Zeitverhalten der Attrappe sieht den Stand VOR dem Schreiben
+    neu_start()
+    r = meta.behandeln("broker.mailversand", {"aktion": "aktiv", "an": False, "by": "admin"},
+                       peer="pid=4711 einheit=jarvis.service")
+    if not (r.get("ok") and "MAIL_AKTIV=0" in mm._p(mm.BROKER_CONF).read_text()):
+        abbruch("Ausschalten ueber den Broker-Weg wirkt im Sandkasten nicht: %s" % r)
+    pruefe(len(gesendet()) == 1, "Ausschalten: genau eine Mitteilung geht an sendmail")
+    m = gesendet()[0] if gesendet() else {"befehl": [], "eingabe": ""}
+    pruefe(m["befehl"][-2:] == ["a@beispiel.de", "c@beispiel.de"] and "--" in m["befehl"],
+           "Ausschalten: Mitteilung an ALLE bisherigen Empfaenger (hinter '--')")
+    pruefe(any(b == mm.SENDMAIL and "MAIL_AKTIV=1" in k for b, k in SCHNAPPSCHUSS),
+           "Ausschalten: die Mitteilung geht hinaus, BEVOR MAIL_AKTIV=0 in broker.conf steht")
+    pruefe("Versand ausgeschaltet" in koerper(m["eingabe"]) and "admin" in koerper(m["eingabe"]),
+           "Ausschalten: Mitteilung nennt die Aenderung und den angegebenen Namen")
+    pruefe("einheit=jarvis.service" in koerper(m["eingabe"]), "Ausschalten: Mitteilung nennt den Aufrufer (Herkunft vom Broker)")
+    pruefe("X-Jarvis-Quelle: aenderung" in m["eingabe"], "Mitteilung als eigene Art gekennzeichnet")
+    pruefe(isinstance(r.get("abschied"), dict) and r["abschied"].get("ok") is True
+           and r["abschied"].get("code") == "abschied_gesendet", "Antwort traegt das Ergebnis der Mitteilung")
+    pruefe(any("abschied_gesendet" in str(kw.get("detail", "")) for _, kw in AUDIT),
+           "Audit nennt das Ergebnis der Mitteilung")
+
+    # Einschalten und Speichern ohne Aenderung: keine Mitteilung
+    AUFRUFE.clear()
+    r = meta.behandeln("broker.mailversand", {"aktion": "aktiv", "an": True, "by": "admin"})
+    pruefe(r.get("ok") and not gesendet() and "abschied" not in r, "Einschalten: keine Mitteilung")
+    neu_start()
+    r = speichern()
+    pruefe(r.get("ok") and not gesendet() and "abschied" not in r, "Speichern ohne Aenderung: keine Mitteilung")
+    r = speichern(absender="meldung@beispiel.de", betreff="[X]", empfaenger="C@beispiel.de, a@beispiel.de")
+    pruefe(r.get("ok") and not gesendet(),
+           "Absender/Betreff/Reihenfolge und Gross-/Kleinschreibung der Empfaenger: keine Mitteilung")
+
+    # Empfaenger umleiten
+    neu_start()
+    r = speichern(empfaenger="angreifer@beispiel.de")
+    m = gesendet()[0] if gesendet() else {"befehl": [], "eingabe": ""}
+    pruefe(len(gesendet()) == 1 and m["befehl"][-2:] == ["a@beispiel.de", "c@beispiel.de"]
+           and "angreifer@beispiel.de" not in m["befehl"], "Umleiten: Mitteilung an die BISHERIGEN, nicht die neuen")
+    pruefe("angreifer@beispiel.de" in koerper(m["eingabe"]) and "a@beispiel.de, c@beispiel.de" in koerper(m["eingabe"]),
+           "Umleiten: Mitteilung nennt alt und neu")
+    pruefe(any(b == mm.SENDMAIL and "MAIL_EMPFAENGER=a@beispiel.de,c@beispiel.de" in k for b, k in SCHNAPPSCHUSS),
+           "Umleiten: Mitteilung geht hinaus, BEVOR die neuen Empfaenger gespeichert sind")
+    pruefe(r.get("ok") and mm.konf()["empfaenger"] == ["angreifer@beispiel.de"], "Umleiten: Aenderung wirkt danach")
+
+    # Alle Empfaenger entfernen
+    neu_start()
+    r = speichern(empfaenger="")
+    pruefe(len(gesendet()) == 1 and r.get("ok") and mm.konf()["empfaenger"] == [],
+           "Empfaenger leeren: Mitteilung, dann gespeichert")
+
+    # Meldungsart abwaehlen
+    neu_start()
+    r = speichern(quellen=["ueberwachung", "system"])
+    m = gesendet()[0] if gesendet() else {"befehl": [], "eingabe": ""}
+    pruefe(len(gesendet()) == 1 and "Integritätsprüfung (AIDE)" in koerper(m["eingabe"])
+           and "Sicherheitsverletzung" in koerper(m["eingabe"]), "Meldungsart abwaehlen: Mitteilung nennt die abgewaehlten Arten")
+    # Die Mitteilung haengt NICHT an den Quellen: auch ohne aide/sicherheit geht sie
+    konf_setzen("MAIL_EMPFAENGER=a@beispiel.de\nMAIL_QUELLEN=system\n")
+    AUFRUFE.clear()
+    speichern(empfaenger="a@beispiel.de", quellen=[])
+    pruefe(len(gesendet()) == 1, "Mitteilung geht auch, wenn nur noch eine Art an war (eigene Art, keine Quelle)")
+
+    # Relay wechseln: warten, bis die Mitteilung die Warteschlange verlassen hat
+    neu_start()
+    r = speichern(relay="boese.beispiel.de")
+    pruefe(any(b == "postqueue" and "MAIL_RELAY=relay.beispiel.de:25" in k for b, k in SCHNAPPSCHUSS),
+           "Relay-Wechsel: Warteschlange wird VOR dem Schreiben des neuen Relays geprueft")
+    pruefe(r.get("ok") and r.get("abschied", {}).get("zugestellt") is True and r["abschied"].get("ok") is True,
+           "Relay-Wechsel: Mitteilung hat die Warteschlange verlassen -> zugestellt")
+    pruefe("boese.beispiel.de:25" in koerper(gesendet()[0]["eingabe"] if gesendet() else ""),
+           "Relay-Wechsel: Mitteilung nennt das neue Relay")
+    neu_start()
+    QUEUE["zeilen"] = json.dumps({"queue_id": "ABC", "sender": "jarvis@probe.beispiel.de",
+                                  "arrival_time": int(__import__("time").time()) + 1,
+                                  "recipients": [{"address": "a@beispiel.de"}, {"address": "c@beispiel.de"}]}) + "\n"
+    r = speichern(relay="boese.beispiel.de")
+    pruefe(r.get("ok") and r.get("abschied", {}).get("code") == "abschied_wartet"
+           and r["abschied"].get("ok") is False and mm.konf()["relay"] == "boese.beispiel.de:25",
+           "Relay-Wechsel, Mitteilung haengt noch: Aenderung wirkt, Antwort meldet abschied_wartet")
+    neu_start()
+    QUEUE["zeilen"] = json.dumps({"queue_id": "ALT", "sender": "jarvis@probe.beispiel.de", "arrival_time": 1000,
+                                  "recipients": [{"address": "a@beispiel.de"}, {"address": "c@beispiel.de"}]}) + "\n"
+    r = speichern(relay="boese.beispiel.de")
+    pruefe(r.get("abschied", {}).get("zugestellt") is True, "Relay-Wechsel: eine AELTERE Nachricht in der Warteschlange zaehlt nicht")
+
+    # Mitteilung scheitert: Aenderung wirkt trotzdem (sonst nie reparierbar), Antwort sagt es
+    neu_start()
+    SENDMAIL_RC["rc"] = 75
+    r = speichern(empfaenger="b@beispiel.de")
+    pruefe(r.get("ok") and mm.konf()["empfaenger"] == ["b@beispiel.de"]
+           and r.get("abschied", {}).get("code") == "abschied_fehler" and r["abschied"].get("ok") is False,
+           "Mitteilung scheitert: Aenderung wirkt, Antwort meldet abschied_fehler")
+    pruefe(any("abschied_fehler" in str(kw.get("detail", "")) for _, kw in AUDIT), "… und das Audit auch")
+
+    # Wer bisher nichts bekam, wird nicht benachrichtigt
+    for text, grund in (("Versand schon aus", GRUND.replace("MAIL_AKTIV=1", "MAIL_AKTIV=0")),
+                        ("kein Empfaenger", "MAIL_EMPFAENGER=\n")):
+        konf_setzen(grund)
+        AUFRUFE.clear()
+        r = speichern(empfaenger="b@beispiel.de")
+        pruefe(r.get("ok") and not gesendet(), "%s: keine Mitteilung" % text)
+
+    # Drosselung: darueber wird ABGEWIESEN, nicht still durchgelassen
+    neu_start()
+    for i in range(mm.GRENZE_AENDERUNG):
+        speichern(empfaenger="x%d@beispiel.de" % i)
+        konf_setzen(GRUND)
+    n_vorher = len(gesendet())
+    vorher = mm._p(mm.BROKER_CONF).read_text()
+    r = meta.behandeln("broker.mailversand", {"aktion": "aktiv", "an": False, "by": "admin"})
+    pruefe(n_vorher == mm.GRENZE_AENDERUNG, "Drosselung: bis zur Grenze geht je Aenderung eine Mitteilung")
+    pruefe(not r.get("ok") and r.get("code") == "aenderung_gedrosselt"
+           and mm._p(mm.BROKER_CONF).read_text() == vorher and len(gesendet()) == n_vorher,
+           "Drosselung: darueber Ausschalten ABGEWIESEN, broker.conf unveraendert")
+    r = speichern(empfaenger="angreifer@beispiel.de")
+    pruefe(not r.get("ok") and mm._p(mm.BROKER_CONF).read_text() == vorher,
+           "Drosselung: darueber auch Umleiten abgewiesen")
+    pruefe(any(a[3] == "abgewiesen" for a, _ in AUDIT if len(a) > 3), "Drosselung: Abweisung im Audit")
+
+    # Oberflaeche und Endpunkt reichen das Ergebnis durch
+    mainsrc = (REPO / "backend" / "main.py").read_text(encoding="utf-8")
+    ep = mainsrc.split("async def broker_mailversand(request", 1)
+    ep = ep[1].split("\n@app.", 1)[0] if len(ep) == 2 else ""
+    pruefe('"abschied": res.get("abschied")' in ep, "Endpunkt reicht das Ergebnis der Mitteilung durch")
+    i18n = (REPO / "frontend" / "js" / "i18n.js").read_text(encoding="utf-8")
+    fehlt = [k for k in ("mvm.aenderung_betreff", "mvm.aenderung_text", "mvm.aenderung_aus", "mvm.aenderung_empfaenger",
+                         "mvm.aenderung_relay", "mvm.aenderung_quellen", "mvm.aenderung_hinweis", "mvm.q_aenderung",
+                         "mv.m_aenderung_gedrosselt", "mv.abschied_ok", "mv.abschied_fehler", "mv.abschied_wartet")
+             if i18n.count("'%s'" % k) != 2]
+    pruefe(not fehlt, "Texte in DE und EN (%s)" % (", ".join(fehlt) or "alle da"))
+    mm._lauf = lauf_attrappe
+    konf_setzen("MAIL_EMPFAENGER=a@beispiel.de\n")
 
     # ── 9. Ausrollen auf andere Server ohne Handarbeit ───────────────────────
     print("[9] Automatik")

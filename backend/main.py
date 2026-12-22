@@ -12947,6 +12947,8 @@ async def broker_mailversand(request: Request, user: str = Depends(require_local
                          "code": str(res.get("code") or "")[:60],
                          "werte": res.get("werte") if isinstance(res.get("werte"), dict) else {},
                          "schritte": res.get("schritte") or [],
+                         # Ergebnis der letzten Mail an die bisherigen Empfaenger (nur bei Ausschalten/Umleiten)
+                         "abschied": res.get("abschied") if isinstance(res.get("abschied"), dict) else None,
                          "gespeichert": res.get("gespeichert")},
                         status_code=200 if res.get("ok") else 409)
 

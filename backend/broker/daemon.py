@@ -58,7 +58,8 @@ Meta-Operationen (Admin-UI), Regeln in backend/broker/meta.py:
 - broker.erweiterung    – {aktion: einrichten|aus, basis, jira, nachweis}; einrichten nur mit Freigabe-Code
 - broker.erweiterung_bauen – {marke, akzent, symbole}: signiertes Paket bauen, nur vom Dienst (erweiterung.py)
 - broker.mailversand_status – E-Mail-Versand: Postfix, Empfaenger, Relay, Quellen
-- broker.mailversand     – {aktion: einrichten|speichern|test, …}; ohne Freigabe-Code
+- broker.mailversand     – {aktion: einrichten|speichern|test|aktiv|sprache, …}; ohne Freigabe-Code,
+                          Ausschalten/Umleiten erst nach einer Mail an die bisherigen Empfaenger
 - broker.mail_melden     – {art, benutzer, kanal, muster, ip, anzahl}: Sicherheitsmeldung
 
 Start (seit 2026-09-29, Befund K1): aus der root-eigenen Kopie mit dem

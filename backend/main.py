@@ -10976,6 +10976,7 @@ EMAIL_FORM_RUMPF_MAX = 1024 * 1024
 class _RumpfZuGross(HTTPException):
     """413 aus ``_rumpf_gedeckelt`` – eigene Klasse, damit Endpunkte mit
     ``except Exception`` sie gezielt durchreichen statt "Ungueltiger Rumpf"."""
+    pass  # Waechter entfernen Docstrings vor dem Einlesen – ohne Rumpf braeche das
 
 
 async def _rumpf_gedeckelt(req: Request, grenze: int) -> bytes:

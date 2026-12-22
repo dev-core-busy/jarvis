@@ -126,7 +126,11 @@ class Anfrage:
         self.headers = {"content-length": "0" if rumpf is None else str(len(json.dumps(rumpf)))}
 
 
-async def _json_objekt(req):
+class _RumpfZuGross(Exception):
+    """Wie main._RumpfZuGross (413) – kommt hier nicht vor."""
+
+
+async def _json_objekt(req, grenze=None):
     return dict(req.rumpf or {})
 
 
@@ -316,6 +320,7 @@ NS = {
     "Request": Anfrage, "JSONResponse": JSONResponse, "Depends": lambda f=None: None,
     "require_email_access": None, "require_sap_access": None, "require_vemas_access": None,
     "_json_objekt": _json_objekt, "_email_skill_hinweis": lambda: None,
+    "_RumpfZuGross": _RumpfZuGross, "EMAIL_FORM_RUMPF_MAX": 1024 * 1024,
     "_is_admin_user": lambda u: u in ADMINS, "_sicherheits_log": _Slog,
     "_sap_test_antwort": _sap_test_antwort, "_anmelde_drossel": DR,
 }

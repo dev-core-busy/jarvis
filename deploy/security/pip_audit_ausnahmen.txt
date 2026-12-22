@@ -15,3 +15,20 @@
 CVE-2026-112940     2027-01-31  # filelock – ReadWriteLock (SQLite) oeffnet die DB per Name neu; nicht benutzt
 CVE-2026-112913     2027-01-31  # filelock – ReadWriteLock und SQLite-Beidateien, nur Windows
 CVE-2026-112907     2027-01-31  # filelock – Oplock auf SoftFileLock-Marker, nur Windows
+#
+# ── pillow 13.0.0 (Stand 2026-12-22) ─────────────────────────────────────────
+# GHSA-rr9w-vmjp-9cg9: ImageMath prueft bei Ganzzahl-Division/-Rest nur auf 0,
+# nicht auf INT32_MIN / -1 – der Prozess stirbt an einer Divisionsausnahme.
+# Noch keine behobene Fassung (13.0.0 ist die neueste; 13.1.0 geplant fuer
+# 2027-01-02, vgl. requirements.txt). Jarvis ruft ImageMath nirgends auf; ein vom
+# Agenten erzeugtes Skript koennte nur seinen eigenen Prozess beenden.
+CVE-2026-137940     2027-01-15  # pillow – ImageMath INT32_MIN/-1 (Absturz); ImageMath nicht benutzt, kein Fix veroeffentlicht
+#
+# ── transformers 5.21.1 (Stand 2026-12-22) ───────────────────────────────────
+# GHSA-p9cj-vqc4-6qf6: der Befehl "transformers serve" setzt die Modell-Bindung
+# (force_model) an /load_model und /v1/audio/transcriptions nicht durch. Behoben
+# ab 5.25.0 – nicht hebbar: gliner 0.2.30 (neueste, Skill anonymisierer) verlangt
+# transformers <5.23.0. Jarvis startet "transformers serve" nirgends (Repo
+# durchsucht; auf ECHT kein solcher Prozess, kein zusaetzlicher Port). Heben,
+# sobald gliner >=5.25 zulaesst (deploy/lock_erneuern.py + --skill anonymisierer).
+CVE-2026-145808     2027-01-31  # transformers – serve-Befehl laedt beliebige Modelle; serve nicht benutzt, gliner sperrt 5.25

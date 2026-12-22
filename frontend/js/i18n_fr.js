@@ -5125,6 +5125,7 @@ _I18N.fr = {
     "pkg.kenn_on_unklar": "impossible à déterminer",
     "pkg.kenn_on_ungeprueft": "non vérifié ici",
     "pkg.kenn_l_debian": "Tracker Debian",
+    "pkg.quellen": "Sources :",
     "pkg.kenn_laeuft": "noyau en cours d'exécution",
     "pkg.kenn_inst": "installé",
     "pkg.kenn_online": "En ligne (OSV)",

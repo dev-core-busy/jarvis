@@ -119,6 +119,37 @@ internal sealed class SettingsWindow : Form
     private readonly Button _testButton;
     private readonly Label _status;
 
+    /// <summary>Fragt den Server nach der Firmenkonto-Anmeldung (IdP) – fuer die
+    /// EINGETRAGENE Adresse, nicht die laufende. Eingespritzt wie der Tester.</summary>
+    private readonly Func<string, CancellationToken, Task<IdpStatus>>? _idpAbfrage;
+
+    /// <summary>„Mit Firmenkonto anmelden (SSO)" – nur sichtbar, wenn der Server
+    /// den IdP anbietet (gemeldet 2026-12-22: in den Einstellungen fehlte der
+    /// Weg, man kam nur ueber die Anmeldemaske daran). Aussehen wie in der
+    /// Anmeldemaske (`LoginWindow`, Hausfarbe, 2026-12-15).</summary>
+    private readonly Button _idpKnopf;
+
+    /// <summary>Klappt Benutzername/Kennwort auf, wenn der Server sie als Notweg
+    /// fuehrt (<c>ad_modus = fallback</c>) – wie in der Anmeldemaske.</summary>
+    private readonly LinkLabel _kennwortZeigen = new() { AutoSize = true, Visible = false };
+
+    private readonly Label _benutzerLabel;
+    private readonly Label _kennwortLabel;
+    private readonly TableLayoutPanel _layout;
+    private readonly Control _kopf;
+    private readonly Control _knoepfe;
+
+    /// <summary>Adresse, fuer die <see cref="_idpStand"/> gilt.</summary>
+    private string _idpFuer = string.Empty;
+    private IdpStatus _idpStand = IdpStatus.Aus;
+    /// <summary>Hat der Benutzer den Notweg aufgeklappt? Bleibt fuer den Dialog.</summary>
+    private bool _kennwortAufgeklappt;
+    private CancellationTokenSource? _idpCts;
+
+    /// <summary>Wahr: der Benutzer hat den SSO-Knopf gedrueckt – der Aufrufer
+    /// speichert und meldet danach ueber das Firmenkonto an.</summary>
+    public bool Firmenkonto { get; private set; }
+
     /// <summary>Der Stand beim Oeffnen. Traegt die Felder, die der Dialog NICHT
     /// zeigt (Marke, Akzent, zuletzt benutzter Benutzername) – sie werden beim
     /// Speichern durchgereicht statt neu erzeugt.</summary>
@@ -139,9 +170,11 @@ internal sealed class SettingsWindow : Form
     public string Kennwort { get; private set; } = string.Empty;
 
     public SettingsWindow(AppSettings current,
-                          Func<AppSettings, string, string, CancellationToken, Task<string>> tester)
+                          Func<AppSettings, string, string, CancellationToken, Task<string>> tester,
+                          Func<string, CancellationToken, Task<IdpStatus>>? idpAbfrage = null)
     {
         _tester = tester;
+        _idpAbfrage = idpAbfrage;
         _ausgang = current;
 
         // Die Marke steht im Titel – sie kommt aus der settings.json, also aus
@@ -222,6 +255,43 @@ internal sealed class SettingsWindow : Form
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         AddRow(layout, Texte.Serveradresse, _endpoint);
+
+        // ── Firmenkonto (SSO) ───────────────────────────────────────────────
+        // ⚠ ERST UNSICHTBAR: ob es den Knopf gibt, sagt nur der Server
+        //    (`/api/login/oidc/status`). Er erscheint, sobald die Antwort da
+        //    ist – nach dem Oeffnen und nach jeder geaenderten Adresse. Ohne
+        //    IdP sieht der Dialog aus wie vorher (wie die Anmeldemaske).
+        var akzent = Marken.AkzentFarbe(current.Akzent);
+        if (akzent == SystemColors.ControlText) { akzent = SystemColors.Highlight; }
+        _idpKnopf = new Button
+        {
+            Text = Texte.IdpKnopf, AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(110, 28),
+            Padding = new Padding(14, 0, 14, 0),
+            Anchor = AnchorStyles.Left,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = akzent,
+            ForeColor = Marken.SchriftAuf(akzent),
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+            Cursor = Cursors.Hand,
+            UseVisualStyleBackColor = false,
+            DialogResult = DialogResult.None,
+            Visible = false,
+        };
+        _idpKnopf.FlatAppearance.BorderSize = 0;
+        _idpKnopf.FlatAppearance.MouseOverBackColor = ControlPaint.Dark(akzent, 0.08f);
+        _idpKnopf.FlatAppearance.MouseDownBackColor = ControlPaint.Dark(akzent, 0.18f);
+        _idpKnopf.Click += OnFirmenkonto;
+        AddRow(layout, string.Empty, _idpKnopf);
+        _kennwortZeigen.Text = Texte.IdpKennwortZeigen;
+        _kennwortZeigen.LinkClicked += (_, _) =>
+        {
+            _kennwortAufgeklappt = true;
+            IdpAnzeigen();
+            (_benutzer.Text.Length > 0 ? _kennwort : _benutzer).Focus();
+        };
+        AddRow(layout, string.Empty, _kennwortZeigen);
         // ⚠ DIE ZUGANGSDATEN GEHOEREN HIERHER (Vorgabe 2026-09-09, zweite
         // Aufforderung). Ein Benutzer, der sein Kennwort geaendert hat oder
         // sich als jemand anders anmelden will, sucht sie in den
@@ -229,7 +299,9 @@ internal sealed class SettingsWindow : Form
         // erscheint. Die Anmeldemaske bleibt fuer den Fall, dass die Sitzung
         // waehrend der Arbeit ablaeuft.
         AddRow(layout, Texte.Benutzername, _benutzer);
+        _benutzerLabel = Beschriftung(layout, Texte.Benutzername);
         AddRow(layout, Texte.Kennwort, _kennwort);
+        _kennwortLabel = Beschriftung(layout, Texte.Kennwort);
         AddRow(layout, Texte.Sprache, _sprache);
         AddRow(layout, Texte.Zeitlimit, _timeout);
         AddRow(layout, Texte.Ziehschwelle, _dragThreshold);
@@ -321,6 +393,10 @@ internal sealed class SettingsWindow : Form
         Controls.Add(kopf);
         Controls.Add(_status);
 
+        _layout = layout;
+        _kopf = kopf;
+        _knoepfe = buttons;
+
         // ⚠ ZULETZT: erst jetzt steht fest, wie hoch der Inhalt wirklich ist.
         HoeheAnInhaltBinden(layout, kopf, buttons);
 
@@ -328,6 +404,92 @@ internal sealed class SettingsWindow : Form
         CancelButton = cancel;
 
         Populate(current);
+
+        // Den Server erst fragen, wenn das Fenster steht (der Dialog oeffnet
+        // sofort, auch ohne Netz), und erneut, sobald die Adresse geaendert
+        // wurde.
+        Shown += (_, _) => _ = IdpAbfragenAsync();
+        _endpoint.Leave += (_, _) => _ = IdpAbfragenAsync();
+    }
+
+    /// <summary>Holt den IdP-Stand fuer die eingetragene Adresse und zeigt ihn an.
+    /// Jeder Fehler heisst „kein Firmenkonto" (wie <c>IdpStatusAsync</c>).</summary>
+    private async Task IdpAbfragenAsync()
+    {
+        if (_idpAbfrage is null || IsDisposed)
+        {
+            return;
+        }
+        string basis = EndpointResolver.Basis(_endpoint.Text);
+        if (string.Equals(basis, _idpFuer, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+        _idpFuer = basis;
+        _idpCts?.Cancel();
+        _idpCts?.Dispose();
+        _idpCts = new CancellationTokenSource();
+        CancellationToken ct = _idpCts.Token;
+
+        IdpStatus stand = IdpStatus.Aus;
+        if (basis.Length > 0)
+        {
+            try
+            {
+                stand = await _idpAbfrage(basis, ct).ConfigureAwait(true);
+            }
+            catch (Exception)
+            {
+                stand = IdpStatus.Aus;
+            }
+        }
+        // Eine ueberholte Antwort (Adresse inzwischen wieder geaendert) zaehlt nicht.
+        if (ct.IsCancellationRequested || IsDisposed)
+        {
+            return;
+        }
+        _idpStand = stand;
+        IdpAnzeigen();
+    }
+
+    /// <summary>Knopf und Kennwortzeilen nach dem Stand des Servers.
+    ///
+    /// ⚠ VORRANG UND SICHTBARKEIT KOMMEN VOM SERVER (Einstellungen → IdP):
+    /// ohne IdP kein Knopf; <c>zusaetzlich</c> = Knopf UND Kennwortzeilen;
+    /// sonst (<c>fallback</c>, Vorgabe) = Knopf, Kennwortzeilen eingeklappt
+    /// hinter dem Link – dieselbe Regel wie in der Anmeldemaske
+    /// (<c>IdpStatus.KennwortEingeklappt</c>). Ein schon eingetippter
+    /// Benutzername oder ein aufgeklappter Notweg bleibt offen.</summary>
+    private void IdpAnzeigen()
+    {
+        bool mitIdp = _idpStand.Aktiv;
+        bool eingeklappt = mitIdp && _idpStand.KennwortEingeklappt
+                           && !_kennwortAufgeklappt && _kennwort.Text.Length == 0;
+        _layout.SuspendLayout();
+        _idpKnopf.Visible = mitIdp;
+        _kennwortZeigen.Visible = eingeklappt;
+        _benutzerLabel.Visible = !eingeklappt;
+        _benutzer.Visible = !eingeklappt;
+        _kennwortLabel.Visible = !eingeklappt;
+        _kennwort.Visible = !eingeklappt;
+        _layout.ResumeLayout(true);
+        HoeheAnInhaltBinden(_layout, _kopf, _knoepfe);
+    }
+
+    /// <summary>SSO-Knopf: Einstellungen pruefen, schliessen, der Aufrufer
+    /// speichert und startet die Firmenkonto-Anmeldung im Systembrowser.
+    /// Ein eingetipptes Kennwort wird dabei NICHT benutzt.</summary>
+    private void OnFirmenkonto(object? sender, EventArgs e)
+    {
+        if (BuildSettings() is not { } settings)
+        {
+            return;
+        }
+        Kennwort = string.Empty;
+        Firmenkonto = true;
+        Result = settings;
+        DialogResult = DialogResult.OK;
+        Close();
     }
 
     private void Populate(AppSettings s)
@@ -579,6 +741,9 @@ internal sealed class SettingsWindow : Form
         _testCts?.Cancel();
         _testCts?.Dispose();
         _testCts = null;
+        _idpCts?.Cancel();
+        _idpCts?.Dispose();
+        _idpCts = null;
 
         base.OnFormClosed(e);
     }
@@ -683,6 +848,14 @@ internal sealed class SettingsWindow : Form
         layout.Controls.Add(label, 0, zeile);
         layout.Controls.Add(editor, 1, zeile);
     }
+
+    /// <summary>Die Beschriftung mit diesem Text – zum Ein-/Ausklappen der
+    /// Kennwortzeilen (<see cref="IdpAnzeigen"/>).
+    ///
+    /// ⚠ NICHT ueber `GetControlFromPosition`: das kennt erst nach dem Layout
+    /// eine Zelle und ueberspringt unsichtbare Elemente.</summary>
+    private static Label Beschriftung(TableLayoutPanel layout, string text) =>
+        layout.Controls.OfType<Label>().Last(l => l.Text == text);
 
     /// <summary>Sperrt die Durchreich-Taste, sobald eine Gestentaste gilt.
     ///

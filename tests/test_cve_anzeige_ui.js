@@ -449,6 +449,41 @@ check(titelVon(api.kevKopf([Object.assign({}, pA, { quelle: 'x"<y' })])).indexOf
       && /x&quot;&lt;y/.test(api.kevKopf([Object.assign({}, pA, { quelle: 'x"<y' })])),
       'Kopfzeile: Tooltip ist maskiert');
 
+// ── Quellen dauerhaft (gemeldet 2026-12-22) ─────────────────────────────────
+// Vorher standen Debian-Tracker/NVD/OSV nur im Kasten einer GESUCHTEN Kennung.
+// Gemessen: (a) die Zeile liefert genau die drei Startseiten, in neuem Tab;
+// (b) zeichnen() ruft sie OHNE Bedingung – kein if/?:/&&/|| darueber.
+check(!!funktionen.quellenLinks && !!funktionen.neuerTab,
+      'Positivkontrolle: quellenLinks und neuerTab wurden geschnitten');
+let ql = '';
+try {
+    ql = new Function(prolog + funktionen.esc + '\n' + funktionen.neuerTab + '\n'
+        + funktionen.quellenLinks + '\nreturn quellenLinks();')();
+} catch (e) { ql = 'WURF: ' + e.message; }
+const qlZiele = [];
+ql.replace(/href="([^"]*)"/g, function (_, u) { qlZiele.push(u); return _; });
+check(JSON.stringify(qlZiele) === JSON.stringify(['https://security-tracker.debian.org/tracker/',
+                                                  'https://nvd.nist.gov/', 'https://osv.dev/']),
+      'Quellenzeile: genau die drei Startseiten (Debian-Tracker, NVD, OSV)', qlZiele.join(' '));
+check((ql.match(/target="_blank" rel="noopener noreferrer"/g) || []).length === 3,
+      'Quellenzeile: jeder Link im neuen Tab, ohne Opener', ql.slice(0, 200));
+check(/class="jv-pkg-quellen"/.test(ql), 'Quellenzeile traegt ihre Klasse (Abstand/Farbe in theme.css)');
+let qlAufrufe = 0, qlBedingt = 0;
+(function lauf(k, oben) {
+    if (!k || typeof k.type !== 'string') return;
+    if (k.type === 'CallExpression' && k.callee && k.callee.name === 'quellenLinks') {
+        qlAufrufe++;
+        if (oben.some(function (t) { return /^(IfStatement|ConditionalExpression|LogicalExpression)$/.test(t); })) qlBedingt++;
+    }
+    const weiter = oben.concat([k.type]);
+    for (const w of Object.values(k)) {
+        if (Array.isArray(w)) w.forEach(function (x) { lauf(x, weiter); });
+        else if (w && typeof w.type === 'string') lauf(w, weiter);
+    }
+})(acorn.parse(funktionen.zeichnen, { ecmaVersion: 'latest' }), []);
+check(qlAufrufe === 1 && qlBedingt === 0,
+      'zeichnen() zeigt die Quellenzeile immer (ein Aufruf, ohne Bedingung)', qlAufrufe + '/' + qlBedingt);
+
 fertig();
 console.log('\n' + ok + ' OK, ' + fail + ' FAIL');
 process.exit(fail ? 1 : 0);

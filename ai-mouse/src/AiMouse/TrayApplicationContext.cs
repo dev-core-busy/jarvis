@@ -350,6 +350,47 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
+    /// <summary>Firmenkonto-Anmeldung aus dem Einstellungsdialog. Scheitert sie,
+    /// oeffnet sich die Anmeldemaske mit dem Grund und offenem Notweg – genau
+    /// wie nach einem Fehlschlag aus der Maske selbst.</summary>
+    private async Task FirmenkontoNachEinstellungenAsync()
+    {
+        try
+        {
+            await FirmenkontoAnmeldenAsync(CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (VisionException ex)
+        {
+            try
+            {
+                await MaskeAnmeldenAsync(CancellationToken.None, ex.Message, kennwortOffen: true)
+                    .ConfigureAwait(true);
+            }
+            catch (Exception ex2)
+            {
+                ShowTrayError(ex2.Message);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowTrayError(ex.Message);
+        }
+    }
+
+    /// <summary>IdP-Stand fuer eine im Einstellungsdialog EINGETRAGENE Adresse.
+    /// Gleiche Adresse = laufender Client; sonst ein Wegwerf-Client, der nur
+    /// den oeffentlichen Status-Endpunkt fragt (keine Sitzung, kein Token).</summary>
+    private async Task<IdpStatus> IdpStatusFuerAsync(string basis, CancellationToken ct)
+    {
+        if (string.Equals(basis, EndpointResolver.Basis(_settings.Endpoint),
+                          StringComparison.OrdinalIgnoreCase))
+        {
+            return await _client.IdpStatusAsync(ct).ConfigureAwait(true);
+        }
+        using var probe = new JarvisClient(new AppSettings { Endpoint = basis });
+        return await probe.IdpStatusAsync(ct).ConfigureAwait(true);
+    }
+
     /// <summary>Maske nach dem Einstellungsdialog; Fehler gehen in die Sprechblase.</summary>
     private async Task MaskeNachEinstellungenAsync()
     {
@@ -811,7 +852,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
         }
 
-        using var dialog = new SettingsWindow(_settings, TestConnectionAsync);
+        using var dialog = new SettingsWindow(_settings, TestConnectionAsync, IdpStatusFuerAsync);
         _settingsWindow = dialog;
 
         // The popup that launched this has no foreground window of its own.
@@ -841,7 +882,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
             // Nicht abgewartet: der Dialog soll sich schliessen, nicht
             // sekundenlang stehen bleiben. Das Ergebnis meldet die Anwendung
             // ueber die Sprechblase.
-            if (dialog.Kennwort.Length > 0)
+            if (dialog.Firmenkonto)
+            {
+                // SSO-Knopf in den Einstellungen (2026-12-22): gespeichert ist
+                // schon, jetzt dieselbe Anmeldung wie aus der Maske.
+                _ = FirmenkontoNachEinstellungenAsync();
+            }
+            else if (dialog.Kennwort.Length > 0)
             {
                 _ = AnmeldenMitKennwortAsync(dialog.Result.Benutzer, dialog.Kennwort);
             }
@@ -1070,11 +1117,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
     /// er die Kennwortanmeldung mit <c>idp_erforderlich</c> ab (Konto ohne
     /// 2FA), kommt die Maske mit dem Knopf und dem Grund.
     /// </summary>
-    private async Task<bool> MaskeAnmeldenAsync(CancellationToken ct)
+    private async Task<bool> MaskeAnmeldenAsync(CancellationToken ct, string hinweis = "",
+                                                bool kennwortOffen = false)
     {
         IdpStatus idp = await _client.IdpStatusAsync(ct).ConfigureAwait(true);
-        bool kennwortOffen = false;
-        string hinweis = string.Empty;
         string benutzer, kennwort, totp;
         while (true)
         {

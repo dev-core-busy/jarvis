@@ -5126,6 +5126,7 @@ _I18N.nl = {
     "pkg.kenn_on_unklar": "niet vast te stellen",
     "pkg.kenn_on_ungeprueft": "hier niet gecontroleerd",
     "pkg.kenn_l_debian": "Debian-tracker",
+    "pkg.quellen": "Bronnen:",
     "pkg.kenn_laeuft": "draaiende kernel",
     "pkg.kenn_inst": "geïnstalleerd",
     "pkg.kenn_online": "Online (OSV)",

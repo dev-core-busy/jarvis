@@ -1363,6 +1363,9 @@ button.jv-pkg-cve { cursor: pointer; }
 .jv-pkg-kenn .jv-pkg-cve-btn { margin-top: 6px; }
 .jv-pkg-kenn-links { margin-top: 4px; font-size: .76rem; color: var(--text-secondary); }
 .jv-pkg-kenn-links a { color: inherit; text-decoration: underline; }
+/* Feste Zeile mit den Startseiten der drei Quellen unter dem Suchfeld. */
+.jv-pkg-quellen { margin: -4px 0 8px; font-size: .76rem; color: var(--text-secondary); }
+.jv-pkg-quellen a { color: inherit; text-decoration: underline; }
 
 @media (max-width: 720px) {
     /* Auf schmalen Fenstern faellt die Beschreibung heraus – sie ist die

@@ -5056,9 +5056,49 @@ _innen35 = [i for i in _auf35 if i not in _defs35]
 _maske_ab = _tr35.find("private async Task<bool> MaskeAnmeldenAsync")
 _fk_tr = cs_block(_tr35, "private async Task FirmenkontoAnmeldenAsync(")
 _fk_ab = _tr35.find("private async Task FirmenkontoAnmeldenAsync(")
-check("Browser/Firmenkonto nur aus der Maske bzw. ihrem Helfer erreichbar",
+# Seit 1.0.21 (2026-12-22) zusaetzlich der SSO-Knopf der Einstellungen – dessen
+# Helfer ist ein dritter erlaubter Ort, aber nur hinter dem Klick (siehe (f2)).
+_ne35 = cs_block(_tr35, "private async Task FirmenkontoNachEinstellungenAsync(")
+_ne_ab = _tr35.find("private async Task FirmenkontoNachEinstellungenAsync(")
+check("Browser/Firmenkonto nur aus der Maske bzw. ihren Helfern erreichbar",
       _innen35 and all(_maske_ab <= i < _maske_ab + len(_maske35)
-                       or _fk_ab <= i < _fk_ab + len(_fk_tr) for i in _innen35))
+                       or _fk_ab <= i < _fk_ab + len(_fk_tr)
+                       or (_ne35 and _ne_ab <= i < _ne_ab + len(_ne35)) for i in _innen35))
+
+# (f2) SSO-Knopf in den Einstellungen (1.0.21, gemeldet 2026-12-22): der
+# Browser oeffnet sich auch dort NUR nach dem Klick. Kette: Klick auf den Knopf
+# -> OnFirmenkonto setzt `Firmenkonto = true` (die EINZIGE Zuweisung) ->
+# ShowSettings ruft den Helfer nur in `if (dialog.Firmenkonto)`.
+_sw35 = cs_nackt((_SRC35 / "Ui" / "SettingsWindow.cs").read_text(encoding="utf-8"))
+_onfk35 = cs_block(_sw35, "private void OnFirmenkonto(")
+check("Positivkontrolle: OnFirmenkonto und der Helfer wurden geschnitten",
+      len(_onfk35) > 50 and len(_ne35) > 50)
+check("SSO-Knopf der Einstellungen ist an OnFirmenkonto gebunden",
+      "_idpKnopf.Click += OnFirmenkonto;" in _sw35)
+_fk_zuw35 = re.findall(r"Firmenkonto\s*=\s*true", _sw35)
+check("`Firmenkonto = true` steht genau einmal, und zwar in OnFirmenkonto",
+      len(_fk_zuw35) == 1 and re.search(r"Firmenkonto\s*=\s*true", _onfk35) is not None)
+_ne_auf35 = [m.start() for m in re.finditer(r"FirmenkontoNachEinstellungenAsync\(", _tr35)
+             if m.start() != _ne_ab + len("private async Task ")]
+_set_ab35 = _tr35.find("private void ShowSettings()")
+_set_blk35 = cs_block(_tr35, "private void ShowSettings()")
+_wenn35 = _set_blk35.find("if (dialog.Firmenkonto)")
+check("der Helfer wird nur aus ShowSettings hinter `if (dialog.Firmenkonto)` gerufen",
+      len(_ne_auf35) == 1 and _wenn35 >= 0
+      and _set_ab35 + _wenn35 < _ne_auf35[0] < _set_ab35 + len(_set_blk35)
+      and re.search(r"if \(dialog\.Firmenkonto\)\s*\{\s*_ = FirmenkontoNachEinstellungenAsync\(\);",
+                    _set_blk35) is not None)
+check("Einstellungen: gescheitertes Firmenkonto -> Maske mit Grund und offenem Notweg",
+      re.search(r"catch \(VisionException ex\)\s*\{[^}]*MaskeAnmeldenAsync\(CancellationToken\.None, ex\.Message, kennwortOffen: true\)",
+                _ne35) is not None)
+# Vorrang/Sichtbarkeit wie in der Maske: ohne IdP kein Knopf, eingeklappt nach
+# derselben Eigenschaft (`KennwortEingeklappt`) wie LoginWindow.
+_anz35 = cs_block(_sw35, "private void IdpAnzeigen()")
+check("Einstellungen: Knopf nur bei aktivem IdP, Einklappen ueber KennwortEingeklappt",
+      "_idpKnopf.Visible = mitIdp;" in _anz35 and "_idpStand.KennwortEingeklappt" in _anz35
+      and re.search(r"bool mitIdp = _idpStand\.Aktiv;", _anz35) is not None)
+check("Einstellungen: der SSO-Knopf ist anfangs unsichtbar (Server entscheidet)",
+      re.search(r"_idpKnopf = new Button\s*\{[^}]*Visible = false,", _sw35) is not None)
 _start35 = cs_block(_tr35, "private async Task StartAnmeldungAsync")
 check("der Programmstart oeffnet keinen Browser",
       "Firmenkonto" not in _start35 and "BrowserOeffnen" not in _start35)

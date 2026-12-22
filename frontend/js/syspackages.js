@@ -468,6 +468,7 @@
             + '<input data-tabfill-nein="Suchfeld – der Platzhalter beschreibt, wonach gesucht wird" type="search" id="jv-pkg-suche" class="jv-pkg-suche" autocomplete="off"'
             + ' placeholder="' + esc(T('pkg.search', 'Paket, Version, Beschreibung oder CVE suchen …'))
             + '" value="' + esc(q) + '">'
+            + quellenLinks()
             + kennHtml
             + '<div class="jv-pkg-scroll"><table class="jv-pkg-tab"><thead><tr>'
             + th('package', T('pkg.col_name', 'Paket'))
@@ -742,8 +743,27 @@
         return hier + T('pkg.kenn_on_unklar', 'nicht entscheidbar');
     }
 
+    /** Link in einem neuen Tab – Ziel fest, Text maskiert. */
+    function neuerTab(url, text) {
+        return '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(text) + '</a>';
+    }
+
+    /* DIE DREI QUELLEN IMMER (gemeldet 2026-12-22): vorher standen die Links
+     * nur im Kasten einer gesuchten Kennung – wer selbst nachsehen wollte,
+     * musste erst eine CVE eintippen. Hier die Startseiten; der Kasten
+     * darunter fuehrt weiter direkt zur gesuchten Kennung (`kennLinks`). */
+    function quellenLinks() {
+        return '<div class="jv-pkg-quellen">' + esc(T('pkg.quellen', 'Quellen:')) + ' '
+            + [neuerTab('https://security-tracker.debian.org/tracker/', T('pkg.kenn_l_debian', 'Debian-Tracker')),
+               neuerTab('https://nvd.nist.gov/', 'NVD'),
+               neuerTab('https://osv.dev/', 'OSV')].join(' · ')
+            + '</div>';
+    }
+
     function kennLinks(k) {
         var l = [];
+        // Eigener Helfer statt `neuerTab`: Waechter schneiden diese Funktion
+        // einzeln (test_cve_kennung_ui.js).
         var a = function (url, text) {
             return '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(text) + '</a>';
         };

@@ -187,7 +187,13 @@
          WPF-Teile nicht mehr mitpackt (die Anwendung nutzt keine).
          ⚠ EINE NEUE LAUFZEIT KOMMT NUR MIT EINER NEUEN VERSION AN: ohne
          Erhoehung baut der Server neu, aber kein Arbeitsplatz holt es. -->
-    <Version>1.0.20</Version>
+    <!-- 1.0.21 (2026-12-22): In den Einstellungen steht der Knopf „Mit
+         Firmenkonto anmelden (SSO)", sobald der Server die Anmeldung ueber das
+         Firmenkonto anbietet. Vorrang und Sichtbarkeit wie in der Anmeldemaske
+         (`ad_modus`): bei „fallback" sind Benutzername und Kennwort hinter
+         einem Link eingeklappt, bei „zusaetzlich" stehen beide Wege da. Ohne
+         IdP sieht der Dialog aus wie vorher. -->
+    <Version>1.0.21</Version>
     <!-- DPI awareness is owned by app.manifest, not by ApplicationHighDpiMode: it has to
          be in effect from process start, before any screen coordinate is read.
          WFO0003 (bis .NET 8: WFAC010) asks for the opposite; suppressed because that trade-off is intentional. -->

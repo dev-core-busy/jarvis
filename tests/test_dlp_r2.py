@@ -137,7 +137,7 @@ for _name, _e in (("curl -u", "curl -u "), ("net -U a", "net -U a "), ("mysql", 
 
 # ════════════════════════════════════════════════════════════════════════════
 print("\n── [B] Kosten je MB gegen Fliesstext ──")
-_N = 512 * 1024
+_N = 256 * 1024      # zwei Fenster; darunter kippt das Verhaeltnis ins Rauschen
 
 
 def _zeit(f, t, wdh=3):
@@ -181,11 +181,17 @@ if len(_namen) < 6:
 for _w in _namen:
     _proben[_w + " -x"] = _w + " -x "
 for _name, _e in sorted(_proben.items()):
-    _k = _zeit(_finden, _auf(_e, _N), wdh=2)
-    check(_k <= FAKTOR * _basis, "%r x N: %.1fx Fliesstext" % (_name, _k / _basis))
-_k = _zeit(lambda t: dlp.treffer(t, ""), _auf("curl -u a:bcd ", _N), wdh=2)
-check(_k <= FAKTOR * _zeit(lambda t: dlp.treffer(t, ""), _auf(FLIESS, _N), wdh=2),
-      "dlp.treffer mit vielen echten curl-Treffern bleibt im Rahmen")
+    _mal = _zeit(_finden, _auf(_e, _N), wdh=2) / _basis
+    if _mal > FAKTOR:
+        # Kurze Texte streuen unter Last: ueber einen Befund entscheidet die
+        # laengere Messung, beide Seiten frisch und mit doppelter Laenge
+        _mal = _zeit(_finden, _auf(_e, 2 * _N)) / _zeit(_finden, _auf(FLIESS, 2 * _N))
+    check(_mal <= FAKTOR, "%r x N: %.1fx Fliesstext" % (_name, _mal))
+# Liegt regulaer bei gut 2x – mit _N Zeichen kaeme Rauschen unter Last ueber die
+# Grenze (4 von 32 Messungen), deshalb hier die doppelte Laenge
+_k = _zeit(lambda t: dlp.treffer(t, ""), _auf("curl -u a:bcd ", 2 * _N))
+_mal = _k / _zeit(lambda t: dlp.treffer(t, ""), _auf(FLIESS, 2 * _N))
+check(_mal <= FAKTOR, "dlp.treffer mit vielen echten curl-Treffern bleibt im Rahmen (%.1fx)" % _mal)
 
 # ════════════════════════════════════════════════════════════════════════════
 print("\n── [C] Stueckweise Suche findet dasselbe wie die ganze ──")
@@ -212,19 +218,28 @@ GEHEIM = ["Kennwort: Geheim99!", "password=hunter2xyz", "mysql -u root -pS3cretX
           "geboren am 01.02.1980", "token: " + "x" * 20000, "Kennwort: " + "y" * 300000]
 if R.STUECK + R.UEBERLAPP >= 400_000:
     abbruch("Fenster groesser als die Probetexte – [C] mess nichts")
+# Hinter dem Geheimnis nur so viel Text, dass sein Fenster nicht das letzte ist
+# (sonst schneidet nichts ab) – bis 2026-12-22 standen dort drei leere Fenster,
+# 150 von 216 s des Waechters. Am Ende steht ein ZWEITES Geheimnis: wer nach
+# einem abgeschnittenen Treffer den Rest auslaesst, faellt damit auf.
+_NACH = " Kennwort: Nachher7! max@beispiel.de "
 _abw = []
 _n_faelle = 0
+_kuerzester = None
 for _g in GEHEIM:
     for _ziel in (R.STUECK - len(_g) // 2, R.STUECK - 1, R.STUECK, 2 * R.STUECK - 3,
                   R.STUECK + R.UEBERLAPP - 10, 5):
         _vor = _auf(FLIESS, max(0, _ziel))
-        _t = _vor + _g + " " + _auf(FLIESS, 3 * R.STUECK)
+        _nach = 2 * R.UEBERLAPP + (R.STUECK if _ziel < R.STUECK // 2 else 0)
+        _t = _vor + _g + " " + _auf(FLIESS, _nach) + _NACH + FLIESS
         _n_faelle += 1
+        _kuerzester = len(_t) if _kuerzester is None else min(_kuerzester, len(_t))
         _a = _ganz(_t)
         _b = [(x.start, x.ende, x.art) for x in R.finden(_t)]
-        if _a != _b:
+        if _a != _b or not any(x[0] > len(_t) - len(_NACH + FLIESS) for x in _b):
             _abw.append((_g[:24], _ziel, sorted(set(_a) ^ set(_b))[:2]))
-check(len(_t) > R.STUECK + R.UEBERLAPP, "Positivkontrolle: die Probetexte sind laenger als ein Fenster")
+check(_kuerzester > R.STUECK + R.UEBERLAPP, "Positivkontrolle: jeder Probetext ist laenger als ein Fenster",
+      _kuerzester)
 check(not _abw, "%d Faelle an Fenstergrenzen: stueckweise == ganz" % _n_faelle, _abw[:3])
 _lang = "x " + "Kennwort: " + "z" * (3 * R.STUECK) + " danach"
 _g = dlp.text(_lang, betrachter="")

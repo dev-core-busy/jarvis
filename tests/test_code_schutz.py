@@ -371,6 +371,54 @@ with contextlib.redirect_stdout(io.StringIO()):
     _, f = sicher(B.klon_holen, lauf, K, CS)
 check("ein vorhandener, aber abgezweigter Stand: abgewiesen", isinstance(f, B.Fehler) and "gehört nicht" in str(f), f)
 
+# 4b. Nur SSH-Signaturen zaehlen. Welches Programm git zum Pruefen ruft, bestimmt die Art der
+# Signatur im Commit: PGP -> gpg mit dem Schluesselbund von root, X.509 -> gpgsm oder das
+# Programm aus der Repo-Konfiguration. Hier liegt der PGP-Schluessel im Schluesselbund, den
+# signatur_pruefen sieht (GNUPGHOME ueber git_umgebung), und das X.509-"Pruefprogramm" in der
+# Repo-Konfiguration meldet jede Signatur als gut.
+print("4b. Nur SSH-Signaturen")
+GPGH, PGPR = SAND / "gnupg", SAND / "pgp"
+GPGH.mkdir(mode=0o700)
+PGPR.mkdir()
+gpg_umg = dict(os.environ, GNUPGHOME=str(GPGH))
+r = subprocess.run(["gpg", "--batch", "--quiet", "--passphrase", "", "--quick-gen-key", "T <t@beispiel.de>",
+                    "ed25519", "sign", "never"], capture_output=True, env=gpg_umg)
+fpr = next((z.split(":")[9] for z in subprocess.run(["gpg", "--list-secret-keys", "--with-colons"], capture_output=True,
+                                                     text=True, env=gpg_umg).stdout.splitlines() if z.startswith("fpr:")), "")
+gut_x509 = SAND / "bin/x509-gut"
+# Liest die Eingabe von git ganz, bevor es endet – sonst bricht git unter Last mit EPIPE ab
+gut_x509.write_text('#!/bin/sh\ncat >/dev/null\nfor a in "$@"; do case "$a" in --verify) echo "[GNUPG:] NEWSIG"; '
+                    'echo "[GNUPG:] GOODSIG 1234 t"; echo "[GNUPG:] VALIDSIG ABCD"; echo "[GNUPG:] TRUST_FULLY 0 pgp"; '
+                    'exit 0;; esac; done\necho "[GNUPG:] SIG_CREATED " >&2\n'
+                    "printf -- '-----BEGIN SIGNED MESSAGE-----\\nAAAA\\n-----END SIGNED MESSAGE-----\\n'\n")
+gut_x509.chmod(0o755)
+git("init", "-q", "-b", "master", ".", wurzel=PGPR)
+schreibe(PGPR / "a", "1\n")
+git("add", "a", wurzel=PGPR)
+git("-c", f"user.signingkey={fpr}", "-c", "commit.gpgsign=true", "commit", "-q", "-m", "pgp", wurzel=PGPR, env={"GNUPGHOME": str(GPGH)})
+C_PGP = git("rev-parse", "HEAD", wurzel=PGPR)
+schreibe(PGPR / "a", "2\n")
+git("add", "a", wurzel=PGPR)
+git("-c", "gpg.format=x509", "-c", f"gpg.x509.program={gut_x509}", "-c", "user.signingkey=x", "-c", "commit.gpgsign=true",
+    "commit", "-q", "-m", "x509", wurzel=PGPR)
+C_X509 = git("rev-parse", "HEAD", wurzel=PGPR)
+git("config", "gpg.x509.program", str(gut_x509), wurzel=PGPR)
+echt_umgebung = B.git_umgebung
+B.git_umgebung = lambda k=None: {**echt_umgebung(k), "GNUPGHOME": str(GPGH)}
+# Positivkontrolle: OHNE die Schalter bestehen beide Commits die Pruefung von git – sonst
+# misst der Abschnitt nichts (kein Schluessel, kein gpg, Programm nicht gerufen).
+roh_r = {c: subprocess.run(["git", "-C", str(PGPR), "verify-commit", c], capture_output=True, text=True,
+                           env={**echt_umgebung(), "GNUPGHOME": str(GPGH)}) for c in (C_PGP, C_X509)}
+roh = {c: (x.returncode, x.stderr.strip()[-300:]) if x.returncode else 0 for c, x in roh_r.items()}
+if r.returncode != 0 or not fpr or any(roh.values()):
+    print("ABBRUCH: Positivkontrolle 4b – ohne Schalter muesste git beide Signaturen annehmen", r.returncode, fpr, roh)
+    sys.exit(2)
+for c, art in ((C_PGP, "PGP-Signatur (Schluessel im Schluesselbund von root)"),
+               (C_X509, "X.509-Signatur (Pruefprogramm aus der Repo-Konfiguration)")):
+    _, f = sicher(B.signatur_pruefen, PGPR, c)
+    check(f"{art}: abgewiesen", isinstance(f, B.Fehler) and "signiert" in str(f), f)
+B.git_umgebung = echt_umgebung
+
 # ── 5. Aussortieren ──────────────────────────────────────────────────────────
 print("5. Unversioniertes im Code")
 verf_t = {z for z in git("ls-tree", "-r", "--name-only", C1, wurzel=URSPRUNG).split("\n")}

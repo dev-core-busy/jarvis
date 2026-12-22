@@ -52,6 +52,10 @@ PROBEN = [
     ("broker", ".git fuer alle lesbar", "root, gid, 0o7027)", "root, gid, 0o022)"),
     ("broker", "abweichung sieht nur Eigentuemer", "elif st.st_uid != root or (not stat.S_ISLNK(st.st_mode) and st.st_mode & 0o022):", "elif st.st_uid != root:"),
     ("broker", "Signatur nicht geprueft", '    if r.returncode != 0:\n        raise Fehler("Der Stand auf GitHub', '    if False:\n        raise Fehler("Der Stand auf GitHub'),
+    ("broker", "PGP-Signatur mit dem Schluesselbund von root geprueft",
+     '"-c", "gpg.program=/bin/false", "-c", "gpg.x509.program=/bin/false",', '"-c", "gpg.x509.program=/bin/false",'),
+    ("broker", "X.509-Signatur mit dem Programm der Repo-Konfiguration geprueft",
+     '"-c", "gpg.program=/bin/false", "-c", "gpg.x509.program=/bin/false",', '"-c", "gpg.program=/bin/false",'),
     ("broker", "fremder Stand angenommen", 'f"origin/{k[\'BRANCH\']}", wurzel=ziel, still=True).returncode != 0:\n', 'f"origin/{k[\'BRANCH\']}", wurzel=ziel, still=True).returncode == 99:\n'),
     ("broker", "Verweis auf Ordner uebersehen", "            if os.path.islink(os.path.join(d, u)) or (rel not in mit_code", "            if (rel not in mit_code"),
     # P15 (Mythos 5.2, 2026-12-07): Positivliste statt Code-Ordner, node_modules neu gebaut

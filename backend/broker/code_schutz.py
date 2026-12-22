@@ -654,7 +654,12 @@ def signatur_pruefen(wurzel: Path, rev: str) -> bool:
         return False
     if not root_privat(SIGNERS, 0o022):
         raise Fehler("Der Signatur-Anker ist nicht root-eigen oder fremd beschreibbar")
+    # Welches Programm prueft, bestimmt die Art der Signatur im COMMIT, nicht gpg.format:
+    # ein PGP-signierter Commit ginge an gpg mit dem Schluesselbund von root (HOME=/root),
+    # ein X.509-signierter an gpgsm bzw. an das Programm aus der Repo-Konfiguration – beides
+    # am Anker vorbei. Nur SSH-Signaturen zaehlen; die anderen Pruefer scheitern immer.
     r = _git("-c", f"gpg.ssh.allowedSignersFile={SIGNERS}", "-c", "gpg.ssh.program=/usr/bin/ssh-keygen",
+             "-c", "gpg.program=/bin/false", "-c", "gpg.x509.program=/bin/false",
              "verify-commit", rev, wurzel=wurzel, still=True)
     if r.returncode != 0:
         raise Fehler("Der Stand auf GitHub ist nicht mit einem zugelassenen Schlüssel signiert")

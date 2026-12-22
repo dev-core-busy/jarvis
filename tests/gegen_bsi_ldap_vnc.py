@@ -105,6 +105,10 @@ PROBEN = [
     ("Mythos 7: Maschinenkonto (PC01$) bekommt Bind-Namen", MAIN,
      '    if plain.endswith("$"):\n        return ""\n    return f"{plain}@{dom}"\n',
      '    return f"{plain}@{dom}"\n'),
+    # ── Who-am-I ueber das echte ldap3 (2026-12-22, fail-closed) ─────────────
+    ("A10: Who-am-I wird ignoriert (echtes ldap3)", MAIN,
+     "                if _identitaet is not True:\n",
+     "                if False:\n"),
     ("H11: websockify-Port 6080 nicht gesperrt", SKRIPT,
      '        oif "lo" tcp dport { 5900, 6080 } meta skuid != { $1 } reject with tcp reset\n',
      '        oif "lo" tcp dport { 5900 } meta skuid != { $1 } reject with tcp reset\n'),

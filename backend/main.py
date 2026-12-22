@@ -4936,7 +4936,7 @@ def _ad_bind_name(username: str, ad_domain: str) -> str:
     # Nur ASCII (Befund Mythos 5.2, N10, Kennwortweg): das AD bindet eine
     # Akzent-/Vollbreitenform als DASSELBE Konto, Jarvis fuehrte sie als zweiten
     # Benutzer mit eigenen Chats, Rechten und Sperren (ECHT 2026-08/10 gesehen).
-    # Who-am-I faengt das nur, wenn der DC antwortet (_ad_identitaet_passt).
+    # Who-am-I (_ad_identitaet_passt) faengt es zusaetzlich nach dem Bind.
     if not plain.isascii():
         return ""
     if plain.endswith("$"):
@@ -4947,12 +4947,12 @@ def _ad_bind_name(username: str, ad_domain: str) -> str:
 def _ad_identitaet_passt(conn, plain: str):
     """Nach dem Bind: ist das gebundene Konto ``plain``? True/False, None = unbekannt.
 
-    LDAP "Who am I?" (RFC 4532) liefert bei AD ``u:NETBIOS\\sam``. False nur
-    bei einer BEANTWORTETEN Frage mit anderem Namen (dann kein Login) – kann
-    der DC die Frage nicht beantworten, bleibt es beim erzwungenen Bind-Namen
-    (``_ad_bind_name``), der die eigene Domaene schon festlegt. Fail-open an
-    dieser Stelle ist Absicht: eine Pruefung, die bei einem DC ohne Who-am-I
-    jede Anmeldung kippt, waere ohne Live-Messung nicht auszurollen."""
+    LDAP "Who am I?" (RFC 4532) liefert bei AD ``u:NETBIOS\\sam``. False bei
+    einer BEANTWORTETEN Frage mit anderem Namen, None wenn der DC sie nicht
+    beantwortet. Der Aufrufer laesst NUR True durch (seit 2026-12-22): bis dahin
+    galt bei None der eingetippte Name. Gemessen vor der Umstellung (Journal seit
+    2026-11-08): DEV rund 70, ECHT ueber 1000 AD-Anmeldungen, Who-am-I immer
+    beantwortet und immer passend – der Rueckfall wurde nie gebraucht."""
     try:
         wer = conn.extend.standard.who_am_i()
     except Exception as e:  # noqa: BLE001
@@ -5041,10 +5041,19 @@ def authenticate_linux_user(username: str, password: str, details: dict | None =
                     details["reason"] = "ad_tls"
                 return False
             if conn.bind():
-                # Ist das gebundene Konto genau das gemeinte? (A10, s. o.)
-                if _ad_identitaet_passt(conn, _norm_login(username)) is False:
-                    print(f"[AUTH] AD-Login abgewiesen: gebundenes Konto ist nicht "
-                          f"'{_norm_login(username)}'", flush=True)
+                # Ist das gebundene Konto genau das gemeinte? (A10, s. o.) Seit
+                # 2026-12-22 fail-closed: ohne BESTAETIGTE Identitaet keine Sitzung –
+                # sonst liefe die Sitzung unter dem eingetippten statt dem
+                # sAMAccountName (eigene Ablage, eigene Rechte, eigene Sperren).
+                _identitaet = _ad_identitaet_passt(conn, _norm_login(username))
+                if _identitaet is not True:
+                    if _identitaet is False:
+                        print(f"[AUTH] AD-Login abgewiesen: gebundenes Konto ist nicht "
+                              f"'{_norm_login(username)}'", flush=True)
+                    else:
+                        print(f"[AUTH] AD-Login abgewiesen: der DC hat das gebundene Konto "
+                              f"nicht bestaetigt (Who-am-I) – '{_norm_login(username)}'",
+                              flush=True)
                     try:
                         conn.unbind()
                     except Exception:  # noqa: BLE001

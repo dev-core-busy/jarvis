@@ -124,6 +124,13 @@ def _ext_antwort(code: int) -> bytes:
 BIND_OK = _tlv(0x61, _tlv(0x0A, b"\x00") + _tlv(0x04, b"") + _tlv(0x04, b""))
 
 
+def _wer_antwort(authz: str) -> bytes:
+    """ExtendedResponse auf "Who am I?" (RFC 4532): Erfolg, responseValue [11] = authzId –
+    wie ein AD-DC sie liefert (``u:NETBIOS\\sam``). Seit 2026-12-22 laesst die Anmeldung
+    ohne bestaetigte Identitaet niemanden mehr herein."""
+    return _tlv(0x78, _tlv(0x0A, b"\x00") + _tlv(0x04, b"") + _tlv(0x04, b"") + _tlv(0x8B, authz.encode()))
+
+
 def _lies(sock, mitschnitt: bytearray):
     """Eine LDAPMessage lesen -> (messageID, op-Tag) oder None bei EOF."""
     def genau(n):
@@ -158,6 +165,7 @@ class LdapAttrappe:
         self.innen = bytearray()
         self.binds_klar = 0
         self.binds_tls = 0
+        self.wer = "u:FIRMA\\max.muster"        # Antwort auf Who-am-I im TLS-Kanal
         self.lsock = socket.socket()
         self.lsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.lsock.bind(("127.0.0.1", 0))
@@ -184,6 +192,8 @@ class LdapAttrappe:
             if op == 0x60:
                 self.binds_tls += 1
                 t.sendall(_nachricht(mid, BIND_OK))
+            elif op == 0x77:                           # ExtendedRequest im Tunnel: Who-am-I
+                t.sendall(_nachricht(mid, _wer_antwort(self.wer)))
             elif op == 0x42:
                 return
 
@@ -469,6 +479,15 @@ EINST[ldap_tls.ANKER_FELD] = dict(eintrag, port=srv.port)
 _r = _auth("max.muster", KENNWORT, {})
 check("Positivkontrolle Login: mit Anker angemeldet, Bind im Tunnel",
       _r is True and srv.binds_tls >= 1 and srv.binds_klar == 0)
+# Who-am-I ueber das ECHTE ldap3 (die Attrappe in test_pentest_anmeldung.py stellt die
+# Antwortform nur nach): nennt der DC ein anderes Konto, gibt es keine Sitzung.
+srv = LdapAttrappe("starttls")
+srv.wer = "u:FIRMA\\bert"
+_einst(srv)
+EINST[ldap_tls.ANKER_FELD] = dict(eintrag, port=srv.port)
+_r = _auth("max.muster", KENNWORT, {})
+check("Who-am-I nennt ein anderes Konto (echtes ldap3): abgewiesen",
+      _r is False and srv.binds_tls >= 1 and srv.binds_klar == 0)
 
 # Maschinen-/Dienstkonten (Befund Mythos 5.2, Punkt 7): ``PC01$`` bekommt keine
 # Sitzung und sein Kennwort geht gar nicht erst zum DC. Positivkontrolle ist der

@@ -475,10 +475,48 @@ const badge = (d) => d.querySelector('[data-jarvis-settings] .jv-gear-badge');
             const appJs = fs.readFileSync(path.join(ROOT, 'frontend/js/app.js'), 'utf8');
             const setHtml = fs.readFileSync(path.join(ROOT, 'frontend/settings.html'), 'utf8');
             // Seit 2026-12-11 mit `ziel` auf die Fehlanmeldungen (eigener Unter-Container)
-            pruefe(/ssh:\s*\{\s*hdr:\s*'sec-sect-ssh-hdr',\s*body:\s*'sec-sect-ssh-body',\s*ziel:\s*'sec-ssh-fehl'\s*\}/.test(appJs)
+            pruefe(/ssh:\s*\{\s*hdr:\s*'sec-sect-ssh-hdr',\s*body:\s*'sec-sect-ssh-body',\s*ziel:\s*'sec-ssh-fehl-h'\s*\}/.test(appJs)
                    && setHtml.indexOf('id="sec-sect-ssh-hdr"') > 0 && setHtml.indexOf('id="sec-sect-ssh-body"') > 0
-                   && setHtml.indexOf('id="sec-ssh-fehl"') > 0,
+                   && setHtml.indexOf('id="sec-ssh-fehl-h"') > 0,
                    'app.js kennt den Abschnitt ssh (Ziel Fehlanmeldungen), settings.html traegt Kopf, Rumpf und Ziel');
+            // REGEL (ECHT 2026-12-22 "Link funktioniert nicht"): ein Sprungziel in einem Unter-Container
+            // (details.sec-sub) ist dessen <summary>. Zeigte es auf ein Element DARIN, scrollte
+            // block:'start' die Ueberschrift samt Beschreibung aus dem Bild. Ziele aus dem Syntaxbaum.
+            const acorn = require('./lib/acorn_laden')();
+            const baum = acorn.parse(appJs, { ecmaVersion: 'latest', sourceType: 'script' });
+            const ziele = [];
+            (function lauf(k) {
+                if (!k || typeof k.type !== 'string') return;
+                if (k.type === 'VariableDeclarator' && k.id && k.id.name === '_SETTINGS_SECTIONS'
+                    && k.init && k.init.type === 'ObjectExpression') {
+                    k.init.properties.forEach(function (p) {
+                        if (!p.value || p.value.type !== 'ObjectExpression') return;
+                        p.value.properties.forEach(function (q) {
+                            if (q.key && q.key.name === 'ziel' && q.value.type === 'Literal')
+                                ziele.push([p.key.name, q.value.value]);
+                        });
+                    });
+                }
+                for (const w of Object.values(k)) {
+                    if (Array.isArray(w)) w.forEach(lauf); else if (w && typeof w.type === 'string') lauf(w);
+                }
+            })(baum);
+            const dz = new JSDOM(setHtml).window.document;
+            const inSub = ziele.filter(function (z) {
+                const e = dz.getElementById(z[1]);
+                return e && e.closest('details.sec-sub');
+            });
+            // Positivkontrolle: ohne Ziele in Unter-Containern misst die Regel nichts
+            if (inSub.length < 2) { console.log('ABBRUCH: weniger als zwei Sprungziele in Unter-Containern gefunden', JSON.stringify(ziele)); process.exit(2); }
+            const falsch = inSub.filter(function (z) {
+                const e = dz.getElementById(z[1]);
+                return !(e.tagName === 'SUMMARY' && e.parentElement === e.closest('details.sec-sub'));
+            });
+            pruefe(falsch.length === 0,
+                   'REGEL: jedes Sprungziel in einem Unter-Container ist dessen Ueberschrift (' + inSub.length + ' Ziele)',
+                   JSON.stringify(falsch));
+            pruefe(ziele.every(function (z) { return dz.getElementById(z[1]); }),
+                   'jedes Sprungziel existiert in settings.html', JSON.stringify(ziele.filter(function (z) { return !dz.getElementById(z[1]); })));
         }
         const alarm = JSON.parse(JSON.stringify(SSH));
         alarm.admin_badge.ssh_alarm = true; alarm.admin_badge.items[0].alarm = true;

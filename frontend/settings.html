@@ -7265,11 +7265,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
                                 <!-- Unter-Container (Betreiber 2026-12-11) wie "Berechtigungen" und "IdP":
                                      Vorgabe zu, Zustand je data-sub (settings_unterklappen.js). Die Ueberschrift
                                      steht im <summary> – die Suche liest es und klappt beim Sprung auf.
-                                     Sprungziele (app.js _SETTINGS_SECTIONS): sec-ssh-fehl, sec-dienst-netze-h. -->
+                                     Sprungziele (app.js _SETTINGS_SECTIONS): sec-ssh-fehl-h, sec-dienst-netze-h – immer das <summary>. -->
                                 <!-- Fehlgeschlagene Anmeldungen (Serverueberwachung B13, Zahnrad):
                                      Zuruecksetzen mit Freigabe-Code, Betreiberentscheid 2026-11-29. -->
                                 <details class="sec-sub" data-sub="ssh-fehl" style="margin-top:12px;">
-                                    <summary><span data-i18n="security.ssh_fehl_h">Fehlgeschlagene Anmeldungen</span><span class="sec-sub-hint" data-i18n="security.sub_ssh_fehl_hint">– SSH-Warnung am Zahnrad zurücksetzen</span></summary>
+                                    <summary id="sec-ssh-fehl-h"><span data-i18n="security.ssh_fehl_h">Fehlgeschlagene Anmeldungen</span><span class="sec-sub-hint" data-i18n="security.sub_ssh_fehl_hint">– SSH-Warnung am Zahnrad zurücksetzen</span></summary>
                                     <div class="sec-sub-body">
                                 <p class="kb-hint" data-i18n="security.ssh_fehl_desc">Fehlgeschlagene SSH-Anmeldungen der letzten 24 Stunden erscheinen als Warnung am Zahnrad. Waren es deine eigenen Versuche, setzt du die Warnung hier zurück. Neue Fehlversuche erscheinen danach sofort wieder. Das Zurücksetzen wird protokolliert und braucht den Freigabe-Code.</p>
                                 <div id="sec-ssh-fehl" class="sec-ssh-status"></div>
@@ -7925,7 +7925,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Jarvis CA" -i jarvis-ca.crt
     <script src="/static/js/settings_search.js?v=8"></script>
     <script src="/static/js/loeschkonzept.js?v=3"></script>
     <script src="/static/js/wissensgraph_steuerung.js?v=2"></script>
-    <script src="/static/js/app.js?v=299"></script>
+    <script src="/static/js/app.js?v=300"></script>
 <!-- Avatar-Assistent (nur aktiv, wenn der Avatar-Skill eingeschaltet ist) -->
 <script src="/static/vendor/clippy/jquery-3.7.1.min.js"></script>
 <script src="/static/vendor/clippy/clippy.min.js"></script>

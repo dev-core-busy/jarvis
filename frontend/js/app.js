@@ -61,7 +61,10 @@
         // Fernzugang und Netzzugriff: dort setzt man die SSH-Fehlanmeldungen zurueck (2026-11-29).
         // Seit 2026-12-11 in Unter-Containern (details.sec-sub): `ziel` liegt in einem
         // davon, der beim Sprung mit aufklappt (siehe _oeffneAbschnitt).
-        ssh:       { hdr: 'sec-sect-ssh-hdr',       body: 'sec-sect-ssh-body', ziel: 'sec-ssh-fehl' },
+        // Ziel ist die UEBERSCHRIFT (summary) des Unter-Containers, nicht die Statuszeile darin:
+        // mit block:'start' lag sonst "Fehlgeschlagene Anmeldungen" samt Beschreibung oberhalb
+        // des sichtbaren Bereichs, der Sprung wirkte wie ins Leere (ECHT 2026-12-22).
+        ssh:       { hdr: 'sec-sect-ssh-hdr',       body: 'sec-sect-ssh-body', ziel: 'sec-ssh-fehl-h' },
         // Erlaubte Netze der Weboberflaeche (80/443) – liegt im Container Fernzugang (2026-12-11)
         dienst:    { hdr: 'sec-sect-ssh-hdr',       body: 'sec-sect-ssh-body', ziel: 'sec-dienst-netze-h' },
         // Ausgangsfilter: liegt IM Container Firewall – `ziel` ist die Stelle darin (2026-12-03)

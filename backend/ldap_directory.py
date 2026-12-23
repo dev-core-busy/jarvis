@@ -70,7 +70,7 @@ def erreichbar(ad_server, timeout=5):
     offen). Wirft ImportError, wenn ldap3 fehlt, sonst die Netzwerk-Ausnahme."""
     import ldap3
     server = ldap3.Server(ad_server, get_info=ldap3.NONE, connect_timeout=timeout)
-    conn = ldap3.Connection(server, auto_bind=False)
+    conn = ldap3.Connection(server, auto_bind=False, auto_referrals=False)
     try:
         conn.open()
     finally:

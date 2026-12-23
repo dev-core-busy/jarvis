@@ -250,8 +250,8 @@ class _Server:                     # Signatur wie ldap3.Server(host, get_info=, 
         self.host = host
 
 
-class _Conn:                       # wie ldap3.Connection(server, auto_bind=)
-    def __init__(self, server, auto_bind=False):
+class _Conn:                       # wie ldap3.Connection(server, auto_bind=, auto_referrals=)
+    def __init__(self, server, auto_bind=False, auto_referrals=True):
         self.closed = True
 
     def open(self):

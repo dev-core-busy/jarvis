@@ -156,8 +156,12 @@ def _oeffnen(host: str, port: int, ldaps: bool, tls, user=None, password=None,
     import ldap3
     server = ldap3.Server(host, port=port, use_ssl=ldaps, tls=tls,
                           get_info=ldap3.NONE, connect_timeout=timeout)
+    # auto_referrals=False (2026-12-23): ldap3 folgt Verweisen ("frag Server X") in
+    # der Vorgabe selbst und meldet sich dort mit DEMSELBEN Kennwort an – hinter
+    # ldaps:// im Klartext, hinter StartTLS ohne Zertifikatspruefung (gemessen).
+    # Ein Verweis ist jetzt ein Suchergebnis ohne Eintraege, Code 10.
     conn = ldap3.Connection(server, user=user, password=password, auto_bind=False,
-                            receive_timeout=timeout)
+                            receive_timeout=timeout, auto_referrals=False)
     try:
         conn.open()                     # ldaps: Handshake + Pruefung hier
         if not ldaps and not conn.start_tls():

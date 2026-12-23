@@ -100,6 +100,16 @@ PROBEN = [
     ("H5: Warnhinweis Uebergang fehlt im Reiter", SET,
      '                                <p id="ad-tls-uebergang" hidden style="margin:6px 0;font-size:0.82rem;color:var(--warning);"></p>\n',
      ''),
+    # ── Verweise (Referrals, 2026-12-23) ────────────────────────────────────
+    ("Verweis: ldap3 folgt wieder selbst (Kennwort geht mit)", TLS,
+     '                            receive_timeout=timeout, auto_referrals=False)\n',
+     '                            receive_timeout=timeout)\n'),
+    ("Verweis: Verbindungstest ohne Abschaltung (Regel)", DIR,
+     '    conn = ldap3.Connection(server, auto_bind=False, auto_referrals=False)\n',
+     '    conn = ldap3.Connection(server, auto_bind=False)\n'),
+    ("Verweis: Fehlercode gilt wieder als 'nicht gefunden'", MAIN,
+     '    if not conn.entries and code != 0:\n',
+     '    if False:\n'),
     # ── H11 ─────────────────────────────────────────────────────────────────
     # ── Mythos 5.2, Punkt 7: Maschinenkonten ────────────────────────────────
     ("Mythos 7: Maschinenkonto (PC01$) bekommt Bind-Namen", MAIN,

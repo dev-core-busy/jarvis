@@ -14,6 +14,8 @@ Gemessen an der WIRKUNG:
     auf der Leitung, und kommt mit Anker ein Bind UEBER TLS zustande?
     Login-Pfad (main.authenticate_linux_user, per AST geholt) und
     Verzeichnis-Pfad (ldap_directory._bind) laufen beide.
+    Seit 2026-12-23 auch Verweise (Referrals): ein zweiter Server darf das
+    Kennwort nie sehen, und ein Verweis zaehlt nicht als "Benutzer geloescht".
   * H11 – die nft-Regel aus start_jarvis_root.sh wird in einem eigenen
     Benutzer-/Netz-Namespace (unshare -rn) angewendet und gemessen, wer auf
     5900/6080 verbinden darf.
@@ -121,6 +123,13 @@ def _ext_antwort(code: int) -> bytes:
     return _tlv(0x78, _tlv(0x0A, bytes([code])) + _tlv(0x04, b"") + _tlv(0x04, b"") + rest)
 
 
+def _such_ende(verweis: str = "", code: int = 0) -> bytes:
+    """SearchResultDone ohne Eintraege – mit ``verweis`` als Referral (Code 10)."""
+    ref = _tlv(0xA3, _tlv(0x04, verweis.encode())) if verweis else b""
+    return _tlv(0x65, _tlv(0x0A, bytes([10 if verweis else code])) + _tlv(0x04, b"")
+                + _tlv(0x04, b"") + ref)
+
+
 BIND_OK = _tlv(0x61, _tlv(0x0A, b"\x00") + _tlv(0x04, b"") + _tlv(0x04, b""))
 
 
@@ -166,6 +175,9 @@ class LdapAttrappe:
         self.binds_klar = 0
         self.binds_tls = 0
         self.wer = "u:FIRMA\\max.muster"        # Antwort auf Who-am-I im TLS-Kanal
+        self.verweis = ""                       # Suche -> Referral auf diese Adresse
+        self.code = 0                           # Suche -> dieser Ergebniscode
+        self.verbindungen = 0
         self.lsock = socket.socket()
         self.lsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.lsock.bind(("127.0.0.1", 0))
@@ -181,6 +193,7 @@ class LdapAttrappe:
                 s, _ = self.lsock.accept()
             except OSError:
                 return
+            self.verbindungen += 1
             threading.Thread(target=self._bedienen, args=(s,), daemon=True).start()
 
     def _innen(self, t):
@@ -194,6 +207,8 @@ class LdapAttrappe:
                 t.sendall(_nachricht(mid, BIND_OK))
             elif op == 0x77:                           # ExtendedRequest im Tunnel: Who-am-I
                 t.sendall(_nachricht(mid, _wer_antwort(self.wer)))
+            elif op == 0x63:
+                t.sendall(_nachricht(mid, _such_ende(self.verweis, self.code)))
             elif op == 0x42:
                 return
 
@@ -218,6 +233,8 @@ class LdapAttrappe:
                 if op == 0x60:                         # Bind im KLARTEXT
                     self.binds_klar += 1
                     s.sendall(_nachricht(mid, BIND_OK))
+                elif op == 0x63:
+                    s.sendall(_nachricht(mid, _such_ende(self.verweis, self.code)))
                 elif op == 0x42:
                     return
         except Exception:  # noqa: BLE001 – Client lehnt Zertifikat ab usw.
@@ -375,6 +392,94 @@ except Exception as e:  # noqa: BLE001
 _einst(srv, e_ldaps)
 art, text = _binden(srv)
 check("ldaps mit Anker: Bind gelingt (%s)" % (text[:60] or art), art == "ok" and srv.binds_tls >= 1)
+
+# ── 4a. Verweise auf andere Server (Referrals, 2026-12-23) ──────────────────
+print("\n[H5] Verweis des DC auf einen anderen Server: das Kennwort geht nicht mit")
+_FREMD = "ldap://127.0.0.1:%d/dc=firma,dc=test"
+
+# Positivkontrolle: mit der ldap3-Vorgabe MUSS das Kennwort beim fremden Server
+# ankommen – sonst waere "kommt nicht an" unten trivial wahr.
+_dc, _ziel = LdapAttrappe("verweigert"), LdapAttrappe("verweigert")
+_dc.verweis = _FREMD % _ziel.port
+_c = ldap3.Connection(ldap3.Server("127.0.0.1", port=_dc.port, get_info=ldap3.NONE,
+                                   connect_timeout=5),
+                      user="svc@firma.test", password=KENNWORT, receive_timeout=5)
+try:
+    _c.bind()
+    _c.search("dc=firma,dc=test", "(sAMAccountName=max)", attributes=["memberOf"])
+except Exception as e:  # noqa: BLE001
+    abbruch("Positivkontrolle Verweis: %s: %s" % (type(e).__name__, e))
+if not (_ziel.binds_klar == 1 and _ziel.klartext_kennwort()):
+    abbruch("Positivkontrolle: ldap3 folgte dem Verweis nicht – Probe misst nichts")
+check("Positivkontrolle: die ldap3-Vorgabe traegt das Kennwort zum fremden Server", True)
+
+_rollen_fn = next((n for n in ast.parse((ROOT / "backend" / "main.py").read_text(encoding="utf-8")).body
+                   if isinstance(n, ast.FunctionDef) and n.name == "_ad_rollen_aktualisieren"), None)
+if _rollen_fn is None:
+    abbruch("_ad_rollen_aktualisieren nicht in main.py")
+_rns: dict = {"_ldap_escape": lambda w: w, "_user_group_dns_cache": {},
+              "_knowledge_editor_cache": {}, "_internet_access_cache": {}, "_admin_access_cache": {},
+              "_check_knowledge_edit_permission_with_conn": lambda *a: False,
+              "_check_internet_access_with_conn": lambda *a: False,
+              "_check_admin_with_conn": lambda *a: False}
+exec(compile(ast.Module(body=[_rollen_fn], type_ignores=[]), "main.py", "exec"), _rns)
+
+
+def _suche(modus: str, verweis_modus: str = "", code: int = 0):
+    """Dienst-Bind wie im Betrieb, dann der Rollen-Abgleich.
+    Rueckgabe: (status, ergebniscode, dc, fremder Server)."""
+    dc = LdapAttrappe(modus)
+    ziel = LdapAttrappe(verweis_modus or "verweigert")
+    dc.code = code
+    if verweis_modus:
+        dc.verweis = _FREMD % ziel.port
+    _einst(dc)
+    try:
+        _einst(dc, ldap_tls.bestaetigen(_adresse(dc), FP))
+        conn, base = ldap_directory._bind()
+    except Exception as e:  # noqa: BLE001
+        return "kein Bind: %s" % e, None, dc, ziel
+    try:
+        status = _rns["_ad_rollen_aktualisieren"](conn, base, "max")[0]
+        return status, (conn.result or {}).get("result"), dc, ziel
+    except Exception as e:  # noqa: BLE001
+        return "%s: %s" % (type(e).__name__, e), None, dc, ziel
+    finally:
+        ldap_tls._schliessen(conn)
+
+
+for _modus, _zm in (("ldaps", "verweigert"), ("starttls", "starttls")):
+    status, code, dc, ziel = _suche(_modus, _zm)
+    check("%s: der Verweis kam an (Code %s)" % (_modus, code), dc.binds_tls >= 1 and code == 10)
+    check("%s: keine Verbindung zum fremden Server" % _modus, ziel.verbindungen == 0)
+    check("%s: Kennwort erreicht den fremden Server nicht" % _modus,
+          KENNWORT.encode() not in bytes(ziel.klar) + bytes(ziel.innen))
+    check("%s: Verweis ist 'fehler', nicht 'nicht_gefunden' – sonst Sitzung widerrufen (%s)"
+          % (_modus, status), status == "fehler")
+status, code, _, _ = _suche("ldaps", code=51)
+check("DC ausgelastet (51) ist 'fehler' (%s)" % status, code == 51 and status == "fehler")
+status, code, _, _ = _suche("ldaps")
+check("Erfolg ohne Eintrag bleibt 'nicht_gefunden' (%s)" % status,
+      code == 0 and status == "nicht_gefunden")
+
+# Regel ueber den ganzen Dienst: jede ldap3-Verbindung schaltet das Folgen ab.
+_verb = []
+for _p in sorted((ROOT / "backend").rglob("*.py")) + sorted((ROOT / "skills").rglob("*.py")):
+    _t = _p.read_text(encoding="utf-8", errors="replace")
+    if "ldap3" not in _t:
+        continue
+    for _n in ast.walk(ast.parse(_t)):
+        if (isinstance(_n, ast.Call) and isinstance(_n.func, ast.Attribute)
+                and _n.func.attr == "Connection" and isinstance(_n.func.value, ast.Name)
+                and _n.func.value.id == "ldap3"):
+            _aus = any(k.arg == "auto_referrals" and isinstance(k.value, ast.Constant)
+                       and k.value.value is False for k in _n.keywords)
+            _verb.append(("%s:%d" % (_p.relative_to(ROOT), _n.lineno), _aus))
+if not _verb:
+    abbruch("keine ldap3.Connection gefunden – die Regel misst nichts")
+_offen = [o for o, a in _verb if not a]
+check("jede ldap3.Connection mit auto_referrals=False (%d Stellen%s)"
+      % (len(_verb), "; offen: " + ", ".join(_offen) if _offen else ""), not _offen)
 
 # ── 4b. Uebergangsfrist ─────────────────────────────────────────────────────
 print("\n[H5] Uebergangsfrist: TLS Pflicht, nur die Pruefung ausgesetzt – ohne Anker")

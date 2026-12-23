@@ -4564,6 +4564,14 @@ def _ad_rollen_aktualisieren(conn, base_dn: str, plain: str) -> tuple:
     except Exception as e:  # noqa: BLE001
         print(f"[AUTH] Rollen-Abgleich: Suche fuer '{plain}' fehlgeschlagen: {e}", flush=True)
         return ("fehler", [])
+    # ldap3 wirft bei einem Fehlercode des DC nicht, es liefert nur keine Eintraege.
+    # "Gibt es nicht" sagt allein Code 0; ein Verweis auf einen anderen Server (10,
+    # wird seit 2026-12-23 nicht mehr verfolgt) oder "ausgelastet" (51) ist ein Fehler.
+    code = (getattr(conn, "result", None) or {}).get("result", 0)
+    if not conn.entries and code != 0:
+        print(f"[AUTH] Rollen-Abgleich: Suche fuer '{plain}' ohne Ergebnis, "
+              f"LDAP-Code {code}", flush=True)
+        return ("fehler", [])
     if not conn.entries:
         return ("nicht_gefunden", [])
     member_of = list(conn.entries[0]["memberOf"].values

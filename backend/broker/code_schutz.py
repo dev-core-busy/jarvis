@@ -61,12 +61,13 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from backend import code_schutz as cs
-from backend.broker import CODE_ROOT, PROJECT_ROOT
+from backend.broker import CODE_ROOT, PROJECT_ROOT, paketlager
 
 KONF = Path(os.environ.get("JARVIS_BROKER_KONF", "/etc/jarvis/broker.conf"))
 KNOWN = Path(os.environ.get("JARVIS_BROKER_KNOWN_HOSTS", "/etc/jarvis/github_known_hosts"))
 SIGNERS = Path(os.environ.get("JARVIS_BROKER_SIGNERS", "/etc/jarvis/allowed_signers"))
 ABLAGE = Path(os.environ.get("JARVIS_CODE_ABLAGE", "/var/lib/jarvis-code"))
+LAGER = ABLAGE / "raeder"
 LAUF = Path(os.environ.get("JARVIS_CODE_LAUF", "/run/jarvis-code-schutz.json"))
 SPERRE = Path(os.environ.get("JARVIS_CODE_SPERRE", "/run/jarvis-code-schutz.sperre"))
 EINHEIT = "jarvis-code.service"
@@ -687,6 +688,68 @@ def versionierte(wurzel: Path, rev: str = "HEAD") -> set[str]:
     return {z for z in _git("ls-tree", "-r", "-z", "--name-only", rev, wurzel=wurzel).stdout.split("\0") if z}
 
 
+def baum_abweichend(rev: str, ordner: Path, fremde: bool = False) -> list[str]:
+    """Dateien in ``ordner``, die nicht dem Commit entsprechen – am INHALT gemessen (Pruefsumme
+    des git-Blobs), nicht am Zeitstempel wie ``git status``. ``fremde``: auch Dateien nennen,
+    die der Commit nicht kennt (wie ``diff -rq``)."""
+    anders, soll = [], set()
+    for z in _git("ls-tree", "-r", "-z", rev).stdout.split("\0"):
+        if not z:
+            continue
+        kopf, rel = z.split("\t", 1)
+        modus, art, oid = kopf.split()
+        if art != "blob":
+            continue
+        soll.add(rel)
+        p = ordner / rel
+        h = hashlib.sha1(usedforsecurity=False) if len(oid) == 40 else hashlib.sha256()
+        try:
+            if modus == "120000":
+                inhalt = os.fsencode(os.readlink(p))
+                h.update(b"blob %d\0" % len(inhalt) + inhalt)
+            else:
+                fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, "rb") as q:
+                    st = os.fstat(fd)
+                    if not stat.S_ISREG(st.st_mode):
+                        raise OSError
+                    h.update(b"blob %d\0" % st.st_size)
+                    while block := q.read(1 << 20):
+                        h.update(block)
+        except OSError:
+            anders.append(rel)
+            continue
+        if h.hexdigest() != oid:
+            anders.append(rel)
+    if len(soll) < 1:
+        raise Fehler("Der Commit enthält keine Dateien")
+    if fremde:
+        for d, unter, dateien in os.walk(ordner):
+            for f in dateien + [u for u in unter if os.path.islink(os.path.join(d, u))]:
+                rel = os.path.relpath(os.path.join(d, f), ordner)
+                if rel not in soll:
+                    anders.append(rel)
+    return sorted(anders)
+
+
+def fassung_bauen(rev: str, bau: Path) -> str:
+    """Neue Fassung NEBEN der laufenden aufbauen und mit dem Commit vergleichen (Haertungs-
+    liste 116). Rueckgabe: der volle Commit. Wirft, wenn sie nicht vollstaendig ist – dann ist
+    an der laufenden noch nichts angefasst."""
+    rev = _git("rev-parse", "--verify", f"{rev}^{{commit}}").stdout.strip()
+    ordner, roh = bau / "fassung", bau / "fassung.tar"
+    _weg(ordner)
+    ordner.mkdir(mode=0o700)
+    _git("archive", "--format=tar", "-o", roh, rev, timeout=600)
+    with tarfile.open(roh) as t:
+        t.extractall(ordner, filter="data")
+    roh.unlink()
+    anders = baum_abweichend(rev, ordner, fremde=True)
+    if anders:
+        raise Fehler(f"{len(anders)} Datei(en) weichen vom Commit {rev[:8]} ab: " + ", ".join(anders[:5]))
+    return rev
+
+
 def _bleibt(rel: str) -> bool:
     return any(rel == b[:-1] or rel.startswith(b) for b in BLEIBT)
 
@@ -955,7 +1018,16 @@ def _unter_verbergen() -> list[str]:
 
 def raeder_bauen(lauf: Lauf, plan: dict, bau: Path) -> Path:
     """Pakete laden und bauen – als ``BAUKONTO``, ohne Rechte. Rueckgabe: root-eigener Ordner
-    mit den fertigen Wheels."""
+    mit den fertigen Wheels. Was die Ablage (``paketlager``) in genau dieser Fassung hat,
+    wird nicht noch einmal geladen."""
+    bereit = bau / "bereit"
+    bereit.mkdir(mode=0o755)
+    offen = {n: paketlager.holen(LAGER, plan[n], bereit) for n in ("kern", "skill")}
+    if da := len(os.listdir(bereit)):
+        lauf.zeile(f"{da} Pakete liegen schon geprüft auf dem Server, {len(offen['kern']) + len(offen['skill'])} werden geladen")
+    if not (offen["kern"] or offen["skill"] or plan["rest"]):
+        return raeder_uebernehmen(None, bau / "raeder", plan["fest"], bereit)
+    plan = {**plan, **offen}
     konto = pwd.getpwnam(BAUKONTO)
     ein, arbeit, raus = bau / "ein", bau / "arbeit", bau / "raus"
     for p in (ein, arbeit, raus):
@@ -975,31 +1047,41 @@ def raeder_bauen(lauf: Lauf, plan: dict, bau: Path) -> Path:
         for datei, grenzen in (("fest", plan["fest"]), ("gewohnt", plan["gewohnt"])):
             (ein / f"{datei}.txt").write_text("".join(f"{n}=={v}\n" for n, v in sorted(grenzen.items()) if v),
                                               encoding="utf-8")
-        ruf = (f"w/bin/pip wheel --find-links /mnt/raus --extra-index-url {TORCH_INDEX} "
+        ruf = ("w/bin/pip wheel --find-links /mnt/raus --find-links /mnt/bereit --find-links /mnt/lager "
                "-c /mnt/ein/fest.txt -r /mnt/ein/rest.txt -w /mnt/raus")
-        # Erst mit den bisherigen Fassungen; vertragen die sich nicht, nur mit den Locks
-        zeilen.append(f"{ruf} -c /mnt/ein/gewohnt.txt || {ruf}")
+        netz = f"{ruf} --extra-index-url {TORCH_INDEX}"
+        # Erst nur aus der Ablage, dann mit den bisherigen Fassungen aus dem Netz; vertragen
+        # die sich nicht, nur mit den Locks
+        zeilen.append(f"{ruf} --no-index -c /mnt/ein/gewohnt.txt || {netz} -c /mnt/ein/gewohnt.txt || {netz}")
     (ein / "bau.sh").write_text("\n".join(zeilen) + "\n", encoding="utf-8")
     r = _einheit(["/bin/bash", "/mnt/ein/bau.sh"],
                  [f"BindReadOnlyPaths={ein}:/mnt/ein", f"BindPaths={arbeit}:/mnt/arbeit",
-                  f"BindPaths={raus}:/mnt/raus", *_unter_verbergen()], konto=BAUKONTO, lauf=lauf,
+                  f"BindPaths={raus}:/mnt/raus", f"BindReadOnlyPaths={bereit}:/mnt/bereit",
+                  f"BindReadOnlyPaths=-{LAGER}:/mnt/lager", *_unter_verbergen()], konto=BAUKONTO, lauf=lauf,
                  zaehler=Paketzaehler(lauf, plan))
     if r.returncode != 0:
         raise Fehler("Pakete laden/bauen: " + " / ".join(r.stdout.splitlines()[-4:])[-400:])
-    return raeder_uebernehmen(raus, bau / "raeder", plan["fest"])
+    return raeder_uebernehmen(raus, bau / "raeder", plan["fest"], bereit)
 
 
-def raeder_uebernehmen(von: Path, nach: Path, fest: dict[str, str]) -> Path:
+def raeder_uebernehmen(von: Path | None, nach: Path, fest: dict[str, str], bereit: Path | None = None) -> Path:
     """Nur gewoehnliche ``.whl``-Dateien, als Kopie von root. Je Paket genau eines: was der
-    Bau zusaetzlich in anderer Fassung mitbringt, faellt gegen die feste Version weg."""
+    Bau zusaetzlich in anderer Fassung mitbringt, faellt gegen die feste Version weg.
+    ``bereit``: geprueft aus der Ablage – sie gehen vor, der Bau ersetzt sie nicht."""
     norm = _abh()._norm
     nach.mkdir(mode=0o755)
     gewaehlt: dict[str, str] = {}
-    for f in sorted(os.listdir(von)):
+    fertig = sorted(os.listdir(bereit)) if bereit else []
+    vergeben = {norm(f.split("-", 1)[0]) for f in fertig}
+    for f in fertig:
+        os.rename(bereit / f, nach / f)
+    for f in sorted(os.listdir(von)) if von else []:
         m = re.fullmatch(r"([A-Za-z0-9._]+)-([A-Za-z0-9._+!]+)(?:-\d[^-]*)?-[^-]+-[^-]+-[^-]+\.whl", f)
         if not m:
             raise Fehler(f"Unerwartete Datei aus dem Paketbau: {f[:80]}")
         name, version = norm(m[1]), m[2]
+        if name in vergeben:
+            continue
         soll = fest.get(name)
         if name in gewaehlt and soll and version.replace("_", "+") != soll:
             continue
@@ -1075,8 +1157,35 @@ def stand_festhalten(ordner: Path | None = None, beleg: str = "venv_stand.json.g
     return len(erg)
 
 
+def aufheben(lauf: Lauf, plan: dict, raeder: Path, vorher: dict[str, str]) -> None:
+    """Eingespielte Pakete dauerhaft ablegen. Scheitert das, ist der Lauf trotzdem gut – der
+    naechste laedt dann eben wieder."""
+    behalten: dict[str, set[str]] = {}
+    for stand in (vorher, installiert(PROJECT_ROOT / "venv")):
+        for n, v in stand.items():
+            behalten.setdefault(n, set()).add(v)
+    try:
+        n = paketlager.einlagern(LAGER, raeder, [*plan["kern"], *plan["skill"]], behalten)
+        lauf.zeile(f"{n} Pakete liegen für den nächsten Lauf auf dem Server")
+    except (OSError, ValueError) as e:
+        lauf.zeile(f"Hinweis: die Pakete ließen sich nicht aufheben ({e})")
+
+
+def vorrat(lauf: Lauf) -> None:
+    """Alle Pakete des laufenden Stands in die Ablage holen, ohne etwas einzuspielen (nur
+    Konsole). Danach laesst sich die Umgebung ohne PyPI neu bauen."""
+    inst = installiert(PROJECT_ROOT / "venv")
+    skills = sorted(set(skills_an(PROJECT_ROOT)) | set(skills_mit_paketen(PROJECT_ROOT, inst)))
+    plan = paketplan(PROJECT_ROOT, skills, {}, kern=True, bisher=inst)
+    plan["rest"].append("pip")
+    with baustelle() as bau:
+        lauf.schritt("laden", "Pakete für die Ablage werden geladen und gebaut …")
+        aufheben(lauf, plan, raeder_bauen(lauf, plan, bau), inst)
+
+
 def paketlauf(lauf: Lauf, art: str, skill: str) -> None:
-    """Auftrag des Dienstes im gesperrten Zustand: ``kern``, ``skill`` oder ``node``."""
+    """Auftrag des Dienstes im gesperrten Zustand: ``kern``, ``skill`` oder ``node``; von der
+    Konsole auch ``vorrat``."""
     if konf()["CODE_SCHUTZ"] != "an":
         raise Fehler("Der Code-Schutz ist aus – der Dienst installiert selbst")
     for teil in ("requirements.lock", "skills", "venv"):
@@ -1084,6 +1193,8 @@ def paketlauf(lauf: Lauf, art: str, skill: str) -> None:
             raise Fehler(f"{teil} gehört nicht root – es wird nichts installiert")
     if art == "node":
         return node_pakete(lauf, skill)
+    if art == "vorrat":
+        return vorrat(lauf)
     if art not in ("kern", "skill"):
         raise Fehler("Unbekannter Auftrag")
     if art == "skill":
@@ -1115,6 +1226,7 @@ def paketlauf(lauf: Lauf, art: str, skill: str) -> None:
             _umlegen(venv, bau / "venv.verworfen")
             _umlegen(alt, venv)
             raise
+        aufheben(lauf, plan, raeder, vorher)
     nachher = installiert(venv)
     lauf.d["geaendert"] = sorted(f"{n} {vorher.get(n, '-')} -> {v}" for n, v in nachher.items() if vorher.get(n) != v)
     stand_festhalten()
@@ -1347,6 +1459,7 @@ def einschalten(lauf: Lauf) -> None:
             lauf.schritt("zurueck", f"Zurück zum vorigen Zustand: {e}")
             _zuruecknehmen(vorher, aussortiert, ablage_aus, bruecke)
             raise
+        aufheben(lauf, plan, raeder, {})
         if aussortiert:
             lauf.d["aussortiert"] = aussortiert[:200]
             lauf.zeile(f"{len(aussortiert)} Datei(en) gehörten nicht zum Programm und liegen jetzt in {ablage_aus}")
@@ -1481,6 +1594,48 @@ def update_holen(sprache: str = "") -> dict:
     return {"ok": rc == 0, "meldung": err[-600:]}
 
 
+def _neben_aufbauen(vorher: str, bau: Path, stand: dict) -> None:
+    """Vor dem Pull: geholten Stand daneben aufbauen und merken, was am Programm schon vorher
+    abwich (Entwicklungsserver, Handeingriff) – das ist kein Fehler dieses Updates."""
+    if _git("rev-parse", "-q", "--verify", "FETCH_HEAD^{commit}", still=True).returncode != 0:
+        return   # nichts geholt – der Pull meldet den Grund
+    try:
+        signatur_pruefen(PROJECT_ROOT, "FETCH_HEAD")
+    except Fehler:
+        return   # der Pull lehnt ihn mit der passenden Meldung ab
+    neu = fassung_bauen("FETCH_HEAD", bau)
+    stand.update(vorher=vorher, neu=neu, alt=set(baum_abweichend(vorher, PROJECT_ROOT)))
+
+
+def _einspielung_pruefen(bau: Path, stand: dict) -> str:
+    """Nach dem Pull, VOR dem Neustart: liegt im Programmordner genau die geprüfte Fassung?
+    Leer = ja. Sonst gilt wieder die vorige, der Dienst laeuft unveraendert weiter."""
+    if not stand:
+        return ""
+    kopf = _git("rev-parse", "HEAD").stdout.strip()
+    try:
+        if kopf not in (stand["neu"], stand["vorher"]):
+            fassung_bauen(kopf, bau)   # zwischen Aufbau und Pull kam ein weiterer Commit dazu
+        neu = [p for p in baum_abweichend(kopf, PROJECT_ROOT) if p not in stand["alt"]]
+    except (Fehler, OSError) as e:
+        neu, grund = [], str(e)
+    else:
+        grund = f"{len(neu)} Datei(en) weichen vom Commit {kopf[:8]} ab: " + ", ".join(neu[:5])
+        if not neu:
+            print(f"[Update] Fassung {kopf[:8]} daneben aufgebaut und nach dem Einspielen verglichen: gleich", flush=True)
+            return ""
+    for rel in neu:
+        _weg(PROJECT_ROOT / rel)
+    if neu:
+        _git("checkout", "HEAD", "--", *neu, still=True)
+    r = _git("reset", "-q", "--keep", stand["vorher"], still=True)
+    eigner_setzen(nur_code=True)
+    from backend import update_manager as um
+    print(f"[Update] Einspielen verworfen: {grund}", flush=True)
+    return um.FASSUNG_HINWEIS + "\n\n" + grund + (
+        "" if r.returncode == 0 else "\n\n⚠ Zurück zur vorigen Fassung nur von Hand: jarvis-rueckweg zurueck")
+
+
 def update_anwenden(sprache: str = "", wer: str = "") -> dict:
     """Update einspielen. Antwort wie ``update_manager.apply_update``."""
     try:
@@ -1488,11 +1643,24 @@ def update_anwenden(sprache: str = "", wer: str = "") -> dict:
         with sperre():
             # Vor dem Pull: vorigen Stand und data/ sichern (Rueckweg) – scheitert das, wird nicht eingespielt
             from backend.broker import rueckweg
-            erg = _update_modul(sprache).apply_update(
-                vor_pull=lambda vorher: rueckweg.sichern(vorher, wer=wer))
-            if erg.get("ok"):
-                eigner_setzen(nur_code=True)
-                bytecode_erneuern()
+            with baustelle() as bau:
+                stand: dict = {}
+
+                def vor_pull(vorher: str) -> dict:
+                    r = rueckweg.sichern(vorher, wer=wer)
+                    if r.get("ok"):
+                        try:
+                            _neben_aufbauen(vorher, bau, stand)
+                        except Exception as e:  # noqa: BLE001 – der Grund gehoert in die Oberflaeche
+                            return {"ok": False, "fassung": "abweichend", "error": str(e)}
+                    return r
+
+                erg = _update_modul(sprache).apply_update(vor_pull=vor_pull)
+                if erg.get("ok"):
+                    eigner_setzen(nur_code=True)
+                    if fehler := _einspielung_pruefen(bau, stand):
+                        erg = {"ok": False, "fassung": "abweichend", "output": erg.get("output", ""), "error": fehler}
+                    bytecode_erneuern()
             return erg
     except Fehler as e:
         return {"ok": False, "error": str(e), "output": ""}
@@ -1534,7 +1702,7 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["--halten"]:
         return halten()
     if argv[:1] != ["--auftrag"] or len(argv) != 5:
-        print("code_schutz --halten | --auftrag <an|aus|kern|skill|node> <kennung> <skill|-> <wer|->", file=sys.stderr)
+        print("code_schutz --halten | --auftrag <an|aus|kern|skill|node|vorrat> <kennung> <skill|-> <wer|->", file=sys.stderr)
         return 2
     _, art, kennung, skill, wer = argv
     lauf = Lauf(kennung, art, "" if wer == "-" else wer)

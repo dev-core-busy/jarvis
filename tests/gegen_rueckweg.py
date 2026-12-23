@@ -75,7 +75,7 @@ PROBEN = [
     (UM, "Neustart ignoriert die Sicherung", "        if rueckweg:\n            res = broker_client.call_sync(", "        if False:\n            res = broker_client.call_sync("),
     (UM, "alter Broker: kein Neustart", "            if res.get(\"ok\"):\n                return\n            print(", "            if True:\n                return\n            print("),
     (UM, "Dienst ohne Code-Schutz sichert nicht", "            vor_pull = _rueckweg_ueber_broker\n", "            pass\n"),
-    (CS, "Broker-Update ohne Sicherung", "                vor_pull=lambda vorher: rueckweg.sichern(vorher, wer=wer))", "                vor_pull=None)"),
+    (CS, "Broker-Update ohne Sicherung", "apply_update(vor_pull=vor_pull)", "apply_update(vor_pull=None)"),
     (META, "Ops fuer jeden Aufrufer", "        from backend.broker import rueckweg\n        ok, grund = vom_dienst(peer)\n        if not ok:\n            policy.audit(by or \"system\", op, op, \"abgewiesen\"",
      "        from backend.broker import rueckweg\n        ok, grund = True, \"\"\n        if not ok:\n            policy.audit(by or \"system\", op, op, \"abgewiesen\""),
     (ED, "Befehl nicht im AIDE-Register", '"/usr/local/sbin/jarvis-rueckweg", ', ""),

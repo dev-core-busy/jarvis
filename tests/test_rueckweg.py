@@ -87,6 +87,8 @@ os.environ.update(GENV)
 os.environ.update({"JARVIS_PROJECT_ROOT": str(JARVIS), "JARVIS_BROKER_KONF": str(KONF),
                    "JARVIS_RUECKWEG_ABLAGE": str(ABLAGE), "JARVIS_RUECKWEG_WURZEL": str(WURZEL),
                    "JARVIS_RUECKWEG_LAUF": str(TMP / "lauf.json"), "JARVIS_CODE_SPERRE": str(TMP / "sperre"),
+                   # Aufbau der neuen Fassung neben der laufenden (code_schutz.baustelle)
+                   "JARVIS_CODE_ABLAGE": str(TMP / "code-ablage"),
                    "JARVIS_BROKER_SIGNERS": str(TMP / "keine_signers"), "JARVIS_BROKER_SOCKET": str(TMP / "sock")})
 
 
@@ -1022,6 +1024,8 @@ cs._update_modul, cs._bereit = (lambda sprache: _Um), (lambda: None)
 R.sichern = lambda vorher, wer="": {"ok": True, "name": "S", "vorher": vorher, "wer": wer}
 still(cs.update_anwenden, "de", wer="max.muster")
 cs._update_modul, cs._bereit, R.sichern = echt_modul, echt_bereit, echt_sichern
+check("… der Aufbau daneben liegt im Sandkasten und ist danach weg",
+      cs.ABLAGE == TMP / "code-ablage" and cs.ABLAGE.is_dir() and not list(cs.ABLAGE.iterdir()))
 check("Broker: update_anwenden sichert vor dem Pull, mit Stand und Ausloeser",
       VOR == [{"ok": True, "name": "S", "vorher": "a" * 40, "wer": "max.muster"}], VOR)
 from backend.broker import meta  # noqa: E402

@@ -195,6 +195,29 @@ Ausschalten auf der Konsole, falls die Oberfläche nicht erreichbar ist (als roo
 cd /usr/local/lib/jarvis-broker && JARVIS_PROJECT_ROOT=/opt/jarvis python3 -m backend.broker.code_schutz --auftrag aus konsole - root
 ```
 
+### Dauerhafte Paketablage (Härtungsliste 113)
+
+Fertige Python-Pakete bleiben nach dem Einspielen unter `/var/lib/jarvis-code/raeder` liegen
+(root, für den Dienst nicht erreichbar). Der nächste Lauf nimmt sie von dort, wenn Eintrag der
+Lock-Datei, Prüfsumme und Python-Fassung noch genau passen. PyPI braucht der Server nur noch für
+Fassungen, die er noch nicht hat. Die Ablage füllt sich mit jedem Paketlauf; einmal vollständig
+füllen (als root, meist 5 bis 20 Minuten, es wird nichts eingespielt):
+
+```bash
+systemd-run --collect --unit=jarvis-code.service -p WorkingDirectory=/usr/local/lib/jarvis-broker \
+  -p UMask=0022 --setenv=JARVIS_PROJECT_ROOT=/opt/jarvis -- \
+  /usr/bin/python3 -m backend.broker.code_schutz --auftrag vorrat konsole - root
+journalctl -fu jarvis-code
+```
+
+### Neue Fassung neben der laufenden (Härtungsliste 116)
+
+Bei eingeschaltetem Code-Schutz baut der Broker die geholte Fassung zuerst in einem eigenen Ordner
+auf und vergleicht jede Datei am Inhalt mit dem signierten Commit. Nach dem Einspielen vergleicht er
+den Programmordner genauso, **vor** dem Neustart. Stimmt etwas nicht, gilt wieder die vorige Fassung,
+der Dienst läuft weiter, und die Meldung am Update nennt die Dateien. Was schon vorher abwich (Handeingriff,
+Entwicklungsserver), hält ein Update nicht auf. Die Python-Umgebung gehört nicht zu diesem Vergleich.
+
 ## Update mit Rückweg (Härtungsliste 329, 331)
 
 Vor jedem Update sichert der Broker den laufenden Stand: `data/` vollständig und die bisherige

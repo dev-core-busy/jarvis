@@ -234,6 +234,13 @@ RUECKWEG_HINWEIS = (
 )
 
 
+# Neue Fassung neben der laufenden (Haertungsliste 116, backend/broker/code_schutz.py)
+FASSUNG_HINWEIS = (
+    "Update nicht eingespielt: die neue Fassung stimmt nicht mit dem "
+    "veröffentlichten Stand überein. Der bisherige Stand läuft weiter. Gefunden wurde:"
+)
+
+
 NACHARBEIT_HINWEIS = (
     "Lokale Änderungen an diesen Dateien widersprachen dem neuen Stand und wurden "
     "NICHT zurückgespielt – es gilt der neue Stand. Die lokale Fassung ist "
@@ -740,6 +747,9 @@ def _apply_update_gesperrt(vor_pull=None) -> dict:
             r = {"ok": False, "error": str(e)}
         if not r.get("ok"):
             grund = str(r.get("error") or r.get("meldung") or "unbekannter Fehler")[:600]
+            if r.get("fassung"):
+                print(f"[Update] Neue Fassung verworfen: {grund}", flush=True)
+                return {"ok": False, "fassung": r["fassung"], "output": "", "error": FASSUNG_HINWEIS + "\n\n" + grund}
             print(f"[Update] Sicherung vor dem Update gescheitert: {grund}", flush=True)
             return {"ok": False, "rueckweg": "fehlt", "output": "", "error": RUECKWEG_HINWEIS + "\n\n" + grund}
         rueckweg = str(r.get("name") or "")

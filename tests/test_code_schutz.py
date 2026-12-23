@@ -21,6 +21,10 @@ VERSUCHT, nicht aus Rechtebits gefolgert.
  10. Startskript: mit Schutz kein ``chown -R`` auf den Dienst.
  11. Fortschritt: jeder Schritt einer Umstellung steht im Ablauf, der Anteil waechst nur,
      die Paketzaehlung folgt der echten Ausgabe von pip.
+ 6b. Paketablage (Haertungsliste 113): der zweite Bau laedt nichts; ein Paket, das nicht
+     mehr genau passt, wird neu geladen.
+ 8b. Neue Fassung (116): neben der laufenden aufgebaut und verglichen; eine Abweichung davor
+     oder danach laesst die vorige stehen.
  12. AIDE: erklaert genau den veranlassten Wechsel und den festgehaltenen Paketstand.
 
 Braucht mehrere Kennungen (newuidmap, /etc/subuid). Unter strace (ci_lauf.py --nur-betroffene)
@@ -39,13 +43,14 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 PRUEF = {n: Path(os.environ.get(f"JARVIS_CS_{n}", str(REPO / p))) for n, p in {
     "BROKER": "backend/broker/code_schutz.py", "DIENST": "backend/code_schutz.py", "META": "backend/broker/meta.py",
     "UM": "backend/update_manager.py", "AIDE": "backend/aide_abgleich.py", "START": "start_jarvis_root.sh",
-    "ABH": "backend/abhaengigkeiten.py"}.items()}
+    "ABH": "backend/abhaengigkeiten.py", "LAGER": "backend/broker/paketlager.py"}.items()}
 
 if os.environ.get("JARVIS_CS_INNEN") != "1":
     probe = subprocess.run(["unshare", "--map-root-user", "--map-auto", "true"], capture_output=True, text=True)
@@ -113,7 +118,8 @@ RUFE = SAND / "systemctl.log"
 PAKET = SAND / "paket"
 shutil.copytree(REPO / "backend", PAKET / "backend", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 for n, ziel in (("BROKER", "broker/code_schutz.py"), ("DIENST", "code_schutz.py"), ("META", "broker/meta.py"),
-                ("UM", "update_manager.py"), ("AIDE", "aide_abgleich.py"), ("ABH", "abhaengigkeiten.py")):
+                ("UM", "update_manager.py"), ("AIDE", "aide_abgleich.py"), ("ABH", "abhaengigkeiten.py"),
+                ("LAGER", "broker/paketlager.py")):
     shutil.copyfile(PRUEF[n], PAKET / "backend" / ziel)
 sys.path.insert(0, str(PAKET))
 try:
@@ -492,6 +498,92 @@ check("node_modules: innere Verweise bleiben, s-Bits fallen weg", f is None and 
 _, f = sicher(B.baum_uebernehmen, nm, SAND / "nm2")
 check("Verweis nach draussen: abgewiesen", isinstance(f, B.Fehler), f)
 
+# ── 6b. Paketablage ──────────────────────────────────────────────────────────
+print("6b. Dauerhafte Paketablage (Haertungsliste 113)")
+B._weg(B.LAGER)
+B.pwd.getpwnam = lambda n: pwd.struct_passwd((n, "x", 1, 1, "", "/", "/bin/false"))
+_einheit_echt, BAU = B._einheit, []
+
+
+def einheit_attrappe(argv, eigenschaften, **kw):
+    """Statt pip: legt zu jedem verlangten Eintrag ein Wheel in den Ausgabeordner."""
+    orte = {e.rsplit(":", 1)[1]: Path(e.split("=", 1)[1].rsplit(":", 1)[0].lstrip("-")) for e in eigenschaften if e.startswith("Bind")}
+    verlangt = []
+    for f in ("kern", "skill", "rest"):
+        p = orte["/mnt/ein"] / f"{f}.txt"
+        for z in (p.read_text().splitlines() if p.exists() else []):
+            m = B.re.match(r"([a-z0-9-]+)(?:==([0-9.]+))?", z)
+            if m:
+                verlangt.append(m[1])
+                schreibe(orte["/mnt/raus"] / f"{m[1].replace('-', '_')}-{m[2] or '3.1'}-py3-none-any.whl", f"rad {m[1]}")
+    BAU.append((verlangt, (orte["/mnt/ein"] / "bau.sh").read_text(), orte))
+    return subprocess.CompletedProcess(argv, 0, "", "")
+
+
+B._einheit = einheit_attrappe
+
+
+def bauen(plan, behalten=None):
+    """Ein Bau wie im Paketlauf; Rueckgabe: (verlangte Pakete oder None, eingespielte Dateien)."""
+    BAU.clear()
+    with contextlib.redirect_stdout(io.StringIO()), B.baustelle() as bau:
+        rad, f = sicher(B.raeder_bauen, B.Lauf("l", "kern"), plan, bau)
+        if f:
+            return f, []
+        namen = {p.name: p.read_text() for p in rad.iterdir()}
+        B.aufheben(B.Lauf("l", "kern"), plan, rad, behalten or {})
+    return (BAU[0][0] if BAU else None), namen
+
+
+NUR_LOCK = {**plan, "rest": []}
+v1, n1 = bauen(NUR_LOCK)
+check("erster Bau laedt alles", isinstance(v1, list) and len(v1) == 26 and len(n1) == 26, (v1, len(n1)))
+v2, n2 = bauen(NUR_LOCK)
+check("zweiter Bau laedt NICHTS und liefert dieselben Pakete", v2 is None and n2 == n1, (v2, len(n2)))
+v3, n3 = bauen({**NUR_LOCK, "kern": [x.replace("paket7==1.7", "paket7==1.8") for x in plan["kern"]]}, {"paket7": "1.7"})
+check("neue Fassung: nur sie wird geladen", v3 == ["paket7"] and len(n3) == 26 and "paket7-1.8-py3-none-any.whl" in n3, (v3, len(n3)))
+check("die bisherige Fassung bleibt liegen", (B.LAGER / "paket7-1.7-py3-none-any.whl").is_file())
+bauen(NUR_LOCK)
+check("Ueberholtes faellt weg", not (B.LAGER / "paket7-1.8-py3-none-any.whl").exists() and len(list(B.LAGER.glob("*.whl"))) == 26)
+v4, _ = bauen({**NUR_LOCK, "kern": [x.replace(f"{5:064d}", "c" * 64) for x in plan["kern"]]})
+check("andere Pruefsumme in der Lock-Datei: neu geladen", v4 == ["paket5"], v4)
+bauen(NUR_LOCK)
+schreibe(B.LAGER / "paket9-1.9-py3-none-any.whl", "untergeschoben")
+v5, n5 = bauen(NUR_LOCK)
+MODELL = "modell-de @ https://beispiel.de/x/modell_de-3.1-py3-none-any.whl \\\n    --hash=sha256:" + "d" * 64
+_m = [bauen({**NUR_LOCK, "kern": [*plan["kern"], MODELL]})[0] for _ in range(2)]
+check("Eintrag mit Adresse statt Fassung: ebenso aufgehoben (DEV 2026-12-23)", _m == [["modell-de"], None], _m)
+bauen(NUR_LOCK)
+check("veraenderte Datei in der Ablage: neu geladen, nie eingespielt", v5 == ["paket9"] and n5.get("paket9-1.9-py3-none-any.whl") == "rad paket9", (v5, n5.get("paket9-1.9-py3-none-any.whl")))
+(B.LAGER / "paket9-1.9-py3-none-any.whl").unlink()
+# Gleicher Inhalt: sonst fiele der Verweis schon an der Pruefsumme auf
+schreibe(SAND / "draussen.whl", "rad paket9")
+(B.LAGER / "paket9-1.9-py3-none-any.whl").symlink_to(SAND / "draussen.whl")
+check("Verweis in der Ablage: neu geladen, auch bei gleichem Inhalt", bauen(NUR_LOCK)[0] == ["paket9"])
+from backend.broker import paketlager as PL  # noqa: E402
+_py = PL._python
+PL._python = lambda: "3.99"
+check("andere Python-Fassung: alles neu", len(bauen(NUR_LOCK)[0] or []) == 26)
+PL._python = _py
+bauen(NUR_LOCK)
+os.chmod(B.LAGER, 0o777)
+check("Ablage fuer andere beschreibbar: zaehlt nicht", len(bauen(NUR_LOCK)[0] or []) == 26)
+os.chmod(B.LAGER, 0o755)
+bauen(NUR_LOCK)
+v6, n6 = bauen(plan)
+ruf = [z for z in (BAU[0][1] if BAU else "").splitlines() if "rest.txt" in z]
+check("Pakete ohne Lock: zuerst nur aus der Ablage, dann erst das Netz", v6 == ["kernnah", "nur-beta"] and len(ruf) == 1
+      and "--no-index" in ruf[0].split("||")[0] and "index-url" not in ruf[0].split("||")[0] and "--no-index" not in ruf[0].split("||")[1], ruf)
+check("… die Ablage haengt nur lesend im Bau", BAU and BAU[0][2].get("/mnt/lager") == B.LAGER and len(n6) == 28, len(n6))
+schreibe(von / "paket1-9.9-py3-none-any.whl", "vom Bau")
+(von / "setup.py").unlink()
+(SAND / "bereit").mkdir()
+schreibe(SAND / "bereit/paket1-1.1-py3-none-any.whl", "aus der Ablage")
+r, f = sicher(B.raeder_uebernehmen, von, SAND / "raeder4", {}, SAND / "bereit")
+check("der Bau ersetzt kein Paket aus der Ablage", f is None and [x for x in os.listdir(r) if x.startswith("paket1-")] == ["paket1-1.1-py3-none-any.whl"], f or os.listdir(r))
+B._einheit = _einheit_echt
+B._weg(B.LAGER)
+
 # ── 7. Umstellung ────────────────────────────────────────────────────────────
 print("7. Umstellung und Ruecknahme")
 GESUND_ECHT = B._gesund
@@ -715,8 +807,68 @@ with contextlib.redirect_stdout(io.StringIO()):
     u, f2 = sicher(B.update_anwenden)
 check("holen und anwenden gelingen", f1 is None and h["ok"] and f2 is None and u["ok"], (f1, h, f2, u))
 check("neuer Stand, weiter root", (JARVIS / "backend/neu.py").is_file() and (JARVIS / "backend/main.py").read_text() == "print('v2')\n" and B.abweichung() == "", B.abweichung())
+
+print("8b. Neue Fassung neben der laufenden (Haertungsliste 116)")
+
+
+def still_update(danach=None):
+    """Update; ``danach`` laeuft nach dem Pull und vor dem Vergleich."""
+    # Der Name des Sicherungsstands traegt die Sekunde – zwei Updates darin gaebe es nur hier
+    time.sleep(1.1)
+    echt, aus = B._update_modul, io.StringIO()
+
+    def modul(sprache):
+        um = echt(sprache)
+
+        class M:
+            @staticmethod
+            def apply_update(vor_pull=None):
+                e = um.apply_update(vor_pull=vor_pull)
+                if danach and e.get("ok"):
+                    danach()
+                return e
+        return M
+    B._update_modul = modul
+    try:
+        with contextlib.redirect_stdout(aus):
+            u, f = sicher(B.update_anwenden)
+    finally:
+        B._update_modul = echt
+    return u or {"ok": None, "error": repr(f)}, aus.getvalue()
+
+
+schreibe(JARVIS / "frontend/js/app.js", "oertlich\n")
+schreibe(URSPRUNG / "backend/neu.py", "2\n")
+C2 = commit("zwei b")
+u, aus = still_update()
+check("aufgebaut, eingespielt, verglichen", u["ok"] is True and "verglichen: gleich" in aus and git("rev-parse", "HEAD", wurzel=JARVIS) == C2, (u, aus[-300:]))
+check("eine schon vorher geaenderte Datei haelt das Update nicht auf und bleibt", (JARVIS / "frontend/js/app.js").read_text() == "oertlich\n")
+check("der Aufbau ist danach weg", not list(ABLAGE.glob("bau-*")))
+schreibe(URSPRUNG / "backend/neu.py", "3\n")
+C3 = commit("zwei c")
+u, aus = still_update(lambda: schreibe(JARVIS / "backend/neu.py", "halb"))
+check("Abweichung nach dem Einspielen: nicht bestaetigt, benannt", u["ok"] is False and "backend/neu.py" in u["error"] and u.get("fassung") == "abweichend", u)
+check("… die vorige Fassung gilt wieder, root-eigen", git("rev-parse", "HEAD", wurzel=JARVIS) == C2 and (JARVIS / "backend/neu.py").read_text() == "2\n" and B.abweichung() == "", B.abweichung())
+check("… die oertliche Aenderung ist noch da", (JARVIS / "frontend/js/app.js").read_text() == "oertlich\n")
+u, _ = still_update(lambda: (JARVIS / "backend/main.py").unlink())
+check("fehlende Datei nach dem Einspielen: ebenso", u["ok"] is False and "backend/main.py" in u["error"] and (JARVIS / "backend/main.py").is_file(), u)
+# git archive laesst eine Datei mit export-ignore weg – eine echte unvollstaendige Fassung
+schreibe(URSPRUNG / ".gitattributes", "backend/neu.py export-ignore\n")
+commit("zwei d")
+u, _ = still_update()
+check("unvollstaendiger Aufbau: abgewiesen, bevor etwas angefasst ist", u["ok"] is False and "backend/neu.py" in u["error"]
+      and u.get("fassung") == "abweichend" and git("rev-parse", "HEAD", wurzel=JARVIS) == C2, u)
+(URSPRUNG / ".gitattributes").unlink()
+C2 = commit("zwei e")
+u, _ = still_update()
+check("danach geht es normal weiter", u["ok"] is True and git("rev-parse", "HEAD", wurzel=JARVIS) == C2, u)
+_f = SAND / "fassung"
+_f.mkdir()
+schreibe(_f / "zuviel.py")
+check("Vergleich nennt Fehlendes und Fremdes", {"zuviel.py", "backend/main.py"} <= set(B.baum_abweichend("HEAD", _f, fremde=True)))
 schreibe(URSPRUNG / "backend/neu.py", "untergeschoben\n")
 commit("drei", "fremd")
+time.sleep(1.1)
 with contextlib.redirect_stdout(io.StringIO()):
     u, f = sicher(B.update_anwenden)
 check("fremd signierter Stand: abgelehnt, HEAD bleibt", f is None and not u["ok"] and git("rev-parse", "HEAD", wurzel=JARVIS) == C2, (f, u))

@@ -24,6 +24,7 @@ PY, UI = [sys.executable, str(REPO / "tests/test_code_schutz.py")], ["node", str
 D = {"broker": ("backend/broker/code_schutz.py", "JARVIS_CS_BROKER", PY), "dienst": ("backend/code_schutz.py", "JARVIS_CS_DIENST", PY),
      "meta": ("backend/broker/meta.py", "JARVIS_CS_META", PY), "um": ("backend/update_manager.py", "JARVIS_CS_UM", PY),
      "aide": ("backend/aide_abgleich.py", "JARVIS_CS_AIDE", PY), "start": ("start_jarvis_root.sh", "JARVIS_CS_START", PY),
+     "lager": ("backend/broker/paketlager.py", "JARVIS_CS_LAGER", PY),
      "ui": ("frontend/js/code_schutz.js", "JARVIS_CSUI_PRUEFLING", UI)}
 PROBEN = [
     ("dienst", "Code als Ausnahme", '    "data/",  ', '    "backend/", "data/",  '),
@@ -144,6 +145,27 @@ PROBEN = [
     ("aide", "Umgelegt: nie Arbeitsstand", 'merkmale = (merkmale - {"u", "g"}) | {"p"}', "pass"),
     ("aide", "Ablage: ueberall dem Dienst", 'pfad.startswith(CODE_ABLAGE + "/vorher/") and ', ""),
     ("aide", "Ablage: vorher/ offen", '_root_ordner_0700(CODE_ABLAGE + "/vorher") and ', ""),
+    # Haertungsliste 113: dauerhafte Paketablage
+    ("lager", "veraenderte Datei gilt", 'gut = _abschreiben(lager / e["datei"], nach) == e["sha256"]', '_abschreiben(lager / e["datei"], nach); gut = True'),
+    ("lager", "Eintrag mit Adresse nicht erkannt", "    m = _ADRESSE.match(block)\n", "    m = None\n"),
+    ("lager", "Verweis wird verfolgt", "os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK", "os.O_RDONLY | os.O_NONBLOCK"),
+    ("lager", "Lock-Eintrag egal", 'e.get("eintrag") == _eintrag(block) or', "True or"),
+    ("lager", "Python-Fassung egal", 'e.get("python") != _python() or not', "not"),
+    ("lager", "fremd beschreibbare Ablage gilt", " or st.st_mode & 0o022:", ":"),
+    ("lager", "Ueberholtes bleibt", "             if k in neu or k.partition", "             if True or k.partition"),
+    ("lager", "bisherige Fassung faellt weg", 'behalten.get(k.partition("==")[0], set())', "()"),
+    ("broker", "Ablage wird nie benutzt", "paketlager.holen(LAGER, plan[n], bereit)", "list(plan[n])"),
+    ("broker", "nichts wird aufgehoben", "        n = paketlager.einlagern(", "        n = (lambda *a: 0)("),
+    ("broker", "ohne Lock gleich ins Netz", '{ruf} --no-index -c /mnt/ein/gewohnt.txt || ', ""),
+    ("broker", "Bau ersetzt Pakete der Ablage", "        if name in vergeben:\n            continue\n", ""),
+    # Haertungsliste 116: neue Fassung daneben
+    ("broker", "Aufbau nicht verglichen", "    anders = baum_abweichend(rev, ordner, fremde=True)\n", "    anders = []\n"),
+    ("broker", "nach dem Einspielen nicht verglichen", "if fehler := _einspielung_pruefen(bau, stand):", 'if fehler := "":'),
+    ("broker", "vorige Fassung kommt nicht zurueck", '_git("reset", "-q", "--keep", stand["vorher"], still=True)', '_git("status", still=True)'),
+    ("broker", "oertliche Aenderung haelt auf", ' if p not in stand["alt"]]', "]"),
+    ("broker", "Inhalt nicht verglichen", "        if h.hexdigest() != oid:\n", "        if False:\n"),
+    ("broker", "Fremdes im Aufbau uebersehen", "    if fremde:\n", "    if False:\n"),
+    ("um", "Grund der Abweisung vertauscht", '            if r.get("fassung"):\n', "            if False:\n"),
     ("aide", "Ablage: jeder Eigentuemer", "_dienst_benutzer(eig[0]) and (stat.S_ISLNK", "(stat.S_ISLNK"),
     ("aide", "Ablage: s-Bit egal", "(stat.S_ISLNK(eig[2]) or not eig[2] & 0o7002)", "True"),
     ("aide", "Ablage beliebig", "    if not _root_ordner_0700(CODE_ABLAGE):\n        return erg\n", ""),
@@ -197,10 +219,14 @@ for b in (PY, UI):
     if rc != 0:
         print("ABBRUCH: Basislauf nicht gruen:", b[-1], rc, aus[-400:])
         sys.exit(2)
+# Teillauf: GEGEN_CS_NUR=lager oder ein Teil des Probennamens (mit Komma getrennt)
+NUR = [x for x in os.environ.get("GEGEN_CS_NUR", "").split(",") if x]
+if NUR:
+    PROBEN = [p for p in PROBEN if any(x == p[0] or x in p[1] for x in NUR)]
 gut = 0
 with concurrent.futures.ThreadPoolExecutor(max_workers=max(2, (os.cpu_count() or 4) // 2)) as pool:
     for nr, erg, text in pool.map(probe, range(len(PROBEN))):
         gut += erg == "beisst"
         print(f"  {erg:7} [{PROBEN[nr][0]}] {PROBEN[nr][1]}  -> {text}", flush=True)
 print(f"\nErgebnis: {gut}/{len(PROBEN)} Verfaelschungen erkannt")
-sys.exit(0 if gut == len(PROBEN) else 1)
+sys.exit(0 if PROBEN and gut == len(PROBEN) else 1)

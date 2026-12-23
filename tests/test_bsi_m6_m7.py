@@ -876,6 +876,45 @@ check("Gradle nennt im Fehlerfall die Quelle (--stacktrace)",
       bool(_sbom_schritte) and all("--stacktrace" in r for r in _sbom_schritte), _sbom_schritte)
 
 
+def android_lauf(ausgaben: list) -> tuple:
+    """Fuehrt den ECHTEN run-Block mit einer gradlew-Attrappe aus: je Aufruf ein
+    (Exit, Text). Rueckgabe: (Exit des Schritts, Argumente je Aufruf, Ausgabe)."""
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t)
+        for name, inhalt in (
+                ("jdk/bin/java", "exit 0"), ("bin/sleep", "exit 0"),
+                ("gradlew", 'echo "$*" >> aufrufe; n=$(wc -l < aufrufe); cat "aus$n"; exit "$(cat "rc$n")"')):
+            (d / name).parent.mkdir(parents=True, exist_ok=True)
+            (d / name).write_text("#!/bin/bash\n" + inhalt + "\n", encoding="utf-8")
+            (d / name).chmod(0o755)
+        for i, (rc, text) in enumerate(ausgaben, 1):
+            (d / f"rc{i}").write_text(str(rc), encoding="utf-8")
+            (d / f"aus{i}").write_text(text + "\n", encoding="utf-8")
+        (d / "schritt.sh").write_text(_sbom_schritte[0], encoding="utf-8")
+        p = subprocess.run(["bash", "-e", "schritt.sh"], cwd=d, capture_output=True, text=True, timeout=30,
+                           env={"PATH": f"{d}/bin:/usr/bin:/bin", "JAVA_HOME_%s_X64" % _jdk: f"{d}/jdk",
+                                "RUNNER_TEMP": str(d)})
+        rufe = (d / "aufrufe").read_text(encoding="utf-8").splitlines() if (d / "aufrufe").exists() else []
+        return p.returncode, rufe, p.stdout + p.stderr
+
+
+if len(_sbom_schritte) == 1:
+    _weg = "Plugin [id: 'x', version: '1'] was not found in any of the following sources:"
+    _rc, _rufe, _ = android_lauf([(0, "")])
+    check("Android-SBOM: Erfolg beim ersten Mal = genau ein Aufruf", (_rc, len(_rufe)) == (0, 1), (_rc, _rufe))
+    _rc, _rufe, _aus = android_lauf([(1, _weg), (0, "")])
+    check("Aussetzer einer Paketquelle: zweiter Versuch, Lauf gruen, Warnung im Log",
+          (_rc, len(_rufe)) == (0, 2) and "::warning::" in _aus, (_rc, _rufe, _aus))
+    check("…der zweite Versuch verwirft das gemerkte 'nicht gefunden'",
+          "--refresh-dependencies" in " ".join(_rufe[1:]) and "--refresh-dependencies" not in " ".join(_rufe[:1]), _rufe)
+    _rc, _rufe, _aus = android_lauf([(1, _weg)] * 5)
+    check("Quelle bleibt weg: nach drei Versuchen rot, Meldung im Log",
+          (_rc, len(_rufe)) == (1, 3) and _weg in _aus, (_rc, _rufe))
+    _rc, _rufe, _aus = android_lauf([(1, "Execution failed for task ':app:compile'"), (0, "")])
+    check("echter Baufehler: sofort rot, KEIN zweiter Versuch",
+          (_rc, len(_rufe)) == (1, 1) and "Execution failed" in _aus, (_rc, _rufe))
+
+
 def toolchain_aus_gomod(run: str) -> bool:
     """GOTOOLCHAIN bekommt GENAU die Variable, die aus der toolchain-Zeile von go.mod
     gelesen wurde - ein blosses Vorkommen von "GOTOOLCHAIN=" liesse auch =auto durch

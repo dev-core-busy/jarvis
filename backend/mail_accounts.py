@@ -100,9 +100,9 @@ def _fernet():
         from cryptography.fernet import Fernet  # noqa: PLC0415
     except Exception as e:  # noqa: BLE001
         raise MailFehler(
-            "Das Paket 'cryptography' fehlt – Kennwoerter koennen nicht "
-            "verschluesselt gespeichert werden. Ein Klartext-Rueckfall ist "
-            "ausdruecklich nicht vorgesehen.", "fehler") from e
+            "Das Paket 'cryptography' fehlt – Kennwörter können nicht "
+            "verschlüsselt gespeichert werden. Ein Klartext-Rückfall ist "
+            "ausdrücklich nicht vorgesehen.", "fehler") from e
 
     try:
         # BSI M5: die Schluesseldatei ist mit dem Hauptschluessel ausserhalb
@@ -114,7 +114,7 @@ def _fernet():
     except MailFehler:
         raise
     except Exception as e:  # noqa: BLE001
-        raise MailFehler("Schluesseldatei nicht nutzbar (%s): %s"
+        raise MailFehler("Schlüsseldatei nicht nutzbar (%s): %s"
                          % (SCHLUESSEL_DATEI, e), "fehler") from e
 
 
@@ -179,8 +179,8 @@ def entschluesseln(gespeichert: str, eigentuemer: str | None = None) -> str:
         raise
     except Exception as e:  # noqa: BLE001
         raise MailFehler(
-            "Das gespeicherte Kennwort laesst sich nicht entschluesseln – "
-            "vermutlich wurde die Schluesseldatei data/.mailkey ersetzt oder "
+            "Das gespeicherte Kennwort lässt sich nicht entschlüsseln – "
+            "vermutlich wurde die Schlüsseldatei data/.mailkey ersetzt oder "
             "fehlt. Bitte das Kennwort im E-Mail-Bereich neu hinterlegen. (%s)"
             % type(e).__name__, "auth") from e
 
@@ -532,7 +532,7 @@ def stil_anlegen(user: str, name: str, text: str = "",
         raise MailFehler("Der Name ist zu lang (max. %d Zeichen)." % STIL_NAME_MAX, "eingabe")
     liste = stile(user)
     if len(liste) >= MAX_STILE:
-        raise MailFehler("Es sind hoechstens %d Stile moeglich (vorhanden: %d)."
+        raise MailFehler("Es sind höchstens %d Stile möglich (vorhanden: %d)."
                          % (MAX_STILE, len(liste)), "eingabe")
     if any(e["name"].lower() == nm.lower() for e in liste):
         # Der Name ist die sprachliche Kennung im Regel-Prompt – zwei gleiche
@@ -680,9 +680,9 @@ def stil_fuer(user: str, stil_id: str = "", prompt: str = "") -> dict:
                 return dict(e, quelle="feld", hinweis="")
         if std:
             return dict(std, quelle="standard",
-                        hinweis="Der gewaehlte Stil gibt es nicht mehr – es gilt "
+                        hinweis="Der gewählte Stil gibt es nicht mehr – es gilt "
                                 "der Standardstil '%s'." % std["name"])
-        return dict(leer, hinweis="Der gewaehlte Stil gibt es nicht mehr, und es "
+        return dict(leer, hinweis="Der gewählte Stil gibt es nicht mehr, und es "
                                   "ist kein Standardstil gesetzt.")
 
     aus_prompt = stil_aus_prompt(prompt, liste)
@@ -789,7 +789,7 @@ def antwort_anlegen(user: str, name: str, text: str = "",
     liste = antworten(user)
     nm = _antwort_name_pruefen(name, liste)
     if len(liste) >= MAX_ANTWORTEN:
-        raise MailFehler("Es sind hoechstens %d Antworten moeglich (vorhanden: %d)."
+        raise MailFehler("Es sind höchstens %d Antworten möglich (vorhanden: %d)."
                          % (MAX_ANTWORTEN, len(liste)), "eingabe")
     txt = str(text or "").strip()[:ANTWORT_TEXT_MAX]
     _schutz_pruefen(user, "antwort", txt)
@@ -850,7 +850,7 @@ def antwort_fuer(user: str, antwort_id: str = "") -> dict:
     for e in antworten(user):
         if e["id"] == wahl:
             return {"id": e["id"], "name": e["name"], "text": e["text"], "hinweis": ""}
-    return dict(leer, hinweis="Die gewaehlte häufige Antwort gibt es nicht mehr – "
+    return dict(leer, hinweis="Die gewählte häufige Antwort gibt es nicht mehr – "
                               "der Vorschlag wurde frei formuliert.")
 
 
@@ -954,7 +954,7 @@ def sig_anlegen(user: str, name: str, text: str = "", html: str = "",
         raise MailFehler("Der Name ist zu lang (max. %d Zeichen)." % SIG_NAME_MAX, "eingabe")
     liste = signaturen(user)
     if len(liste) >= MAX_SIGNATUREN:
-        raise MailFehler("Es sind hoechstens %d Signaturen moeglich (vorhanden: %d)."
+        raise MailFehler("Es sind höchstens %d Signaturen möglich (vorhanden: %d)."
                          % (MAX_SIGNATUREN, len(liste)), "eingabe")
     if any(e["name"].lower() == nm.lower() for e in liste):
         raise MailFehler("Es gibt bereits eine Signatur mit dem Namen '%s'." % nm, "eingabe")
@@ -1111,9 +1111,9 @@ def signatur_fuer(user: str, sig_id: str = "") -> dict:
                 return dict(e, quelle="feld", hinweis="")
         if std:
             return dict(std, quelle="standard",
-                        hinweis="Die gewaehlte Signatur gibt es nicht mehr - es gilt "
+                        hinweis="Die gewählte Signatur gibt es nicht mehr - es gilt "
                                 "die Standardsignatur '%s'." % std["name"])
-        return dict(leer, hinweis="Die gewaehlte Signatur gibt es nicht mehr, und es "
+        return dict(leer, hinweis="Die gewählte Signatur gibt es nicht mehr, und es "
                                   "ist keine Standardsignatur gesetzt.")
     return dict(std, quelle="standard", hinweis="") if std else leer
 
@@ -1175,11 +1175,11 @@ def klartext(user: str, feld: str = "passwort") -> tuple[str, str]:
     k = _laden().get(norm_user(user)) or {}
     roh = str(k.get("pw_enc") or "").strip()
     if not roh:
-        return "", "Fuer dieses Postfach ist kein Kennwort gespeichert."
+        return "", "Für dieses Postfach ist kein Kennwort gespeichert."
     try:
         return entschluesseln(roh, norm_user(user)), ""
     except Exception as e:  # noqa: BLE001
-        return "", f"Entschluesselung fehlgeschlagen: {e}"
+        return "", f"Entschlüsselung fehlgeschlagen: {e}"
 
 
 def konto_info(user: str) -> dict:
@@ -1256,7 +1256,7 @@ def speichern(user: str, felder: dict) -> dict:
     if "adresse" in felder:
         adr = str(felder.get("adresse") or "").strip()
         if adr and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", adr):
-            raise MailFehler("'%s' ist keine gueltige E-Mail-Adresse." % adr, "eingabe")
+            raise MailFehler("'%s' ist keine gültige E-Mail-Adresse." % adr, "eingabe")
         k["adresse"] = adr
     for f in ("benutzer", "ordner_eingang", "ordner_entwuerfe", "ordner_gesendet"):
         if f in felder:
@@ -1300,8 +1300,8 @@ def speichern(user: str, felder: dict) -> dict:
         if _fw and not mail_body.norm_format(_fw):
             if _fw in ("richtext", "rich-text", "rtf", "rich_text"):
                 raise MailFehler(
-                    "Rich-Text (RTF) laesst sich ueber Exchange nicht setzen - EWS "
-                    "kennt nur 'html' und 'text'. Bitte 'html' waehlen.", "eingabe")
+                    "Rich-Text (RTF) lässt sich über Exchange nicht setzen - EWS "
+                    "kennt nur 'html' und 'text'. Bitte 'html' wählen.", "eingabe")
             raise MailFehler("Antwort-Format muss leer, 'text' oder 'html' sein.",
                              "eingabe")
         k["antwort_format"] = _fw
@@ -1462,8 +1462,8 @@ def _bool(wert, vorgabe: bool) -> bool:
 # Leer = niemand (Regel fuer alle Freigabefelder).
 SERVER_ZUGRIFF_FELD = "server_zugriff_benutzer"
 SERVER_ZUGRIFF_TEXT = (
-    "Jarvis greift fuer dich nicht auf das Postfach zu – der Serverzugriff ist "
-    "nur fuer ausgewaehlte Benutzer freigegeben (Einstellungen → E-Mail). Das "
+    "Jarvis greift für dich nicht auf das Postfach zu – der Serverzugriff ist "
+    "nur für ausgewählte Benutzer freigegeben (Einstellungen → E-Mail). Das "
     "Outlook-Add-in funktioniert trotzdem: es liest die markierte Nachricht "
     "selbst, und geantwortet wird aus Outlook.")
 
@@ -1569,7 +1569,7 @@ def formular_pruefen(formular: dict | None) -> dict:
     if not formular:
         return {}
     if not isinstance(formular, dict):
-        raise MailFehler("Ungueltige Formulardaten.", "eingabe")
+        raise MailFehler("Ungültige Formulardaten.", "eingabe")
     unbekannt = [f for f in formular if f not in TEST_FELDER]
     if unbekannt:
         raise MailFehler("Unbekannte Felder: %s" % ", ".join(sorted(unbekannt)), "eingabe")
@@ -1577,7 +1577,7 @@ def formular_pruefen(formular: dict | None) -> dict:
     if "adresse" in formular:
         adr = str(formular.get("adresse") or "").strip()
         if adr and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", adr):
-            raise MailFehler("'%s' ist keine gueltige E-Mail-Adresse." % adr, "eingabe")
+            raise MailFehler("'%s' ist keine gültige E-Mail-Adresse." % adr, "eingabe")
         f["adresse"] = adr
     for feld in ("benutzer", "ordner_eingang", "ordner_entwuerfe", "ordner_gesendet"):
         if feld in formular:
@@ -1654,7 +1654,7 @@ def konto_fuer(user: str, trotz_aussetzer: bool = False,
     k.update({feld: wert for feld, wert in f.items() if feld != "passwort"})
     if not k or not (k.get("adresse") or "").strip():
         raise MailFehler(
-            "Fuer diesen Benutzer ist kein Postfach hinterlegt. Im E-Mail-Bereich "
+            "Für diesen Benutzer ist kein Postfach hinterlegt. Im E-Mail-Bereich "
             "Adresse und Kennwort eintragen.", "eingabe")
     if "passwort" in f:
         passwort = f["passwort"]

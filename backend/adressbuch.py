@@ -283,9 +283,9 @@ def suchen(benutzer: str, frage: str, limit=None) -> dict:
     wer = str(benutzer or "").strip()
     if not wer:
         raise AdressbuchFehler(
-            "Es ist kein Benutzer bekannt, fuer den im Adressbuch gesucht werden "
-            "koennte. Die Adressbuch-Suche steht nur in einem Auftrag mit "
-            "angemeldetem Benutzer zur Verfuegung.")
+            "Es ist kein Benutzer bekannt, für den im Adressbuch gesucht werden "
+            "könnte. Die Adressbuch-Suche steht nur in einem Auftrag mit "
+            "angemeldetem Benutzer zur Verfügung.")
 
     f = str(frage or "").strip()
     if len(f) < MIN_FRAGE:

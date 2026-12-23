@@ -207,7 +207,7 @@ try:
     ma.stil_anlegen(U, "EinerZuviel", "x")
     check(False, "ueber dem Deckel wird abgelehnt")
 except MailFehler as f:
-    check("hoechstens" in str(f), "ueber dem Deckel wird abgelehnt (Klartext)")
+    check("höchstens" in str(f), "ueber dem Deckel wird abgelehnt (Klartext)")
 
 # Loeschen: es rueckt KEINER nach.
 _std = [e for e in ma.stile(U) if e["standard"]][0]

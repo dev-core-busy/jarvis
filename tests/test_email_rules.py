@@ -313,7 +313,7 @@ try:
     mr.anlegen("m.mustermann", {"name": "eine zuviel", "prompt": "p"})
     check(False, "Deckel je Benutzer greift")
 except mr.RegelFehler as e:
-    check("hoechstens" in str(e), "Deckel je Benutzer greift", str(e))
+    check("höchstens" in str(e), "Deckel je Benutzer greift", str(e))
 # Ein ANDERER Benutzer ist davon nicht betroffen
 check(bool(mr.anlegen("zweiter", {"name": "Meine", "prompt": "p"})),
       "der Deckel gilt je Benutzer, nicht global")

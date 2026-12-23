@@ -284,8 +284,8 @@ PROBEN = [
     # Anker 2026-11-19 nachgezogen: der Aufruf steht seit der JDK-Festlegung in
     # einem mehrzeiligen run-Block, die alte einzeilige Form gibt es nicht mehr.
     ("Android-SBOM entfernt", WF,
-     '          ./gradlew --no-daemon -q --stacktrace :app:cyclonedxDirectBom\n',
-     '          true\n'),
+     './gradlew --no-daemon -q --stacktrace $auffrischen :app:cyclonedxDirectBom >',
+     'true >'),
     ("Android-SBOM erbt das JDK des Runners", WF,
      '          export JAVA_HOME="$JAVA_HOME_17_X64"\n', ''),
     ("fehlendes JDK 17 im Image faellt still auf das Standard-JDK zurueck", WF,
@@ -293,8 +293,13 @@ PROBEN = [
      ' - kein JDK 17 vorhanden}"\n',
      '          : "${JAVA_HOME_17_X64:-}"\n'),
     ("Gradle-Fehler ohne Quelle (kein --stacktrace)", WF,
-     '          ./gradlew --no-daemon -q --stacktrace :app:cyclonedxDirectBom\n',
-     '          ./gradlew --no-daemon -q :app:cyclonedxDirectBom\n'),
+     './gradlew --no-daemon -q --stacktrace $auffrischen :app',
+     './gradlew --no-daemon -q $auffrischen :app'),
+    ("Android: Aussetzer der Paketquelle sofort rot", WF, 'for versuch in 1 2 3; do', 'for versuch in 3; do'),
+    ("Android: jeder Fehler wird wiederholt", WF, '|| ! grep -qE "$netz" "$RUNNER_TEMP/gradle.log"', ''),
+    ("Android: nach drei Fehlschlaegen gruen", WF, '; then exit "$rc"; fi', '; then exit 0; fi'),
+    ("Android: Wiederholung ohne Auffrischen", WF, 'auffrischen="--refresh-dependencies"', 'auffrischen=""'),
+    ("Android: Gradle-Meldung fehlt im Log", WF, '            cat "$RUNNER_TEMP/gradle.log"\n', ''),
     # Die JDK-Fassung im Workflow ist an sourceCompatibility gekoppelt: wandert
     # die App auf 21, muss der Workflow mitwandern (sonst baut die CI mit einem
     # anderen JDK als die App erwartet).

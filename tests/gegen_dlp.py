@@ -162,7 +162,7 @@ PROBEN = [
      '            if inhalt is None:\n                raise ValueError("Anhang %s nicht lesbar" % name)\n',
      "            if inhalt is None:\n                continue\n"),
     ("Weiterleiten: ohne Ladeweg gelten Anhaenge als geprueft", "backend/mail_client.py",
-     '        if not callable(laden):\n            raise ValueError("Anhaenge nicht ladbar")\n',
+     '        if not callable(laden):\n            raise ValueError("Anhänge nicht ladbar")\n',
      "        if not callable(laden):\n            return stoff\n"),
     ("Weiterleiten: roh nur bei IMAP geprueft (Zweig vertauscht)", "backend/mail_client.py",
      '        if self.aktiver_kanal != "imap":\n', '        if self.aktiver_kanal == "imap":\n'),

@@ -274,13 +274,13 @@ def bestaetigen(kanal: str, host: str, port: int, starttls, fingerprint: str) ->
     kommt nie aus dem Request (Begruendung: ``sap_cert.bestaetigen``)."""
     from backend import sap_cert  # noqa: PLC0415
     if not sap_cert.fingerabdruck_gueltig(fingerprint):
-        raise sap_cert.ZertFehler("Kein gueltiger Fingerabdruck uebergeben.")
+        raise sap_cert.ZertFehler("Kein gültiger Fingerabdruck übergeben.")
     erg = pruefen(kanal, host, port, starttls)
     if not hmac.compare_digest(erg["fingerprint"], fingerprint.strip().lower()):
         raise sap_cert.ZertFehler(
-            "Das Zertifikat hat sich seit der Anzeige geaendert.\n"
-            "bestaetigt: %s\ngefunden:   %s\n"
-            "Bitte erneut pruefen und den neuen Fingerabdruck ansehen."
+            "Das Zertifikat hat sich seit der Anzeige geändert.\n"
+            "bestätigt: %s\ngefunden:   %s\n"
+            "Bitte erneut prüfen und den neuen Fingerabdruck ansehen."
             % (fingerprint.strip().lower(), erg["fingerprint"]))
     eintrag = sap_cert.eintrag_bauen(erg)
     eintrag["kanal"] = kanal

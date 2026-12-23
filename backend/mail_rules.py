@@ -399,7 +399,7 @@ def _pruefe(felder: dict, bestehend: dict | None = None,
     if "stil" in felder or not bestehend:
         sid = str(felder.get("stil") or "").strip()[:32]
         if sid and sid != STIL_KEINER and not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
-            raise RegelFehler("Ungueltige Stil-Kennung.")
+            raise RegelFehler("Ungültige Stil-Kennung.")
 
         if sid and sid not in (STIL_KEINER, _STIL_AUTO) and (owner or r.get("owner")):
             # Existenz gegen die Stile des BESITZERS pruefen – ein Verweis ins
@@ -411,7 +411,7 @@ def _pruefe(felder: dict, bestehend: dict | None = None,
                 bekannt = [e["id"] for e in _ma.stile(owner or r.get("owner"))]
                 if bekannt and sid not in bekannt:
                     raise RegelFehler(
-                        "Diesen Antwort-Stil gibt es nicht (mehr). Waehle einen "
+                        "Diesen Antwort-Stil gibt es nicht (mehr). Wähle einen "
                         "vorhandenen Stil oder lege ihn unter „Antwort-Stil\" an.")
             except RegelFehler:
                 raise
@@ -432,7 +432,7 @@ def _pruefe(felder: dict, bestehend: dict | None = None,
     if "signatur" in felder or not bestehend:
         sg = str(felder.get("signatur") or "").strip()[:32]
         if sg and sg != SIG_KEINER and not re.fullmatch(r"[A-Za-z0-9_-]+", sg):
-            raise RegelFehler("Ungueltige Signatur-Kennung.")
+            raise RegelFehler("Ungültige Signatur-Kennung.")
         if sg and sg != SIG_KEINER and (owner or r.get("owner")):
             # Existenz gegen die Signaturen des BESITZERS pruefen. Fail-open bei
             # Lesefehlern – eine unlesbare Kontendatei darf das Speichern einer
@@ -442,7 +442,7 @@ def _pruefe(felder: dict, bestehend: dict | None = None,
                 bekannt = [e["id"] for e in _ma.signaturen(owner or r.get("owner"))]
                 if bekannt and sg not in bekannt:
                     raise RegelFehler(
-                        "Diese Signatur gibt es nicht (mehr). Waehle eine "
+                        "Diese Signatur gibt es nicht (mehr). Wähle eine "
                         "vorhandene oder lege sie unter „Signaturen\" an.")
             except RegelFehler:
                 raise
@@ -454,8 +454,8 @@ def _pruefe(felder: dict, bestehend: dict | None = None,
         if fw and fw not in ("text", "html"):
             if fw in ("richtext", "rich-text", "rtf", "rich_text"):
                 raise RegelFehler(
-                    "Rich-Text (RTF) laesst sich ueber Exchange nicht setzen – EWS "
-                    "kennt nur „HTML\" und „Text\". Bitte HTML waehlen.")
+                    "Rich-Text (RTF) lässt sich über Exchange nicht setzen – EWS "
+                    "kennt nur „HTML\" und „Text\". Bitte HTML wählen.")
             raise RegelFehler("Antwort-Format muss leer, „text\" oder „html\" sein.")
         r["format"] = fw
 
@@ -529,7 +529,7 @@ def anlegen(owner: str, felder: dict) -> dict:
         # Oberflaeche (oder ein Skript) tausende Regeln an, und der Takt laeuft
         # sie alle ab – ein Selbst-DoS ohne Rechteerhoehung. Dieselbe Begruendung
         # wie MAX_OPEN=20 bei den Messenger-Erinnerungen.
-        raise RegelFehler("Es sind hoechstens %d Regeln je Benutzer moeglich "
+        raise RegelFehler("Es sind höchstens %d Regeln je Benutzer möglich "
                           "(vorhanden: %d)." % (MAX_REGELN_JE_BENUTZER, len(eigene)))
     r = _pruefe(felder, None, owner=un)
     r["id"] = _neue_id()
@@ -576,7 +576,7 @@ def aendern(regel_id: str, felder: dict, owner: str | None = None) -> dict:
             raise RegelFehler("Regel nicht gefunden.")
         unbekannt = [f for f in (felder or {}) if f not in AENDERBAR]
         if unbekannt:
-            raise RegelFehler("Diese Felder lassen sich nicht aendern: %s"
+            raise RegelFehler("Diese Felder lassen sich nicht ändern: %s"
                               % ", ".join(sorted(unbekannt)))
         neu = _pruefe(felder, r, owner=r.get("owner") or "")
         neu["id"] = r["id"]              # unveraenderlich

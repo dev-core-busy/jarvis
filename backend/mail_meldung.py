@@ -172,10 +172,10 @@ def konf_zeile_pruefen(schluessel: str, wert: str) -> str:
     Riegel an JEDER Schreibstelle: der Schluessel ist ein Bezeichner, und die
     ganze Zeile bleibt nach jeder Lesart (``\\n`` und ``splitlines``) genau eine."""
     if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", str(schluessel)):
-        raise ValueError("broker.conf: ungueltiger Schluessel")
+        raise ValueError("broker.conf: ungültiger Schlüssel")
     zeile = "%s=%s" % (schluessel, wert)
     if len(zeile.splitlines()) != 1 or "\n" in zeile or "\x00" in zeile:
-        raise ValueError("broker.conf: Wert fuer %s ist nicht einzeilig" % schluessel)
+        raise ValueError("broker.conf: Wert für %s ist nicht einzeilig" % schluessel)
     return zeile
 
 

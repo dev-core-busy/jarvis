@@ -38,8 +38,8 @@ DATEIEN = ["backend/mail_anhang.py", "backend/mail_client.py", "skills/email/mai
 PROBEN = [
     ("Eigentuemer der Ablage nicht geprueft", "backend/mail_anhang.py",
      "        if not documents.may_access(rp.name, benutzer, is_admin=False):\n"
-     "            raise MailFehler(\"Die Datei '%s' gehoert",
-     "        if False:\n            raise MailFehler(\"Die Datei '%s' gehoert"),
+     "            raise MailFehler(\"Die Datei '%s' gehört",
+     "        if False:\n            raise MailFehler(\"Die Datei '%s' gehört"),
     ("fremde Anhang-Arbeitskopie erlaubt", "backend/mail_anhang.py",
      "if lauf_tmp.gehoert_anhang(rp, benutzer) is not True:",
      "if lauf_tmp.gehoert_anhang(rp, benutzer) is False and False:"),
@@ -56,8 +56,8 @@ PROBEN = [
      "        if mensch:\n            ersatz = _ausgeliefert(",
      "        if True:\n            ersatz = _ausgeliefert("),
     ("Wissensordner als Anhangquelle", "backend/mail_anhang.py",
-     "    raise MailFehler(\n        \"'%s' kann nicht angehaengt werden: als Anhang gehen nur deine eigenen \"",
-     "    return rp, rp.name\n    raise MailFehler(\n        \"'%s' kann nicht angehaengt werden: als Anhang gehen nur deine eigenen \""),
+     "    raise MailFehler(\n        \"'%s' kann nicht angehängt werden: als Anhang gehen nur deine eigenen \"",
+     "    return rp, rp.name\n    raise MailFehler(\n        \"'%s' kann nicht angehängt werden: als Anhang gehen nur deine eigenen \""),
     ("SMTP haengt nichts an", "backend/mail_client.py",
      "            m.add_attachment(inhalt, maintype=haupt, subtype=unter or \"octet-stream\",\n"
      "                             filename=name)",

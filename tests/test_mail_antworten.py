@@ -152,7 +152,7 @@ check("nicht gefunden" in wirft(ma.antwort_loeschen, U, id_r), "doppelt loeschen
 _alt_max = ma.MAX_ANTWORTEN
 ma.MAX_ANTWORTEN = 2
 ma.antwort_anlegen(U, "Zwei", "x")
-check("hoechstens" in wirft(ma.antwort_anlegen, U, "Drei", "x"), "Deckel MAX_ANTWORTEN")
+check("höchstens" in wirft(ma.antwort_anlegen, U, "Drei", "x"), "Deckel MAX_ANTWORTEN")
 ma.MAX_ANTWORTEN = _alt_max
 # Kaputter Eintrag in der Datei kippt die Liste nicht
 _alle = ma._laden()

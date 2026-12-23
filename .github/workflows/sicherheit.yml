@@ -412,7 +412,24 @@ jobs:
           "$JAVA_HOME/bin/java" -version
           # --stacktrace: eine Gradle-Meldung ohne Quelle (siehe "25.0.5") kostet
           # einen halben Tag Suche; der Stacktrace erscheint nur im Fehlerfall.
-          ./gradlew --no-daemon -q --stacktrace :app:cyclonedxDirectBom
+          # Aussetzer einer Paketquelle (2026-12-22, Commit 2e557f8a: "Plugin
+          # hilt 2.52 was not found" an allen drei Quellen, davor und danach
+          # gruen) machen den Lauf nicht mehr rot: bis zu drei Versuche, aber NUR
+          # bei dieser Fehlerart. Jeder andere Fehler bricht sofort ab, und wer
+          # dreimal nichts bekommt, ist rot. --refresh-dependencies, weil Gradle
+          # sich ein "nicht gefunden" sonst merkt.
+          netz='was not found in any of the following sources|Could not (resolve|download|GET|HEAD) |Received status code (429|5[0-9][0-9])|Read timed out|Connection (reset|refused)|UnknownHostException'
+          auffrischen=""
+          for versuch in 1 2 3; do
+            rc=0
+            ./gradlew --no-daemon -q --stacktrace $auffrischen :app:cyclonedxDirectBom > "$RUNNER_TEMP/gradle.log" 2>&1 || rc=$?
+            cat "$RUNNER_TEMP/gradle.log"
+            if [ "$rc" -eq 0 ]; then exit 0; fi
+            if [ "$versuch" -eq 3 ] || ! grep -qE "$netz" "$RUNNER_TEMP/gradle.log"; then exit "$rc"; fi
+            echo "::warning::Paketquelle nicht erreichbar (Versuch $versuch von 3) - neuer Versuch"
+            sleep $((versuch * 20))
+            auffrischen="--refresh-dependencies"
+          done
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5 (Commit gepinnt, Code-Review 2026-10-18)
         if: always()
         with:

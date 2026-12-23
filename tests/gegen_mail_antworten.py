@@ -41,8 +41,8 @@ PROBEN = [
      '        raise MailFehler("Es gibt bereits eine Antwort',
      '    if False:\n        raise MailFehler("Es gibt bereits eine Antwort', 1),
     ("Deckel weg", MA,
-     '    if len(liste) >= MAX_ANTWORTEN:\n        raise MailFehler("Es sind hoechstens %d Antworten',
-     '    if False:\n        raise MailFehler("Es sind hoechstens %d Antworten', 1),
+     '    if len(liste) >= MAX_ANTWORTEN:\n        raise MailFehler("Es sind höchstens %d Antworten',
+     '    if False:\n        raise MailFehler("Es sind höchstens %d Antworten', 1),
     ("zwei Standards moeglich", MA,
      '    if "standard" in felder:\n        if felder.get("standard"):\n            for a in liste:\n'
      '                a["standard"] = (a["id"] == e["id"])\n',
@@ -57,8 +57,8 @@ PROBEN = [
      '    if not wahl:\n        wahl = ([e["id"] for e in antworten(user) if e["standard"]] or [""])[0]\n'
      '    for e in antworten(user):', 1),
     ("geloeschte Kennung ohne Hinweis", MA,
-     '    return dict(leer, hinweis="Die gewaehlte häufige Antwort gibt es nicht mehr',
-     '    return dict(leer, hinweis="" and "Die gewaehlte häufige Antwort gibt es nicht mehr', 1),
+     '    return dict(leer, hinweis="Die gewählte häufige Antwort gibt es nicht mehr',
+     '    return dict(leer, hinweis="" and "Die gewählte häufige Antwort gibt es nicht mehr', 1),
     ("Abschnitt fehlt im Auftrag", MR,
      '        + _vorbereitet_abschnitt(vorbereitet, nonce)\n', '', 1),
     ("Abschnitt nach dem Wunsch", MR,

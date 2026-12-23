@@ -199,7 +199,7 @@ class MailNachricht:
             "ungelesen": self.ungelesen,
             "kategorien": self.kategorien,
             "anhaenge": self.anhaenge,
-            "text": (t[:text_max] + "\n… [Text gekuerzt, %d Zeichen insgesamt]" % len(t)) if gekuerzt else t,
+            "text": (t[:text_max] + "\n… [Text gekürzt, %d Zeichen insgesamt]" % len(t)) if gekuerzt else t,
             "text_gekuerzt": gekuerzt,
         }
 
@@ -332,10 +332,10 @@ def _adressliste(wert) -> list[str]:
 
 def _pruefe_empfaenger(adressen: list[str]) -> None:
     if not adressen:
-        raise MailFehler("Es ist kein Empfaenger angegeben.", "eingabe")
+        raise MailFehler("Es ist kein Empfänger angegeben.", "eingabe")
     for a in adressen:
         if "@" not in a or a.startswith("@") or a.endswith("@"):
-            raise MailFehler("Keine gueltige E-Mail-Adresse: %s" % a, "eingabe")
+            raise MailFehler("Keine gültige E-Mail-Adresse: %s" % a, "eingabe")
 
 
 def _iso(dt) -> str:
@@ -414,15 +414,15 @@ def klartext(f: MailFehler) -> str:
     k = f.kategorie
     if k == "auth":
         return ("Anmeldung am Postfach abgelehnt. Benutzername und Kennwort im "
-                "E-Mail-Bereich pruefen (bei Exchange ggf. DOMAENE\\Benutzer oder "
+                "E-Mail-Bereich prüfen (bei Exchange ggf. DOMÄNE\\Benutzer oder "
                 "die UPN-Form benutzer@firma.de). Achtung: weitere Fehlversuche "
-                "koennen das Konto in der Domaene sperren. Meldung des Servers: %s" % f)
+                "können das Konto in der Domäne sperren. Meldung des Servers: %s" % f)
     if k == "kanal":
-        return ("Dieser Zugangsweg steht nicht zur Verfuegung (%s). Ist EWS am "
+        return ("Dieser Zugangsweg steht nicht zur Verfügung (%s). Ist EWS am "
                 "Exchange freigegeben, bzw. sind IMAP/SMTP-Server hinterlegt? "
                 "Meldung: %s" % (f.kanal or "?", f))
     if k == "netz":
-        return ("Der Mailserver war nicht erreichbar (Zeitueberschreitung oder "
+        return ("Der Mailserver war nicht erreichbar (Zeitüberschreitung oder "
                 "Netzfehler). Meldung: %s" % f)
     if k == "nicht_da":
         return "Nachricht oder Ordner gibt es nicht (mehr): %s" % f
@@ -462,7 +462,7 @@ class _Ews:
         except Exception as e:  # noqa: BLE001
             raise MailFehler(
                 "exchangelib ist nicht installiert – der EWS-Kanal steht nicht zur "
-                "Verfuegung (Skill 'E-Mail' aktivieren installiert es nach). %s" % e,
+                "Verfügung (Skill 'E-Mail' aktivieren installiert es nach). %s" % e,
                 "kanal", "ews") from e
         self._mod = exchangelib
         return exchangelib
@@ -681,7 +681,7 @@ class _Ews:
 
         if gruende:
             raise MailFehler(
-                "Nachricht %s konnte nicht geoeffnet werden. Versuche: %s"
+                "Nachricht %s konnte nicht geöffnet werden. Versuche: %s"
                 % (msg_id[:40] + ("…" if len(msg_id) > 40 else ""), " | ".join(gruende[:3])),
                 "fehler", "ews")
         raise MailFehler("Nachricht %s nicht gefunden." % msg_id, "nicht_da", "ews")
@@ -987,7 +987,7 @@ class _Ews:
         try:
             if endgueltig:
                 m.delete()
-                return "Nachricht endgueltig geloescht."
+                return "Nachricht endgültig gelöscht."
             m.move_to_trash()
             return "Nachricht in den Papierkorb verschoben."
         except Exception as e:  # noqa: BLE001
@@ -1472,8 +1472,8 @@ class _Imap:
         k = self.konto
         host = (k.smtp_host or "").strip()
         if not host:
-            raise MailFehler("Kein SMTP-Server hinterlegt – Senden ist ueber diesen "
-                             "Kanal nicht moeglich.", "kanal", "smtp")
+            raise MailFehler("Kein SMTP-Server hinterlegt – Senden ist über diesen "
+                             "Kanal nicht möglich.", "kanal", "smtp")
         try:
             from backend import mail_tls  # noqa: PLC0415
             port = int(k.smtp_port or 587)
@@ -1557,7 +1557,7 @@ class _Imap:
         except Exception as e:  # noqa: BLE001
             raise MailFehler(
                 "Entwurf konnte nicht abgelegt werden (Ordner '%s'). Ordnername im "
-                "E-Mail-Bereich pruefen. Meldung: %s" % (ordner, e), "fehler", "imap") from e
+                "E-Mail-Bereich prüfen. Meldung: %s" % (ordner, e), "fehler", "imap") from e
 
     def _kopie_ablegen(self, m: EmailMessage) -> None:
         """Gesendete Nachricht in den Ordner legen – best effort.
@@ -1628,8 +1628,8 @@ class _Imap:
             betreff = "WG: " + betreff
         hinweis = ""
         if alt.anhaenge:
-            hinweis = ("\n\n[Hinweis: Diese Weiterleitung lief ueber IMAP/SMTP. Die "
-                       "Anhaenge der Originalnachricht (%s) sind NICHT enthalten.]"
+            hinweis = ("\n\n[Hinweis: Diese Weiterleitung lief über IMAP/SMTP. Die "
+                       "Anhänge der Originalnachricht (%s) sind NICHT enthalten.]"
                        % ", ".join(alt.anhaenge))
         rumpf = "%s\n\n----- Weitergeleitete Nachricht -----\nVon: %s\nDatum: %s\nBetreff: %s\n\n%s%s" % (
             text or "", alt.von, alt.datum, alt.betreff, (alt.text or "")[:8000], hinweis)
@@ -1649,7 +1649,7 @@ class _Imap:
         self._kopie_ablegen(m)
         ergebnis = "Weitergeleitet an %s." % ", ".join(an)
         if alt.anhaenge:
-            ergebnis += (" ACHTUNG: ueber IMAP ohne die Anhaenge (%s) – der Empfaenger "
+            ergebnis += (" ACHTUNG: über IMAP ohne die Anhänge (%s) – der Empfänger "
                          "wurde im Text darauf hingewiesen." % ", ".join(alt.anhaenge))
         return ergebnis
 
@@ -1682,7 +1682,7 @@ class _Imap:
         try:
             c.uid("STORE", str(msg_id), "+FLAGS", "(\\Deleted)")
             c.expunge()
-            return "Nachricht geloescht."
+            return "Nachricht gelöscht."
         except Exception as e:  # noqa: BLE001
             raise _einordnen(e, "imap") from e
 
@@ -1692,9 +1692,9 @@ class _Imap:
         try:
             typ, _d = c.uid("STORE", str(msg_id), "+FLAGS", "(%s)" % marke)
             if typ != "OK":
-                return ("Der Server nimmt keine Schluesselwoerter an – die Verarbeitung "
+                return ("Der Server nimmt keine Schlüsselwörter an – die Verarbeitung "
                         "ist trotzdem vermerkt (Zustandsdatei).")
-            return "Schluesselwort %s gesetzt." % marke
+            return "Schlüsselwort %s gesetzt." % marke
         except Exception as e:  # noqa: BLE001
             raise _einordnen(e, "imap") from e
 
@@ -1716,7 +1716,7 @@ class _Imap:
         Kanal gar nicht.
         """
         raise MailFehler(
-            "Ueber IMAP laesst sich keine Signatur aus dem Postfach lesen – das ist "
+            "Über IMAP lässt sich keine Signatur aus dem Postfach lesen – das ist "
             "eine Eigenschaft von Exchange (OWA/Outlook im Web). Lege die Signatur "
             "unter 'Neue Signatur' von Hand an.", "kanal", "imap")
 
@@ -1730,8 +1730,8 @@ class _Imap:
         genau wie die Kanalwahl des Clients auf IMAP ausweicht.
         """
         raise MailFehler(
-            "Ueber IMAP laesst sich kein Adressbuch durchsuchen – das ist eine "
-            "Eigenschaft von Exchange (EWS). Die Adresse muss vollstaendig "
+            "Über IMAP lässt sich kein Adressbuch durchsuchen – das ist eine "
+            "Eigenschaft von Exchange (EWS). Die Adresse muss vollständig "
             "angegeben werden.", "kanal", "imap")
 
     def test(self) -> dict:
@@ -1851,7 +1851,7 @@ def _weiterleiten_pruefstoff(original) -> list:
     if getattr(original, "anhaenge", None):
         laden = getattr(original, "anhang_laden", None)
         if not callable(laden):
-            raise ValueError("Anhaenge nicht ladbar")
+            raise ValueError("Anhänge nicht ladbar")
         for name, inhalt in laden(_DLP_TEXTENDUNGEN):
             if inhalt is None:
                 raise ValueError("Anhang %s nicht lesbar" % name)

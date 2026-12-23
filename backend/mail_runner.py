@@ -1798,7 +1798,7 @@ async def antwort_senden(user: str, msg_id: str, text: str, ordner: str = "",
     """
     inhalt = (text or "").strip()
     if not inhalt:
-        raise MailFehler("Es wurde kein Text uebergeben.", "eingabe")
+        raise MailFehler("Es wurde kein Text übergeben.", "eingabe")
     inhalt = inhalt[:VORSCHLAG_MAX]
     format_ = mail_accounts.format_fuer(user, fmt)
     sig = mail_accounts.signatur_fuer(user, signatur_id)

@@ -191,7 +191,7 @@ def aufloesen(verweis: str, benutzer: str, mensch: bool) -> tuple[Path, str]:
     if roh.startswith("/api/generated/"):
         name = os.path.basename(roh)
         if not _RE_GEN.match(name):
-            raise MailFehler("'%s' ist keine gueltige Bildadresse." % verweis, "eingabe")
+            raise MailFehler("'%s' ist keine gültige Bildadresse." % verweis, "eingabe")
         kandidat, art = GEN_DIR / name, "erzeugt"
     elif roh.startswith(("/api/documents/", "/api/chat/attachment/")):
         kandidat, art = docs / os.path.basename(roh), "ablage"
@@ -203,8 +203,8 @@ def aufloesen(verweis: str, benutzer: str, mensch: bool) -> tuple[Path, str]:
         kandidat, art = Path(lauf_tmp.aufloesen(roh)), "tmp"
     else:
         raise MailFehler(
-            "'%s' kann nicht angehaengt werden: als Anhang gehen nur Dateien aus "
-            "diesem Chat (Anhaenge, angezeigte Bilder, gelieferte Ergebnisse) – "
+            "'%s' kann nicht angehängt werden: als Anhang gehen nur Dateien aus "
+            "diesem Chat (Anhänge, angezeigte Bilder, gelieferte Ergebnisse) – "
             "keine Dateien aus Wissensordnern oder Freigaben." % verweis, "eingabe")
 
     # ".." und Symlinks: entschieden wird am AUFGELOESTEN Pfad.
@@ -216,7 +216,7 @@ def aufloesen(verweis: str, benutzer: str, mensch: bool) -> tuple[Path, str]:
     if art == "ablage" and not _in(rp, docs):
         raise MailFehler("'%s' liegt nicht in der Dokumentablage." % verweis, "eingabe")
     if art == "erzeugt" and not _in(rp, GEN_DIR):
-        raise MailFehler("'%s' ist keine gueltige Bildadresse." % verweis, "eingabe")
+        raise MailFehler("'%s' ist keine gültige Bildadresse." % verweis, "eingabe")
 
     if not rp.is_file() and art in ("ablage", "tmp"):
         # Ausgeliefert und dabei aus /tmp weggezogen? Nur MIT Menschen: der
@@ -227,11 +227,11 @@ def aufloesen(verweis: str, benutzer: str, mensch: bool) -> tuple[Path, str]:
                 rp, art = ersatz.resolve(), "ablage"
     if not rp.is_file():
         raise MailFehler(
-            "Die Datei '%s' gibt es nicht (mehr). Eine Arbeitskopie verfaellt nach "
+            "Die Datei '%s' gibt es nicht (mehr). Eine Arbeitskopie verfällt nach "
             "einigen Stunden; die Download-Adresse aus dem Chat (/api/documents/…) "
-            "oder der Name in data/documents bleibt gueltig." % verweis, "eingabe")
+            "oder der Name in data/documents bleibt gültig." % verweis, "eingabe")
     if sandbox.is_sensitive(rp):
-        raise MailFehler("'%s' ist eine geschuetzte Datei." % verweis, "eingabe")
+        raise MailFehler("'%s' ist eine geschützte Datei." % verweis, "eingabe")
 
     if art == "erzeugt":
         return rp, rp.name
@@ -242,26 +242,26 @@ def aufloesen(verweis: str, benutzer: str, mensch: bool) -> tuple[Path, str]:
         # Eigentuemer, auch fuer Administratoren (is_admin=False): als Anhang
         # geht nur, was der Benutzer selbst hochgeladen oder bekommen hat.
         if not documents.may_access(rp.name, benutzer, is_admin=False):
-            raise MailFehler("Die Datei '%s' gehoert nicht zu deinen Dateien." % verweis,
+            raise MailFehler("Die Datei '%s' gehört nicht zu deinen Dateien." % verweis,
                              "eingabe")
         if not mensch and not documents.is_capability(rp.name):
             raise MailFehler(
-                "'%s' kann in einem Lauf ohne Oberflaeche nicht angehaengt werden: "
+                "'%s' kann in einem Lauf ohne Oberfläche nicht angehängt werden: "
                 "der Name ist erratbar. Erlaubt sind dort nur Download-Adressen "
                 "(/api/documents/…) und Anhang-Arbeitskopien." % verweis, "eingabe")
         return rp, _anzeigename(rp)
 
     if _in(rp, lauf_tmp.ANH_ROOT):
         if lauf_tmp.gehoert_anhang(rp, benutzer) is not True:
-            raise MailFehler("Dieser Anhang gehoert einem anderen Benutzer.", "eingabe")
+            raise MailFehler("Dieser Anhang gehört einem anderen Benutzer.", "eingabe")
         return rp, _anzeigename(rp)
 
     if _in(rp, lauf_tmp.ARBEIT_ROOT):
         if lauf_tmp.gehoert_arbeitsbereich(rp, benutzer) is not True:
-            raise MailFehler("Diese Datei gehoert einem anderen Benutzer.", "eingabe")
+            raise MailFehler("Diese Datei gehört einem anderen Benutzer.", "eingabe")
         if not mensch:
             raise MailFehler(
-                "'%s' kann in einem Lauf ohne Oberflaeche nicht angehaengt werden: "
+                "'%s' kann in einem Lauf ohne Oberfläche nicht angehängt werden: "
                 "der Name ist erratbar." % verweis, "eingabe")
         return rp, _anzeigename(rp)
 
@@ -273,7 +273,7 @@ def aufloesen(verweis: str, benutzer: str, mensch: bool) -> tuple[Path, str]:
             and lauf_tmp.aktueller_lauf() is None and _in(rp, lauf_tmp.TMP_ECHT)):
         return rp, _anzeigename(rp)
     raise MailFehler(
-        "'%s' kann nicht angehaengt werden: als Anhang gehen nur deine eigenen "
+        "'%s' kann nicht angehängt werden: als Anhang gehen nur deine eigenen "
         "Dateien aus diesem Chat." % verweis, "eingabe")
 
 
@@ -288,10 +288,10 @@ def laden(roh, benutzer: str, mensch: bool | None = None) -> list[tuple[str, byt
     if not verweise:
         return []
     if not (benutzer or "").strip():
-        raise MailFehler("Ohne bekannten Benutzer koennen keine Anhaenge zugeordnet "
+        raise MailFehler("Ohne bekannten Benutzer können keine Anhänge zugeordnet "
                          "werden.", "eingabe")
     if len(verweise) > MAX_ANZAHL:
-        raise MailFehler("Hoechstens %d Anhaenge je Mail (genannt: %d)."
+        raise MailFehler("Höchstens %d Anhänge je Mail (genannt: %d)."
                          % (MAX_ANZAHL, len(verweise)), "eingabe")
     if mensch is None:
         mensch = mit_mensch()
@@ -307,7 +307,7 @@ def laden(roh, benutzer: str, mensch: bool | None = None) -> list[tuple[str, byt
         gesamt += pfad.stat().st_size
         if gesamt > deckel:
             raise MailFehler(
-                "Die Anhaenge sind zusammen groesser als %d MB – so grosse Mails "
+                "Die Anhänge sind zusammen größer als %d MB – so große Mails "
                 "lehnt der Mailserver ab." % (deckel // (1024 * 1024)), "eingabe")
         # ``pfad`` ist aufgeloest und geprueft; keinem seitdem eingesetzten
         # Verweis folgen (die Shell-Seite schreibt im selben Ordner).

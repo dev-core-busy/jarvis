@@ -428,6 +428,54 @@ async def teil3():
     finally:
         W.lauf_schliessen(_tok)
 
+    # ── Eine AUSGEFUEHRTE Mail kommt im selben Auftrag nicht wieder ─────────
+    # Vorfall ECHT 2026-12-23: gleicher Empfaenger und Betreff, anderer Text ->
+    # zweite Karte nach erfolgreichem Versand. Jeder Fall bekommt einen WS, der
+    # sofort freigaebe: eine Karte stuende in seinen Nachrichten.
+    async def _wdh(args, werkzeug="email_senden", kanal=True):
+        ws_w = WS(("anna", True))
+        r = await fall(W.Kanal(ws_w, "anna", True) if kanal else None,
+                       werkzeug=werkzeug, args=dict(args), exec_args=dict(args))
+        return r, len([m for m in ws_w.nachrichten
+                       if m.get("type") == "bestaetigung_anfrage"])
+    _m = {"an": "a@beispiel.de", "betreff": "Ticket 6", "text": "Fassung eins"}
+    _tok_w = W.lauf_oeffnen()
+    try:
+        w = erg["wdh"] = {}
+        w["erst"] = await _wdh(_m)
+        W.ausgefuehrt_merken("email_senden", _m, _m, "❌ Postfach nicht erreichbar")
+        w["nach_fehler"] = await _wdh(_m)
+        # In der Karte korrigiert: Vorschlag a@, ausgefuehrt b@
+        W.ausgefuehrt_merken("email_senden", _m, {**_m, "an": "b@beispiel.de"},
+                             "✅ E-Mail an b@beispiel.de gesendet.")
+        w["anderer_text"] = await _wdh({**_m, "an": " A@beispiel.de", "betreff": "Ticket  6",
+                                        "text": "Fassung zwei"})
+        w["korrigiert"] = await _wdh({**_m, "an": "b@beispiel.de"})
+        w["ohne_karte"] = await _wdh(_m, kanal=False)
+        w["empfaenger"] = await _wdh({**_m, "an": "c@beispiel.de"})
+        w["betreff"] = await _wdh({**_m, "betreff": "Ticket 7"})
+        w["anhang"] = await _wdh({**_m, "anhaenge": ["plan.pdf"]})
+        W.ausgefuehrt_merken("email_antworten", {"id": "7", "text": "x"},
+                             {"id": "7", "text": "x"}, "✅ Antwort gesendet.")
+        w["antwort"] = await _wdh({"mail_id": "7", "text": "y"}, "email_antworten")
+        w["antwort_andere"] = await _wdh({"mail_id": "8", "text": "y"}, "email_antworten")
+
+        async def _kind():
+            _t = W.lauf_oeffnen()
+            try:
+                return await _wdh(_m)
+            finally:
+                W.lauf_schliessen(_t)
+        w["delegation"] = await asyncio.create_task(_kind())
+        w["verweigert"] = W.verweigert_grund("email_senden")
+    finally:
+        W.lauf_schliessen(_tok_w)
+    _tok_w = W.lauf_oeffnen()
+    try:
+        erg["wdh"]["neuer_auftrag"] = await _wdh(_m)
+    finally:
+        W.lauf_schliessen(_tok_w)
+
     # Auch die FRIST sperrt den zweiten Anlauf: derselbe Mensch wuerde eine
     # zweite Karte genauso nicht beantworten, und der Lauf haengt dann erneut
     # bis zur Frist. (Diese Pruefung fehlte - die Gegenprobe "Frist wird nicht
@@ -693,6 +741,36 @@ _karten_c = [m for m in ws_c.nachrichten if m.get("type") == "bestaetigung_anfra
 pruefe(r3 is None and len(_karten_c) == 1,
        "ein ANDERES Werkzeug wird weiterhin vorgelegt (der Riegel sperrt nicht "
        "den ganzen Lauf)", f"r3={str(r3)[:40]} karten={len(_karten_c)}")
+
+# ── 3d2. Eine ausgefuehrte Mail kommt nicht wieder (ECHT 2026-12-23) ────────
+abschnitt("3d2. Riegel: keine zweite Karte nach erfolgreichem Versand")
+_w = E["wdh"]
+pruefe(_w["erst"] == (None, 1), "Positivkontrolle: der erste Versand bekommt eine Karte",
+       str(_w["erst"])[:90])
+pruefe(_w["nach_fehler"] == (None, 1),
+       "nach einem GESCHEITERTEN Versand darf erneut gefragt werden", str(_w["nach_fehler"])[:90])
+for _k, _was in (("anderer_text", "gleiche Mail mit anderem Text"),
+                 ("korrigiert", "Wiederholung an die in der Karte korrigierte Adresse"),
+                 ("antwort", "zweite Antwort auf dieselbe Nachricht"),
+                 ("delegation", "Wiederholung ueber einen Unter-Agenten")):
+    pruefe(_txt(_w[_k][0]).startswith("BEREITS ERLEDIGT") and _w[_k][1] == 0,
+           f"{_was}: uebersprungen, KEINE Karte", str(_w[_k])[:110])
+pruefe(_txt(_w["ohne_karte"][0]).startswith("BEREITS ERLEDIGT"),
+       "auch ohne Oberflaeche geht nichts doppelt hinaus", str(_w["ohne_karte"])[:110])
+for _k, _was in (("empfaenger", "anderer Empfaenger"), ("betreff", "anderer Betreff"),
+                 ("anhang", "anderer Anhang"), ("antwort_andere", "Antwort auf andere Nachricht"),
+                 ("neuer_auftrag", "dieselbe Mail im NAECHSTEN Auftrag")):
+    pruefe(_w[_k] == (None, 1), f"{_was}: wird weiterhin vorgelegt", str(_w[_k])[:110])
+pruefe(_w["verweigert"] == "", "ein erfolgreicher Versand gilt nicht als Verweigerung",
+       repr(_w["verweigert"]))
+# Der Dispatch merkt am ROHEN Ergebnis – unmittelbar nach dem Werkzeugaufruf.
+_ag_baum = ast.parse((ROOT / "backend" / "agent.py").read_text(encoding="utf-8"))
+_folgen = [ast.unparse(k.body[i + 1])
+           for k in ast.walk(_ag_baum) if isinstance(k, ast.Try)
+           for i, s in enumerate(k.body[:-1])
+           if ast.unparse(s) == "result = await tool.execute(**exec_args)"]
+pruefe(_folgen == ["_wirkung.ausgefuehrt_merken(name, args, exec_args, result)"],
+       "der Dispatch merkt den Versand direkt nach der Ausfuehrung", str(_folgen)[:120])
 
 rf1, rf2, ws_f2 = E["riegel_frist"]
 pruefe(_txt(rf1).startswith("NICHT AUSGEFÜHRT") and "keine Bestätigung" in _txt(rf1),

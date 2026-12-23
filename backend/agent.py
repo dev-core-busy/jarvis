@@ -6171,6 +6171,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                     _cpcv = None
                 try:
                     result = await tool.execute(**exec_args)
+                    # Am ROHEN Ergebnis: die Hinweise unten stellen Text voran.
+                    _wirkung.ausgefuehrt_merken(name, args, exec_args, result)
                     # DLP: ein Kennwort aus einem Werkzeugergebnis (Datei, Ticket,
                     # Mail, Shell) erreicht weder Anzeige noch Modell
                     if isinstance(result, str):

@@ -768,6 +768,82 @@ def hinweis_schon_verweigert(name: str, grund: str) -> str:
             "weiche NICHT auf ein anderes Werkzeug, die Shell oder eine Delegation aus.")
 
 
+# ── Eine ausgefuehrte Mail geht im selben Auftrag nicht noch einmal hinaus ──
+#
+# ⚠ BEZAHLTER VORFALL (ECHT, 2026-12-23): nach "Anonymisiert ausführen" ging die
+# Mail hinaus, zwei Sekunden spaeter rief das Modell `email_senden` erneut –
+# gleicher Empfaenger, gleicher Betreff, Text umformuliert. Es kam eine zweite
+# Karte, die der Benutzer fuer die erste hielt ("das Fenster schliesst sich
+# nicht"); ein Klick haette die Mail doppelt verschickt, und nach der Frist
+# meldete das Modell "konnte nicht gesendet werden".
+#
+# Verglichen wird, WORAN man dieselbe Aktion erkennt, bewusst OHNE den Text –
+# der war im Vorfall ein anderer. Anderer Empfaenger, Betreff oder Anhang bleibt
+# eine neue Aktion. Nur Werkzeuge aus dieser Tabelle, und nur nach Erfolg: ein
+# gescheiterter Versand darf wiederholt werden.
+EINMALIG: "dict[str, tuple[str, ...]]" = {
+    "email_senden": ("an", "cc", "betreff", "anhaenge"),
+    "email_antworten": ("mail_id", "allen", "entwurf"),
+    "email_weiterleiten": ("mail_id", "an", "entwurf"),
+}
+# Ersatznamen der Nachrichten-Kennung wie in skills/email/main.py (`_Base._id`).
+_MAIL_ID_FELDER = ("mail_id", "id", "message_id", "nachricht_id", "msg_id")
+
+
+def _kennzeichen(name: str, args: dict) -> "tuple | None":
+    """Woran dieselbe Aktion zu erkennen ist; ``None`` = nicht in ``EINMALIG``."""
+    felder = EINMALIG.get(str(name or ""))
+    if not felder:
+        return None
+    args = args or {}
+    teile = []
+    for f in felder:
+        if f == "mail_id":
+            wert = next((str(args[k]).strip() for k in _MAIL_ID_FELDER if args.get(k)), "")
+        elif f in ("allen", "entwurf"):
+            wert = bool(args.get(f))
+        elif f == "betreff":
+            wert = " ".join(str(args.get(f) or "").split()).casefold()
+        else:
+            roh = args.get(f) or []
+            if not isinstance(roh, (list, tuple)):
+                roh = re.split(r"[,;\n]", str(roh))
+            wert = tuple(sorted({str(w).strip().casefold() for w in roh if str(w).strip()}))
+        teile.append(wert)
+    return (str(name), *teile)
+
+
+def ausgefuehrt_merken(name: str, args: dict, exec_args: dict, ergebnis: Any) -> None:
+    """Nach dem Werkzeugaufruf: eine erfolgreiche Aktion aus ``EINMALIG`` merken.
+
+    Beide Saetze: der Vorschlag des Modells (den wiederholt es) und der wirklich
+    ausgefuehrte (in der Karte korrigierter Empfaenger). Sie liegen im selben Set
+    wie die Verweigerungen – so erbt ein Unter-Agent sie auf demselben Weg."""
+    menge = verweigert_cv.get()
+    if not isinstance(menge, set) or not str(ergebnis or "").startswith("✅"):
+        return
+    for satz in (args, exec_args):
+        k = _kennzeichen(name, satz)
+        if k is not None:
+            menge.add((k, "ausgefuehrt"))
+
+
+def schon_ausgefuehrt(name: str, args: dict) -> bool:
+    menge = verweigert_cv.get()
+    k = _kennzeichen(name, args)
+    return isinstance(menge, set) and k is not None and (k, "ausgefuehrt") in menge
+
+
+def hinweis_schon_ausgefuehrt(name: str) -> str:
+    """Beginnt bewusst NICHT mit "NICHT AUSGEFÜHRT": daraus machte das Modell
+    "die E-Mail konnte nicht gesendet werden", obwohl sie draussen war."""
+    return (f"BEREITS ERLEDIGT: '{name}' wurde in diesem Auftrag für genau diese E-Mail "
+            "schon ERFOLGREICH ausgeführt. Dieser weitere Aufruf wurde übersprungen, damit "
+            "sie nicht doppelt hinausgeht. Rufe das Werkzeug dafür NICHT noch einmal auf – "
+            "auch nicht mit anderem Text. Antworte dem Benutzer jetzt abschließend mit dem "
+            "Ergebnis des ersten Aufrufs.")
+
+
 @dataclass
 class _Offen:
     zukunft: "asyncio.Future"
@@ -1256,6 +1332,12 @@ async def freigabe(name: str, args: dict, klasse: str, exec_args: dict,
     """
     kanal = kanal_cv.get()
     exec_args.pop("_anonym", None)      # setzt nur dieser Code, nie das Modell
+    # Vor der Kanalfrage: ohne Oberflaeche ginge die Wiederholung sogar ohne
+    # Karte hinaus.
+    if schon_ausgefuehrt(name, args):
+        print(f"[H9] {name} ({klasse}): WIEDERHOLUNG uebersprungen – in diesem Auftrag "
+              "schon ausgefuehrt, keine neue Karte", flush=True)
+        return hinweis_schon_ausgefuehrt(name)
     modus, datenschutz = await _datenschutz_lage(
         name, exec_args, kanal.username if kanal is not None else "")
     if kanal is None:

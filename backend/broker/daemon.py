@@ -54,6 +54,8 @@ Meta-Operationen (Admin-UI), Regeln in backend/broker/meta.py:
 - broker.paketquelle_status – Paketquelle: zentraler Spiegel, Zertifikate (ohne Inhalt), Fremdquellen
 - broker.paketquelle    – {aktion: pruefen|speichern|aus, url, quellen, node, schluessel, ca, zert,
                           privat, nachweis}; speichern/aus nur mit Freigabe-Code (paketquelle.py)
+- broker.debian_status / broker.debian_pruefen – Bereitschaft fuer die naechste Debian-Version;
+                          lesen nur, ohne Angaben (debian_version.py)
 - broker.erweiterung_status – Jira-Erweiterung zentral verteilen: an, Kennung, Version, Adressen
 - broker.erweiterung    – {aktion: einrichten|aus, basis, jira, nachweis}; einrichten nur mit Freigabe-Code
 - broker.erweiterung_bauen – {marke, akzent, symbole}: signiertes Paket bauen, nur vom Dienst (erweiterung.py)

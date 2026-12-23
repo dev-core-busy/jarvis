@@ -12844,6 +12844,33 @@ async def broker_paketquelle(request: Request, user: str = Depends(require_local
                         headers={"Cache-Control": "no-store"})
 
 
+@app.get("/api/broker/debian/status")
+async def broker_debian_status(request: Request, user: str = Depends(require_local_auth)):
+    """Debian-Version: laufende und naechste Hauptversion, letztes Ergebnis der
+    Bereitschaftspruefung. Liest nur (Admin)."""
+    from backend import broker_client
+    res = await broker_client.call("broker.debian_status", {}, user=user, timeout=60)
+    if not res.get("ok"):
+        return JSONResponse({"ok": False, "error": res.get("error", "Broker nicht erreichbar")},
+                            status_code=502)
+    res.pop("type", None)
+    return JSONResponse(res, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/broker/debian/pruefen")
+async def broker_debian_pruefen(request: Request, user: str = Depends(require_local_auth)):
+    """Bereitschaft fuer die naechste Debian-Version messen (Admin). Ohne Angaben, aendert
+    nichts am System; das Upgrade selbst gibt es noch nicht."""
+    from backend import broker_client
+    res = await broker_client.call("broker.debian_pruefen", {}, user=user, timeout=600)
+    res.pop("type", None)
+    if not res.get("ok") and not res.get("code"):
+        return JSONResponse({"ok": False, "error": res.get("error", "Broker nicht erreichbar")},
+                            status_code=502)
+    return JSONResponse(res, status_code=200 if res.get("ok") else 409,
+                        headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/broker/code/status")
 async def broker_code_status(request: Request, user: str = Depends(require_local_auth)):
     """Programmcode gehoert root (Haertung D3): an, wirksam, laufender Vorgang. Liest nur (Admin)."""

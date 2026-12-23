@@ -83,12 +83,12 @@ if (AUSSCHNITT.fehlend.length) bilanz(2);
     const gruppen = unter.map((u) => { const h = u.querySelector(':scope > .kb-collapse-header h4'); return h ? h.getAttribute('data-i18n') : '?'; });
     // Seit 2026-12-07 steht die Gruppe "Paketquelle" (paketquelle.js) VOR den
     // dreien: woher die Pakete kommen, wird vor dem Einspielen festgelegt.
-    pruefe(gruppen.join(',') === 'pq.titel,security.section_unattended,security.section_updates,security.section_aide',
-           'vier Unter-Container in dieser Reihenfolge: Paketquelle, Sicherheitsupdates, Paket-Updates, Integritaetspruefung', gruppen.join(','));
+    pruefe(gruppen.join(',') === 'pq.titel,security.section_unattended,security.section_updates,dv.titel,security.section_aide',
+           'fuenf Unter-Container in dieser Reihenfolge: Paketquelle, Sicherheitsupdates, Paket-Updates, Debian-Version, Integritaetspruefung', gruppen.join(','));
     pruefe(!!body && body.querySelectorAll(':scope > .tuning-group').length === 0,
            'keine Gruppe steht mehr lose im Container');
     const appRoh = lies('frontend/js/app.js');
-    const inhalt = { pq: 'paketquelle', unatt: 'sec-unatt-status', upd: 'sec-upd', aide: 'sec-aide' };
+    const inhalt = { pq: 'paketquelle', unatt: 'sec-unatt-status', upd: 'sec-upd', dv: 'debian-version', aide: 'sec-aide' };
     Object.keys(inhalt).forEach((k) => {
         const h = echt.getElementById('prof-sub-' + k + '-hdr'), b = echt.getElementById('prof-sub-' + k + '-body');
         const el = echt.getElementById(inhalt[k]);

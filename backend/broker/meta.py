@@ -423,6 +423,19 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
                      detail=(url + " " + str(erg.get("meldung", ""))).strip()[:200],
                      info=_angabe_info(by, vorgang) if not nur_hinterlegt else "", peer=peer)
         return erg
+    # ── Debian-Version: Bereitschaft fuer die naechste Hauptversion (debian_version.py) ──
+    # Beide lesen nur und nehmen KEINE Angaben entgegen, deshalb ohne Freigabe-Code: root
+    # fragt nur Adressen ab, die schon in den Paketquellen stehen. Ein Upgrade gibt es
+    # hier nicht – kommt es, braucht es eine eigene Op MIT Freigabe-Code.
+    if op == "broker.debian_status":
+        from backend.broker import debian_version
+        return debian_version.status()
+    if op == "broker.debian_pruefen":
+        from backend.broker import debian_version
+        erg = debian_version.pruefen()
+        policy.audit(by, op, op, "executed" if erg.get("ok") else "fehler",
+                     detail=str(erg.get("meldung", ""))[:200], peer=peer)
+        return erg
     # ── Jira-Erweiterung zentral verteilen (Regeln in erweiterung.py) ──
     if op == "broker.erweiterung_status":
         from backend.broker import erweiterung

@@ -313,6 +313,15 @@ Probe an einer Wegwerfplatte (als root auf einem Testserver, ändert nichts an d
   Ausschalten byte-gleich zurückgelegt (außer, sie wurde seitdem von Hand geändert).
   Mit Spiegel stellt das Node-Skript keine Linie um – die Linie ist der Node-Pfad auf
   dem Spiegel. Speichern und Ausschalten nur mit Freigabe-Code.
+- **Nächste Debian-Version** (Einstellungen → Paket-Updates und Integrität →
+  Debian-Version, `backend/broker/debian_version.py`): zeigt je Punkt, ob der Server für
+  den Wechsel bereit ist. „Jetzt prüfen" liest nur; ob eine Paketquelle die nächste
+  Version anbietet, fragt `apt-get update` in einem Wegwerf-Verzeichnis unter `/run` mit
+  umgeschriebenem Codenamen ab (gleiche Schlüssel, Zertifikate und Signaturprüfung wie im
+  Betrieb, nur Kopfdateien). Als erschienen gilt eine Version, wenn Debian sie in der
+  Kopfdatei nennt; ein eigener Spiegel nennt das nicht, dort zählt das Datum aus
+  `distro-info-data`. Das Upgrade selbst gibt es noch nicht, der Knopf bleibt gesperrt
+  (`UPGRADE_GEBAUT`, `ERPROBT`).
 
 ## Geheimnisse (BSI M5)
 

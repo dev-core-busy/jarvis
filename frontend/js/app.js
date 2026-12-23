@@ -758,6 +758,7 @@
                 { hdr: 'prof-sub-pq-hdr', body: 'prof-sub-pq-body', tog: 'prof-sub-pq-tog' },
                 { hdr: 'prof-sub-unatt-hdr', body: 'prof-sub-unatt-body', tog: 'prof-sub-unatt-tog' },
                 { hdr: 'prof-sub-upd-hdr', body: 'prof-sub-upd-body', tog: 'prof-sub-upd-tog' },
+                { hdr: 'prof-sub-dv-hdr', body: 'prof-sub-dv-body', tog: 'prof-sub-dv-tog' },
                 { hdr: 'prof-sub-aide-hdr', body: 'prof-sub-aide-body', tog: 'prof-sub-aide-tog' },
                 // Firewall: Internet-Sperre, Ausgangsfilter, RDP (seit 2026-11-28)
                 { hdr: 'prof-sect-fw-hdr', body: 'prof-sect-fw-body', tog: 'prof-sect-fw-tog' },
@@ -1075,6 +1076,7 @@
                     // Startschutz (grub_schutz.js) – dieselbe Lage
                     if (window.GrubSchutz) window.GrubSchutz.onShow();
                     if (window.PaketQuelle) window.PaketQuelle.onShow();
+                    if (window.DebianVersion) window.DebianVersion.onShow();
                     if (window.CodeSchutz) window.CodeSchutz.onShow();
                     if (window.PlattenSchutz) window.PlattenSchutz.onShow();
                     if (window.agentKeysOnShow) window.agentKeysOnShow();
@@ -1789,6 +1791,7 @@
             // Startschutz (grub_schutz.js) – dieselbe Lage
             if (window.GrubSchutz) window.GrubSchutz.onShow();
             if (window.PaketQuelle) window.PaketQuelle.onShow();
+            if (window.DebianVersion) window.DebianVersion.onShow();
             if (window.CodeSchutz) window.CodeSchutz.onShow();
             if (window.PlattenSchutz) window.PlattenSchutz.onShow();
             // Ebenso der E-Mail-Versand (mailversand.js, idempotent)

@@ -374,6 +374,29 @@ Bestätigung mit Kennwort oder 2FA-Code; danach ist **diese** Sitzung 5 Minuten 
 Fehlversuche zählen beim Anmeldeschutz mit. Formulare und Listen liefern Geheimfelder
 leer (leer speichern = unverändert). Zustand: `GET /api/security/geheimnisse` (Admin).
 
+### Geheimnisse an der Konsole (Härtungsliste, Punkt 84)
+
+**Regel:** Ein Geheimnis wird nur an einer verdeckten Abfrage eingegeben, nie als Teil
+einer Befehlszeile. Dort stünde es in der Prozessliste, im Verlauf der Shell, in
+`sudo.log` und im Audit-Protokoll.
+
+- **Zugangsdaten des Dienstes** (Tokens, Sammelzugänge, Kennwörter): nur in den
+  Einstellungen. Die Felder sind verdeckt, gespeichert wird verschlüsselt.
+- **Freigabe-Code, GRUB-Kennwort, Passphrase der Datenplatte:** ihre eigenen Werkzeuge
+  fragen verdeckt.
+- **Alles andere an der Konsole** (als root, aus der root-eigenen Kopie):
+
+```bash
+V=/usr/local/lib/jarvis-broker/deploy/security/verdeckt.sh
+bash $V "Neues Kennwort" -- BEFEHL              # Geheimnis auf der Standardeingabe
+bash $V --datei "Token" -- BEFEHL --datei {}    # {} = Datei in /run, danach gelöscht
+```
+
+**Stand ein Geheimnis doch in einer Befehlszeile, gilt es als offengelegt:** im Zielsystem
+neu erzeugen, das alte widerrufen, neu hinterlegen. Den Verlauf zu löschen genügt nicht.
+
+Wächter `tests/test_verdeckt.py`, Gegenprobe `tests/gegen_verdeckt.py`.
+
 # Internet-Egress-Sperre für Benutzer ohne Internet-Freigabe
 
 Benutzer ohne Internet-Freigabe (Einstellungen → Sicherheit → Internet-Zugang)

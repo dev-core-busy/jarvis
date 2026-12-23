@@ -1324,8 +1324,9 @@
             case 'bestaetigung_anfrage':
                 if (window.JarvisBestaetigung) {
                     removeWelcome();
-                    window.JarvisBestaetigung.anfrage(msg, {
+                    const karte = window.JarvisBestaetigung.anfrage(msg, {
                         container: messagesEl, senden: wsSend, scroll: scrollToBottom });
+                    window.JarvisChatLib?.setupBubbleContextMenu?.(karte, ev => _karteCtxItems(karte, ev));
                 } else {
                     // Modul nicht geladen: ablehnen statt den Lauf bis zur Frist
                     // haengen zu lassen.
@@ -1871,6 +1872,28 @@
         }
         return items;
     }
+    // Bestaetigungskarten sind auch `.msg-row.bot`, stehen aber NICHT im
+    // gespeicherten Verlauf. Wer Zeilen dem Verlauf zuordnet oder auswaehlen
+    // laesst, nimmt sie hiermit aus – sonst loescht "Löschen" auf einer spaeteren
+    // Antwort den Eintrag daneben (gefunden 2026-12-23).
+    const OHNE_KARTEN = ':not(.jv-best-row)';
+
+    // Rechtsklick auf eine Bestaetigungskarte: kopieren und die Eintraege fuer den
+    // ganzen Verlauf. Kein "Löschen": auf eine offene Karte wartet ein Lauf. In den
+    // Eingabefeldern bleibt das Browser-Menue (Einfuegen, Rechtschreibung).
+    function _karteCtxItems(zeile, ev) {
+        const ziel = ev && ev.target;
+        if (ziel && ziel.closest && ziel.closest('input, textarea')) return [];
+        const txt = window.JarvisBestaetigung?.text?.(zeile) || '';
+        const items = [];
+        if (txt) {
+            items.push({
+                label: (window.t ? window.t('bubble.ctx.copy') : 'Text kopieren'), icon: '⧉',
+                onClick: () => window.JarvisChatLib?.copyTextToClipboard?.(txt),
+            });
+        }
+        return items.concat(_hintergrundCtxItems());
+    }
     messagesEl.addEventListener('contextmenu', (e) => {
         if (e.shiftKey) return;
         const ziel = e.target;
@@ -1938,7 +1961,7 @@
             : (isUser ? 'Diese Frage löschen?' : 'Diese Antwort löschen?');
         if (!confirm(promptTxt)) return;
 
-        const rowSel = isUser ? '.msg-row.user' : '.msg-row.bot';
+        const rowSel = isUser ? '.msg-row.user' : '.msg-row.bot' + OHNE_KARTEN;
         const sameRoleRows = messagesEl.querySelectorAll(rowSel);
         const roleIndex    = Array.from(sameRoleRows).indexOf(row);
 
@@ -1975,7 +1998,7 @@
     //  die seitenspezifische Loeschlogik (lokale History + DOM).
     const _selCtl = window.JarvisChatLib.createSelectionController({
         container: messagesEl,
-        rowSelector: '.msg-row',
+        rowSelector: '.msg-row' + OHNE_KARTEN,
         checkboxClass: 'msg-check',
         bar: msgSelectBar,
         countEl: msgSelectCount,
@@ -1989,7 +2012,7 @@
             // Solange die Zeilen noch im DOM haengen: Fragetexte einsammeln.
             const _fragen = checked.map(_fragetextVon);
             const userRows = Array.from(messagesEl.querySelectorAll('.msg-row.user'));
-            const botRows  = Array.from(messagesEl.querySelectorAll('.msg-row.bot'));
+            const botRows  = Array.from(messagesEl.querySelectorAll('.msg-row.bot' + OHNE_KARTEN));
             const delUser = new Set();
             const delBot  = new Set();
             for (const row of checked) {

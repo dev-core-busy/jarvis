@@ -685,5 +685,26 @@
         _abschliessen(karte, String(msg.grund || 'abgebrochen'));
     }
 
-    window.JarvisBestaetigung = { anfrage: anfrage, erledigt: erledigt };
+    /** Karte als Text fuer "Text kopieren": Ueberschrift, Aktion, je Angabe eine
+     *  Zeile, Stand. Ein Eingabefeld zaehlt mit dem Wert, der gerade darin steht –
+     *  `textContent` kennt ihn nicht und klebte Knoepfe und Hinweise mit hinein. */
+    function kartenText(zeile) {
+        var karte = zeile && zeile.querySelector ? zeile.querySelector('.jv-best') : null;
+        if (!karte) return '';
+        var raus = [];
+        karte.querySelectorAll('.jv-best-titel, .jv-best-klasse, .jv-best-aktion, .jv-best-args dt, .jv-best-status')
+            .forEach(function (e) {
+                var text = e.textContent;
+                if (e.tagName === 'DT') {
+                    var dd = e.nextElementSibling;
+                    var feld = dd ? dd.querySelector('.jv-best-feld') : null;
+                    var fest = dd ? dd.querySelector('.jv-best-feldfest') : null;
+                    text += ': ' + (feld ? feld.value : fest ? fest.textContent : dd ? dd.textContent : '');
+                }
+                if (text.trim()) raus.push(text);
+            });
+        return raus.join('\n');
+    }
+
+    window.JarvisBestaetigung = { anfrage: anfrage, erledigt: erledigt, text: kartenText };
 })();

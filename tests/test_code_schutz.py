@@ -546,6 +546,17 @@ check("die bisherige Fassung bleibt liegen", (B.LAGER / "paket7-1.7-py3-none-any
 bauen(NUR_LOCK)
 check("Ueberholtes faellt weg", not (B.LAGER / "paket7-1.8-py3-none-any.whl").exists() and len(list(B.LAGER.glob("*.whl"))) == 26)
 v4, _ = bauen({**NUR_LOCK, "kern": [x.replace(f"{5:064d}", "c" * 64) for x in plan["kern"]]})
+# DEV 2026-12-23: ein Lauf, der nur pip einspielte, warf weg, was nur die Lock nennt
+_gp, B.gesamtplan = getattr(B, "gesamtplan", None), lambda inst: NUR_LOCK
+bauen({**NUR_LOCK, "kern": [x for x in plan["kern"] if x.startswith("paket3==")], "skill": []})
+_rest = len(list(B.LAGER.glob("*.whl")))
+B.gesamtplan = lambda inst: (_ for _ in ()).throw(B.Fehler("unlesbar"))
+bauen({**NUR_LOCK, "kern": [x for x in plan["kern"] if x.startswith("paket3==")], "skill": []})
+_ohne = len(list(B.LAGER.glob("*.whl")))
+B.gesamtplan = _gp
+bauen(NUR_LOCK)
+check("Teillauf: was ein Neubau laut Lock braucht, bleibt in der Ablage", _rest == 26, _rest)
+check("Gegenkontrolle: ohne diesen Bedarf fiele es weg", _ohne < 26, _ohne)
 check("andere Pruefsumme in der Lock-Datei: neu geladen", v4 == ["paket5"], v4)
 bauen(NUR_LOCK)
 schreibe(B.LAGER / "paket9-1.9-py3-none-any.whl", "untergeschoben")
@@ -589,7 +600,8 @@ print("7. Umstellung und Ruecknahme")
 GESUND_ECHT = B._gesund
 B.konf = konf_attrappe
 B.vorpruefung = lambda: {"moeglich": True, "gruende": []}
-B.raeder_bauen = lambda lauf, plan, bau: (bau / "raeder").mkdir() or bau / "raeder"
+GEPLANT = []
+B.raeder_bauen = lambda lauf, plan, bau: GEPLANT.append(plan["rest"]) or (bau / "raeder").mkdir() or bau / "raeder"
 
 
 def inst_attrappe(raeder, venv, neu):
@@ -623,6 +635,15 @@ def umstellen(gesund, geaendert=False):
 lauf, f = umstellen(True, geaendert=True)
 VERLAUF_GUT = list(dict.fromkeys(lauf.verlauf))
 check("laeuft durch", f is None, f)
+# Haertungsliste 113 (2026-12-23): der Broker forderte pip selbst nach, ohne Pruefsumme
+check("der Neubau verlangt ausserhalb der Locks nur, was ein Manifest nennt",
+      [sorted(x) for x in GEPLANT] == [["kernnah>=1", "nur-beta"]], GEPLANT)
+GEPLANT.clear()
+_auf, B.aufheben = B.aufheben, lambda *a: None
+with contextlib.redirect_stdout(io.StringIO()):
+    _, f = sicher(B.vorrat, B.Lauf("k3", "vorrat"))
+B.aufheben = _auf
+check("das Fuellen der Ablage ebenso", f is None and len(GEPLANT) == 1 and "pip" not in GEPLANT[0], f or GEPLANT)
 check("Schalter an, Schutz wirkt", echt_konf()["CODE_SCHUTZ"] == "an" and B.abweichung() == "", B.abweichung())
 check("venv ist die neue – nichts aus der alten", (JARVIS / "venv/bin/python").read_text() == "neu\n" and not list((JARVIS / "venv").rglob("*boese*")))
 check("manipulierter Code steht wieder auf dem signierten Stand", (JARVIS / "backend/main.py").read_text() == "print('v1')\n")

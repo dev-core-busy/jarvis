@@ -27,6 +27,8 @@ WAECHTER = ROOT / "tests" / "test_skill_lock.py"
 L = "skills/ai_mouse/requirements.lock"
 M = "skills/ai_mouse/skill.json"
 LA = "skills/anonymisierer/requirements.lock"
+LV = "skills/vision/requirements.lock"
+K = "requirements.lock"
 W = "tests/test_skill_lock.py"
 
 
@@ -70,8 +72,16 @@ PROBEN = [
      lambda: '    "0.2.2": None,', lambda: '    "0.2.9": None,'),
     ("protobuf weder in Skill- noch Kern-Lock (nur Abschnitt 6)", W,
      lambda: 'pb = ver.get("protobuf") or kern.get("protobuf")', lambda: 'pb = None'),
+    # Abschnitt 7 (Haertungsliste 113, 2026-12-23)
+    ("Vision-Lock ohne face-recognition", LV,
+     lambda: "face-recognition==1.3.0 ", lambda: "face-anders==1.3.0 "),
+    ("zwei Skill-Locks mit verschiedener opencv-Fassung", LV,
+     lambda: "opencv-python-headless==4.13.0.92 ", lambda: "opencv-python-headless==4.12.0.88 "),
+    ("pip faellt aus der Kern-Lock", K, lambda: "\npip==", lambda: "\npip-anders=="),
+    ("ein Skill nennt ein neues Paket ohne Lock", "skills/sap/skill.json",
+     lambda: '"dependencies": ["hdbcli"]', lambda: '"dependencies": ["hdbcli", "neues-paket"]'),
 ]
-DATEIEN = [L, M, LA, W]
+DATEIEN = [L, M, LA, LV, K, W, "skills/sap/skill.json"]
 
 
 def md5(p):

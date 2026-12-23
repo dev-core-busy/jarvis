@@ -1157,10 +1157,26 @@ def stand_festhalten(ordner: Path | None = None, beleg: str = "venv_stand.json.g
     return len(erg)
 
 
+def gesamtplan(inst: dict[str, str]) -> dict:
+    """Paketplan fuer einen vollstaendigen Neubau des laufenden Stands."""
+    skills = sorted(set(skills_an(PROJECT_ROOT)) | set(skills_mit_paketen(PROJECT_ROOT, inst)))
+    return paketplan(PROJECT_ROOT, skills, {}, kern=True, bisher=inst)
+
+
 def aufheben(lauf: Lauf, plan: dict, raeder: Path, vorher: dict[str, str]) -> None:
     """Eingespielte Pakete dauerhaft ablegen. Scheitert das, ist der Lauf trotzdem gut – der
-    naechste laedt dann eben wieder."""
+    naechste laedt dann eben wieder.
+
+    ⚠ Es bleibt auch, was ein NEUBAU laut Lock braeuchte (DEV 2026-12-23): Pakete eines
+    ausgeschalteten Skills hebt niemand an, installiert ist dort eine andere Fassung – ein
+    Lauf, der nur ``pip`` einspielte, warf deshalb sieben davon aus der Ablage."""
     behalten: dict[str, set[str]] = {}
+    try:
+        neubau = gesamtplan(installiert(PROJECT_ROOT / "venv"))
+        for n, v in map(paketlager._kennung, [*neubau["kern"], *neubau["skill"]]):
+            behalten.setdefault(n, set()).add(v)
+    except (Fehler, OSError, ValueError) as e:
+        lauf.zeile(f"Hinweis: der Bedarf eines Neubaus ließ sich nicht bestimmen ({e})")
     for stand in (vorher, installiert(PROJECT_ROOT / "venv")):
         for n, v in stand.items():
             behalten.setdefault(n, set()).add(v)
@@ -1175,9 +1191,7 @@ def vorrat(lauf: Lauf) -> None:
     """Alle Pakete des laufenden Stands in die Ablage holen, ohne etwas einzuspielen (nur
     Konsole). Danach laesst sich die Umgebung ohne PyPI neu bauen."""
     inst = installiert(PROJECT_ROOT / "venv")
-    skills = sorted(set(skills_an(PROJECT_ROOT)) | set(skills_mit_paketen(PROJECT_ROOT, inst)))
-    plan = paketplan(PROJECT_ROOT, skills, {}, kern=True, bisher=inst)
-    plan["rest"].append("pip")
+    plan = gesamtplan(inst)
     with baustelle() as bau:
         lauf.schritt("laden", "Pakete für die Ablage werden geladen und gebaut …")
         aufheben(lauf, plan, raeder_bauen(lauf, plan, bau), inst)
@@ -1391,7 +1405,6 @@ def einschalten(lauf: Lauf) -> None:
         alt = installiert(PROJECT_ROOT / "venv")
         skills = sorted(set(skills_an(quelle)) | set(skills_mit_paketen(quelle, alt)))
         plan = paketplan(quelle, skills, {}, kern=True, bisher=alt)
-        plan["rest"].append("pip")   # ensurepip bringt nur Debians aeltere Fassung mit
         raeder = raeder_bauen(lauf, plan, bau)
         venv_neu = bau / "venv.neu"
         venv_neu.mkdir(mode=0o755)

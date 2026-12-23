@@ -9,9 +9,7 @@ mit `--no-deps --require-hashes`. Das traegt nur, wenn die Datei stimmt:
   1. REGEL: ein Skill, dessen `dependencies` ALLE exakt festgelegt sind (`==`
      oder `name @ url`), hat eine Skill-Lock. Wer pinnt, will einen festen Stand
      – ohne Lock waere er nur halb fest (keine Pruefsummen, transitive frei).
-     Skills mit offenen Grenzen (`>=`, ohne Version) fallen bewusst NICHT
-     darunter: dort wird beim Einschalten aufgeloest, eine Lock waere ein
-     Versionssprung (Rueckstand, benannt statt verschwiegen).
+     Fuer Skills mit offenen Grenzen (`>=`, ohne Version) gilt Regel 7.
   2. Jeder Eintrag traegt mindestens einen Hash – sonst lehnt pip mit
      `--require-hashes` die GANZE Datei ab, und zwar erst auf dem Server.
   3. Jede Manifest-Abhaengigkeit ist durch die Lock erfuellt; bei `name @ url`
@@ -19,6 +17,11 @@ mit `--no-deps --require-hashes`. Das traegt nur, wenn die Datei stimmt:
   4. Jedes Paket, das auch in requirements.lock steht, hat DORT dieselbe
      Version – sonst wuerde eine Installation ein Kernpaket bewegen wollen.
   5. Kopf nennt den erzeugenden Befehl (`deploy/lock_erneuern.py --skill`).
+  7. REGEL (2026-12-23, Haertungsliste 113): jede Manifest-Abhaengigkeit steht in der
+     Kern-Lock oder in der Lock ihres Skills – was in keiner steht, laedt der Server
+     OHNE Pruefsumme, ohne Ausnahme. Zwei Skill-Locks nennen
+     fuer dasselbe Paket dieselbe Version (der Paketplan nimmt die erste), und pip
+     selbst steht in der Kern-Lock.
 
 Exit 0 = gruen, 1 = Befund, 2 = konnte nicht laufen.
 """
@@ -178,6 +181,39 @@ for lk in [ROOT / "requirements.lock", *locks]:
         check(f"{name}: sentencepiece {sp} laeuft mit protobuf {pb}",
               _pb_passt(SP_GENCODE[sp], pb), (SP_GENCODE[sp], pb))
 check("Positivkontrolle: mindestens eine Lock fuehrt sentencepiece (anonymisierer)", mit_sp >= 1, mit_sp)
+
+# ── 7. Nichts ohne Pruefsumme ───────────────────────────────────────────────
+# Keine Ausnahmeliste: ein neuer Skill mit Paketen bekommt seine Lock per
+# ``deploy/lock_erneuern.py --skill <name>``.
+
+
+def ungelockt(deps, *locks_):
+    """Abhaengigkeiten, die keine der Locks (Name -> irgendwas) fuehrt."""
+    da = {n for lk_ in locks_ for n in lk_}
+    return sorted(norm(Requirement(d).name) for d in deps if norm(Requirement(d).name) not in da)
+
+
+def uneinig(je_skill, kern_):
+    """Paket -> Fassungen, wo zwei Skill-Locks sich widersprechen (Kernpakete prueft Regel 4)."""
+    alle = {}
+    for ver_ in je_skill.values():
+        for n, v in ver_.items():
+            if n not in kern_:
+                alle.setdefault(n, set()).add(v)
+    return {n: sorted(v) for n, v in alle.items() if len(v) > 1}
+
+
+print("\n── 7. Nichts ohne Pruefsumme")
+check("Positivkontrolle: ein Paket in keiner Lock faellt auf",
+      ungelockt(["Sonde_Paket>=1", "numpy"], {"numpy": "1"}) == ["sonde-paket"])
+check("Positivkontrolle: zwei Fassungen desselben Pakets fallen auf",
+      uneinig({"a": {"x": "1", "k": "1"}, "b": {"x": "2", "k": "2"}}, {"k": "1"}) == {"x": ["1", "2"]})
+je_lock = {lk.parent.name: A.lock_bloecke(lk.read_text(encoding="utf-8")) for lk in locks}
+frei = {s: u for s, d in skills if (u := ungelockt(d, kern, je_lock.get(s, {})))}
+check("jede Skill-Abhaengigkeit steht in einer Lock", not frei, frei)
+streit = uneinig({lk.parent.name: versionen(lk.read_text(encoding="utf-8")) for lk in locks}, kern)
+check("Skill-Locks nennen fuer dasselbe Paket dieselbe Version", not streit, streit)
+check("pip steht in der Kern-Lock", "pip" in kern)
 
 print("\n" + "=" * 60)
 print(f"Ergebnis: {OK} OK, {FAIL} FAIL")

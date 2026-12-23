@@ -210,6 +210,12 @@ systemd-run --collect --unit=jarvis-code.service -p WorkingDirectory=/usr/local/
 journalctl -fu jarvis-code
 ```
 
+Jedes Paket, das eingespielt wird, steht mit Prüfsumme in einer Lock-Datei: `requirements.lock` (auch
+`pip` selbst) oder `skills/<name>/requirements.lock`. Ein neuer Skill mit Paketen bekommt seine per
+`python3 deploy/lock_erneuern.py --skill <name>`, sonst schlägt `tests/test_skill_lock.py` an. Grenze:
+Pakete, die es nur als Quelltext gibt (z. B. `dlib`), übersetzt pip mit Bauwerkzeugen aus dem Netz, und
+die sind nicht festgelegt. Das betrifft nur den ersten Bau, danach liegt das fertige Paket in der Ablage.
+
 ### Neue Fassung neben der laufenden (Härtungsliste 116)
 
 Bei eingeschaltetem Code-Schutz baut der Broker die geholte Fassung zuerst in einem eigenen Ordner

@@ -47,7 +47,7 @@ python-pptx>=0.6.23
 # FEST genagelt: 1.9.0 war beim Umstieg drei Tage alt; 1.8.0 (2026-09-04) lief auf
 # der DEV-VM ohne SSE4.2 (1,3 s je Satz samt Modell-Laden, ~240 MB).
 piper-tts==1.8.0
-# onnxruntime kommt mit piper-tts (und unverlockt mit faster-whisper). FEST auf
+# onnxruntime kommt mit piper-tts (und mit faster-whisper, WhatsApp-Skill). FEST auf
 # 1.26.0 = Stand von ECHT; auf der DEV-VM ohne SSE4.2 mit Piper gemessen
 # (2026-12-06). Ohne Grenze waehlte die Lock 1.32.0 – auf DEV ungeprueft.
 # protobuf <7: Beigabe von onnxruntime; die Kern-Lock ist Constraint der
@@ -192,3 +192,6 @@ qrcode[pil]>=7.4.2
 filelock>=4.3.0
 dnspython>=2.9.2
 pyasn1>=0.6.5
+# pip selbst (2026-12-23, Haertungsliste 113): stand in keiner Lock und kam deshalb beim
+# Neubau der Umgebung als einziges Kernpaket OHNE Pruefsumme aus dem Netz.
+pip>=26.3.1

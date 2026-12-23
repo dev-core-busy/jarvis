@@ -1,0 +1,15 @@
+# ERZEUGT von python3 deploy/lock_erneuern.py --skill sap – NICHT von Hand bearbeiten.
+# Quelle: dependencies in skills/sap/skill.json, Kern-Lock als Constraint.
+# uv 0.12.23, Python 3.13, x86_64-manylinux_2_39. Der Server installiert daraus nur
+# FEHLENDE Pakete (pip install --no-deps --require-hashes); Kernpakete stehen hier
+# mit derselben Version wie in requirements.lock und bleiben unberuehrt.
+hdbcli==2.29.25 \
+    --hash=sha256:22a574f9ed3b5f075f084ad289d127e79a6e0a08a0a1aee09efac0c4b7094394 \
+    --hash=sha256:44a0424d094eefb43caa41dbf903c8f1d68e0a7fc8f1e3f3e641710175017341 \
+    --hash=sha256:44dff5b4cb6e1e2bf21773f2fc75de9368c84f892883acfabba2aa7b59d3a23f \
+    --hash=sha256:7d588b44a4baaf285c78baa3600960eac775b4e7286f4f5e0bd609dd4e3cf876 \
+    --hash=sha256:89a077e792df20bdc17e484af28370d3a52c7c8fb2e4099a1543ab8f95ea3996 \
+    --hash=sha256:bb2fdcd712ce10098610d2e386e9797661f98f4fa322d88fc8a9fb8615c10ba6 \
+    --hash=sha256:c08c985d943e56863714aa4b03a9336ae4ea867af089bf8a9c5ae32c52644196 \
+    --hash=sha256:d3b90f6536048f9d0087673f100a1a7e9fd2c52dcec8e0a38d7f84e14ec70d6b
+    # via skill.json

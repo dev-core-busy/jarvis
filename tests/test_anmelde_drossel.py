@@ -32,6 +32,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import types
 from pathlib import Path
 
@@ -366,6 +367,65 @@ except mc.MailFehler:
     pass
 ma.merke_ergebnis("bob", False, "abgelehnt", art="auth")
 pruefe(not ma.bewaehrt(ma._laden()["bob"]), "Anmeldefehler -> nicht mehr bewaehrt")
+
+# C2. Kennwort in der Domaene gewechselt, die Regel-Automatik laeuft weiter
+# (Review 2026-12-22): sie verbrauchte mit dem ALTEN Kennwort beide Plaetze des
+# Zielkontos, das richtige neue wurde bis zu 30 Minuten lang abgewiesen.
+print("\nC2. AD-Kennwort gewechselt: die Automatik laesst dem neuen Kennwort Platz")
+
+
+def anmelden(fehler=None, **kw):
+    """Ein Anmeldeversuch wie im Regel-Lauf bzw. Test; Rueckgabe: Ausgang."""
+    try:
+        cl.konto = ma.konto_fuer("bob", **kw)
+    except mc.MailFehler as f:
+        ma.merke_ergebnis("bob", False, str(f), f.kategorie)
+        return f.kategorie
+    cl._kandidaten = lambda: [_Kanal(mc.MailFehler("abgelehnt", "auth") if fehler else None)]
+    try:
+        cl._ruf("test")
+    except mc.MailFehler as f:
+        ma.merke_ergebnis("bob", False, str(f), f.kategorie)
+        return f.kategorie
+    ma.merke_ergebnis("bob", True)
+    return "ok"
+
+
+_uhr = {"t": time.time()}
+_zeit_ma, _zeit_dr = ma.time, DR.time
+ma.time = DR.time = types.SimpleNamespace(time=lambda: _uhr["t"], strftime=time.strftime,
+                                          localtime=time.localtime, sleep=lambda s: None)
+try:
+    neu()
+    ma.speichern("bob", {"passwort": "Alt1!"})
+    pruefe(anmelden(trotz_aussetzer=True) == "ok" and ma.bewaehrt(ma._laden()["bob"]),
+           "Vorbedingung: bewaehrter Zugang")
+    pruefe(anmelden(fehler=True) == "auth" and len(zaehler()["ziel"].get("bob@firma.local")
+                                                   or zaehler()["ziel"].get("bob") or []) == 1,
+           "Ablehnung bewaehrter Daten zaehlt am Zielkonto mit", zaehler())
+    takte = []
+    for _ in range(5):
+        _uhr["t"] += 300
+        takte.append(anmelden(fehler=True))
+    pruefe(takte == ["eingabe"] * 5, "danach meldet sich die Automatik im Fenster nicht mehr an", takte)
+    pruefe(int(ma._laden()["bob"].get("anmeldefehler") or 0) == 1, "Warten zaehlt nicht als Anmeldefehler")
+    stand = ma._laden()
+    ma.speichern("bob", {"passwort": "Neu1!"})
+    pruefe(anmelden() == "ok", "neues Kennwort: laeuft sofort, auch in der Automatik")
+    ma._speichern(stand)
+    DR._datei(ma.DATA_DIR).unlink(missing_ok=True)
+    DR.fehlschlag_nachbuchen("bob@firma.local", ma.DATA_DIR)
+    pruefe(anmelden(trotz_aussetzer=True) == "ok", "von Hand ist ein Versuch frei, und er gelingt")
+    pruefe(anmelden() == "ok", "danach laeuft die Automatik wieder")
+    pruefe(anmelden(fehler=True) == "auth", "Vorbedingung: erneut abgelehnt")
+    _uhr["t"] += DR.ZIEL_FENSTER_S + 1
+    pruefe(anmelden(fehler=True) == "auth", "nach dem Fenster genau ein neuer Versuch")
+    pruefe(anmelden(fehler=True) == "eingabe", "und wieder Pause")
+    _uhr["t"] += DR.ZIEL_FENSTER_S + 1
+    anmelden(fehler=True)
+    pruefe(bool(ma._laden()["bob"].get("ausgesetzt")), "nach drei Ablehnungen ausgesetzt wie bisher")
+finally:
+    ma.time, DR.time = _zeit_ma, _zeit_dr
 
 # ── D. VEMAS ────────────────────────────────────────────────────────────────
 print("\nD. VEMAS: gebucht wird an der Anmeldung, nicht beim Aufloesen")

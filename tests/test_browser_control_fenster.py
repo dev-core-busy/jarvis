@@ -25,6 +25,8 @@ xdotool/wmctrl mit einem Fensterzustand nach – kein echtes xdotool:
      geht nicht hinaus;
   4. aktives Fenster nicht feststellbar -> kein Tastendruck;
   5. Browser vorn -> jede Aktion sendet ihre Tasten; Klassen gross/klein;
+     nur die Klasse zaehlt, nicht der Instanzname;
+  5b. jeder benutzte xdotool-Befehl existiert in der Fassung von Debian 13;
   6. Regel am Syntaxbaum: in ``execute`` kein ``self._run`` mit xdotool
      key/type (alles ueber ``_senden``);
   7. Einstufung (echte ``wirkung.einstufen``): browser_control navigate,
@@ -41,6 +43,7 @@ import ast
 import asyncio
 import importlib.util
 import os
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -92,7 +95,24 @@ BROWSER = "2002"
 FREMD = "3003"
 
 
+# Alle Befehle der Fassung in Debian 13 (3.20160805.1, ``xdotool help``; DEV und
+# ECHT tragen sie). Bis 2026-12-23 kannte die Attrappe auch
+# ``getwindowclassname`` – den gibt es dort nicht: der Waechter war gruen, und
+# auf den Servern ging KEINE Browser-Aktion.
+XDOTOOL_BEFEHLE = frozenset("""
+    behave behave_screen_edge click exec getactivewindow get_desktop get_desktop_for_window
+    get_desktop_viewport getdisplaygeometry getmouselocation get_num_desktops getwindowfocus
+    getwindowgeometry getwindowname getwindowpid help key keydown keyup mousedown mousemove
+    mousemove_relative mouseup search selectwindow set_desktop set_desktop_for_window
+    set_desktop_viewport set_num_desktops set_window sleep type version windowactivate
+    windowclose windowfocus windowkill windowmap windowminimize windowmove windowraise
+    windowreparent windowsize windowunmap
+""".split())
+
+
 class Desktop:
+    instanz = ""        # erster Teil von WM_CLASS, sonst klein geschriebene Klasse
+
     def __init__(self, aktiv=TERMINAL, browser_klasse="Google-chrome",
                  browser_da=True, fokus_gelingt=True, wechsel_bei=None,
                  aktiv_kaputt=False, wechsel_zu=TERMINAL):
@@ -131,11 +151,15 @@ class Desktop:
             if self.aktiv_kaputt:
                 return 1, b"", b"XGetWindowProperty failed"
             return 0, (self.aktiv + "\n").encode(), b""
-        if w[:2] == ["xdotool", "getwindowclassname"] and len(w) == 3:
+        if w[:1] == ["xdotool"] and w[1:2] and w[1] not in XDOTOOL_BEFEHLE:
+            return 1, b"", f"xdotool: Unknown command: {w[1]}".encode()
+        if w[:2] == ["xprop", "-id"] and w[3:] == ["WM_CLASS"]:
             k = self.klassen.get(w[2])
             if k is None:
-                return 1, b"", b"BadWindow"
-            return 0, (k + "\n").encode(), b""
+                return 1, b"", b"X Error of failed request:  BadWindow"
+            if k == "":
+                return 0, b"WM_CLASS:  not found.\n", b""
+            return 0, (f'WM_CLASS(STRING) = "{self.instanz or k.lower()}", "{k}"\n').encode(), b""
         if w and w[0] == "wmctrl" and "-a" in w:
             if BROWSER in self.klassen and self.fokus_gelingt:
                 self.aktiv = BROWSER
@@ -195,10 +219,11 @@ print("=== 0. Positivkontrolle ===")
 # Die Attrappe selbst: liefert sie Fenster, Klassen, Fokus und erkennt sie Tippen?
 d = Desktop(aktiv=TERMINAL)
 if d.antwort("xdotool getactivewindow")[1].strip() != TERMINAL.encode() \
-        or d.antwort(f"xdotool getwindowclassname {TERMINAL}")[1].strip() != b"XTerm" \
+        or d.antwort(f"xprop -id {TERMINAL} WM_CLASS")[1].strip() != b'WM_CLASS(STRING) = "xterm", "XTerm"' \
         or d.antwort("wmctrl -a 'Google Chrome' 2>/dev/null")[0] != 0 \
         or d.antwort("xdotool getactivewindow")[1].strip() != BROWSER.encode() \
-        or d.antwort("xdotool getwindowclassname 99")[0] == 0:
+        or d.antwort("xprop -id 99 WM_CLASS")[0] == 0 \
+        or d.antwort("xdotool getwindowclassname 1001")[0] == 0:
     abbruch("Fenster-Attrappe antwortet nicht wie xdotool/wmctrl")
 d.antwort("xdotool type --clearmodifiers --delay 10 -- abc")
 d.antwort("xdotool key --clearmodifiers Return")
@@ -285,6 +310,34 @@ for klasse in ("Gnome-terminal", "XTerm", "Xfce4-terminal", ""):
     d = Desktop(aktiv=TERMINAL, browser_klasse=klasse)
     r = browser(d, action="refresh")
     check(f"Klasse {klasse!r} gilt NICHT als Browser", not d.tippen(), repr(r))
+
+d = Desktop(aktiv=TERMINAL, browser_da=False)
+d.instanz = "google-chrome"
+r = browser(d, action="refresh")
+check("nur der Instanzname heisst wie ein Browser: kein Tastendruck", not d.tippen(), repr(r))
+
+# ── 5b. Nur Befehle, die es auf den Servern gibt ───────────────────────────
+print("\n=== 5b. xdotool-Befehle der Fassung von Debian 13 ===")
+
+
+def xdotool_befehle(pfad):
+    aus = set()
+    for n in ast.walk(ast.parse(pfad.read_text(encoding="utf-8"))):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str):
+            for z in re.findall(r"(?:^|[;&|] ?|\()xdotool ([a-z_]+)", n.value):
+                aus.add(z)
+        if isinstance(n, (ast.List, ast.Tuple)) and len(n.elts) > 1 \
+                and all(isinstance(e, ast.Constant) for e in n.elts[:2]) and n.elts[0].value == "xdotool":
+            aus.add(n.elts[1].value)
+    return aus
+
+
+benutzt = {p: xdotool_befehle(p) for p in (P_BROWSER, ROOT / "backend" / "tools" / "desktop.py")}
+check("Positivkontrolle: Befehle gefunden", {"key", "type", "getactivewindow"} <= benutzt[P_BROWSER],
+      str(benutzt))
+for p, b in benutzt.items():
+    check(f"{p.parent.name}/{p.name}: jeder Befehl vorhanden", not b - XDOTOOL_BEFEHLE,
+          str(sorted(b - XDOTOOL_BEFEHLE)))
 
 # ── 6. Regel am Syntaxbaum ─────────────────────────────────────────────────
 print("\n=== 6. Regel: kein direktes Tippen ueber _run ===")

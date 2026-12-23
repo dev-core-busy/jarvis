@@ -108,6 +108,19 @@ PROBEN = [
     ("Mail: bewaehrter Stand bucht trotzdem", [
         (MA, "    if not ist_bewaehrt:\n        try:\n            anmelde_drossel.buchen(",
          "    if True:\n        try:\n            anmelde_drossel.buchen(")]),
+    ("Mail: Automatik wartet nach einer Ablehnung nicht", [
+        (MA, "    if not trotz_aussetzer and not f and (rest := _pause_rest(k)):\n",
+         "    if False and (rest := _pause_rest(k)):\n")]),
+    ("Mail: Pause gilt auch fuer ein neues Kennwort", [
+        (MA, '    if k["abgelehnt_abdruck"] != _abdruck(k):\n        return 0\n', "")]),
+    ("Mail: Ablehnung bewaehrter Daten nicht nachgebucht", [
+        (MA, "                anmelde_drossel.fehlschlag_nachbuchen(anmeldename, DATA_DIR)\n",
+         "                pass\n")]),
+    ("Mail: Pause auch fuer den Test von Hand", [
+        (MA, "    if not trotz_aussetzer and not f and (rest", "    if not f and (rest")]),
+    ("Mail: Pause ohne Ende", [
+        (MA, "    return int(PAUSE_NACH_ABLEHNUNG_S - seit) if 0 <= seit < PAUSE_NACH_ABLEHNUNG_S else 0\n",
+         "    return 60\n")]),
     ("VEMAS: Wache fehlt am Client", [
         (VK, "                c.wache = _wache(k, un)", "                pass  # c.wache = _wache(k, un)")]),
     ("VEMAS: Anfrage ohne Wache", [

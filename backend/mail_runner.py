@@ -433,6 +433,12 @@ def _neue_nachrichten(client: MailClient, regel: dict, kategorie: str) -> list:
         limit=limit,
         nur_ungelesen=bool(regel.get("nur_ungelesen", True)),
     )
+    if z["offen"]:
+        weg = mail_rules.offene_abgleichen(regel["id"], mails, len(mails) >= limit)
+        if weg:
+            print("[Mail] Regel '%s': %d offene Nachricht(en) nicht mehr im Ordner "
+                  "(gelesen, verschoben oder geloescht) – nicht mehr vorgemerkt"
+                  % (regel.get("name"), len(weg)), flush=True)
     raus = []
     for n in mails:
         if mail_rules.schon_verarbeitet(regel["id"], n.schluessel):

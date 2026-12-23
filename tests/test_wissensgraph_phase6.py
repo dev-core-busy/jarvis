@@ -339,6 +339,39 @@ pfad = (wg._o() / "wiki" / e.get("datei", "-")).resolve()
 check("Ablage unter data/graph/wiki", pfad.is_file() and pfad.parent == (wg._o() / "wiki").resolve(), pfad)
 check("NICHT im Wissensindex (kein Graph-/RAG-Pfad)", not wg.ist_graph_pfad(str(pfad)) and "/rag/" not in str(pfad), pfad)
 check("nicht mehr offen", KID not in dict(wiki.offene_begriffe()))
+
+# Seiten ueber Personen aus der Zeit vor dem Anonymisierer (Review 2026-12-22)
+_aktiv = wiki.anonym_wissen.aktiv
+PID = "e:teamleiter"
+if not any(k["id"] == PID and k["typ"] == "person" for k in wg.graph()["knoten"]):
+    print("ABBRUCH: Personen-Knoten fehlt im Pruefgraphen")
+    sys.exit(2)
+F0 = "data/rag/t/f0.md"                   # zweite Quelle, sonst faellt sie ohnehin heraus
+wg.quelle_schreiben(F0, 1.0, [ent("Z0", "ort"), ent("Teamleiter", "person")], [])
+wg._zuruecksetzen_fuer_test()
+wiki._seite_ablegen("person-alt.md", "## Überblick\nAnna Schulz leitet das Team.")
+wiki._vermerken(PID, {A: 1.0}, datei="person-alt.md", modell="m")
+P_ALT = wg._o() / "wiki" / "person-alt.md"
+try:
+    wiki.anonym_wissen.aktiv = lambda: False
+    check("Positivkontrolle: ohne Skill stuende die Person im Sammellauf", PID in dict(wiki.offene_begriffe()))
+    check("Skill aus: Personenseite lesbar, nichts wird entfernt",
+          wiki.seite_lesen(PID) is not None and wiki.personenseiten_entfernen() == 0 and P_ALT.is_file())
+    wiki.anonym_wissen.aktiv = lambda: True
+    check("Skill an: alte Personenseite nicht mehr lesbar", wiki.seite_lesen(PID) is None)
+    check("Skill an: nicht im Obsidian-Export", b"Anna Schulz" not in b"".join(
+        zipfile.ZipFile(io.BytesIO(wiki.obsidian_export())).read(n)
+        for n in zipfile.ZipFile(io.BytesIO(wiki.obsidian_export())).namelist()))
+    check("Skill an: Personen nicht im Sammellauf", PID not in dict(wiki.offene_begriffe()))
+    wgx._zustand.pop("personen_entfernt", None)
+    lauf(wgx.nachlauf_schritt(dict(ST, widersprueche=False, wiki_sammellauf=False), None, "m"))
+    check("Nachlauf entfernt Datei und Index-Eintrag, andere Seiten bleiben",
+          not P_ALT.exists() and PID not in wg.wiki_index_lesen() and pfad.is_file()
+          and KID in wg.wiki_index_lesen(), wg.wiki_index_lesen())
+finally:
+    wiki.anonym_wissen.aktiv = _aktiv
+    wg.quelle_schreiben(F0, 1.0, [ent("Z0", "ort")], [])
+    wg._zuruecksetzen_fuer_test()
 MT[C] = 3.0
 wg.quelle_schreiben(C, MT[C], [ent("Reisekostenantrag", "prozess"), ent("SAP")],
                     [{"von": "Reisekostenantrag", "nach": "SAP", "art": "nutzt"}])

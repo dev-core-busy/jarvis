@@ -212,6 +212,26 @@ def buchen(benutzer: str, bereich: str, ziel: str, *, kennwort: bool = False,
     raise Gedrosselt(int(minuten), grund)
 
 
+def fehlschlag_nachbuchen(ziel: str, ordner=None) -> None:
+    """Abgelehnte Anmeldung mit BEWAEHRTEN Daten am Zielkonto nachtragen.
+
+    Vorher fragt fuer bewaehrte Daten niemand die Drossel (kein Schreiben je
+    Lauf); die Domaene zaehlt den Fehlversuch aber mit. Wirft nie."""
+    zk = norm(ziel)
+    if not zk:
+        return
+    jetzt = time.time()
+    datei = _datei(ordner)
+    with _lock:
+        d = _laden(datei)
+        d["ziel"][zk] = _frisch(d["ziel"].get(zk), jetzt, ZIEL_FENSTER_S) + [jetzt]
+        _deckeln(d["ziel"])
+        try:
+            _schreiben(datei, d)
+        except Exception as e:  # noqa: BLE001
+            print("[Drossel] Zaehler nicht gespeichert: %s" % e, flush=True)
+
+
 def erfolg(ziel: str, ordner=None) -> None:
     """Anmeldung gelungen: Buchungen des Zielkontos verfallen (wie badPwdCount)."""
     zk = norm(ziel)

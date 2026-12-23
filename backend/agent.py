@@ -4982,6 +4982,48 @@ KRITISCH – Ausfuehrungs-Regeln:
             if token is not None:
                 _lauf_kontext_cv.reset(token)
 
+    _CAP_NAME = re.compile(r"/api/documents/([0-9a-f]{32}__[A-Za-z0-9_\-]+\.[A-Za-z0-9]{1,8})")
+
+    async def _dateien_schuetzen(self, texte: list, werkzeugtexte: list, beginn: float) -> list:
+        """Anonymisierung am Ausgang fuer Laeufe OHNE Chat (Kacheln SAP/VEMAS,
+        Messenger, Cron …).
+
+        Dort laeuft ``_deliver_docs`` nicht, das Office-Werkzeug gibt die Datei
+        aber schon beim Erzeugen fuer den Benutzer frei – bis 2026-12-23 ging sie
+        deshalb auch bei vorgeschriebener Anonymisierung im Klartext hinaus.
+        Geprueft wird jede Datei aus Antwort UND Werkzeugergebnissen; der Verweis
+        auf eine zurueckgehaltene faellt aus der Antwort."""
+        from backend import anonym_export as _anon_export
+        ganz = "\n".join(texte)
+        docs_dir = _documents.DOCS_DIR
+        for cap in dict.fromkeys(self._CAP_NAME.findall("\n".join([ganz, *werkzeugtexte]))):
+            name = cap.split("__", 1)[1]
+            # Fremde Datei: unberuehrt lassen – herunterladen kann sie dieser
+            # Benutzer nicht, und eine Kopie gaebe ihm den Inhalt.
+            if (_documents.owner_of(cap) is not None
+                    and not _documents.may_access(cap, self.actor_name())):
+                continue
+            try:
+                h = await _anon_export.ausliefern(docs_dir / cap, name, beginn)
+            except Exception as e:  # noqa: BLE001 - nicht pruefbar = kein Verweis
+                _log(f"Datei-Pruefung fehlgeschlagen: {type(e).__name__}: {e}")
+                h = _anon_export.Hinweis(False, f"⚠️ {name} wurde nicht bereitgestellt: "
+                                                "die Prüfung ist fehlgeschlagen.")
+            genannt = cap in ganz
+            if not h.freigegeben:
+                url = r"[^\s()\[\]]*/api/documents/" + re.escape(cap) + r"[^\s()\[\]]*"
+                muster = re.compile(r"!?\[[^\[\]]*\]\(" + url + r"\)|" + url)
+                texte = [muster.sub("", t) for t in texte]
+            else:
+                if h.datei:
+                    texte = [t.replace(cap, h.datei) for t in texte]
+                    _documents.register(h.datei, self.actor_name())
+                if genannt:
+                    _documents.ausgabe_merken(h.datei or cap)
+            if h.text and genannt:
+                texte = [*texte, h.text]
+        return texte
+
     async def _run_headless(self, task_text: str, reasoning_effort=None) -> str:
         self._current_reasoning_effort = reasoning_effort
         # Privates /tmp – auch hier, denn ueber diesen Weg laufen E-Mail-Regeln,
@@ -5095,6 +5137,7 @@ KRITISCH – Ausfuehrungs-Regeln:
         # Prompt braucht das nicht – wer sie ohne Messung baut, loest ein
         # Problem, das es nicht gibt.
         _conv_messages: list = []
+        _datei_texte: list = []      # Werkzeugergebnisse mit Datei-Adresse
         _hl_start = time.time()
         # VOR dem try: der Protokoll-Eintrag im finally liest den Wert, und eine
         # Ausnahme kann vor der Zuweisung in der Schleife auftreten.
@@ -5230,6 +5273,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                     # beschnitten werden, dafuer gilt _DELEGATE_RESULT_MAX.
                     result_str = await self._maybe_delegate(
                         result_str, tool_name=tool_name, tool_args=tool_args)
+                    if "/api/documents/" in str(result_str):
+                        _datei_texte.append(str(result_str))
 
                     # Beobachter fuer das ERGEBNIS eines Werkzeugs.
                     #
@@ -5478,10 +5523,17 @@ KRITISCH – Ausfuehrungs-Regeln:
                 current_task_images.reset(_img_token)
             except Exception:
                 pass
+            # VOR dem Schliessen: was eingelesen und was getippt ist, wissen nur
+            # die Merkmale dieses Laufs. Short Tracks liefern selbst aus.
             try:
-                _lauf_stack.close()
-            except Exception as e:  # noqa: BLE001
-                _log(f"Lauf-Verzeichnis nicht abgeraeumt: {e}")
+                if not getattr(self, "_liefert_aufrufer", False):
+                    collected_texts = await self._dateien_schuetzen(
+                        collected_texts, _datei_texte, _hl_start)
+            finally:
+                try:
+                    _lauf_stack.close()
+                except Exception as e:  # noqa: BLE001
+                    _log(f"Lauf-Verzeichnis nicht abgeraeumt: {e}")
 
         _out = "\n".join(collected_texts) if collected_texts else "Aufgabe ausgefuehrt (keine Textausgabe)."
         # Pentest F-02: auch WhatsApp, Mail-Regeln, Short Tracks & Co. geben die

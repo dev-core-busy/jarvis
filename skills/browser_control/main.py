@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import shlex
 import shutil
 
@@ -22,6 +23,14 @@ BROWSER_KLASSEN = frozenset({
     "google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
     "firefox", "firefox-esr",
 })
+
+
+# ``xprop`` schreibt "Instanz", "Klasse"; verglichen wird die Klasse. xdotool
+# kennt ``getwindowclassname`` erst nach der Fassung von Debian 13
+# (3.20160805.1) – damit war dort JEDES Fenster "kein Browser" (Review
+# 2026-12-22, gemessen lokal; DEV und ECHT tragen dieselbe Fassung).
+_WM_CLASS = re.compile(
+    r'WM_CLASS\([A-Z0-9_]+\) = "(?:[^"\\]|\\.)*", "((?:[^"\\]|\\.)*)"')
 
 
 class KeinBrowserFenster(Exception):
@@ -279,8 +288,9 @@ class BrowserControlTool(BaseTool):
         if rc != 0 or not wid.isdigit():
             raise KeinBrowserFenster(
                 "Kein aktives Fenster feststellbar – nichts getippt.")
-        rc, klasse = await self._lesen(
-            f"xdotool getwindowclassname {shlex.quote(wid)}")
+        rc, roh = await self._lesen(f"xprop -id {shlex.quote(wid)} WM_CLASS")
+        treffer = _WM_CLASS.fullmatch(roh.strip())
+        klasse = treffer.group(1) if treffer else ""
         if rc != 0 or klasse.strip().lower() not in BROWSER_KLASSEN:
             raise KeinBrowserFenster(
                 f"Das aktive Fenster ist kein Browser (Klasse '{klasse.strip()[:60]}') "

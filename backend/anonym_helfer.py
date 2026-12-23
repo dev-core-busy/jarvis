@@ -134,14 +134,48 @@ def _stuecke(text: str):
 
 # Haeufige Nachnamen, die zugleich Hauptwoerter sind: hier entscheidet die
 # Namenserkennung allein (gemessen 2026-12-22: sonst fielen 17 von 118 Treffern weg).
+# Ergaenzt 2026-12-23 ("Brand bittet um Rueckruf" ging im Klartext hinaus). Mit
+# Absicht NICHT dabei: Alltagswoerter aus Tickets (Strom, Feld, Block, Freitag …).
 _NACHNAME_UND_WORT = frozenset("""
 Acker Bach Bauer Baum Becker Berg Bergmann Blum Brandt Braun Brunner Busch Decker Engel Fink
-Fischer Förster Frank Fuchs Gärtner Graf Groß Haas Hahn Hammer Hase Herbst Herzog Hirsch Hof
-Holz Horn Jäger Kaiser Kaufmann Kern Klein Koch König Kraft Krämer Krug Kühn Lang Lange Lehmann
-Lorenz Maurer Meister Metzger Müller Nagel Pfeiffer Pohl Reich Richter Ritter Roth Sauer Schäfer
-Schmidt Schmied Schneider Schreiber Schreiner Schulz Schuster Schwarz Seiler Sommer Stein Stern
-Stock Straub Strauß Vogel Vogt Wagner Walter Weber Weiß Winkler Winter Wirth Wolf Ziegler Zimmermann
+Fischer Förster Frank Fuchs Gärtner Graf Groß Haas Hahn Hammer Hase Herbst Herzog Hirsch Hof Holz
+Horn Jäger Kaiser Kaufmann Kern Klein Koch König Kraft Krämer Krug Kühn Lang Lange Lehmann Lorenz
+Maurer Meister Metzger Müller Nagel Pfeiffer Pohl Reich Richter Ritter Roth Sauer Schäfer Schmidt
+Schmied Schneider Schreiber Schreiner Schulz Schuster Schwarz Seiler Sommer Stein Stern Stock
+Straub Strauß Vogel Vogt Wagner Walter Weber Weiß Winkler Winter Wirth Wolf Ziegler Zimmermann
+Adler Amann Anger Apel Arndt Bader Baier Balke Bär Barth Bäcker Beck Beil Bender Berger Besen Beyer
+Binder Bischof Bischoff Böhm Bohne Born Böttcher Brand Brauer Breuer Brink Brück Buchholz Büchner
+Buck Bürger Burg Burger Busse Dachs Degen Dorn Drechsler Dreher Eberle Ecker Eiche Eichel Erdmann
+Esser Falk Falke Färber Faust Feder Feldmann Fiedler Fleischer Fleischmann Flügel Förstner Forster
+Freund Friedrich Fromm Frosch Funk Funke Fürst Fuß Gabel Gans Geier Geiger Geist Gerber Gerste
+Giese Glaser Glück Gold Götz Graben Gruber Gürtler Hafer Hafner Hagen Hammerschmidt Harnisch
+Hauptmann Hausmann Hecht Heck Heide Heil Heller Henkel Herold Herrmann Hering Heu Himmel Hirte Hirt
+Hoffmann Hofer Hofmann Höfer Hölle Hopf Huber Hübner Hut Huth Igel Imhof Jahn Junge Junker
+Kaltenbach Kamm Kapp Karl Käfer Kegel Keil Keller Kellermann Kessel Kessler Keßler Kiefer Kirch
+Kirchner Kirsch Klee Klinge Knecht Knopf Knorr Köhler Kohl Köhn Kolb Korn Kramer Kranz Kraus Krause
+Krebs Kreuz Krieg Krieger Krone Krüger Kübler Küfer Kugel Kuhn Kunz Küster Lamm Lauer Laub Lechner
+Lerche Linde Lindner Löffler Löwe Luchs Ludwig Maier Martin May Mayer Mehl Meier Meiser
+Mertens Meyer Michel Mohr Mond Moor Moos Moser Motz Münch Mühle Müllner Nuss Nuß Oster Ott Otto
+Pabst Papst Peters Pfaff Pfau Pfeffer Pfeifer Pfeil Pfister Pflüger Pflug Pilz Pfarrer Probst Rabe
+Rademacher Rath Rau Raab Rebe Reif Reiter Reis Reuter Riedel Riedl Riemer Riese Rose Rosen Roß Rost
+Rupp Ruß Sachs Sack Salz Sand Sander Sattler Sauter Schade Schaller Schatz Schenk Scherer Schilling
+Schindler Schirmer Schlegel Schlüter Schmid Schmitt Schmitz Schnabel Schnee Schön Schott Schramm
+Schrader Schreier Schröder Schubert Schuhmacher Schüler Schulte Schultheiß Schultz Schulze
+Schumacher Schumann Schütz Schütze Schwab Schwabe Schwalbe Schwan Seidel Seifert Senf
+Siegel Siegmund Silber Singer Sonne Specht Speck Sperling Spieß Springer Stadler Stahl Stark Stau
+Steffen Steiger Steiner Steinmetz Stiefel Stiller Stolz Storch Storm Strauch Strobel Stroh Stumpf
+Sturm Suhr Süß Tanne Taube Teich Teufel Thaler Thiele Thoma Thomas Tischler Töpfer Traub Trommler
+Ullrich Ulrich Unger Urban Vetter Voigt Volk Vollmer Voß Wacker Wächter Wald Walz Wall Wallner
+Wanner Weide Weigel Weiler Wein Weise Weller Wendt Wenzel Werner Wetzel Wiese Wild Winzer Wirtz
+Witt Witte Wittmann Wulf Wunder Wunderlich Zander Zeller Zink Zorn Zucker Zwick Zweig
 """.split())
+_NACHNAMEN_KLEIN = frozenset(n.casefold() for n in _NACHNAME_UND_WORT)
+
+
+def _ist_nachname(wort: str) -> bool:
+    """Steht das Wort – auch im Genitiv ("Brands", "Voss'") – in der Liste?"""
+    w = wort.casefold().rstrip("'’")
+    return w in _NACHNAMEN_KLEIN or (w.endswith("s") and w[:-1].rstrip("'’") in _NACHNAMEN_KLEIN)
 
 
 def _nur_hauptwort(doc, start: int, ende: int) -> bool:
@@ -153,7 +187,7 @@ def _nur_hauptwort(doc, start: int, ende: int) -> bool:
     Treffer ("Frau Klein") bleiben immer."""
     span = doc.char_span(start, ende, alignment_mode="expand")
     return (span is not None and len(span) == 1 and span[0].pos_ == "NOUN"
-            and span[0].text not in _NACHNAME_UND_WORT)
+            and not _ist_nachname(span[0].text))
 
 
 def pii(texte: list, arten: list) -> list:

@@ -670,6 +670,54 @@ def offen_eintragen(e: dict, schluessel: str, stempel: float) -> None:
     _stempel_neu(e)
 
 
+# Eine offene Nachricht, die der Benutzer gelesen (``nur_ungelesen``),
+# verschoben oder geloescht hat, kommt nie wieder in die Liste – und
+# ``merke_verarbeitet`` nie zu ihr. Bis 2026-12-23 hielt sie den Stempel der
+# Regel deshalb fuer immer fest: jeder Takt holte bis zu ``MAX_GESEHEN``
+# Kopfdaten. Erst nach mehreren Durchgaengen, weil eine Liste auch wegen einer
+# Stoerung unvollstaendig sein kann (IMAP liefert dann eine leere).
+OFFEN_FEHLT_MAX = 3
+OFFEN_ALTER_S = 7 * 86400
+
+
+def offene_abgleichen(regel_id: str, mails: list, voll: bool, jetzt: float | None = None) -> list:
+    """Offene Eintraege gegen die eben geholte Liste halten; Rueckgabe: die
+    verworfenen Schluessel. ``voll``: die Liste stiess an ihr Limit – was aelter
+    ist als ihr letzter Eintrag, kann dahinter noch liegen und faellt erst nach
+    ``OFFEN_ALTER_S``."""
+    z = _zustand()
+    e = z.get(regel_id) or {}
+    offen = dict(e.get("offen") or {})
+    fehlt_alt = e.get("offen_fehlt") or {}
+    if not offen:
+        return []
+    t = time.time() if jetzt is None else jetzt
+    da = {n.schluessel for n in mails}
+    aelteste = min((float(n.zeitstempel) for n in mails if n.zeitstempel), default=0.0)
+    fehlt, weg = {}, []
+    for schl, stempel in offen.items():
+        if schl in da:
+            continue
+        if voll and float(stempel) <= aelteste and t - float(stempel) < OFFEN_ALTER_S:
+            continue
+        fehlt[schl] = int(fehlt_alt.get(schl, 0)) + 1
+        if fehlt[schl] >= OFFEN_FEHLT_MAX:
+            weg.append(schl)
+    if not weg and fehlt == fehlt_alt:
+        return []
+    for schl in weg:
+        offen.pop(schl)
+        fehlt.pop(schl)
+        for feld in ("versuche", "zurueckgehalten"):
+            if schl in (e.get(feld) or {}):
+                e[feld] = {k: v for k, v in e[feld].items() if k != schl}
+    e["offen"], e["offen_fehlt"] = offen, fehlt
+    _stempel_neu(e)
+    z[regel_id] = e
+    _zustand_speichern(z)
+    return weg
+
+
 def schon_verarbeitet(regel_id: str, schluessel: str) -> bool:
     if not schluessel:
         return False

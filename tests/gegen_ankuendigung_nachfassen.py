@@ -119,6 +119,13 @@ PROBEN = [
     ("Headless: Ankuendigung bleibt in der Ausgabe", AG,
      "                    del collected_texts[_n_texte_vorher:]\n",
      ""),
+    ("Headless: Dateien nicht durch die Anonymisierung", AG,
+     "collected_texts = await self._dateien_schuetzen(\n"
+     "                        collected_texts, _datei_texte, _hl_start)", "pass"),
+    ("Headless: nur die Antwort zaehlt, nicht das Werkzeug", AG,
+     "_datei_texte.append(str(result_str))", "pass"),
+    ("Headless: Short Tracks doppelt geprueft", AG,
+     'getattr(self, "_liefert_aufrufer", False)', "False"),
 ]
 
 # Regel statt Pflege: jede Datei, die eine Probe anfasst, steht in DATEIEN

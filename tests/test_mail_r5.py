@@ -12,6 +12,8 @@ A  Stempel der Mailregeln (``mail_rules``/``mail_runner``): eine zurueckgehalten
      A3 nach Erfolg/Aufgeben steigt der Stempel auf den hoechsten gesehenen.
      A4 das Abfragefenster waechst, solange etwas offen ist (sonst verdraengen die
         schon verarbeiteten neueren die offene aus der Liste).
+     A6 eine offene, die ``OFFEN_FEHLT_MAX``-mal in Folge nicht in der Liste steht, haelt
+        den Stempel nicht laenger fest; A7 hinter einer vollen Liste gilt sie nicht als weg.
      A5 Regel am Syntaxbaum: jeder Aufruf von ``_zurueck_merken``/``merke_fehlversuch``
         in ``mail_runner`` reicht den Zeitstempel mit.
 B  Plaetze der Sichtbarkeitspruefung (``mail_sichtbar.aus_html``): ein Benutzer belegt
@@ -206,6 +208,58 @@ liste = mru._neue_nachrichten(c, r, "")
 pruefe(alt.schluessel in _schluessel(liste),
        "A4 offene Nachricht bleibt hinter 40 verarbeiteten neueren im Fenster",
        "limit %s" % c.limits)
+
+# A6 Offene Nachricht verschwindet (gelesen, verschoben, geloescht). Vorher
+# hielt sie den Stempel fuer immer fest (Review 2026-12-22).
+rid = "r5-weg"
+r = _regel(rid)
+mr.merke_fehlversuch(rid, M1.schluessel, M1.zeitstempel)
+mru._zurueck_merken(rid, M1.schluessel, M1.zeitstempel)
+mr.merke_verarbeitet(rid, M2.schluessel, M2.zeitstempel)
+for durchgang in range(1, mr.OFFEN_FEHLT_MAX):
+    mru._neue_nachrichten(_Client([M2]), r, "")
+pruefe(M1.schluessel in mr.zustand_regel(rid)["offen"],
+       "A6 fehlt erst %d-mal: bleibt vorgemerkt (Liste kann gestoert sein)" % (mr.OFFEN_FEHLT_MAX - 1))
+mru._neue_nachrichten(_Client([M1, M2]), r, "")
+for durchgang in range(1, mr.OFFEN_FEHLT_MAX):
+    mru._neue_nachrichten(_Client([M2]), r, "")
+pruefe(M1.schluessel in mr.zustand_regel(rid)["offen"], "A6 zwischendurch da: es wird neu gezaehlt")
+mru._neue_nachrichten(_Client([M2]), r, "")
+z = mr.zustand_regel(rid)
+pruefe(not z["offen"] and z["letzter_stempel"] == M2.zeitstempel,
+       "A6 dauerhaft weg: nicht mehr vorgemerkt, der Stempel rueckt vor", z)
+pruefe(not mr.fehlversuche(rid, M1.schluessel)
+       and M1.schluessel not in (mr._zustand()[rid].get(mru._ZURUECK_FELD) or {}),
+       "A6 auch ihre Zaehler sind weg", mr._zustand()[rid])
+c = _Client([M2])
+mru._neue_nachrichten(c, r, "")
+pruefe(c.limits[0] < mr.MAX_GESEHEN, "A6 das Abfragefenster ist wieder klein", c.limits)
+
+# A7 volle Liste: was dahinter liegen kann, gilt nicht als verschwunden
+rid = "r5-voll"
+jetzt = 10_000_000.0
+z = mr._zustand()
+z[rid] = {"gesehen": [], "letzter_stempel": 0.0, "letzter_lauf": 0}
+mr.offen_eintragen(z[rid], "<frisch@x>", jetzt - 3600)
+mr.offen_eintragen(z[rid], "<alt@x>", jetzt - mr.OFFEN_ALTER_S - 60)
+mr._zustand_speichern(z)
+for _ in range(mr.OFFEN_FEHLT_MAX):
+    mr.offene_abgleichen(rid, [_mail(1, jetzt - 60)], True, jetzt=jetzt)
+pruefe(list(mr.zustand_regel(rid)["offen"]) == ["<frisch@x>"],
+       "A7 volle Liste: junge bleibt vorgemerkt, sehr alte nicht", mr.zustand_regel(rid)["offen"])
+
+import time as _zeit  # noqa: E402
+rid = "r5-voll-lauf"
+r = _regel(rid)
+jung = _mail(7, _zeit.time() - 9000)
+mru._zurueck_merken(rid, jung.schluessel, jung.zeitstempel)
+c = _Client([jung] + [_mail(10_000 + i, _zeit.time() - 8000 + i) for i in range(4000)])
+for _ in range(mr.OFFEN_FEHLT_MAX + 1):
+    liste = mru._neue_nachrichten(c, r, "")
+if max(c.limits) >= 4000:
+    abbruch("Pruefliste ist kleiner als das Abfragefenster (%s)" % max(c.limits))
+pruefe(jung.schluessel in mr.zustand_regel(rid)["offen"],
+       "A7 im Regel-Lauf: hinter 4000 neueren bleibt sie vorgemerkt", c.limits)
 
 # A5 Regel am Syntaxbaum
 baum = ast.parse((ROOT / "backend" / "mail_runner.py").read_text(encoding="utf-8"))

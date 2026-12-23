@@ -509,5 +509,49 @@ pruefe(len(stub.aufrufe) == 1, "headless: Schlussfloskel loest kein Nachfassen a
        f"{len(stub.aufrufe)} Aufrufe")
 pruefe(FORECAST in str(ausgabe), "headless: Ausgabe mit Floskel vollstaendig")
 
+# 4) Dateien eines Laufs ohne Chat gehen durch die Anonymisierung am Ausgang
+# (Review 2026-12-22) – am echten Lauf gemessen, die Pruefung selbst als Attrappe
+# (ihre Wirkung misst test_anonym_ausgang.py).
+print("\n=== 4. Headless: Dateien durch die Anonymisierung ===")
+from backend import anonym_export as _EX  # noqa: E402
+_CAP = "c" * 32 + "__Liste.xlsx"
+_gesehen = []
+
+
+async def _ausliefern(pfad, name, beginn=None):
+    _gesehen.append((pfad.name, name, beginn is not None, _wirkung_offen()))
+    return _EX.Hinweis(False, "⚠️ Liste.xlsx wurde nicht bereitgestellt.")
+
+
+def _wirkung_offen():
+    return isinstance(A._benutzer_eingabe_cv.get(), dict)
+
+
+class _Datei(SendeWerkzeug):
+    async def execute(self, **kw):
+        self.laeufe += 1
+        return f"✅ [Liste.xlsx herunterladen](/api/documents/{_CAP})"
+
+
+_ausl_echt, _werkzeug_echt = _EX.ausliefern, _werkzeug
+_EX.ausliefern, _werkzeug = _ausliefern, _Datei()
+try:
+    folge = [[aufruf("testsenden", an="x")], [teil(f"Hier: [Liste.xlsx](/api/documents/{_CAP})")]]
+    ausgabe, _s = hl_lauf(folge)
+    pruefe(_gesehen == [(_CAP, "Liste.xlsx", True, True)],
+           "geprueft: einmal, mit Beginn, solange der Lauf offen ist", str(_gesehen))
+    pruefe("/api/documents/" not in ausgabe and "nicht bereitgestellt" in ausgabe,
+           "zurueckgehaltene Datei: kein Link in der Antwort", ausgabe[:200])
+    _gesehen.clear()
+    hl_lauf([[aufruf("testsenden", an="x")], [teil("Fertig.")]])
+    pruefe([g[0] for g in _gesehen] == [_CAP], "auch eine Datei, die nur das Werkzeug nannte", str(_gesehen))
+    _gesehen.clear()
+    _agent._liefert_aufrufer = True
+    hl_lauf([[aufruf("testsenden", an="x")], [teil("Fertig.")]])
+    pruefe(not _gesehen, "Short Tracks (liefern selbst aus): nicht doppelt", str(_gesehen))
+finally:
+    _agent.__dict__.pop("_liefert_aufrufer", None)
+    _EX.ausliefern, _werkzeug = _ausl_echt, _werkzeug_echt
+
 shutil.rmtree(_SAND, ignore_errors=True)
 ende()

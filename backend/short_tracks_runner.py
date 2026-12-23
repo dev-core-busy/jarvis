@@ -1454,6 +1454,8 @@ async def _lauf(job: dict, dump: dict, auftrag: str,
         ergebnisse.append(str(text or "")[:6000])
         del ergebnisse[:-_ERGEBNIS_MAX]     # nur die letzten behalten
     agent._ergebnis_hook = _ergebnis
+    # Die Dateien prueft hier ``_deliver_docs`` (samt Hinweis auf der Karte).
+    agent._liefert_aufrufer = True
 
     # Profil, Denktiefe und Schrittgrenze laufen ueber DIESELBEN Attribute wie
     # bei den Rollen-Agenten (``_role_profile_id``/``_role_max_steps``, gelesen

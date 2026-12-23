@@ -78,17 +78,51 @@ def _stand(k: dict) -> dict:
     return {m: stand[m] for m in k["sources"] if m in stand}
 
 
+def _ist_person(k: dict | None) -> bool:
+    """Personen bekommen keine Seite, solange der Skill Anonymisierer an ist."""
+    return bool(k) and k.get("typ") == "person" and anonym_wissen.aktiv()
+
+
+def personenseiten_entfernen() -> int:
+    """Seiten ueber Personen aus der Zeit vor dem 2026-12-22 entfernen (Datei und
+    Index). ``seite_lesen`` und der Export zeigen sie schon vorher nicht mehr;
+    ohne Skill entstehen sie aus den Quellen neu."""
+    if not anonym_wissen.aktiv():
+        return 0
+    personen = {k["id"] for k in wg.graph()["knoten"] if k.get("typ") == "person"}
+    with wg._sperre:
+        wi = wg.wiki_index_lesen()
+        weg = [kid for kid, e in wi.items()
+               if kid in personen and isinstance(e, dict) and e.get("datei")]
+        n = 0
+        for kid in weg:
+            try:
+                (wg._o() / "wiki" / wi[kid]["datei"]).unlink(missing_ok=True)
+            except OSError as e:
+                print(f"[Wissensgraph] Personenseite nicht loeschbar: {type(e).__name__}", flush=True)
+                continue
+            del wi[kid]
+            n += 1
+        if n:
+            wg.wiki_index_schreiben(wi)
+    if n:
+        print(f"[Wissensgraph] {n} Wiki-Seiten ueber Personen entfernt", flush=True)
+    return n
+
+
 def seite_lesen(kid: str) -> dict | None:
     """``{"markdown", "erzeugt", "modell", "veraltet"}`` oder ``None``."""
     e = wg.wiki_index_lesen().get(kid)
     if not isinstance(e, dict) or not e.get("datei"):
+        return None
+    k = _knoten(kid)
+    if _ist_person(k):
         return None
     p = wg._o() / "wiki" / e["datei"]
     try:
         md = p.read_text(encoding="utf-8")
     except OSError:
         return None
-    k = _knoten(kid)
     return {"markdown": md, "erzeugt": e.get("erzeugt"), "modell": e.get("modell", ""),
             "veraltet": k is None or e.get("quellen") != _stand(k)}
 
@@ -125,7 +159,7 @@ def offene_begriffe(gruppen=None) -> list[tuple[str, dict]]:
     umfang = wgx.im_umfang_menge(stand, gruppen or [])
     raus = []
     for k in g["knoten"]:
-        if k["typ"] == wg.TYP_QUELLE:
+        if k["typ"] == wg.TYP_QUELLE or _ist_person(k):
             continue
         q = {m: stand[m] for m in k["sources"] if m in stand}
         im = [m for m in q if m in umfang]
@@ -258,8 +292,8 @@ async def seite_erzeugen(kid: str, provider, modell: str, drossel, chunks_fuer,
     if k is None:
         return {"ok": False, "grund": "unbekannter Begriff"}
     quellen = await asyncio.to_thread(_stand, k)
-    if k.get("typ") == "person" and anonym_wissen.aktiv():
-        await asyncio.to_thread(_vermerken, kid, quellen, fehler="Personen bekommen keine Seite")
+    if _ist_person(k):
+        await asyncio.to_thread(personenseiten_entfernen)
         return {"ok": False, "grund": "Personen bekommen keine Seite"}
     await anonym_wissen.bereit()
     g = await asyncio.to_thread(wg.graph)
@@ -354,7 +388,7 @@ def obsidian_export() -> bytes:
                      f"# {_text(k['name'])}\n"]
             e = wi.get(k["id"]) or {}
             md = ""
-            if e.get("datei"):
+            if e.get("datei") and not _ist_person(k):
                 try:
                     md = (wg._o() / "wiki" / e["datei"]).read_text(encoding="utf-8")
                 except OSError:

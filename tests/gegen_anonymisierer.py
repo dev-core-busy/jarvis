@@ -47,7 +47,7 @@ PROBEN = [
     ("Mehrwort-Treffer faellt mit weg", "backend/anonym_helfer.py",
      'len(span) == 1 and span[0]', 'span[0]', "py"),
     ("Nachname, der auch Hauptwort ist, faellt weg", "backend/anonym_helfer.py",
-     "span[0].text not in _NACHNAME_UND_WORT", "True", "py"),
+     "not _ist_nachname(span[0].text)", "True", "py"),
     ("Regel Vorname + Nachname fehlt", "backend/anonym_regeln.py",
      '        for m in alle_treffer(_VOR_NACHNAME, text):\n            dazu(m, "PERSON")\n', "", "py"),
     ("Krankenhaus gilt als Nachname", "backend/anonym_regeln.py",

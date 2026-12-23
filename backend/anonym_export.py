@@ -1,13 +1,17 @@
-"""Erzeugte Dateien und E-Mail-Anhaenge anonymisieren (Export).
+r"""Erzeugte Dateien und E-Mail-Anhaenge anonymisieren (Export).
 
 Regel und Umfang stehen in ``anonym_ausgang``; hier steht, WIE eine Datei
-geprueft und ersetzt wird. Zwei Aufrufer: ``agent._deliver_docs`` (jede Datei,
+geprueft und ersetzt wird. Drei Aufrufer: ``agent._deliver_docs`` (jede Datei,
 die Jarvis im Chat ausliefert, gleich ob von einem Werkzeug oder einem
-Shell-Skript erzeugt) und die Mail-Werkzeuge (Anhaenge).
+Shell-Skript erzeugt), ``agent._dateien_schuetzen`` (Laeufe ohne Chat: Kacheln
+SAP/VEMAS, Messenger, Cron) und die Mail-Werkzeuge (Anhaenge).
 
 * Word, Excel, PowerPoint: am XML der Datei, absatz- bzw. zellenweise ueber
-  Formatgrenzen hinweg. Eingebettete Bilder und Dateien werden mitgeprueft.
-* Text, CSV, JSON, HTML, SVG …: am Text.
+  Formatgrenzen hinweg. Eingebettete Bilder und Dateien werden mitgeprueft,
+  ebenso Blattnamen, Texte in Formeln, Kopfzeilen, Autoren und Bildbeschreibungen.
+* Text, CSV, JSON, HTML, SVG …: am Text. RTF an den entschluesselten Zeichen
+  (``\'f6`` ist ein "ö"). Steht ein Name nur VERSCHLUESSELT da (``\u00f6``,
+  ``=C3=B6``, E-Mail-Dateien), wird die Datei zurueckgehalten.
 * PDF: Seiten mit Fund werden als Bild neu aufgebaut, mit schwarzen Balken –
   der Text darunter ist danach nicht mehr in der Datei.
 * Bilder (auch GIF): Texterkennung und schwarze Balken.
@@ -46,9 +50,10 @@ FRIST_S = 900.0
 PDF_DPI = 150
 TIEFE_MAX = 2
 
-TEXTFORMATE = {"txt", "md", "yaml", "yml", "ics", "vcf", "sql", "log", "rtf"}
+TEXTFORMATE = {"txt", "md", "yaml", "yml", "ics", "vcf", "sql", "log"}
 TABELLEN = {"csv", "tsv"}
 AUSZEICHNUNG = {"html", "htm", "xml", "svg"}
+MAILDATEIEN = {"eml", "mht", "mhtml"}
 OOXML = {"docx", "xlsx", "pptx", "docm", "xlsm", "pptm"}
 BILDER = {"png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"}
 
@@ -95,6 +100,7 @@ class _Schwaerzer:
         self.funde: dict = {}
         self.ganz: dict = {}          # ganzer Zellentext -> Art (Spaltenkopf)
         self.offen: dict = {}
+        self.verdeckt: list = []      # (Text, entschluesselte Fassung)
         self.zeichen = 0
         self.bilder = 0
 
@@ -115,6 +121,31 @@ class _Schwaerzer:
             self.ganz[text] = "PERSON"
             if len(t) >= anonymisierer.MIN_LAENGE:
                 self.tresor.vormerken(t, "PERSON")
+
+    def autor(self, text: str) -> None:
+        """Feld, das per Definition eine Person nennt (Kommentar-Autor,
+        "zuletzt geaendert von") – auch in Anmeldeform ("max.muster")."""
+        t = (text or "").strip()
+        if len(t) < 2 or t.casefold() in _KEINE_AUTOREN or t.casefold() == _firma():
+            return
+        self.person(text)
+        self.ganz[text] = "PERSON"
+
+    def sammeln_verdeckt(self, text: str) -> None:
+        """Wie ``sammeln``; dazu die Fassung mit aufgeloesten Zeichenschreibweisen."""
+        self.sammeln(text)
+        klar = _entschluesselt(text)
+        if klar != text:
+            self.sammeln(klar)
+            self.verdeckt.append((text, klar))
+
+    def verdeckt_pruefen(self) -> None:
+        """Nach ``erkennen``: eine Angabe, die nur entschluesselt lesbar ist,
+        laesst sich an Ort und Stelle nicht sicher ersetzen."""
+        for text, klar in self.verdeckt:
+            for a, e, _ph in self.stellen(klar):
+                if klar.count(klar[a:e]) > text.count(klar[a:e]):
+                    raise Unpruefbar("Angaben stehen in verschlüsselter Schreibweise in der Datei")
 
     async def erkennen(self) -> None:
         cfg = dict(anonymisierer.einstellungen(), ziel_extern=lambda: True)
@@ -157,7 +188,46 @@ class _Schwaerzer:
         return text if not teile else "".join(teile) + text[pos:]
 
 
+# Namen, die Programme als Autor eintragen.
+_KEINE_AUTOREN = {"openpyxl", "xlsxwriter", "python-docx", "python-pptx", "libreoffice", "jarvis",
+                  "microsoft office user", "microsoft office", "autor", "author", "user", "unknown",
+                  "unbekannt", "benutzer", "administrator", "admin", "windows user", "word", "excel"}
+
+
+def _firma() -> str:
+    """Firmenname aus dem Branding: die Hausvorlage traegt ihn als Autor ein."""
+    try:
+        from backend.config import config
+        st = (config.get_skill_states() or {}).get("branding") or {}
+        return str((st.get("config") or {}).get("company_name") or "").strip().casefold()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 # ── Text, Tabellen, JSON, HTML ─────────────────────────────────────────────
+
+_ESC_RE = re.compile(r"\\u\{([0-9a-fA-F]{1,6})\}|\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})|"
+                     r"((?:=[89A-Fa-f][0-9A-Fa-f])+)|((?:%[89A-Fa-f][0-9A-Fa-f])+)|(%20)|(=\r?\n)")
+
+
+def _entschluesselt(text: str) -> str:
+    """Zeichenschreibweisen aufloesen: ``\\u00f6``, ``\\xf6``, ``=C3=B6``,
+    ``%C3%B6``, ``&ouml;`` – nur zum Erkennen, nie zum Zurueckschreiben."""
+    def eins(m: re.Match) -> str:
+        zahl = m.group(1) or m.group(2) or m.group(3)
+        if zahl:
+            n = int(zahl, 16)
+            return chr(n) if n < 0x110000 and not 0xD800 <= n <= 0xDFFF else "\ufffd"
+        if m.group(6):
+            return " "
+        if m.group(7):
+            return ""
+        roh = bytes.fromhex(re.sub("[=%]", "", m.group(4) or m.group(5)))
+        try:
+            return roh.decode("utf-8")
+        except UnicodeDecodeError:
+            return roh.decode("cp1252", "replace")
+    return html.unescape(_ESC_RE.sub(eins, text))
 
 def _dekodieren(daten: bytes) -> tuple:
     if daten[:2] in (b"\xff\xfe", b"\xfe\xff"):
@@ -190,14 +260,223 @@ def _abschnitte(text: str) -> list:
     return raus + (["".join(akt)] if akt else [])
 
 
-async def _text(daten: bytes, s: _Schwaerzer) -> bytes:
+async def _text(daten: bytes, s: _Schwaerzer, tiefe: int = 0) -> bytes:
+    if _KOPFZEILE_RE.match(daten) and _MAILKOPF_RE.search(daten[:65536]):
+        return await _maildatei(daten, s, tiefe)
     text, kod = _dekodieren(daten)
     teile = _abschnitte(text)
     for t in teile:
-        s.sammeln(t)
+        s.sammeln_verdeckt(t)
     await s.erkennen()
+    s.verdeckt_pruefen()
     neu = "".join(s.ersetzen(t) for t in teile)
     return daten if neu == text else _kodieren(neu, kod)
+
+
+_KOPFZEILE_RE = re.compile(rb"\s*[A-Za-z][\w\-]*:[ \t]*\S")
+_MAILKOPF_RE = re.compile(
+    rb"^Content-Transfer-Encoding:[ \t]*(?:base64|quoted-printable)", re.IGNORECASE | re.MULTILINE)
+
+
+async def _maildatei(daten: bytes, s: _Schwaerzer, tiefe: int = 0) -> bytes:
+    """E-Mail als Datei (EML, MHT): Text und Anhaenge stehen darin verschluesselt.
+    Nur geprueft, nicht umgeschrieben – mit Fund wird sie zurueckgehalten."""
+    import email  # noqa: PLC0415
+    from email import policy  # noqa: PLC0415
+    # Leerzeilen davor machten den ganzen Kopf zum Text – samt base64-Rumpf.
+    n = email.message_from_bytes(daten.lstrip(b"\xef\xbb\xbf \t\r\n"), policy=policy.default)
+    texte = []
+    for teil in n.walk():
+        for feld in ("From", "To", "Cc", "Bcc", "Reply-To", "Sender", "Subject"):
+            if teil[feld]:
+                texte.append(str(teil[feld]))
+        if teil.is_multipart():
+            continue
+        inhalt = teil.get_payload(decode=True) or b""
+        name = teil.get_filename() or ""
+        if name:
+            texte.append(name)
+        endung = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        if teil.get_content_type() == "text/html":
+            endung = "html"
+        if teil.get_content_maintype() == "text" and endung != "html":
+            kod = teil.get_content_charset() or "utf-8"
+            try:
+                texte += _abschnitte(inhalt.decode(kod, "replace"))
+            except LookupError:
+                texte += _abschnitte(inhalt.decode("latin-1"))
+        elif inhalt:
+            endung = endung or teil.get_content_subtype().lower()
+            if await _nach_format(inhalt, endung, s, tiefe + 1) is not inhalt:
+                raise Unpruefbar("E-Mail-Datei enthält personenbezogene Angaben")
+    for t in texte:
+        s.sammeln(t)
+    await s.erkennen()
+    if any(s.stellen(t) for t in texte):
+        raise Unpruefbar("E-Mail-Datei enthält personenbezogene Angaben")
+    return daten
+
+
+# ── RTF ────────────────────────────────────────────────────────────────────
+
+_RTF_RE = re.compile(rb"\\([a-zA-Z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z'])|([{}])|[\r\n]+|"
+                     rb"([^\\{}\r\n]+)")
+_RTF_STUMM = {b"fonttbl", b"colortbl", b"stylesheet", b"listtable", b"listoverridetable", b"rsidtbl",
+              b"generator", b"themedata", b"colorschememapping", b"latentstyles", b"datastore",
+              b"xmlnstbl", b"mmathPr"}
+_RTF_BILD = {b"pict", b"objdata", b"bin"}
+_RTF_GRENZE = {b"par", b"line", b"cell", b"nestcell", b"row", b"nestrow", b"sect", b"page", b"column"}
+_RTF_AUTOR = {b"author", b"operator", b"manager", b"atnauthor", b"atnid"}
+_RTF_ZIEL = _RTF_AUTOR | {b"title", b"subject", b"keywords", b"doccomm", b"company", b"category",
+                          b"header", b"headerl", b"headerr", b"headerf", b"footer", b"footerl",
+                          b"footerr", b"footerf", b"footnote", b"annotation", b"fldinst", b"fldrslt"}
+_RTF_ZEICHEN = {b"tab": "\t", b"emdash": "—", b"endash": "–", b"lquote": "‘", b"rquote": "’",
+                b"ldblquote": "“", b"rdblquote": "”", b"bullet": "•", b"emspace": " ",
+                b"enspace": " ", b"qmspace": " "}
+
+
+def _rtf_lesen(daten: bytes) -> list:
+    """``[(ist_autor, [[start, ende, text], …]), …]``: Absaetze mit den Stellen
+    ihrer Textstuecke in der Datei."""
+    m = re.search(rb"\\ansicpg(\d+)", daten[:4000])
+    kod = f"cp{int(m.group(1))}" if m else "cp1252"
+    try:
+        b"".decode(kod)
+    except LookupError:
+        kod = "cp1252"
+    absaetze, akt, autor = [], [], False
+    stapel, stumm, uc, weg = [], False, 1, 0
+    roh = None                  # laufende Bytefolge [start, ende, bytes]
+
+    def folge_zu():
+        nonlocal roh
+        if roh is not None:
+            akt.append([roh[0], roh[1], bytes(roh[2]).decode(kod, "replace")])
+            roh = None
+
+    def absatz_zu():
+        nonlocal akt
+        folge_zu()
+        if akt:
+            absaetze.append((autor, akt))
+            akt = []
+
+    for t in _RTF_RE.finditer(daten):
+        wort, zahl, hexa, zeichen, klammer, text = t.groups()
+        a, e = t.span()
+        if klammer == b"{":
+            stapel.append((stumm, uc, autor))
+            weg = 0
+        elif klammer == b"}":
+            if stapel:
+                alt = stapel.pop()
+                if alt[2] != autor or alt[0] != stumm:
+                    absatz_zu()
+                stumm, uc, autor = alt
+            weg = 0
+        elif wort is not None:
+            if wort in _RTF_BILD:
+                raise Unpruefbar("eingebettetes Bild oder Objekt lässt sich nicht lesen")
+            if wort in _RTF_STUMM:
+                absatz_zu()
+                stumm = True
+            elif wort == b"uc":
+                uc = max(0, int(zahl or 1))
+            elif wort == b"ansicpg" or stumm:
+                pass
+            elif wort == b"u" and zahl is not None:
+                folge_zu()
+                n = int(zahl) % 65536
+                akt.append([a, e, "\ufffd" if 0xD800 <= n <= 0xDFFF else chr(n)])
+                weg = uc
+                continue
+            elif weg:
+                weg -= 1
+            elif wort in _RTF_GRENZE:
+                absatz_zu()
+            elif wort in _RTF_ZIEL:
+                absatz_zu()
+                autor = wort in _RTF_AUTOR
+            elif wort in _RTF_ZEICHEN:
+                folge_zu()
+                akt.append([a, e, _RTF_ZEICHEN[wort]])
+        elif stumm:
+            continue
+        elif hexa is not None:
+            if weg:
+                weg -= 1
+                if akt and roh is None:
+                    akt[-1][1] = e      # Ersatzzeichen gehoert zu ``\\uN``
+                continue
+            if roh is not None and roh[1] == a:
+                roh[1] = e
+                roh[2] += bytes.fromhex(hexa.decode())
+            else:
+                folge_zu()
+                roh = [a, e, bytearray(bytes.fromhex(hexa.decode()))]
+        elif zeichen is not None:
+            if weg:
+                weg -= 1
+            elif zeichen in b"\\{}~_":
+                folge_zu()
+                akt.append([a, e, {b"~": " ", b"_": "-"}.get(zeichen, zeichen.decode())])
+            elif zeichen in b"\r\n":
+                absatz_zu()
+        elif text is not None:
+            if weg:
+                n = min(weg, len(text))
+                weg -= n
+                if akt and roh is None:
+                    akt[-1][1] = a + n
+                a, text = a + n, text[n:]
+                if not text:
+                    continue
+            folge_zu()
+            akt.append([a, e, text.decode(kod, "replace")])
+    absatz_zu()
+    return absaetze
+
+
+def _rtf_text(text: str) -> bytes:
+    aus = []
+    for z in text:
+        if z in "\\{}":
+            aus.append("\\" + z)
+        elif ord(z) < 128:
+            aus.append(z)
+        else:
+            for n in memoryview(z.encode("utf-16-le")).cast("H"):
+                aus.append("{\\uc1\\u%d?}" % (n if n < 32768 else n - 65536))
+    return "".join(aus).encode("ascii")
+
+
+async def _rtf(daten: bytes, s: _Schwaerzer) -> bytes:
+    if not daten.lstrip().startswith(b"{\\rtf"):
+        return await _text(daten, s)
+    absaetze = await asyncio.to_thread(_rtf_lesen, daten)
+    for autor, teile in absaetze:
+        t = "".join(x[2] for x in teile)
+        s.sammeln(t)
+        if autor:
+            s.autor(t)
+    await s.erkennen()
+    stuecke, pos = [], 0
+    for _autor, teile in absaetze:
+        alt = [x[2] for x in teile]
+        st = s.stellen("".join(alt))
+        if not st:
+            continue
+        for (a, e, vor), t in zip(teile, _teile_ersetzen(alt, st)):
+            if t == vor:
+                continue
+            neu = _rtf_text(t)
+            # Rest eines ersetzten ``\\'f6``: ohne Leerzeichen verschmoelze er mit
+            # dem Steuerwort davor (``\\b`` + "rg").
+            if neu[:1].isalnum() and daten[a:a + 1] == b"\\" and daten[a - 1:a].isalnum():
+                neu = b" " + neu
+            stuecke += [daten[pos:a], neu]
+            pos = e
+    return daten if not stuecke else b"".join(stuecke) + daten[pos:]
 
 
 def _personenspalten(zeilen: list) -> set:
@@ -266,9 +545,51 @@ async def _json(daten: bytes, s: _Schwaerzer) -> bytes:
     return _kodieren(json.dumps(neu, ensure_ascii=False, indent=2 if "\n" in text.strip() else None), kod)
 
 
-_TAG_RE = re.compile(r"<!--.*?-->|<[^<>]*>", re.DOTALL)
+_TAG_RE = re.compile(r"<!--.*?(?:-->|\Z)|<!\[CDATA\[.*?(?:\]\]>|\Z)|<[^<>]*>", re.DOTALL)
 _ROH_RE = re.compile(r"<(script|style)\b[^<>]*>", re.IGNORECASE)
-_LITERAL_RE = re.compile(r'"((?:[^"\\\n]|\\.){2,2000})"|\'((?:[^\'\\\n]|\\.){2,2000})\'')
+_ROH_ENDE = {n: re.compile("</" + n, re.IGNORECASE) for n in ("script", "style")}
+# Kommentare ZUERST: ein Apostroph darin ("it's") verschoebe sonst jede folgende
+# Zeichenkette. Possessiv, und eine NICHT geschlossene Zeichenkette ist auch ein
+# Treffer (Folgegruppe): sonst liest die Suche ab jedem Anfuehrungszeichen neu.
+_SKRIPT_RE = re.compile(
+    r'//[^\n]*+|/\*.*?(?:\*/|\Z)|'
+    # regulaerer Ausdruck: ein Anfuehrungszeichen darin beginnt keinen Text
+    r'(?:(?<=[(,=:\[!&|?{};])|(?<=return))[ \t]*+/(?:[^/\\\[\n]++|\\.?|\[(?:[^\]\\\n]++|\\.?)*+\]?)*+/?|'
+    r'"((?:[^"\\\n]++|\\.?)*+)(?:"|((?=\n)|\Z))|'
+    r"'((?:[^'\\\n]++|\\.?)*+)(?:'|((?=\n)|\Z))|`((?:[^`\\]++|\\.?)*+)(?:`|(\Z))", re.DOTALL)
+_JS_ESC_RE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r?\n|.))",
+                        re.DOTALL)
+_JS_ZEICHEN = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0",
+               "\n": "", "\r\n": ""}
+_ATTR_RE = re.compile(r"""(?<![\w:.\-])([\w:.\-]+)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
+# Diese Attribute tragen Text; alle anderen (in XML frei benannten) nur, wenn ihr
+# Wert mehrere Woerter oder eine Adresse enthaelt.
+_ATTR_TEXT = re.compile(r"(?:title|alt|aria-[\w\-]+|content|value|placeholder|label|summary|download|"
+                        r"(?:xlink:)?href|data-[\w\-]+)", re.IGNORECASE)
+_ATTR_TECHNIK = re.compile(r"(?:class|style|d|points|viewBox|transform|xmlns(?::.*)?|rel|sizes|srcset|"
+                           r"font-family|stroke-\w+|[\w\-]*transform|values|keyTimes|sandbox|allow)",
+                           re.IGNORECASE)
+
+
+def _js_lesen(roh: str) -> str:
+    def eins(m: re.Match) -> str:
+        zahl = m.group(1) or m.group(2) or m.group(3)
+        if zahl:
+            n = int(zahl, 16)
+            return chr(n) if n < 0x110000 else "\ufffd"
+        return _JS_ZEICHEN.get(m.group(4), m.group(4))
+    klar = _JS_ESC_RE.sub(eins, roh)
+    # Zeichen jenseits von U+FFFF stehen als Paar da.
+    return klar.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
+def _js_schreiben(text: str, rand: str) -> str:
+    if rand == "`":
+        return text.replace("\\", "\\\\").replace("`", "\\`").replace("</", "<\\/")
+    neu = json.dumps(text, ensure_ascii=False)[1:-1].replace("</", "<\\/")
+    return neu if rand == '"' else neu.replace('\\"', '"').replace("'", "\\'")
+
+
 _DATEN_URI_RE = re.compile(r"data:[\w/+.\-]{1,60};base64,[A-Za-z0-9+/=\s]{40,}")
 
 
@@ -285,37 +606,57 @@ async def _auszeichnung(daten: bytes, s: _Schwaerzer) -> bytes:
         pos = m.end()
         r = _ROH_RE.fullmatch(m.group(0))
         if r and not m.group(0).endswith("/>"):
-            ende = text.lower().find("</" + r.group(1).lower(), pos)
-            ende = len(text) if ende < 0 else ende
+            zu = _ROH_ENDE[r.group(1).lower()].search(text, pos)
+            ende = zu.start() if zu else len(text)
             stuecke.append(("roh" if r.group(1).lower() == "script" else "tag", text[pos:ende]))
             pos = ende
 
+    def ohne_bilder(t, fn):
+        """Eingebettete Bilddaten (``data:``) bleiben, der Text daneben nicht."""
+        aus, stelle = [], 0
+        for m in _DATEN_URI_RE.finditer(t):
+            aus += [fn(t[stelle:m.start()]), m.group(0)]
+            stelle = m.end()
+        return "".join(aus) + fn(t[stelle:]) if aus else fn(t)
+
     def literale(roh, fn):
         def eins(m):
-            inhalt = m.group(1) if m.group(1) is not None else m.group(2)
-            if _DATEN_URI_RE.search(inhalt):
-                return m.group(0)
-            neu = fn(inhalt)
-            return m.group(0) if neu == inhalt else m.group(0)[0] + neu + m.group(0)[0]
-        return _LITERAL_RE.sub(eins, roh)
+            g = next((i for i in (1, 3, 5) if m.group(i) is not None), 0)
+            if not g:
+                return fn(m.group(0))              # Kommentar, Muster
+            if m.group(g + 1) is not None:
+                return fn(m.group(0))              # nicht geschlossen (z. B. in /'/)
+            klar = _js_lesen(m.group(g))
+            neu = ohne_bilder(klar, fn)
+            rand = m.group(0)[0]
+            return m.group(0) if neu == klar else rand + _js_schreiben(neu, rand) + rand
+        return _SKRIPT_RE.sub(eins, roh)
 
     def merken(t):
-        s.sammeln(t)
+        s.sammeln_verdeckt(t)
         return t
 
     def tag_werte(roh, fn):
-        # Nur Attributwerte, die Text tragen: Klassen und Masse sind keine Namen.
-        return re.sub(r'(\b(?:title|alt|aria-label|content|value|placeholder|href|data-[\w\-]+)\s*=\s*")'
-                      r'([^"]{3,4000})(")',
-                      lambda m: m.group(0) if _DATEN_URI_RE.search(m.group(2)) else
-                      m.group(1) + html.escape(fn(html.unescape(m.group(2)))) + m.group(3), roh)
+        def eins(m):
+            wert = next((w for w in m.groups()[2:] if w is not None), "")
+            klar = html.unescape(wert)
+            if not _ATTR_TEXT.fullmatch(m.group(1)) and (
+                    _ATTR_TECHNIK.fullmatch(m.group(1)) or not _BUCHSTABEN.search(klar)
+                    or not ("@" in klar or " " in klar.strip())):
+                return m.group(0)
+            neu = ohne_bilder(klar, fn)
+            return m.group(0) if neu == klar else f'{m.group(1)}{m.group(2)}"{html.escape(neu)}"'
+        return _ATTR_RE.sub(eins, roh)
 
     def je_stueck(art, roh, fn):
         if art == "roh":
             return literale(roh, fn)
         if art == "tag":
-            if roh.startswith("<!--"):
-                return "<!--" + fn(roh[4:-3]) + "-->"
+            for auf, zu in (("<!--", "-->"), ("<![CDATA[", "]]>")):
+                if roh.startswith(auf):
+                    innen = roh[len(auf):]
+                    zu = zu if innen.endswith(zu) else ""
+                    return auf + fn(innen[:len(innen) - len(zu)]) + zu
             return tag_werte(roh, fn)
         klar = html.unescape(roh)
         neu = fn(klar)
@@ -323,9 +664,9 @@ async def _auszeichnung(daten: bytes, s: _Schwaerzer) -> bytes:
     for art, roh in stuecke:
         je_stueck(art, roh, merken)
     await s.erkennen()
+    s.verdeckt_pruefen()
     neu = "".join(je_stueck(art, roh, s.ersetzen) for art, roh in stuecke)
-    # html.escape normiert auch unveraenderte Attribute – nur ein echter Fund zaehlt.
-    return _kodieren(neu, kod) if s.tresor.benutzt else daten
+    return daten if neu == text else _kodieren(neu, kod)
 
 
 # ── Word, Excel, PowerPoint ────────────────────────────────────────────────
@@ -344,7 +685,7 @@ def _xml_gruppen(wurzel) -> list:
             if not el.text:
                 continue
             behaelter = el.getparent()
-            while behaelter is not None and _ort(behaelter) not in ("p", "si", "is"):
+            while behaelter is not None and _ort(behaelter) not in ("p", "si", "is", "text"):
                 behaelter = behaelter.getparent()
             if behaelter is None or name == "v":
                 gruppen.append([el])
@@ -356,6 +697,8 @@ def _xml_gruppen(wurzel) -> list:
                 zuordnung[behaelter] = g = [el]
                 gruppen.append(g)
         elif name == "v" and _ort(el.getparent()) == "c" and el.getparent().get("t") == "str" and el.text:
+            gruppen.append([el])
+        elif name in ("instrText", "text") and el.text:      # Feldcode, Kommentar (Excel)
             gruppen.append([el])
     return gruppen
 
@@ -412,7 +755,68 @@ def _spaltenkoepfe(daten: bytes, s: _Schwaerzer) -> None:
 _XML_TEILE = re.compile(
     r"^(?:word|ppt|xl)/(?!theme/|_rels/|fonts/|media/|styles|settings|webSettings|fontTable).*\.xml$|"
     r"^docProps/(?:core|app|custom)\.xml$")
-_KERN_FELDER = {"title", "subject", "description", "keywords", "category", "Company", "Manager"}
+_KERN_FELDER = {"title", "subject", "description", "keywords", "category", "Company", "lpwstr"}
+_KERN_AUTOREN = {"creator", "lastModifiedBy", "Manager"}
+# Anmeldeform ("max.muster", "FIRMA\\max.muster"): die Namenserkennung liest sie nicht.
+_ANMELDEFORM = re.compile(r"(?:[\w.\-]+\\)?[^\W\d_]{2,}\.[^\W\d_]{2,}")
+# Attribute, die eine Person nennen: Kommentare, Aenderungsverfolgung, Pivot.
+_AUTOR_ATTR = {"author", "refreshedBy", "userName"}
+_FORMELN = {"f", "formula", "formula1", "formula2", "definedName"}
+_KOPFFUSS = {"oddHeader", "oddFooter", "evenHeader", "evenFooter", "firstHeader", "firstFooter"}
+_KF_CODE = re.compile(r'(&(?:"[^"]*"|\d+|K[0-9A-Fa-f]{6}|K\d\d[+\-]\d{3}|[A-Za-z]))')
+_F_TEXT = re.compile(r'"((?:[^"]++|"")*+)"')
+# Auch ohne "!" ein Treffer – sonst liest die Suche ab jedem Hochkomma neu.
+_F_BLATT = re.compile(r"'((?:[^']++|'')*+)(?:'(!)?|\Z)|(?<![\w.\]'])((?:\[\d+\])?[^\W\d][\w.]*+)!")
+
+
+# Vorgabenamen und Zeitraeume: die Namenserkennung hielt "Sheet" (Vorgabe von
+# openpyxl) und "Q1" fuer Personen – jede Mappe waere umbenannt worden.
+_BLATT_VORGABE = re.compile(r"(?:sheet|tabelle|blatt|feuil|blad|chart|diagramm|table)[ _]?\d*|"
+                            r"[qh]\d|kw[ _]?\d+", re.IGNORECASE)
+
+
+def _blattnamen(alt: list, s: _Schwaerzer) -> dict:
+    """``{alt: neu}`` fuer Blattnamen mit Fund – hoechstens 31 Zeichen, eindeutig."""
+    neu, belegt = {}, {n.casefold() for n in alt}
+    for n in alt:
+        k = s.ersetzen(n)
+        if k == n:
+            continue
+        k = re.sub(r"[\[\]:*?/\\']", " ", k)[:31].strip() or "Blatt"
+        basis, i = k, 2
+        while k.casefold() in belegt:
+            k, i = f"{basis[:27]} {i}", i + 1
+        belegt.add(k.casefold())
+        neu[n] = k
+    return neu
+
+
+def _formel(text: str, blaetter: dict, fn) -> str:
+    """Textkonstanten und Blattbezuege einer Excel-Formel ersetzen."""
+    def blatt(m: re.Match) -> str:
+        if m.group(1) is not None and not m.group(2):
+            return m.group(0)
+        roh = m.group(1).replace("''", "'") if m.group(1) is not None else m.group(3)
+        teile = roh.split(":")                    # 'Januar:Maerz'!A1
+        neu = [blaetter.get(t, t) for t in teile]
+        return m.group(0) if neu == teile else "'" + ":".join(neu).replace("'", "''") + "'!"
+
+    def konstante(m: re.Match) -> str:
+        klar = m.group(1).replace('""', '"')
+        neu = fn(klar)
+        return m.group(0) if neu == klar else '"' + neu.replace('"', '""') + '"'
+    aus, pos = [], 0
+    for m in _F_TEXT.finditer(text):
+        aus += [_F_BLATT.sub(blatt, text[pos:m.start()]), konstante(m)]
+        pos = m.end()
+    return "".join(aus) + _F_BLATT.sub(blatt, text[pos:])
+
+
+def _kopfzeile(text: str, fn) -> str:
+    """Kopf-/Fusszeile: Steuerzeichen (``&C``, ``&"Arial,Fett"``) stehen direkt
+    am Text – "&CAnna" ist nicht "CAnna"."""
+    return "".join(t if i % 2 else fn(t.replace("&&", "&")).replace("&", "&&")
+                   for i, t in enumerate(_KF_CODE.split(text)))
 
 
 async def _ooxml(daten: bytes, s: _Schwaerzer, tiefe: int) -> bytes:
@@ -434,11 +838,47 @@ async def _ooxml(daten: bytes, s: _Schwaerzer, tiefe: int) -> bytes:
 
     gruppen: list = []
     attribute: list = []            # (element, attributname)
+    kuerzel: list = []              # Namenskuerzel neben einem Autor
+    formeln, kopfzeilen = [], []
+    # Blattnamen stehen im Verzeichnis der Mappe, in Formeln, Diagrammen, Pivot-
+    # Quellen, Verweisen und noch einmal in docProps/app.xml.
+    mappe = baeume.get("xl/workbook.xml")
+    blatt_el = [el for el in (mappe.iter() if mappe is not None else ())
+                if _ort(el) == "sheet" and el.get("name")
+                and not _BLATT_VORGABE.fullmatch(el.get("name"))]
+    for el in blatt_el:
+        s.sammeln(el.get("name"))
     for name, wurzel in baeume.items():
         if name.startswith("docProps/"):
-            gruppen += [[el] for el in wurzel.iter() if _ort(el) in _KERN_FELDER and el.text]
+            gruppen += [[el] for el in wurzel.iter()
+                        if _ort(el) in _KERN_FELDER | _KERN_AUTOREN and el.text]
+            for el in wurzel.iter():
+                if _ort(el) in _KERN_AUTOREN and el.text and _ANMELDEFORM.fullmatch(el.text.strip()):
+                    s.autor(el.text)
             continue
         gruppen += _xml_gruppen(wurzel)
+        for el in wurzel.iter():
+            ort = _ort(el)
+            if ort in ("c", "v", "t", "row"):     # die Masse einer Tabelle
+                continue
+            if ort == "author" and el.text:
+                s.autor(el.text)
+                gruppen.append([el])
+            elif ort in _FORMELN and el.text:
+                formeln.append(el)
+            elif ort in _KOPFFUSS and el.text:
+                kopfzeilen.append(el)
+            elif ort in ("docPr", "cNvPr"):
+                attribute += [(el, a) for a in ("descr", "title", "name") if el.get(a)]
+            for a in el.attrib:
+                kurz = a.rsplit("}", 1)[-1]
+                if kurz in _AUTOR_ATTR or (
+                        kurz == "name" and ort in ("cmAuthor", "author")) or (
+                        kurz in ("displayName", "userId") and ort in ("person", "presenceInfo")):
+                    s.autor(el.get(a))
+                    attribute.append((el, a))
+                elif kurz == "initials" and el.get(a):
+                    kuerzel.append((el, a))
         if "pivotCache" in name:
             attribute += [(el, "v") for el in wurzel.iter() if _ort(el) == "s" and el.get("v")]
         elif name.startswith("xl/tables/"):
@@ -448,6 +888,14 @@ async def _ooxml(daten: bytes, s: _Schwaerzer, tiefe: int) -> bytes:
         s.sammeln("".join(el.text or "" for el in g))
     for el, a in attribute:
         s.sammeln(el.get(a))
+
+    def merken(t):
+        s.sammeln(t)
+        return t
+    for el in formeln:
+        _formel(el.text, {}, merken)
+    for el in kopfzeilen:
+        _kopfzeile(el.text, merken)
     # Eingebettete Bilder und Dateien zuerst: was dort steht, wird auch im Text ersetzt.
     neue_teile: dict = {}
     for info in quelle.infolist():
@@ -477,6 +925,40 @@ async def _ooxml(daten: bytes, s: _Schwaerzer, tiefe: int) -> bytes:
         if neu != el.get(a):
             el.set(a, neu)
             geaendert.add(id(el.getroottree().getroot()))
+            for k, b in kuerzel:
+                if k is el:
+                    el.set(b, "")
+    blaetter = _blattnamen([el.get("name") for el in blatt_el], s)
+
+    def setzen(el, a, neu):
+        if a is None:
+            el.text = neu
+        else:
+            el.set(a, neu)
+        geaendert.add(id(el.getroottree().getroot()))
+    for el in formeln:
+        if (neu := _formel(el.text, blaetter, s.ersetzen)) != el.text:
+            setzen(el, None, neu)
+    for el in kopfzeilen:
+        if (neu := _kopfzeile(el.text, s.ersetzen)) != el.text:
+            setzen(el, None, neu)
+    if blaetter:
+        for el in blatt_el:
+            if el.get("name") in blaetter:
+                setzen(el, "name", blaetter[el.get("name")])
+        for name, wurzel in baeume.items():
+            for el in wurzel.iter():
+                ort = _ort(el)
+                if ort == "worksheetSource" and el.get("sheet") in blaetter:
+                    setzen(el, "sheet", blaetter[el.get("sheet")])
+                elif ort == "hyperlink" and el.get("location"):
+                    neu = _formel(el.get("location"), blaetter, str)
+                    if neu != el.get("location"):
+                        setzen(el, "location", neu)
+                elif ort == "lpstr" and name == "docProps/app.xml" and el.text:
+                    neu = blaetter.get(el.text) or _formel(el.text, blaetter, str)
+                    if neu != el.text:
+                        setzen(el, None, neu)
     for name, wurzel in baeume.items():
         if id(wurzel) in geaendert:
             neue_teile[name] = etree.tostring(wurzel, xml_declaration=True, encoding="UTF-8",
@@ -709,8 +1191,12 @@ async def _nach_format(daten: bytes, endung: str, s: _Schwaerzer, tiefe: int = 0
         return await _auszeichnung(daten, s)
     if endung == "zip":
         return await _archiv(daten, s, tiefe)
+    if endung == "rtf" or daten[:5] == b"{\\rtf":
+        return await _rtf(daten, s)
+    if endung in MAILDATEIEN:
+        return await _maildatei(daten, s, tiefe)
     if endung in TEXTFORMATE or (b"\x00" not in daten[:4096] and _ist_text(daten)):
-        return await _text(daten, s)
+        return await _text(daten, s, tiefe)
     raise Unpruefbar("Dateityp lässt sich nicht prüfen")
 
 
@@ -821,12 +1307,13 @@ async def verlauf_schuetzen(gruppen: list, koepfe: list, getippt: str, benutzer:
 
 # ── Auslieferung im Chat ───────────────────────────────────────────────────
 
-async def ausliefern(pfad: Path, name: str) -> Hinweis:
+async def ausliefern(pfad: Path, name: str, beginn: float | None = None) -> Hinweis:
     """Vor dem Anzeigen einer erzeugten Datei: pruefen, ggf. fragen, ersetzen.
 
     ``pfad`` ist die Capability-Datei in ``data/documents``; sie wird an Ort und
     Stelle ersetzt bzw. bei Verweigerung geloescht. Die Wahl des Benutzers gilt
-    fuer alle Dateien dieses Auftrags.
+    fuer alle Dateien dieses Auftrags. ``beginn``: Start des Auftrags, wenn es
+    keinen Lauf des Anonymisierers gibt (Laeufe ohne Chat).
 
     An Ort und Stelle NUR, was dieser Auftrag erzeugt hat. WARUM (DEV
     2026-12-22): eine Antwort nannte eine schon im Klartext gelieferte Datei
@@ -841,7 +1328,7 @@ async def ausliefern(pfad: Path, name: str) -> Hinweis:
     if await asyncio.to_thread(documents.ausgegeben, pfad.name):
         return Hinweis(True)
     try:
-        aelter = _aelter_als_auftrag(pfad)
+        aelter = _aelter_als_auftrag(pfad, beginn)
         daten = await asyncio.to_thread(pfad.read_bytes)
     except OSError:
         return Hinweis(True)          # keine Datei, nichts herauszugeben
@@ -886,12 +1373,13 @@ async def ausliefern(pfad: Path, name: str) -> Hinweis:
     return Hinweis(False, f"⚠️ {name} wurde auf Ihren Wunsch nicht bereitgestellt.")
 
 
-def _aelter_als_auftrag(pfad: Path) -> bool:
+def _aelter_als_auftrag(pfad: Path, beginn: float | None = None) -> bool:
     """Lag die Datei schon vor diesem Auftrag da? Gemessen an der ctime – die
     mtime uebernimmt das Einsammeln von der Quelle. Ohne Lauf: ja (Kopie).
     Die Zugabe deckt den groberen Takt der Dateizeiten."""
     lf = anonymisierer.aktueller()
-    return lf is None or pfad.stat().st_ctime + 0.05 < lf.beginn
+    seit = lf.beginn if lf is not None else beginn
+    return seit is None or pfad.stat().st_ctime + 0.05 < seit
 
 
 def _ersetzen(pfad: Path, daten: bytes, ziel: Path | None = None) -> None:

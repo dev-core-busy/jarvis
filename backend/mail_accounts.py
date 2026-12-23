@@ -346,6 +346,25 @@ def max_anmeldefehler() -> int:
     return max(0, min(n, 50))
 
 
+# Nach EINER Ablehnung wartet die Automatik, bis das Beobachtungsfenster der
+# Domaene abgelaufen ist (Review 2026-12-22): nach einem AD-Kennwortwechsel
+# verbrauchte sie sonst mit dem ALTEN Kennwort in drei Takten beide Plaetze, die
+# ``anmelde_drossel`` je Zielkonto laesst – der Benutzer konnte sein richtiges
+# neues Kennwort bis zu 30 Minuten weder testen noch benutzen. Gemerkt wird der
+# Abdruck der abgelehnten Daten: ein neues Kennwort hebt die Pause von selbst auf.
+PAUSE_NACH_ABLEHNUNG_S = anmelde_drossel.ZIEL_FENSTER_S
+
+
+def _pause_rest(k: dict) -> int:
+    """Sekunden, die die Automatik mit GENAU diesen Daten noch wartet."""
+    if not max_anmeldefehler() or not k.get("abgelehnt_abdruck"):
+        return 0
+    if k["abgelehnt_abdruck"] != _abdruck(k):
+        return 0
+    seit = time.time() - float(k.get("abgelehnt_ts") or 0)
+    return int(PAUSE_NACH_ABLEHNUNG_S - seit) if 0 <= seit < PAUSE_NACH_ABLEHNUNG_S else 0
+
+
 def _leer(benutzer_norm: str) -> dict:
     return {"benutzer_norm": benutzer_norm, "adresse": "", "benutzer": "",
             "pw_enc": "", "kanal": "", "aktiv": True,
@@ -1353,6 +1372,8 @@ def merke_ergebnis(user: str, ok: bool, fehler: str = "", art: str = "") -> None
         # der Benutzer traegt sein Kennwort neu ein und drueckt "Verbindung
         # testen" – klappt es, laeuft die Automatik ohne weiteren Handgriff.
         k["anmeldefehler"] = 0
+        k.pop("abgelehnt_abdruck", None)
+        k.pop("abgelehnt_ts", None)
         if k.get("ausgesetzt"):
             k["ausgesetzt"] = False
             k["ausgesetzt_seit"] = 0
@@ -1522,8 +1543,15 @@ def _abdruck_setzen(un: str, abdruck: str, wert: str) -> None:
     traegt (zwischen Anmeldung und Vermerk kann gespeichert worden sein)."""
     alle = _laden()
     k = alle.get(un)
-    if not k or _abdruck(k) != abdruck or k.get("erfolg_abdruck", None) == wert:
+    if not k or _abdruck(k) != abdruck:
         return
+    if wert:
+        if k.get("erfolg_abdruck", None) == wert and not k.get("abgelehnt_abdruck"):
+            return
+        k.pop("abgelehnt_abdruck", None)
+        k.pop("abgelehnt_ts", None)
+    else:
+        k["abgelehnt_abdruck"], k["abgelehnt_ts"] = abdruck, time.time()
     k["erfolg_abdruck"] = wert
     try:
         _speichern(alle)
@@ -1643,6 +1671,12 @@ def konto_fuer(user: str, trotz_aussetzer: bool = False,
             "Kennwort im E-Mail-Bereich neu eintragen, mit 'Verbindung testen' "
             "pruefen und speichern – danach laeuft die Automatik von selbst weiter."
             % int(k.get("anmeldefehler", 0) or 0), "eingabe")
+    if not trotz_aussetzer and not f and (rest := _pause_rest(k)):
+        raise MailFehler(
+            "Die letzte Anmeldung am Postfach wurde abgelehnt. Die Automatik wartet noch "
+            "%d Minuten, damit das Domaenenkonto nicht gesperrt wird. Wurde das Kennwort "
+            "geaendert: im E-Mail-Bereich neu eintragen, danach laeuft sie sofort weiter."
+            % (rest // 60 + 1), "eingabe")
 
     # Befund R3: unbewaehrte Daten (Formularwerte, die vom Gespeicherten
     # abweichen, oder ein Gespeichertes ohne gelungene Anmeldung) gehen durch
@@ -1669,8 +1703,13 @@ def konto_fuer(user: str, trotz_aussetzer: bool = False,
         if ist_bewaehrt:
             bei_erfolg = None   # nichts zu vermerken – kein Schreiben je Lauf
 
+        nachzutragen = [ist_bewaehrt]    # je Zugang einmal, wie ``buchen``
+
         def bei_anmeldefehler():
             _abdruck_setzen(un, abdruck, "")
+            if nachzutragen[0]:
+                nachzutragen[0] = False
+                anmelde_drossel.fehlschlag_nachbuchen(anmeldename, DATA_DIR)
 
     c = skill_config()
     return MailKonto(

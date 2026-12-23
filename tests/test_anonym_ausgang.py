@@ -449,6 +449,167 @@ unver = "Nichts Besonderes, Umsatz 12".encode()
 e = datei("a.txt", unver)
 check(e.status == "sauber" and e.daten is unver, "ohne Fund: byte-gleich")
 
+# Verschluesselte Schreibweisen und Stellen neben dem Text (Review 2026-12-22):
+# jede dieser Dateien galt als "sauber" und ging mit Klarnamen hinaus.
+def ohne(e, *woerter):
+    return e.status == "ersetzt" and not any(w.encode() in e.daten for w in woerter)
+
+
+NAMEN_ALT, NAMEN = NAMEN, NAMEN + ("Jörg Müller",)
+e = datei("a.rtf", rb"{\rtf1\ansi{\fonttbl{\f0 Anna Schulz;}}Heute rief J\'f6rg M\'fcller an.\par Rest\par}")
+check(ohne(e, "M\\'fcller", "J\\'f6rg") and b"PERSON_1" in e.daten and b"\\par Rest\\par}" in e.daten
+      and b"{\\f0 Anna Schulz;}" in e.daten, "rtf: Umlaute als \\'xx erkannt, Rest unveraendert", e.daten)
+e = datei("a.rtf", rb"{\rtf1\ansi\uc1 J\u246?rg M\u252\'fcller, \b An\b0 na {\i Schulz}\'e4 und Bernd Vogt}")
+check(ohne(e, "Vogt", "rg M") and e.arten.get("PERSON") >= 2, "rtf: \\uN mit Ersatzzeichen", e.daten)
+e = datei("a.rtf", rb"{\rtf1\ansi \b An\b0 na {\i Schulz} rief an}")
+check(ohne(e, "Schulz") and b"rief an}" in e.daten, "rtf: Name ueber Formatgrenzen", e.daten)
+e = datei("a.rtf", rb"{\rtf1{\info{\author FIRMA\\anna.beispiel}}Umsatz}")
+check(ohne(e, "anna.beispiel") and b"Umsatz}" in e.daten, "rtf: Autor im Dateikopf", e.daten)
+r = rb"{\rtf1\ansi Umsatz f\'fcr alle Werke\par}"
+check(datei("a.rtf", r).daten is r, "rtf ohne Fund: byte-gleich")
+check(datei("a.rtf", rb"{\rtf1 x{\pict\pngblip 89504e47}}").status == "unpruefbar", "rtf mit Bild: unpruefbar")
+
+EML = "Subject: Rueckruf\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: %s\n\n%s\n"
+import base64  # noqa: E402
+import quopri  # noqa: E402
+satz = "Jörg Müller rief an, bitte melden."
+qp = EML % ("quoted-printable", quopri.encodestring(satz.encode()).decode())
+b64 = EML % ("base64", base64.b64encode(satz.encode()).decode())
+for art, t in (("quoted-printable", qp), ("base64", b64)):
+    for name in ("a.eml", "a.txt"):
+        check(datei(name, t.encode()).status == "unpruefbar", f"{name}, {art}: mit Namen zurueckgehalten")
+for davor in ("\n", "From x Mon Jan  1 00:00:00 2026\n"):
+    check(datei("a.eml", (davor + b64).encode()).status == "unpruefbar",
+          f"eml mit Vorlauf {davor[:5]!r}: trotzdem gelesen")
+t = (EML % ("base64", base64.b64encode("Umsatz für März".encode()).decode())).encode()
+check(datei("a.eml", t).daten is t, "eml ohne Fund: byte-gleich")
+
+e = datei("a.py", b"x = 'J\\u00f6rg M\\u00fcller rief an'")
+check(e.status == "unpruefbar", "Quelltext: Name nur als \\u00f6 lesbar -> zurueckgehalten", e.status)
+t = b"x = 'gr\\u00fcn'  # Anna Schulz"
+e = datei("a.py", t)
+check(ohne(e, "Schulz") and b"\\u00fc" in e.daten, "Quelltext: lesbarer Name ersetzt, Schreibweise bleibt", e.daten)
+
+e = datei("a.html", ("<p title='Anna Schulz' class='Anna Schulz'>x</p><a data-x=\"{&quot;n&quot;:&quot;Bernd Vogt&quot;}\">y</a>"
+                     "<script>// it's Carla Wirth\nvar d=" + json.dumps(["Jörg Müller </b>"]) +
+                     ", u='https://x/y', t=`Fall Bernd Vogt ${n}`;</script>").encode())
+h = e.daten.decode()
+check("title=\"«PERSON_" in h and "class='Anna Schulz'" in h, "html: Attribut in einfachen Anfuehrungszeichen", h)
+check("fcller" not in h and "Wirth" not in h and "Vogt" not in h, "html: Skript mit \\u00f6, Kommentar, Vorlage", h)
+check("u='https://x/y'" in h and "${n}`" in h and "<\\/b>" in h, "html: uebriges Skript laeuft weiter", h)
+lang = "x " * 3000
+e = datei("a.html", f'<p data-k="{lang}Anna Schulz">y</p><script>var a="{lang}Bernd Vogt";</script>'.encode())
+check(ohne(e, "Schulz", "Vogt"), "html: auch in sehr langen Werten")
+e = datei("a.xml", b"<a wer='Anna Schulz'><![CDATA[Fall Bernd Vogt]]></a>")
+check(ohne(e, "Schulz", "Vogt") and e.daten.endswith(b"]]></a>"), "xml: freies Attribut, CDATA", e.daten)
+
+from openpyxl.comments import Comment  # noqa: E402
+from openpyxl.workbook.defined_name import DefinedName  # noqa: E402
+
+
+def mappe(fuellen):
+    w = openpyxl.Workbook()
+    fuellen(w)
+    a = io.BytesIO()
+    w.save(a)
+    return a.getvalue()
+
+
+def alles(w):
+    a = w.active
+    a.title = "Anna Schulz"
+    a["A1"] = 5
+    b = w.create_sheet("Uebersicht")
+    b["A1"] = "='Anna Schulz'!A1+1"
+    b["A2"] = '=IF(A1>1,"Bernd Vogt","ja")'
+    b["A3"] = 1
+    b["A3"].comment = Comment("bitte pruefen", "Quintana")
+    b.oddHeader.center.text = "Stand Carla Wirth"
+    b.oddHeader.left.text = "&P"
+    w.defined_names["Bereich"] = DefinedName("Bereich", attr_text="'Anna Schulz'!$A$1")
+    w.properties.creator = "anna.beispiel"
+
+
+e = datei("a.xlsx", mappe(alles))
+roh = innen(e.daten)
+check(e.status == "ersetzt" and not any(n in roh for n in ("Schulz", "anna.beispiel", "Vogt", "Wirth", "Quintana")),
+      "xlsx: Blattname, Formeltext, Kopfzeile, Kommentar-Autor, Ersteller, Bereichsname",
+      [n for n in ("Schulz", "anna.beispiel", "Vogt", "Wirth", "Quintana") if n in roh])
+nw = openpyxl.load_workbook(io.BytesIO(e.daten))
+b = nw["Uebersicht"]
+blatt = nw.sheetnames[0]
+check(b["A1"].value == f"='{blatt}'!A1+1" and nw.defined_names["Bereich"].attr_text == f"'{blatt}'!$A$1"
+      and b.oddHeader.left.text == "&P" and str(b["A2"].value).endswith(',"ja")'),
+      "xlsx: Bezuege zeigen auf den neuen Blattnamen, Steuerzeichen bleiben",
+      (nw.sheetnames, b["A1"].value, b["A2"].value, b.oddHeader.left.text))
+HELFER_ALT = NAMEN
+# "Sheet" und "Q1" hielt die echte Namenserkennung fuer Personen; hier Namen, die
+# noch in keiner Probe vorkamen (Fundspeicher).
+NAMEN = NAMEN + ("Tabelle7", "KW 31")
+r = mappe(lambda w: (w.active.__setitem__("A1", "='KW 31'!B2"), w.create_sheet("KW 31"),
+                     w.create_sheet("Tabelle7")))
+check(datei("a.xlsx", r).daten is r, "xlsx: Vorgabenamen und Zeitraeume sind keine Personen, byte-gleich")
+NAMEN = HELFER_ALT
+check(EX._formel("'Anna Schulz:B'!A1&Lang!A1&\"a!b\"", {"Anna Schulz": "O'X", "Lang": "N N"}, str)
+      == "'O''X:B'!A1&'N N'!A1&\"a!b\"", "Formel: 3D-Bezug, Hochkomma, Bezug ohne Anfuehrungszeichen",
+      EX._formel("'Anna Schulz:B'!A1&Lang!A1&\"a!b\"", {"Anna Schulz": "O'X", "Lang": "N N"}, str))
+neu = EX._blattnamen(["Anna Schulz " + "x" * 19, "Anna Schulz " + "y" * 19], type("S", (), {
+    "ersetzen": lambda self, t: "P" * 40})())
+check(len(set(neu.values())) == 2 and all(len(n) <= 31 for n in neu.values()),
+      "xlsx: Blattnamen hoechstens 31 Zeichen und eindeutig", neu)
+
+d = docx.Document()
+d.add_paragraph("Umsatz")
+d.core_properties.author = "python-docx"
+from docx.oxml import OxmlElement  # noqa: E402
+from docx.oxml.ns import qn  # noqa: E402
+ins = OxmlElement("w:ins")
+ins.set(qn("w:author"), "Quintana")
+ins.set(qn("w:id"), "1")
+d.paragraphs[0]._p.append(ins)
+aus = io.BytesIO()
+d.save(aus)
+e = datei("a.docx", aus.getvalue())
+check(e.status == "ersetzt" and "Quintana" not in innen(e.daten) and "python-docx" in innen(e.daten),
+      "docx: Autor der Aenderungsverfolgung, Programmname bleibt", (e.status, e.grund))
+NAMEN = NAMEN_ALT
+
+# Laufzeit: jedes Muster muss linear laufen (vierfache Laenge, hoechstens ~8-fache Zeit)
+import time as _zeit  # noqa: E402
+for wie, muster, stueck in (("Skript", EX._SKRIPT_RE, "/*a"), ("Skript", EX._SKRIPT_RE, "`"), ("Skript", EX._SKRIPT_RE, "(/["),
+                            ("Skript", EX._SKRIPT_RE, "( "), ("Skript", EX._SKRIPT_RE, "'\\"),
+                            ("Tag", EX._TAG_RE, "<!--"), ("Tag", EX._TAG_RE, "<![CDATA["), ("Attribut", EX._ATTR_RE, "a"),
+                            ("Attribut", EX._ATTR_RE, "a='"), ("Formel", EX._F_TEXT, '"'), ("Blatt", EX._F_BLATT, "'"),
+                            ("Blatt", EX._F_BLATT, "a"), ("Schreibweise", EX._ESC_RE, "=C3"), ("Kopfzeile", EX._KF_CODE, '&"')):
+    def dauer(n):
+        t = stueck * n
+        beste = 9.9
+        for _ in range(3):
+            a = _zeit.perf_counter()
+            for _m in muster.finditer(t):
+                pass
+            beste = min(beste, _zeit.perf_counter() - a)
+        return beste
+    k, g = dauer(4000), dauer(16000)
+    check(g < max(8 * k, 0.02), f"{wie}: linear bei {stueck!r}", (k, g))
+
+
+
+def seite_dauer(n):
+    a = _zeit.perf_counter()
+    datei("a.html", b"<script>x</script>" * n)
+    return _zeit.perf_counter() - a
+
+
+k, g = min(seite_dauer(2000) for _ in range(2)), min(seite_dauer(8000) for _ in range(2))
+check(g < 8 * k, "html: viele Skripte, linear", (k, g))
+e = datei("a.html", b"<script>if (/'/.test(a)) b = 'Anna Schulz';\nvar c = 'M\\u00fcller'</script>")
+check(ohne(e, "Schulz") and b"if (/'/.test(a)) b = '" in e.daten and b"M\\u00fcller" in e.daten,
+      "html: Anfuehrungszeichen in einem Muster verschiebt nichts", e.daten)
+e = datei("a.html", b"<script>x = y.split(/[/'\"]/); z = a / b; b = \"Anna Schulz\"; c = d / 2</script>")
+check(ohne(e, "Schulz") and b"split(/[/'\"]/); z = a / b;" in e.daten and b"c = d / 2" in e.daten,
+      "html: Muster mit Zeichenklasse, Division bleibt", e.daten)
+
 aus = io.BytesIO()
 with zipfile.ZipFile(aus, "w") as z:
     z.writestr("ordner/liste.csv", "Name;Ort\nQuintana;Ulm\n")
@@ -618,6 +779,78 @@ check(orig == b"Anna Schulz rief an" and re.fullmatch(r"[0-9a-f]{32}__b\.txt", h
 k = Kanal(erlaubt=False)
 h, orig, alle = nochmal(False, kanal=k.k)
 check(not h.freigegeben and orig == b"Anna Schulz rief an", "aeltere Datei abgelehnt: Original bleibt", (h, orig))
+
+# Laeufe ohne Chat (Kacheln SAP/VEMAS, Messenger): ``_deliver_docs`` laeuft dort
+# nicht, der Link aus dem Office-Werkzeug galt trotzdem (Review 2026-12-22).
+def ohne_chat(inhalt=b"Anna Schulz rief an", ext="txt", owner="alice", antwort=None, genannt=True):
+    alt_dir, alt_reg = DOK.DOCS_DIR, DOK._REGISTRY
+    with tempfile.TemporaryDirectory() as tmp:
+        DOK.DOCS_DIR, DOK._REGISTRY = Path(tmp), Path(tmp) / ".owners.json"
+        try:
+            import time
+            beginn = time.time() - 1
+            cap = "b" * 32 + "__liste." + ext
+            (Path(tmp) / cap).write_bytes(inhalt)
+            DOK.register(cap, owner)
+            link = f"[📥 liste.{ext} herunterladen](/api/documents/{cap})"
+            ag = type("Ag", (), {"_CAP_NAME": agent.JarvisAgent._CAP_NAME, "actor_name": lambda s: "alice"})()
+
+            async def tun():
+                with Gespraech(oberflaeche=False):
+                    import contextvars  # noqa: F401
+                    m = A._cv.set(None)      # diese Laeufe haben keinen Lauf des Anonymisierers
+                    try:
+                        return await agent.JarvisAgent._dateien_schuetzen(
+                            ag, ["Fertig: " + (link if genannt else "")], [link], beginn)
+                    finally:
+                        A._cv.reset(m)
+            t = "\n".join(lauf(tun()))
+            p = Path(tmp) / cap
+            return t, cap, p.read_bytes() if p.exists() else None
+        finally:
+            DOK.DOCS_DIR, DOK._REGISTRY = alt_dir, alt_reg
+
+
+skill(pflicht=True)
+t, cap, inhalt = ohne_chat()
+check(cap in t and inhalt is not None and b"Schulz" not in inhalt and "anonymisiert" in t,
+      "ohne Chat: Datei an Ort und Stelle ersetzt, Link bleibt, Hinweis", (t, inhalt))
+t, cap, inhalt = ohne_chat(genannt=False)
+check(inhalt is not None and b"Schulz" not in inhalt and "🔒" not in t,
+      "ohne Chat: auch eine nur vom Werkzeug genannte Datei", (t, inhalt))
+t, cap, inhalt = ohne_chat(b"ID3\x00" + bytes(range(256)), "mp3")
+check("/api/documents/" not in t and "herunterladen" not in t and inhalt is None and "nicht bereitgestellt" in t,
+      "ohne Chat, unpruefbar: Link faellt weg, Datei auch", (t, inhalt))
+t, cap, inhalt = ohne_chat(owner="bob")
+check(inhalt == b"Anna Schulz rief an" and "🔒" not in t, "ohne Chat: fremde Datei bleibt unberuehrt", (t, inhalt))
+skill(enabled=False)
+t, cap, inhalt = ohne_chat()
+check(inhalt == b"Anna Schulz rief an" and cap in t, "ohne Chat, Skill aus: unveraendert")
+skill()
+
+# Einzelne Hauptwoerter sind kein Name – ausser sie sind auch einer
+# Der Hilfsprozess legt stdout beim Import auf stderr – hier zuruecknehmen, sonst
+# fehlt der Gegenprobe die Bilanzzeile.
+_aus = sys.stdout
+from backend import anonym_helfer as AH  # noqa: E402
+sys.stdout = _aus
+
+
+class _Wort:
+    def __init__(self, text, pos):
+        self.text, self.pos_ = text, pos
+
+
+def verworfen(wort, pos="NOUN"):
+    return AH._nur_hauptwort(type("D", (), {"char_span": lambda s, a, b, alignment_mode="": [_Wort(wort, pos)]})(),
+                             0, len(wort))
+
+
+check(verworfen("Papierstau") and verworfen("Strom"), "Positivkontrolle: Fachwoerter werden verworfen")
+check(not any(verworfen(w) for w in ("Brand", "Keller", "Beck", "Stahl", "Müller")), "Nachnamen bleiben Namen",
+      [w for w in ("Brand", "Keller", "Beck", "Stahl", "Müller") if verworfen(w)])
+check(not any(verworfen(w) for w in ("Brands", "Müllers", "BRAND", "Voss'")), "auch im Genitiv und gross geschrieben",
+      [w for w in ("Brands", "Müllers", "BRAND", "Voss'") if verworfen(w)])
 
 # ════════════════════════════════════════════════════════════════════════════
 print("[6] E-Mail")

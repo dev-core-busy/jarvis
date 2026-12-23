@@ -756,6 +756,12 @@ async def nachlauf_schritt(st: dict, provider, modell: str) -> bool:
     from backend import wissensgraph_wiki as wiki
     if _nachlauf_pause:
         return False
+    # Einmal je Einschalten des Anonymisierers: Seiten ueber Personen von frueher.
+    if not anonym_wissen.aktiv():
+        _zustand.pop("personen_entfernt", None)
+    elif not _zustand.get("personen_entfernt"):
+        await asyncio.to_thread(wiki.personenseiten_entfernen)
+        _zustand["personen_entfernt"] = True
     if st["widersprueche"]:
         offen = await asyncio.to_thread(ww.offene_begriffe, st["gruppen"])
         if offen:

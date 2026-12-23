@@ -284,8 +284,11 @@ function i18nZahl(key) {
     const b = doc.getElementById('jv-max');
     const banner = doc.getElementById('wi-scope-banner');
     const wrap = doc.getElementById('wi-app');
-    check('Knopf steht direkt hinter dem Banner "Angemeldet als"',
-          !!b && !!banner && banner.nextElementSibling === b);
+    // Zwischen Banner und Knopf steht seit 2026-12-23 nur der Hilfe-Knopf.
+    const hilfe = doc.getElementById('wi-hilfe');
+    check('Knopf steht hinter dem Banner "Angemeldet als", dazwischen nur "Hilfe"',
+          !!b && !!banner && !!hilfe && banner.nextElementSibling === hilfe
+          && hilfe.nextElementSibling === b);
     check('… und ist KEIN Kind des Banners (renderScope schreibt es per innerHTML neu)',
           !!b && !!banner && !banner.contains(b));
     check('Positivkontrolle: Banner zeigt "Angemeldet als"',

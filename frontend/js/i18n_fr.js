@@ -6820,7 +6820,7 @@ _I18N.fr = {
     "anadm.faehig_gliner_fehlt": "Reconnaissance renforcée des noms non installée.",
     "anadm.faehig_fehler": "Impossible de vérifier la détection : {e}",
     "anadm.ziele_h": "Jira, Confluence, e-mail et fichiers",
-    "anadm.ziele_hint": "Si un contenu destiné à Jira, Confluence ou à un e-mail contient des données détectées, {marke} demande d’abord : anonymisé, en clair ou annuler. Pour les e-mails, cela concerne l’objet, le texte et les pièces jointes ; pour les fichiers générés, la question vient avant leur mise à disposition. Dans les e-mails et fichiers, les données saisies par l’utilisateur restent lisibles, tout comme les destinataires, la formule d’appel et la signature. Si l’anonymisation est imposée, le remplacement se fait sans demander. Un message transféré reste inchangé.",
+    "anadm.ziele_hint": "Si des données ont été anonymisées dans la conversation et qu’un contenu destiné à Jira, Confluence ou à un e-mail contient des données détectées, {marke} demande d’abord : anonymisé, en clair ou annuler. Pour les e-mails, cela concerne l’objet, le texte et les pièces jointes ; pour les fichiers générés, la question vient avant leur mise à disposition. Dans les e-mails et fichiers, les données saisies par l’utilisateur restent lisibles, tout comme les destinataires, la formule d’appel et la signature. Si l’anonymisation est imposée, le remplacement se fait sans demander. Un message transféré reste inchangé.",
     "anadm.jira": "Demander avant d’écrire dans Jira",
     "anadm.confluence": "Demander avant d’écrire dans Confluence",
     "anadm.email": "Demander avant d’envoyer des e-mails",

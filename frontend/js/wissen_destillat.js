@@ -23,6 +23,7 @@
     var bilder = [];         // data:-URIs, Index = [BILD-N] - 1
     var quellen = [];        // Namen der erfolgreich gelesenen Dateien
     var destillat = '';      // rohes Markdown der letzten Antwort
+    var verborgen = null;    // false = im Lauf wurde nichts anonymisiert
     var laeuft = false;
     var liest = false;       // Extraktion laeuft (Fortschrittszeile belegt)
     var protokoll = null;    // [{name, art: ok|fehler|uebersprungen|gefiltert, grund, zeichen, bilder}]
@@ -657,6 +658,7 @@
                 }
                 fortschritt(100);
                 destillat = res.d.markdown || '';
+                verborgen = res.d.verborgen === false ? false : null;
                 ergebnisZeichnen(res.d);
                 status('wi-dest-status', t('wissen.dest_done'), 'ok');
                 setTimeout(function () { fortschritt(null); }, 1200);
@@ -986,7 +988,7 @@
             method: 'POST', headers: authH({ 'Content-Type': 'application/json' }),
             body: JSON.stringify(Object.assign({
                 markdown: destillat, space: space, parent: parent,
-                titel: titel, bilder: bilder
+                titel: titel, bilder: bilder, verborgen: verborgen
             }, anonymWahl ? { anonym: anonymWahl } : {}))
         })
             .then(antwortLesen)

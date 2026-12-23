@@ -238,7 +238,7 @@ async function main() {
 
     // ── [4b] Chat als PDF ────────────────────────────────────────────────
     section('[4b] Chat als PDF');
-    async function pdf(antwort, status, klick) {
+    async function pdf(antwort, status, klick, verborgen) {
         const w = seite('<div id="v"><p>Anruf <b>Anna</b> Schulz</p><p class="jv-pdf-kopf">Anna Schulz</p>'
             + '<table><tr><th>Kunde</th></tr><tr><td>Wirth</td></tr></table><a href="mailto:a@beispiel.de">Mail</a></div>');
         w.eval(RUECK);
@@ -248,7 +248,7 @@ async function main() {
             return Promise.resolve({ status: status || 200, json: function () { return Promise.resolve(antwort(rumpf)); } });
         };
         const v = w.document.getElementById('v');
-        const p2 = w.JarvisAnonymText.exportSchuetzen(v, { token: 't', titel: 'Fall', anonym: true, getippt: '' });
+        const p2 = w.JarvisAnonymText.exportSchuetzen(v, { token: 't', titel: 'Fall', anonym: true, getippt: '', verborgen: verborgen });
         await new Promise(function (r) { setTimeout(r, 20); });
         const dialog = w.document.querySelector('.anon-dialog');
         const text = dialog && dialog.textContent;
@@ -279,6 +279,48 @@ async function main() {
     check('ohne Auskunft: kein PDF', !e.erg.ok && !e.dialog);
     e = await pdf(function () { return { modus: 'aus' }; });
     check('Schalter aus: ohne Frage, unveraendert', e.erg.ok && !e.dialog && /Wirth/.test(e.v.textContent));
+
+    check('Unbekanntes geht als null hinaus', e.rumpf.verborgen === null, JSON.stringify(e.rumpf.verborgen));
+    e = await pdf(function () { return { modus: 'aus' }; }, 200, '', false);
+    check('nichts anonymisiert: wird dem Server gemeldet', e.rumpf.verborgen === false, JSON.stringify(e.rumpf.verborgen));
+
+    // chat.js: jede Antwort merkt sich, ob etwas anonymisiert wurde (Betreiber 2026-12-23).
+    section('[4c] Merker je Antwort');
+    const CHAT = fs.readFileSync(path.join(ROOT, 'frontend/js/chat.js'), 'utf8');
+    const funktion = function (name) {
+        const a = CHAT.indexOf('function ' + name + '(');
+        if (a < 0) abbruch(name + ' fehlt in chat.js');
+        let t = 0;
+        for (let i = CHAT.indexOf('{', a); i < CHAT.length; i++) {
+            if (CHAT[i] === '{') t++;
+            else if (CHAT[i] === '}' && --t === 0) return CHAT.slice(a, i + 1);
+        }
+        return abbruch(name + ' nicht zu schneiden');
+    };
+    const zweig = (CHAT.match(/case 'anonym_bericht':([\s\S]*?)break;/) || [])[1];
+    if (!zweig) abbruch('Zweig anonym_bericht fehlt');
+    const chat = new Function('window', 'let _runSid = null, _activeSid = "a", _lastBotResp = "x", _lastStats = "", _lastAnon = false,'
+        + ' currentBotBubble = null, _lastBotCol = null, token = "t"; const _chatHistory = [];'
+        + ' const timeStr = () => "", _currentDateStr = () => "", _saveHistory = () => {}, _syncAppend = () => {},'
+        + ' _maybeRefreshTitle = () => {}, _istSensibel = () => false, messagesEl = { querySelectorAll: () => [] };'
+        + funktion('_persistBotAnswer') + funktion('_pdfSchuetzen')
+        + ' return { bericht: function (msg) { ' + zweig + ' }, ende: function (f) { _persistBotAnswer(f); _lastAnon = false; },'
+        + ' verlauf: _chatHistory, pdf: function () { return _pdfSchuetzen(null, "", null); } };')
+        ({ JarvisAnonymText: { exportSchuetzen: function (w, u) { return u.verborgen; } } });
+    check('leerer Verlauf: unbekannt', chat.pdf() === null, chat.pdf());
+    chat.ende(true);
+    check('Antwort ohne Anonymisiertes: false', chat.verlauf[0].anon === false && chat.pdf() === false, JSON.stringify(chat.verlauf));
+    chat.bericht({ verborgen: 0, luecken: ['namen'] }); chat.ende(true);
+    check('ausgefallene Erkennung: Frage bleibt', chat.verlauf[1].anon === true && chat.pdf() === null);
+    chat.verlauf.length = 1;
+    chat.bericht({ verborgen: 2 }); chat.ende(true);
+    check('eine Antwort mit Anonymisiertem genuegt', chat.pdf() === null);
+    chat.verlauf.length = 1;
+    chat.ende(false);
+    check('abgebrochener Lauf: unbekannt, nicht "nichts"', !('anon' in chat.verlauf[1]) && chat.pdf() === null);
+    check('Merker wird vor jeder Frage zurueckgesetzt',
+          (CHAT.match(/_lastStats   = '';\n        _lastAnon    = false;/g) || []).length
+          === (CHAT.match(/_lastStats   = '';/g) || []).length);
 
     // ── [5] Admin-Reiter ─────────────────────────────────────────────────
     section('[5] Admin-Reiter');

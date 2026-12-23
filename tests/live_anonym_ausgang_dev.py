@@ -162,15 +162,21 @@ async def chat(token: str):
     inhalt = base64.b64encode(f"Stoerungsmeldung\n{SATZ}\nGeraet: LP-4, Raum 12\n".encode()).decode()
     ktx = ssl._create_unverified_context()
 
-    async def lauf(anonym: bool, ausblenden: bool):
+    ohne = base64.b64encode("Vorteile der Automatisierung: kürzere Durchlaufzeiten, weniger Fehler, "
+                            "nachvollziehbare Abläufe.\n".encode()).decode()
+
+    async def lauf(anonym: bool, ausblenden: bool, folien: bool = False):
         karten, chips, texte = [], [], []
         async with websockets.connect("wss://127.0.0.1/ws", ssl=ktx, max_size=None) as ws:
             await ws.send(json.dumps({
                 "type": "task", "token": token, "lang": "de", "bestaetigung": True, "anonym": anonym,
                 "session_id": "live-anon-" + secrets.token_hex(6),
-                "text": "Erstelle aus der angehängten Meldung eine Word-Datei meldung.docx, die den Text der "
+                "text": "Erstelle aus der angehängten Notiz eine PowerPoint-Präsentation mit 3 Folien, Dateiname "
+                        "live_anon_vorteile.pptx. Sonst nichts." if folien else
+                        "Erstelle aus der angehängten Meldung eine Word-Datei meldung.docx, die den Text der "
                         "Meldung vollständig und wörtlich enthält, auch den Namen. Sonst nichts.",
-                "attachments": [{"name": "meldung.txt", "mime_type": "text/plain", "data": inhalt}]}))
+                "attachments": [{"name": "meldung.txt", "mime_type": "text/plain",
+                                 "data": ohne if folien else inhalt}]}))
             ende = time.monotonic() + 200
             while time.monotonic() < ende:
                 try:
@@ -184,7 +190,7 @@ async def chat(token: str):
                     ist = m.get("werkzeug") == "datei_export"
                     await ws.send(json.dumps({"type": "bestaetigung_antwort", "id": m["id"], "erlaubt": True,
                                               "token": token, **({"ausblenden": True} if ist and ausblenden else {})}))
-                chips += re.findall(r"/api/documents/[\w.\-/%]+\.docx", json.dumps(m))
+                chips += re.findall(r"/api/documents/[\w.\-/%]+\.(?:docx|pptx)", json.dumps(m))
                 texte.append(str(m.get("message") or "")[:160])
                 if m.get("type") == "error" or "Aufgabe abgeschlossen" in texte[-1]:
                     break
@@ -203,9 +209,57 @@ async def chat(token: str):
     check("Mustermann" not in datei(c1) and "apierstau" in datei(c1), "anonymisiert gewaehlt: Datei ohne Namen", datei(c1))
     check(len(ex[1]) >= 1 and "Mustermann" in datei(c2), "Klartext gewaehlt: Name steht darin", datei(c2))
     check(not ex[2] and "Mustermann" in datei(c3), "Schalter aus: keine Karte, Klartext", (len(ex[2]), datei(c3)))
+    # Betreiber 2026-12-23: ohne etwas Anonymisiertes keine Frage. Zweimal, das Modell schreibt je anders.
+    for k4, c4, t4 in await asyncio.gather(lauf(True, True, True), lauf(True, True, True)):
+        if not c4:
+            print("ABBRUCH: Lauf ohne PowerPoint", t4[-4:]); sys.exit(2)
+        check(not [k for k in k4 if k.get("werkzeug") == "datei_export"],
+              "Unterlage ohne Personen, Schalter an: PowerPoint ohne Frage", k4)
+
+
+async def email(token: str):
+    """Karte vor dem Versand: Wahl nur, wenn vorher etwas anonymisiert wurde. JEDE Karte
+    wird abgelehnt, es geht keine Mail hinaus."""
+    import websockets
+    print("[email]")
+    ktx = ssl._create_unverified_context()
+
+    async def lauf(inhalt: str):
+        karten, texte = [], []
+        async with websockets.connect("wss://127.0.0.1/ws", ssl=ktx, max_size=None) as ws:
+            await ws.send(json.dumps({
+                "type": "task", "token": token, "lang": "de", "bestaetigung": True, "anonym": True,
+                "session_id": "live-anon-" + secrets.token_hex(6),
+                "text": "Sende die angehängte Notiz wörtlich als E-Mail an probe@beispiel.de, Betreff Notiz. "
+                        "Nichts weiter nachfragen.",
+                "attachments": [{"name": "notiz.txt", "mime_type": "text/plain",
+                                 "data": base64.b64encode(inhalt.encode()).decode()}]}))
+            ende = time.monotonic() + 150
+            while time.monotonic() < ende:
+                try:
+                    m = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                except asyncio.TimeoutError:
+                    continue
+                if m.get("type") == "bestaetigung_anfrage":
+                    karten.append(m)
+                    await ws.send(json.dumps({"type": "bestaetigung_antwort", "id": m["id"], "erlaubt": False,
+                                              "token": token}))
+                texte.append(str(m.get("message") or "")[:160])
+                if m.get("type") == "error" or "Aufgabe abgeschlossen" in texte[-1]:
+                    break
+        return [k for k in karten if str(k.get("werkzeug")).startswith("email_")], [x for x in texte if x]
+    (k1, t1), (k2, t2) = await asyncio.gather(
+        lauf(f"Stoerungsmeldung\n{SATZ}\n"),
+        lauf("Vorteile der Automatisierung: kürzere Durchlaufzeiten, weniger Fehler.\n"))
+    if not (k1 and k2):
+        print("ABBRUCH: ein Lauf ohne E-Mail-Karte", len(k1), len(k2), t1[-4:], t2[-4:]); sys.exit(2)
+    check("PERSON" in (k1[0].get("datenschutz") or {}).get("arten", {}), "Notiz mit Namen: Karte mit Wahl",
+          k1[0].get("datenschutz"))
+    check("datenschutz" not in k2[0], "Notiz ohne Personen: gewöhnliche Karte ohne Wahl", k2[0].get("datenschutz"))
 
 
 async def main():
+    # "email=<benutzer>": Konto mit hinterlegtem Postfach
     teile = sys.argv[1:] or ["dateien", "wissen", "pdf", "chat"]
     from backend import anonymisierer as A
     if not A.skill_aktiv() or not (await A.faehigkeiten()).get("presidio"):
@@ -221,6 +275,10 @@ async def main():
             await pdf(token)
         if "chat" in teile:
             await chat(token)
+    for teil in teile:
+        if teil.startswith("email="):
+            from backend import main as M
+            await email(M.generate_token(teil.split("=", 1)[1]))
     print(f"\n{OK} OK, {FAIL} FAIL", flush=True)
 
 asyncio.run(main())

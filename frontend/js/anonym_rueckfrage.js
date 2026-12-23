@@ -126,7 +126,7 @@
         return { gruppen: gruppen, koepfe: koepfe };
     }
 
-    /** Vor dem Druck. ``u``: {token, anonym, sensibel, titel, getippt, dokument}.
+    /** Vor dem Druck. ``u``: {token, anonym, sensibel, titel, getippt, dokument, verborgen}.
      *  Ergebnis {ok, titel, hinweis}; ok=false = kein Dokument herausgeben. */
     async function exportSchuetzen(wurzel, u) {
         var nein = { ok: false, hinweis: T('anon.pdf_nicht', 'Das PDF wurde nicht erstellt: Die vorgeschriebene Anonymisierung ist gerade nicht möglich.') };
@@ -138,7 +138,9 @@
                 body: JSON.stringify({
                     gruppen: st.gruppen.map(function (g) { return g.map(function (n) { return n.nodeValue; }); }).concat([[u.titel || '']]),
                     koepfe: st.koepfe.concat(['']),
-                    getippt: u.getippt || '', anonym: u.anonym, sensibel: !!u.sensibel
+                    getippt: u.getippt || '', anonym: u.anonym, sensibel: !!u.sensibel,
+                    // false = in keiner Antwort wurde etwas anonymisiert: keine Frage
+                    verborgen: u.verborgen === false ? false : null
                 })
             });
             status = r.status;

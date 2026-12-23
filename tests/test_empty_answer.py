@@ -140,7 +140,7 @@ pruefe("_lastWsMsgAt = Date.now();" in CHAT[CHAT.find("ws.onmessage"):CHAT.find(
        "JEDE Server-Nachricht setzt die Frist zurueck")
 pruefe("function _persistBotAnswer(" in CHAT,
        "Teiltext-Sicherung ist herausgezogen und wird von beiden Wegen genutzt")
-pruefe(CHAT.count("_persistBotAnswer()") >= 2,
+pruefe(CHAT.count("_persistBotAnswer(") >= 3,
        "…aus 'finished' UND aus _releaseRun aufgerufen")
 
 I18N = (ROOT / "frontend" / "js" / "i18n.js").read_text()

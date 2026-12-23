@@ -441,6 +441,8 @@ async def _entwurf_anonym(kwargs, felder: dict, anh: list) -> tuple:
     if modus == "aus" or (modus == "frage" and not anonymisierer.ziel_rueckfrage("email")):
         return felder, anh
     an = " ".join(str(kwargs.get(f) or "") for f in ("an", "cc"))
+    if modus == "frage" and not anonym_ausgang.etwas_verborgen(an):
+        return felder, anh
     neu, arten = await anonym_ausgang.text_schuetzen(felder, an)
     if modus == "frage":
         mehr, offen = await anonym_export.anhaenge_pruefen(kwargs.get("anhaenge"), _wer(), an)

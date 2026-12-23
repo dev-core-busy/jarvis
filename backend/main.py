@@ -16447,7 +16447,8 @@ async def anonymisierer_export(request: Request, user: str = Depends(require_aut
     try:
         erg = await _ae.verlauf_schuetzen(
             gruppen, koepfe, str(body.get("getippt") or ""), user,
-            _anon_wunsch(body), body.get("sensibel") is True)
+            _anon_wunsch(body), body.get("sensibel") is True,
+            False if body.get("verborgen") is False else None)
     except (_anon.AnonymFehler, _ae.Unpruefbar) as e:
         print(f"[Anonymisierer] Chat-PDF nicht pruefbar: {type(e).__name__}", flush=True)
         pflicht = _anon.entscheiden(None)["gesperrt"]
@@ -32043,20 +32044,26 @@ async def wissen_destillat_lauf(request: Request, user: str = Depends(require_au
     # "pro Datei getrennt": jede Quelldatei bekommt ihr eigenes Destillat.
     je_datei = bool(body.get("je_datei"))
 
+    from backend import anonymisierer as _anon
     try:
         _wd.drossel_pruefen(user)
-        if je_datei:
-            # EIN Blockbudget fuer den ganzen Lauf, Kappung wird gemeldet
-            # (siehe wissen_destillat.destilliere_je_datei).
-            return JSONResponse({"ok": True, **await _wd.destilliere_je_datei(
-                text, prompt, gruppen_prompt)})
-        ergebnis = await _wd.destilliere(text, prompt, gruppen_prompt)
+        # EIN Lauf des Anonymisierers um alle Bloecke: er weiss danach, ob aus der
+        # Quelle etwas verborgen wurde (sonst fragt der Weg nach Confluence nicht).
+        with _anon.lauf(benutzer=user, kanal="destillat") as _lf:
+            if je_datei:
+                # EIN Blockbudget fuer den ganzen Lauf, Kappung wird gemeldet
+                # (siehe wissen_destillat.destilliere_je_datei).
+                ergebnis = {**await _wd.destilliere_je_datei(text, prompt, gruppen_prompt)}
+            else:
+                ergebnis = {**await _wd.destilliere(text, prompt, gruppen_prompt), "je_datei": False}
+            ergebnis["verborgen"] = bool(_lf.tresor.luecken) or any(
+                wert in text for wert, _art in list(_lf.tresor.zuordnung.values()))
     except _wd.DestillatFehler as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     except Exception as e:  # noqa: BLE001
         from backend.llm import scrub_secrets
         return JSONResponse({"error": scrub_secrets(str(e))}, status_code=500)
-    return JSONResponse({"ok": True, **ergebnis, "je_datei": False})
+    return JSONResponse({"ok": True, **ergebnis})
 
 
 @app.post("/api/wissen/destillat/uebernehmen")
@@ -32204,7 +32211,10 @@ async def wissen_destillat_confluence(request: Request,
     _anon_pflicht = _anon.skill_aktiv() and _anon.einstellungen()["pflicht"]
     if _anon_pflicht:
         _anon_wahl = "ausblenden"
-    if _anon.ziel_rueckfrage("confluence") and _anon_wahl not in ("ausblenden", "klartext"):
+    # ``verborgen: false`` meldet die Oberflaeche aus dem Destillatlauf: nichts
+    # anonymisiert, also nichts zu entscheiden (Betreiber 2026-12-23).
+    if (_anon.ziel_rueckfrage("confluence") and _anon_wahl not in ("ausblenden", "klartext")
+            and body.get("verborgen") is not False):
         _anon_arten = await _anon.pruefen({"titel": titel, "text": markdown})
         if _anon_arten:
             return JSONResponse({"ok": False, "anonym_rueckfrage": {"arten": _anon_arten},

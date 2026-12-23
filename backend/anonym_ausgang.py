@@ -12,7 +12,10 @@ WANN (``modus``)
 * ``immer``: "Anonymisierung vorschreiben" ist an – niemand kann waehlen – ODER
   der Lauf hat keine Oberflaeche (Zeitplan, Mail-Regel): dort ist niemand da,
   den man fragen koennte.
-* ``frage``: nicht vorgeschrieben, Chat-Schalter an – Karte mit Wahl.
+* ``frage``: nicht vorgeschrieben, Chat-Schalter an – Karte mit Wahl,
+  aber nur, wenn im Gespraech etwas verborgen wurde (``etwas_verborgen``,
+  Betreiber 2026-12-23: gilt fuer JEDE Rueckfrage – Dateien, E-Mail, Jira,
+  Chat als PDF, Destillat nach Confluence).
 * ``aus``: nicht vorgeschrieben, Chat-Schalter aus – Klartext, ohne Rueckfrage.
 Short Tracks haben weder Karte noch Schalter: dort entscheidet die Vorgabe des
 Administrators fuer den Chat (an = immer, aus = Klartext).
@@ -91,6 +94,23 @@ def modus() -> str:
 def nichts_eingelesen() -> bool:
     from backend import agent
     return not agent.eingelesen_im_gespraech()
+
+
+def etwas_verborgen(empfaenger: str = "") -> bool:
+    """Wurde in diesem Gespraech vor dem Modell etwas anonymisiert, das der
+    Benutzer nicht selbst getippt hat? Der Verlauf geht bei jedem Auftrag erneut
+    durch die Maskierung, der Vault des Laufs deckt also auch Frueheres ab.
+
+    WARUM (ECHT 2026-12-23): die Frage nach einer Praesentation kam, obwohl
+    nichts anonymisiert war – die Pruefung der fertigen Datei hielt Feldnamen der
+    Vorlage und eine Ueberschrift fuer Personen. Ohne Lauf oder mit
+    ausgefallener Erkennung ist "nichts" keine Messung: dann ja."""
+    lf = anonymisierer.aktueller()
+    if lf is None or lf.tresor.luecken:
+        return True
+    behalten = behalten_regel(empfaenger)
+    return any(art == anonymisierer.GEHEIM or not behalten(wert, 0, len(wert), art)
+               for wert, art in list(lf.tresor.zuordnung.values()))
 
 
 def _worte(text: str) -> set:

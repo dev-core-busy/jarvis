@@ -58,6 +58,7 @@
     let _lastBotResp  = '';        // letzte vollständige Bot-Antwort
     let _lastBotCol   = null;      // .msg-col des letzten Bot-Bubbles
     let _lastStats    = '';        // Statistik-Text des letzten Bot-Bubbles
+    let _lastAnon     = false;     // Wurde fuer die laufende Antwort etwas anonymisiert?
     // Sitzung, in der die AKTUELL laufende Anfrage gestellt wurde. Antworten werden
     // immer DORTHIN geroutet – auch wenn der Benutzer waehrenddessen den Verlauf
     // wechselt (dann: Chunks puffern statt anzeigen, am Ende remote persistieren).
@@ -1213,6 +1214,7 @@
         _lastBotResp = '';
         _lastBotCol  = null;
         _lastStats   = '';
+        _lastAnon    = false;
 
         const userBubble = addBubble(finalText, 'user', null, _activeAgentId);
         if (_pendingAttachments.length > 0) {
@@ -1340,6 +1342,8 @@
 
             // Anonymisierer: verborgene/wieder eingesetzte Angaben der Antwort
             case 'anonym_bericht':
+                // Ausgefallene Erkennung zaehlt mit: dann ist "nichts" keine Messung.
+                _lastAnon = Number(msg.verborgen || 0) > 0 || (msg.luecken || []).length > 0;
                 if (window.JarvisAnonym) window.JarvisAnonym.markieren(currentBotBubble, _lastBotCol, msg);
                 break;
 
@@ -1509,7 +1513,7 @@
             if (toSpeak) speak(toSpeak);
             // Antwort-Routing: IMMER in die Sitzung schreiben, in der die Frage
             // gestellt wurde – nicht in den gerade geoeffneten Verlauf.
-            const _isRemote = _persistBotAnswer();
+            const _isRemote = _persistBotAnswer(true);
             if (_lastBotCol && _lastBotResp && !_isRemote) {
                 _appendFeedbackRow(_lastBotCol, _lastUserMsg, _lastBotResp);
                 _lastBotCol = null;
@@ -1744,8 +1748,10 @@
         const getippt = Array.from(messagesEl.querySelectorAll('.msg-row.user'))
             .map(r => (r.dataset && r.dataset.rawText) || (r.querySelector('.msg-bubble') || {}).textContent || '')
             .join('\n');
+        const antworten = _chatHistory.filter(m => m && m.role === 'bot');
         return window.JarvisAnonymText.exportSchuetzen(wurzel, {
             token, titel, dokument, getippt,
+            verborgen: antworten.length && antworten.every(m => m.anon === false) ? false : null,
             anonym: window.JarvisAnonym ? window.JarvisAnonym.wert() : null,
             sensibel: _istSensibel(_activeSid),
         });
@@ -2158,6 +2164,7 @@
         _lastBotResp = '';
         _lastBotCol  = null;
         _lastStats   = '';
+        _lastAnon    = false;
         _runSid = _activeSid;   // Ursprungs-Sitzung dieser Anfrage merken (Antwort-Routing)
         wsSend(_auswahlMitgeben({
             type: 'task',
@@ -2216,13 +2223,15 @@
      * nicht verloren gehen (er steht sichtbar im Fenster, wuerde beim naechsten
      * Laden aber fehlen). Rueckgabe: true, wenn die Antwort in eine ANDERE
      * Sitzung ging (dann keine Feedback-Zeile im aktuellen Fenster). */
-    function _persistBotAnswer() {
+    function _persistBotAnswer(fertig) {
         const _origin = _runSid;
         _runSid = null;
         const _isRemote = !!(_origin && _origin !== _activeSid);
         if (_lastBotResp) {
             const entry = { role: 'bot', text: _lastBotResp, time: timeStr(),
                             date: _currentDateStr(), stats: _lastStats, ts: Date.now() };
+            // Nur nach geordnetem Ende bekannt: der Bericht kommt unmittelbar davor.
+            if (fertig) entry.anon = _lastAnon;
             if (_isRemote) {
                 _appendToSessionTranscript(_origin, entry);
             } else {

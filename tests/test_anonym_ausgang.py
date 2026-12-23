@@ -686,14 +686,50 @@ e = datei("neu.txt", b"Anna Schulz rief gestern an")
 check(e.status == "unpruefbar", "Namenserkennung aus: unpruefbar, nicht still durch", e.status)
 HELFER.fehler = None
 
+# Technische Namen der Vorlage sind keine Personen (ECHT 2026-12-23: zehn Funde in
+# einer Praesentation ohne eine einzige Person). Das Modell der Namenserkennung ist
+# hier eine Attrappe, die genau diese Fehlgriffe macht.
+_echte_namen = NAMEN
+NAMEN = _echte_namen + ("Title Placeholder", "Akzentstrich", "Steve Canny", "Picture Placeholder")
+from pptx import Presentation as _Prs  # noqa: E402
+A._ERKANNT.clear()      # fruehere Abschnitte haben "Steve Canny" als "keine Person" gemerkt
+
+
+def folie(form="Title Placeholder 1", autor="Steve Canny"):
+    prs = _Prs()
+    f = prs.slides.add_slide(prs.slide_layouts[5])
+    f.shapes.title.text = "Vorteile"
+    f.shapes.title.name = form
+    prs.slide_layouts[0].placeholders[0].name = "Akzentstrich"
+    prs.core_properties.last_modified_by = autor
+    b = io.BytesIO()
+    prs.save(b)
+    return b.getvalue()
+
+
+e = datei("neu.pptx", folie())
+check(e.status == "sauber", "Formnamen der Vorlage und Bibliotheksautor: keine Personen", (e.status, e.arten))
+e = datei("neu.pptx", folie("Picture Anna Schulz"))
+check(e.status == "ersetzt" and "Anna Schulz" not in innen(e.daten),
+      "echter Name im Formnamen wird weiter ersetzt", (e.status, e.arten))
+e = datei("neu.pptx", folie(autor="Anna Schulz"))
+check(e.status == "ersetzt", "echter Name als Bearbeiter wird weiter ersetzt", (e.status, e.arten))
+NAMEN = _echte_namen
+
 # ════════════════════════════════════════════════════════════════════════════
 print("[5] Auslieferung")
 
 
-def liefern(name="b.txt", inhalt=b"Anna Schulz rief an", zweite=False, **kw):
+def liefern(name="b.txt", inhalt=b"Anna Schulz rief an", zweite=False, verborgen="Dora Klein", art="PERSON",
+            luecke=False, **kw):
+    """``verborgen``: was in diesem Gespraech vor dem Modell anonymisiert wurde."""
     with tempfile.TemporaryDirectory() as tmp:
         async def tun():
-            with Gespraech(**kw):
+            with Gespraech(**kw) as lf:
+                if verborgen:
+                    lf.tresor.platzhalter(verborgen, art)
+                if luecke:
+                    lf.tresor.luecken.add("namen")
                 raus = []
                 for i in range(2 if zweite else 1):
                     p = Path(tmp) / f"{i}__{name}"
@@ -732,6 +768,28 @@ k = Kanal()
 (h, inhalt), = liefern(kanal=k.k, eingelesen=False, verlauf=[])
 check(b"Anna Schulz" in inhalt and not k.karten, "nichts eingelesen: unveraendert, keine Karte")
 
+# Betreiber 2026-12-23: "wurde nichts anonymisiert, sollte die Frage auch nicht kommen"
+k = Kanal()
+(h, inhalt), = liefern(kanal=k.k, verborgen="")
+check(h.freigegeben and b"Anna Schulz" in inhalt and not k.karten, "nichts anonymisiert: keine Frage", k.karten)
+k = Kanal()
+(h, inhalt), = liefern("b.mp3", b"ID3\x00" + bytes(range(256)), kanal=k.k, verborgen="")
+check(h.freigegeben and inhalt is not None and not k.karten, "nichts anonymisiert, unpruefbar: keine Frage", k.karten)
+k = Kanal()
+liefern(kanal=k.k, verborgen="Dora Klein", text="Schreib etwas ueber Dora Klein")
+check(not k.karten, "nur selbst Getipptes verborgen: keine Frage", k.karten)
+k = Kanal()
+liefern(kanal=k.k, verborgen="geheim123", art=A.GEHEIM, text="Kennwort geheim123")
+check(len(k.karten) == 1, "Geheimnis verborgen: Frage, auch wenn es getippt war", k.karten)
+k = Kanal()
+liefern(kanal=k.k, verborgen="", luecke=True)
+check(len(k.karten) == 1, "Erkennung im Lauf ausgefallen: 'nichts' gilt nicht, Frage bleibt", k.karten)
+skill(pflicht=True)
+k = Kanal()
+(h, inhalt), = liefern(kanal=k.k, verborgen="")
+check(b"Schulz" not in inhalt and not k.karten, "vorgeschrieben: ersetzt, auch wenn vorher nichts verborgen war", inhalt)
+skill()
+
 # Schon Geliefertes und Aelteres (DEV 2026-12-22: das Original beim Benutzer
 # wurde von einer spaeteren Antwort ueberschrieben).
 from backend import documents as DOK  # noqa: E402
@@ -755,7 +813,8 @@ def nochmal(vermerkt: bool, danach: bytes = b"", **kw):
             time.sleep(0.12)
 
             async def tun():
-                with Gespraech(**kw):
+                with Gespraech(**kw) as lf:
+                    lf.tresor.platzhalter("Dora Klein", "PERSON")
                     return await EX.ausliefern(p, "b.txt")
             h = lauf(tun())
             return h, p.read_bytes() if p.exists() else None, {
@@ -873,12 +932,14 @@ check(_NAMEN == [], "Positivkontrolle: Namen und mögliche Nachnamen bleiben Per
 print("[6] E-Mail")
 
 
-def mail(kanal=None, args=None, werkzeug="email_senden", **kw):
+def mail(kanal=None, args=None, werkzeug="email_senden", verborgen="Dora Klein", **kw):
     a = args or {"an": "kunde@beispiel.de", "betreff": "Fall Anna Schulz", "text": "Bernd Vogt meldet sich."}
     ex = dict(a)
 
     async def tun():
-        with Gespraech(kanal=kanal.k if kanal else None, **kw):
+        with Gespraech(kanal=kanal.k if kanal else None, **kw) as lf:
+            if verborgen:
+                lf.tresor.platzhalter(verborgen, "PERSON")
             m = wirkung.auftrag_cv.set(wirkung.Auftrag("probe", True))
             try:
                 return await wirkung.freigabe(werkzeug, a, wirkung.AUSSEN, ex)
@@ -920,6 +981,127 @@ k = Kanal()
 r, ex = mail(k, {"mail_id": "1", "an": "a@beispiel.de", "text": "zur Info"}, "email_weiterleiten")
 check(k.karten[0].get("datenschutz", {}).get("unveraendert") == ["weitergeleitet"],
       "Weiterleitung ohne Fund im Vorwort: Karte nennt das Original", k.karten)
+
+
+# Betreiber 2026-12-23: auch bei E-Mail und Jira nur fragen, wenn vorher anonymisiert wurde.
+def karte_ohne(werkzeug="email_senden", args=None, **kw):
+    k = Kanal(ausblenden=False)
+    r, ex = mail(k, args, werkzeug, **kw)
+    return r is None and len(k.karten) == 1, k.karten and "datenschutz" in k.karten[0], ex
+
+
+gesendet, wahl, ex = karte_ohne()
+check(gesendet and wahl and "Anna Schulz" in ex["betreff"], "Positivkontrolle: etwas anonymisiert, Karte mit Wahl", ex)
+gesendet, wahl, ex = karte_ohne(verborgen="")
+check(gesendet and not wahl and "Anna Schulz" in ex["betreff"] and "_anonym" not in ex,
+      "E-Mail, nichts anonymisiert: gewoehnliche Karte ohne Wahl", ex)
+gesendet, wahl, ex = karte_ohne(verborgen="Kunde Beispiel", args={
+    "an": "kunde.beispiel@firma.local", "betreff": "Fall Anna Schulz", "text": "x"})
+check(gesendet and not wahl, "nur der Empfaenger war verborgen: keine Wahl", ex)
+gesendet, wahl, ex = karte_ohne("email_weiterleiten", {"mail_id": "1", "an": "a@beispiel.de", "text": "zur Info"},
+                                verborgen="")
+check(gesendet and not wahl, "Weiterleitung, nichts anonymisiert: keine Wahl", ex)
+JIRA = {"key": "PRJA-1", "body": "Anna Schulz meldet sich"}
+gesendet, wahl, ex = karte_ohne("jira_add_comment", JIRA)
+check(gesendet and wahl, "Jira, etwas anonymisiert: Karte mit Wahl")
+gesendet, wahl, ex = karte_ohne("jira_add_comment", JIRA, verborgen="")
+check(gesendet and not wahl and "Anna Schulz" in ex["body"], "Jira, nichts anonymisiert: keine Wahl", ex)
+_r, ex = mail(None, JIRA, "jira_add_comment", oberflaeche=False, verborgen="")
+check("Anna Schulz" not in ex["body"], "Jira ohne Oberflaeche: weiter ausgeblendet", ex)
+skill(pflicht=True)
+for wz, a in (("email_senden", None), ("jira_add_comment", JIRA)):
+    k = Kanal(ausblenden=False)
+    _r, ex = mail(k, a, wz, verborgen="")
+    check("Schulz" not in json.dumps(ex, ensure_ascii=False), f"vorgeschrieben, {wz}: ersetzt auch ohne Vorgeschichte", ex)
+skill()
+
+import skills.email.main as SM  # noqa: E402
+
+
+def entwurf(verborgen):
+    k, alt = Kanal(ausblenden=True), SM._wer
+    SM._wer = lambda: "max.muster"
+
+    async def tun():
+        with Gespraech(kanal=k.k) as lf:
+            if verborgen:
+                lf.tresor.platzhalter(verborgen, "PERSON")
+            return await SM._entwurf_anonym({"an": "kunde@beispiel.de"}, {"betreff": "x", "text": "Anna Schulz"}, [])
+    try:
+        return lauf(tun())[0]["text"], len(k.karten)
+    finally:
+        SM._wer = alt
+
+
+check(entwurf("Dora Klein") == ("«PERSON_1»", 1), "Entwurf, etwas anonymisiert: Frage", entwurf("Dora Klein"))
+check(entwurf("") == ("Anna Schulz", 0), "Entwurf, nichts anonymisiert: keine Frage", entwurf(""))
+
+
+# Destillat: der Lauf meldet, ob aus der Quelle etwas verborgen wurde, der Weg nach
+# Confluence fragt nur dann. Beide Endpunkte aus main.py ausgefuehrt.
+def endpunkt(name, rumpf, **welt):
+    baum = ast.parse((ROOT / "backend" / "main.py").read_text(encoding="utf-8"))
+    fn = next((n for n in baum.body if isinstance(n, ast.AsyncFunctionDef) and n.name == name), None)
+    if fn is None:
+        print(f"ABBRUCH: {name} fehlt in main.py"); sys.exit(2)
+    fn.decorator_list = []
+
+    class Antwort:
+        def __init__(self, inhalt, status_code=200):
+            self.inhalt, self.status = inhalt, status_code
+
+    class Anfrage:
+        async def json(self):
+            return rumpf
+
+    async def rumpf_lesen(_r, *_a):
+        return rumpf
+    raum = {"Request": object, "Depends": lambda *_a: None, "require_auth": None, "JSONResponse": Antwort,
+            "_destillat_erlaubt": lambda _u: True, "_skill_active": lambda _s: True,
+            "_json_objekt": rumpf_lesen, "asyncio": asyncio, **welt}
+    exec(compile(ast.Module([fn], []), name, "exec"), raum)  # noqa: S102
+    return lauf(raum[name](Anfrage(), "max.muster"))
+
+
+from backend import wissen_destillat as WD  # noqa: E402
+
+
+def destillat(quelle, verbirgt, luecke=False):
+    alt = WD.destilliere, WD.drossel_pruefen
+
+    async def attrappe(*_a):
+        lf = A.aktueller()
+        if lf is not None and verbirgt:
+            lf.sensibel = True
+            lf.tresor.platzhalter(verbirgt, "PERSON")
+        if lf is not None and luecke:
+            lf.tresor.luecken.add("namen")
+        return {"markdown": "# x"}
+    WD.destilliere, WD.drossel_pruefen = attrappe, lambda _u: None
+    try:
+        return endpunkt("wissen_destillat_lauf", {"text": quelle}).inhalt.get("verborgen")
+    finally:
+        WD.destilliere, WD.drossel_pruefen = alt
+
+
+check(destillat("Anna Schulz rief an", "Anna Schulz") is True, "Destillat: Name aus der Quelle verborgen")
+check(destillat("Papierstau", "") is False, "Destillat: nichts verborgen")
+check(destillat("Papierstau", "Glaube") is False, "Destillat: Fehlgriff im Prompt zaehlt nicht")
+check(destillat("Papierstau", "", luecke=True) is True, "Destillat: ausgefallene Erkennung zaehlt nicht als nichts")
+CFA = types.ModuleType("backend.confluence_accounts")
+CFA.aufloesen = lambda _u: {"client": type("C", (), {"configured": False})(), "quelle": "x"}
+import backend as _bk  # noqa: E402
+sys.modules["backend.confluence_accounts"] = CFA
+_bk.confluence_accounts = CFA
+
+
+def nach_confluence(**mehr):
+    return endpunkt("wissen_destillat_confluence", {
+        "markdown": "Anna Schulz rief an", "space": "S", "titel": "T", **mehr}).status
+
+
+check(nach_confluence() == 409 and nach_confluence(verborgen=None) == 409, "Confluence: unbekannt = Frage wie bisher")
+check(nach_confluence(verborgen=False) != 409, "Confluence, nichts anonymisiert: keine Frage", nach_confluence(verborgen=False))
 
 
 async def absturz():
@@ -964,7 +1146,9 @@ check([len(g) for g in e["gruppen"]] == [len(g) for g in GR] and e["gruppen"][0]
       "Aufteilung der Stuecke bleibt", e)
 check(e["gruppen"][1] == ["Bernd Vogt fragt"], "selbst Getipptes bleibt", e)
 check(pdf(False) == {"modus": "aus"}, "Schalter aus: nichts zu tun")
+check(pdf(True, verborgen=False) == {"modus": "aus"}, "Chat-PDF, nichts anonymisiert: keine Frage")
 skill(pflicht=True)
+check(pdf(True, verborgen=False)["modus"] == "immer", "Chat-PDF, vorgeschrieben: ersetzt trotzdem")
 check(pdf(False)["modus"] == "immer", "vorgeschrieben schlaegt den Schalter")
 skill(enabled=False)
 check(pdf(True) == {"modus": "aus"}, "Skill aus")

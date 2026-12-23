@@ -34,6 +34,51 @@ JSDOM = ROOT / "node_modules" / "jsdom"
 
 # (Name, Datei relativ zur Wurzel, alt, neu, Waechter)
 PROBEN = [
+    ("Frage auch ohne Anonymisiertes", "backend/anonym_export.py",
+     "    if m == anonym_ausgang.FRAGE and not anonym_ausgang.etwas_verborgen():\n        return Hinweis(True)\n", "", "aus"),
+    ("vorgeschrieben: ohne Verborgenes ungeprueft hinaus", "backend/anonym_export.py",
+     "    if m == anonym_ausgang.FRAGE and not anonym", "    if not anonym", "aus"),
+    ("E-Mail: Wahl auch ohne Anonymisiertes", "backend/wirkung.py",
+     '    if modus == "frage" and not anonym_ausgang.etwas_verborgen(an):\n        return "aus", None\n', "", "aus"),
+    ("E-Mail: Empfaenger zaehlt als Anonymisiertes", "backend/wirkung.py", "etwas_verborgen(an)", "etwas_verborgen()", "aus"),
+    ("Jira: Wahl auch ohne Anonymisiertes", "backend/wirkung.py",
+     "if kanal_cv.get() is not None and not anonym_ausgang.etwas_verborgen():", "if False:", "aus"),
+    ("Jira ohne Oberflaeche: Klartext", "backend/wirkung.py",
+     "if kanal_cv.get() is not None and not anonym_ausgang", "if not anonym_ausgang", "aus"),
+    ("Entwurf: Frage auch ohne Anonymisiertes", "skills/email/main.py",
+     'if modus == "frage" and not anonym_ausgang.etwas_verborgen(an):', "if False:", "aus"),
+    ("Destillat: Fehlgriff im Prompt zaehlt", "backend/main.py", "                wert in text for wert, _art in", "                True for wert, _art in", "aus"),
+    ("Destillat: Luecke gilt als nichts", "backend/main.py", "bool(_lf.tresor.luecken) or any(", "any(", "aus"),
+    ("Confluence: Frage auch ohne Anonymisiertes", "backend/main.py",
+     '\n            and body.get("verborgen") is not False):', "):", "aus"),
+    ("Confluence: unbekannt gilt als nichts", "backend/main.py",
+     'and body.get("verborgen") is not False):', 'and body.get("verborgen")):', "aus"),
+    ("Chat-PDF: Meldung ignoriert", "backend/anonym_export.py",
+     ' or (verborgen is False and not z["gesperrt"])', "", "aus"),
+    ("Chat-PDF: Meldung hebt die Pflicht auf", "backend/anonym_export.py",
+     '(verborgen is False and not z["gesperrt"])', "verborgen is False", "aus"),
+    ("Chat-PDF: Meldung geht nicht hinaus", "frontend/js/anonym_rueckfrage.js",
+     "verborgen: u.verborgen === false ? false : null", "verborgen: null", "ui"),
+    ("Chat: Bericht setzt den Merker nicht", "frontend/js/chat.js",
+     "_lastAnon = Number(msg.verborgen || 0) > 0 ||", "_lastAnon = false &&", "ui"),
+    ("Chat: abgebrochener Lauf gilt als nichts", "frontend/js/chat.js",
+     "if (fertig) entry.anon", "entry.anon", "ui"),
+    ("Chat: eine saubere Antwort genuegt", "frontend/js/chat.js",
+     "antworten.every(m => m.anon === false)", "antworten.some(m => m.anon === false)", "ui"),
+    ("ausgefallene Erkennung gilt als nichts verborgen", "backend/anonym_ausgang.py",
+     "lf is None or lf.tresor.luecken:", "lf is None:", "aus"),
+    ("selbst Getipptes loest die Frage aus", "backend/anonym_ausgang.py",
+     "or not behalten(wert, 0, len(wert), art)", "or True", "aus"),
+    ("verborgenes Geheimnis zaehlt nicht", "backend/anonym_ausgang.py",
+     "any(art == anonymisierer.GEHEIM or not behalten", "any(not behalten", "aus"),
+    ("Formnamen gelten als Personen", "backend/anonym_export.py",
+     ' and not (a == "name" and _formname(el.get(a)))', "", "aus"),
+    ("Formnamen gar nicht geprueft", "backend/anonym_export.py",
+     '(a == "name" and _formname(el.get(a)))', '(a == "name")', "aus"),
+    ("Bibliotheksautor gilt als Person", "backend/anonym_export.py",
+     '                  "steve canny",', '                 ', "aus"),
+    ("Bearbeiter gar nicht geprueft", "backend/anonym_export.py",
+     " and el.text.strip().casefold() in _KEINE_AUTOREN)]", ")]", "aus"),
     ("Wissensexport: KI-Fakten ungeschuetzt", "backend/main.py",
      "                    ex = await _aw.entwurf(ex)\n", "", "wis"),
     ("Anhang im Auftrag zaehlt nicht als eingelesen", "backend/agent.py",
@@ -166,8 +211,8 @@ PROBEN = [
     ('Genitiv verworfen', 'backend/anonym_helfer.py',
      'or (w.endswith("s") and', 'or (False and', 'aus'),
     ('Chat-PDF: Schalter aus uebergangen', 'backend/anonym_export.py',
-     '    if not z["aktiv"] or not z["an"]:\n',
-     '    if not z["aktiv"]:\n', 'aus'),
+     'if not z["aktiv"] or not z["an"] or (verborgen',
+     'if not z["aktiv"] or (verborgen', 'aus'),
     ('Chat-PDF: Getipptes nicht beachtet', 'backend/anonym_export.py',
      'set({"text": getippt, "verlauf": None})',
      'set({"text": "", "verlauf": None})', 'aus'),
@@ -262,6 +307,8 @@ def lauf(wurzel: Path, art: str) -> tuple:
     treffer = re.findall(r"\d+ OK, (\d+) FAIL", r.stdout)
     bilanz = bool(treffer)
     fails = int(treffer[-1]) if treffer else 0
+    if wurzel.name == "basis" and r.returncode:     # sonst ist ein roter Basislauf nicht zu deuten
+        print("\n".join(z for z in r.stdout.splitlines() if "FAIL" in z)[:2000] or r.stderr[-1500:])
     return r.returncode, bilanz, fails
 
 

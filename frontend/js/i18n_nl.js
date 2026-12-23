@@ -6821,7 +6821,7 @@ _I18N.nl = {
     "anadm.faehig_gliner_fehlt": "Versterkte naamherkenning niet geïnstalleerd.",
     "anadm.faehig_fehler": "Herkenning niet te controleren: {e}",
     "anadm.ziele_h": "Jira, Confluence, e-mail en bestanden",
-    "anadm.ziele_hint": "Bevat iets dat naar Jira, Confluence of per e-mail naar buiten gaat herkende gegevens, dan vraagt {marke} eerst: geanonimiseerd, leesbaar of annuleren. Bij e-mails geldt dat voor onderwerp, tekst en bijlagen, bij gemaakte bestanden vóór het aanbieden. In e-mails en bestanden blijven gegevens leesbaar die de gebruiker zelf heeft getypt, net als ontvangers, aanhef en ondertekening. Is anonimisering verplicht, dan wordt zonder vraag vervangen. Een doorgestuurd bericht blijft ongewijzigd.",
+    "anadm.ziele_hint": "Is er in het gesprek iets geanonimiseerd en bevat iets dat naar Jira, Confluence of per e-mail naar buiten gaat herkende gegevens, dan vraagt {marke} eerst: geanonimiseerd, leesbaar of annuleren. Bij e-mails geldt dat voor onderwerp, tekst en bijlagen, bij gemaakte bestanden vóór het aanbieden. In e-mails en bestanden blijven gegevens leesbaar die de gebruiker zelf heeft getypt, net als ontvangers, aanhef en ondertekening. Is anonimisering verplicht, dan wordt zonder vraag vervangen. Een doorgestuurd bericht blijft ongewijzigd.",
     "anadm.jira": "Vragen vóór het schrijven naar Jira",
     "anadm.confluence": "Vragen vóór het schrijven naar Confluence",
     "anadm.email": "Vragen vóór het verzenden van e-mails",

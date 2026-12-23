@@ -1068,12 +1068,18 @@ async def _datenschutz_lage(name: str, exec_args: dict, benutzer: str) -> tuple:
                 return "immer", await anonymisierer.pruefen(_anonym_teil(name, exec_args)) or None
             except Exception:  # noqa: BLE001 - _ausblenden scheitert dann ebenso und weist ab
                 return "immer", {UNGEPRUEFT: 1}
+        # Wahl nur, wenn vorher etwas anonymisiert wurde (Betreiber 2026-12-23).
+        # Ohne Oberflaeche gibt es keine Wahl, dort wird weiter ausgeblendet.
+        if kanal_cv.get() is not None and not anonym_ausgang.etwas_verborgen():
+            return "aus", None
         arten = await datenschutz_pruefen(name, exec_args)
         return ("frage" if arten else "aus"), arten
     modus = anonym_ausgang.modus()
     if modus == "aus" or (modus == "frage" and not anonymisierer.ziel_rueckfrage(ziel)):
         return "aus", None
     an = _empfaenger(exec_args)
+    if modus == "frage" and not anonym_ausgang.etwas_verborgen(an):
+        return "aus", None
     try:
         _neu, arten = await anonym_ausgang.text_schuetzen(_anonym_teil(name, exec_args), an)
         if modus == "frage":

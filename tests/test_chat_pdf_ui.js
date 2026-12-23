@@ -400,6 +400,7 @@ abschnitt('4. chat.js: Kontextmenue-Eintrag in BEIDEN Zweigen');
     const prolog = 'var _selCtl = { startSelectionDelete: function(){} };\n'
         + 'var _sessions = [{ id: "s1", title: "Meine Sitzung" }];\n'
         + 'var _activeSid = "s1";\n'
+        + 'var _chatHistory = [];\n'
         + 'var _currentUser = "firma\\\\sven";\n'
         + 'function _editUserBubble(){}\n'
         + 'var token = "TOK123";\n'

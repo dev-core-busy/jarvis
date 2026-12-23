@@ -190,6 +190,7 @@ class _Schwaerzer:
 
 # Namen, die Programme als Autor eintragen.
 _KEINE_AUTOREN = {"openpyxl", "xlsxwriter", "python-docx", "python-pptx", "libreoffice", "jarvis",
+                  "steve canny",        # Autor von python-pptx, steht in dessen Standarddatei
                   "microsoft office user", "microsoft office", "autor", "author", "user", "unknown",
                   "unbekannt", "benutzer", "administrator", "admin", "windows user", "word", "excel"}
 
@@ -759,6 +760,22 @@ _KERN_FELDER = {"title", "subject", "description", "keywords", "category", "Comp
 _KERN_AUTOREN = {"creator", "lastModifiedBy", "Manager"}
 # Anmeldeform ("max.muster", "FIRMA\\max.muster"): die Namenserkennung liest sie nicht.
 _ANMELDEFORM = re.compile(r"(?:[\w.\-]+\\)?[^\W\d_]{2,}\.[^\W\d_]{2,}")
+# Namen, die Office und unsere Vorlagen Formen geben ("Title Placeholder 1"). Die
+# Namenserkennung hielt sie fuer Personen: jede Praesentation auf der Hausvorlage
+# galt als Datei mit neun Namen (ECHT 2026-12-23).
+_FORMWORTE = frozenset(
+    "title subtitle content text textbox date footer header slide number picture image chart table media "
+    "vertical placeholder rectangle rounded oval line arrow connector straight elbow group shape graphic frame "
+    "titel untertitel inhalt inhaltsplatzhalter textplatzhalter bildplatzhalter datumsplatzhalter "
+    "fußzeilenplatzhalter foliennummernplatzhalter platzhalter textfeld rechteck ellipse linie pfeil gerade "
+    "verbinder gruppe gruppieren grafik bild tabelle diagramm beschriftung akzentstrich".split())
+
+
+def _formname(text: str) -> bool:
+    worte = re.findall(r"[^\W\d_]+", (text or "").casefold())
+    return bool(worte) and _FORMWORTE.issuperset(worte)
+
+
 # Attribute, die eine Person nennen: Kommentare, Aenderungsverfolgung, Pivot.
 _AUTOR_ATTR = {"author", "refreshedBy", "userName"}
 _FORMELN = {"f", "formula", "formula1", "formula2", "definedName"}
@@ -851,7 +868,8 @@ async def _ooxml(daten: bytes, s: _Schwaerzer, tiefe: int) -> bytes:
     for name, wurzel in baeume.items():
         if name.startswith("docProps/"):
             gruppen += [[el] for el in wurzel.iter()
-                        if _ort(el) in _KERN_FELDER | _KERN_AUTOREN and el.text]
+                        if _ort(el) in _KERN_FELDER | _KERN_AUTOREN and el.text
+                        and not (_ort(el) in _KERN_AUTOREN and el.text.strip().casefold() in _KEINE_AUTOREN)]
             for el in wurzel.iter():
                 if _ort(el) in _KERN_AUTOREN and el.text and _ANMELDEFORM.fullmatch(el.text.strip()):
                     s.autor(el.text)
@@ -869,7 +887,8 @@ async def _ooxml(daten: bytes, s: _Schwaerzer, tiefe: int) -> bytes:
             elif ort in _KOPFFUSS and el.text:
                 kopfzeilen.append(el)
             elif ort in ("docPr", "cNvPr"):
-                attribute += [(el, a) for a in ("descr", "title", "name") if el.get(a)]
+                attribute += [(el, a) for a in ("descr", "title", "name")
+                               if el.get(a) and not (a == "name" and _formname(el.get(a)))]
             for a in el.attrib:
                 kurz = a.rsplit("}", 1)[-1]
                 if kurz in _AUTOR_ATTR or (
@@ -1274,16 +1293,18 @@ async def anhaenge_schuetzen(dateien: list, empfaenger: str = "") -> list:
 # ── Chat als PDF (entsteht im Browser) ─────────────────────────────────────
 
 async def verlauf_schuetzen(gruppen: list, koepfe: list, getippt: str, benutzer: str,
-                            anonym=None, sensibel: bool = False) -> dict:
+                            anonym=None, sensibel: bool = False, verborgen=None) -> dict:
     """Textstuecke eines Verlaufs fuer den PDF-Export im Browser.
 
     ``gruppen``: je Absatz/Zelle die Liste seiner Textstuecke, ``koepfe``: dazu
     der Spaltenkopf oder ``""``, ``getippt``: die Nachrichten des Benutzers
     (bleiben lesbar). ``anonym`` ist der Chat-Schalter; ob er gilt, entscheidet
-    ``entscheiden`` – vorgeschrieben schlaegt ihn."""
+    ``entscheiden`` – vorgeschrieben schlaegt ihn. ``verborgen`` meldet der
+    Chat: ``False`` = in keiner Antwort wurde etwas anonymisiert, dann keine
+    Frage; ``None`` = unbekannt (Verlauf von vor dem 2026-12-23)."""
     from backend import agent
     z = anonymisierer.entscheiden(anonym, sensibel)
-    if not z["aktiv"] or not z["an"]:
+    if not z["aktiv"] or not z["an"] or (verborgen is False and not z["gesperrt"]):
         return {"modus": anonym_ausgang.AUS}
     m1 = agent._benutzer_eingabe_cv.set({"text": getippt, "verlauf": None})
     m2 = agent._fremdtext_cv.set({"gruende": set(), "eingelesen": True})
@@ -1322,6 +1343,8 @@ async def ausliefern(pfad: Path, name: str, beginn: float | None = None) -> Hinw
     Aelteres ohne Vermerk geht als Kopie hinaus."""
     m = anonym_ausgang.modus()
     if m == anonym_ausgang.AUS or anonym_ausgang.nichts_eingelesen():
+        return Hinweis(True)
+    if m == anonym_ausgang.FRAGE and not anonym_ausgang.etwas_verborgen():
         return Hinweis(True)
     pfad = Path(pfad)
     from backend import documents

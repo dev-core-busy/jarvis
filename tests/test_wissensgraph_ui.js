@@ -239,6 +239,47 @@ async function main() {
         w.close();
     }
 
+    abschnitt('1b. Hilfe-Knopf zum Benutzerhandbuch');
+    {
+        // Beispieladressen; die echte steht nur im Branding des Servers.
+        const M = 'https://wiki.beispiel.de/spaces/X/pages/1/';
+        const faelle = [
+            { n: 'Handbuch hinterlegt', b: { active: true, manual_url: M + 'Benutzerhandbuch' }, soll: M + 'Benutzerhandbuch#Benutzerhandbuch-Wissensgraph' },
+            { n: 'Titel mit Leerzeichen, alte Marke', b: { active: true, manual_url: M + 'Mein+Handbuch/#alt' }, soll: M + 'Mein+Handbuch/#MeinHandbuch-Wissensgraph' },
+            { n: 'keine Adresse', b: { active: true, manual_url: '' }, soll: null },
+            { n: 'Branding aus, Handbuch hinterlegt', b: { active: false, manual_url: M + 'Benutzerhandbuch' }, soll: M + 'Benutzerhandbuch#Benutzerhandbuch-Wissensgraph' },
+            { n: 'Branding aus, keine Adresse', b: { active: false }, soll: null },
+            { n: 'Skript statt Adresse', b: { active: true, manual_url: 'javascript:alert(1)' }, soll: null },
+        ];
+        for (const f of faelle) {
+            const vc = new VirtualConsole(); vc.on('jsdomError', () => {});
+            const dom = new JSDOM(HTML, { url: 'https://localhost/wissensgraph', runScripts: 'outside-only', virtualConsole: vc });
+            const w = dom.window;
+            // Ein frueherer Stand im Browser darf den Knopf nicht stehen lassen.
+            w.localStorage.setItem('jarvis_branding_cache', JSON.stringify({ active: true, manual_url: M + 'Alt' }));
+            let geholt = 0;
+            w.fetch = (u) => { if (String(u) === '/api/branding') { geholt++; }
+                return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(f.b) }); };
+            w.eval(lies('frontend/js/i18n.js'));
+            w.eval(lies('frontend/js/branding.js'));
+            await warte(60);
+            const a = w.document.getElementById('wg-hilfe');
+            pruefe(geholt > 0 && !!a, '[' + f.n + '] Positivkontrolle: Branding geholt, Knopf vorhanden');
+            pruefe(!!a && a.classList.contains('hidden') === !f.soll && a.getAttribute('href') === f.soll,
+                   '[' + f.n + '] ' + (f.soll ? 'fuehrt auf den Absatz' : 'verborgen und ohne Ziel'), a && a.outerHTML);
+            if (f.soll && a) {
+                const m = w.document.getElementById('jv-max');
+                pruefe(a.nextElementSibling === m, 'steht unmittelbar links vom Maximieren-Knopf');
+                pruefe(a.target === '_blank' && /noopener/.test(a.rel), 'oeffnet in neuem Tab ohne Rueckgriff');
+            }
+            w.close();
+        }
+        pruefe(/"active": False, "manual_url": cfg\.get\("manual_url"/.test(lies('backend/main.py')),
+               'Server nennt das Handbuch auch bei ausgeschaltetem Branding');
+        pruefe(/\.jv-hilfe-btn\.hidden\s*\{\s*display:\s*none/.test(lies('frontend/css/theme.css')),
+               'verborgen schlaegt die Anzeige-Regel des Knopfs');
+    }
+
     abschnitt('2. Seite nach Rolle');
     {
         const s0 = baueSeite({ admin: false, zugang: { stufe: 'keine', gruppen: [], pflegen: false, steuern: false } });

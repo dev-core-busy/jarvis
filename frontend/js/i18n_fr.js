@@ -6335,6 +6335,8 @@ _I18N.fr = {
     "common.edit": "Modifier",
     "common.close": "Fermer",
     "common.maximize": "Agrandir",
+    "common.help": "Aide",
+    "common.help_tip": "Ouvrir le guide de l'utilisateur pour cette rubrique",
     "common.minimize": "Restaurer",
     "common.pw_show": "Afficher la saisie",
     "common.pw_show_stored": "Afficher le mot de passe",

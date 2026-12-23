@@ -436,6 +436,33 @@
         if (mSep) mSep.classList.toggle('hidden', !(manual && (infoShown || phone || email)));
     }
 
+    // Adresse eines Absatzes im Benutzerhandbuch. Confluence bildet die
+    // Sprungmarke aus Seitentitel (ohne Leerzeichen) und Ueberschrift; der Titel
+    // steht am Ende der Seitenadresse. Fuehrt der Link woanders hin (etwa auf ein
+    // PDF), bleibt die Marke wirkungslos und das Handbuch oeffnet am Anfang.
+    // Nur http(s): der Wert ist eine freie Eingabe im Branding.
+    function handbuchAdresse(roh, abschnitt) {
+        var u;
+        try { u = new URL(String(roh || '').trim()); } catch (e) { return ''; }
+        if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+        var titel = u.pathname.replace(/\/+$/, '').split('/').pop() || '';
+        try { titel = decodeURIComponent(titel); } catch (e) { /* roh lassen */ }
+        if (abschnitt) u.hash = titel.replace(/[+\s]/g, '') + '-' + abschnitt.replace(/\s/g, '');
+        return u.href;
+    }
+
+    // "Hilfe"-Knoepfe (`data-handbuch="<Ueberschrift>"`): sichtbar nur, wenn ein
+    // Handbuch hinterlegt ist – sonst fuehrten sie ins Leere. Unabhaengig davon,
+    // ob das Branding eingeschaltet ist.
+    function applyHandbuchHilfe(b) {
+        var roh = (b && b.manual_url) || '';
+        document.querySelectorAll('a[data-handbuch]').forEach(function (a) {
+            var ziel = handbuchAdresse(roh, a.getAttribute('data-handbuch'));
+            if (ziel) a.href = ziel; else a.removeAttribute('href');
+            a.classList.toggle('hidden', !ziel);
+        });
+    }
+
     // Assistenten-Name fuer die Begruessungen. Dieselbe Regel wie markeName():
     // eingetragener Name, sonst "Jarvis" – KEIN Rueckfall auf den Firmennamen
     // (Vorgabe des Nutzers 2026-11-02). Leer heisst hier "nichts ersetzen",
@@ -606,6 +633,7 @@
             .then(function (r) { return r.json(); })
             .then(function (b) {
                 try { localStorage.setItem(CACHE_KEY, JSON.stringify(b)); } catch (e) {}
+                applyHandbuchHilfe(b);
                 if (!b || !b.active) {
                     // Skill deaktiviert → Cache leeren UND angewandtes Branding
                     // vollstaendig zuruecksetzen (Standard-Jarvis-Design).

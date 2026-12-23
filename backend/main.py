@@ -16799,7 +16799,9 @@ async def get_branding():
     """
     enabled, cfg = _branding_state()
     if not enabled:
-        return JSONResponse({"active": False})
+        # Die Handbuch-Adresse gilt auch ohne Branding: die "Hilfe"-Knoepfe haben
+        # mit Farben und Logo nichts zu tun (DEV 2026-12-23: Knopf fehlte).
+        return JSONResponse({"active": False, "manual_url": cfg.get("manual_url", "")})
 
     ts = int(time.time())
     logo = _branding_logo_path("dark")

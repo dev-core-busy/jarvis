@@ -1672,6 +1672,14 @@ body.jv-breit [data-jv-breit] { max-width: none; }
     color: var(--text-secondary); width: 28px; height: 28px; border-radius: 8px;
     cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
     font-size: 16px; line-height: 1; padding: 0; flex-shrink: 0; font-family: inherit; }
+/* "Hilfe" links neben dem Maximieren-Knopf: gleiche Hoehe, gleicher Rahmen. */
+.jv-hilfe-btn { display: inline-flex; align-items: center; height: 28px; padding: 0 10px;
+    box-sizing: border-box; border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text-secondary); font-size: 13px; line-height: 1; text-decoration: none;
+    flex-shrink: 0; }
+.jv-hilfe-btn.hidden { display: none; }
+.jv-hilfe-btn:hover { border-color: var(--accent); color: var(--text-primary); }
+.jv-hilfe-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .jv-max-btn:hover { border-color: var(--accent); color: var(--text-primary); }
 /* Der gedrueckte Zustand ist am KNOPF zu sehen, nicht nur am Zeichen. */
 .jv-max-btn.active { border-color: var(--accent); color: var(--accent);

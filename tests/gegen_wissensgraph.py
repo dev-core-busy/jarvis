@@ -64,7 +64,8 @@ PORTALJS = "frontend/js/portal_seite.js"
 UEB = "deploy/wissensgraph_uebernahme.py"
 WGST = "frontend/js/wissensgraph_steuerung.js"
 APPJS = "frontend/js/app.js"
-DATEIEN = [WG, WGX, VS, KN, LLM, MAIN, WGJS, WGHTML, WGCSS, THEME, PORTAL, CHATV, ZR, WW, WIKI, PORTALJS, UEB, WGST, APPJS, CHATJS]
+BRJS = "frontend/js/branding.js"
+DATEIEN = [WG, WGX, VS, KN, LLM, MAIN, WGJS, WGHTML, WGCSS, THEME, PORTAL, CHATV, ZR, WW, WIKI, PORTALJS, UEB, WGST, APPJS, CHATJS, BRJS]
 
 UMG = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
 
@@ -130,6 +131,16 @@ def bewerte(cmd) -> tuple[bool, str]:
 
 
 PROBEN = [
+    # ── Hilfe-Knopf ──
+    ("Hilfe: Sprungmarke fehlt", BRJS, "if (abschnitt) u.hash = ", "if (false) u.hash = ", UI),
+    ("Hilfe: Skript-Adresse zugelassen", BRJS,
+     "if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';\n        var titel", "var titel", UI),
+    ("Hilfe: bleibt ohne Handbuch stehen", BRJS, "a.classList.toggle('hidden', !ziel);", "a.classList.remove('hidden');", UI),
+    ("Hilfe: haengt wieder am Branding", BRJS, "var roh = (b && b.manual_url) || '';",
+     "var roh = (b && b.active && b.manual_url) || '';", UI),
+    ("Hilfe: Server verschweigt das Handbuch ohne Branding", MAIN,
+     '{"active": False, "manual_url": cfg.get("manual_url", "")}', '{"active": False}', UI),
+    ("Hilfe: Verbergen ohne Wirkung", THEME, ".jv-hilfe-btn.hidden { display: none; }\n", "", UI),
     # ── Isolation ──
     ("Isolation: _erlaubt prueft den Praefix nicht", WG,
      "    if not m.startswith(ERLAUBT):\n        return False\n", "", ISO),

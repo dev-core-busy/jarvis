@@ -6336,6 +6336,8 @@ _I18N.nl = {
     "common.edit": "Bewerken",
     "common.close": "Sluiten",
     "common.maximize": "Maximaliseren",
+    "common.help": "Help",
+    "common.help_tip": "Gebruikershandleiding voor dit onderdeel openen",
     "common.minimize": "Herstellen",
     "common.pw_show": "Invoer tonen",
     "common.pw_show_stored": "Wachtwoord tonen",

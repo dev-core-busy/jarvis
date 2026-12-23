@@ -179,7 +179,7 @@ def lauf() -> dict:
     try:
         if K.get_index_progress().get("running"):
             _merken(letzte_pruefung=time.time())
-            return {"indiziert": False, "grund": "Indexlauf laeuft bereits"}
+            return {"indiziert": False, "grund": "Indexlauf läuft bereits"}
     except Exception:  # noqa: BLE001
         pass
 
@@ -187,7 +187,7 @@ def lauf() -> dict:
         stand = pruefen()
     except Exception as e:  # noqa: BLE001
         _merken(letzte_pruefung=time.time(), letzter_fehler=f"{type(e).__name__}: {e}"[:200])
-        return {"indiziert": False, "grund": f"Pruefung fehlgeschlagen: {e}"}
+        return {"indiziert": False, "grund": f"Prüfung fehlgeschlagen: {e}"}
 
     with _zustand_lock:
         _zustand["letzte_pruefung"] = time.time()
@@ -200,10 +200,10 @@ def lauf() -> dict:
         return {**stand, "indiziert": False, "grund": stand["hinweis"]}
 
     if not stand["geaendert"] and not stand["verwaist"]:
-        return {**stand, "indiziert": False, "grund": "nichts geaendert"}
+        return {**stand, "indiziert": False, "grund": "nichts geändert"}
 
     grund = (f"{stand['geaendert']} neu/geaendert, "
-             f"{stand['verwaist']} geloescht")
+             f"{stand['verwaist']} gelöscht")
     try:
         # DER EINE vorhandene Weg. incremental=True: kein vs.clear(), aber das
         # Aufraeumen verwaister Eintraege laeuft - genau deshalb kommen
@@ -239,8 +239,8 @@ def _auftrag_anlegen(cron: str = "") -> dict:
     return cron_manager.add_job(
         label="Wissensabgleich",
         cron=cron or AUFTRAG_CRON,
-        task="Holt Aenderungen der eingebundenen Confluence-Eintraege ins Wissen, "
-             "sieht nach, ob sich in den Wissensordnern etwas geaendert hat, "
+        task="Holt Änderungen der eingebundenen Confluence-Einträge ins Wissen, "
+             "sieht nach, ob sich in den Wissensordnern etwas geändert hat, "
              "und indiziert nur dann nach (kein Agentenlauf).",
         enabled=True,
         job_id=AUFTRAG_ID,
@@ -273,7 +273,7 @@ def auftrag_sicherstellen() -> dict:
         if auftrag_vorhanden():
             return {"angelegt": False, "grund": "vorhanden"}
         if config.get_setting(_SAAT_MARKE):
-            return {"angelegt": False, "grund": "bewusst geloescht"}
+            return {"angelegt": False, "grund": "bewusst gelöscht"}
         _auftrag_anlegen()
         config.save_setting(_SAAT_MARKE, True)
         return {"angelegt": True, "grund": "erstmalig angelegt"}

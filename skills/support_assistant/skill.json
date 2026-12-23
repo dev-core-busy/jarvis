@@ -1,6 +1,6 @@
 {
     "name": "Support Assistent",
-    "description": "Eigene Support-Oberflaeche (/support) mit RAG- und Jira-Ticket-Suche. Ergebnisse werden nach Relevanz gewichtet; ein konfigurierbares Prompt wird LLM-Anfragen vorangestellt.",
+    "description": "Eigene Support-Oberfläche (/support) mit RAG- und Jira-Ticket-Suche. Ergebnisse werden nach Relevanz gewichtet; ein konfigurierbares Prompt wird LLM-Anfragen vorangestellt.",
     "version": "1.0.0",
     "author": "Jarvis",
     "module": "main",
@@ -19,14 +19,14 @@
         "summary_lines": {
             "type": "number",
             "label": "Länge der KI-Zusammenfassung (Sätze)",
-            "description": "Maximale Länge der KI-Zusammenfassung in Sätzen (Standard 5); zugleich die Laenge der per Button 'KI-Zusammenfassung' erzeugten Ticket-Analyse.",
+            "description": "Maximale Länge der KI-Zusammenfassung in Sätzen (Standard 5); zugleich die Länge der per Button 'KI-Zusammenfassung' erzeugten Ticket-Analyse.",
             "default": 5,
             "required": false
         },
         "jira_limit": {
             "type": "number",
             "label": "Jira-Treffer (max.)",
-            "description": "Maximale Anzahl angezeigter Jira-Tickets pro Anfrage; dieser Wert ist die Obergrenze, die Benutzer im Feld 'Ticketanzahl' waehlen koennen (Standard 12, max. 1000).",
+            "description": "Maximale Anzahl angezeigter Jira-Tickets pro Anfrage; dieser Wert ist die Obergrenze, die Benutzer im Feld 'Ticketanzahl' wählen können (Standard 12, max. 1000).",
             "default": 12,
             "required": false
         },
@@ -46,8 +46,8 @@
         },
         "summary_sources": {
             "type": "number",
-            "label": "KI-Ueberblick: einbezogene Top-Treffer (max.)",
-            "description": "Wie viele der bestbewerteten Treffer der KI-Gesamtueberblick beruecksichtigt (Standard 10, max. 50). Die angezeigte Trefferliste bleibt davon unberuehrt.",
+            "label": "KI-Überblick: einbezogene Top-Treffer (max.)",
+            "description": "Wie viele der bestbewerteten Treffer der KI-Gesamtüberblick berücksichtigt (Standard 10, max. 50). Die angezeigte Trefferliste bleibt davon unberührt.",
             "default": 10,
             "required": false
         }
@@ -56,7 +56,7 @@
     "dependencies": [],
     "permissions": [],
     "help": {
-        "details": "Aktiviert die Support-Oberflaeche unter /support (analog /chat). Dort koennen mehrzeilige Anfragen gestellt werden, die wahlweise die Wissensdatenbank (RAG) und/oder Jira-Tickets durchsuchen. Treffer werden nach 'Zutreffend in %' gewichtet, absteigend sortiert und als Bloecke (Ueberschrift + Kurzfassung) angezeigt. Ein im Konfigurationsreiter hinterlegtes Prompt wird LLM-Anfragen vorangestellt.",
+        "details": "Aktiviert die Support-Oberfläche unter /support (analog /chat). Dort können mehrzeilige Anfragen gestellt werden, die wahlweise die Wissensdatenbank (RAG) und/oder Jira-Tickets durchsuchen. Treffer werden nach 'Zutreffend in %' gewichtet, absteigend sortiert und als Blöcke (Überschrift + Kurzfassung) angezeigt. Ein im Konfigurationsreiter hinterlegtes Prompt wird LLM-Anfragen vorangestellt.",
         "tools": [],
         "use_cases": [
             "Support-Oberflaeche unter /support oeffnen",

@@ -351,7 +351,7 @@ class MemoryTool(BaseTool):
             if len(str(value)) > 5000:
                 return "❌ Value zu lang (max 5000 Zeichen)."
             if not re.match(r'^[a-zA-Z0-9_.\-äöüÄÖÜß ]+$', str(key)):
-                return "❌ Key enthält ungueltige Zeichen. Erlaubt: Buchstaben, Zahlen, _ . - Leerzeichen"
+                return "❌ Key enthält ungültige Zeichen. Erlaubt: Buchstaben, Zahlen, _ . - Leerzeichen"
             memory[key] = {
                 "value": str(value),
                 "updated": datetime.now().isoformat(),
@@ -406,18 +406,18 @@ class MemoryTool(BaseTool):
         elif action == "compress":
             wissen = {k: v for k, v in memory.items() if k.startswith("wissen_")}
             if len(wissen) < 5:
-                return f"📊 Nur {len(wissen)} wissen_-Eintraege vorhanden – Kompression nicht noetig (min. 5)."
+                return f"📊 Nur {len(wissen)} wissen_-Einträge vorhanden – Kompression nicht nötig (min. 5)."
             tokens = _estimate_tokens(json.dumps(wissen, ensure_ascii=False))
             if tokens < COMPRESS_THRESHOLD:
-                return f"📊 wissen_-Eintraege haben ~{tokens} Tokens – unter Schwellwert ({COMPRESS_THRESHOLD}), Kompression nicht noetig."
+                return f"📊 wissen_-Einträge haben ~{tokens} Tokens – unter Schwellwert ({COMPRESS_THRESHOLD}), Kompression nicht nötig."
 
             entries_text = "\n".join(f"- {k}: {v['value']}" for k, v in sorted(wissen.items()))
             return (
-                f"📊 {len(wissen)} wissen_-Eintraege mit ~{tokens} geschaetzten Tokens gefunden.\n\n"
-                f"Bitte fasse folgende Eintraege zusammen und speichere sie als weniger, "
-                f"konsolidierte wissen_-Eintraege via memory_manage(action='save'). "
-                f"Loesche danach die alten Keys via memory_manage(action='delete').\n\n"
-                f"Aktuelle Eintraege:\n{entries_text}"
+                f"📊 {len(wissen)} wissen_-Einträge mit ~{tokens} geschätzten Tokens gefunden.\n\n"
+                f"Bitte fasse folgende Einträge zusammen und speichere sie als weniger, "
+                f"konsolidierte wissen_-Einträge via memory_manage(action='save'). "
+                f"Lösche danach die alten Keys via memory_manage(action='delete').\n\n"
+                f"Aktuelle Einträge:\n{entries_text}"
             )
 
         return f"❌ Unbekannte Aktion: {action}. Erlaubt: save, get, list, delete, search, compress."

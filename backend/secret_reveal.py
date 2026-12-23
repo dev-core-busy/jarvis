@@ -55,7 +55,7 @@ def drossel_ok(user: str) -> tuple[bool, str]:
     if len(liste) >= MAX_JE_STUNDE:
         return False, (f"Zu viele Abrufe ({MAX_JE_STUNDE} je Stunde). Das ist "
                        f"eine Bremse gegen automatisiertes Auslesen, keine "
-                       f"Aussage ueber deine Berechtigung.")
+                       f"Aussage über deine Berechtigung.")
     liste.append(jetzt)
     _verlauf[str(user)] = liste
     return True, ""
@@ -118,7 +118,7 @@ def mount(kennung: str) -> tuple[str, str]:
         # hier die falsche Auskunft – es ist eines da, nur nicht lesbar.
         return "", str(e)
     if not wert:
-        return "", "Fuer diese Freigabe ist kein Kennwort hinterlegt."
+        return "", "Für diese Freigabe ist kein Kennwort hinterlegt."
     return wert, ""
 
 
@@ -158,8 +158,8 @@ def agentkey(kennung: str) -> tuple[str, str]:
     for k in keys if isinstance(keys, list) else []:
         if isinstance(k, dict) and k.get("id") == kid:
             wert = str(k.get("key") or "")
-            return (wert, "") if wert else ("", "Fuer diesen Schluessel ist nichts gespeichert.")
-    return "", "Diesen Schluessel gibt es nicht."
+            return (wert, "") if wert else ("", "Für diesen Schlüssel ist nichts gespeichert.")
+    return "", "Diesen Schlüssel gibt es nicht."
 
 
 def mcp(kennung: str) -> tuple[str, str]:
@@ -176,7 +176,7 @@ def mcp(kennung: str) -> tuple[str, str]:
     for srv in config.get_mcp_servers() or []:
         if isinstance(srv, dict) and srv.get("id") == sid:
             wert = str(srv.get("api_key") or "")
-            return (wert, "") if wert else ("", "Fuer diesen Server ist kein Schluessel gespeichert.")
+            return (wert, "") if wert else ("", "Für diesen Server ist kein Schlüssel gespeichert.")
     return "", "Diesen MCP-Server gibt es nicht."
 
 
@@ -463,7 +463,7 @@ def einstellung(kennung: str) -> tuple[str, str]:
     feld = str(kennung or "").strip()
     if feld not in EINSTELLUNG_ERLAUBT:
         return "", (f"Das Feld '{feld}' ist nicht zum Ansehen freigegeben. "
-                    f"Moeglich sind: {', '.join(EINSTELLUNG_ERLAUBT)}.")
+                    f"Möglich sind: {', '.join(EINSTELLUNG_ERLAUBT)}.")
     from backend.config import config
     # ⚠ Die Felder liegen unter ``extra`` (config.get_setting) – bis
     # 2026-10-05 stand hier ``getattr(config, feld)``, und das Attribut gibt es

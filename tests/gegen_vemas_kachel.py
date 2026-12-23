@@ -45,7 +45,7 @@ PROBEN = [
     ("Aufloesung ignoriert den Schalter", "modul",
      "    if kachel_pflicht():\n        return _mit_rueckfall(_aufloesen_kachel(un, trotz_aussetzer))\n", ""),
     ("ohne Anmeldung wird verbunden", "modul",
-     '    if not _sitzung_holen(un):\n        return _kein_zugang(un, "Fuer VEMAS ist eine Anmeldung noetig. " + ANMELDEN_TEXT)\n', ""),
+     '    if not _sitzung_holen(un):\n        return _kein_zugang(un, "Für VEMAS ist eine Anmeldung nötig. " + ANMELDEN_TEXT)\n', ""),
     ("Zugang ohne Kennwort gilt als nicht eingerichtet", "modul",
      "    if kachel_pflicht():\n        return _eingerichtet(k)\n", ""),
     ("Einschalten entfernt keine Kennwoerter", "modul",

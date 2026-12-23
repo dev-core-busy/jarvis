@@ -443,7 +443,7 @@ async def _uebersetzen(absaetze: list, ziel: str) -> dict:
     # Tolerant: Modelle legen gern Code-Zaeune drumherum.
     m = re.search(r"\{.*\}", roh, re.S)
     if not m:
-        raise RuntimeError("die Uebersetzung kam nicht als JSON zurueck")
+        raise RuntimeError("die Übersetzung kam nicht als JSON zurück")
     daten = json.loads(m.group(0))
     return {int(k): str(v) for k, v in daten.items() if str(k).lstrip("-").isdigit()}
 
@@ -519,16 +519,16 @@ class BildTextErsetzenTool(BaseTool):
         except OSError as e:
             return f"Fehler: Die Datei ist nicht lesbar: {e.strerror or e}"
         if not _tesseract_da():
-            return ("HINWEIS_AN_NUTZER: Fuer das Ersetzen von Text im Bild wird die "
+            return ("HINWEIS_AN_NUTZER: Für das Ersetzen von Text im Bild wird die "
                     "Texterkennung (tesseract) gebraucht, sie ist auf diesem Server nicht "
-                    "verfuegbar. Ein Administrator kann sie mit "
+                    "verfügbar. Ein Administrator kann sie mit "
                     "'apt install tesseract-ocr tesseract-ocr-deu tesseract-ocr-fra' "
                     "nachinstallieren.")
         try:
             from PIL import Image  # noqa: F401
         except Exception:
-            return ("HINWEIS_AN_NUTZER: Fuer das Ersetzen von Text im Bild wird Pillow "
-                    "gebraucht, es ist auf diesem Server nicht verfuegbar.")
+            return ("HINWEIS_AN_NUTZER: Für das Ersetzen von Text im Bild wird Pillow "
+                    "gebraucht, es ist auf diesem Server nicht verfügbar.")
 
         try:
             absaetze = ocr_absaetze(p, quelle_sprache)
@@ -536,19 +536,19 @@ class BildTextErsetzenTool(BaseTool):
             return f"HINWEIS_AN_NUTZER: Die Texterkennung ist fehlgeschlagen: {e}"
         if not absaetze:
             return ("HINWEIS_AN_NUTZER: In diesem Bild wurde kein Text erkannt - es gibt "
-                    "also nichts zu ersetzen. Moeglich bei Handschrift, sehr kleiner "
+                    "also nichts zu ersetzen. Möglich bei Handschrift, sehr kleiner "
                     "Schrift oder starker Kompression.")
         if len(absaetze) > _MAX_ABSAETZE:
-            return (f"HINWEIS_AN_NUTZER: Das Bild enthaelt {len(absaetze)} Textbloecke "
-                    f"(hoechstens {_MAX_ABSAETZE} werden bearbeitet). Fuer ein ganzes "
+            return (f"HINWEIS_AN_NUTZER: Das Bild enthält {len(absaetze)} Textblöcke "
+                    f"(höchstens {_MAX_ABSAETZE} werden bearbeitet). Für ein ganzes "
                     "Textdokument ist dieses Werkzeug nicht gedacht.")
 
         try:
             ue = await _uebersetzen(absaetze, ziel_sprache)
         except Exception as e:  # noqa: BLE001
-            return f"HINWEIS_AN_NUTZER: Die Uebersetzung ist fehlgeschlagen: {e}"
+            return f"HINWEIS_AN_NUTZER: Die Übersetzung ist fehlgeschlagen: {e}"
         if not ue:
-            return "HINWEIS_AN_NUTZER: Die Uebersetzung kam leer zurueck."
+            return "HINWEIS_AN_NUTZER: Die Übersetzung kam leer zurück."
 
         ordner = _bildordner()
         ordner.mkdir(parents=True, exist_ok=True)
@@ -574,17 +574,17 @@ class BildTextErsetzenTool(BaseTool):
         # dann die Zeile, die das Modell unveraendert uebernehmen soll.
         return (
             "BILD_ERZEUGT. Gib in deiner finalen Antwort EXAKT die folgende Markdown-Bildreferenz "
-            "unveraendert aus (zusammen mit einem kurzen Satz), damit das Bild angezeigt wird:\n\n"
-            f"![Uebersetztes Bild]({url})\n"
+            "unverändert aus (zusammen mit einem kurzen Satz), damit das Bild angezeigt wird:\n\n"
+            f"![Übersetztes Bild]({url})\n"
             # ⚠ "3 von 5" ALLEIN WIRD ALS FEHLSCHLAG GELESEN. Im echten Lauf
             # (DEV, 2026-09-15) machte das Modell daraus "Zwei Bloecke konnten
             # nicht erkannt oder uebersetzt werden" - dabei waren es "68" und
             # "futurice", die absichtlich stehen bleiben. Eine Zahl ohne ihre
             # Bedeutung ist eine Einladung zur Falschaussage an den Benutzer.
-            f"Uebersetzt: {geaendert} von {len(absaetze)} Textbloecken; die uebrigen "
+            f"Übersetzt: {geaendert} von {len(absaetze)} Textblöcken; die übrigen "
             f"{len(absaetze) - geaendert} sind Namen, Zahlen oder standen schon in der "
-            "Zielsprache und bleiben BEWUSST unveraendert - das ist KEIN Fehler und "
-            "gehoert nicht als Einschraenkung gemeldet.\n"
+            "Zielsprache und bleiben BEWUSST unverändert - das ist KEIN Fehler und "
+            "gehört nicht als Einschränkung gemeldet.\n"
             "Die Originalschrift wird nicht getroffen (es wird eine Standardschrift "
             "gesetzt) - nenne das dem Nutzer nur, wenn er nach der Optik fragt."
         )

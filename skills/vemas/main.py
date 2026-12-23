@@ -64,15 +64,15 @@ def _fmt_err(e: VemasError) -> str:
         pass
     if e.status == 401:
         return ("❌ Authentifizierung fehlgeschlagen (HTTP 401). Benutzer, "
-                "Kennwort oder Token pruefen.%s" % zusatz)
+                "Kennwort oder Token prüfen.%s" % zusatz)
     if e.status == 403:
         # 403 ist KEINE Anmeldefrage (Lehre aus dem SAP-Vorfall 2026-08-25): der
         # Logon lief durch, es fehlt die Berechtigung. Wer hier "Kennwort
         # pruefen" schreibt, schickt Modell UND Benutzer in die falsche
         # Richtung – auf der VEMAS-Seite ist dazu kein Anmeldeversuch zu finden.
-        return ("❌ Keine Berechtigung fuer diesen Zugriff (HTTP 403). Die "
+        return ("❌ Keine Berechtigung für diesen Zugriff (HTTP 403). Die "
                 "Anmeldung war erfolgreich – dem VEMAS-Benutzer fehlt die "
-                "Berechtigung fuer diese Ressource. Nimm eine andere Quelle "
+                "Berechtigung für diese Ressource. Nimm eine andere Quelle "
                 "oder lass die Berechtigung in VEMAS vergeben. Details: %s%s"
                 % (e, zusatz))
     if e.status == 404:
@@ -121,7 +121,7 @@ def _tabelle(zeilen: list, limit: int = _MAX_ZEILEN_AUSGABE) -> str:
     ersten allein: JSON-APIs lassen leere Felder gern weg, und eine Spalte, die
     in Zeile 1 fehlt, waere sonst fuer den ganzen Bestand unsichtbar."""
     if not zeilen:
-        return "(keine Datensaetze)"
+        return "(keine Datensätze)"
     if not isinstance(zeilen[0], dict):
         return "\n".join(_kurz(z) for z in zeilen[:limit])
     cols: list = []
@@ -190,7 +190,7 @@ class _Base(BaseTool):
     def _not_configured(self) -> str:
         return ("VEMAS ist nicht konfiguriert. Ein Administrator hinterlegt "
                 "Serveradresse und Zugang unter Einstellungen → Vemas; die "
-                "eigenen Zugangsdaten traegt der Benutzer im Bereich VEMAS "
+                "eigenen Zugangsdaten trägt der Benutzer im Bereich VEMAS "
                 "unter 'Mein VEMAS-Zugang' ein.")
 
 
@@ -291,7 +291,7 @@ class VemasDiscoverTool(_Base):
             # der teuerste Fehler – das Modell probierte sie der Reihe nach
             # durch, und jeder Fehlgriff kostet einen Schritt.
             return ("Dieses VEMAS-System liefert keine maschinenlesbare "
-                    "Schnittstellenbeschreibung (geprueft: %s). Benutze die vom "
+                    "Schnittstellenbeschreibung (geprüft: %s). Benutze die vom "
                     "Administrator hinterlegten Ressourcen ('vemas_resources'). "
                     "Rate KEINE Pfade." % ", ".join(d.get("versucht") or []))
         f = (kwargs.get("filter") or "").strip().lower()
@@ -454,8 +454,8 @@ class VemasWriteTool(_Base):
             return self._not_configured()
         akt = _AKTUELL.get() or {}
         if akt.get("quelle") != va.QUELLE_PERSOENLICH:
-            return ("❌ Schreiben ist ueber den gemeinsamen Zugang nicht "
-                    "moeglich. Hinterlege deine eigenen VEMAS-Zugangsdaten im "
+            return ("❌ Schreiben ist über den gemeinsamen Zugang nicht "
+                    "möglich. Hinterlege deine eigenen VEMAS-Zugangsdaten im "
                     "Bereich VEMAS unter 'Mein VEMAS-Zugang' – ein "
                     "Schreibvorgang muss im VEMAS-Protokoll deinem Konto "
                     "zuzuordnen sein.")
@@ -472,7 +472,7 @@ class VemasWriteTool(_Base):
             return "❌ 'data' ist leer – ein leerer Datensatz wird nicht gesendet."
         kennung = str(kwargs.get("id") or "").strip()
         if method in ("PUT", "PATCH") and not kennung:
-            return "❌ Fuer %s wird die Kennung ('id') des Datensatzes gebraucht." % method
+            return "❌ Für %s wird die Kennung ('id') des Datensatzes gebraucht." % method
         try:
             pfad = c.ressource_pfad(res)
             if kennung:
@@ -480,8 +480,8 @@ class VemasWriteTool(_Base):
             antwort = await _to_thread(c.anfrage, method, pfad, None, daten)
         except VemasError as e:
             return _fmt_err(e)
-        return ("✅ %s auf '%s' ausgefuehrt (mit deinem persoenlichen Zugang).\n%s"
-                % (method, pfad, _kurz(antwort) or "(keine Rueckmeldung)"))
+        return ("✅ %s auf '%s' ausgeführt (mit deinem persönlichen Zugang).\n%s"
+                % (method, pfad, _kurz(antwort) or "(keine Rückmeldung)"))
 
 
 class VemasReportingTool(_Base):
@@ -523,13 +523,13 @@ def _params_lesen(wert):
     if isinstance(wert, dict):
         return wert
     if not isinstance(wert, str):
-        return "❌ Parameter muessen ein JSON-Objekt sein (bekommen: %s)." % type(wert).__name__
+        return "❌ Parameter müssen ein JSON-Objekt sein (bekommen: %s)." % type(wert).__name__
     try:
         d = json.loads(wert)
     except ValueError as e:
-        return "❌ Parameter sind kein gueltiges JSON: %s" % e
+        return "❌ Parameter sind kein gültiges JSON: %s" % e
     if not isinstance(d, dict):
-        return "❌ Parameter muessen ein JSON-OBJEKT sein (z.B. {\"jahr\":2026})."
+        return "❌ Parameter müssen ein JSON-OBJEKT sein (z.B. {\"jahr\":2026})."
     return d
 
 

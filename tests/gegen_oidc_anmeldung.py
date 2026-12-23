@@ -45,7 +45,7 @@ PROBEN = [
      'ALGORITHMEN = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512")\n',
      'ALGORITHMEN = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "none", "HS256")\n'),
     ("Signatur nicht geprueft", MOD,
-     "    if not gueltig:\n        raise OidcFehler(\"Die Signatur des id_token ist ungueltig.\")\n",
+     "    if not gueltig:\n        raise OidcFehler(\"Die Signatur des id_token ist ungültig.\")\n",
      "    if False:\n        raise OidcFehler(\"Die Signatur des id_token ist ungueltig.\")\n"),
     ("iss nicht geprueft", MOD,
      '    if not issuer_gleich(rumpf.get("iss"), issuer):\n',
@@ -96,7 +96,7 @@ PROBEN = [
      "    if konto in {_norm_login(u) for u in ALLOWED_USERS}:\n",
      "    if konto in ALLOWED_USERS and False:\n"),
     ("Freigabe 'fehler' gilt als ja", MAIN,
-     '    if freigabe == "fehler":\n        return _z(request, "pruefung", konto, "Freigabe nicht pruefbar")\n'
+     '    if freigabe == "fehler":\n        return _z(request, "pruefung", konto, "Freigabe nicht prüfbar")\n'
      '    if freigabe != "ja":\n',
      '    if freigabe == "fehler":\n        pass\n'
      '    if freigabe not in ("ja", "fehler"):\n'),

@@ -1047,7 +1047,7 @@ def sig_uebernehmen(user: str, text: str, html: str,
         raise MailFehler("Die Signatur aus dem Postfach ist zu lang (%d Zeichen, "
                          "erlaubt sind %d)." % (len(t), SIG_TEXT_MAX), "eingabe")
     if len(h) > SIG_HTML_MAX:
-        raise MailFehler("Die HTML-Fassung aus dem Postfach ist zu gross (%d Zeichen, "
+        raise MailFehler("Die HTML-Fassung aus dem Postfach ist zu groß (%d Zeichen, "
                          "erlaubt sind %d)." % (len(h), SIG_HTML_MAX), "eingabe")
 
     vorhanden = [e for e in signaturen(user)

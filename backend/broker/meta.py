@@ -68,7 +68,7 @@ def vom_dienst(peer: str) -> tuple[bool, str]:
     for p in pfade:
         if p.rstrip("/") == DIENST_CGROUP:
             return True, ""
-    return False, "pid %d laeuft nicht im Dienst (%s)" % (pid, (pfade[0] if pfade else "?")[:120])
+    return False, "pid %d läuft nicht im Dienst (%s)" % (pid, (pfade[0] if pfade else "?")[:120])
 
 
 def _aufrufer(peer: str) -> tuple[str, str]:
@@ -117,7 +117,7 @@ def _nachweis(args: dict, by: str, op: str, key: str, peer: str) -> dict | None:
         return None
     policy.audit(by, op, key, "abgewiesen", detail=f"Freigabe-Code: {grund}", peer=peer)
     return {"ok": False, "grund": grund,
-            "error": freigabe.MELDUNG.get(grund, "Freigabe-Code ungueltig")}
+            "error": freigabe.MELDUNG.get(grund, "Freigabe-Code ungültig")}
 
 
 def behandeln(op: str, args: dict, peer: str = "") -> dict | None:
@@ -132,7 +132,7 @@ def _abschied_abgewiesen(mail_meldung, abschied: dict, by: str, op: str, audit_k
     """Aenderung am Mailversand abgewiesen, weil die Mitteilung an die bisherigen
     Empfaenger gedrosselt ist – sonst schaltete man nach der Grenze unbemerkt ab."""
     policy.audit(by, op, audit_key, "abgewiesen",
-                 detail="Mitteilung an bisherige Empfaenger gedrosselt", peer=peer)
+                 detail="Mitteilung an bisherige Empfänger gedrosselt", peer=peer)
     n = int(abschied.get("max") or mail_meldung.GRENZE_AENDERUNG)
     return mail_meldung.antwort(False, mail_meldung.Meldung(
         "aenderung_gedrosselt", "Zu viele Änderungen am E-Mail-Versand in der letzten Stunde (höchstens %d) – "
@@ -159,7 +159,7 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
                 return fehler
         entry = policy.decide(key, decision, by)
         if entry is None:
-            return {"ok": False, "error": "Unbekannter Key oder ungueltige Entscheidung"}
+            return {"ok": False, "error": "Unbekannter Key oder ungültige Entscheidung"}
         policy.audit(by, op, key, decision, peer=peer)
         return {"ok": True, "entry": entry}
     # ── Fernzugang/SSH (BSI M7 in der Oberflaeche, Regeln in fernzugang.py) ──
@@ -614,7 +614,7 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
         policy.audit(by, op, audit_key, "ok" if ok else "abgewiesen",
                      detail="" if ok else f"2FA-Code: {grund}", peer=peer)
         return {"ok": ok, "grund": grund,
-                "error": "" if ok else freigabe.MELDUNG.get(grund, "Code ungueltig")}
+                "error": "" if ok else freigabe.MELDUNG.get(grund, "Code ungültig")}
     # ── E-Mail-Versand (KI & System -> E-Mail-Versand, backend/mail_meldung.py) ──
     if op == "broker.mailversand_status":
         from backend import mail_meldung
@@ -693,7 +693,7 @@ def _behandeln(op: str, args: dict, peer: str = "") -> dict | None:
             # Ergebnis der letzten Mail an die bisherigen Empfaenger: in Antwort UND Audit
             erg["abschied"] = {"ok": bool(abschied.get("ok")), "code": str(abschied.get("code") or ""),
                                "zugestellt": abschied.get("zugestellt")}
-            detail = ("%s; Mitteilung an bisherige Empfaenger: %s" % (detail, abschied.get("code") or "?"))[:300]
+            detail = ("%s; Mitteilung an bisherige Empfänger: %s" % (detail, abschied.get("code") or "?"))[:300]
         policy.audit(by, op, audit_key, "executed" if erg.get("ok") else "fehler",
                      detail=detail,
                      info=str(erg.get("gespeichert", ""))[:300], peer=peer)

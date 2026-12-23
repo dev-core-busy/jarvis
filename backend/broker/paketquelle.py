@@ -217,7 +217,7 @@ def _konf_schreiben(werte: dict[str, str]) -> None:
         neu = '%s="%s"' % (k, v)
         if (not re.fullmatch(r"[A-Z_][A-Z0-9_]*", str(k)) or '"' in str(v)
                 or len(neu.splitlines()) != 1 or "\x00" in neu):
-            raise ValueError("broker.conf: Wert fuer %s ist nicht einzeilig" % k)
+            raise ValueError("broker.conf: Wert für %s ist nicht einzeilig" % k)
         neue[k] = neu
     pfad = Path(BROKER_CONF)    # eigener Pfad (Umgebung), nicht unter der Testwurzel
     try:

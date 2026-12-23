@@ -266,7 +266,7 @@ PROBEN = [
      "            raus.append(zeile)\n    if not gefuellt:", BACKEND),
     ("eine Abgabe ohne jede Eingabe wird angenommen", "backend/feedback.py",
      "    if not gefuellt:\n"
-     '        raise FeedbackFehler("Es ist keine einzige Zeile ausgefuellt.")\n'
+     '        raise FeedbackFehler("Es ist keine einzige Zeile ausgefüllt.")\n'
      "    return raus",
      "    if False:\n"
      '        raise FeedbackFehler("Es ist keine einzige Zeile ausgefuellt.")\n'

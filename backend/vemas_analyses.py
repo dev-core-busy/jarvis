@@ -99,8 +99,8 @@ ANALYSES: list[dict] = [
         "sources": "Projekte, Zeiten, Rechnungen, Auftraege",
         "de": {
             "title": "GF-Cockpit: Lage auf einer Seite",
-            "desc": "Die Zahlen, die im Geschaeftsfuehrer-Cockpit stehen, in "
-                    "einer verdichteten Uebersicht: Umsatz, offene Auftraege, "
+            "desc": "Die Zahlen, die im Geschäftsführer-Cockpit stehen, in "
+                    "einer verdichteten Übersicht: Umsatz, offene Aufträge, "
                     "erfasste und fakturierte Leistung, Auslastung.",
             "kpis": ["Umsatz laufender Monat", "Auftragsbestand",
                      "erfasste Stunden", "fakturierte Stunden",
@@ -128,9 +128,9 @@ ANALYSES: list[dict] = [
         "sources": "Rechnungen, Rechnungspositionen, Kunden",
         "de": {
             "title": "Umsatzentwicklung nach Monat und Kunde",
-            "desc": "Umsatz der letzten zwoelf Monate, aufgeschluesselt nach "
-                    "Monat und den groessten Kunden – die Grundlage jedes "
-                    "Vertriebsgespraechs.",
+            "desc": "Umsatz der letzten zwölf Monate, aufgeschlüsselt nach "
+                    "Monat und den größten Kunden – die Grundlage jedes "
+                    "Vertriebsgesprächs.",
             "kpis": ["Umsatz je Monat", "Top-10-Kunden", "Anteil Top-3",
                      "Veraenderung zum Vorjahresmonat"],
             "task": "Ermittle den Rechnungsumsatz der letzten zwoelf Monate je "
@@ -154,10 +154,10 @@ ANALYSES: list[dict] = [
         "id": "klumpenrisiko", "cat": "cockpit",
         "sources": "Rechnungen, Kunden, Vertraege",
         "de": {
-            "title": "Abhaengigkeit von einzelnen Kunden (Klumpenrisiko)",
-            "desc": "Wie stark haengt der Umsatz an wenigen Kunden? Ein hoher "
-                    "Anteil weniger Auftraggeber ist das haeufigste Risiko im "
-                    "Projektgeschaeft.",
+            "title": "Abhängigkeit von einzelnen Kunden (Klumpenrisiko)",
+            "desc": "Wie stark hängt der Umsatz an wenigen Kunden? Ein hoher "
+                    "Anteil weniger Auftraggeber ist das häufigste Risiko im "
+                    "Projektgeschäft.",
             "kpis": ["Umsatzanteil je Kunde", "Anteil Top-1", "Anteil Top-5",
                      "Anzahl Kunden mit Anteil ueber 10 %"],
             "task": "Berechne den Umsatzanteil je Kunde fuer die letzten zwoelf "
@@ -188,7 +188,7 @@ ANALYSES: list[dict] = [
             "title": "Kundenakte: Gesamtbild zu einem Kunden",
             "desc": "Alles zu einem Kunden an einer Stelle: Stammdaten, "
                     "Ansprechpartner, laufende Projekte, Umsatz, offene "
-                    "Vorgaenge. Kunde ueber die Zusatzfrage benennen.",
+                    "Vorgänge. Kunde über die Zusatzfrage benennen.",
             "kpis": ["Umsatz gesamt", "laufende Projekte", "offene Tickets",
                      "letzte Aktivitaet", "offene Forderungen"],
             "task": "Stelle die Kundenakte des in der Zusatzfrage genannten "
@@ -219,7 +219,7 @@ ANALYSES: list[dict] = [
         "de": {
             "title": "Angebots- und Verkaufschancen-Pipeline",
             "desc": "Offene Angebote und Verkaufschancen nach Phase und "
-                    "erwartetem Abschluss – was in den naechsten Wochen "
+                    "erwartetem Abschluss – was in den nächsten Wochen "
                     "entschieden wird.",
             "kpis": ["Anzahl offener Angebote", "Volumen gesamt",
                      "Volumen je Phase", "Abschlussquote", "Alter der Angebote"],
@@ -244,9 +244,9 @@ ANALYSES: list[dict] = [
         "id": "kunden_inaktiv", "cat": "crm",
         "sources": "Kunden, Aktivitaeten, Rechnungen",
         "de": {
-            "title": "Schlafende Kunden (keine Aktivitaet)",
-            "desc": "Kunden mit Umsatzhistorie, aber ohne Aktivitaet in den "
-                    "letzten Monaten – die guenstigste Vertriebsliste, die es "
+            "title": "Schlafende Kunden (keine Aktivität)",
+            "desc": "Kunden mit Umsatzhistorie, aber ohne Aktivität in den "
+                    "letzten Monaten – die günstigste Vertriebsliste, die es "
                     "gibt.",
             "kpis": ["Anzahl inaktiver Kunden", "entgangener Umsatz",
                      "Tage seit letzter Aktivitaet"],
@@ -273,10 +273,10 @@ ANALYSES: list[dict] = [
         "id": "projekt_status", "cat": "projekte",
         "sources": "Projekte, Projektphasen, Auftraege",
         "de": {
-            "title": "Projektuebersicht mit Status und Termin",
+            "title": "Projektübersicht mit Status und Termin",
             "desc": "Alle laufenden Projekte mit Kunde, Projektleiter, Budget, "
-                    "Fortschritt und Endtermin – die Liste fuer die "
-                    "woechentliche Projektrunde.",
+                    "Fortschritt und Endtermin – die Liste für die "
+                    "wöchentliche Projektrunde.",
             "kpis": ["laufende Projekte", "Budget gesamt", "Fortschritt",
                      "Projekte mit ueberschrittenem Endtermin"],
             "task": "Liste alle laufenden Projekte mit Kunde, Projektleiter, "
@@ -301,7 +301,7 @@ ANALYSES: list[dict] = [
         "id": "budget_ampel", "cat": "projekte",
         "sources": "Projekte, Zeiten, Auftraege, Rechnungen",
         "de": {
-            "title": "Budgetausschoepfung (Ampel)",
+            "title": "Budgetausschöpfung (Ampel)",
             "desc": "Welche Projekte laufen aus dem Budget? Vergleich von "
                     "geplantem und erfasstem Aufwand je Projekt.",
             "kpis": ["Budget", "erfasster Aufwand", "Ausschoepfung in %",
@@ -330,8 +330,8 @@ ANALYSES: list[dict] = [
         "sources": "Projekte, Zeiten, Rechnungen, Kostensaetze",
         "de": {
             "title": "Projektmarge (Ertrag gegen Aufwand)",
-            "desc": "Was bleibt je Projekt uebrig? Fakturierter Ertrag gegen "
-                    "bewerteten Aufwand – die Frage, die am Jahresende zaehlt.",
+            "desc": "Was bleibt je Projekt übrig? Fakturierter Ertrag gegen "
+                    "bewerteten Aufwand – die Frage, die am Jahresende zählt.",
             "kpis": ["fakturierter Ertrag", "bewerteter Aufwand", "Deckungsbeitrag",
                      "Marge in %", "Projekte mit negativer Marge"],
             "task": "Ermittle je abgeschlossenem und laufendem Projekt den "
@@ -362,7 +362,7 @@ ANALYSES: list[dict] = [
         "de": {
             "title": "Erfasste Zeiten je Mitarbeiter und Projekt",
             "desc": "Wer hat wie viel auf welches Projekt gebucht? Grundlage "
-                    "fuer Abrechnung und Auslastung.",
+                    "für Abrechnung und Auslastung.",
             "kpis": ["Stunden gesamt", "Stunden je Mitarbeiter",
                      "Stunden je Projekt", "abrechenbarer Anteil"],
             "task": "Fasse die erfassten Zeiten des letzten abgeschlossenen "
@@ -385,7 +385,7 @@ ANALYSES: list[dict] = [
         "id": "zeiten_luecken", "cat": "zeit",
         "sources": "Zeiten, Mitarbeiter",
         "de": {
-            "title": "Fehlende Zeiterfassung (Luecken)",
+            "title": "Fehlende Zeiterfassung (Lücken)",
             "desc": "Wer hat Arbeitstage ohne Buchung? Fehlende Zeiten kosten "
                     "unmittelbar Umsatz, weil sie nie fakturiert werden.",
             "kpis": ["Mitarbeiter mit Luecken", "fehlende Tage",
@@ -441,8 +441,8 @@ ANALYSES: list[dict] = [
         "sources": "Tickets, Hotline-Vorgaenge, Kunden",
         "de": {
             "title": "Ticket-Lage: offen, alt, unbearbeitet",
-            "desc": "Der Zustand der Hotline auf einen Blick: offene Vorgaenge "
-                    "nach Alter, Prioritaet und Bearbeiter.",
+            "desc": "Der Zustand der Hotline auf einen Blick: offene Vorgänge "
+                    "nach Alter, Priorität und Bearbeiter.",
             "kpis": ["offene Tickets", "aelter als 7 Tage", "ohne Bearbeiter",
                      "je Prioritaet", "je Kunde"],
             "task": "Fasse die offenen Hotline-/Service-Vorgaenge zusammen: "
@@ -465,8 +465,8 @@ ANALYSES: list[dict] = [
         "id": "reaktionszeit", "cat": "service",
         "sources": "Tickets, Vertraege (SLA), Kunden",
         "de": {
-            "title": "Reaktions- und Loesungszeiten (SLA)",
-            "desc": "Wie schnell wird reagiert und geloest – und wo werden "
+            "title": "Reaktions- und Lösungszeiten (SLA)",
+            "desc": "Wie schnell wird reagiert und gelöst – und wo werden "
                     "zugesagte Zeiten gerissen?",
             "kpis": ["mittlere Reaktionszeit", "mittlere Loesungszeit",
                      "SLA-Verletzungen", "Quote innerhalb der Zusage"],
@@ -494,10 +494,10 @@ ANALYSES: list[dict] = [
         "id": "ticket_ursachen", "cat": "service",
         "sources": "Tickets, Kategorien, Produkte",
         "de": {
-            "title": "Haeufige Ursachen und Wiederholungsfaelle",
+            "title": "Häufige Ursachen und Wiederholungsfälle",
             "desc": "Welche Themen kommen immer wieder? Wiederkehrende "
-                    "Vorgaenge sind der beste Hinweis auf ein Problem, das man "
-                    "einmal loesen kann statt zwanzigmal.",
+                    "Vorgänge sind der beste Hinweis auf ein Problem, das man "
+                    "einmal lösen kann statt zwanzigmal.",
             "kpis": ["Vorgaenge je Kategorie", "Wiederholungsfaelle je Kunde",
                      "Aufwand je Kategorie"],
             "task": "Gruppiere die Vorgaenge der letzten sechs Monate nach "
@@ -526,7 +526,7 @@ ANALYSES: list[dict] = [
         "sources": "Rechnungen, Zahlungen, Kunden",
         "de": {
             "title": "Offene Posten und Zahlungsverzug",
-            "desc": "Welche Rechnungen sind ueberfaellig, und wie lange? Die "
+            "desc": "Welche Rechnungen sind überfällig, und wie lange? Die "
                     "Liste, mit der das Mahnwesen arbeitet.",
             "kpis": ["offene Forderungen", "ueberfaellig gesamt",
                      "Altersstruktur 30/60/90 Tage", "mittlere Zahlungsdauer"],
@@ -553,8 +553,8 @@ ANALYSES: list[dict] = [
         "sources": "Vertraege, Rechnungen, Kunden",
         "de": {
             "title": "Wartungs- und Serviceverträge",
-            "desc": "Laufende Vertraege mit Wert, Laufzeit und Kuendigungsfrist "
-                    "– und welche in den naechsten Monaten auslaufen.",
+            "desc": "Laufende Verträge mit Wert, Laufzeit und Kündigungsfrist "
+                    "– und welche in den nächsten Monaten auslaufen.",
             "kpis": ["Anzahl Vertraege", "wiederkehrender Umsatz je Jahr",
                      "auslaufend in 90 Tagen", "Vertraege ohne Abrechnung"],
             "task": "Liste die laufenden Vertraege mit Kunde, Wert, Laufzeit und "
@@ -581,7 +581,7 @@ ANALYSES: list[dict] = [
         "de": {
             "title": "Seminare: Belegung und Ertrag",
             "desc": "Wie voll sind die Veranstaltungen, und was bringen sie? "
-                    "Belegung, Teilnehmer und Erloes je Seminar.",
+                    "Belegung, Teilnehmer und Erlös je Seminar.",
             "kpis": ["Seminare gesamt", "Teilnehmer", "Belegungsquote",
                      "Erloes je Seminar", "Absagen"],
             "task": "Werte die Seminare der letzten zwoelf Monate aus: je "
@@ -609,8 +609,8 @@ ANALYSES: list[dict] = [
         "sources": "Zeiten, Mitarbeiter, Sollzeiten",
         "de": {
             "title": "Auslastung je Mitarbeiter",
-            "desc": "Verhaeltnis von abrechenbarer Zeit zur verfuegbaren Zeit – "
-                    "die zentrale Kennzahl im Dienstleistungsgeschaeft.",
+            "desc": "Verhältnis von abrechenbarer Zeit zur verfügbaren Zeit – "
+                    "die zentrale Kennzahl im Dienstleistungsgeschäft.",
             "kpis": ["Sollstunden", "erfasste Stunden", "abrechenbare Stunden",
                      "Auslastung in %", "Abweichung zum Ziel"],
             "task": "Berechne je Mitarbeiter fuer die letzten drei Monate die "
@@ -637,9 +637,9 @@ ANALYSES: list[dict] = [
         "id": "lastplan", "cat": "ressourcen",
         "sources": "Lastplan, Projekte, Mitarbeiter, Zeiten",
         "de": {
-            "title": "Lastplan: verplante Kapazitaet der naechsten Wochen",
+            "title": "Lastplan: verplante Kapazität der nächsten Wochen",
             "desc": "Wer ist wann verplant, wo entsteht ein Engpass und wo "
-                    "steht Kapazitaet frei?",
+                    "steht Kapazität frei?",
             "kpis": ["verplante Stunden je Woche", "freie Kapazitaet",
                      "ueberbuchte Mitarbeiter", "Projekte ohne Zuordnung"],
             "task": "Stelle die Planung der naechsten acht Wochen je Mitarbeiter "
@@ -663,10 +663,10 @@ ANALYSES: list[dict] = [
         "id": "engpaesse", "cat": "ressourcen",
         "sources": "Lastplan, Projekte, Qualifikationen, Mitarbeiter",
         "de": {
-            "title": "Engpaesse und kritische Zuordnungen",
-            "desc": "Welche Projekte haengen an einzelnen Personen? "
-                    "Personenabhaengigkeit ist im Projektgeschaeft das Risiko, "
-                    "das am spaetesten auffaellt.",
+            "title": "Engpässe und kritische Zuordnungen",
+            "desc": "Welche Projekte hängen an einzelnen Personen? "
+                    "Personenabhängigkeit ist im Projektgeschäft das Risiko, "
+                    "das am spätesten auffällt.",
             "kpis": ["Projekte mit nur einem Beteiligten",
                      "Mitarbeiter in mehr als fuenf Projekten",
                      "Projekte ohne Vertretung"],

@@ -191,7 +191,7 @@ try:
     nz._eigene_cache = set()
     check("Schema" in fehler("ftp://seite.beispiel.de/x") or "http" in fehler("ftp://seite.beispiel.de/x"),
           "nur http/https")
-    check("aufloesbar" in fehler("https://gibtsnicht.beispiel.de/"), "unaufloesbar abgewiesen")
+    check("auflösbar" in fehler("https://gibtsnicht.beispiel.de/"), "unaufloesbar abgewiesen")
     check(fehler("http://" + LOOP + ":9081/") != "", "IP-Literal intern abgewiesen")
 
     print("\n4. Weiterleitung auf internes Ziel")

@@ -172,7 +172,7 @@ class VisionSnapshotTool(BaseTool):
 
         jpeg_data = self._engine.get_snapshot(annotate=annotate)
         if jpeg_data is None:
-            return "Fehler: Kein Kamerabild verfuegbar."
+            return "Fehler: Kein Kamerabild verfügbar."
 
         # Temporaer speichern + Base64 (wie ScreenshotTool)
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -300,7 +300,7 @@ class VisionProfilesTool(BaseTool):
 
         elif action == "update":
             if not name:
-                return "Fehler: 'name' ist fuer update erforderlich."
+                return "Fehler: 'name' ist für update erforderlich."
             return self._engine.update_profile(
                 name,
                 action=face_action or None,
@@ -309,12 +309,12 @@ class VisionProfilesTool(BaseTool):
 
         elif action == "delete":
             if not name:
-                return "Fehler: 'name' ist fuer delete erforderlich."
+                return "Fehler: 'name' ist für delete erforderlich."
             return self._engine.delete_profile(name)
 
         elif action == "rename":
             if not name or not new_name:
-                return "Fehler: 'name' und 'new_name' sind fuer rename erforderlich."
+                return "Fehler: 'name' und 'new_name' sind für rename erforderlich."
             return self._engine.rename_profile(name, new_name)
 
         else:

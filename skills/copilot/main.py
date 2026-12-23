@@ -132,27 +132,27 @@ class CopilotRechercheTool(BaseTool):
 
         benutzer = (cc.current_copilot_user.get() or "").strip()
         if not benutzer:
-            return ("Recherche nicht moeglich: dieser Lauf hat keinen "
+            return ("Recherche nicht möglich: dieser Lauf hat keinen "
                     "Auftraggeber, dem ein Microsoft-Konto zugeordnet werden "
-                    "kann. Microsoft 365 Copilot laesst sich nur im Namen "
+                    "kann. Microsoft 365 Copilot lässt sich nur im Namen "
                     "eines angemeldeten Benutzers abfragen - ein Lauf ohne "
-                    "Oberflaeche (Zeitplan, WhatsApp, Agenten-API) kann das "
+                    "Oberfläche (Zeitplan, WhatsApp, Agenten-API) kann das "
                     "Werkzeug deshalb nicht nutzen.")
 
         if not _freigegeben(benutzer):
             # Der Grund nennt, WER abgelehnt hat und WARUM – ein Modell liest
             # "nicht erlaubt" sonst als Stoerung und raet dem Benutzer, sich
             # an einen Administrator zu wenden (Register, BSI H9).
-            return ("Recherche abgelehnt: fuer dieses Konto ist der "
+            return ("Recherche abgelehnt: für dieses Konto ist der "
                     "Internet-Zugriff nicht freigegeben (Einstellungen -> "
                     "Sicherheit -> Berechtigungen -> Internet-Zugriff). Das "
                     "ist eine Freigabe-Entscheidung des Administrators, kein "
-                    "Fehler und keine Stoerung von Microsoft 365 Copilot. "
+                    "Fehler und keine Störung von Microsoft 365 Copilot. "
                     "Beantworte die Frage ohne Internet-Recherche oder nenne "
                     "dem Benutzer diese Einstellung.")
 
         if not cc.eingerichtet():
-            return ("Recherche nicht moeglich: Microsoft 365 Copilot ist auf "
+            return ("Recherche nicht möglich: Microsoft 365 Copilot ist auf "
                     "diesem Server nicht eingerichtet (Mandanten-Kennung und "
                     "Anwendungs-Kennung fehlen unter Einstellungen -> "
                     "Copilot). Das muss ein Administrator einmalig tun.")

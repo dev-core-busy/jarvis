@@ -54,7 +54,7 @@ PROBEN = [
      'if False:'),
     ("abgeschnittenes gzip wird nicht erkannt", CP,
      '    n = sum(1 for z in _epss_zeilen(gz) if not z.startswith("#"))\n    if n == 0:\n'
-     '        raise ValueError("EPSS-Datei ohne Eintraege")', '    return'),
+     '        raise ValueError("EPSS-Datei ohne Einträge")', '    return'),
     ("EPSS-Werte ausserhalb 0..1 werden uebernommen", CP,
      'if 0.0 <= sw <= 1.0 and 0.0 <= pw <= 1.0:', 'if True:'),
     ("Ransomware bei jedem Wert", CP,

@@ -503,11 +503,11 @@ def _merge_json_dict(q: Path, z: Path, hinweise: list[str]) -> None:
         tb = (b[k] or {}).get("updated", "") if isinstance(b[k], dict) else ""
         if ta > tb:
             b[k] = v
-            hinweise.append(f"Schluessel '{k}': Fassung aus {q.name} ist neuer")
+            hinweise.append(f"Schlüssel '{k}': Fassung aus {q.name} ist neuer")
         elif ta != tb:
-            hinweise.append(f"Schluessel '{k}': Fassung im Ziel bleibt (neuer)")
+            hinweise.append(f"Schlüssel '{k}': Fassung im Ziel bleibt (neuer)")
         else:
-            hinweise.append(f"Schluessel '{k}': gleich alt, Ziel bleibt")
+            hinweise.append(f"Schlüssel '{k}': gleich alt, Ziel bleibt")
     z.write_text(json.dumps(b, ensure_ascii=False, indent=2), encoding="utf-8")
     q.unlink()
 
@@ -528,7 +528,7 @@ def _merge_json_liste(q: Path, z: Path, hinweise: list[str]) -> None:
     if all(isinstance(x, dict) and "ts" in x for x in zus):
         zus.sort(key=_ts)
     else:
-        hinweise.append("nicht alle Eintraege haben 'ts' – Reihenfolge Ziel+Quelle")
+        hinweise.append("nicht alle Einträge haben 'ts' – Reihenfolge Ziel+Quelle")
     hinweise.append(f"{len(a)} + {len(b)} = {len(zus)} Nachrichten")
     z.write_text(json.dumps(zus, ensure_ascii=False), encoding="utf-8")
     q.unlink()
@@ -616,7 +616,7 @@ def anwenden(befund: Befund | None = None, trocken: bool = True) -> dict:
             continue
         try:
             if not v.quelle.exists():
-                v.hinweise.append("Quelle nicht mehr vorhanden – uebersprungen")
+                v.hinweise.append("Quelle nicht mehr vorhanden – übersprungen")
             elif not v.ziel.exists():
                 v.ziel.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(v.quelle), str(v.ziel))
@@ -630,7 +630,7 @@ def anwenden(befund: Befund | None = None, trocken: bool = True) -> dict:
                 # UEBERSCHRIEBEN: Datenverlust. Ein gemeldeter Befund ist eine
                 # Momentaufnahme; massgeblich ist der Zustand beim Ausfuehren.
                 if v.art == "umbenennen":
-                    v.hinweise.append("Ziel entstand in diesem Lauf – zusammengefuehrt")
+                    v.hinweise.append("Ziel entstand in diesem Lauf – zusammengeführt")
                 _MERGE[arten[v.ablage]](v.quelle, v.ziel, v.hinweise)
         except Exception as e:  # noqa: BLE001
             ergebnis["fehler"].append(f"{v.ablage}/{v.quelle.name}: {e}")

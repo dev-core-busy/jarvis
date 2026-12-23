@@ -83,11 +83,11 @@ class CDPClient:
                 break
 
         if not page_tab:
-            raise CDPConnectionError("Kein Browser-Tab gefunden. Bitte eine Webseite oeffnen.")
+            raise CDPConnectionError("Kein Browser-Tab gefunden. Bitte eine Webseite öffnen.")
 
         ws_url = page_tab.get("webSocketDebuggerUrl")
         if not ws_url:
-            raise CDPConnectionError("Kein WebSocket-Endpunkt fuer den Tab verfuegbar.")
+            raise CDPConnectionError("Kein WebSocket-Endpunkt für den Tab verfügbar.")
 
         try:
             self._ws = await websockets.connect(ws_url, max_size=16 * 1024 * 1024)
@@ -163,7 +163,7 @@ class CDPClient:
             result = await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError:
             self._pending.pop(req_id, None)
-            raise CDPTimeoutError(f"Timeout nach {timeout}s fuer {method}")
+            raise CDPTimeoutError(f"Timeout nach {timeout}s für {method}")
 
         if "error" in result:
             err = result["error"]
@@ -386,7 +386,7 @@ class CDPClient:
 
         ws_url = target.get("webSocketDebuggerUrl")
         if not ws_url:
-            raise CDPConnectionError("Kein WebSocket-Endpunkt fuer den Tab")
+            raise CDPConnectionError("Kein WebSocket-Endpunkt für den Tab")
 
         self._ws = await websockets.connect(ws_url, max_size=16 * 1024 * 1024)
         self._connected = True

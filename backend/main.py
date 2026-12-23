@@ -564,7 +564,7 @@ async def _api_local_only_mw(request: Request, call_next):
             _record_foreign_access(key, request.client.host if request.client else "")
             if path.startswith("/api/") and key in _api_local_only_set():
                 return JSONResponse(
-                    {"error": "Dieser Endpunkt ist auf lokalen Zugriff (Loopback) beschraenkt."},
+                    {"error": "Dieser Endpunkt ist auf lokalen Zugriff (Loopback) beschränkt."},
                     status_code=403)
     return await call_next(request)
 
@@ -629,7 +629,7 @@ async def vnc_websocket_proxy(websocket: WebSocket):
         await websocket.close(code=4001, reason="Nicht authentifiziert")
         return
     if _user_must_change(_vnc_user):
-        await websocket.close(code=4003, reason="Kennwort muss zuerst geaendert werden")
+        await websocket.close(code=4003, reason="Kennwort muss zuerst geändert werden")
         return
     # NUR Administratoren und der lokale Desktop-Benutzer (Vorgabe 2026-08-18).
     #
@@ -640,7 +640,7 @@ async def vnc_websocket_proxy(websocket: WebSocket):
     # 2026-08-04. Und wer hier durchkommt, hat Maus und Tastatur auf dem
     # Desktop – nicht nur Lesezugriff.
     if not _is_admin_user(_vnc_user):
-        await websocket.close(code=4004, reason="Nur fuer Administratoren")
+        await websocket.close(code=4004, reason="Nur für Administratoren")
         return
 
     # Subprotocol nur setzen wenn Client es anbietet (noVNC kann "binary" senden oder nicht)
@@ -1112,14 +1112,14 @@ def _anhang_ausfuehrbar(endung: str, mime: str, rohdaten: bytes) -> str:
     Grund nicht nachvollziehen."""
     e = (endung or "").lower().lstrip(".")
     if e in _ANHANG_EXEC_EXT:
-        return f"ausfuehrbare Dateien werden nicht angenommen (.{e})"
+        return f"ausführbare Dateien werden nicht angenommen (.{e})"
     if (mime or "").lower() in _ANHANG_EXEC_MIME:
-        return f"ausfuehrbare Dateien werden nicht angenommen ({mime})"
+        return f"ausführbare Dateien werden nicht angenommen ({mime})"
     kopf = rohdaten[:8] if rohdaten else b""
     for signatur, bezeichnung in _ANHANG_EXEC_MAGIC:
         if kopf.startswith(signatur):
-            return (f"der Inhalt ist ein {bezeichnung}, unabhaengig von der Endung "
-                    f"– ausfuehrbare Dateien werden nicht angenommen")
+            return (f"der Inhalt ist ein {bezeichnung}, unabhängig von der Endung "
+                    f"– ausführbare Dateien werden nicht angenommen")
     return ""
 
 
@@ -1326,7 +1326,7 @@ def _bild_als_datei(b64daten: str, dateiname: str, benutzer: str,
     # Der letzte Satz ist nicht Kosmetik: ohne ihn liest das Modell das Bild per
     # filesystem ein, statt es anzusehen – es liegt ihm laengst vor.
     return (f"[Bild '{dateiname}' liegt auch als Datei unter: {pfad}.{bearb} "
-            f"Zum blossen ANSEHEN brauchst du den Pfad nicht – das Bild liegt "
+            f"Zum bloßen ANSEHEN brauchst du den Pfad nicht – das Bild liegt "
             f"dir bereits vor.]")
 
 
@@ -1486,7 +1486,7 @@ def _wissen_rechte_umstellen() -> str:
     if jetzt:
         return (f"umgestellt: Bestandsgruppen lesen alle Angemeldeten; globale Editoren "
                 f"({'Konten' if konten else '–'}/{'AD-Gruppen' if gruppen else '–'}) "
-                f"in jede Gruppe uebernommen")
+                f"in jede Gruppe übernommen")
     return ""
 
 
@@ -2715,7 +2715,7 @@ async def require_auth(request: Request) -> str:
     if not username:
         raise HTTPException(status_code=401, detail="Nicht authentifiziert")
     if _user_must_change(username):
-        raise HTTPException(status_code=403, detail="Kennwort muss zuerst geaendert werden.")
+        raise HTTPException(status_code=403, detail="Kennwort muss zuerst geändert werden.")
     # Sicherheitsschicht: gesperrte Accounts duerfen nichts (ausser Login +
     # /api/security/my-block, die diese Dependency NICHT nutzen).
     if security_guard.is_blocked(username):
@@ -2743,7 +2743,7 @@ async def require_auth_or_agent(request: Request) -> str:
     username = verify_token(token)
     if username:
         if _user_must_change(username):
-            raise HTTPException(status_code=403, detail="Kennwort muss zuerst geaendert werden.")
+            raise HTTPException(status_code=403, detail="Kennwort muss zuerst geändert werden.")
         if security_guard.is_blocked(username):
             raise HTTPException(status_code=403, detail="ACCOUNT_BLOCKED")
         if not _login_still_allowed(username):
@@ -2801,7 +2801,7 @@ async def require_local_auth(request: Request) -> str:
     if not _user_is_admin(username):
         raise HTTPException(status_code=403, detail=_admin_verweigert_text(username))
     if _user_must_change(username):
-        raise HTTPException(status_code=403, detail="Kennwort muss zuerst geaendert werden.")
+        raise HTTPException(status_code=403, detail="Kennwort muss zuerst geändert werden.")
     # Code-Review 2026-10-18: die Kontosperre fehlte hier – ein gesperrtes
     # Admin-Konto (z. B. nach einer Kompromittierung von Hand gesperrt) kam an
     # allen rund 240 Admin-Routen weiter durch, waehrend require_auth es abwies.
@@ -3330,7 +3330,7 @@ async def require_jira_daten_access(request: Request) -> str:
     username = verify_token(token)
     if username:
         if _user_must_change(username):
-            raise HTTPException(status_code=403, detail="Kennwort muss zuerst geaendert werden.")
+            raise HTTPException(status_code=403, detail="Kennwort muss zuerst geändert werden.")
         if security_guard.is_blocked(username):
             raise HTTPException(status_code=403, detail="ACCOUNT_BLOCKED")
         if not _login_still_allowed(username):
@@ -3829,7 +3829,7 @@ async def require_auth_or_query(request: Request) -> str:
         username = _query_benutzer(request)
     if username:
         if _user_must_change(username):
-            raise HTTPException(status_code=403, detail="Kennwort muss zuerst geaendert werden.")
+            raise HTTPException(status_code=403, detail="Kennwort muss zuerst geändert werden.")
         if security_guard.is_blocked(username):
             raise HTTPException(status_code=403, detail="ACCOUNT_BLOCKED")
         if not _login_still_allowed(username):
@@ -5629,7 +5629,7 @@ async def require_admin_or_query(request: Request) -> str:
     # 2026-10-07: ein gesperrter Admin holte hier weiter Kamerabild,
     # Gesichtsdaten und /docs ab – mit Token oder Abruf-Schluessel).
     if _user_must_change(username):
-        raise HTTPException(status_code=403, detail="Kennwort muss zuerst geaendert werden.")
+        raise HTTPException(status_code=403, detail="Kennwort muss zuerst geändert werden.")
     if security_guard.is_blocked(username):
         raise HTTPException(status_code=403, detail="ACCOUNT_BLOCKED")
     if not _user_is_admin(username):
@@ -5674,11 +5674,11 @@ async def api_local_only_update(request: Request, user: str = Depends(require_lo
     confirm = bool(body.get("confirm"))
     _sprot_angaben(endpunkt=key[:200], nur_lokal=local_only)
     if not key or " " not in key or not key.split(" ", 1)[1].startswith("/"):
-        return JSONResponse({"error": "Ungueltiger Endpunkt-Schluessel"}, status_code=400)
+        return JSONResponse({"error": "Ungültiger Endpunkt-Schlüssel"}, status_code=400)
     if key in _API_LOCAL_ONLY_EXEMPT:
-        return JSONResponse({"error": "Dieser Endpunkt kann nicht beschraenkt werden "
-                             "(Konfigurations-Endpunkt – sonst waere die Einstellung "
-                             "nicht mehr aenderbar)."}, status_code=400)
+        return JSONResponse({"error": "Dieser Endpunkt kann nicht beschränkt werden "
+                             "(Konfigurations-Endpunkt – sonst wäre die Einstellung "
+                             "nicht mehr änderbar)."}, status_code=400)
     cur = _api_local_only_set()
     if local_only:
         ent = _api_foreign_access.get(key)
@@ -5850,9 +5850,9 @@ def _uc_sitzung_ungueltig(token_str: str) -> str | None:
     if not name:
         return "Sitzung abgelaufen oder abgemeldet – bitte neu anmelden."
     if _user_must_change(name):
-        return "Kennwort muss zuerst geaendert werden."
+        return "Kennwort muss zuerst geändert werden."
     if security_guard.is_blocked(name):
-        return "Konto wegen eines Sicherheitsverstosses gesperrt."
+        return "Konto wegen eines Sicherheitsverstoßes gesperrt."
     if not _login_still_allowed(name):
         return "Keine Anmeldeberechtigung mehr – bitte neu anmelden."
     return None
@@ -5917,12 +5917,12 @@ async def userchat_ws(ws: WebSocket):
             return
         _uc_konto["name"] = username
         if _user_must_change(username):
-            await ws.send_json({"type": "error", "message": "Kennwort muss zuerst geaendert werden."})
+            await ws.send_json({"type": "error", "message": "Kennwort muss zuerst geändert werden."})
             await ws.close()
             return
         # Sicherheitsschicht: gesperrtes Konto darf auch den Benutzer-Chat nicht nutzen
         if security_guard.is_blocked(username):
-            await ws.send_json({"type": "security_blocked", "message": "Konto wegen eines Sicherheitsverstosses gesperrt. Bitte an einen lokalen Administrator wenden."})
+            await ws.send_json({"type": "security_blocked", "message": "Konto wegen eines Sicherheitsverstoßes gesperrt. Bitte an einen lokalen Administrator wenden."})
             await ws.close()
             return
         # Anmeldeberechtigung entzogen → Benutzer-Chat verwehren
@@ -6903,12 +6903,12 @@ def _oidc_app_parameter(request: Request) -> tuple[dict | None, str]:
         return None, "unbekannte App-Art"
     challenge, zustand = str(q.get("challenge") or ""), str(q.get("zustand") or "")
     if not _oidc.challenge_gueltig(challenge):
-        return None, "PKCE-challenge fehlt oder ist ungueltig"
+        return None, "PKCE-challenge fehlt oder ist ungültig"
     if not _oidc.zustand_gueltig(zustand):
-        return None, "zustand fehlt oder ist ungueltig"
+        return None, "zustand fehlt oder ist ungültig"
     rueck = _oidc.app_rueck(art, str(q.get("rueck") or ""), _oidc_app_ursprung(request))
     if not rueck:
-        return None, "Rueckkehradresse fuer %s nicht erlaubt" % art
+        return None, "Rückkehradresse für %s nicht erlaubt" % art
     return {"art": art, "rueck": rueck, "challenge": challenge, "zustand": zustand}, ""
 
 
@@ -6996,9 +6996,9 @@ async def oidc_callback(request: Request):
         # als die Rueckkehr (siehe _oidc_start_umleitung) – das gehoert ins Journal.
         return _z(
             request, "abgelaufen",
-            grund=("Vorgang gehoert nicht zu diesem Browser (Cookie passt nicht)"
+            grund=("Vorgang gehört nicht zu diesem Browser (Cookie passt nicht)"
                    if _bindung_cookie else
-                   "Vorgang gehoert nicht zu diesem Browser (kein Cookie unter %s)"
+                   "Vorgang gehört nicht zu diesem Browser (kein Cookie unter %s)"
                    % str(request.base_url).rstrip("/")))
     if q.get("error"):
         return _z(request, "abgebrochen",
@@ -7007,7 +7007,7 @@ async def oidc_callback(request: Request):
     if cfg is None or cfg["issuer"] != vorgang.get("issuer") \
             or cfg["client_id"] != vorgang.get("client_id"):
         return _z(request, "nicht_eingerichtet",
-                             grund="Konfiguration waehrend der Anmeldung geaendert")
+                             grund="Konfiguration während der Anmeldung geändert")
     code = q.get("code", "")
     if not code:
         return _z(request, "abgebrochen", grund="kein code")
@@ -7048,7 +7048,7 @@ async def oidc_callback(request: Request):
         return _z(request, "gesperrt", konto, "Konto nach Fehlversuchen gesperrt")
     freigabe = await asyncio.to_thread(_ad_freigabe_dienstkonto, konto)
     if freigabe == "fehler":
-        return _z(request, "pruefung", konto, "Freigabe nicht pruefbar")
+        return _z(request, "pruefung", konto, "Freigabe nicht prüfbar")
     if freigabe != "ja":
         return _z(request, "keine_freigabe", konto, "keine Freigabe im AD")
     try:
@@ -7238,7 +7238,7 @@ async def oidc_app_bestaetigen(request: Request):
         try:
             _sicherheits_log.ereignis("anmeldung_fehlgeschlagen", benutzer=konto, ip=ip,
                                       ergebnis="abgebrochen", weg="oidc",
-                                      grund="App-Anmeldung (%s) auf der Bestaetigungsseite "
+                                      grund="App-Anmeldung (%s) auf der Bestätigungsseite "
                                             "abgelehnt" % art)
         except Exception:  # noqa: BLE001
             pass
@@ -7846,7 +7846,7 @@ async def sitzung_auf_cookie(request: Request, user: str = Depends(require_auth)
     if request.scope.get("jarvis_sitzung_cookie"):
         return JSONResponse({"ok": True, "sitzung": "cookie", "umgestellt": False})
     if not _sitzung_cookie.moeglich(request.url.scheme):
-        return JSONResponse({"ok": False, "error": "Nur ueber HTTPS moeglich."}, status_code=409)
+        return JSONResponse({"ok": False, "error": "Nur über HTTPS möglich."}, status_code=409)
     token = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
     resp = JSONResponse({"ok": True, "sitzung": "cookie", "umgestellt": True,
                          "token": _sitzung_cookie.csrf_fuer(token)})
@@ -10451,7 +10451,7 @@ async def _fehleranalyse_dossier(request: Request, user: str, aktion: str) -> di
         daten = {}
     conv_id = str((daten or {}).get("id") or "").strip()
     if not conv_id:
-        return {"ok": False, "error": "Kein Lauf gewaehlt"}
+        return {"ok": False, "error": "Kein Lauf gewählt"}
     beschreibung = str((daten or {}).get("beschreibung") or "")[:fa.MAX_BESCHREIBUNG]
     erg = await fa.dossier_erstellen(conv_id, beschreibung, user)
     if erg.get("ok"):
@@ -11775,7 +11775,7 @@ async def security_sandbox_config(request: Request, user: str = Depends(require_
     except Exception:  # noqa: BLE001
         body = {}
     if not isinstance(body, dict):
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf"}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf"}, status_code=400)
     if "auch_admins" in body:
         if not isinstance(body["auch_admins"], bool):
             return JSONResponse({"ok": False, "error": "auch_admins muss true/false sein"},
@@ -13242,7 +13242,7 @@ async def get_generated_image(name: str, user: str = Depends(require_auth_or_que
     stem, _, ext = name.rpartition(".")
     ext = ext.lower()
     if ext not in _MEDIA or not (len(stem) == 32 and all(c in "0123456789abcdef" for c in stem)):
-        return JSONResponse({"error": "ungueltiger Name"}, status_code=400)
+        return JSONResponse({"error": "ungültiger Name"}, status_code=400)
     p = Path(__file__).parent.parent / "data" / "generated_images" / name
     if not p.exists():
         return JSONResponse({"error": "nicht gefunden"}, status_code=404)
@@ -13292,8 +13292,8 @@ async def download_key_holen(request: Request, user: str = Depends(require_auth_
     else:
         z = (request.query_params.get("ziel") or "").strip()
         if not z:
-            return JSONResponse({"ok": False, "error": "ziel fehlt – ein Abruf-Schluessel "
-                                 "gilt nur fuer eine bestimmte Adresse"}, status_code=400)
+            return JSONResponse({"ok": False, "error": "ziel fehlt – ein Abruf-Schlüssel "
+                                 "gilt nur für eine bestimmte Adresse"}, status_code=400)
         ziele = [z]
         einzeln = True
 
@@ -13596,19 +13596,19 @@ async def secret_reveal(request: Request, user: str = Depends(require_auth)):
         if not erlaubt:
             _prot("nicht freigegeben")
             return JSONResponse(
-                {"ok": False, "error": f"Fuer '{bereich}' bist du nicht freigeschaltet."},
+                {"ok": False, "error": f"Für '{bereich}' bist du nicht freigeschaltet."},
                 status_code=403)
         wert, fehler = await asyncio.to_thread(quelle, user, kennung)
     elif bereich == "mount":
         if not (admin or _may_edit_knowledge(user)):
             _prot("nicht berechtigt")
-            return JSONResponse({"ok": False, "error": "Nur fuer Wissens-Editoren."},
+            return JSONResponse({"ok": False, "error": "Nur für Wissens-Editoren."},
                                 status_code=403)
         wert, fehler = await asyncio.to_thread(_sr.mount, kennung)
     elif bereich == "einstellung":
         if not admin:
             _prot("nicht berechtigt")
-            return JSONResponse({"ok": False, "error": "Nur fuer Administratoren."},
+            return JSONResponse({"ok": False, "error": "Nur für Administratoren."},
                                 status_code=403)
         wert, fehler = await asyncio.to_thread(_sr.einstellung, kennung)
     elif bereich in ("profil", "agentkey", "skill", "mcp"):
@@ -13617,7 +13617,7 @@ async def secret_reveal(request: Request, user: str = Depends(require_auth)):
         # Rechte wie die Formulare selbst: require_local_auth == _user_is_admin.
         if not admin:
             _prot("nicht berechtigt")
-            return JSONResponse({"ok": False, "error": "Nur fuer Administratoren."},
+            return JSONResponse({"ok": False, "error": "Nur für Administratoren."},
                                 status_code=403)
         wert, fehler = await asyncio.to_thread(
             {"profil": _sr.profil, "agentkey": _sr.agentkey, "skill": _sr.skill,
@@ -13627,7 +13627,7 @@ async def secret_reveal(request: Request, user: str = Depends(require_auth)):
         # Wie GET /api/knowledge/webdav/status: Wissens-Editoren.
         if not _may_edit_knowledge(user):
             _prot("nicht berechtigt")
-            return JSONResponse({"ok": False, "error": "Nur fuer Wissens-Editoren."},
+            return JSONResponse({"ok": False, "error": "Nur für Wissens-Editoren."},
                                 status_code=403)
         wert, fehler = await asyncio.to_thread(_sr.webdav, kennung)
     else:
@@ -13673,7 +13673,7 @@ async def get_document(name: str, user: str = Depends(require_auth_or_query)):
     # Liefer-Marker erzeugte Dateien beliebigen Typs (zip/csv/json/mp4 …) ausliefern.
     m = re.fullmatch(r"([0-9a-f]{32})__([A-Za-z0-9_\-]+)\.([A-Za-z0-9]{1,8})", name)
     if not m:
-        return JSONResponse({"error": "ungueltiger Name"}, status_code=400)
+        return JSONResponse({"error": "ungültiger Name"}, status_code=400)
     base, ext = m.group(2), m.group(3).lower()
     p = Path(__file__).parent.parent / "data" / "documents" / name
     if not p.exists():
@@ -13727,7 +13727,7 @@ async def get_chat_attachment(name: str, user: str = Depends(require_auth_or_que
     # Upload sie als Bild erkannt und abgelegt hatte.
     if (not name or len(name) > 255 or name.startswith(".") or ".." in name
             or _anhang_dateiname(name) != name):
-        return JSONResponse({"error": "ungueltiger Name"}, status_code=400)
+        return JSONResponse({"error": "ungültiger Name"}, status_code=400)
     p = Path(__file__).parent.parent / "data" / "documents" / name
     # 404 statt 403 auch bei fremder Datei: ob sie existiert, ist selbst eine Information.
     if not p.is_file() or not _documents.may_access(name, user, _is_admin_user(user)):
@@ -14217,7 +14217,7 @@ async def chat_sessions_delete_many(request: Request, user: str = Depends(requir
     if not ids:
         return JSONResponse({"ok": False, "error": "ids fehlt"}, status_code=400)
     if len(ids) > _CHAT_DELETE_MAX:
-        return JSONResponse({"ok": False, "error": f"hoechstens {_CHAT_DELETE_MAX} auf einmal"},
+        return JSONResponse({"ok": False, "error": f"höchstens {_CHAT_DELETE_MAX} auf einmal"},
                             status_code=400)
     # Die Dateiarbeit (bis zu _CHAT_DELETE_MAX rmtree) im Thread – im
     # Event-Loop stand sonst der Dienst fuer alle, bis der letzte Ordner weg
@@ -15324,7 +15324,7 @@ def _agent_key_eigener_fehler(wert, keys: list, kid: str) -> str:
     if len(wert) < AGENT_KEY_MIN_LAENGE:
         return f"Der Key muss mindestens {AGENT_KEY_MIN_LAENGE} Zeichen lang sein."
     if len(wert) > AGENT_KEY_MAX_LAENGE:
-        return f"Der Key darf hoechstens {AGENT_KEY_MAX_LAENGE} Zeichen lang sein."
+        return f"Der Key darf höchstens {AGENT_KEY_MAX_LAENGE} Zeichen lang sein."
     if not all(33 <= ord(c) <= 126 for c in wert):
         return ("Der Key darf nur Buchstaben, Ziffern und Satzzeichen ohne "
                 "Leerzeichen und Umlaute enthalten.")
@@ -15898,7 +15898,7 @@ async def llm_activate_profile(profile_id: str, user: str = Depends(require_auth
     if not prof:
         return JSONResponse({"ok": False, "error": "Profil nicht gefunden"}, status_code=404)
     if not _may_use_profile(user, prof):
-        return JSONResponse({"ok": False, "error": "Keine Berechtigung fuer dieses Profil"},
+        return JSONResponse({"ok": False, "error": "Keine Berechtigung für dieses Profil"},
                             status_code=403)
     if config.set_user_profile(user, profile_id):
         return JSONResponse({"ok": True, "active_id": config.active_profile_id_for_user(user)})
@@ -16967,7 +16967,7 @@ async def avatar_ask(request: Request):
     if user and await _sec_inspect_user(text, user, "avatar"):
         _cleanup()
         return JSONResponse({"detail": "security_blocked",
-                             "message": "Konto wegen eines Sicherheitsverstosses gesperrt."},
+                             "message": "Konto wegen eines Sicherheitsverstoßes gesperrt."},
                             status_code=423)
 
     from backend import avatar as _av
@@ -17212,7 +17212,7 @@ def _zip_entpackt_pruefen(daten: bytes) -> str:
     except Exception:  # noqa: BLE001
         return ""          # kein ZIP: das meldet die eigentliche Pruefung
     if summe > _VORLAGE_MAX_ENTPACKT:
-        return ("Die Datei ist entpackt zu gross (%d MB, erlaubt %d MB)"
+        return ("Die Datei ist entpackt zu groß (%d MB, erlaubt %d MB)"
                 % (summe // (1024 * 1024), _VORLAGE_MAX_ENTPACKT // (1024 * 1024)))
     return ""
 
@@ -17295,7 +17295,7 @@ def _vorlage_loeschen(modul, name: str, endung: str):
     try:
         ziel.unlink()
     except Exception as e:  # noqa: BLE001
-        return JSONResponse({"success": False, "error": f"Loeschen fehlgeschlagen ({e})"},
+        return JSONResponse({"success": False, "error": f"Löschen fehlgeschlagen ({e})"},
                             status_code=500)
     return JSONResponse({"success": True, "removed": sauber})
 
@@ -17332,7 +17332,7 @@ def _pptx_tpl_pruefen(daten: bytes, name: str) -> tuple[bool, str, dict]:
     if not daten:
         return False, "Datei ist leer", {}
     if len(daten) > _PPTX_TPL_MAX_BYTES:
-        return False, (f"Datei ist zu gross ({len(daten) // (1024 * 1024)} MB, "
+        return False, (f"Datei ist zu groß ({len(daten) // (1024 * 1024)} MB, "
                        f"erlaubt {_PPTX_TPL_MAX_BYTES // (1024 * 1024)} MB)"), {}
     grund = _zip_entpackt_pruefen(daten)
     if grund:
@@ -17341,7 +17341,7 @@ def _pptx_tpl_pruefen(daten: bytes, name: str) -> tuple[bool, str, dict]:
         with _zip.ZipFile(io.BytesIO(daten)) as z:
             namen = set(z.namelist())
     except Exception:  # noqa: BLE001
-        return False, "Keine gueltige Office-Datei (kein ZIP-Container)", {}
+        return False, "Keine gültige Office-Datei (kein ZIP-Container)", {}
     if "ppt/presentation.xml" not in namen:
         return False, "Keine PowerPoint-Datei (ppt/presentation.xml fehlt)", {}
 
@@ -17351,7 +17351,7 @@ def _pptx_tpl_pruefen(daten: bytes, name: str) -> tuple[bool, str, dict]:
         prs = _P(io.BytesIO(daten))
         layouts = [l.name for l in prs.slide_layouts]
         if not layouts:
-            return False, "Die Vorlage enthaelt keine Folienlayouts", {}
+            return False, "Die Vorlage enthält keine Folienlayouts", {}
         breite, hoehe = prs.slide_width or 0, prs.slide_height or 0
         infos = {
             "layouts": layouts,
@@ -17437,10 +17437,10 @@ async def upload_branding_pptx_template(file: UploadFile = File(...),
 
     hinweise = []
     if infos.get("ratio") == "4:3":
-        hinweise.append("Die Vorlage ist im Format 4:3 – heute ueblich ist 16:9.")
+        hinweise.append("Die Vorlage ist im Format 4:3 – heute üblich ist 16:9.")
     if infos.get("slides"):
-        hinweise.append(f"Die Vorlage enthaelt {infos['slides']} Folie(n); "
-                        "der Agent haengt seine Folien dahinter an.")
+        hinweise.append(f"Die Vorlage enthält {infos['slides']} Folie(n); "
+                        "der Agent hängt seine Folien dahinter an.")
     return JSONResponse({"success": True, "name": ziel_name, "is_default": default,
                          "layouts": infos.get("layouts", [])[:20],
                          "layout_count": infos.get("layout_count", 0),
@@ -17512,7 +17512,7 @@ def _docx_tpl_pruefen(daten: bytes) -> tuple[bool, str, dict, bytes]:
     if not daten:
         return False, "Datei ist leer", {}, daten
     if len(daten) > _DOCX_TPL_MAX_BYTES:
-        return False, (f"Datei ist zu gross ({len(daten) // (1024 * 1024)} MB, "
+        return False, (f"Datei ist zu groß ({len(daten) // (1024 * 1024)} MB, "
                        f"erlaubt {_DOCX_TPL_MAX_BYTES // (1024 * 1024)} MB)"), {}, daten
     grund = _zip_entpackt_pruefen(daten)
     if grund:
@@ -17521,7 +17521,7 @@ def _docx_tpl_pruefen(daten: bytes) -> tuple[bool, str, dict, bytes]:
         with _zip.ZipFile(io.BytesIO(daten)) as z:
             namen = set(z.namelist())
     except Exception:  # noqa: BLE001
-        return False, "Keine gueltige Office-Datei (kein ZIP-Container)", {}, daten
+        return False, "Keine gültige Office-Datei (kein ZIP-Container)", {}, daten
     if "word/document.xml" not in namen:
         return False, "Keine Word-Datei (word/document.xml fehlt)", {}, daten
     try:
@@ -17596,9 +17596,9 @@ async def upload_branding_docx_template(file: UploadFile = File(...),
         hinweise.append("Die Vorlage ist im US-Letter-Format, nicht A4.")
     if infos.get("missing"):
         hinweise.append("Es fehlen Formatvorlagen (" + ", ".join(infos["missing"])
-                        + "); dafuer wird einfacher Text gesetzt.")
+                        + "); dafür wird einfacher Text gesetzt.")
     if infos.get("paragraphs", 0) > 1:
-        hinweise.append("Mustertext der Vorlage wird nicht uebernommen – nur "
+        hinweise.append("Mustertext der Vorlage wird nicht übernommen – nur "
                         "Formatvorlagen, Kopf-/Fusszeile und Seitenformat.")
     return JSONResponse({"success": True, "name": ziel_name, "is_default": default,
                          "style_count": infos.get("styles", 0),
@@ -17918,7 +17918,7 @@ async def confluence_account_set(request: Request,
     except Exception:  # noqa: BLE001
         body = {}
     if not isinstance(body, dict):
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         info = confluence_accounts.speichern(user, body)
     except confluence_accounts.ConfluenceKontoFehler as e:
@@ -17958,7 +17958,7 @@ async def confluence_account_anmelden(request: Request,
     except Exception:  # noqa: BLE001
         body = {}
     if not isinstance(body, dict):
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         info = await asyncio.to_thread(confluence_accounts.sitzung_anmelden, user,
                                        str(body.get("api_token") or ""))
@@ -18585,7 +18585,7 @@ async def sap_account_set(request: Request, user: str = Depends(require_sap_acce
     except Exception:  # noqa: BLE001
         body = {}
     if not isinstance(body, dict):
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         info = sap_accounts.speichern(user, body)
     except sap_accounts.SapKontoFehler as e:
@@ -18680,7 +18680,7 @@ async def _sap_cert_ziel(request: Request) -> tuple[str, str, int, dict]:
     except Exception:  # noqa: BLE001
         body = {}
     if not isinstance(body, dict):
-        raise sap_cert.ZertFehler("Ungueltiger Rumpf.")
+        raise sap_cert.ZertFehler("Ungültiger Rumpf.")
     kanal = str(body.get("kanal") or body.get("channel") or "odata").strip().lower()
     host, port = sap_cert.ziel_bestimmen(kanal, body)
     return kanal, host, port, body
@@ -18920,7 +18920,7 @@ async def sap_ask(request: Request, user: str = Depends(require_sap_access)):
                              "error": "Diese Analyse wurde vom Administrator "
                                       "ausgeblendet."}, status_code=400)
     if not analysis_id and not question:
-        return JSONResponse({"ok": False, "error": "Bitte eine Analyse waehlen "
+        return JSONResponse({"ok": False, "error": "Bitte eine Analyse wählen "
                                                    "oder eine Frage eingeben."},
                             status_code=400)
 
@@ -18931,7 +18931,7 @@ async def sap_ask(request: Request, user: str = Depends(require_sap_access)):
                              "error": "SAP ist nicht konfiguriert. Entweder "
                                       "hinterlegt ein Administrator einen "
                                       "gemeinsamen Lesezugang unter Einstellungen "
-                                      "→ SAP, oder du traegst deinen eigenen "
+                                      "→ SAP, oder du trägst deinen eigenen "
                                       "SAP-Zugang unter 'Mein SAP-Zugang' ein."},
                             status_code=400)
 
@@ -18939,7 +18939,7 @@ async def sap_ask(request: Request, user: str = Depends(require_sap_access)):
     # Agentenlauf, also gilt hier dieselbe Jailbreak-Pruefung.
     if question and user and await _sec_inspect_user(question, user, "sap"):
         return JSONResponse({"detail": "security_blocked",
-                             "message": "Konto wegen eines Sicherheitsverstosses gesperrt."},
+                             "message": "Konto wegen eines Sicherheitsverstoßes gesperrt."},
                             status_code=423)
 
     task = sap_analyses.build_task(
@@ -19774,9 +19774,9 @@ async def addin_manifest(request: Request):
         # den niemand mit diesem Abruf in Verbindung bringt.
         return JSONResponse(
             {"ok": False,
-             "error": "Dieses Manifest wurde ueber '%s' abgerufen und wuerde auf "
+             "error": "Dieses Manifest wurde über '%s' abgerufen und würde auf "
                       "jedem Arbeitsplatz ins Leere zeigen. Rufe die Adresse auf, "
-                      "unter der die Arbeitsplaetze den Server erreichen – oder "
+                      "unter der die Arbeitsplätze den Server erreichen – oder "
                       "setze JARVIS_ADDIN_BASE (bzw. die Einstellung "
                       "'addin_base_url') auf diese Adresse." % basis},
             status_code=400)
@@ -19873,7 +19873,7 @@ async def _addin_sso_ablauf(request: Request):
         body = {}
     token_roh = str((body or {}).get("token") or "").strip()
     if not token_roh:
-        return JSONResponse({"ok": False, "error": "Kein Token uebergeben."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Kein Token übergeben."}, status_code=400)
 
     from backend import addin as _addin_mod, addin_sso as _sso
     # Erwartete Zieladresse NIE ungeprueft aus dem Host-Kopf (Befund 2026-11-29,
@@ -19921,7 +19921,7 @@ async def _addin_sso_ablauf(request: Request):
     if not username:
         return JSONResponse({"ok": False, "unbekannt": True,
                              "error": "Dieses Postfach ist noch mit keinem Konto "
-                                      "verknuepft. Einmal anmelden – danach geht es "
+                                      "verknüpft. Einmal anmelden – danach geht es "
                                       "von selbst."})
 
     # Ab hier gilt genau, was auch fuer eine Anmeldung mit Kennwort gilt.
@@ -19975,7 +19975,7 @@ async def _addin_sso_ablauf(request: Request):
     if _st.get("totp_enabled") and _st.get("totp_secret"):
         return JSONResponse(
             {"ok": False, "zwei_faktor": True,
-             "error": "Fuer dieses Konto ist eine Zwei-Faktor-Anmeldung "
+             "error": "Für dieses Konto ist eine Zwei-Faktor-Anmeldung "
                       "eingeschaltet. Bitte melde dich hier mit Kennwort und "
                       "Code an."}, status_code=403)
 
@@ -20049,7 +20049,7 @@ def _addin_icon_response(groesse: int, unterordner: str):
     """
     from backend import addin as _addin
     if groesse not in _addin.ICON_GROESSEN:
-        return JSONResponse({"error": "Groesse nicht vorgesehen"}, status_code=404)
+        return JSONResponse({"error": "Größe nicht vorgesehen"}, status_code=404)
 
     fallback = FRONTEND_DIR / unterordner / f"icon-{groesse}.png"
 
@@ -20273,9 +20273,9 @@ async def excel_addin_manifest(request: Request):
         # leer – ein Fehler, den niemand mit diesem Abruf in Verbindung bringt.
         return JSONResponse(
             {"ok": False,
-             "error": "Dieses Manifest wurde ueber '%s' abgerufen und wuerde auf "
+             "error": "Dieses Manifest wurde über '%s' abgerufen und würde auf "
                       "jedem Arbeitsplatz ins Leere zeigen. Rufe die Adresse auf, "
-                      "unter der die Arbeitsplaetze den Server erreichen – oder "
+                      "unter der die Arbeitsplätze den Server erreichen – oder "
                       "setze JARVIS_ADDIN_BASE (bzw. die Einstellung "
                       "'addin_base_url') auf diese Adresse." % basis},
             status_code=400)
@@ -20439,7 +20439,7 @@ async def excel_ask_endpoint(request: Request,
     # auszusperren (gleiche Ueberlegung wie bei den E-Mail-Regeln).
     if await _sec_inspect_user(frage, user, "excel"):
         return JSONResponse({"detail": "security_blocked",
-                             "message": "Konto wegen eines Sicherheitsverstosses gesperrt."},
+                             "message": "Konto wegen eines Sicherheitsverstoßes gesperrt."},
                             status_code=423)
 
     # Der Deckel wird VOR dem Lauf gelesen, nicht erst bei der Auswertung: in
@@ -20732,7 +20732,7 @@ async def email_account_set(request: Request, user: str = Depends(require_email_
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     # KEIN Vorfiltern auf die Whitelist: der Rumpf geht unveraendert an
     # ``speichern()``, und DIE Whitelist dort entscheidet. Ein Vorfilter hier
     # haette ein unbekanntes Feld (z.B. ``imap_host``) still verworfen und
@@ -20791,7 +20791,7 @@ async def email_styles_add(request: Request, user: str = Depends(require_email_a
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         liste = await asyncio.to_thread(
             mail_accounts.stil_anlegen, user,
@@ -20817,11 +20817,11 @@ async def email_styles_set(stil_id: str, request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     erlaubt = {k: v for k, v in (body or {}).items() if k in ("name", "text", "standard")}
     if not erlaubt:
-        return JSONResponse({"ok": False, "error": "Es wurde nichts zum Aendern "
-                                                   "uebergeben."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Es wurde nichts zum Ändern "
+                                                   "übergeben."}, status_code=400)
     try:
         liste = await asyncio.to_thread(mail_accounts.stil_aendern, user, stil_id, erlaubt)
     except MailFehler as f:
@@ -20888,7 +20888,7 @@ async def email_signatures_add(request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         liste = await asyncio.to_thread(
             mail_accounts.sig_anlegen, user,
@@ -20988,12 +20988,12 @@ async def email_signatures_set(sig_id: str, request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     erlaubt = {k: v for k, v in (body or {}).items()
                if k in ("name", "text", "html", "standard")}
     if not erlaubt:
-        return JSONResponse({"ok": False, "error": "Es wurde nichts zum Aendern "
-                                                   "uebergeben."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Es wurde nichts zum Ändern "
+                                                   "übergeben."}, status_code=400)
     try:
         liste = await asyncio.to_thread(mail_accounts.sig_aendern, user, sig_id, erlaubt)
     except MailFehler as f:
@@ -21042,7 +21042,7 @@ async def email_answers_add(request: Request, user: str = Depends(require_email_
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         liste = await asyncio.to_thread(
             mail_accounts.antwort_anlegen, user,
@@ -21068,11 +21068,11 @@ async def email_answers_set(antwort_id: str, request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     erlaubt = {k: v for k, v in (body or {}).items() if k in ("name", "text", "standard")}
     if not erlaubt:
-        return JSONResponse({"ok": False, "error": "Es wurde nichts zum Aendern "
-                                                   "uebergeben."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Es wurde nichts zum Ändern "
+                                                   "übergeben."}, status_code=400)
     try:
         liste = await asyncio.to_thread(mail_accounts.antwort_aendern, user,
                                         antwort_id, erlaubt)
@@ -21115,7 +21115,7 @@ async def email_test(request: Request, user: str = Depends(require_email_access)
         except _RumpfZuGross:
             raise
         except Exception:  # noqa: BLE001
-            return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+            return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         abweichend = mail_accounts.formular_weicht_ab(user, formular)
     except MailFehler as f:
@@ -21286,7 +21286,7 @@ async def email_rules_create(request: Request, user: str = Depends(require_email
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         r = await asyncio.to_thread(mail_rules.anlegen, user, body or {})
     except mail_rules.RegelFehler as e:
@@ -21306,7 +21306,7 @@ async def email_rules_update(regel_id: str, request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         r = await asyncio.to_thread(mail_rules.aendern, regel_id, body or {}, user)
     except mail_rules.RegelFehler as e:
@@ -21390,7 +21390,7 @@ async def email_rules_run_message(regel_id: str, request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     msg_id = str((body or {}).get("msg_id") or "").strip()
     if not msg_id:
         return JSONResponse({"ok": False, "error": "Es fehlt die Nachrichten-Kennung "
@@ -21481,7 +21481,7 @@ async def email_reply_preview(request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     msg_id = str((body or {}).get("msg_id") or "").strip()
     # Outlook-Add-in (Punkt e, 2026-11-05): das Add-in liest die Nachricht
     # SELBST und schickt ihren Inhalt mit – dann oeffnet der Server kein
@@ -21489,7 +21489,7 @@ async def email_reply_preview(request: Request,
     # dann den Serverzugriff braucht, konto_fuer prueft ihn).
     nachricht = (body or {}).get("nachricht")
     if nachricht is not None and not isinstance(nachricht, dict):
-        return JSONResponse({"ok": False, "error": "Ungueltige Nachricht."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültige Nachricht."}, status_code=400)
     if not msg_id and not nachricht:
         return JSONResponse({"ok": False, "error": "Es fehlt die Nachricht (Inhalt "
                                                    "oder Kennung)."}, status_code=400)
@@ -21533,7 +21533,7 @@ async def email_reply_form(request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     text = str((body or {}).get("text") or "")
     if not text.strip():
         return JSONResponse({"ok": False, "error": "Der Text ist leer."}, status_code=400)
@@ -21580,7 +21580,7 @@ async def email_vorlagen_save(request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     b = b or {}
     try:
         v = mail_vorlagen.speichern(
@@ -21620,7 +21620,7 @@ async def email_vorlagen_standard(request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         st = mail_vorlagen.standard_setzen(user, str((b or {}).get("id") or ""),
                                            _is_admin_user(user))
@@ -21647,7 +21647,7 @@ async def email_auswerten(request: Request, user: str = Depends(require_email_ac
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     b = b or {}
     nachricht = b.get("nachricht")
     if not isinstance(nachricht, dict):
@@ -21699,7 +21699,7 @@ async def _postfach_rumpf(request: Request):
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return None, JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return None, JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     return (b or {}), None
 
 
@@ -21759,7 +21759,7 @@ async def email_postfach_suche(request: Request, user: str = Depends(require_ema
             k = mail_postfach.filter_norm(b.get("kriterien") or {})
         treffer = await mail_postfach.server_suche(user, k, int(b.get("limit") or 25))
     except (TypeError, ValueError):
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     except Exception as e:  # noqa: BLE001
         return _postfach_fehler(e, "Suche")
     return JSONResponse({"ok": True, "treffer": treffer, "kriterien": k,
@@ -21835,7 +21835,7 @@ async def email_postfach_nachverfolgung(request: Request,
             if not _postfach_client_erlaubt():
                 return JSONResponse({"ok": False, "error": _POSTFACH_B_AUS}, status_code=403)
             if not isinstance(b.get("koepfe"), list):
-                return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+                return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
             koepfe = [k for k in (mail_postfach.kopf_aus_client(x)
                                   for x in b["koepfe"][:mail_postfach.KOEPFE_MAX]) if k]
             ich = [str(x)[:254] for x in (b.get("ich") or [])][:5] \
@@ -21845,7 +21845,7 @@ async def email_postfach_nachverfolgung(request: Request,
             _, gruppen = await mail_postfach.server_nachverfolgung(
                 user, art, int(b.get("tage") or 14), frist)
     except (TypeError, ValueError):
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     except Exception as e:  # noqa: BLE001
         return _postfach_fehler(e, "Nachverfolgung")
     return JSONResponse({"ok": True, "gespraeche": gruppen[:100], "anzahl": len(gruppen)})
@@ -21900,7 +21900,7 @@ async def email_reply_send(request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     msg_id = str((body or {}).get("msg_id") or "").strip()
     text = str((body or {}).get("text") or "")
     if not msg_id or not text.strip():
@@ -21997,7 +21997,7 @@ async def email_admin_serverzugriff_set(request: Request,
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     roh = (body or {}).get("benutzer")
     if not isinstance(roh, list):
         return JSONResponse({"ok": False, "error": "Liste 'benutzer' erwartet."}, status_code=400)
@@ -22168,7 +22168,7 @@ async def email_admin_areas(request: Request, user: str = Depends(require_local_
     except _RumpfZuGross:
         raise
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     roh = body.get("bereiche")
     if isinstance(roh, str):
         roh = [t.strip() for t in roh.split(",")]
@@ -23212,7 +23212,7 @@ async def tracks_dump_create(request: Request, user: str = Depends(require_track
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         d = await asyncio.to_thread(_st.anlegen, user, body or {}, _is_admin_user(user))
     except _st.DumpFehler as e:
@@ -23238,7 +23238,7 @@ async def tracks_dump_update(dump_id: str, request: Request,
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     felder = dict(body or {})
     sichtbarkeit = None
     if "global" in felder:
@@ -23295,7 +23295,7 @@ async def tracks_ref_upload(dump_id: str, files: list[UploadFile] = File(...),
                             status_code=404)
     if len(files or []) > _st.MAX_REFERENZEN:
         return JSONResponse({"ok": False, "error":
-                             "Es sind hoechstens %d Referenzdateien je Ablage moeglich."
+                             "Es sind höchstens %d Referenzdateien je Ablage möglich."
                              % _st.MAX_REFERENZEN}, status_code=400)
     grenze = _st.ref_max_bytes()
     uebernommen, abgewiesen = [], []
@@ -23304,7 +23304,7 @@ async def tracks_ref_upload(dump_id: str, files: list[UploadFile] = File(...),
         daten = await _tracks_lesen_mit_grenze(f, grenze)
         if daten is None:
             abgewiesen.append({"name": name, "grund":
-                               "Die Datei ist groesser als %d MB."
+                               "Die Datei ist größer als %d MB."
                                % (grenze // (1024 * 1024))})
             continue
         if not daten:
@@ -23328,7 +23328,7 @@ async def tracks_ref_upload(dump_id: str, files: list[UploadFile] = File(...),
     if not uebernommen:
         return JSONResponse({"ok": False, "abgewiesen": abgewiesen,
                              "referenzen": liste,
-                             "error": "Keine Datei konnte uebernommen werden."},
+                             "error": "Keine Datei konnte übernommen werden."},
                             status_code=400)
     return JSONResponse({"ok": True, "uebernommen": uebernommen,
                          "abgewiesen": abgewiesen, "referenzen": liste})
@@ -23402,7 +23402,7 @@ async def tracks_drop(dump_id: str = Form(...), hinweis: str = Form(""),
     async with _sensibel.anfrage(bool(dump.get("sensibel"))):
         if len(files or []) > _st.max_dateien_je_drop():
             return JSONResponse({"ok": False, "error":
-                                 "Es sind hoechstens %d Dateien je Vorgang moeglich."
+                                 "Es sind höchstens %d Dateien je Vorgang möglich."
                                  % _st.max_dateien_je_drop()}, status_code=400)
 
         grenze = _st.max_datei_bytes()
@@ -23416,7 +23416,7 @@ async def tracks_drop(dump_id: str = Form(...), hinweis: str = Form(""),
             daten = await _tracks_lesen_mit_grenze(f, grenze)
             if daten is None:
                 abgewiesen.append({"name": name, "grund":
-                                   "Die Datei ist groesser als %d MB."
+                                   "Die Datei ist größer als %d MB."
                                    % (grenze // (1024 * 1024))})
                 continue
             if not daten:
@@ -23441,7 +23441,7 @@ async def tracks_drop(dump_id: str = Form(...), hinweis: str = Form(""),
 
         if not teile:
             return JSONResponse({"ok": False, "abgewiesen": abgewiesen,
-                                 "error": "Keine Datei konnte uebernommen werden."},
+                                 "error": "Keine Datei konnte übernommen werden."},
                                 status_code=400)
         jobs = await _str.einreihen(dump, user, teile,
                                    (hinweis or "")[:_st.HINWEIS_MAX])
@@ -23467,7 +23467,7 @@ async def tracks_drop_url(request: Request, user: str = Depends(require_tracks_a
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     dump = _st.holen(str(body.get("dump_id") or ""))
     if not dump or not _st.darf_benutzen(dump, user):
         return JSONResponse({"ok": False, "error": "Ablage nicht gefunden."},
@@ -23479,7 +23479,7 @@ async def tracks_drop_url(request: Request, user: str = Depends(require_tracks_a
     async with _sensibel.anfrage(bool(dump.get("sensibel"))):
         if not _user_has_internet_access(user):
             return JSONResponse({"ok": False, "error":
-                                 "Adressen aus dem Internet sind fuer deinen Benutzer "
+                                 "Adressen aus dem Internet sind für deinen Benutzer "
                                  "nicht freigeschaltet (Einstellungen → Sicherheit → "
                                  "Berechtigungen, Spalte „Internet“)."}, status_code=403)
         url = str(body.get("url") or "").strip()
@@ -23495,7 +23495,7 @@ async def tracks_drop_url(request: Request, user: str = Depends(require_tracks_a
                                                        "werden: %s" % e}, status_code=400)
         if not (text or "").strip():
             return JSONResponse({"ok": False, "error":
-                                 "Von dieser Seite liess sich kein Text gewinnen."},
+                                 "Von dieser Seite ließ sich kein Text gewinnen."},
                                 status_code=400)
         teile = [{"name": (titel or ziel)[:120], "art": "url",
                   "text": _str._kuerzen(text, _str.TEXT_MAX), "hinweis": "",
@@ -23523,7 +23523,7 @@ async def tracks_ask(request: Request, user: str = Depends(require_tracks_access
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     dump = _st.holen(str(body.get("dump_id") or ""))
     if not dump or not _st.darf_benutzen(dump, user):
         return JSONResponse({"ok": False, "error": "Ablage nicht gefunden."},
@@ -23543,7 +23543,7 @@ async def tracks_ask(request: Request, user: str = Depends(require_tracks_access
                                 status_code=400)
         if len(frage) > _st.FRAGE_MAX:
             return JSONResponse({"ok": False, "error":
-                                 "Die Frage ist zu lang (hoechstens %d Zeichen)."
+                                 "Die Frage ist zu lang (höchstens %d Zeichen)."
                                  % _st.FRAGE_MAX}, status_code=400)
         job = await _str.einreihen_frage(dump, user, frage)
         return JSONResponse({"ok": True, "jobs": [job]})
@@ -23742,7 +23742,7 @@ async def tracks_admin_areas(request: Request, user: str = Depends(require_local
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     roh = body.get("bereiche")
     if isinstance(roh, str):
         roh = [t.strip() for t in roh.split(",")]
@@ -23772,7 +23772,7 @@ async def tracks_admin_limits(request: Request, user: str = Depends(require_loca
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     grenzen = {
         "gleichzeitig": (1, 8, _st.GLEICHZEITIG_VORGABE),
         "max_datei_mb": (1, 500, _st.MAX_DATEI_MB_VORGABE),
@@ -23998,7 +23998,7 @@ async def jira_crm_number_api(crm: str = "", crm_number: str = "", number: str =
         return JSONResponse({"ok": False, "error": "crm fehlt."}, status_code=400)
     org = crm_org_clause(raw)
     if not org:
-        return JSONResponse({"ok": False, "error": "Keine gueltige CRM-Nummer (erwartet z.B. 'CRM-12345')."},
+        return JSONResponse({"ok": False, "error": "Keine gültige CRM-Nummer (erwartet z.B. 'CRM-12345')."},
                             status_code=400)
     try:
         limit = max(1, min(int(limit), 50))
@@ -24045,10 +24045,10 @@ async def jira_matching_tickets_api(crm: str = "", crm_number: str = "", number:
     if len(terms) < 2:
         return JSONResponse({"ok": False, "error": "Bitte mindestens 2 Schlagworte angeben."}, status_code=400)
     if len(terms) > 5:
-        return JSONResponse({"ok": False, "error": "Bitte hoechstens 5 Schlagworte angeben."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Bitte höchstens 5 Schlagworte angeben."}, status_code=400)
     jql = crm_keyword_jql(raw, terms, match)
     if not jql:
-        return JSONResponse({"ok": False, "error": "Keine gueltige CRM-Nummer (erwartet z.B. 'CRM-12345')."},
+        return JSONResponse({"ok": False, "error": "Keine gültige CRM-Nummer (erwartet z.B. 'CRM-12345')."},
                             status_code=400)
     try:
         limit = max(1, min(int(limit), 50))
@@ -24334,7 +24334,7 @@ async def jira_assist_run(request: Request,
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."},
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."},
                             status_code=400)
     b = body or {}
     try:
@@ -24400,7 +24400,7 @@ async def jira_assist_vorlage_speichern(
     try:
         b = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."},
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."},
                             status_code=400)
     try:
         v = jira_vorlagen.speichern(
@@ -24466,7 +24466,7 @@ async def jira_account_set(request: Request,
     except Exception:  # noqa: BLE001
         body = {}
     if not isinstance(body, dict):
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         info = jira_accounts.speichern(user, body)
     except jira_accounts.JiraKontoFehler as e:
@@ -24506,7 +24506,7 @@ async def jira_account_anmelden(request: Request,
     except Exception:  # noqa: BLE001
         body = {}
     if not isinstance(body, dict):
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         info = await asyncio.to_thread(jira_accounts.sitzung_anmelden, user,
                                        str(body.get("api_token") or ""))
@@ -24631,7 +24631,7 @@ async def jira_admin_areas(request: Request, user: str = Depends(require_local_a
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."},
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."},
                             status_code=400)
     roh = (body or {}).get("bereiche")
     if isinstance(roh, str):
@@ -24695,7 +24695,7 @@ async def jira_loesungsarchiv_speichern(request: Request,
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     body = body or {}
     try:
         st = await asyncio.to_thread(la.einstellungen_speichern, body, None,
@@ -24761,7 +24761,7 @@ async def jira_loesungsarchiv_konfig_neu(request: Request,
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         neu = await asyncio.to_thread(la.konfig_anlegen, str((body or {}).get("name") or ""))
     except la.ArchivFehler as e:
@@ -24829,7 +24829,7 @@ async def dienstzugang_speichern(dienst: str, request: Request,
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."}, status_code=400)
     try:
         e = _dz.eintrag(dienst)
         await asyncio.to_thread(_dz.speichern, dienst, (body or {}).get("token"),
@@ -24885,7 +24885,7 @@ async def jira_assist_vorlage_standard(
     try:
         b = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."},
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."},
                             status_code=400)
     try:
         vid = jira_vorlagen.standard_setzen(
@@ -25138,7 +25138,7 @@ async def ai_mouse_paket(request: Request,
     # nächsten Dienststart warten.
     if not ai_mouse.paket_vorhanden():
         was = ai_mouse.einrichtung_anstossen("Download angefordert")
-        if was in ("angestossen", "laeuft bereits"):
+        if was in ("angestossen", "läuft bereits"):
             return JSONResponse(
                 {"ok": False, "baut": True,
                  "error": "Die Anwendung wird gerade gebaut – das dauert etwa "
@@ -25225,7 +25225,7 @@ async def ai_mouse_fragen_sortieren(request: Request,
     try:
         body = await _json_objekt(request)
     except Exception:  # noqa: BLE001
-        return JSONResponse({"ok": False, "error": "Ungueltiger Rumpf."},
+        return JSONResponse({"ok": False, "error": "Ungültiger Rumpf."},
                             status_code=400)
     ids = (body or {}).get("ids")
     if not isinstance(ids, list):
@@ -25511,7 +25511,7 @@ async def ai_mouse_signatur_setzen(
             rohdaten = await asyncio.to_thread(
                 datei.file.read, ai_mouse_signatur.MAX_PFX_BYTES + 1)
         except Exception as e:  # noqa: BLE001
-            return JSONResponse({"ok": False, "error": "Die Datei liess sich "
+            return JSONResponse({"ok": False, "error": "Die Datei ließ sich "
                                  "nicht lesen: %s" % e}, status_code=400)
 
     try:
@@ -25524,7 +25524,7 @@ async def ai_mouse_signatur_setzen(
         elif not verfahren:
             return JSONResponse(
                 {"ok": False, "error": "Es wurde weder eine Zertifikatsdatei "
-                 "noch ein Zeitstempel-Dienst uebergeben."}, status_code=400)
+                 "noch ein Zeitstempel-Dienst übergeben."}, status_code=400)
         if verfahren and not rohdaten:
             await asyncio.to_thread(ai_mouse_signatur.verfahren_setzen, verfahren)
     except ai_mouse_signatur.SignaturFehler as f:
@@ -25564,7 +25564,7 @@ async def ai_mouse_signatur_keyvault(request: Request,
     except Exception:  # noqa: BLE001
         body = None
     if not isinstance(body, dict):
-        return JSONResponse({"ok": False, "error": "Ungueltige Anfrage."}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Ungültige Anfrage."}, status_code=400)
 
     def _f(name: str) -> str:
         return str(body.get(name) or "")[:500]
@@ -26938,7 +26938,7 @@ async def _support_run_query(body: dict, user: str) -> dict:
     # ── Sicherheitsschicht: Support-Anfrage pruefen (echte Accounts sperren) ──
     if user and user != "api" and await _sec_inspect_user(query, user, "support"):
         return {"ok": False, "account_blocked": True,
-                "error": "Account wegen Sicherheitsverstoss gesperrt.", "_status": 403}
+                "error": "Account wegen Sicherheitsverstoß gesperrt.", "_status": 403}
 
     qtokens = _support_tokens(query)
     blocks: list[dict] = []
@@ -27195,7 +27195,7 @@ async def support_summarize(request: Request):
     key = (body.get("key") or "").strip()
     lang = body.get("lang") or "de"
     if source != "JIRA" or not key:
-        return JSONResponse({"ok": False, "error": "Nur Jira-Tickets werden unterstuetzt."},
+        return JSONResponse({"ok": False, "error": "Nur Jira-Tickets werden unterstützt."},
                             status_code=400)
     if not _skill_active("jira"):
         return JSONResponse({"ok": False, "error": "Jira-Skill ist nicht aktiv."}, status_code=403)
@@ -29069,7 +29069,7 @@ def _kb_unpack_zip(zip_source, target, all_exts: set,
     try:
         zf = zipfile.ZipFile(src)
     except zipfile.BadZipFile:
-        return [], [{"name": "(Archiv)", "reason": "Kein gueltiges ZIP-Archiv"}], 0
+        return [], [{"name": "(Archiv)", "reason": "Kein gültiges ZIP-Archiv"}], 0
 
     with zf:
         infos = [i for i in zf.infolist() if not i.is_dir()]
@@ -29082,7 +29082,7 @@ def _kb_unpack_zip(zip_source, target, all_exts: set,
 
             # Symlinks (Unix-Modus 0o120000) nie folgen
             if (info.external_attr >> 16) & 0o170000 == 0o120000:
-                rejected.append({"name": raw, "reason": "Symlink uebersprungen"})
+                rejected.append({"name": raw, "reason": "Symlink übersprungen"})
                 continue
 
             parts = [p for p in raw.split("/") if p not in ("", ".")]
@@ -29090,7 +29090,7 @@ def _kb_unpack_zip(zip_source, target, all_exts: set,
                 continue
             # Zip-Slip: absolute Pfade, Laufwerksbuchstaben, Aufwaertsverweise
             if raw.startswith("/") or ".." in parts or (len(raw) > 1 and raw[1] == ":"):
-                rejected.append({"name": raw, "reason": "Unzulaessiger Pfad im Archiv"})
+                rejected.append({"name": raw, "reason": "Unzulässiger Pfad im Archiv"})
                 continue
             if any(p in _ZIP_SKIP_DIRS or p.startswith(".") for p in parts[:-1]):
                 continue          # Metadaten-/Versteckte Ordner still uebergehen
@@ -29102,12 +29102,12 @@ def _kb_unpack_zip(zip_source, target, all_exts: set,
 
             suffix = Path(parts[-1]).suffix.lower()
             if suffix not in all_exts:
-                rejected.append({"name": raw, "reason": f"Format '{suffix}' nicht unterstuetzt"})
+                rejected.append({"name": raw, "reason": f"Format '{suffix}' nicht unterstützt"})
                 continue
 
             if max_total_bytes is not None and total_bytes + info.file_size > max_total_bytes:
                 rejected.append({"name": raw,
-                                 "reason": f"Groessenlimit erreicht ({max_total_bytes // (1024*1024)} MB entpackt)"})
+                                 "reason": f"Größenlimit erreicht ({max_total_bytes // (1024*1024)} MB entpackt)"})
                 continue
             if min_free_bytes is not None:
                 try:
@@ -29122,7 +29122,7 @@ def _kb_unpack_zip(zip_source, target, all_exts: set,
             try:
                 dest.resolve().relative_to(target_res)
             except ValueError:
-                rejected.append({"name": raw, "reason": "Pfad ausserhalb des Zielordners"})
+                rejected.append({"name": raw, "reason": "Pfad außerhalb des Zielordners"})
                 continue
 
             try:
@@ -30190,18 +30190,18 @@ async def upload_knowledge_files(
     for file in files:
         name = _upload_dateiname(file.filename)
         if name is None:
-            rejected.append({"name": str(file.filename or ""), "reason": "Ungueltiger Dateiname"})
+            rejected.append({"name": str(file.filename or ""), "reason": "Ungültiger Dateiname"})
             continue
         suffix = Path(name).suffix.lower()
         if suffix not in all_exts:
-            rejected.append({"name": name, "reason": f"Format '{suffix}' nicht unterstuetzt"})
+            rejected.append({"name": name, "reason": f"Format '{suffix}' nicht unterstützt"})
             continue
 
         # Nur der Basisname, Ziel MUSS im Ordner liegen (Pfad-Traversal),
         # Kollision: Nummer anhaengen
         dest = _upload_ziel(target, name)
         if dest is None:
-            rejected.append({"name": name, "reason": "Ungueltiger Dateiname"})
+            rejected.append({"name": name, "reason": "Ungültiger Dateiname"})
             continue
 
         content = await file.read()
@@ -30291,10 +30291,10 @@ def _wissen_check_groups(user: str, req_groups: list):
     Rueckgabe: (ok: bool, fehlermeldung: str|None)."""
     allowed = {g["id"] for g in _editable_groups_for(user)}
     if not req_groups:
-        return False, "Bitte mindestens eine Wissensgruppe (deinen Bereich) auswaehlen."
+        return False, "Bitte mindestens eine Wissensgruppe (deinen Bereich) auswählen."
     bad = [g for g in req_groups if g not in allowed]
     if bad:
-        return False, "Keine Berechtigung fuer Gruppe(n): " + ", ".join(bad)
+        return False, "Keine Berechtigung für Gruppe(n): " + ", ".join(bad)
     return True, None
 
 
@@ -30534,7 +30534,7 @@ async def wissen_upload(
         target_rel = _kb_norm_rel(folder)
         target = PROJECT_ROOT / target_rel
     if not target:
-        return JSONResponse({"error": f"Ordner '{folder}' nicht verfuegbar"}, status_code=400)
+        return JSONResponse({"error": f"Ordner '{folder}' nicht verfügbar"}, status_code=400)
     # Speicherordner-Bindung der Gruppen serverseitig erzwingen: Nicht-Editoren
     # duerfen nur in die Speicherordner der gewaehlten Gruppen schreiben. Ein
     # Unterordner erbt die Berechtigung des Speicherordners darueber – geprueft
@@ -30571,7 +30571,7 @@ async def wissen_upload(
     for file in files:
         name = _upload_dateiname(file.filename)
         if name is None:
-            rejected.append({"name": str(file.filename or ""), "reason": "Ungueltiger Dateiname"})
+            rejected.append({"name": str(file.filename or ""), "reason": "Ungültiger Dateiname"})
             continue
         suffix = Path(name).suffix.lower()
 
@@ -30610,7 +30610,7 @@ async def wissen_upload(
                 for dest in written:
                     if dest.suffix.lower() not in _QA_EXTS:
                         qa_errors.append({"name": dest.name,
-                                          "error": f"Fragen-Generierung fuer '{dest.suffix.lower()}' nicht unterstuetzt"})
+                                          "error": f"Fragen-Generierung für '{dest.suffix.lower()}' nicht unterstützt"})
                         continue
                     try:
                         from backend.web_extractor import extract_from_file, update_pending
@@ -30631,11 +30631,11 @@ async def wissen_upload(
             continue
 
         if suffix not in all_exts:
-            rejected.append({"name": name, "reason": f"Format '{suffix}' nicht unterstuetzt"})
+            rejected.append({"name": name, "reason": f"Format '{suffix}' nicht unterstützt"})
             continue
         dest = _upload_ziel(target, name)
         if dest is None:
-            rejected.append({"name": name, "reason": "Ungueltiger Dateiname"})
+            rejected.append({"name": name, "reason": "Ungültiger Dateiname"})
             continue
         content = await file.read()
         dest.write_bytes(content)
@@ -30648,7 +30648,7 @@ async def wissen_upload(
         # Optional: Frage-Antwort-Paare zur Datei generieren (Audit via Pending-Review)
         if qa_n > 0:
             if suffix not in _QA_EXTS:
-                qa_errors.append({"name": dest.name, "error": f"Fragen-Generierung fuer '{suffix}' nicht unterstuetzt"})
+                qa_errors.append({"name": dest.name, "error": f"Fragen-Generierung für '{suffix}' nicht unterstützt"})
                 continue
             try:
                 from backend.web_extractor import extract_from_file, update_pending
@@ -30906,7 +30906,7 @@ async def wissen_file(path: str = "", user: str = Depends(require_auth_or_query)
         _bounded_call, lambda: _wissen_datei_ziel(rel), _WISSEN_DATEI_DECKEL,
         (None, "stumm"))
     if fehler == "ausserhalb":
-        return JSONResponse({"error": "Ungueltiger Pfad"}, status_code=400)
+        return JSONResponse({"error": "Ungültiger Pfad"}, status_code=400)
     if fehler == "stumm":
         return JSONResponse({"error": "Der Speicherort antwortet gerade nicht"},
                             status_code=504)
@@ -30943,7 +30943,7 @@ async def wissen_file_delete(request: Request, user: str = Depends(require_auth)
         _bounded_call, lambda: _wissen_datei_ziel(rel), _WISSEN_DATEI_DECKEL,
         (None, "stumm"))
     if fehler == "ausserhalb":
-        return JSONResponse({"error": "Ungueltiger Pfad"}, status_code=400)
+        return JSONResponse({"error": "Ungültiger Pfad"}, status_code=400)
     if fehler == "stumm":
         return JSONResponse({"error": "Der Speicherort antwortet gerade nicht"},
                             status_code=504)
@@ -33251,7 +33251,7 @@ async def remove_mount(idx: int, user: str = Depends(require_knowledge_editor)):
     """Löscht eine Netzwerk-Freigabe, hängt sie ggf. aus und entfernt ihren Ordner aus der Wissensbasis."""
     mounts = _get_mounts_config()
     if idx < 0 or idx >= len(mounts):
-        return JSONResponse({"error": "Ungueltiger Index"}, status_code=404)
+        return JSONResponse({"error": "Ungültiger Index"}, status_code=404)
 
     mp = _mount_path(idx, mounts[idx])
     # Unmounten falls aktiv (Root-Broker)
@@ -33281,7 +33281,7 @@ async def update_mount(idx: int, request: Request, user: str = Depends(require_k
     """Aktualisiert Typ, Quelle und Credentials einer bestehenden Freigabe."""
     mounts = _get_mounts_config()
     if idx < 0 or idx >= len(mounts):
-        return JSONResponse({"error": "Ungueltiger Index"}, status_code=404)
+        return JSONResponse({"error": "Ungültiger Index"}, status_code=404)
     data = await _json_objekt(request)
     # Dieselbe Schranke wie beim Anlegen – sonst waere das Bearbeiten der Weg,
     # eine unmountbare Quelle doch noch in den Bestand zu bekommen.
@@ -33339,21 +33339,21 @@ async def update_mount(idx: int, request: Request, user: str = Depends(require_k
 _MOUNT_KERNCODES = {
     "-13": ("Zugang verweigert - Benutzername oder Kennwort passen nicht, "
             "oder das Konto darf diese Freigabe nicht lesen. Bei einem "
-            "Domaenenkonto 'DOMAENE\\benutzer' eintragen."),
+            "Domänenkonto 'DOMAENE\\benutzer' eintragen."),
     "-2": ("Diesen Freigabenamen gibt es auf dem Server nicht - "
-           "Schreibweise pruefen."),
-    "-22": ("Der Server hat die Anfrage abgelehnt (ungueltige Parameter) - "
-            "oft eine nicht unterstuetzte SMB-Version."),
-    "-95": ("Der Server unterstuetzt das verlangte Protokoll nicht "
+           "Schreibweise prüfen."),
+    "-22": ("Der Server hat die Anfrage abgelehnt (ungültige Parameter) - "
+            "oft eine nicht unterstützte SMB-Version."),
+    "-95": ("Der Server unterstützt das verlangte Protokoll nicht "
             "(SMB-Version) - mit 'vers=2.1' oder 'vers=3.0' probieren."),
-    "-110": ("Zeitueberschreitung beim Verbindungsaufbau - der Server "
+    "-110": ("Zeitüberschreitung beim Verbindungsaufbau - der Server "
              "antwortet auf Port 445 nicht rechtzeitig."),
-    "-112": ("Der Server hat die Verbindung abgewiesen oder ist abgestuerzt "
+    "-112": ("Der Server hat die Verbindung abgewiesen oder ist abgestürzt "
              "(EHOSTDOWN)."),
     "-115": ("Die Verbindung kam nicht zustande, OBWOHL der Rechner "
              "antwortet: der Port ist erreichbar, der SMB-Aufbau scheitert "
              "trotzdem. 'Server nicht erreichbar' ist damit ausgeschlossen. "
-             "Zu pruefen sind SMB-Version, erzwungene Signierung und eine "
+             "Zu prüfen sind SMB-Version, erzwungene Signierung und eine "
              "Zwischenstelle (Firewall/IPS), die TCP annimmt und SMB "
              "verwirft. Der Knopf 'Analysieren' an der Freigabe misst das."),
 }
@@ -33381,7 +33381,7 @@ def _mount_fehler_deuten(result: dict, mount_type: str, source: str) -> str:
     n = roh.lower()
 
     if result.get("decision") == "pending":
-        return ("Die Root-Freigabe fuer das Einbinden steht aus – ein "
+        return ("Die Root-Freigabe für das Einbinden steht aus – ein "
                 "Administrator gibt sie unter Sicherheit → Root-Freigaben frei.")
     if result.get("decision") == "denied":
         return ("Das Einbinden ist in der Root-Freigabeliste gesperrt "
@@ -33426,7 +33426,7 @@ def _mount_fehler_deuten(result: dict, mount_type: str, source: str) -> str:
                             "Server fehlt das NFS-Hilfsprogramm "
                             "('apt install nfs-common').")
         else:
-            hinweise.append("Bei NFS gehoert die Quelle in der Form "
+            hinweise.append("Bei NFS gehört die Quelle in der Form "
                             "server:/export angegeben; ist sie das bereits, "
                             "fehlt auf dem Server 'nfs-common'.")
     if not kern and ("no such device" in n):
@@ -33439,11 +33439,11 @@ def _mount_fehler_deuten(result: dict, mount_type: str, source: str) -> str:
     if not kern and ("permission denied" in n or "error(13)" in n):
         hinweise.append("Zugang verweigert – Benutzername oder Kennwort passen "
                         "nicht, oder das Konto darf diese Freigabe nicht lesen. "
-                        "Bei einem Domaenenkonto den Benutzer als "
+                        "Bei einem Domänenkonto den Benutzer als "
                         "'DOMAENE\\benutzer' eintragen.")
     if not kern and ("no such file or directory" in n or "error(2)" in n):
         hinweise.append(f"Diesen Freigabenamen gibt es auf dem Server nicht – "
-                        f"Schreibweise von '{source}' pruefen "
+                        f"Schreibweise von '{source}' prüfen "
                         f"(SMB: //server/freigabe).")
     # Der Kernel-Returncode ist die genaueste Auskunft, die es gibt – er kommt
     # ueber _kernel_grund() aus dmesg. Reihenfolge: er GEWINNT gegen die
@@ -33459,17 +33459,17 @@ def _mount_fehler_deuten(result: dict, mount_type: str, source: str) -> str:
     if not kern and ("host is down" in n or "no route to host" in n
                      or "unable to find suitable address" in n):
         if "/mnt/" in roh:
-            hinweise.append("Unter dem Einhaengepunkt haengt ein abgestorbener "
-                            "Mount – er wird beim naechsten Versuch automatisch "
-                            "geloest (lazy umount). Bleibt es dabei, ist der "
-                            "Server tatsaechlich nicht erreichbar.")
+            hinweise.append("Unter dem Einhängepunkt hängt ein abgestorbener "
+                            "Mount – er wird beim nächsten Versuch automatisch "
+                            "gelöst (lazy umount). Bleibt es dabei, ist der "
+                            "Server tatsächlich nicht erreichbar.")
         else:
             hinweise.append(f"Der Server '{source}' ist nicht erreichbar "
                             f"(ausgeschaltet, falscher Name, kein Netzweg).")
     if not kern and ("unknown filesystem type" in n or "wrong fs type" in n):
         paket = {"smb": "cifs-utils", "nfs": "nfs-common",
                  "webdav": "davfs2"}.get(mount_type, "")
-        hinweise.append(f"Dem Server fehlt das Paket fuer diesen Freigabetyp"
+        hinweise.append(f"Dem Server fehlt das Paket für diesen Freigabetyp"
                         + (f" – 'apt install {paket}'." if paket else "."))
     if not kern and ("access denied" in n or "logon failure" in n or "error(126)" in n):
         hinweise.append("Die Anmeldung wurde abgelehnt (falsches Kennwort oder "
@@ -33513,7 +33513,7 @@ async def mount_share(idx: int, user: str = Depends(require_knowledge_editor)):
     """Bindet eine Netzwerk-Freigabe (SMB/NFS/WebDAV) ein und startet anschließend den Reindex."""
     mounts = _get_mounts_config()
     if idx < 0 or idx >= len(mounts):
-        return JSONResponse({"error": "Ungueltiger Index"}, status_code=404)
+        return JSONResponse({"error": "Ungültiger Index"}, status_code=404)
 
     m = mounts[idx]
     mp = _mount_path(idx, m)
@@ -33692,7 +33692,7 @@ async def cleanup_analyse(request: Request, user: str = Depends(require_local_au
     body = await _json_objekt(request)
     schluessel = [str(x) for x in (body.get("dateien") or []) if x]
     if not schluessel:
-        return JSONResponse({"ok": False, "error": "Keine Datei ausgewaehlt."},
+        return JSONResponse({"ok": False, "error": "Keine Datei ausgewählt."},
                             status_code=400)
     # Optional: die Funde der Gesamtpruefung. Dann raeumt der Lauf gezielt DIE
     # auf, statt die Datei allgemein zu ueberarbeiten. Der Text ist Fremdeingabe
@@ -33829,7 +33829,7 @@ async def cleanup_apply(request: Request, user: str = Depends(require_local_auth
     body = await _json_objekt(request)
     aend = [a for a in (body.get("aenderungen") or []) if isinstance(a, dict)]
     if not aend:
-        return JSONResponse({"ok": False, "error": "Nichts zu uebernehmen."},
+        return JSONResponse({"ok": False, "error": "Nichts zu übernehmen."},
                             status_code=400)
     erg = await asyncio.to_thread(_wa.anwenden, aend, user)
     try:
@@ -33867,7 +33867,7 @@ async def diagnose_share(idx: int, user: str = Depends(require_knowledge_editor)
     """
     mounts = _get_mounts_config()
     if idx < 0 or idx >= len(mounts):
-        return JSONResponse({"error": "Ungueltiger Index"}, status_code=404)
+        return JSONResponse({"error": "Ungültiger Index"}, status_code=404)
     m = mounts[idx]
     mount_type = m.get("type", "smb")
     if mount_type not in ("smb", "nfs", "webdav"):
@@ -33881,7 +33881,7 @@ async def diagnose_share(idx: int, user: str = Depends(require_knowledge_editor)
     }, user=user, timeout=90)
     if not result.get("ok"):
         grund = str(result.get("stderr") or result.get("error") or "").strip()
-        return JSONResponse({"error": f"Die Pruefung konnte nicht laufen: {grund}"},
+        return JSONResponse({"error": f"Die Prüfung konnte nicht laufen: {grund}"},
                             status_code=500)
     bericht = result.get("result") or {}
     print(f"[knowledge] Freigabe {idx} geprueft ({bericht.get('quelle','')}): "
@@ -34017,7 +34017,7 @@ async def save_instruction(name: str, request: Request, user: str = Depends(requ
     # Sicherheitscheck: kein Path-Traversal
     safe_name = "".join(c for c in name if c.isalnum() or c in "-_ ").strip()
     if not safe_name:
-        return JSONResponse({"error": "Ungueltiger Name"}, status_code=400)
+        return JSONResponse({"error": "Ungültiger Name"}, status_code=400)
     INSTRUCTIONS_DIR.mkdir(parents=True, exist_ok=True)
     filepath = INSTRUCTIONS_DIR / f"{safe_name}.md"
     neu = not filepath.exists()
@@ -34278,7 +34278,7 @@ async def vision_snapshot(user: str = Depends(require_admin_or_query)):
 
     jpeg = engine.get_snapshot(annotate=True)
     if jpeg is None:
-        return JSONResponse({"error": "Kein Kamerabild verfuegbar"}, status_code=404)
+        return JSONResponse({"error": "Kein Kamerabild verfügbar"}, status_code=404)
     return Response(content=jpeg, media_type="image/jpeg")
 
 
@@ -34339,7 +34339,7 @@ async def vision_face_crop(index: int, user: str = Depends(require_admin_or_quer
     with engine._lock:
         crops = list(engine._current_face_crops)
     if index < 0 or index >= len(crops) or not crops[index]:
-        return JSONResponse({"error": "Kein Face-Crop verfuegbar"}, status_code=404)
+        return JSONResponse({"error": "Kein Face-Crop verfügbar"}, status_code=404)
     return Response(content=crops[index], media_type="image/jpeg")
 
 
@@ -34365,7 +34365,7 @@ async def vision_preview(index: int, user: str = Depends(require_admin_or_query)
     import asyncio as _aio
     jpeg = await _aio.to_thread(engine.get_preview, index)
     if jpeg is None:
-        return JSONResponse({"error": "Kamera nicht verfuegbar"}, status_code=404)
+        return JSONResponse({"error": "Kamera nicht verfügbar"}, status_code=404)
     return Response(content=jpeg, media_type="image/jpeg")
 
 
@@ -34455,7 +34455,7 @@ async def vision_thumbnail(name: str, user: str = Depends(require_admin_or_query
 
     jpeg = engine.get_thumbnail(name)
     if jpeg is None:
-        return JSONResponse({"error": "Kein Thumbnail verfuegbar"}, status_code=404)
+        return JSONResponse({"error": "Kein Thumbnail verfügbar"}, status_code=404)
     return Response(content=jpeg, media_type="image/jpeg")
 
 
@@ -34775,7 +34775,7 @@ async def stt_transcribe(request: Request, user: str = Depends(require_auth)):
     import tempfile
     daten = await _rumpf_mit_deckel(request, _STT_MAX_BYTES)
     if daten is None:
-        return JSONResponse({"detail": "Aufnahme zu gross"}, status_code=413)
+        return JSONResponse({"detail": "Aufnahme zu groß"}, status_code=413)
     if not daten:
         return JSONResponse({"detail": "Keine Aufnahme empfangen"}, status_code=400)
     # Im Thread (Code-Review 2026-10-07): _get_whisper_model wartet auf eine
@@ -34920,7 +34920,7 @@ def _transcribe_audio(filepath: str, language: str = "de", initial_prompt: str =
     model = _get_whisper_model(source=source)
     if model is None:
         _tr_log("ERROR", "Whisper-Modell nicht verfuegbar", source=source)
-        return "[Transkription fehlgeschlagen: Whisper-Modell nicht verfuegbar]"
+        return "[Transkription fehlgeschlagen: Whisper-Modell nicht verfügbar]"
 
     try:
         t0 = _time.time()
@@ -35026,7 +35026,7 @@ async def wa_logs(lines: int = 100, level: str = None, category: str = None, use
 async def wa_logs_clear(user: str = Depends(require_local_auth)):
     """WhatsApp-Logs loeschen."""
     wa_clear_logs()
-    return JSONResponse({"status": "ok", "message": "Logs geloescht"})
+    return JSONResponse({"status": "ok", "message": "Logs gelöscht"})
 
 
 @app.get("/api/whatsapp/bridge-logs")
@@ -35052,9 +35052,9 @@ async def wa_bridge_logs_clear(user: str = Depends(require_local_auth)):
         try:
             if bridge_log.exists():
                 bridge_log.unlink()
-            result = {"status": "ok", "message": "Bridge-Logs direkt geloescht (Fallback)"}
+            result = {"status": "ok", "message": "Bridge-Logs direkt gelöscht (Fallback)"}
         except Exception as e:
-            result = {"error": f"Fallback-Loeschen fehlgeschlagen: {e}"}
+            result = {"error": f"Fallback-Löschen fehlgeschlagen: {e}"}
     return JSONResponse(result)
 
 
@@ -35536,12 +35536,12 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
             _ws_usernames[id(ws)] = token_username
             # Serverseitige Sperre: lokaler jarvis-User muss erst das Kennwort aendern
             if _user_must_change(token_username):
-                await ws.send_json({"type": "error", "message": "Kennwort muss zuerst geaendert werden."})
+                await ws.send_json({"type": "error", "message": "Kennwort muss zuerst geändert werden."})
                 return
             # Sicherheitsschicht: gesperrter Account darf den Agenten nicht nutzen
             if security_guard.is_blocked(token_username):
                 await ws.send_json({"type": "security_blocked",
-                                    "message": "Konto wegen eines Sicherheitsverstosses gesperrt. Bitte an einen lokalen Administrator wenden."})
+                                    "message": "Konto wegen eines Sicherheitsverstoßes gesperrt. Bitte an einen lokalen Administrator wenden."})
                 return
             # Anmeldeberechtigung entzogen → sofort abweisen (nicht erst beim Abmelden)
             if not _login_still_allowed(token_username):
@@ -35560,7 +35560,7 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
             # nur den einen Auftrag ab. Aufheben wie jede Kontosperre.
             if security_guard.is_blocked(WS_SCHLUESSEL_AKTEUR):
                 await ws.send_json({"type": "security_blocked",
-                                    "message": "Programmzugang wegen eines Sicherheitsverstosses "
+                                    "message": "Programmzugang wegen eines Sicherheitsverstoßes "
                                                "gesperrt. Bitte an einen lokalen Administrator wenden."})
                 return
         # Erst HIER (alle Pruefungen bestanden) bekommt die Verbindung Rundsendungen.
@@ -35742,7 +35742,7 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
                         # senden laesst – ohne diesen Satz sieht ein Lauf von
                         # ueber einer Minute wie ein Haenger aus.
                         await ws.send_json({"type": "status", "message":
-                            f"📄 Lese PDF {_name} – bei beschaedigtem Text mit "
+                            f"📄 Lese PDF {_name} – bei beschädigtem Text mit "
                             f"Texterkennung, das kann etwas dauern…"})
                         _pdf_bytes = _b64att.b64decode(_data)
 
@@ -36016,7 +36016,7 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
         _sec_user = _get_ws_username(ws)
         if _sec_user and await _sec_inspect_user(task_text, _sec_user, "chat"):
             await ws.send_json({"type": "security_blocked",
-                                "message": "Konto wegen eines Sicherheitsverstosses gesperrt. Bitte an einen lokalen Administrator wenden."})
+                                "message": "Konto wegen eines Sicherheitsverstoßes gesperrt. Bitte an einen lokalen Administrator wenden."})
             return
 
         # Client-Typ bestimmen: wer hat diese WS-Verbindung aufgebaut?
@@ -36181,7 +36181,7 @@ async def handle_ws_message(ws: WebSocket, msg: dict):
         label = msg.get("label", "Sub-Agent")
         task_text = msg.get("text", "").strip()
         if not task_text:
-            await ws.send_json({"type": "error", "message": "Keine Aufgabe fuer Sub-Agent"})
+            await ws.send_json({"type": "error", "message": "Keine Aufgabe für Sub-Agent"})
             return
 
         # Code-Review 2026-10-18: frei fuer jeden angemeldeten Benutzer, und der
@@ -36657,7 +36657,7 @@ async def info_files_delete(name: str, user: str = Depends(require_local_auth)):
         weg = _info.loeschen(name)
     except OSError as e:
         print(f"[InfoFiles] Loeschen von {name!r} fehlgeschlagen: {e}", flush=True)
-        return JSONResponse({"error": "Datei konnte nicht geloescht werden."}, status_code=500)
+        return JSONResponse({"error": "Datei konnte nicht gelöscht werden."}, status_code=500)
     if not weg:
         return JSONResponse({"error": "nicht gefunden"}, status_code=404)
     print(f"[InfoFiles] {name} geloescht von {user}", flush=True)
@@ -36813,7 +36813,7 @@ async def protokoll_journal(einheit: str = "jarvis", stufe: str = "", zeitraum: 
     steht im Broker-Audit. Juengste Zeilen zuerst."""
     from backend import broker_client, protokoll_quellen as pq
     if einheit not in pq.EINHEITEN or stufe not in pq.STUFEN or zeitraum not in pq.ZEITRAEUME:
-        return JSONResponse({"ok": False, "error": "einheit/stufe/zeitraum ungueltig"},
+        return JSONResponse({"ok": False, "error": "einheit/stufe/zeitraum ungültig"},
                             status_code=400)
     args = {"einheit": pq.EINHEITEN[einheit], "zeilen": max(20, min(int(zeilen or 300), 2000)),
             "seit": pq.ZEITRAEUME[zeitraum], "umgekehrt": True,
@@ -37140,7 +37140,7 @@ async def api_issues_create(request: Request, user: str = Depends(require_auth_o
     try:
         data = await _json_objekt(request)
     except Exception:
-        raise HTTPException(400, "Ungueltiger JSON-Body")
+        raise HTTPException(400, "Ungültiger JSON-Body")
     issue, err = _issues_mod.create_issue(user, data or {})
     if not issue:
         raise HTTPException(400, err)
@@ -37159,7 +37159,7 @@ async def api_issues_update(issue_id: str, request: Request,
     try:
         patch = await _json_objekt(request)
     except Exception:
-        raise HTTPException(400, "Ungueltiger JSON-Body")
+        raise HTTPException(400, "Ungültiger JSON-Body")
     issue, err = _issues_mod.update_issue(user, issue_id, patch or {},
                                           is_admin=_is_admin_user(user))
     if not issue:

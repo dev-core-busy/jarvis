@@ -999,7 +999,7 @@ def _ssl_kontext(peer: dict | None = None) -> ssl.SSLContext:
         # genau diesen Kontext – ungeprueft. Ohne gebundenes Zertifikat gibt
         # es jetzt keinen Kontext fuer Nutzdaten; zum Ermitteln dient
         # _ermittlungs_kontext().
-        raise ValueError("Kein Zertifikat gebunden – Verbindung ohne Pruefung abgelehnt.")
+        raise ValueError("Kein Zertifikat gebunden – Verbindung ohne Prüfung abgelehnt.")
     ctx = ssl.create_default_context(cadata=pem)
     ctx.check_hostname = False
     return ctx                           # verify_mode bleibt CERT_REQUIRED

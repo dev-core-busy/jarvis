@@ -71,8 +71,8 @@ def bericht(interpreter: str = INTERPRETER) -> str:
     """
     fehlt = fehlende(interpreter)
     if fehlt is None:
-        return (f"[Sandbox-Python] Pruefung nicht moeglich ({interpreter} nicht "
-                "ausfuehrbar?) - Zustand der Agent-Shell unbekannt.")
+        return (f"[Sandbox-Python] Prüfung nicht möglich ({interpreter} nicht "
+                "ausführbar?) - Zustand der Agent-Shell unbekannt.")
     if not fehlt:
         return ""
     was = ", ".join(f"{n} ({MODULE[n]})" for n in fehlt)

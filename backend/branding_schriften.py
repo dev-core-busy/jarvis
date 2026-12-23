@@ -168,7 +168,7 @@ def pruefen(daten: bytes, dateiname: str) -> tuple[bool, str, dict]:
     if not daten:
         return False, "Datei ist leer", {}
     if len(daten) > MAX_BYTES:
-        return False, (f"Datei ist zu gross ({len(daten) // (1024 * 1024)} MB, "
+        return False, (f"Datei ist zu groß ({len(daten) // (1024 * 1024)} MB, "
                        f"erlaubt {MAX_BYTES // (1024 * 1024)} MB)"), {}
     art = _KENNUNGEN.get(daten[:4])
     if not art:
@@ -226,7 +226,7 @@ def entfernen(name: str) -> tuple[bool, str]:
     """Entfernt eine abgelegte Schrift. Rueckgabe (ok, fehler)."""
     pfad = _in_ordner(name)
     if pfad is None:
-        return False, "Ungueltiger Name"
+        return False, "Ungültiger Name"
     if not pfad.is_file():
         return False, "Schrift nicht gefunden"
     try:

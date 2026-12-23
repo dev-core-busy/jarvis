@@ -324,7 +324,7 @@ def _teil_lesen(z: zipfile.ZipFile, name: str, grenze: int = MAX_XML_BYTES) -> b
     liegt. Die Angabe im Verzeichnis kann luegen; zipfile entpackt aber nie mehr
     als angegeben (darueber hinaus: CRC-Fehler), die Pruefung haelt also."""
     if z.getinfo(name).file_size > grenze:
-        raise ValueError("Archivteil %s zu gross" % name)
+        raise ValueError("Archivteil %s zu groß" % name)
     return z.read(name)
 
 

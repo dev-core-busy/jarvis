@@ -67,7 +67,7 @@ def call_sync(op: str, args: dict | None = None, *, user: str = "",
         if os.geteuid() == 0:
             return _local_dispatch(op, args or {}, user, stream_cb)
         return {"ok": False, "decision": "unreachable",
-                "error": "Root-Broker nicht erreichbar (jarvis-broker.service laeuft nicht?)"}
+                "error": "Root-Broker nicht erreichbar (jarvis-broker.service läuft nicht?)"}
 
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

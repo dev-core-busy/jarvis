@@ -240,12 +240,12 @@ def pruefe_name(name: str) -> str:
     if n.startswith("."):
         raise ValueError("Dateiname darf nicht mit einem Punkt beginnen")
     if any(ord(c) < 32 or ord(c) == 127 for c in n):
-        raise ValueError("Dateiname enthaelt Steuerzeichen")
+        raise ValueError("Dateiname enthält Steuerzeichen")
     if len(n) > MAX_NAME_LEN:
-        raise ValueError(f"Dateiname ist laenger als {MAX_NAME_LEN} Zeichen")
+        raise ValueError(f"Dateiname ist länger als {MAX_NAME_LEN} Zeichen")
     ext = Path(n).suffix.lstrip(".").lower()
     if not ext or ext not in _KINDS:
-        raise ValueError(f"Dateityp .{ext} wird nicht unterstuetzt" if ext
+        raise ValueError(f"Dateityp .{ext} wird nicht unterstützt" if ext
                          else "Dateiname ohne Endung")
     return n
 
@@ -267,7 +267,7 @@ def speichern(name: str, bloecke, ersetzen: bool = False) -> dict:
     """
     n = pruefe_name(name)
     if not ensure_dir():
-        raise OSError("Ablage-Ordner nicht verfuegbar")
+        raise OSError("Ablage-Ordner nicht verfügbar")
     ziel = INFO_DIR / n
     if ziel.exists() and not ersetzen:
         raise FileExistsError(n)
@@ -283,7 +283,7 @@ def speichern(name: str, bloecke, ersetzen: bool = False) -> dict:
             for b in bloecke:
                 groesse += len(b)
                 if groesse > MAX_UPLOAD_BYTES:
-                    raise ValueError(f"Datei ist groesser als "
+                    raise ValueError(f"Datei ist größer als "
                                      f"{MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
                 f.write(b)
         os.chmod(temp, 0o644)

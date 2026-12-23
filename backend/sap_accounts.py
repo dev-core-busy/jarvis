@@ -122,9 +122,9 @@ def _fernet():
         from cryptography.fernet import Fernet  # noqa: PLC0415
     except Exception as e:  # noqa: BLE001
         raise SapKontoFehler(
-            "Das Paket 'cryptography' fehlt – Kennwoerter koennen nicht "
-            "verschluesselt gespeichert werden. Ein Klartext-Rueckfall ist "
-            "ausdruecklich nicht vorgesehen.", "fehler") from e
+            "Das Paket 'cryptography' fehlt – Kennwörter können nicht "
+            "verschlüsselt gespeichert werden. Ein Klartext-Rückfall ist "
+            "ausdrücklich nicht vorgesehen.", "fehler") from e
     try:
         # BSI M5: die Schluesseldatei ist mit dem Hauptschluessel ausserhalb
         # von data/ verpackt (backend/geheimnis_tresor.py) – data/ allein
@@ -135,7 +135,7 @@ def _fernet():
     except SapKontoFehler:
         raise
     except Exception as e:  # noqa: BLE001
-        raise SapKontoFehler("Schluesseldatei nicht nutzbar (%s): %s"
+        raise SapKontoFehler("Schlüsseldatei nicht nutzbar (%s): %s"
                              % (SCHLUESSEL_DATEI, e), "fehler") from e
 
 
@@ -194,8 +194,8 @@ def entschluesseln(gespeichert: str, eigentuemer: str | None = None) -> str:
         raise
     except Exception as e:  # noqa: BLE001
         raise SapKontoFehler(
-            "Das gespeicherte SAP-Kennwort laesst sich nicht entschluesseln – "
-            "vermutlich wurde die Schluesseldatei data/.sapkey ersetzt oder sie "
+            "Das gespeicherte SAP-Kennwort lässt sich nicht entschlüsseln – "
+            "vermutlich wurde die Schlüsseldatei data/.sapkey ersetzt oder sie "
             "fehlt. Bitte den Zugang unter 'Mein SAP-Zugang' neu hinterlegen. "
             "(%s)" % type(e).__name__, "fehler") from e
 
@@ -646,7 +646,7 @@ def _konto_fuer_schreiben(user: str) -> tuple[str, dict, dict]:
     if not un:
         raise SapKontoFehler("Kein Benutzer – Zugang kann nicht zugeordnet werden.")
     if ":" in un:
-        raise SapKontoFehler("Fuer diese Kennung kann kein SAP-Zugang hinterlegt werden.")
+        raise SapKontoFehler("Für diese Kennung kann kein SAP-Zugang hinterlegt werden.")
     alle = _laden()
     return un, alle, (alle.get(un) or _leer(un))
 
@@ -665,7 +665,7 @@ def host_pruefen(host: str) -> None:
             host,
             ("Freigegeben sind: " + ", ".join(erlaubt)) if erlaubt else
             "Es ist bisher KEIN Server freigegeben – ein Administrator muss die "
-            "Freigabeliste unter Einstellungen → SAP fuellen (leer = niemand)."))
+            "Freigabeliste unter Einstellungen → SAP füllen (leer = niemand)."))
 
 
 def zertifikat_binden(user: str, kanal: str, host: str, port: int,
@@ -731,7 +731,7 @@ def klartext(user: str, feld: str) -> tuple[str, str]:
     try:
         return entschluesseln(roh, norm_user(user)), ""
     except Exception as e:  # noqa: BLE001
-        return "", f"Entschluesselung fehlgeschlagen: {e}"
+        return "", f"Entschlüsselung fehlgeschlagen: {e}"
 
 
 def zugang_info(user: str) -> dict:
@@ -820,7 +820,7 @@ def speichern(user: str, felder: dict) -> dict:
         raise SapKontoFehler("Kein Benutzer – Zugang kann nicht zugeordnet werden.")
     if ":" in un:
         # wa:/tg:/api: – Kanal-Kennungen sind keine Personen mit SAP-Benutzer.
-        raise SapKontoFehler("Fuer diese Kennung kann kein SAP-Zugang hinterlegt werden.")
+        raise SapKontoFehler("Für diese Kennung kann kein SAP-Zugang hinterlegt werden.")
 
     alle = _laden()
     k = alle.get(un) or _leer(un)
@@ -833,9 +833,9 @@ def speichern(user: str, felder: dict) -> dict:
     if unbekannt:
         raise SapKontoFehler(
             "Unbekannte oder nicht selbst setzbare Felder: %s. Das ABSCHALTEN "
-            "der Zertifikatspruefung, Nur-Lesen und die Freigabeliste pflegt der "
-            "Administrator; ein Serverzertifikat verankerst du ueber den Knopf "
-            "„Zertifikat pruefen\" (das ist strenger, nicht schwaecher)."
+            "der Zertifikatsprüfung, Nur-Lesen und die Freigabeliste pflegt der "
+            "Administrator; ein Serverzertifikat verankerst du über den Knopf "
+            "„Zertifikat prüfen\" (das ist strenger, nicht schwächer)."
             % ", ".join(sorted(unbekannt)))
 
     if "connection_type" in felder:
@@ -844,7 +844,7 @@ def speichern(user: str, felder: dict) -> dict:
             raise SapKontoFehler("Zugangsart muss %s sein."
                                  % " / ".join(KANAELE))
         if ct == "hana" and not hana_erlaubt(skill_config()):
-            raise SapKontoFehler(HANA_GESPERRT_TEXT + " Bitte OData oder RFC waehlen.")
+            raise SapKontoFehler(HANA_GESPERRT_TEXT + " Bitte OData oder RFC wählen.")
         k["connection_type"] = ct
     if "auth_kind" in felder:
         ak = str(felder.get("auth_kind") or "").strip().lower()
@@ -902,7 +902,7 @@ def speichern(user: str, felder: dict) -> dict:
                     h,
                     ("Freigegeben sind: " + ", ".join(erlaubt)) if erlaubt else
                     "Es ist bisher KEIN Server freigegeben – ein Administrator "
-                    "muss die Freigabeliste unter Einstellungen → SAP fuellen "
+                    "muss die Freigabeliste unter Einstellungen → SAP füllen "
                     "(leer = niemand)."))
 
     # Vermerk weitertragen (Befund R3): ob er noch gilt, entscheidet
@@ -1214,22 +1214,22 @@ def aufloesen(user: str | None = None, trotz_aussetzer: bool = False) -> dict:
             k = None
         if k and _vollstaendig(k):
             if not bool(k.get("aktiv", True)):
-                hinweis = ("Dein persoenlicher SAP-Zugang steht auf inaktiv – "
+                hinweis = ("Dein persönlicher SAP-Zugang steht auf inaktiv – "
                            "es gilt der gemeinsame Lesezugang.")
             elif k.get("ausgesetzt") and not trotz_aussetzer:
                 hinweis = (
-                    "Dein persoenlicher SAP-Zugang ist nach %d fehlgeschlagenen "
+                    "Dein persönlicher SAP-Zugang ist nach %d fehlgeschlagenen "
                     "Anmeldungen ausgesetzt (damit der SAP-Benutzer nicht gesperrt "
                     "wird) – es gilt der gemeinsame Lesezugang. Kennwort unter "
-                    "'Mein SAP-Zugang' pruefen und 'Verbindung testen' druecken."
+                    "'Mein SAP-Zugang' prüfen und 'Verbindung testen' drücken."
                     % int(k.get("anmeldefehler", 0) or 0))
             elif ((k.get("connection_type") or "").strip().lower() == "hana"
                   and not hana_erlaubt(skill_config())):
-                hinweis = ("Dein persoenlicher SAP-Zugang benutzt HANA-SQL. %s "
+                hinweis = ("Dein persönlicher SAP-Zugang benutzt HANA-SQL. %s "
                            "Es gilt der gemeinsame Lesezugang." % HANA_GESPERRT_TEXT)
             elif not all(host_ok(h) for h in _hosts_im_zugang(k)):
                 # Die Freigabeliste kann sich NACH dem Speichern geaendert haben.
-                hinweis = ("Der Server deines persoenlichen SAP-Zugangs ist nicht "
+                hinweis = ("Der Server deines persönlichen SAP-Zugangs ist nicht "
                            "mehr freigegeben – es gilt der gemeinsame Lesezugang.")
             else:
                 try:
@@ -1245,7 +1245,7 @@ def aufloesen(user: str | None = None, trotz_aussetzer: bool = False) -> dict:
                         return {"client": c, "quelle": QUELLE_PERSOENLICH,
                                 "hinweis": "", "benutzer": un, "ausgesetzt": False}
                     else:
-                        hinweis = ("Dein persoenlicher SAP-Zugang ist unvollstaendig – "
+                        hinweis = ("Dein persönlicher SAP-Zugang ist unvollständig – "
                                    "es gilt der gemeinsame Lesezugang.")
     return {"client": SapClient(), "quelle": QUELLE_SAMMEL, "hinweis": hinweis,
             "benutzer": un, "ausgesetzt": bool(hinweis)}
@@ -1270,7 +1270,7 @@ def formular_cfg(user: str, felder: dict) -> tuple[dict, bool]:
     from backend import secret_reveal as _sr
     un = norm_user(user)
     if not un or ":" in un:
-        raise SapKontoFehler("Fuer diese Kennung kann kein SAP-Zugang hinterlegt werden.")
+        raise SapKontoFehler("Für diese Kennung kann kein SAP-Zugang hinterlegt werden.")
     felder = dict(felder or {})
     unbekannt = [f for f in felder if f not in AENDERBAR]
     if unbekannt:
@@ -1283,9 +1283,9 @@ def formular_cfg(user: str, felder: dict) -> tuple[dict, bool]:
         k["connection_type"] = str(felder.get("connection_type") or "").strip().lower()
     ct = (k.get("connection_type") or "").strip().lower()
     if ct not in KANAELE:
-        raise SapKontoFehler("Bitte eine Zugangsart waehlen (%s)." % " / ".join(KANAELE))
+        raise SapKontoFehler("Bitte eine Zugangsart wählen (%s)." % " / ".join(KANAELE))
     if ct == "hana" and not hana_erlaubt(skill_config()):
-        raise SapKontoFehler(HANA_GESPERRT_TEXT + " Bitte OData oder RFC waehlen.")
+        raise SapKontoFehler(HANA_GESPERRT_TEXT + " Bitte OData oder RFC wählen.")
     if "auth_kind" in felder:
         ak = str(felder.get("auth_kind") or "").strip().lower()
         if ak and ak not in ("basic", "bearer"):
@@ -1363,8 +1363,8 @@ def _aufloesen_kachel(un: str, trotz_aussetzer: bool) -> dict:
     Gilt nur der persoenliche Zugang MIT Anmeldung in dieser Sitzung; den
     Rueckfall auf den Sammelzugang setzt ``_mit_rueckfall`` darueber."""
     if not un or ":" in un:
-        return _kein_zugang(un, "SAP verlangt eine persoenliche Anmeldung in der "
-                                "SAP-Kachel – fuer diesen Kanal gibt es keine.")
+        return _kein_zugang(un, "SAP verlangt eine persönliche Anmeldung in der "
+                                "SAP-Kachel – für diesen Kanal gibt es keine.")
     try:
         k = _laden().get(un)
     except Exception:  # noqa: BLE001
@@ -1373,23 +1373,23 @@ def _aufloesen_kachel(un: str, trotz_aussetzer: bool) -> dict:
         return _kein_zugang(un, "Es ist noch kein eigener SAP-Zugang eingerichtet. "
                                 + ANMELDEN_TEXT)
     if not bool(k.get("aktiv", True)):
-        return _kein_zugang(un, "Dein persoenlicher SAP-Zugang steht auf inaktiv.")
+        return _kein_zugang(un, "Dein persönlicher SAP-Zugang steht auf inaktiv.")
     if k.get("ausgesetzt") and not trotz_aussetzer:
-        return _kein_zugang(un, "Dein persoenlicher SAP-Zugang ist nach %d "
+        return _kein_zugang(un, "Dein persönlicher SAP-Zugang ist nach %d "
                                 "fehlgeschlagenen Anmeldungen ausgesetzt. %s"
                             % (int(k.get("anmeldefehler", 0) or 0), ANMELDEN_TEXT))
     if ((k.get("connection_type") or "").strip().lower() == "hana"
             and not hana_erlaubt(skill_config())):
-        return _kein_zugang(un, "Dein persoenlicher SAP-Zugang benutzt HANA-SQL. %s"
+        return _kein_zugang(un, "Dein persönlicher SAP-Zugang benutzt HANA-SQL. %s"
                             % HANA_GESPERRT_TEXT)
     if not all(host_ok(h) for h in _hosts_im_zugang(k)):
-        return _kein_zugang(un, "Der Server deines persoenlichen SAP-Zugangs ist "
+        return _kein_zugang(un, "Der Server deines persönlichen SAP-Zugangs ist "
                                 "nicht mehr freigegeben.")
     if not _sitzung_holen(un):
-        return _kein_zugang(un, "Fuer SAP ist eine Anmeldung noetig. " + ANMELDEN_TEXT)
+        return _kein_zugang(un, "Für SAP ist eine Anmeldung nötig. " + ANMELDEN_TEXT)
     c = SapClient(_cfg_aus_zugang(k, un))
     if not c.configured:
-        return _kein_zugang(un, "Dein persoenlicher SAP-Zugang ist unvollstaendig.")
+        return _kein_zugang(un, "Dein persönlicher SAP-Zugang ist unvollständig.")
     c.wache_setzen(_wache(k, un))   # Befund R3
     return {"client": c, "quelle": QUELLE_PERSOENLICH, "hinweis": "",
             "benutzer": un, "ausgesetzt": False}
@@ -1476,7 +1476,7 @@ def idp_kennwort_ziel(user: str, wert: str) -> dict:
     if not str(benutzer or "").strip():
         return {"grund": "kein Benutzername"}
     if not _vollstaendig(k):
-        return {"grund": "Zugang unvollstaendig"}
+        return {"grund": "Zugang unvollständig"}
     if not all(host_ok(h) for h in _hosts_im_zugang(k)):
         return {"grund": "Server nicht freigegeben"}
     unveraendert = False
@@ -1497,11 +1497,11 @@ def quelle_text(quelle: str, lang: str = "de") -> str:
     """Kurzbezeichnung fuer die Oberflaeche/den Ergebniskopf."""
     if quelle == QUELLE_KEINE:
         return ("no SAP access (sign-in required)" if lang.startswith("en")
-                else "kein SAP-Zugang (Anmeldung noetig)")
+                else "kein SAP-Zugang (Anmeldung nötig)")
     if lang.startswith("en"):
         return ("your personal SAP access" if quelle == QUELLE_PERSOENLICH
                 else "the shared read-only access")
-    return ("dein persoenlicher SAP-Zugang" if quelle == QUELLE_PERSOENLICH
+    return ("dein persönlicher SAP-Zugang" if quelle == QUELLE_PERSOENLICH
             else "der gemeinsame Lesezugang")
 
 

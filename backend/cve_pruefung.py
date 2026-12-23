@@ -236,7 +236,7 @@ def tracker_holen() -> dict:
         with urllib.request.urlopen(anf, timeout=180) as a:  # nosec B310 – feste https-Adresse
             roh = a.read(TRACKER_MAX_BYTES + 1)
             if len(roh) > TRACKER_MAX_BYTES:
-                raise ValueError("Antwort des Trackers ist unplausibel gross")
+                raise ValueError("Antwort des Trackers ist unplausibel groß")
             if (a.headers.get("Content-Encoding") or "").lower() != "gzip":
                 roh = gzip.compress(roh, compresslevel=6)
             DATEN.mkdir(parents=True, exist_ok=True)
@@ -869,10 +869,10 @@ def _node_quelle_holen(url: str, cache: Path) -> tuple[dict | None, str]:
         with urllib.request.urlopen(anf, timeout=60) as a:  # nosec B310 – feste https-Adresse
             roh = a.read(NODE_MAX_BYTES + 1)
         if len(roh) > NODE_MAX_BYTES:
-            raise ValueError("Antwort ist unplausibel gross")
+            raise ValueError("Antwort ist unplausibel groß")
         daten = json.loads(roh)
         if not isinstance(daten, dict) or not daten:
-            raise ValueError("Antwort ist kein gefuelltes JSON-Objekt")
+            raise ValueError("Antwort ist kein gefülltes JSON-Objekt")
         _schreiben(cache, daten)
         return daten, ""
     except Exception as e:  # noqa: BLE001
@@ -1078,7 +1078,7 @@ def _quelle_laden(url: str, cache: Path, meta_pfad: Path, pruefen, name: str,
             roh = a.read(BEDROHUNG_MAX_BYTES + 1)
             lm = a.headers.get("Last-Modified") or ""
         if len(roh) > BEDROHUNG_MAX_BYTES:
-            raise ValueError("Antwort ist unplausibel gross")
+            raise ValueError("Antwort ist unplausibel groß")
         if roh[:2] != b"\x1f\x8b":
             roh = gzip.compress(roh, compresslevel=6)
         pruefen(roh)
@@ -1106,7 +1106,7 @@ def _kev_aus(gz: bytes) -> tuple[dict, str]:
     d = json.loads(gzip.decompress(gz))
     liste = d.get("vulnerabilities") if isinstance(d, dict) else None
     if not isinstance(liste, list) or not liste:
-        raise ValueError("KEV-Katalog ohne Eintraege")
+        raise ValueError("KEV-Katalog ohne Einträge")
     aus: dict = {}
     for v in liste:
         if not isinstance(v, dict):
@@ -1147,7 +1147,7 @@ def _epss_pruefen(gz: bytes) -> None:
     abgeschnittener Abruf faellt also hier auf, nicht beim naechsten Lesen."""
     n = sum(1 for z in _epss_zeilen(gz) if not z.startswith("#"))
     if n == 0:
-        raise ValueError("EPSS-Datei ohne Eintraege")
+        raise ValueError("EPSS-Datei ohne Einträge")
 
 
 def _epss_aus(gz: bytes, ids: set[str]) -> tuple[dict, str]:
@@ -1398,7 +1398,7 @@ def _osv_json(kennung: str) -> dict | None:
             return None
         raise
     if len(roh) > AUSKUNFT_ONLINE_MAX:
-        raise ValueError("Antwort von OSV ist unplausibel gross")
+        raise ValueError("Antwort von OSV ist unplausibel groß")
     d = json.loads(roh or b"{}")
     return d if isinstance(d, dict) else None
 
@@ -1614,7 +1614,7 @@ def pruefen() -> dict:
     try:
         deb = _debian_im_prozess()
     except Exception as e:  # noqa: BLE001
-        deb = {"info": {"geprueft": False, "grund": f"Debian-Pruefung gescheitert: {e}"},
+        deb = {"info": {"geprueft": False, "grund": f"Debian-Prüfung gescheitert: {e}"},
                "befunde": []}
     node = node_pruefen()
     for name, teil in (("debian", deb), ("python", python_pruefen()), ("npm", npm_pruefen()),
@@ -1684,7 +1684,7 @@ def einstellungen_setzen(neu: dict) -> dict:
     # Kein Objekt (z.B. ein Array) ist ein Fehler, kein "nichts geaendert" –
     # sonst meldet der Endpunkt Erfolg fuer eine Eingabe, die nichts bewirkt.
     if not isinstance(neu, dict):
-        raise ValueError("Einstellungen muessen ein Objekt sein")
+        raise ValueError("Einstellungen müssen ein Objekt sein")
     erg = einstellungen()
     if "schwelle" in neu:
         if neu["schwelle"] not in SCHWELLEN:

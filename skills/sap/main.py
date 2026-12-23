@@ -56,19 +56,19 @@ def _fmt_err(e: SapError) -> str:
         pass
     if e.status == 401:
         return ("❌ Authentifizierung fehlgeschlagen (HTTP 401). Benutzer/Passwort/Token "
-                "pruefen.%s" % zusatz)
+                "prüfen.%s" % zusatz)
     if e.status == 403:
         # 403 ist KEINE Anmeldefrage (Vorfall 2026-08-25): der Logon lief durch,
         # es fehlt die Berechtigung. Wer hier "Passwort pruefen" schreibt,
         # schickt Modell UND Benutzer in die falsche Richtung – auf dem
         # SAP-System ist zu diesem Fehler kein Anmeldeversuch zu finden.
-        return ("❌ Keine Berechtigung fuer diesen Zugriff (HTTP 403). Die Anmeldung "
-                "war erfolgreich – dem SAP-Benutzer fehlt die Berechtigung fuer "
+        return ("❌ Keine Berechtigung für diesen Zugriff (HTTP 403). Die Anmeldung "
+                "war erfolgreich – dem SAP-Benutzer fehlt die Berechtigung für "
                 "diesen Service/dieses EntitySet. Nimm eine andere Quelle oder "
                 "lass die Berechtigung im SAP-System vergeben. Details: %s%s"
                 % (e, zusatz))
     if e.status == 404:
-        return "❌ Nicht gefunden (HTTP 404). URL/Service/EntitySet pruefen."
+        return "❌ Nicht gefunden (HTTP 404). URL/Service/EntitySet prüfen."
     if e.status:
         return "❌ SAP-Fehler (Status %s): %s%s" % (e.status, e, zusatz)
     return "❌ %s%s" % (e, zusatz)
@@ -164,14 +164,14 @@ class _Base(BaseTool):
         if not grund:
             return ""
         return ("ℹ️ %s Das ist eine feste Einstellung, kein Verbindungsfehler – "
-                "bitte nicht erneut versuchen und nicht als Stoerung melden. "
-                "Lesen ist ueber OData moeglich (sap_odata_services, "
+                "bitte nicht erneut versuchen und nicht als Störung melden. "
+                "Lesen ist über OData möglich (sap_odata_services, "
                 "sap_odata_entity_sets, sap_odata_query)." % grund)
 
     def _not_configured(self) -> str:
         return ("SAP ist nicht konfiguriert. Entweder hinterlegt ein Administrator "
                 "einen gemeinsamen Lesezugang unter Einstellungen → SAP, oder der "
-                "Benutzer traegt seinen eigenen SAP-Zugang im SAP-Bereich unter "
+                "Benutzer trägt seinen eigenen SAP-Zugang im SAP-Bereich unter "
                 "'Mein SAP-Zugang' ein.")
 
 
@@ -457,7 +457,7 @@ class SapDescribeTableTool(_Base):
         except SapError as e:
             return _fmt_err(e)
         if not rows:
-            return "Keine Spalten gefunden (Tabelle/Schema pruefen)."
+            return "Keine Spalten gefunden (Tabelle/Schema prüfen)."
         return "%s: %d Spalte(n):\n%s" % (table, len(rows), _table(
             ["COLUMN_NAME", "DATA_TYPE_NAME", "LENGTH", "SCALE", "IS_NULLABLE"], rows, limit=500))
 

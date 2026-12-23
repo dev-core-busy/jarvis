@@ -148,7 +148,7 @@ def _beim_ende(ablage, marke, wurzel):
     try:
         grund = abraeumen(ablage, marke, wurzel)
     except Exception as exc:  # Abraeumen darf das Ergebnis des Harness nie kippen
-        grund = f"Pruefung gescheitert: {exc}"
+        grund = f"Prüfung gescheitert: {exc}"
     if grund:
         print(f"[gegen_ablage] Sicherung bleibt liegen: {ablage} - {grund}", file=sys.stderr)
 
@@ -171,7 +171,7 @@ def _kommandozeile(argv):
     try:
         grund = abraeumen(a.ablage, a.marke, a.wurzel)
     except Exception as exc:  # Abraeumen darf das Ergebnis des Harness nie kippen
-        grund = f"Pruefung gescheitert: {exc}"
+        grund = f"Prüfung gescheitert: {exc}"
     if grund:
         print(f"[gegen_ablage] Sicherung bleibt liegen: {a.ablage} - {grund}", file=sys.stderr)
         return 3

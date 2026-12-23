@@ -230,9 +230,9 @@ for roh, erw in (("M.Muster", "m.muster"), ("m.muster@firma.local", "m.muster"),
         pruefe(k == erw, "%r -> %r" % (roh, k))
     except O.OidcFehler as e:
         pruefe(False, "%r angenommen (%s)" % (roh, e))
-for roh, warum in (("m.muster@fremd.de", "fremde Domaene"), ("FREMD\\m.muster", "fremde Domaene"),
-                   ("", "keinen Namen"), ("a b", "unzulaessig"), ("a/b", "unzulaessig"),
-                   ("x@y@firma.local", "fremde Domaene"),
+for roh, warum in (("m.muster@fremd.de", "fremde Domäne"), ("FREMD\\m.muster", "fremde Domäne"),
+                   ("", "keinen Namen"), ("a b", "unzulässig"), ("a/b", "unzulässig"),
+                   ("x@y@firma.local", "fremde Domäne"),
                    # Befund Mythos 5.2, Punkt 7: Maschinen-/Dienstkonten (``$``)
                    ("PC01$", "Maschinenkonto"), ("pc01$@firma.local", "Maschinenkonto"),
                    ("FIRMA\\svc-gmsa$", "Maschinenkonto")):

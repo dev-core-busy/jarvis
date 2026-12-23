@@ -46,7 +46,7 @@ class KvTicketsByBuzzwordsTool(BaseTool):
             return res.get("error") or "Suche fehlgeschlagen."
         rows = res.get("tickets", [])
         if not rows:
-            return ("Keine Treffer in der Kundenverwaltung fuer Schlagworte %s."
+            return ("Keine Treffer in der Kundenverwaltung für Schlagworte %s."
                     % res.get("terms"))
         lines = ["- %s — %s%s" % (t.get("key") or "(ohne Nr.)", t.get("title"),
                                   (" | Status: %s" % t["status"]) if t.get("status") else "")

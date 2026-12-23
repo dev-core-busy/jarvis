@@ -570,13 +570,13 @@ async def _lauf_bloecke(provider, modell, schluessel, alt, teile, _llm,
     geaendert = neu.strip() != alt.strip()
     hinweis = ""
     if fehlgeschlagen:
-        hinweis = (f"{fehlgeschlagen} von {len(teile)} Bloecken konnten nicht "
-                   f"geprueft werden – diese Eintraege blieben unveraendert.")
+        hinweis = (f"{fehlgeschlagen} von {len(teile)} Blöcken konnten nicht "
+                   f"geprüft werden – diese Einträge blieben unverändert.")
     return {"schluessel": schluessel, "ok": True, "art": "gedaechtnis",
             "geaendert": bool(geaendert), "alt": alt,
             "neu": neu if geaendert else alt,
             "begruendung": (" ".join(gruende))[:600]
-                           or (f"In {len(teile)} Bloecken geprueft." if not geaendert else ""),
+                           or (f"In {len(teile)} Blöcken geprüft." if not geaendert else ""),
             "funde": funde[:20], "fehler": hinweis,
             "bytes_alt": len(alt), "bytes_neu": len(neu) if geaendert else len(alt)}
 
@@ -713,7 +713,7 @@ async def analysiere(schluessel_liste: list[str], user: str = "",
 
     if len(schluessel_liste) > MAX_DATEIEN:
         return {"ok": False, "error": f"Zu viele Dateien auf einmal "
-                                      f"(hoechstens {MAX_DATEIEN})."}
+                                      f"(höchstens {MAX_DATEIEN})."}
     anweisung = (anweisung or "").strip()
     if len(anweisung) > MAX_ANWEISUNG:
         # ⚠ ABWEISEN, NICHT KUERZEN: eine halbe Anweisung verlangt etwas
@@ -744,7 +744,7 @@ async def analysiere(schluessel_liste: list[str], user: str = "",
             continue
         if len(alt) > MAX_ZEICHEN:
             ergebnisse.append({"schluessel": schluessel, "ok": False,
-                               "fehler": f"Zu gross ({len(alt)} Zeichen) – "
+                               "fehler": f"Zu groß ({len(alt)} Zeichen) – "
                                          f"nicht analysiert."})
             continue
 
@@ -793,9 +793,9 @@ async def analysiere(schluessel_liste: list[str], user: str = "",
         except _Abgeschnitten:
             ergebnisse.append({"schluessel": schluessel, "ok": False,
                                "fehler": "Die Antwort des Modells wurde "
-                                         "abgeschnitten – die Datei ist fuer "
-                                         "einen Durchgang zu gross. Abhilfe: "
-                                         "maximale Antwortlaenge erhoehen "
+                                         "abgeschnitten – die Datei ist für "
+                                         "einen Durchgang zu groß. Abhilfe: "
+                                         "maximale Antwortlänge erhöhen "
                                          "(KI & System → System-Einstellungen)."})
             continue
         d = _antwort_lesen(roh, kennung) or {}
@@ -815,8 +815,8 @@ async def analysiere(schluessel_liste: list[str], user: str = "",
         # behauptet. Das ist kein Ergebnis, das ist ein misslungener Lauf - und
         # er gehoert benannt, sonst haelt der Benutzer die Datei fuer geprueft.
         if gemeldet and not geaendert:
-            fehler = ("Das Modell meldet eine Aenderung, hat den neuen Text "
-                      "aber nicht mitgeliefert. Die Datei bleibt unveraendert "
+            fehler = ("Das Modell meldet eine Änderung, hat den neuen Text "
+                      "aber nicht mitgeliefert. Die Datei bleibt unverändert "
                       "– bitte noch einmal laufen lassen.")
         if geaendert and art == "gedaechtnis":
             # ⚠ JSON BLEIBT JSON: ein Vorschlag, der sich nicht parsen laesst,
@@ -917,7 +917,7 @@ def anwenden(aenderungen: list[dict], user: str = "") -> dict:
                     raise ValueError("kein Objekt")
             except Exception as e:                            # noqa: BLE001
                 fehler.append({"schluessel": schluessel,
-                               "fehler": f"Kein gueltiges JSON ({e}) – nicht geschrieben."})
+                               "fehler": f"Kein gültiges JSON ({e}) – nicht geschrieben."})
                 continue
         try:
             sicherung = _sichern(pfad)
@@ -958,15 +958,15 @@ def _nachwirkung(erledigt: list[dict]) -> str:
     Markup existiert. Wer den Text aendert, aendert den Ort mit.
     """
     if any(e["schluessel"].startswith("gedaechtnis:") for e in erledigt):
-        return ("Gedaechtnis-Dateien wurden geaendert: der Dienst haelt sie je "
+        return ("Gedächtnis-Dateien wurden geändert: der Dienst hält sie je "
                 "Benutzer im Speicher. Damit der Agent den neuen Stand benutzt "
-                "– und ihn nicht beim naechsten Merken wieder ueberschreibt – "
-                "ist ein Neustart des DIENSTES noetig (nicht des Rechners): "
+                "– und ihn nicht beim nächsten Merken wieder überschreibt – "
+                "ist ein Neustart des DIENSTES nötig (nicht des Rechners): "
                 "Einstellungen → KI & System → System-Einstellungen → "
                 "„Dienst neu starten\".")
     if erledigt:
         return ("Anweisungsdateien werden bei jedem Auftrag frisch gelesen – "
-                "die Aenderung wirkt sofort.")
+                "die Änderung wirkt sofort.")
     return ""
 
 
@@ -1046,9 +1046,9 @@ def prompt_bilanz(neu_je_datei: dict[str, str] | None = None) -> dict:
             # statt eine genaue Zahl zu behaupten.
             basis = getattr(_ag.JarvisAgent, "SYSTEM_PROMPT", "") or ""
             werkzeuge = []
-            aus["hinweis"] = ("Der Hauptagent laeuft noch nicht (er entsteht mit "
+            aus["hinweis"] = ("Der Hauptagent läuft noch nicht (er entsteht mit "
                               "dem ersten Auftrag). Basis-Prompt ohne "
-                              "Laufzeit-Anteile, Werkzeuge nicht gezaehlt.")
+                              "Laufzeit-Anteile, Werkzeuge nicht gezählt.")
         anweisungen = _ag.load_instructions() or ""
     except Exception as e:                                    # noqa: BLE001
         return {"ok": False, "error": f"Prompt nicht ermittelbar: {e}"}
@@ -1390,7 +1390,7 @@ async def abgleichen(zeilen: list[str]) -> dict:
     sauber = [str(z) for z in (zeilen or []) if isinstance(z, str) and z.strip()][:400]
     if len(sauber) < 4:
         return {"ok": True, "konflikte": [], "regeln": len(sauber),
-                "hinweis": "Zu wenige Regeln fuer einen Abgleich."}
+                "hinweis": "Zu wenige Regeln für einen Abgleich."}
     kennung = secrets.token_hex(4)
     auftrag = _konflikt_auftrag_bauen(sauber, kennung)
     try:
@@ -1407,13 +1407,13 @@ async def abgleichen(zeilen: list[str]) -> dict:
             "konflikte": [k for k in (d.get("konflikte") or []) if isinstance(k, dict)][:40],
             "aehnlich": _aehnlich_ausweisen(sauber),
             "regeln": len(sauber), "modell": modell or "",
-            "hinweis": ("Der Abgleich laeuft ueber die ABGELEITETEN Regeln, nicht "
-                        "ueber den Wortlaut – er findet Konflikte, beweist aber "
-                        "keine Vollstaendigkeit. Die WORTAEHNLICHEN Paare sind "
+            "hinweis": ("Der Abgleich läuft über die ABGELEITETEN Regeln, nicht "
+                        "über den Wortlaut – er findet Konflikte, beweist aber "
+                        "keine Vollständigkeit. Die WORTÄHNLICHEN Paare sind "
                         "gemessen und stehen bei jedem Lauf gleich da; die "
-                        "Konflikte beurteilt das Modell und koennen zwischen "
-                        "zwei Laeufen abweichen. [BASIS] steht im Programmcode "
-                        "und ist hier nicht aenderbar.")}
+                        "Konflikte beurteilt das Modell und können zwischen "
+                        "zwei Läufen abweichen. [BASIS] steht im Programmcode "
+                        "und ist hier nicht änderbar.")}
 
 
 async def gesamtpruefung(user: str = "") -> dict:
@@ -1463,14 +1463,14 @@ async def gesamtpruefung(user: str = "") -> dict:
                 quellen.append((d.name, t))
     if len(quellen) < 2:
         return {"ok": True, "konflikte": [], "regeln": 0, "quellen": len(quellen),
-                "hinweis": "Zu wenige Quellen fuer einen Abgleich."}
+                "hinweis": "Zu wenige Quellen für einen Abgleich."}
 
     zeilen = []
     for name, text in quellen:
         for r in await _regeln_extrahieren(provider, modell, name, text):
             zeilen.append(f"[{name}] {r}")
     if not zeilen:
-        return {"ok": False, "error": "Es liessen sich keine Regeln ableiten."}
+        return {"ok": False, "error": "Es ließen sich keine Regeln ableiten."}
 
     kennung = secrets.token_hex(4)
     auftrag = _konflikt_auftrag_bauen(zeilen, kennung)
@@ -1487,10 +1487,10 @@ async def gesamtpruefung(user: str = "") -> dict:
     konflikte = [k for k in (d.get("konflikte") or []) if isinstance(k, dict)][:40]
     return {"ok": True, "konflikte": konflikte, "aehnlich": _aehnlich_ausweisen(zeilen),
             "regeln": len(zeilen), "quellen": len(quellen), "modell": modell or "",
-            "hinweis": ("Der Abgleich laeuft ueber die ABGELEITETEN Regeln, nicht "
-                        "ueber den Wortlaut – er findet Konflikte, beweist aber "
-                        "keine Vollstaendigkeit. Die WORTAEHNLICHEN Paare sind "
+            "hinweis": ("Der Abgleich läuft über die ABGELEITETEN Regeln, nicht "
+                        "über den Wortlaut – er findet Konflikte, beweist aber "
+                        "keine Vollständigkeit. Die WORTÄHNLICHEN Paare sind "
                         "gemessen und stehen bei jedem Lauf gleich da; die "
-                        "Konflikte beurteilt das Modell und koennen zwischen "
-                        "zwei Laeufen abweichen. [BASIS] steht im Programmcode "
-                        "und ist hier nicht aenderbar.")}
+                        "Konflikte beurteilt das Modell und können zwischen "
+                        "zwei Läufen abweichen. [BASIS] steht im Programmcode "
+                        "und ist hier nicht änderbar.")}

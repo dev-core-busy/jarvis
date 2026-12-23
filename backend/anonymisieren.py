@@ -494,7 +494,7 @@ async def _llm_namen(woerter: list, abschnitte: list) -> set:
     roh = "".join(getattr(p, "text", "") or "" for p in (getattr(antwort, "parts", None) or []))
     m = re.search(r"\{.*\}", roh, re.S)
     if not m:
-        raise RuntimeError("die Antwort kam nicht als JSON zurueck")
+        raise RuntimeError("die Antwort kam nicht als JSON zurück")
     ids = json.loads(m.group(0)).get("ids") or []
     gueltig = set()
     for x in ids:

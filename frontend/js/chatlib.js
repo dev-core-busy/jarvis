@@ -1078,7 +1078,7 @@
                 img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
                 return;
             }
-            reject(new Error('Elementtyp ' + tag + ' nicht unterstuetzt'));
+            reject(new Error('Elementtyp ' + tag + ' nicht unterstützt'));
         });
     }
 

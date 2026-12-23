@@ -258,8 +258,8 @@ def inhalt_lesen(pfad: Path, grenze: int = TEXT_MAX) -> tuple[str, str]:
             except Exception:  # noqa: BLE001
                 hinweis = ""
             if not (roh or "").strip():
-                return "", ("Aus diesem PDF liess sich kein Text gewinnen (auch OCR "
-                            "lieferte nichts – moeglicherweise ein leeres oder "
+                return "", ("Aus diesem PDF ließ sich kein Text gewinnen (auch OCR "
+                            "lieferte nichts – möglicherweise ein leeres oder "
                             "unleserliches Dokument).")
             return _kuerzen(roh, grenze), hinweis
         if e in _TEXT_ENDUNGEN:
@@ -276,16 +276,16 @@ def inhalt_lesen(pfad: Path, grenze: int = TEXT_MAX) -> tuple[str, str]:
             if (txt or "").strip():
                 return _kuerzen(txt, grenze), (
                     "Der Text dieses Bildes wurde per Texterkennung (OCR) gelesen. "
-                    "OCR macht eigene Lesefehler – pruefe Zahlen, Kennungen und "
+                    "OCR macht eigene Lesefehler – prüfe Zahlen, Kennungen und "
                     "Adressen am Original nach. Das BILD selbst liegt diesem Auftrag "
                     "nicht vor: was nicht als Text erkannt wurde, kannst du nicht sehen.")
             return "", ("Dies ist eine Bilddatei. Es wurde kein Text darin erkannt, und "
                         "das Bild selbst liegt diesem Auftrag nicht vor – du kannst es "
-                        "nicht betrachten. Sage das ausdruecklich, statt den Inhalt zu "
+                        "nicht betrachten. Sage das ausdrücklich, statt den Inhalt zu "
                         "vermuten.")
     except Exception as ex:  # noqa: BLE001
         print("[Tracks] Inhalt nicht lesbar (%s): %s" % (pfad.name, ex), flush=True)
-        return "", "Der Inhalt liess sich nicht als Text lesen (%s)." % ex
+        return "", "Der Inhalt ließ sich nicht als Text lesen (%s)." % ex
     return "", ""
 
 
@@ -293,9 +293,9 @@ def _kuerzen(text: str, grenze: int) -> str:
     text = text or ""
     if len(text) <= grenze:
         return text
-    return text[:grenze] + ("\n[… gekuerzt: von %d Zeichen wurden die ersten %d "
-                            "uebernommen. Der Rest steht in der Datei – nutze sie "
-                            "gezielt fuer die fehlenden Teile.]" % (len(text), grenze))
+    return text[:grenze] + ("\n[… gekürzt: von %d Zeichen wurden die ersten %d "
+                            "übernommen. Der Rest steht in der Datei – nutze sie "
+                            "gezielt für die fehlenden Teile.]" % (len(text), grenze))
 
 
 # ── Referenzdateien der Ablage ──────────────────────────────────────────────
@@ -390,13 +390,13 @@ def _ziel_erlaubt(host: str) -> list[str]:
     except _netz_ziel.ZielFehler as e:
         text = str(e)
         if "Jarvis-Server selbst" in text:
-            text = text.replace("Es lassen sich nur fremde, oeffentliche Seiten holen.",
+            text = text.replace("Es lassen sich nur fremde, öffentliche Seiten holen.",
                                 "Aus dem Bereich Short Tracks lassen sich nur fremde, "
-                                "oeffentliche Seiten holen.")
+                                "öffentliche Seiten holen.")
         else:
-            text = text.replace("Es lassen sich nur oeffentliche Seiten holen.",
+            text = text.replace("Es lassen sich nur öffentliche Seiten holen.",
                                 "Aus dem Bereich Short Tracks lassen sich nur "
-                                "oeffentliche Seiten holen.")
+                                "öffentliche Seiten holen.")
         raise UrlFehler(text)
 
 
@@ -412,7 +412,7 @@ async def url_holen(url: str) -> tuple[str, str, str]:
     try:
         import httpx  # noqa: PLC0415,F401
     except ImportError:
-        raise UrlFehler("httpx ist nicht installiert – URLs koennen nicht geholt werden.")
+        raise UrlFehler("httpx ist nicht installiert – URLs können nicht geholt werden.")
     from backend.web_extractor import _html_to_text  # noqa: PLC0415
 
     kopf = {"User-Agent": "Mozilla/5.0 (compatible; JarvisBot/1.0; +https://jarvis-ai.info)",

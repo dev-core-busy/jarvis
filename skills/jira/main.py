@@ -114,7 +114,7 @@ class JiraSearchTool(_Base):
             issuetype = (kwargs.get("issuetype") or "").strip() or None
             assignee = (kwargs.get("assignee") or "").strip() or None
             if not (query or project or status or issuetype or assignee):
-                return "Bitte query, einen Filter oder eine vollstaendige jql angeben."
+                return "Bitte query, einen Filter oder eine vollständige jql angeben."
             jql = c.build_jql(query, project, status, issuetype, assignee)
         try:
             data = await _to_thread(c.search, jql, limit)
@@ -279,7 +279,7 @@ class JiraAddCommentTool(_Base):
             res = await _to_thread(c.add_comment, key, body)
         except JiraError as e:
             return _fmt_err(e)
-        return "💬 Kommentar an %s hinzugefuegt (ID %s)." % (key, res.get("id", "?"))
+        return "💬 Kommentar an %s hinzugefügt (ID %s)." % (key, res.get("id", "?"))
 
 
 class JiraCreateIssueTool(_Base):
@@ -354,11 +354,11 @@ class JiraCustomerTicketsTool(_Base):
         if len(terms) < 2:
             return "Bitte mindestens 2 Schlagworte angeben (z.B. keywords=['LDT','Anbindung'])."
         if len(terms) > 5:
-            return "Bitte hoechstens 5 Schlagworte angeben."
+            return "Bitte höchstens 5 Schlagworte angeben."
         match = (kwargs.get("match") or "all").strip().lower()
         jql = crm_keyword_jql(crm, terms, match)
         if not jql:
-            return "Keine gueltige CRM-Nummer (erwartet z.B. 'crm-12345')."
+            return "Keine gültige CRM-Nummer (erwartet z.B. 'crm-12345')."
         try:
             limit = max(1, min(int(kwargs.get("limit") or 25), _max_results()))
         except (TypeError, ValueError):
@@ -372,7 +372,7 @@ class JiraCustomerTicketsTool(_Base):
         mode = "any" if match in ("any", "or", "oder") else "all"
         verb = "irgendeines der" if mode == "any" else "ALLE"
         if not issues:
-            return ("Keine Tickets fuer %s mit %s Schlagworte(n) %s gefunden.\nJQL: %s"
+            return ("Keine Tickets für %s mit %s Schlagworte(n) %s gefunden.\nJQL: %s"
                     % (crm.upper(), verb, terms, jql))
         n_open = sum(1 for it in issues if not (it.get("fields", {}) or {}).get("resolution"))
         lines = []

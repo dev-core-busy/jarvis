@@ -45,7 +45,7 @@ PROBEN = [
     ("Lead-Format vor den persoenlichen Anweisungen", "modul",
      "        teile.append(_lead_format(lg, kennung))\n", "        teile.insert(2, _lead_format(lg, kennung))\n"),
     ("Lead-Auftrag ohne Kennung erlaubt", "modul",
-     '            raise ValueError("Lead-Auftrag ohne gueltige Kennung")\n', "            pass\n"),
+     '            raise ValueError("Lead-Auftrag ohne gültige Kennung")\n', "            pass\n"),
     ("fremde Kennung wird gelesen", "modul",
      '% (k, k), re.S)', '% (r"[0-9a-f]{8}", r"[0-9a-f]{8}"), re.S)'),
     ("erster statt letzter Block", "modul",

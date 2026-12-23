@@ -151,7 +151,7 @@ try:
     code, d = ruf("/api/tracks/dumps/" + did, tok_admin, "PUT",
                   {"name": "ZZ-Probe Sichtbarkeit v2", "prompt": "Lies die Datei.",
                    "bereiche": ["basis"], "owner": "chef"})
-    check(code == 400 and "nicht aendern" in str(d.get("error", "")),
+    check(code == 400 and "nicht ändern" in str(d.get("error", "")),
           "owner im Rumpf wird weiterhin abgewiesen", str(code))
 
 finally:

@@ -178,7 +178,7 @@ try:
     ns.setdefault("_json_objekt", _json_objekt_aus_main(ns.get("HTTPException")))
     exec(compile(modul, str(MAIN), "exec"), ns)
 except Exception as e:  # noqa: BLE001
-    abbruch(f"nicht ausfuehrbar: {e}")
+    abbruch(f"nicht ausführbar: {e}")
 F = {k: ns[v] for k, v in namen.items()}
 
 START = {"users": {

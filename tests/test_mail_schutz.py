@@ -272,7 +272,7 @@ m = im_lauf()
 try:
     faelle = [
         ("Kennwort-Angabe", "Ihr Zugang: Passwort: Sommer2024!"),
-        ("privater Schluessel", "-----BEGIN OPENSSH PRIVATE KEY-----\nabc"),
+        ("privater Schlüssel", "-----BEGIN OPENSSH PRIVATE KEY-----\nabc"),
         ("AWS-Schluessel", "AKIAABCDEFGHIJKLMNOP"),
         ("JWT", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk"),
         ("Adresse mit Kennwort", "postgres://admin:geheim99@db.firma.local/x"),

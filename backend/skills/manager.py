@@ -595,7 +595,7 @@ class SkillManager:
                         target.unlink()
                     report["removed_paths"].append(str(target))
                 except Exception as e:  # noqa: BLE001
-                    report["errors"].append(f"Loeschen fehlgeschlagen ({target}): {e}")
+                    report["errors"].append(f"Löschen fehlgeschlagen ({target}): {e}")
 
         return report
 

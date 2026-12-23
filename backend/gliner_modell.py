@@ -134,7 +134,7 @@ def _kopieren(von: Path, ziel: Path, groesse: int, sha: str) -> None:
                 h.update(stueck)
                 z.write(stueck)
         if teil.stat().st_size != groesse or h.hexdigest() != sha:
-            raise ValueError("Pruefsumme passt nicht")
+            raise ValueError("Prüfsumme passt nicht")
         os.replace(teil, ziel)
     finally:
         try:

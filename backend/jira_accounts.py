@@ -128,9 +128,9 @@ def _fernet():
         from cryptography.fernet import Fernet  # noqa: PLC0415
     except Exception as e:  # noqa: BLE001
         raise JiraKontoFehler(
-            "Das Paket 'cryptography' fehlt – Token koennen nicht "
-            "verschluesselt gespeichert werden. Ein Klartext-Rueckfall ist "
-            "ausdruecklich nicht vorgesehen.", "fehler") from e
+            "Das Paket 'cryptography' fehlt – Token können nicht "
+            "verschlüsselt gespeichert werden. Ein Klartext-Rückfall ist "
+            "ausdrücklich nicht vorgesehen.", "fehler") from e
     try:
         # BSI M5: die Schluesseldatei ist mit dem Hauptschluessel ausserhalb
         # von data/ verpackt (backend/geheimnis_tresor.py) – data/ allein
@@ -141,7 +141,7 @@ def _fernet():
     except JiraKontoFehler:
         raise
     except Exception as e:  # noqa: BLE001
-        raise JiraKontoFehler("Schluesseldatei nicht nutzbar (%s): %s"
+        raise JiraKontoFehler("Schlüsseldatei nicht nutzbar (%s): %s"
                               % (SCHLUESSEL_DATEI, e), "fehler") from e
 
 
@@ -200,8 +200,8 @@ def entschluesseln(gespeichert: str, eigentuemer: str | None = None) -> str:
         raise
     except Exception as e:  # noqa: BLE001
         raise JiraKontoFehler(
-            "Der gespeicherte Jira-Token laesst sich nicht entschluesseln – "
-            "vermutlich wurde die Schluesseldatei data/.jirakey ersetzt oder "
+            "Der gespeicherte Jira-Token lässt sich nicht entschlüsseln – "
+            "vermutlich wurde die Schlüsseldatei data/.jirakey ersetzt oder "
             "sie fehlt. Bitte den Token unter 'Mein Jira-Zugang' neu "
             "hinterlegen. (%s)" % type(e).__name__, "fehler") from e
 
@@ -308,14 +308,14 @@ def sitzung_anmelden(user: str, token: str) -> dict:
     dastehen und danach jeden Lauf scheitern lassen. Rueckgabe = ``zugang_info``."""
     un = norm_user(user)
     if not un or ":" in un:
-        raise JiraKontoFehler("Fuer diese Kennung ist keine Jira-Anmeldung moeglich.")
+        raise JiraKontoFehler("Für diese Kennung ist keine Jira-Anmeldung möglich.")
     if persoenlich_erlaubt():
         raise JiraKontoFehler(
-            "Persoenliche Zugaenge sind erlaubt – hinterlege deinen Token unter "
+            "Persönliche Zugänge sind erlaubt – hinterlege deinen Token unter "
             "„Mein Jira-Zugang\".")
     tok = str(token or "").strip()
     if not tok:
-        raise JiraKontoFehler("Bitte den persoenlichen Token (PAT) eingeben.")
+        raise JiraKontoFehler("Bitte den persönlichen Token (PAT) eingeben.")
     basis = basis_url()
     if not basis:
         raise JiraKontoFehler(
@@ -383,7 +383,7 @@ def klartext(user: str, feld: str) -> tuple[str, str]:
     try:
         return entschluesseln(roh, norm_user(user)), ""
     except Exception as e:  # noqa: BLE001
-        return "", f"Entschluesselung fehlgeschlagen: {e}"
+        return "", f"Entschlüsselung fehlgeschlagen: {e}"
 
 
 def zugang_info(user: str) -> dict:
@@ -476,7 +476,7 @@ def speichern(user: str, felder: dict) -> dict:
         raise JiraKontoFehler("Kein Benutzer – Zugang kann nicht zugeordnet werden.")
     if ":" in un:
         # wa:/tg:/api: – Kanal-Kennungen sind keine Personen mit Jira-Benutzer.
-        raise JiraKontoFehler("Fuer diese Kennung kann kein Jira-Zugang hinterlegt werden.")
+        raise JiraKontoFehler("Für diese Kennung kann kein Jira-Zugang hinterlegt werden.")
     if not persoenlich_erlaubt():
         raise JiraKontoFehler(ABGESCHALTET_TEXT)
 
@@ -489,7 +489,7 @@ def speichern(user: str, felder: dict) -> dict:
         raise JiraKontoFehler(
             "Unbekannte oder nicht selbst setzbare Felder: %s. Die Serveradresse "
             "pflegt der Administrator unter Einstellungen → Jira – dein Token "
-            "gilt immer fuer genau diesen Server." % ", ".join(sorted(unbekannt)))
+            "gilt immer für genau diesen Server." % ", ".join(sorted(unbekannt)))
 
     if "aktiv" in felder:
         k["aktiv"] = bool(felder.get("aktiv"))
@@ -612,7 +612,7 @@ def aufloesen(user: str | None = None) -> dict:
             k = None
         if k and _vollstaendig(k):
             if not bool(k.get("aktiv", True)):
-                hinweis = ("Dein persoenlicher Jira-Zugang steht auf inaktiv – "
+                hinweis = ("Dein persönlicher Jira-Zugang steht auf inaktiv – "
                            "es gilt der gemeinsame Zugang.")
             elif not basis:
                 # Ohne Adresse nuetzt der beste Token nichts. Der Hinweis nennt
@@ -636,8 +636,8 @@ def aufloesen(user: str | None = None) -> dict:
         if c.configured:
             return {"client": c, "quelle": QUELLE_PERSOENLICH,
                     "hinweis": "", "benutzer": un}
-        hinweis = ("Dein persoenlicher Jira-Zugang ist "
-                   "unvollstaendig – es gilt der gemeinsame Zugang.")
+        hinweis = ("Dein persönlicher Jira-Zugang ist "
+                   "unvollständig – es gilt der gemeinsame Zugang.")
     return {"client": sammel_client(), "quelle": QUELLE_SAMMEL,
             "hinweis": hinweis, "benutzer": un}
 
@@ -665,7 +665,7 @@ def quelle_text(quelle: str, lang: str = "de") -> str:
     if lang.startswith("en"):
         return ("your personal Jira access" if quelle == QUELLE_PERSOENLICH
                 else "the shared access")
-    return ("dein persoenlicher Jira-Zugang" if quelle == QUELLE_PERSOENLICH
+    return ("dein persönlicher Jira-Zugang" if quelle == QUELLE_PERSOENLICH
             else "der gemeinsame Zugang")
 
 

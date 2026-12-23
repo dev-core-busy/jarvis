@@ -429,7 +429,7 @@ class BrowserCDPTool(BaseTool):
                 fmt = kwargs.get("format", "text")
                 content = await cdp.get_page_content(fmt=fmt)
                 if isinstance(content, str) and len(content) > 5000:
-                    return content[:5000] + f"\n\n... (gekuerzt, {len(content)} Zeichen gesamt)"
+                    return content[:5000] + f"\n\n... (gekürzt, {len(content)} Zeichen gesamt)"
                 return str(content) if content else "(Leere Seite)"
 
             elif action == "get_page_info":
@@ -445,7 +445,7 @@ class BrowserCDPTool(BaseTool):
                 attribute = kwargs.get("attribute")
                 result = await cdp.query_selector(selector, attribute=attribute)
                 if result is None:
-                    return f"Kein Element gefunden fuer: {selector}"
+                    return f"Kein Element gefunden für: {selector}"
                 if isinstance(result, dict):
                     parts = [f"<{result.get('tag', '?').lower()}>"]
                     if result.get("id"):
@@ -468,7 +468,7 @@ class BrowserCDPTool(BaseTool):
                 limit = int(kwargs.get("limit", 20))
                 elements = await cdp.query_selector_all(selector, limit=limit)
                 if not elements:
-                    return f"Keine Elemente gefunden fuer: {selector}"
+                    return f"Keine Elemente gefunden für: {selector}"
                 lines = [f"{len(elements)} Elemente gefunden:"]
                 for i, el in enumerate(elements):
                     text = (el.get("text", "") or "")[:80]
@@ -494,7 +494,7 @@ class BrowserCDPTool(BaseTool):
                 if not selector:
                     return "Fehler: 'selector' ist erforderlich."
                 ok = await cdp.fill_field(selector, value)
-                return f"Feld '{selector}' mit '{value}' ausgefuellt." if ok else f"Feld '{selector}' nicht gefunden."
+                return f"Feld '{selector}' mit '{value}' ausgefüllt." if ok else f"Feld '{selector}' nicht gefunden."
 
             elif action == "execute_js":
                 code = kwargs.get("code", "")
@@ -503,7 +503,7 @@ class BrowserCDPTool(BaseTool):
                 result = await cdp.execute_js(code)
                 text = str(result)
                 if len(text) > 3000:
-                    return text[:3000] + f"\n... (gekuerzt)"
+                    return text[:3000] + f"\n... (gekürzt)"
                 return text
 
             elif action == "get_cookies":
@@ -531,7 +531,7 @@ class BrowserCDPTool(BaseTool):
                 if not name and not domain:
                     return "Fehler: 'name' oder 'domain' erforderlich."
                 ok = await cdp.delete_cookies(name=name, domain=domain)
-                return "Cookies geloescht." if ok else "Fehler beim Loeschen."
+                return "Cookies gelöscht." if ok else "Fehler beim Löschen."
 
             elif action == "wait_for":
                 selector = kwargs.get("selector", "")
@@ -570,10 +570,10 @@ class BrowserCDPTool(BaseTool):
                 return f"Navigation zu: {url}"
 
             else:
-                return f"Unbekannte CDP-Aktion: {action}. Verfuegbar: get_page_content, get_page_info, get_element, get_elements, click_element, fill_field, execute_js, get_cookies, set_cookie, delete_cookies, wait_for, get_links, list_tabs, navigate"
+                return f"Unbekannte CDP-Aktion: {action}. Verfügbar: get_page_content, get_page_info, get_element, get_elements, click_element, fill_field, execute_js, get_cookies, set_cookie, delete_cookies, wait_for, get_links, list_tabs, navigate"
 
         except CDPConnectionError as e:
-            return f"CDP-Fehler: Chrome nicht erreichbar. Bitte zuerst den Browser oeffnen (browser_control action='open'). Details: {e}"
+            return f"CDP-Fehler: Chrome nicht erreichbar. Bitte zuerst den Browser öffnen (browser_control action='open'). Details: {e}"
         except CDPTimeoutError as e:
             return f"CDP-Fehler: Timeout – {e}"
         except CDPError as e:

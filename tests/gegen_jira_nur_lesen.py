@@ -57,9 +57,9 @@ PROBEN = [
      '    if not persoenlich_erlaubt():\n        # Ein Rest in der Datei',
      '    if False:\n        # Ein Rest in der Datei'),
     ("Schalter aus, Speichern trotzdem moeglich", "konten",
-     '        raise JiraKontoFehler("Fuer diese Kennung kann kein Jira-Zugang hinterlegt werden.")\n'
+     '        raise JiraKontoFehler("Für diese Kennung kann kein Jira-Zugang hinterlegt werden.")\n'
      '    if not persoenlich_erlaubt():\n        raise JiraKontoFehler(ABGESCHALTET_TEXT)\n',
-     '        raise JiraKontoFehler("Fuer diese Kennung kann kein Jira-Zugang hinterlegt werden.")\n'),
+     '        raise JiraKontoFehler("Für diese Kennung kann kein Jira-Zugang hinterlegt werden.")\n'),
     ("Schalter aus, Verbindungstest trotzdem moeglich", "konten",
      '    if not persoenlich_erlaubt():\n        raise JiraKontoFehler(ABGESCHALTET_TEXT)\n    un = norm_user(user)\n',
      '    un = norm_user(user)\n'),

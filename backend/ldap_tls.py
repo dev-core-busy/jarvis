@@ -89,7 +89,7 @@ def ziel(ad_server: str) -> tuple[str, int, bool]:
                                       "ldap:// und ldaps://." % schema)
     teile = urlparse("//" + roh.rstrip("/"))
     if not teile.hostname:
-        raise sap_cert.ZertFehler("Aus der Adresse laesst sich kein Servername lesen.")
+        raise sap_cert.ZertFehler("Aus der Adresse lässt sich kein Servername lesen.")
     ldaps = schema == "ldaps"
     try:
         port = int(teile.port or (636 if ldaps else 389))
@@ -226,7 +226,7 @@ def _anker_grund(host: str, port: int, ldaps: bool, eintrag: dict | None,
     return ("der Domain-Controller legt ein anderes Zertifikat vor als das "
             "verankerte – vermutlich wurde es erneuert (verankert %s, "
             "vorgelegt %s). Einstellungen → Sicherheit → Verbindung: "
-            "Zertifikat pruefen und neu verankern." % (verankert, vorgelegt))
+            "Zertifikat prüfen und neu verankern." % (verankert, vorgelegt))
 
 
 def verbinden(ad_server: str, user=None, password=None,
@@ -296,7 +296,7 @@ def pruefen(ad_server: str) -> dict:
     try:
         conn = _oeffnen(host, port, ldaps, _tls(host, port, None, pruefen=False))
     except TlsFehler as e:
-        raise sap_cert.ZertFehler("Keine verschluesselte Verbindung zu %s:%d: %s"
+        raise sap_cert.ZertFehler("Keine verschlüsselte Verbindung zu %s:%d: %s"
                                   % (host, port, e)) from None
     except Exception as e:  # noqa: BLE001
         raise sap_cert.ZertFehler("Server %s:%d nicht erreichbar: %s"
@@ -342,18 +342,18 @@ def bestaetigen(ad_server: str, fingerprint: str) -> dict:
     den Anker-Eintrag bauen. Das PEM kommt NIE aus dem Request. Wirft
     ``sap_cert.ZertFehler``. Speichern macht der Endpunkt."""
     if not sap_cert.fingerabdruck_gueltig(fingerprint):
-        raise sap_cert.ZertFehler("Kein gueltiger Fingerabdruck uebergeben.")
+        raise sap_cert.ZertFehler("Kein gültiger Fingerabdruck übergeben.")
     erg = pruefen(ad_server)
     if not hmac.compare_digest(erg["fingerprint"], fingerprint.strip().lower()):
         raise sap_cert.ZertFehler(
-            "Das Zertifikat hat sich seit der Anzeige geaendert.\n"
-            "bestaetigt: %s\ngefunden:   %s\n"
-            "Bitte erneut pruefen und den neuen Fingerabdruck ansehen."
+            "Das Zertifikat hat sich seit der Anzeige geändert.\n"
+            "bestätigt: %s\ngefunden:   %s\n"
+            "Bitte erneut prüfen und den neuen Fingerabdruck ansehen."
             % (fingerprint.strip().lower(), erg["fingerprint"]))
     if not (erg["system_ok"] or erg["pin_ok"]):
         # Gemessen: der Anker wuerde die Verbindung nicht tragen. Ein Eintrag,
         # der etwas verspricht, was die Anmeldung nicht haelt, wird nicht gebaut.
-        raise sap_cert.ZertFehler("Verankern wuerde hier nicht helfen: %s"
+        raise sap_cert.ZertFehler("Verankern würde hier nicht helfen: %s"
                                   % (erg["pin_grund"] or erg["system_grund"]))
     eintrag = sap_cert.eintrag_bauen(erg)
     eintrag["name_abweichung"] = bool(erg["name_abweichung"])

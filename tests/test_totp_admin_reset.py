@@ -166,7 +166,7 @@ ns = {**_abh, "JSONResponse": JSONResponse, "Request": Anfrage, "Depends": lambd
 try:
     exec(compile(modul, str(MAIN), "exec"), ns)
 except Exception as e:  # noqa: BLE001
-    abbruch(f"nicht ausfuehrbar: {e}")
+    abbruch(f"nicht ausführbar: {e}")
 LISTE, RESET = ns[liste_fn[0].name], ns[reset_fn[0].name]
 
 

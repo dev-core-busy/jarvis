@@ -106,7 +106,7 @@ class SearchImageTool(BaseTool):
                 record_task_image(_IMG_DIR / fname, local)
                 return (
                     "BILD_GEFUNDEN. Gib in deiner finalen Antwort EXAKT die folgende "
-                    "Markdown-Bildreferenz unveraendert aus (mit einem kurzen Satz), damit das "
+                    "Markdown-Bildreferenz unverändert aus (mit einem kurzen Satz), damit das "
                     f"Bild angezeigt wird:\n\n![{query[:80]}]({local})"
                 )
             except Exception:

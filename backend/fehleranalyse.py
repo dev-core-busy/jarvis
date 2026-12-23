@@ -81,7 +81,7 @@ def _kappen(text: str, grenze: int) -> str:
     text = str(text or "")
     if len(text) <= grenze:
         return text
-    return text[:grenze] + f" … [gekuerzt: {grenze} von {len(text)} Zeichen]"
+    return text[:grenze] + f" … [gekürzt: {grenze} von {len(text)} Zeichen]"
 
 
 def zeitfenster(kopf: dict) -> tuple[float, float]:

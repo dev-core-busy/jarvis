@@ -40,11 +40,11 @@ def _innerster_grund(fehler: BaseException) -> str:
             hinweis = ""
             # 62 = Hostname, 64 = IP-Adresse passt nicht zum Zertifikat
             if f.verify_code in (62, 64):
-                hinweis = (" – das Zertifikat gilt nicht fuer die eingetragene "
-                           "Adresse. Ueber 'Zertifikat pruefen' laesst es sich "
+                hinweis = (" – das Zertifikat gilt nicht für die eingetragene "
+                           "Adresse. Über 'Zertifikat prüfen' lässt es sich "
                            "erlauben (es wird dann gepinnt), oder die Adresse "
                            "wird auf einen der Namen im Zertifikat umgestellt")
-            return "TLS-Pruefung (Code %s): %s%s" % (f.verify_code, text, hinweis)
+            return "TLS-Prüfung (Code %s): %s%s" % (f.verify_code, text, hinweis)
         if isinstance(f, BaseExceptionGroup):
             stapel.extend(f.exceptions)
         stapel.append(getattr(f, "__cause__", None))
@@ -297,7 +297,7 @@ class McpRemoteTool(BaseTool):
                     texts.append(content.text)
                 elif hasattr(content, "data"):
                     texts.append(f"[Binary: {len(content.data)} bytes]")
-            return "\n".join(texts) if texts else "Tool ausgefuehrt (keine Textausgabe)"
+            return "\n".join(texts) if texts else "Tool ausgeführt (keine Textausgabe)"
         except Exception as e:
             return f"❌ MCP-Tool Fehler ({self._server_name}/{self._tool_name}): {e}"
 
@@ -656,10 +656,10 @@ class McpServerConnection:
         if self.config.get("sandbox") is not False:
             if not bwrap_verfuegbar():
                 raise RuntimeError(
-                    "Isolation angefordert, aber 'bwrap' ist nicht verfuegbar "
+                    "Isolation angefordert, aber 'bwrap' ist nicht verfügbar "
                     "(Paket bubblewrap installieren: apt install bubblewrap). "
                     "Alternativ in der Server-Konfiguration 'sandbox' auf false "
-                    "setzen – der Server laeuft dann OHNE Isolation und sieht die "
+                    "setzen – der Server läuft dann OHNE Isolation und sieht die "
                     "Dateien des Dienstes.")
             cmd, args = _bwrap_wrappen(cmd, args, self.config.get("sandbox_paths") or [])
 

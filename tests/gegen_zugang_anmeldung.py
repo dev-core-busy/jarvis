@@ -72,7 +72,7 @@ PROBEN = [
     ("Jarvis-Abmeldung beendet Jira nicht", "backend/main.py",
      "        _jiacc.sitzung_beenden(user)\n", "        pass\n"),
     ("Confluence-Sitzung auch bei erlaubten Zugaengen", "backend/confluence_accounts.py",
-     "    if persoenlich_erlaubt():\n        raise ConfluenceKontoFehler(\n            \"Persoenliche Zugaenge sind erlaubt",
+     "    if persoenlich_erlaubt():\n        raise ConfluenceKontoFehler(\n            \"Persönliche Zugänge sind erlaubt",
      "    if False:\n        raise ConfluenceKontoFehler(\n            \"Persoenliche Zugaenge sind erlaubt"),
     # ── Anmeldeschritt fuer jeden Benutzer (seit 2026-11-16) ──
     ("Freigabeliste kehrt zurueck", "backend/main.py",

@@ -763,7 +763,7 @@ check("der Grund nennt den TLS-Code (64), nicht nur 'Verbindung abgebrochen'",
       "64" in (_grund6 or "") and "IP address mismatch" in (_grund6 or ""),
       repr(_grund6))
 check("… und bei einem Namensfehler den naechsten Schritt (Zertifikat pruefen)",
-      "Zertifikat pruefen" in (_grund6 or ""), repr(_grund6))
+      "Zertifikat prüfen" in (_grund6 or ""), repr(_grund6))
 check("… statt der Sammelmeldung mit drei Moeglichkeiten",
       "Zertifikat, Netz oder Protokoll" not in (_grund6 or ""), repr(_grund6))
 

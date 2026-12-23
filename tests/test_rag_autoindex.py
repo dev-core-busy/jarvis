@@ -403,7 +403,7 @@ ai, fk = frisch(idx={"/kb/a.md": 5.0, "/kb/weg.md": 7.0},
 r = sicher(ai.lauf)
 check("GELOESCHTE Datei loest einen Indexlauf aus (vorher: nie)",
       len(fk.reindex_rufe) == 1)
-check("geloeschte Datei: Grund nennt sie", isinstance(r, dict) and "1 geloescht" in r.get("grund", ""))
+check("geloeschte Datei: Grund nennt sie", isinstance(r, dict) and "1 gelöscht" in r.get("grund", ""))
 
 # (d) neue Datei
 ai, fk = frisch(idx={}, dateien=[FakePath("/kb/neu.md", 1.0)])
@@ -420,7 +420,7 @@ ai, fk = frisch(idx={"/kb/a.md": 5.0},
 r = sicher(ai.lauf)
 check("⚠ bekannt unlesbare + leere Datei: KEIN Indexlauf", fk.reindex_rufe == [])
 check("…und die Rueckgabe sagt 'nichts geaendert'",
-      isinstance(r, dict) and r.get("grund") == "nichts geaendert")
+      isinstance(r, dict) and r.get("grund") == "nichts geändert")
 ai, fk = frisch(idx={"/kb/a.md": 5.0},
                 dateien=[FakePath("/kb/kaputt.one", 501.0), FakePath("/kb/a.md", 5.0)])
 sicher(ai.lauf)
@@ -432,7 +432,7 @@ ai, fk = frisch(idx={}, dateien=[FakePath("/kb/neu.md", 1.0)], running=True)
 r = sicher(ai.lauf)
 check("laufender Indexlauf: kein zweiter wird angestossen", fk.reindex_rufe == [])
 check("laufender Indexlauf: Grund wird genannt",
-      isinstance(r, dict) and "laeuft bereits" in r.get("grund", ""))
+      isinstance(r, dict) and "läuft bereits" in r.get("grund", ""))
 
 # (f) Notaus
 os.environ["JARVIS_RAG_AUTOINDEX"] = "0"
@@ -478,7 +478,7 @@ if isinstance(z, dict) and isinstance(z2, dict):
 ai, fk = frisch(idx={"/kb/a.md": 5.0}, dateien=[FakePath("/kb/a.md", 5.0)])
 r = sicher(ai.lauf)
 check("nichts geaendert: der Grund steht wirklich drin (nicht leergemischt)",
-      isinstance(r, dict) and r.get("grund") == "nichts geaendert")
+      isinstance(r, dict) and r.get("grund") == "nichts geändert")
 
 # Ohne Vektor-Store ist es NICHT "nichts geaendert" - das waere eine
 # Falschaussage, nach der niemand mehr nach der Ursache sucht.
@@ -543,7 +543,7 @@ erg3 = sicher(ai.auftrag_sicherstellen)
 check("bewusst geloescht: kommt beim Neustart NICHT zurueck",
       isinstance(erg3, dict) and erg3.get("angelegt") is False and len(cron.angelegt) == 1)
 check("und der Grund wird genannt",
-      isinstance(erg3, dict) and "geloescht" in erg3.get("grund", ""))
+      isinstance(erg3, dict) and "gelöscht" in erg3.get("grund", ""))
 
 # ... aber der Rueckweg legt ihn wieder an (keine Einbahnstrasse).
 erg4 = sicher(ai.auftrag_wiederherstellen)

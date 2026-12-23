@@ -233,7 +233,7 @@ def _op_systemctl(args, stream):
     # (jetzt freigabepflichtig) vorbei. Abschalten nur noch ueber jene Op.
     if unit == "jarvis-egress.service" and action in ("stop", "disable"):
         return {"ok": False, "rc": -1, "stdout": "",
-                "stderr": "Die Internet-Sperre wird nur ueber 'egress_teardown' "
+                "stderr": "Die Internet-Sperre wird nur über 'egress_teardown' "
                           "(mit Root-Freigabe) abgeschaltet."}
     cmd = ["systemctl", action, unit]
     if action in ("enable", "disable"):
@@ -248,7 +248,7 @@ def _op_lock_screen(args, stream):
     from backend import desktop_control
     ok = desktop_control.lock_desktop_screen(warten_s=10)
     return {"ok": ok, "rc": 0 if ok else 1, "stdout": "Bildschirm gesperrt" if ok else "",
-            "stderr": "" if ok else "Sperre nicht bestaetigt (siehe Broker-Journal)"}
+            "stderr": "" if ok else "Sperre nicht bestätigt (siehe Broker-Journal)"}
 
 
 def _op_unlock_screen(args, stream):
@@ -294,10 +294,10 @@ def _op_switch_session(args, stream):
     from backend import desktop_control
     username = str(args.get("username", "")).strip()
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.\-]{0,31}", username):
-        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungueltiger Benutzername"}
+        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungültiger Benutzername"}
     if username not in _DESKTOP_USERS:
         return {"ok": False, "rc": -1, "stdout": "",
-                "stderr": "Der lokale Desktop gehoert '%s'. Ein Session-Wechsel zu "
+                "stderr": "Der lokale Desktop gehört '%s'. Ein Session-Wechsel zu "
                           "'%s' ist nicht vorgesehen." % ("/".join(sorted(_DESKTOP_USERS)),
                                                           username)}
     try:
@@ -305,10 +305,10 @@ def _op_switch_session(args, stream):
         pwd.getpwnam(username)
     except Exception:  # noqa: BLE001
         return {"ok": False, "rc": -1, "stdout": "",
-                "stderr": "'%s' ist kein lokales Konto – der Autologin wuerde ins "
+                "stderr": "'%s' ist kein lokales Konto – der Autologin würde ins "
                           "Leere zeigen und den Desktop unbrauchbar machen." % username}
     desktop_control.switch_desktop_session(username)
-    return {"ok": True, "rc": 0, "stdout": f"Session-Wechsel zu {username} ausgefuehrt", "stderr": ""}
+    return {"ok": True, "rc": 0, "stdout": f"Session-Wechsel zu {username} ausgeführt", "stderr": ""}
 
 
 def _op_vnc_restart(args, stream):
@@ -368,9 +368,9 @@ def kennwort_eingabe_fehler(kennwort) -> str:
     if not isinstance(kennwort, str) or not kennwort:
         return "Kein Kennwort angegeben"
     if len(kennwort) > KENNWORT_MAX:
-        return f"Kennwort zu lang (hoechstens {KENNWORT_MAX} Zeichen)"
+        return f"Kennwort zu lang (höchstens {KENNWORT_MAX} Zeichen)"
     if any(ord(c) < 32 or ord(c) == 127 for c in kennwort):
-        return "Kennwort enthaelt Steuerzeichen (z. B. Zeilenumbruch)"
+        return "Kennwort enthält Steuerzeichen (z. B. Zeilenumbruch)"
     return ""
 
 
@@ -388,11 +388,11 @@ def _op_chpasswd(args, stream):
     username = str(args.get("username", "")).strip()
     password = args.get("password", "")   # KEIN str(): eine Liste ist kein Kennwort
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.\-]{0,31}", username):
-        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungueltiger Benutzername"}
+        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungültiger Benutzername"}
     if username not in _DESKTOP_USERS:
         return {"ok": False, "rc": -1, "stdout": "",
-                "stderr": f"Kennwortwechsel ueber Jarvis ist nur fuer "
-                          f"{'/'.join(sorted(_DESKTOP_USERS))} vorgesehen, nicht fuer '{username}'."}
+                "stderr": f"Kennwortwechsel über Jarvis ist nur für "
+                          f"{'/'.join(sorted(_DESKTOP_USERS))} vorgesehen, nicht für '{username}'."}
     # Code-Review 2026-10-18: das KENNWORT war ungeprueft. chpasswd liest
     # zeilenweise – ein Zeilenumbruch im Kennwort ergab eine zweite Zeile
     # "root:…" und hebelte die Konto-Pruefung oben komplett aus.
@@ -403,8 +403,8 @@ def _op_chpasswd(args, stream):
     if grund:
         return {"ok": False, "rc": -1, "stdout": "",
                 "stderr": f"Das Konto '{username}' kann root werden ({grund}). Sein "
-                          f"Kennwort laesst sich deshalb nicht ueber Jarvis setzen – "
-                          f"das waere ein sudo-Kennwort in der Hand des Dienstes. "
+                          f"Kennwort lässt sich deshalb nicht über Jarvis setzen – "
+                          f"das wäre ein sudo-Kennwort in der Hand des Dienstes. "
                           f"Als root: passwd {username}"}
     ok = desktop_control.change_linux_password(username, password)
     return {"ok": ok, "rc": 0 if ok else 1,
@@ -874,7 +874,7 @@ def _mountpunkt_fehler(mp: str) -> str:
     keine Komponente des Pfads ist ein Symlink (lstat, folgt nichts)."""
     import stat as _stat
     if not isinstance(mp, str) or not _MOUNTPUNKT_RE.fullmatch(mp):
-        return ("Ungueltiger Einhaengepunkt (erlaubt: /mnt/rag/share_<n>, "
+        return ("Ungültiger Einhängepunkt (erlaubt: /mnt/rag/share_<n>, "
                 "Altbestand /mnt/jarvis-kb/share_<n>)")
     teile = mp.strip("/").split("/")
     for i in range(1, len(teile) + 1):
@@ -888,7 +888,7 @@ def _mountpunkt_fehler(mp: str) -> str:
             # SYMLINK wuerde nicht scheitern, das hier ist also keiner.
             continue
         if _stat.S_ISLNK(st.st_mode):
-            return f"Einhaengepunkt abgewiesen: {stueck} ist ein symbolischer Link"
+            return f"Einhängepunkt abgewiesen: {stueck} ist ein symbolischer Link"
     return ""
 
 
@@ -911,13 +911,13 @@ def _mp_freimachen(mp: str) -> str:
         return ""
     r = _run(["umount", mp], timeout=10, neutrale_sprache=True)
     if r.get("ok"):
-        return "Der vorherige Mount wurde geloest. "
+        return "Der vorherige Mount wurde gelöst. "
     r2 = _run(["umount", "-l", mp], timeout=10, neutrale_sprache=True)
     if r2.get("ok") or not _ist_eingehaengt(mp):
-        return ("Der vorherige Mount war abgestorben und wurde geloest "
+        return ("Der vorherige Mount war abgestorben und wurde gelöst "
                 "(lazy umount). ")
-    return ("ACHTUNG: unter dem Einhaengepunkt haengt ein Mount, der sich "
-            "nicht loesen laesst - der neue Versuch kann daran scheitern. ")
+    return ("ACHTUNG: unter dem Einhängepunkt hängt ein Mount, der sich "
+            "nicht lösen lässt - der neue Versuch kann daran scheitern. ")
 
 
 DAVFS_SECRETS = Path("/etc/davfs2/secrets")
@@ -944,9 +944,9 @@ def _davfs_secrets_setzen(mp: str, username: str, password: str,
     datei = datei or DAVFS_SECRETS
     for name, wert in (("Benutzername", username), ("Kennwort", password)):
         if any(ord(c) < 32 or ord(c) == 127 for c in (wert or "")):
-            return f"{name} enthaelt Steuerzeichen (z. B. Zeilenumbruch) – abgewiesen."
+            return f"{name} enthält Steuerzeichen (z. B. Zeilenumbruch) – abgewiesen."
     if any(ord(c) < 33 or ord(c) == 127 for c in mp):
-        return "Einhaengepunkt unzulaessig."
+        return "Einhängepunkt unzulässig."
     zeile = f"{_davfs_feld(mp)} {_davfs_feld(username or '')} {_davfs_feld(password or '')}"
     try:
         alt = datei.read_text().splitlines() if datei.exists() else []
@@ -1001,9 +1001,9 @@ def _cifs_anmeldung(username: str, password: str):
             break
     if not user:
         return "", None, ("Der Benutzername fehlt – eingetragen ist nur die "
-                          "Domaene. Beispiel: DOMAENE\\benutzer")
+                          "Domäne. Beispiel: DOMAENE\\benutzer")
     if "," in user or "," in domain:
-        return "", None, ("Benutzername und Domaene duerfen kein Komma "
+        return "", None, ("Benutzername und Domäne dürfen kein Komma "
                           "enthalten.")
     opts = f"{MOUNT_OPTS},username={user}"
     if domain:
@@ -1024,7 +1024,7 @@ def _op_mount_share(args, stream):
     username = str(args.get("username", ""))
     password = str(args.get("password", ""))
     if not source:
-        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungueltige Quelle"}
+        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungültige Quelle"}
     _mpf = _mountpunkt_fehler(mp)
     if _mpf:
         return {"ok": False, "rc": -1, "stdout": "", "stderr": _mpf}
@@ -1048,9 +1048,9 @@ def _op_mount_share(args, stream):
         Path(mp).mkdir(parents=True, exist_ok=True)
     except OSError as e:
         return {"ok": False, "rc": -1, "stdout": "", "stderr": (
-            f"{vorlauf}Der Einhaengepunkt {mp} ist nicht benutzbar "
-            f"({e.strerror or e}). Haengt dort noch ein alter Mount? "
-            f"'umount -l {mp}' loest ihn.")}
+            f"{vorlauf}Der Einhängepunkt {mp} ist nicht benutzbar "
+            f"({e.strerror or e}). Hängt dort noch ein alter Mount? "
+            f"'umount -l {mp}' löst ihn.")}
     umgebung_zusatz = None
     if mount_type == "smb":
         opts, umgebung_zusatz, fehler = _cifs_anmeldung(username, password)
@@ -1399,16 +1399,16 @@ def _op_certbot_obtain(args, stream):
     email = str(args.get("email", "")).strip()
     service_user = str(args.get("service_user", "jarvis")).strip()
     if not re.match(r'^[a-zA-Z0-9][a-zA-Z0-9\-\.]+\.[a-zA-Z]{2,}$', domain):
-        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungueltige Domain"}
+        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungültige Domain"}
     if not re.match(r'^[^@]+@[^@]+\.[^@]+$', email):
-        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungueltige E-Mail"}
+        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungültige E-Mail"}
     # ⚠ service_user landet im Renewal-Hook, den certbot bei JEDER Erneuerung
     # als root ausfuehrt (Code-Review 2026-10-07): ungeprueft war das eine
     # Befehlsinjektion in ein Root-Skript ueber eine automatisch erlaubte Op.
     # Nur ein Systemname, der als Konto EXISTIERT und nicht root ist – vor
     # jedem Schritt, damit ein abgewiesener Aufruf nichts anfasst.
     if not re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}', service_user):
-        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungueltiger Dienst-Benutzer"}
+        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungültiger Dienst-Benutzer"}
     import pwd
     try:
         _pw_dienst = pwd.getpwnam(service_user)
@@ -1517,7 +1517,7 @@ def _dienstbenutzer_abgelehnt(svc_user: str) -> str:
     import pwd
     erlaubt = os.environ.get("JARVIS_BROKER_GROUP", "jarvis") or "jarvis"
     if svc_user != erlaubt:
-        return f"ueber den Broker ist nur '{erlaubt}' zulaessig"
+        return f"über den Broker ist nur '{erlaubt}' zulässig"
     try:
         pw = pwd.getpwnam(svc_user)
     except KeyError:
@@ -1548,7 +1548,7 @@ def _op_broker_mode(script_name: str, unit: str, args):
                 "stderr": f"Skript fehlt: {script}"}
     svc_user = str(args.get("service_user") or "jarvis").strip() or "jarvis"
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.\-]{0,31}", svc_user):
-        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungueltiger Dienst-Benutzer"}
+        return {"ok": False, "rc": -1, "stdout": "", "stderr": "Ungültiger Dienst-Benutzer"}
     grund = _dienstbenutzer_abgelehnt(svc_user)
     if grund:
         return {"ok": False, "rc": -1, "stdout": "",
@@ -1565,8 +1565,8 @@ def _op_broker_mode(script_name: str, unit: str, args):
                 f"Preflight fehlgeschlagen: Benutzer '{svc_user}' kann "
                 f"{jdir.parent} nicht betreten (z.B. Installation unter /root)"
                 f"{(' – ' + chk['stderr'].strip()) if chk.get('stderr') else ''}. "
-                "Getrennter Betrieb ist mit diesem Layout nicht moeglich – "
-                "es wurde nichts veraendert. Jarvis zuerst nach /opt/jarvis umziehen.")}
+                "Getrennter Betrieb ist mit diesem Layout nicht möglich – "
+                "es wurde nichts verändert. Jarvis zuerst nach /opt/jarvis umziehen.")}
     cmd = ["systemd-run", "--collect", f"--unit={unit}",
            "bash", str(script), str(jdir)]
     if script_name == "setup_broker.sh":
@@ -1644,7 +1644,7 @@ _REGISTRY = {
     "sandbox_lauf": (
         _op_sandbox_lauf,
         lambda a: f"sandbox_lauf:{a.get('user')}",
-        lambda a: f"Shell-Befehl als unprivilegierter Sandbox-User '{a.get('user')}' ausfuehren (mit Grenzen)",
+        lambda a: f"Shell-Befehl als unprivilegierter Sandbox-User '{a.get('user')}' ausführen (mit Grenzen)",
         True, (),
     ),
     "lauf_aufraeumen": (
@@ -1681,7 +1681,7 @@ _REGISTRY = {
     "apt_upgrades_setup": (
         _op_apt_upgrades_setup, lambda a: "apt_upgrades_setup",
         lambda a: "Automatische Sicherheitsupdates einschalten (unattended-upgrades, "
-                  "nur Sicherheits-Quelle, kein Reboot, kein Aufraeumen)",
+                  "nur Sicherheits-Quelle, kein Reboot, kein Aufräumen)",
         True, (),
     ),
     "apt_upgrades_teardown": (
@@ -1692,7 +1692,7 @@ _REGISTRY = {
     "apt_upgrades_jetzt": (
         _op_apt_upgrades_jetzt, lambda a: "apt_upgrades_jetzt",
         lambda a: "Sicherheitsupdates jetzt einspielen (manueller Lauf; nur Sicherheits-Quelle, "
-                  "kein Reboot, kein Aufraeumen)",
+                  "kein Reboot, kein Aufräumen)",
         True, (),
     ),
     "apt_upgrades_status": (
@@ -1708,7 +1708,7 @@ _REGISTRY = {
     "paket_updates_einspielen": (
         _op_paket_updates_einspielen, lambda a: "paket_updates_einspielen",
         lambda a: "Alle offenen Paket-Updates einspielen (nur vorhandene Pakete, nichts entfernen, "
-                  "kein Aufraeumen, kein Neustart; danach AIDE-Pruefung)",
+                  "kein Aufräumen, kein Neustart; danach AIDE-Prüfung)",
         True, (),
     ),
     "dienst_neustart": (
@@ -1723,35 +1723,35 @@ _REGISTRY = {
     ),
     "aide_pruefen": (
         _op_aide_pruefen, lambda a: "aide_pruefen",
-        lambda a: "AIDE-Pruefung jetzt anstossen (Abgleich laeuft danach)",
+        lambda a: "AIDE-Prüfung jetzt anstoßen (Abgleich läuft danach)",
         True, (),
     ),
     # aide_uebernehmen / aide_eintrag_uebernehmen sind seit Befund Q6 (2026-12-14)
     # Meta-Ops mit Freigabe-Code (meta.py) – hier entfernt, damit kein Weg ohne Code bleibt.
     "aide_ki_urteil": (
         _op_aide_ki_urteil, lambda a: "aide_ki_urteil",
-        lambda a: "KI-Pruefung der offenen AIDE-Eintraege eintragen (Kennung %s; erledigt nur Unkritisches)"
+        lambda a: "KI-Prüfung der offenen AIDE-Einträge eintragen (Kennung %s; erledigt nur Unkritisches)"
                   % str(a.get("kennung") or "")[:16],
         True, (),
     ),
     "ueberwachung_auffrischen": (
         _op_ueberwachung_auffrischen, lambda a: "ueberwachung_auffrischen",
-        lambda a: "Serverueberwachung jetzt einmal laufen lassen (Zahnrad-Badge nachziehen)",
+        lambda a: "Serverüberwachung jetzt einmal laufen lassen (Zahnrad-Badge nachziehen)",
         True, (),
     ),
     "cve_beheben": (
         _op_cve_beheben, lambda a: "cve_beheben",
-        lambda a: (f"Sicherheitsluecken beheben: {len(a.get('pakete') or [])} Paket(e) "
+        lambda a: (f"Sicherheitslücken beheben: {len(a.get('pakete') or [])} Paket(e) "
                    f"heben (" + ("nur Sicherheitsquelle" if a.get("nur_sicherheit") is not False
-                                 else "auch regulaere Quelle")
+                                 else "auch reguläre Quelle")
                    + (", vorher Paketindex aktualisieren" if a.get("index") is True else "")
-                   + "; kein Aufraeumen, kein Neustart)"),
+                   + "; kein Aufräumen, kein Neustart)"),
         True, (),
     ),
     "betroffenheit_lage": (
         _op_betroffenheit_lage, lambda a: "betroffenheit_lage",
         lambda a: "Laufende Programme, lauschende Ports und Firewall-Freigaben lesen "
-                  "(Einordnung der Sicherheitsluecken, nur lesend)",
+                  "(Einordnung der Sicherheitslücken, nur lesend)",
         True, (),
     ),
     "tika_setup": (
@@ -1773,19 +1773,19 @@ _REGISTRY = {
     "mount_diagnose": (
         _op_mount_diagnose,
         lambda a: "mount_diagnose",
-        lambda a: f"Netzwerk-Freigabe pruefen (nur messen): {a.get('source')}",
+        lambda a: f"Netzwerk-Freigabe prüfen (nur messen): {a.get('source')}",
         True, ("password",),
     ),
     "umount_share": (
         _op_umount_share,
         lambda a: "umount_share",
-        lambda a: f"Netzwerk-Freigabe aushaengen: {a.get('mountpoint')}",
+        lambda a: f"Netzwerk-Freigabe aushängen: {a.get('mountpoint')}",
         True, (),
     ),
     "certbot_obtain": (
         _op_certbot_obtain,
         lambda a: "certbot_obtain",
-        lambda a: f"Let's-Encrypt-Zertifikat beantragen fuer {a.get('domain')}",
+        lambda a: f"Let's-Encrypt-Zertifikat beantragen für {a.get('domain')}",
         True, (),
     ),
     "journal_lesen": (
@@ -1868,7 +1868,7 @@ def dispatch(op: str, args: dict, user: str = "", stream=None, peer: str = "") -
         key = key_fn(args)
         desc = desc_fn(args)
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "decision": "invalid", "error": f"Ungueltige Argumente: {e}"}
+        return {"ok": False, "decision": "invalid", "error": f"Ungültige Argumente: {e}"}
 
     # Reine Lese-/Statusabfragen (vom Frontend beim Tab-Oeffnen automatisch
     # ausgeloest) sind KEINE sicherheitsrelevanten Operationen: sie werden weder

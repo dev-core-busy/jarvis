@@ -183,7 +183,7 @@ check(_ep == {"CVE-2026-1111": (0.91, 0.998), "CVE-2026-3333": (0.005, 0.4)},
 check(_est == "2026-11-20", "EPSS-Stand aus score_date", _est)
 for _kap, _was in ((gzip.compress(b"cve,score\nCVE-1,0.1\n"), "fremder Kopf"),
                    (gzip.compress(b"#nur kommentar\n"), "ohne Kopfzeile"),
-                   (gzip.compress(b"cve,epss,percentile\n"), "ohne Eintraege"),
+                   (gzip.compress(b"cve,epss,percentile\n"), "ohne Einträge"),
                    (EPSS_GZ[:len(EPSS_GZ) // 2], "abgeschnittenes gzip")):
     try:
         cp._epss_pruefen(_kap)

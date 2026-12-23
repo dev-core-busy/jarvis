@@ -269,7 +269,7 @@ def _signaturschluessel(amurl: str) -> list[dict]:
     hier noch einmal geprueft, damit kein kuenftiger Aufrufer am Anker
     vorbei eine beliebige Adresse abrufen laesst (A4)."""
     if not _amurl_host(amurl) or _amurl_host(amurl) not in erlaubte_hosts():
-        raise SsoFehler("Die Metadaten-Adresse gehoert nicht zum hinterlegten Exchange.")
+        raise SsoFehler("Die Metadaten-Adresse gehört nicht zum hinterlegten Exchange.")
     jetzt = time.time()
     treffer = _meta_cache.get(amurl)
     if treffer and (jetzt - treffer[0]) < _META_TTL_SEK:
@@ -287,12 +287,12 @@ def _signaturschluessel(amurl: str) -> list[dict]:
               flush=True)
         raise SsoFehler(
             "Das Metadaten-Dokument des Exchange ist nicht abrufbar. Ohne "
-            "dieses Dokument laesst sich die Signatur des Tokens nicht pruefen.") from e
+            "dieses Dokument lässt sich die Signatur des Tokens nicht prüfen.") from e
     schluessel = [k for k in (daten.get("keys") or [])
                   if str(k.get("usage", "")).lower() == "signing"]
     if not schluessel:
-        raise SsoFehler("Das Metadaten-Dokument des Exchange enthaelt keinen "
-                        "Signaturschluessel.")
+        raise SsoFehler("Das Metadaten-Dokument des Exchange enthält keinen "
+                        "Signaturschlüssel.")
     _meta_cache[amurl] = (jetzt, schluessel)
     return schluessel
 
@@ -346,7 +346,7 @@ def pruefe_token(token: str, erwartete_aud: str) -> dict[str, Any]:
         rumpf = json.loads(_b64url(teile[1]))
         signatur = _b64url(teile[2])
     except Exception as e:  # noqa: BLE001
-        raise SsoFehler("Das Token laesst sich nicht dekodieren (%s)." % e) from e
+        raise SsoFehler("Das Token lässt sich nicht dekodieren (%s)." % e) from e
 
     if str(kopf.get("typ", "")).upper() != "JWT":
         raise SsoFehler("Kein JWT (typ=%r)." % kopf.get("typ"))
@@ -380,9 +380,9 @@ def pruefe_token(token: str, erwartete_aud: str) -> dict[str, Any]:
     hosts = erlaubte_hosts()
     if not hosts:
         raise SsoFehler(
-            "Fuer die automatische Anmeldung muss die EWS-Adresse des Exchange "
-            "hinterlegt sein (Einstellungen → E-Mail). Ohne sie laesst sich "
-            "nicht pruefen, ob das Token vom richtigen Server stammt.")
+            "Für die automatische Anmeldung muss die EWS-Adresse des Exchange "
+            "hinterlegt sein (Einstellungen → E-Mail). Ohne sie lässt sich "
+            "nicht prüfen, ob das Token vom richtigen Server stammt.")
     # STRENG zerlegt (Befund A4, 2026-11-05): ``_host_von`` schnitt am ersten
     # ':' – "https://exchange:443@angreifer/" ergab den hinterlegten Host,
     # abgerufen wurde aber beim Angreifer (bzw. ein beliebiges internes Ziel:
@@ -398,7 +398,7 @@ def pruefe_token(token: str, erwartete_aud: str) -> dict[str, Any]:
     if (_aud_ohne_version(aud).rstrip("/").lower()
             != (erwartete_aud or "").strip().rstrip("/").lower()):
         raise SsoFehler(
-            "Das Token wurde fuer eine andere Adresse ausgestellt (%s), erwartet: %s. "
+            "Das Token wurde für eine andere Adresse ausgestellt (%s), erwartet: %s. "
             "Meist ist das Add-in unter einer anderen Serveradresse installiert, "
             "als der Server jetzt benutzt (JARVIS_ADDIN_BASE)." % (aud, erwartete_aud))
 
@@ -413,7 +413,7 @@ def pruefe_token(token: str, erwartete_aud: str) -> dict[str, Any]:
     if not exp:
         raise SsoFehler("Im Token fehlt die Ablaufzeit (exp).")
     if nbf and jetzt + UHR_TOLERANZ_SEK < nbf:
-        raise SsoFehler("Das Token gilt erst spaeter – pruefe die Uhrzeit von "
+        raise SsoFehler("Das Token gilt erst später – prüfe die Uhrzeit von "
                         "Server und Exchange.")
     if jetzt - UHR_TOLERANZ_SEK > exp:
         raise SsoFehler("Das Token ist abgelaufen.")

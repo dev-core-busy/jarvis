@@ -50,7 +50,7 @@ def _aufraeumen_unlocked(jetzt: float) -> None:
 def vermerken(token: str, user: str, jetzt: float | None = None) -> float:
     """Sitzung als frisch bestaetigt vermerken. Gibt den Ablauf zurueck."""
     if not token or not user:
-        raise ValueError("token und user noetig")
+        raise ValueError("token und user nötig")
     jetzt = time.time() if jetzt is None else jetzt
     bis = jetzt + FENSTER_S
     with _lock:

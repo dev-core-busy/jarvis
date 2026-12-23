@@ -47,7 +47,7 @@ def _ordner_fd(teile, anlegen: bool = False) -> int:
     try:
         for teil in teile:
             if teil in ("", ".", ".."):
-                raise _verweis(f"unzulaessiger Pfadteil: {teil!r}")
+                raise _verweis(f"unzulässiger Pfadteil: {teil!r}")
             if anlegen:
                 try:
                     os.mkdir(teil, 0o777, dir_fd=fd)
@@ -58,7 +58,7 @@ def _ordner_fd(teile, anlegen: bool = False) -> int:
             try:
                 neu = os.open(teil, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
             except NotADirectoryError as e:
-                raise _verweis(f"kein gewoehnlicher Ordner: {teil!r}") from e
+                raise _verweis(f"kein gewöhnlicher Ordner: {teil!r}") from e
             os.close(fd)
             fd = neu
         return fd
@@ -105,7 +105,7 @@ def oeffnen(pfad, flags: int = os.O_RDONLY, modus: int = 0o666,
         os.close(ofd)
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
-        raise _verweis("keine gewoehnliche Datei")
+        raise _verweis("keine gewöhnliche Datei")
     return fd
 
 
@@ -202,7 +202,7 @@ def griff(pfad, wurzel="/tmp") -> Path:
     """
     liste = _griffe.get()
     if liste is None:
-        raise RuntimeError("griff() ausserhalb eines Werkzeugaufrufs")
+        raise RuntimeError("griff() außerhalb eines Werkzeugaufrufs")
     p = _absolut(pfad)
     fd = oeffnen(p)
     try:

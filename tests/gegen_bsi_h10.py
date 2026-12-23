@@ -88,7 +88,7 @@ PROBEN = [
      "        pass\n"),
     # ── lauf_tmp ──
     ("pflicht faellt still zurueck (fail-open)", LT,
-     "            raise IsolationFehlt(\"bubblewrap nicht verfuegbar\")\n",
+     "            raise IsolationFehlt(\"bubblewrap nicht verfügbar\")\n",
      "            return innen + \"/bin/bash -c %s\" % shlex.quote(command)\n"),
     ("--unshare-net fehlt", LT, "        teile += [\"--unshare-net\"]\n", "        pass\n"),
     ("verbergen wirkungslos", LT, "        teile += [\"--tmpfs\", str(v)]\n", "        pass\n"),

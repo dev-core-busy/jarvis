@@ -212,7 +212,7 @@ class CreateWordTool(BaseTool):
         try:
             from docx import Document
         except Exception as e:
-            return f"Fehler: python-docx nicht verfuegbar ({e})."
+            return f"Fehler: python-docx nicht verfügbar ({e})."
 
         # Hausvorlage wie bei PowerPoint. Faellt sie aus (Rechte, defekte
         # hochgeladene Datei), entsteht das Dokument im Standarddesign – ein
@@ -330,7 +330,7 @@ class CreateExcelTool(BaseTool):
         unbekannt = [k for k in kwargs if not k.startswith("_")]
         if unbekannt:
             return ("Fehler: unbekannte Parameter " + ", ".join(repr(k) for k in unbekannt)
-                    + ". Achte auf die genaue Schreibweise (auch auf fuehrende "
+                    + ". Achte auf die genaue Schreibweise (auch auf führende "
                       "Leerzeichen im Parameternamen). Erlaubt sind: filename, "
                       "sheet_name, headers, rows, sheets.")
 
@@ -342,15 +342,15 @@ class CreateExcelTool(BaseTool):
             try:
                 sheets = json.loads(sheets)
             except Exception:
-                return ("Fehler: 'sheets' kam als Text an und ist kein gueltiges "
-                        "JSON. Uebergib ein Objekt "
+                return ("Fehler: 'sheets' kam als Text an und ist kein gültiges "
+                        "JSON. Übergib ein Objekt "
                         "{\"Blattname\": {\"headers\": [...], \"rows\": [[...]]}}.")
         if isinstance(rows, str) and rows.strip():
             try:
                 rows = json.loads(rows)
             except Exception:
-                return ("Fehler: 'rows' kam als Text an und ist kein gueltiges "
-                        "JSON. Uebergib eine 2D-Liste [[...], [...]].")
+                return ("Fehler: 'rows' kam als Text an und ist kein gültiges "
+                        "JSON. Übergib eine 2D-Liste [[...], [...]].")
 
         if sheets is not None and not isinstance(sheets, dict):
             return (f"Fehler: 'sheets' muss ein Objekt sein "
@@ -369,14 +369,14 @@ class CreateExcelTool(BaseTool):
             or headers or rows
         )
         if not hat_inhalt:
-            return ("Fehler: es wurden keine Daten uebergeben – es wurde KEINE "
+            return ("Fehler: es wurden keine Daten übergeben – es wurde KEINE "
                     "Datei erzeugt. Gib entweder 'rows' (mit optionalem "
-                    "'headers') fuer ein Blatt an oder 'sheets' fuer mehrere.")
+                    "'headers') für ein Blatt an oder 'sheets' für mehrere.")
 
         try:
             from openpyxl import Workbook
         except Exception as e:
-            return f"Fehler: openpyxl nicht verfuegbar ({e})."
+            return f"Fehler: openpyxl nicht verfügbar ({e})."
 
         wb = Workbook()
         if sheets and isinstance(sheets, dict):
@@ -623,7 +623,7 @@ def _slides_normalisieren(slides):
             verworfen += 1
 
     if not folien:
-        return [], "Fehler: 'slides' enthaelt keine verwertbare Folie."
+        return [], "Fehler: 'slides' enthält keine verwertbare Folie."
     return folien, None
 
 
@@ -1415,7 +1415,7 @@ class CreatePowerPointTool(BaseTool):
         try:
             from pptx import Presentation
         except Exception as e:
-            return f"Fehler: python-pptx nicht verfuegbar ({e})."
+            return f"Fehler: python-pptx nicht verfügbar ({e})."
 
         # VOR allem anderen: der Foliensatz muss eine Liste sein. Kommt er als
         # Text, wuerde die Schleife unten ueber die Zeichen laufen.
@@ -1518,7 +1518,7 @@ class TemplateInfoTool(BaseTool):
             from pptx import Presentation
             from skills.office import vorlage as _vorlage
         except Exception as e:  # noqa: BLE001
-            return f"Fehler: python-pptx/Vorlagenmodul nicht verfuegbar ({e})."
+            return f"Fehler: python-pptx/Vorlagenmodul nicht verfügbar ({e})."
         try:
             pfad = _vorlage.loese_vorlage(template)
             prs = Presentation(str(pfad))
@@ -1580,7 +1580,7 @@ class TemplateInfoTool(BaseTool):
             from docx.enum.style import WD_STYLE_TYPE
             from skills.office import vorlage_word as _vw
         except Exception as e:  # noqa: BLE001
-            return f"Fehler: python-docx/Vorlagenmodul nicht verfuegbar ({e})."
+            return f"Fehler: python-docx/Vorlagenmodul nicht verfügbar ({e})."
         try:
             pfad = _vw.loese_vorlage(template)
             doc = Document(str(pfad))
@@ -1594,18 +1594,18 @@ class TemplateInfoTool(BaseTool):
             f"{round(sec.page_height.cm, 1)} cm)",
             # Aus demselben Grund wie bei PowerPoint: ohne Pfad oeffnet das
             # Modell Document() ohne Argument und verliert das Branding.
-            f"Pfad (fuer python-docx): {pfad}",
+            f"Pfad (für python-docx): {pfad}",
             f"Vorhandene Word-Vorlagen: {', '.join(_vw.verfuegbare()) or '(keine)'}",
             "",
             "Absatz-Formatvorlagen: " + ", ".join(stile),
             "",
             "BAUST DU PER python-docx (Tabellen, Bilder, eigene Gliederung)? Dann "
             f"STARTE mit dieser Vorlage: Document(\"{pfad}\") und entferne ihren "
-            "Mustertext (alle Kinder von doc.element.body ausser dem letzten "
+            "Mustertext (alle Kinder von doc.element.body außer dem letzten "
             "w:sectPr) – NIEMALS Document() ohne Argument, das ist US-Letter mit "
-            "Calibri und Office-Blau. Formatierung nur ueber die Formatvorlagen "
+            "Calibri und Office-Blau. Formatierung nur über die Formatvorlagen "
             "oben (style='Heading 1', 'List Bullet' …), keine eigenen Schriften, "
-            "Groessen oder Farben, Seitenformat NICHT aendern.",
+            "Größen oder Farben, Seitenformat NICHT ändern.",
         ])
 
 
@@ -1730,7 +1730,7 @@ class ReadDocumentTool(BaseTool):
                             blocks.append(shape.text_frame.text)
                 text = "\n".join(blocks)
             else:
-                return f"Fehler: Nicht unterstuetzte Endung '{ext}' (docx/xlsx/pptx)."
+                return f"Fehler: Nicht unterstützte Endung '{ext}' (docx/xlsx/pptx)."
         except Exception as e:
             return f"Fehler beim Lesen: {e}"
 
@@ -1805,7 +1805,7 @@ class ExportPdfTool(BaseTool):
         if not src:
             return f"Fehler: Datei nicht gefunden: {path}"
         if src.suffix.lower() not in (".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"):
-            return f"Fehler: Format '{src.suffix}' wird fuer PDF-Export nicht unterstuetzt."
+            return f"Fehler: Format '{src.suffix}' wird für PDF-Export nicht unterstützt."
 
         # Fehlt LibreOffice, gab es bis 2026-07-28 nur das rohe
         # "[Errno 2] No such file or directory: 'soffice'" – daraus konnte weder
@@ -1815,13 +1815,13 @@ class ExportPdfTool(BaseTool):
         binary = _find_soffice()
         if not binary:
             return (
-                "Fehler: PDF-Export nicht moeglich – auf diesem Server ist LibreOffice "
+                "Fehler: PDF-Export nicht möglich – auf diesem Server ist LibreOffice "
                 "nicht installiert (weder 'soffice' noch 'libreoffice' gefunden). "
                 "Ein Administrator behebt das unter Einstellungen → Skills: der Office-Skill "
                 "zeigt dann die Plakette 'Abhängigkeit fehlt' und daneben den Knopf ⤓ "
                 "'Fehlende Abhängigkeiten nachinstallieren'. Alternativ von Hand: "
                 "'apt install libreoffice-writer libreoffice-calc libreoffice-impress'. "
-                "Laeuft der Root-Broker, muss die apt-Installation ggf. einmal unter "
+                "Läuft der Root-Broker, muss die apt-Installation ggf. einmal unter "
                 "Einstellungen → Sicherheit → Root-Freigaben freigegeben werden. "
                 "Das Office-Dokument selbst wurde erzeugt und kann heruntergeladen werden."
             )
@@ -1842,7 +1842,7 @@ class ExportPdfTool(BaseTool):
                 capture_output=True, text=True, timeout=120,
             )
         except subprocess.TimeoutExpired:
-            return "Fehler: PDF-Export hat das Zeitlimit (120s) ueberschritten."
+            return "Fehler: PDF-Export hat das Zeitlimit (120s) überschritten."
         except Exception as e:
             return f"Fehler beim PDF-Export: {e}"
 

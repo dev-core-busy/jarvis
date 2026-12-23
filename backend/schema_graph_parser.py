@@ -335,7 +335,7 @@ def anweisungen(pfad, stat: Statistik | None = None, block: int = BLOCK):
             if len(puf) > 2 * MAX_ANWEISUNG:
                 # Ein offenes Konstrukt ueber 128 MB: der Trenner ist verloren,
                 # der Rest der Datei ist nicht sicher zu lesen.
-                raise ValueError("nicht geschlossene Zeichenkette/Kommentar ueber "
+                raise ValueError("nicht geschlossene Zeichenkette/Kommentar über "
                                  f"{2 * MAX_ANWEISUNG // (1024 * 1024)} MB")
         if len(puf) > start:
             anw.dazu(puf[start:])
@@ -956,7 +956,7 @@ def yaml_zerlegen(pfad: str, stat: Statistik) -> list[dict]:
     groesse = os.path.getsize(pfad)
     stat["bytes"] = groesse
     if groesse > YAML_MAX:
-        raise ValueError(f"YAML-Datei groesser als {YAML_MAX // 1024 // 1024} MB – nicht gelesen")
+        raise ValueError(f"YAML-Datei größer als {YAML_MAX // 1024 // 1024} MB – nicht gelesen")
     with open(pfad, encoding=kodierung(pfad), errors="replace") as f:
         text = f.read()
     fakten = []
@@ -1091,7 +1091,7 @@ def html_zerlegen(pfad: str, stat: Statistik) -> list[dict]:
     groesse = os.path.getsize(pfad)
     stat["bytes"] = groesse
     if groesse > HTML_MAX:
-        raise ValueError(f"HTML-Datei groesser als {HTML_MAX // 1024 // 1024} MB – nicht gelesen")
+        raise ValueError(f"HTML-Datei größer als {HTML_MAX // 1024 // 1024} MB – nicht gelesen")
     with open(pfad, encoding=kodierung(pfad), errors="replace") as f:
         text = _HTML_WEG.sub(" ", f.read())
     karten = list(_HTML_KARTE.finditer(text))
@@ -1433,7 +1433,7 @@ def dokument_zerlegen(pfad: str, stat: Statistik) -> list[dict]:
     groesse = os.path.getsize(pfad)
     stat["bytes"] = groesse
     if groesse > DOK_MAX:
-        raise ValueError(f"Dokument groesser als {DOK_MAX // 1024 // 1024} MB – nicht gelesen")
+        raise ValueError(f"Dokument größer als {DOK_MAX // 1024 // 1024} MB – nicht gelesen")
     teile = dokument_teile(_dok_absaetze(pfad, stat))
     if not teile:
         if stat.get("bilder_ohne_ocr"):

@@ -88,7 +88,7 @@ from backend import audit_log  # noqa: E402
 eintraege = [e for e in audit_log.read_log(limit=40)
              if e.get("tool") == "secret_reveal"]
 check("der Abruf steht im Audit-Log", bool(eintraege),
-      "%d Eintraege" % len(eintraege))
+      "%d Einträge" % len(eintraege))
 letzt = eintraege[0] if eintraege else {}
 check("… mit Bereich 'mount'",
       json.dumps(letzt, ensure_ascii=False).find('"mount"') >= 0,

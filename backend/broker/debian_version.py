@@ -400,7 +400,7 @@ def pruefen() -> dict:
     """Alle Punkte messen. Aendert am System nichts und nimmt keine Angaben entgegen."""
     global _letzte
     if not _sperre.acquire(blocking=False):
-        return {"ok": False, "code": "laeuft", "meldung": "Es laeuft bereits eine Pruefung."}
+        return {"ok": False, "code": "laeuft", "meldung": "Es läuft bereits eine Prüfung."}
     try:
         if _letzte and time.time() - _letzte["zeit"] < MIN_ABSTAND_S:
             return {**status(), "laeuft": False}
@@ -408,7 +408,7 @@ def pruefen() -> dict:
         n = v["naechste"]
         if not n:
             return {"ok": False, "code": "unbekannt",
-                    "meldung": "Die naechste Debian-Version ist auf diesem Server nicht bekannt."}
+                    "meldung": "Die nächste Debian-Version ist auf diesem Server nicht bekannt."}
         try:
             probe = quellen_probe(v["codename"], n["codename"])
         except Exception as e:  # noqa: BLE001

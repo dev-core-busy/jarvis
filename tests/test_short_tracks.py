@@ -218,7 +218,7 @@ try:
     st.anlegen(U, {"name": "vier", "prompt": "x"})
     check(False, "Deckel je Benutzer greift")
 except st.DumpFehler as e:
-    check("hoechstens 3" in str(e), "Deckel je Benutzer greift (Klartext)")
+    check("höchstens 3" in str(e), "Deckel je Benutzer greift (Klartext)")
 grenzen(max_dumps=10)
 
 
@@ -241,12 +241,12 @@ try:
     st.aendern(d["id"], {"owner": "chef"}, U)
     check(False, "owner nicht aenderbar")
 except st.DumpFehler as e:
-    check("nicht aendern" in str(e), "owner nicht aenderbar (Klartext)")
+    check("nicht ändern" in str(e), "owner nicht aenderbar (Klartext)")
 try:
     st.aendern(d["id"], {"global": True}, U, ist_admin=True)
     check(False, "global nicht aenderbar")
 except st.DumpFehler as e:
-    check("nicht aendern" in str(e),
+    check("nicht ändern" in str(e),
           "global bleibt als RUMPF-FELD abgewiesen (der Weg ist der Parameter)")
 
 g = st.aendern(d["id"], {"name": "Rechnung neu", "enabled": False}, U)
@@ -881,7 +881,7 @@ try:
     run._ziel_erlaubt("kein-solcher-host.invalid")
     check(False, "unaufloesbarer Host abgewiesen")
 except run.UrlFehler as e:
-    check("aufloesbar" in str(e), "unaufloesbarer Host abgewiesen (Klartext)")
+    check("auflösbar" in str(e), "unaufloesbarer Host abgewiesen (Klartext)")
 # Die EIGENE Adresse des Servers ist auch gesperrt – sie ist nicht privat, zeigt
 # aber an der Firewall vorbei auf lokal lauschende Dienste (live gemessen
 # 2026-08-18: 10.0.0.1 kam durch).
@@ -920,7 +920,7 @@ check(text == "", "Office-Datei liefert keinen Text (kommt ueber die Werkzeuge)"
 lang = TMP / "docs" / "lang.txt"
 lang.write_text("x" * 5000, encoding="utf-8")
 text, _ = run.inhalt_lesen(lang, grenze=1000)
-check(len(text) < 1400 and "gekuerzt" in text, "langer Text wird gekuerzt UND gesagt")
+check(len(text) < 1400 and "gekürzt" in text, "langer Text wird gekuerzt UND gesagt")
 check("Bild selbst liegt diesem Auftrag nicht vor" in QUELLE_RUN,
       "die Grenze bei Bildern wird ausgesprochen (keine Bilddeutung)")
 
@@ -1607,7 +1607,7 @@ try:
         st.aendern(_kand["id"], {}, ADM, ist_admin=True, global_=True)
         check(False, "Deckel fuer globale Ablagen greift beim Verschieben")
     except st.DumpFehler as e:
-        check("hoechstens" in str(e),
+        check("höchstens" in str(e),
               "Hochstufen laeuft in den Deckel MAX_DUMPS_GLOBAL")
     check(_hol(_kand["id"]).get("global") is False,
           "der abgewiesene Kandidat bleibt eigen")
@@ -1629,7 +1629,7 @@ try:
     st.aendern(_g2["id"], {}, ADM, ist_admin=True, global_=False)
     check(False, "Benutzergrenze greift beim Privatisieren")
 except st.DumpFehler as e:
-    check("hoechstens" in str(e),
+    check("höchstens" in str(e),
           "Privatisieren laeuft in die Grenze des uebernehmenden Benutzers")
 check(_hol(_g2["id"]).get("global") is True,
       "die abgewiesene Ablage bleibt 'fuer alle'")

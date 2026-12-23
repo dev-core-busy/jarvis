@@ -51,9 +51,9 @@ def _fernet():
         from cryptography.fernet import Fernet  # noqa: PLC0415
     except Exception as e:  # noqa: BLE001
         raise MountKennwortFehler(
-            "Das Paket 'cryptography' fehlt – Freigabe-Kennwoerter koennen "
-            "nicht verschluesselt gespeichert werden. Ein Klartext-Rueckfall "
-            "ist ausdruecklich nicht vorgesehen.") from e
+            "Das Paket 'cryptography' fehlt – Freigabe-Kennwörter können "
+            "nicht verschlüsselt gespeichert werden. Ein Klartext-Rückfall "
+            "ist ausdrücklich nicht vorgesehen.") from e
     try:
         # BSI M5: die Schluesseldatei ist mit dem Hauptschluessel ausserhalb
         # von data/ verpackt (backend/geheimnis_tresor.py) – data/ allein
@@ -64,7 +64,7 @@ def _fernet():
     except MountKennwortFehler:
         raise
     except Exception as e:  # noqa: BLE001
-        raise MountKennwortFehler("Schluesseldatei nicht nutzbar (%s): %s"
+        raise MountKennwortFehler("Schlüsseldatei nicht nutzbar (%s): %s"
                                   % (SCHLUESSEL_DATEI, e)) from e
 
 
@@ -105,8 +105,8 @@ def entschluesseln(gespeichert: str) -> str:
         raise
     except Exception as e:  # noqa: BLE001
         raise MountKennwortFehler(
-            "Das gespeicherte Freigabe-Kennwort laesst sich nicht "
-            "entschluesseln – vermutlich wurde die Schluesseldatei "
+            "Das gespeicherte Freigabe-Kennwort lässt sich nicht "
+            "entschlüsseln – vermutlich wurde die Schlüsseldatei "
             "data/.mountkey ersetzt oder sie fehlt. Bitte das Kennwort unter "
             "Einstellungen → Wissen → Netzwerk-Freigaben neu eintragen. (%s)"
             % type(e).__name__) from e

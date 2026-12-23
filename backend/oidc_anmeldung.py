@@ -215,7 +215,7 @@ def _antwort_json(resp) -> dict:
     """JSON einer httpx-Antwort mit Groessendeckel; wirft OidcFehler."""
     roh = resp.content or b""
     if len(roh) > MAX_ANTWORT_BYTES:
-        raise OidcFehler("Antwort des IdP ist zu gross (%d Bytes)." % len(roh), "idp")
+        raise OidcFehler("Antwort des IdP ist zu groß (%d Bytes)." % len(roh), "idp")
     try:
         d = json.loads(roh.decode("utf-8"))
     except Exception as e:  # noqa: BLE001
@@ -298,7 +298,7 @@ def jwks(uri: str, ctx: ssl.SSLContext, *, neu: bool = False) -> list:
     d = _http_get_json(uri, ctx)
     schluessel = d.get("keys")
     if not isinstance(schluessel, list):
-        raise OidcFehler("JWKS des IdP enthaelt keine Schluesselliste.", "idp")
+        raise OidcFehler("JWKS des IdP enthält keine Schlüsselliste.", "idp")
     with _cache_lock:
         _jwks_cache[uri] = (jetzt, schluessel)
     return schluessel
@@ -422,7 +422,7 @@ def userinfo(doc: dict, access_token: str, ctx: ssl.SSLContext, sub: str) -> dic
         raise OidcFehler("userinfo antwortet mit HTTP %s." % resp.status_code, "idp")
     d = _antwort_json(resp)
     if str(d.get("sub") or "") != sub:
-        raise OidcFehler("userinfo gehoert zu einem anderen Benutzer (sub).", "token")
+        raise OidcFehler("userinfo gehört zu einem anderen Benutzer (sub).", "token")
     return d
 
 
@@ -469,17 +469,17 @@ def _oeffentlicher_schluessel(jwk: dict, alg: str):
     kty = str(jwk.get("kty") or "")
     if alg[:2] in ("RS", "PS"):
         if kty != "RSA":
-            raise OidcFehler("Schluesseltyp %r passt nicht zu %s." % (kty, alg))
+            raise OidcFehler("Schlüsseltyp %r passt nicht zu %s." % (kty, alg))
         return rsa.RSAPublicNumbers(_int_aus_b64(jwk["e"]), _int_aus_b64(jwk["n"])).public_key()
     if alg[:2] == "ES":
         kurven = {"ES256": ("P-256", ec.SECP256R1()), "ES384": ("P-384", ec.SECP384R1()),
                   "ES512": ("P-521", ec.SECP521R1())}
         name, kurve = kurven[alg]
         if kty != "EC" or str(jwk.get("crv") or "") != name:
-            raise OidcFehler("Schluessel %r/%r passt nicht zu %s." % (kty, jwk.get("crv"), alg))
+            raise OidcFehler("Schlüssel %r/%r passt nicht zu %s." % (kty, jwk.get("crv"), alg))
         return ec.EllipticCurvePublicNumbers(_int_aus_b64(jwk["x"]), _int_aus_b64(jwk["y"]),
                                              kurve).public_key()
-    raise OidcFehler("Signaturverfahren %s nicht unterstuetzt." % alg)
+    raise OidcFehler("Signaturverfahren %s nicht unterstützt." % alg)
 
 
 def _signatur_pruefen(alg: str, schluessel, signiert: bytes, signatur: bytes) -> bool:
@@ -534,7 +534,7 @@ def zerlegen(token: str) -> tuple[dict, dict, bytes, bytes]:
         rumpf = json.loads(_b64url_dekodieren(teile[1]))
         signatur = _b64url_dekodieren(teile[2])
     except Exception as e:  # noqa: BLE001
-        raise OidcFehler("Das id_token laesst sich nicht dekodieren.") from e
+        raise OidcFehler("Das id_token lässt sich nicht dekodieren.") from e
     if not isinstance(kopf, dict) or not isinstance(rumpf, dict):
         raise OidcFehler("Das id_token ist kein JSON-Objekt.")
     return kopf, rumpf, (teile[0] + "." + teile[1]).encode("ascii"), signatur
@@ -555,7 +555,7 @@ def pruefe_id_token(token: str, schluessel: list, *, issuer: str, client_id: str
     kid = str(kopf.get("kid") or "")
     kandidaten = _passende_schluessel(schluessel, kid, alg)
     if not kandidaten:
-        raise OidcFehler("Kein passender Schluessel des IdP (kid=%r)." % kid, "schluessel")
+        raise OidcFehler("Kein passender Schlüssel des IdP (kid=%r)." % kid, "schluessel")
     gueltig = False
     for k in kandidaten:
         try:
@@ -568,16 +568,16 @@ def pruefe_id_token(token: str, schluessel: list, *, issuer: str, client_id: str
             gueltig = True
             break
     if not gueltig:
-        raise OidcFehler("Die Signatur des id_token ist ungueltig.")
+        raise OidcFehler("Die Signatur des id_token ist ungültig.")
 
     if not issuer_gleich(rumpf.get("iss"), issuer):
         raise OidcFehler("Fremder Aussteller (iss=%r)." % rumpf.get("iss"))
     aud = rumpf.get("aud")
     empfaenger = aud if isinstance(aud, list) else [aud]
     if not client_id or client_id not in empfaenger:
-        raise OidcFehler("Das id_token ist fuer eine andere Anwendung ausgestellt (aud).")
+        raise OidcFehler("Das id_token ist für eine andere Anwendung ausgestellt (aud).")
     if len(empfaenger) > 1 and rumpf.get("azp") != client_id:
-        raise OidcFehler("Mehrere Empfaenger, aber azp ist nicht diese Anwendung.")
+        raise OidcFehler("Mehrere Empfänger, aber azp ist nicht diese Anwendung.")
     if "azp" in rumpf and rumpf.get("azp") != client_id:
         raise OidcFehler("azp ist nicht diese Anwendung.")
 
@@ -589,7 +589,7 @@ def pruefe_id_token(token: str, schluessel: list, *, issuer: str, client_id: str
         raise OidcFehler("Das id_token ist abgelaufen.")
     nbf = rumpf.get("nbf")
     if isinstance(nbf, (int, float)) and not isinstance(nbf, bool) and t + UHR_TOLERANZ_S < nbf:
-        raise OidcFehler("Das id_token ist noch nicht gueltig (nbf).")
+        raise OidcFehler("Das id_token ist noch nicht gültig (nbf).")
     iat = rumpf.get("iat")
     if isinstance(iat, (int, float)) and not isinstance(iat, bool) and t + UHR_TOLERANZ_S < iat:
         raise OidcFehler("Das id_token stammt aus der Zukunft (iat).")
@@ -626,23 +626,23 @@ def konto_aus_claims(claims: dict, claim: str, erlaubte_domaenen: set[str]) -> s
         raise OidcFehler("Namensclaim %r ist nicht zugelassen." % claim, "konfiguration")
     roh = claims.get(claim)
     if not isinstance(roh, str) or not roh.strip():
-        raise OidcFehler("Das id_token enthaelt keinen Namen im Claim %r." % claim, "name")
+        raise OidcFehler("Das id_token enthält keinen Namen im Claim %r." % claim, "name")
     # Eine E-Mail-Adresse traegt beim IdP oft der Benutzer selbst ein; ohne
     # Bestaetigung (``email_verified`` streng true, kein "true"-Text) ist sie
     # kein Beleg fuer das Konto (Befund Mythos 5.2, Punkt 4).
     if claim == "email" and claims.get("email_verified") is not True:
-        raise OidcFehler("Der Claim 'email' ist nicht bestaetigt (email_verified fehlt oder "
-                         "ist nicht true) – fuer die Zuordnung upn/preferred_username "
+        raise OidcFehler("Der Claim 'email' ist nicht bestätigt (email_verified fehlt oder "
+                         "ist nicht true) – für die Zuordnung upn/preferred_username "
                          "verwenden.", "name")
     roh = roh.strip()
     if "\\" in roh:
         dom, _, name = roh.partition("\\")
         if "\\" in name or dom.strip().lower() not in erlaubte_domaenen:
-            raise OidcFehler("Fremde Domaene im Namen (%r)." % roh, "name")
+            raise OidcFehler("Fremde Domäne im Namen (%r)." % roh, "name")
     elif "@" in roh:
         name, _, dom = roh.rpartition("@")
         if "@" in name or dom.strip().lower() not in erlaubte_domaenen:
-            raise OidcFehler("Fremde Domaene im Namen (%r)." % roh, "name")
+            raise OidcFehler("Fremde Domäne im Namen (%r)." % roh, "name")
     else:
         name = roh
     try:
@@ -658,7 +658,7 @@ def konto_aus_claims(claims: dict, claim: str, erlaubte_domaenen: set[str]) -> s
         raise OidcFehler("Maschinenkonto im id_token (%r) – nur Personenkonten "
                          "werden zugeordnet." % roh, "name")
     if not _KONTO_RE.match(konto):
-        raise OidcFehler("Unzulaessiger Kontoname im id_token (%r) – erlaubt sind nur "
+        raise OidcFehler("Unzulässiger Kontoname im id_token (%r) – erlaubt sind nur "
                          "ASCII-Buchstaben, Ziffern, '.', '_' und '-'." % roh, "name")
     return konto
 
@@ -837,7 +837,7 @@ def bindung_pruefen(konto: str, issuer: str, ank: str) -> str:
     IdP-Konto ist schon an ein anderes Jarvis-Konto gebunden). Ohne Anker
     (kein ``sub``) wirft es – ein Token ohne ``sub`` ist nach OIDC Core ungueltig."""
     if not ank:
-        raise OidcFehler("Das id_token enthaelt kein 'sub'.", "token")
+        raise OidcFehler("Das id_token enthält kein 'sub'.", "token")
     with _BINDUNG_LOCK:
         return _bindung_urteil(_bindungen_laden(), konto, _iss_schluessel(issuer), ank)
 
@@ -852,7 +852,7 @@ def bindung_festschreiben(konto: str, issuer: str, ank: str, *, neu_erlaubt: boo
     auch dann, wenn der Callback noch eine Bindung sah, die ein Administrator
     bis zum Einloesen geloest hat (Befund Mythos 5.2, N10)."""
     if not ank:
-        raise OidcFehler("Das id_token enthaelt kein 'sub'.", "token")
+        raise OidcFehler("Das id_token enthält kein 'sub'.", "token")
     iss_k = _iss_schluessel(issuer)
     with _BINDUNG_LOCK:
         daten = _bindungen_laden()

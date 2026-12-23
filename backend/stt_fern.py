@@ -72,12 +72,12 @@ def url_pruefen(url: str) -> str:
     if not url:
         raise ValueError("Adresse fehlt")
     if len(url) > 500 or any(c.isspace() for c in url):
-        raise ValueError("Adresse ungueltig")
+        raise ValueError("Adresse ungültig")
     teile = urllib.parse.urlsplit(url)
     if teile.scheme not in ("ws", "wss") or not teile.hostname:
         raise ValueError("Adresse muss mit ws:// oder wss:// beginnen")
     if teile.username or teile.password:
-        raise ValueError("Zugangsdaten gehoeren nicht in die Adresse")
+        raise ValueError("Zugangsdaten gehören nicht in die Adresse")
     return url
 
 

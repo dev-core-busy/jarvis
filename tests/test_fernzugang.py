@@ -541,7 +541,7 @@ typ, daten = PUB.split()[:2]
 PUB_RSA_KLEIN, _, _ = neuer_schluessel("klein", "rsa", "2048")
 PUB_RSA_OK, FP_RSA, _ = neuer_schluessel("gross", "rsa", "3072")
 boese = {
-    "privater Schluessel": (PRIV, "PRIVATER"),
+    "privater Schlüssel": (PRIV, "PRIVATER"),
     "Option command= davor": (f'command="/bin/sh" {PUB}', "unterstützter"),
     "Option from= davor": (f'from="0.0.0.0/0" {PUB}', "unterstützter"),
     "zwei Zeilen": (PUB + "\n" + PUB_RSA_OK, "genau einen"),

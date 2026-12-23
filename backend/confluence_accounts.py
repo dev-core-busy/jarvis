@@ -134,9 +134,9 @@ def _fernet():
         from cryptography.fernet import Fernet  # noqa: PLC0415
     except Exception as e:  # noqa: BLE001
         raise ConfluenceKontoFehler(
-            "Das Paket 'cryptography' fehlt – Token koennen nicht "
-            "verschluesselt gespeichert werden. Ein Klartext-Rueckfall ist "
-            "ausdruecklich nicht vorgesehen.", "fehler") from e
+            "Das Paket 'cryptography' fehlt – Token können nicht "
+            "verschlüsselt gespeichert werden. Ein Klartext-Rückfall ist "
+            "ausdrücklich nicht vorgesehen.", "fehler") from e
     try:
         # BSI M5: die Schluesseldatei ist mit dem Hauptschluessel ausserhalb
         # von data/ verpackt (backend/geheimnis_tresor.py) – data/ allein
@@ -147,7 +147,7 @@ def _fernet():
     except ConfluenceKontoFehler:
         raise
     except Exception as e:  # noqa: BLE001
-        raise ConfluenceKontoFehler("Schluesseldatei nicht nutzbar (%s): %s"
+        raise ConfluenceKontoFehler("Schlüsseldatei nicht nutzbar (%s): %s"
                                     % (SCHLUESSEL_DATEI, e), "fehler") from e
 
 
@@ -206,8 +206,8 @@ def entschluesseln(gespeichert: str, eigentuemer: str | None = None) -> str:
         raise
     except Exception as e:  # noqa: BLE001
         raise ConfluenceKontoFehler(
-            "Der gespeicherte Confluence-Token laesst sich nicht "
-            "entschluesseln – vermutlich wurde die Schluesseldatei "
+            "Der gespeicherte Confluence-Token lässt sich nicht "
+            "entschlüsseln – vermutlich wurde die Schlüsseldatei "
             "data/.confluencekey ersetzt oder sie fehlt. Bitte den Token unter "
             "'Mein Confluence-Zugang' neu hinterlegen. (%s)"
             % type(e).__name__, "fehler") from e
@@ -409,14 +409,14 @@ def _sitzung_anmelden(user: str, token: str) -> dict:
     un = norm_user(user)
     if not un or ":" in un:
         raise ConfluenceKontoFehler(
-            "Fuer diese Kennung ist keine Confluence-Anmeldung moeglich.")
+            "Für diese Kennung ist keine Confluence-Anmeldung möglich.")
     if persoenlich_erlaubt():
         raise ConfluenceKontoFehler(
-            "Persoenliche Zugaenge sind erlaubt – hinterlege deinen Token unter "
+            "Persönliche Zugänge sind erlaubt – hinterlege deinen Token unter "
             "„Mein Confluence-Zugang\".")
     tok = str(token or "").strip()
     if not tok:
-        raise ConfluenceKontoFehler("Bitte den persoenlichen Token (PAT) eingeben.")
+        raise ConfluenceKontoFehler("Bitte den persönlichen Token (PAT) eingeben.")
     basis = basis_url()
     if not basis:
         raise ConfluenceKontoFehler(
@@ -475,7 +475,7 @@ def klartext(user: str, feld: str) -> tuple[str, str]:
     try:
         return entschluesseln(roh, norm_user(user)), ""
     except Exception as e:  # noqa: BLE001
-        return "", f"Entschluesselung fehlgeschlagen: {e}"
+        return "", f"Entschlüsselung fehlgeschlagen: {e}"
 
 
 def zugang_info(user: str) -> dict:
@@ -573,7 +573,7 @@ def speichern(user: str, felder: dict) -> dict:
         # wa:/tg:/api: – Kanal-Kennungen sind keine Personen mit
         # Confluence-Benutzer.
         raise ConfluenceKontoFehler(
-            "Fuer diese Kennung kann kein Confluence-Zugang hinterlegt werden.")
+            "Für diese Kennung kann kein Confluence-Zugang hinterlegt werden.")
     if not persoenlich_erlaubt():
         raise ConfluenceKontoFehler(ABGESCHALTET_TEXT)
 
@@ -582,7 +582,7 @@ def speichern(user: str, felder: dict) -> dict:
         raise ConfluenceKontoFehler(
             "Unbekannte oder nicht selbst setzbare Felder: %s. Die Serveradresse "
             "pflegt der Administrator in der Confluence-Skill-Konfiguration – "
-            "dein Token gilt immer fuer genau diesen Server."
+            "dein Token gilt immer für genau diesen Server."
             % ", ".join(sorted(unbekannt)))
     with _SPERRE:
         _speichern_unter_sperre(un, felder)
@@ -594,8 +594,8 @@ def _speichern_unter_sperre(un: str, felder: dict) -> None:
         alle = _laden_streng()
     except KontenUnlesbar as e:
         raise ConfluenceKontoFehler(
-            "Die gespeicherten Confluence-Zugaenge sind nicht lesbar (%s) – "
-            "es wird nichts ueberschrieben. Bitte den Administrator informieren." % e,
+            "Die gespeicherten Confluence-Zugänge sind nicht lesbar (%s) – "
+            "es wird nichts überschrieben. Bitte den Administrator informieren." % e,
             "fehler") from e
     k = alle.get(un) or _leer(un)
     k["benutzer_norm"] = un
@@ -627,8 +627,8 @@ def loeschen(user: str) -> bool:
             alle = _laden_streng()
         except KontenUnlesbar as e:
             raise ConfluenceKontoFehler(
-                "Die gespeicherten Confluence-Zugaenge sind nicht lesbar (%s) – "
-                "es wird nichts geloescht." % e, "fehler") from e
+                "Die gespeicherten Confluence-Zugänge sind nicht lesbar (%s) – "
+                "es wird nichts gelöscht." % e, "fehler") from e
         if un not in alle:
             return False
         del alle[un]
@@ -736,7 +736,7 @@ def aufloesen(user: str | None = None) -> dict:
             k = None
         if k and _vollstaendig(k):
             if not bool(k.get("aktiv", True)):
-                hinweis = ("Dein persoenlicher Confluence-Zugang steht auf "
+                hinweis = ("Dein persönlicher Confluence-Zugang steht auf "
                            "inaktiv – es gilt der gemeinsame Zugang.")
             elif not basis:
                 # Ohne Adresse nuetzt der beste Token nichts. Der Hinweis nennt
@@ -756,8 +756,8 @@ def aufloesen(user: str | None = None) -> dict:
                     if c.configured:
                         return {"client": c, "quelle": QUELLE_PERSOENLICH,
                                 "hinweis": "", "benutzer": un}
-                    hinweis = ("Dein persoenlicher Confluence-Zugang ist "
-                               "unvollstaendig – es gilt der gemeinsame Zugang.")
+                    hinweis = ("Dein persönlicher Confluence-Zugang ist "
+                               "unvollständig – es gilt der gemeinsame Zugang.")
     return {"client": sammel_client(), "quelle": QUELLE_SAMMEL,
             "hinweis": hinweis, "benutzer": un}
 
@@ -785,7 +785,7 @@ def quelle_text(quelle: str, lang: str = "de") -> str:
     if lang.startswith("en"):
         return ("your personal Confluence access" if quelle == QUELLE_PERSOENLICH
                 else "the shared access")
-    return ("dein persoenlicher Confluence-Zugang" if quelle == QUELLE_PERSOENLICH
+    return ("dein persönlicher Confluence-Zugang" if quelle == QUELLE_PERSOENLICH
             else "der gemeinsame Zugang")
 
 

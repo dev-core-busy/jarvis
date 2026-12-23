@@ -582,7 +582,7 @@ def _pruefe(felder: dict, bestehend: dict | None = None) -> dict:
         raise DumpFehler("Ein Name ist erforderlich – er steht auf der Ablage.")
     prompt = _text(q.get("prompt"), PROMPT_MAX)
     if not prompt:
-        raise DumpFehler("Eine Aufgabe (Prompt) ist erforderlich – ohne sie weiss "
+        raise DumpFehler("Eine Aufgabe (Prompt) ist erforderlich – ohne sie weiß "
                          "der Dump nicht, was mit der Datei geschehen soll.")
 
     gewuenscht = q.get("bereiche")
@@ -619,7 +619,7 @@ def _pruefe(felder: dict, bestehend: dict | None = None) -> dict:
         raise DumpFehler(
             "Die Aufgabe verlangt mehrere Dateien (z. B. „zwei Tabellen\u201c oder "
             "„Master und Slave\u201c), die Ablage verarbeitet aber jede Datei EINZELN – "
-            "jeder Lauf bekaeme nur eine, und die zweite fehlt. Entweder auf "
+            "jeder Lauf bekäme nur eine, und die zweite fehlt. Entweder auf "
             "„alle gemeinsam\u201c umstellen (dann liegen alle abgelegten Dateien in "
             "EINEM Auftrag vor) oder die Aufgabe auf eine Datei umformulieren.")
 
@@ -738,14 +738,14 @@ def anlegen(user: str, felder: dict, ist_admin: bool = False) -> dict:
         raise DumpFehler("Ohne Benutzer kann kein Dump angelegt werden.")
     ist_global = bool((felder or {}).get("global"))
     if ist_global and not ist_admin:
-        raise DumpFehler("Nur Administratoren koennen einen Dump fuer alle "
+        raise DumpFehler("Nur Administratoren können einen Dump für alle "
                          "Benutzer anlegen.")
     with _lock:
         dumps = _alle()
         if ist_global:
             vorhanden = len([d for d in dumps if d.get("global")])
             if vorhanden >= MAX_DUMPS_GLOBAL:
-                raise DumpFehler("Es sind hoechstens %d globale Dumps moeglich "
+                raise DumpFehler("Es sind höchstens %d globale Dumps möglich "
                                  "(vorhanden: %d)." % (MAX_DUMPS_GLOBAL, vorhanden))
         else:
             grenze = max_dumps_je_benutzer()
@@ -754,7 +754,7 @@ def anlegen(user: str, felder: dict, ist_admin: bool = False) -> dict:
             if eigene >= grenze:
                 # "Beliebig viele" mit Notbremse: ohne Deckel legt ein Fehler in
                 # einer Oberflaeche (oder ein Skript) hunderte Dumps an.
-                raise DumpFehler("Es sind hoechstens %d eigene Dumps moeglich "
+                raise DumpFehler("Es sind höchstens %d eigene Dumps möglich "
                                  "(vorhanden: %d)." % (grenze, eigene))
         d = _pruefe(dict(felder or {}), None)
         d["id"] = _neue_id()
@@ -797,7 +797,7 @@ def aendern(dump_id: str, felder: dict, user: str, ist_admin: bool = False,
                 raise DumpFehler("Dump nicht gefunden.")
             unbekannt = [f for f in (felder or {}) if f not in AENDERBAR]
             if unbekannt:
-                raise DumpFehler("Diese Felder lassen sich nicht aendern: %s"
+                raise DumpFehler("Diese Felder lassen sich nicht ändern: %s"
                                  % ", ".join(sorted(unbekannt)))
             war_global = bool(d.get("global"))
             ist_global = war_global if global_ is None else bool(global_)
@@ -809,8 +809,8 @@ def aendern(dump_id: str, felder: dict, user: str, ist_admin: bool = False,
                 # Schranke wie in `anlegen`.
                 if not ist_admin:
                     raise DumpFehler(
-                        "Nur Administratoren koennen die Sichtbarkeit einer "
-                        "Ablage aendern.")
+                        "Nur Administratoren können die Sichtbarkeit einer "
+                        "Ablage ändern.")
                 # Der umzustellende Dump zaehlt in KEINER der beiden Zaehlungen
                 # mit – der Zweig laeuft nur bei echtem Wechsel, und dann steht
                 # er jeweils auf der anderen Seite. Eine Ausklammerung ueber die
@@ -819,7 +819,7 @@ def aendern(dump_id: str, felder: dict, user: str, ist_admin: bool = False,
                     vorhanden = len([x for x in dumps if x.get("global")])
                     if vorhanden >= MAX_DUMPS_GLOBAL:
                         raise DumpFehler(
-                            "Es sind hoechstens %d Ablagen fuer alle moeglich "
+                            "Es sind höchstens %d Ablagen für alle möglich "
                             "(vorhanden: %d)." % (MAX_DUMPS_GLOBAL, vorhanden))
                 else:
                     # ⚠ BEIM PRIVATISIEREN UEBERNIMMT DER HANDELNDE ADMINISTRATOR
@@ -841,7 +841,7 @@ def aendern(dump_id: str, felder: dict, user: str, ist_admin: bool = False,
                                   and norm_user(x.get("owner")) == besitzer])
                     if eigene >= grenze:
                         raise DumpFehler(
-                            "Es sind hoechstens %d eigene Ablagen moeglich "
+                            "Es sind höchstens %d eigene Ablagen möglich "
                             "(vorhanden: %d)." % (grenze, eigene))
             neu = _pruefe(felder or {}, d)
             neu["id"] = d["id"]              # unveraenderlich
@@ -990,14 +990,14 @@ def referenz_ablegen(dump_id: str, user: str, ist_admin: bool, dateiname: str,
             raise DumpFehler("Die Datei ist leer.")
         grenze = ref_max_bytes()
         if len(daten) > grenze:
-            raise DumpFehler("Eine Referenzdatei darf hoechstens %d MB gross sein."
+            raise DumpFehler("Eine Referenzdatei darf höchstens %d MB groß sein."
                              % (grenze // (1024 * 1024)))
         vorhanden = {p.name for p in _ref_dateien(dump_id)}
         ersetzt = name in vorhanden
         if not ersetzt and len(vorhanden) >= MAX_REFERENZEN:
-            raise DumpFehler("Es sind hoechstens %d Referenzdateien je Ablage moeglich "
+            raise DumpFehler("Es sind höchstens %d Referenzdateien je Ablage möglich "
                              "(vorhanden: %d). Ersetze eine bestehende, indem du "
-                             "sie unter demselben Namen hochlaedst, oder loesche eine."
+                             "sie unter demselben Namen hochlädst, oder lösche eine."
                              % (MAX_REFERENZEN, len(vorhanden)))
         ordner = _ref_ordner(dump_id)
         for verz in (ref_wurzel(), ordner):

@@ -100,12 +100,12 @@ def _ist_tabu(rp: Path) -> tuple[bool, str]:
     # Schluesselmaterial: NICHT die Zertifikatsformate, nur die Schluessel.
     schluessel = {".key", ".p12", ".pfx", ".jks", ".keystore", ".keytab"}
     if rp.suffix.lower() in schluessel:
-        return True, ("'%s' ist ein Schluessel-Format, kein CA-Zertifikat "
+        return True, ("'%s' ist ein Schlüssel-Format, kein CA-Zertifikat "
                       "(erwartet wird PEM: .pem, .crt, .cer)" % rp.suffix)
     if {p.lower() for p in rp.parts} & {".ssh", ".git"}:
-        return True, "der Pfad fuehrt durch .ssh oder .git"
+        return True, "der Pfad führt durch .ssh oder .git"
     if s == "/root" or s.startswith(sandbox._SYSTEM_DENY_PREFIX):
-        return True, "der Ort ist fuer diesen Dienst gesperrt"
+        return True, "der Ort ist für diesen Dienst gesperrt"
     for rel in sandbox._APP_DENY_REL:
         basis = str(sandbox.PROJECT_ROOT / rel)
         if s == basis or s.startswith(basis + os.sep):
@@ -119,7 +119,7 @@ def _pfad_pruefen(roh: str) -> Path:
         raise CaFehler(
             "Der Pfad zum CA-Zertifikat muss absolut sein (z. B. "
             "/usr/local/share/ca-certificates/firma.crt) – '%s' ist relativ "
-            "und haengt damit vom Arbeitsverzeichnis des Dienstes ab." % roh)
+            "und hängt damit vom Arbeitsverzeichnis des Dienstes ab." % roh)
     try:
         aufgeloest = p.resolve()
     except OSError as e:
@@ -132,7 +132,7 @@ def _pfad_pruefen(roh: str) -> Path:
         # Fail-closed: laesst sich die Schranke nicht befragen, wird nicht
         # gelesen. "Unbekannt heisst nicht erlaubt."
         raise CaFehler(
-            "Die Schutzpruefung fuer '%s' konnte nicht ausgefuehrt werden – "
+            "Die Schutzprüfung für '%s' konnte nicht ausgeführt werden – "
             "die Datei wird deshalb nicht gelesen." % roh) from None
     if geschuetzt:
         raise CaFehler(
@@ -142,7 +142,7 @@ def _pfad_pruefen(roh: str) -> Path:
     if not aufgeloest.is_file():
         raise CaFehler(
             "Die Datei '%s' gibt es nicht (oder sie ist für den Dienstbenutzer "
-            "nicht lesbar). Pfad pruefen, oder den PEM-Inhalt direkt in das "
+            "nicht lesbar). Pfad prüfen, oder den PEM-Inhalt direkt in das "
             "Feld eintragen." % roh)
     return aufgeloest
 
@@ -281,7 +281,7 @@ def ssl_kontext(ca_cert: str | None) -> "ssl.SSLContext | None":
             raise CaFehler(
                 "Der eingetragene PEM-Block ist kein lesbares Zertifikat (%s). "
                 "Erwartet wird der Text zwischen BEGIN/END CERTIFICATE, "
-                "einschliesslich dieser Zeilen." % e) from e
+                "einschließlich dieser Zeilen." % e) from e
         except Exception as e:  # noqa: BLE001
             raise CaFehler("Der PEM-Block konnte nicht geladen werden: %s" % e) from e
         return ctx
@@ -291,7 +291,7 @@ def ssl_kontext(ca_cert: str | None) -> "ssl.SSLContext | None":
         ctx.load_verify_locations(cafile=str(datei))
     except ssl.SSLError as e:
         raise CaFehler(
-            "'%s' enthaelt kein lesbares CA-Zertifikat (%s). Erwartet wird eine "
+            "'%s' enthält kein lesbares CA-Zertifikat (%s). Erwartet wird eine "
             "PEM-Datei (BEGIN CERTIFICATE); eine DER-Datei muss erst "
             "umgewandelt werden." % (roh, e)) from e
     except OSError as e:
@@ -351,7 +351,7 @@ def host_und_port(url: str) -> tuple[str, int]:
     if teile.scheme != "https":
         raise CaFehler(
             "Zertifikate gibt es nur bei https – diese Adresse benutzt '%s'. "
-            "Ohne TLS ist nichts zu pruefen und nichts zu erlauben."
+            "Ohne TLS ist nichts zu prüfen und nichts zu erlauben."
             % (teile.scheme or "(kein Schema)"))
     if not teile.hostname:
         raise CaFehler("In der Adresse '%s' steht kein Hostname." % url)
@@ -395,7 +395,7 @@ def zertifikat_abholen(url: str, frist: float = ABHOL_FRIST_S) -> dict:
                 der = ts.getpeercert(binary_form=True)
     except OSError as e:
         raise CaFehler(
-            "Der Server %s:%d ist nicht erreichbar (%s). Ohne Verbindung laesst "
+            "Der Server %s:%d ist nicht erreichbar (%s). Ohne Verbindung lässt "
             "sich kein Zertifikat ansehen." % (host, port, e)) from e
     if not der:
         raise CaFehler("%s:%d hat kein Zertifikat vorgezeigt." % (host, port))
@@ -439,7 +439,7 @@ def zertifikat_abholen(url: str, frist: float = ABHOL_FRIST_S) -> dict:
         befunde.append("ohne SubjectAlternativeName – heutige Clients lehnen "
                        "das ab, auch mit hinterlegtem Zertifikat")
     elif not _host_passt(host, aus["dns_namen"]):
-        befunde.append("gilt nicht fuer '%s', sondern fuer %s"
+        befunde.append("gilt nicht für '%s', sondern für %s"
                        % (host, ", ".join(aus["dns_namen"])))
     aus["befunde"] = befunde
 

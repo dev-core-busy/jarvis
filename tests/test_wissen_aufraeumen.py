@@ -254,7 +254,7 @@ async def _blocklauf():
 
 erg3 = asyncio.run(_blocklauf())
 check("ein gescheiterter Block wird gemeldet, nicht verschwiegen",
-      "nicht geprueft" in (erg3.get("fehler") or ""))
+      "nicht geprüft" in (erg3.get("fehler") or ""))
 check("⚠ und seine Eintraege bleiben erhalten (kein Datenverlust)",
       sicher(lambda: len(json.loads(erg3["neu"]))) == 12)
 
@@ -388,7 +388,7 @@ check("die Simulation rechnet eine Ersparnis aus", b2.get("summe_neu", 0) < b2.g
 check("⚠ und fasst die Datei dabei NICHT an",
       (SAND / "instructions/style.md").read_text(encoding="utf-8") == vorher_datei)
 check("ohne laufenden Agenten wird das GESAGT, nicht geraten",
-      "laeuft noch nicht" in (_mit_agent(lambda: wa.prompt_bilanz(),
+      "läuft noch nicht" in (_mit_agent(lambda: wa.prompt_bilanz(),
                                          mit_agent=False).get("hinweis") or ""))
 
 # ── 6b2. Bei aktivem Zuschnitt ist die Summe die OBERGRENZE ───────────────
@@ -524,7 +524,7 @@ check("sie ist zweistufig (erst Regeln, dann Abgleich)",
 check("sie schreibt nichts",
       "write_text" not in rumpf_gp and "_sichern" not in rumpf_gp)
 check("der Hinweis sagt, dass BASIS nicht aenderbar ist",
-      "nicht aenderbar" in rumpf_gp)
+      "nicht änderbar" in rumpf_gp)
 
 print("\n\033[1m7. Endpunkte: Admin, kein Pfad, echtes Audit\033[0m")
 HAUPT = (REPO / "backend/main.py").read_text(encoding="utf-8")

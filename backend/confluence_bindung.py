@@ -218,7 +218,7 @@ def _gruppen_pruefen(gruppen) -> list[str]:
     if gruppen is None:
         gruppen = []
     if isinstance(gruppen, str) or not isinstance(gruppen, (list, tuple)):
-        raise BindungFehler("Die Wissensgruppen wurden in unerwarteter Form uebergeben.")
+        raise BindungFehler("Die Wissensgruppen wurden in unerwarteter Form übergeben.")
     aus: list[str] = []
     for g in gruppen:
         k = str(g or "").strip()
@@ -241,7 +241,7 @@ def _seiten_pruefen(werte, was: str) -> list[str]:
     if werte is None:
         return []
     if isinstance(werte, str) or not isinstance(werte, (list, tuple)):
-        raise BindungFehler("Die %s wurden in unerwarteter Form uebergeben." % was)
+        raise BindungFehler("Die %s wurden in unerwarteter Form übergeben." % was)
     aus: list[str] = []
     for w in werte:
         k = str(w if w is not None else "").strip()
@@ -268,11 +268,11 @@ def _tags_pruefen(tags) -> list[str]:
     # ⚠ Ein String ist KEINE Liste – ueber ihn zu iterieren machte aus
     # "handbuch" acht Tags aus je einem Buchstaben.
     if isinstance(tags, (str, bytes)) or not isinstance(tags, (list, tuple)):
-        raise BindungFehler("Die Tags wurden in unerwarteter Form uebergeben.")
+        raise BindungFehler("Die Tags wurden in unerwarteter Form übergeben.")
     aus: list[str] = []
     for t in tags:
         if not isinstance(t, str):
-            raise BindungFehler("Die Tags wurden in unerwarteter Form uebergeben.")
+            raise BindungFehler("Die Tags wurden in unerwarteter Form übergeben.")
         k = t.strip().lstrip("#").strip().lower()
         if not k:
             continue
@@ -295,22 +295,22 @@ def _auswahl_pruefen(auswahl, namen=None) -> list[dict]:
     Liste der SICHTBAREN Bereiche und gewinnt gegen jeden Namen im Rumpf.
     """
     if isinstance(auswahl, (str, bytes)) or not isinstance(auswahl, (list, tuple)):
-        raise BindungFehler("Die Auswahl wurde in unerwarteter Form uebergeben.")
+        raise BindungFehler("Die Auswahl wurde in unerwarteter Form übergeben.")
     aus: list[dict] = []
     gesehen: set[str] = set()
     seiten_gesamt = 0
     for el in auswahl:
         if not isinstance(el, dict):
-            raise BindungFehler("Die Auswahl wurde in unerwarteter Form uebergeben.")
+            raise BindungFehler("Die Auswahl wurde in unerwarteter Form übergeben.")
         k = str(el.get("key") or "").strip()
         if not k:
-            raise BindungFehler("Es wurde kein Bereich gewaehlt.")
+            raise BindungFehler("Es wurde kein Bereich gewählt.")
         # ⚠ DER SCHLUESSEL WIRD NIE GEKUERZT, SONDERN ABGEWIESEN. Eine gekuerzte
         # Kennung ist eine ANDERE Kennung: sie sieht in der Liste plausibel aus,
         # zeigt aber auf einen Bereich, den es nicht gibt – der Abgleich liefe
         # dauerhaft ins Leere, und niemand koennte das der Eingabe ansehen.
         if len(k) > KEY_MAX or not _KEY_RE.match(k):
-            raise BindungFehler("Der Bereichs-Schluessel hat eine unerwartete Form.")
+            raise BindungFehler("Der Bereichs-Schlüssel hat eine unerwartete Form.")
         if k in gesehen:
             # Zwei Elemente fuer denselben Bereich waeren zwei Aussagen ueber
             # dieselbe Reichweite – welche gilt, liesse sich nicht sagen.
@@ -414,7 +414,7 @@ def hinzufuegen(auswahl, von: str = "", gruppen=None, namen=None, tags=None) -> 
         bereiche = d["bereiche"]
         if len(bereiche) >= MAX_BEREICHE:
             raise BindungFehler(
-                "Es sind bereits %d Eintraege gespeichert – mehr sind nicht vorgesehen."
+                "Es sind bereits %d Einträge gespeichert – mehr sind nicht vorgesehen."
                 % MAX_BEREICHE)
         jetzt = datetime.now().isoformat(timespec="seconds")
         eintrag = {

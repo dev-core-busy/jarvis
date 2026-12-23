@@ -273,7 +273,7 @@ check("…und nennt die Grenze (Foto-Untergrund)", "Foto" in t.description)
 # Namen und Zahlen waren. Die Bedeutung muss mit.
 _q = (ROOT / "backend" / "tools" / "bild_text.py").read_text(encoding="utf-8")
 check("der Ergebnistext erklaert die unveraenderten Bloecke",
-      "KEIN Fehler" in _q and "bleiben BEWUSST unveraendert" in _q)
+      "KEIN Fehler" in _q and "bleiben BEWUSST unverändert" in _q)
 
 quelle = (ROOT / "backend" / "tools" / "bild_text.py").read_text(encoding="utf-8")
 baum = ast.parse(quelle)

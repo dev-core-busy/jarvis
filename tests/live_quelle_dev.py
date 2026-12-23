@@ -38,7 +38,7 @@ anzahl_vorher = len(vorher)
 print(f"  Freigaben vorher: {anzahl_vorher}")
 
 schlecht = [
-    ("srv/freigabe",  "zwei Schraegstriche"),
+    ("srv/freigabe",  "zwei Schrägstriche"),
     ("//srv",         "Freigabe"),
     ("kein-pfad",     "//server/freigabe"),
     ("C:\\daten",     "lokaler Pfad"),

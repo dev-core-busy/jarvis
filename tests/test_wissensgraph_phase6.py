@@ -159,7 +159,7 @@ def lauf(c):
 section("1. Rueckmeldungen")
 check("Positivkontrolle: leer am Anfang", wg.rueckmeldungen("anna") == [])
 for falsch, warum in (({"schluessel": "x", "art": "z"}, "fremde Art"),
-                      ({"schluessel": "", "art": "v"}, "leerer Schluessel"),
+                      ({"schluessel": "", "art": "v"}, "leerer Schlüssel"),
                       ({"schluessel": "x" * 401, "art": "v"}, "zu langer Schluessel"),
                       ({"schluessel": "x", "art": "v", "knoten": "e:a"}, "knoten keine Liste"),
                       ({"schluessel": "x", "art": "v", "knoten": [1]}, "knoten mit Zahl"),

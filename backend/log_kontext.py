@@ -170,11 +170,11 @@ _DEUTUNG = {
     "WriteTimeout": "Anfrage konnte innerhalb des Zeitlimits nicht gesendet werden",
     "ConnectTimeout": "Verbindungsaufbau innerhalb des Zeitlimits nicht gelungen",
     "PoolTimeout": "keine freie Verbindung innerhalb des Zeitlimits",
-    "TimeoutException": "Zeitlimit ueberschritten",
-    "TimeoutError": "Zeitlimit ueberschritten",
+    "TimeoutException": "Zeitlimit überschritten",
+    "TimeoutError": "Zeitlimit überschritten",
     "CancelledError": "Lauf wurde abgebrochen",
-    "ConnectError": "Gegenstelle nicht erreichbar (Verbindung abgelehnt oder Name nicht aufloesbar)",
-    "RemoteProtocolError": "Gegenstelle hat die Verbindung ohne vollstaendige Antwort geschlossen",
+    "ConnectError": "Gegenstelle nicht erreichbar (Verbindung abgelehnt oder Name nicht auflösbar)",
+    "RemoteProtocolError": "Gegenstelle hat die Verbindung ohne vollständige Antwort geschlossen",
     "ReadError": "Verbindung beim Lesen der Antwort abgerissen",
 }
 

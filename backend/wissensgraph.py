@@ -1029,7 +1029,7 @@ def _roh_aliasse() -> dict:
 
 def _norm_aus_id(kid: str) -> str:
     if not isinstance(kid, str) or not kid.startswith("e:") or len(kid) < 3:
-        raise ValueError("Nur Entitaeten (keine Dokumente) koennen bearbeitet werden")
+        raise ValueError("Nur Entitäten (keine Dokumente) können bearbeitet werden")
     return kid[2:]
 
 
@@ -1042,7 +1042,7 @@ def zusammenfuehren(quelle_id: str, ziel_id: str) -> dict:
     with _sperre:
         d = _roh_aliasse()
         if _aufloesen(b, d["zusammen"]) == a:
-            raise ValueError("Das Ziel ist bereits in die Quelle zusammengefuehrt")
+            raise ValueError("Das Ziel ist bereits in die Quelle zusammengeführt")
         d["zusammen"][a] = b
         d["getrennt"] = [p for p in d["getrennt"] if sorted(p) != sorted([a, b])]
         _aliasse_schreiben(d)
@@ -1359,7 +1359,7 @@ def rueckmeldung_pruefen(karte) -> dict:
         raise ValueError("Karte muss ein Objekt sein")
     sch, art = karte.get("schluessel"), karte.get("art")
     if not isinstance(sch, str) or not 0 < len(sch) <= 400:
-        raise ValueError("schluessel: Text bis 400 Zeichen")
+        raise ValueError("'schluessel': Text bis 400 Zeichen")
     if art not in RUECKMELDUNG_ARTEN:
         raise ValueError("art: unbekannt")
     raus = {"schluessel": sch, "art": art}

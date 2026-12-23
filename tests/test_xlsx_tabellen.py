@@ -416,7 +416,7 @@ del wb["Sheet"]
 wb.save(str(viele)); wb.close()
 
 rv = lauf(inspect.execute(path=str(viele)))
-pruefe("gekuerzt:" in rv, f"dieser Aufbau MUSS die Kuerzung ausloesen ({len(rv)} Zeichen)")
+pruefe("gekürzt:" in rv, f"dieser Aufbau MUSS die Kuerzung ausloesen ({len(rv)} Zeichen)")
 pruefe("ACHTUNG" in rv,
        "die Warnung ueber abweichende Blaetter muss die Kuerzung ueberleben")
 pruefe("NAECHSTER SCHRITT" in rv,

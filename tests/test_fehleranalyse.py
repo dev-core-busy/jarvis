@@ -176,7 +176,7 @@ _soll = next((i + 1 for i, z in enumerate(_quell)
 check("die Fundstelle nennt die richtige Zeile", _soll is not None and f"sandbox.py:{_soll}" in D,
       f"erwartet {_soll}")
 check("⚠ ein langes Ergebnis ist beziffert gekuerzt",
-      f"[gekuerzt: {fa.MAX_ERGEBNIS} von 4000 Zeichen]" in D)
+      f"[gekürzt: {fa.MAX_ERGEBNIS} von 4000 Zeichen]" in D)
 check("Kennzahl: ein abgeschnittener Aufruf", erg.get("kennzahlen", {}).get("abgeschnitten") == 1,
       str(erg.get("kennzahlen")))
 check("der analysierte Benutzer wird zurueckgegeben (fuer das Sicherheitsprotokoll)",

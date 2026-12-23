@@ -834,7 +834,7 @@ def find_similar_existing(doc: dict) -> dict:
     """
     vs = _get_vector_store()
     if vs is None:
-        raise RuntimeError("Vektor-Index nicht verfuegbar")
+        raise RuntimeError("Vektor-Index nicht verfügbar")
 
     abfragen: list[tuple[str, str]] = []
     titel = (doc.get("title") or "").strip()
@@ -1083,7 +1083,7 @@ def _ordner_abgehaengt(ordner, indexed) -> str | None:
     if eintraege is None:
         return "nicht lesbar (Timeout oder fehlende Rechte)"
     if len(eintraege) == 0:
-        return "leer (vermutlich eine nicht eingehaengte Netzfreigabe)"
+        return "leer (vermutlich eine nicht eingehängte Netzfreigabe)"
     return None
 
 
@@ -1591,7 +1591,7 @@ def pdf_qualitaet_sichern(pdf_bytes: bytes, seiten: list[str]) -> tuple[list[str
     verdacht = pdf_text_verdacht(voll)
     bericht["verdacht"] = verdacht
     if not verdacht:
-        bericht["grund"] = "Textebene unauffaellig"
+        bericht["grund"] = "Textebene unauffällig"
         return seiten, bericht
 
     # --- Stufe 2: Stichprobe auf den textreichsten Seiten --------------------
@@ -1600,7 +1600,7 @@ def pdf_qualitaet_sichern(pdf_bytes: bytes, seiten: list[str]) -> tuple[list[str
     kandidaten = sorted(range(len(seiten)), key=lambda i: -len(seiten[i]))
     probe = sorted(i for i in kandidaten[:_PDF_QS_PROBE_SEITEN] if seiten[i].strip())
     if not probe:
-        bericht["grund"] = "keine Seite mit Text fuer die Stichprobe"
+        bericht["grund"] = "keine Seite mit Text für die Stichprobe"
         return seiten, bericht
 
     alt = {"struktur": 0, "wortquote": 0.0}
@@ -1617,7 +1617,7 @@ def pdf_qualitaet_sichern(pdf_bytes: bytes, seiten: list[str]) -> tuple[list[str
     if not getroffen:
         # Kein OCR moeglich (Pakete fehlen, poppler kaputt) - das ist KEIN
         # Qualitaetsurteil, also bleibt alles wie es ist.
-        bericht["grund"] = "OCR nicht verfuegbar"
+        bericht["grund"] = "OCR nicht verfügbar"
         return seiten, bericht
     alt["wortquote"] = round(alt["wortquote"] / getroffen, 1)
     neu["wortquote"] = round(neu["wortquote"] / getroffen, 1)
@@ -1680,8 +1680,8 @@ def qualitaets_hinweis(bericht: dict) -> str:
     if ab:
         t += (f" Ab Seite {ab} stammt der Text weiterhin aus der beschaedigten "
               f"Textebene.")
-    return t + (" Zahlen und Adressen vor der Weitergabe am Original pruefen "
-                "und Unsicherheiten benennen, statt sie zu glaetten.]")
+    return t + (" Zahlen und Adressen vor der Weitergabe am Original prüfen "
+                "und Unsicherheiten benennen, statt sie zu glätten.]")
 
 
 # Obergrenze fuer extrahierten Text pro Datei. Ein einzelnes grosses
@@ -1710,26 +1710,26 @@ def _unlesbar_grund(filepath: Path, max_bytes: int) -> str:
     if groesse == 0:
         return "Datei ist leer (0 Byte)"
     if groesse > max_bytes:
-        return (f"zu gross: {groesse / 1048576:.1f} MB, erlaubt sind "
+        return (f"zu groß: {groesse / 1048576:.1f} MB, erlaubt sind "
                 f"{max_bytes / 1048576:.0f} MB (Einstellungen → Skills → Wissen)")
     suffix = filepath.suffix.lower()
     if not suffix:
         return "ohne Dateiendung – Format nicht bestimmbar"
     if suffix not in alle_endungen():
         if suffix == ".onetoc2":
-            return ("OneNote-Notizbuch-Index – enthaelt keinen Inhalt, nur die "
+            return ("OneNote-Notizbuch-Index – enthält keinen Inhalt, nur die "
                     "Abschnittsliste. Indiziert werden die .one-Dateien daneben.")
-        return f"Format {suffix} wird nicht unterstuetzt"
+        return f"Format {suffix} wird nicht unterstützt"
     # Bekanntes Format, passende Groesse -> der Parser selbst ist gescheitert.
     # Haeufigste Ursachen: beschaedigte Datei, passwortgeschuetztes PDF, oder ein
     # rein bildbasiertes PDF ohne OCR-Paket.
     if suffix in EXTENSIONS_PDF:
-        return ("PDF nicht lesbar – beschaedigt, passwortgeschuetzt oder ein "
-                "reines Scan-PDF ohne Text (dann OCR noetig: tesseract-ocr)")
+        return ("PDF nicht lesbar – beschädigt, passwortgeschützt oder ein "
+                "reines Scan-PDF ohne Text (dann OCR nötig: tesseract-ocr)")
     if suffix in EXTENSIONS_IMAGE:
-        return "Bild ohne erkennbaren Text (OCR benoetigt tesseract-ocr)"
+        return "Bild ohne erkennbaren Text (OCR benötigt tesseract-ocr)"
     if suffix in (EXTENSIONS_VIDEO | EXTENSIONS_AUDIO):
-        return "Audio/Video ohne Transkript (benoetigt faster-whisper)"
+        return "Audio/Video ohne Transkript (benötigt faster-whisper)"
     if suffix in EXTENSIONS_ONENOTE:
         # ⚠ DER ECHTE GRUND ZUERST. `text_aus_datei` liefert ihn mit ("Zeitlimit
         # von 120 s ueberschritten"), er ging auf dem Weg hierher aber verloren -
@@ -1746,7 +1746,7 @@ def _unlesbar_grund(filepath: Path, max_bytes: int) -> str:
             hinweis = ""
         return hinweis or ("OneNote-Abschnitt ohne auslesbaren Text (leer, nur "
                            "Handschrift oder nur Bilder ohne erkannten Text)")
-    return f"{suffix}-Datei liess sich nicht auslesen (beschaedigt?)"
+    return f"{suffix}-Datei ließ sich nicht auslesen (beschädigt?)"
 
 
 def _extract_text(filepath: Path, max_bytes: int) -> str | None:
@@ -1862,7 +1862,7 @@ def pdf_text_mit_bericht(filepath: Path) -> tuple[str | None, dict]:
             if len(ocr.strip()) > len(combined.strip()):
                 bericht.update({"geprueft": True, "ocr": True,
                                 "seiten_ocr": len(seiten),
-                                "grund": "kein Text-Layer – vollstaendig per OCR gelesen"})
+                                "grund": "kein Text-Layer – vollständig per OCR gelesen"})
                 return (ocr or None), bericht
             return (combined or None), bericht
         # Text ist da – aber ist er auch BRAUCHBAR? Die Schwelle oben greift
@@ -1877,7 +1877,7 @@ def pdf_text_mit_bericht(filepath: Path) -> tuple[str | None, dict]:
             # mitreissen – der Text von vorhin ist immer noch besser als nichts.
             _log.warning("PDF-Qualitaetspruefung fehlgeschlagen (%s): %s",
                          filepath.name, e)
-            bericht["grund"] = f"Pruefung fehlgeschlagen: {e}"
+            bericht["grund"] = f"Prüfung fehlgeschlagen: {e}"
         return (combined or None), bericht
     except ImportError:
         bericht["grund"] = "pdfplumber fehlt"

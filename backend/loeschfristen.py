@@ -125,7 +125,7 @@ def setzen(werte: dict) -> dict:
             raise ValueError("Frist '%s': mindestens %d Tage (oder 0 = dauerhaft)"
                              % (art, FRISTEN[art][2]))
         if n > DECKEL:
-            raise ValueError("Frist '%s': hoechstens %d Tage" % (art, DECKEL))
+            raise ValueError("Frist '%s': höchstens %d Tage" % (art, DECKEL))
         neu[art] = n
     for art, n in neu.items():
         config.save_setting("loeschfrist_" + art, n)

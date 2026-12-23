@@ -209,15 +209,15 @@ def fehlender_baustein() -> str:
             + " und ".join(fehlt) + ". ")
 
     if einrichtung_laeuft():
-        return kopf + ("Die Einrichtung laeuft gerade automatisch (laedt eine "
+        return kopf + ("Die Einrichtung läuft gerade automatisch (lädt eine "
                        "Java-Laufzeit und ~65 MB Apache Tika). Danach wird die "
-                       "Datei beim naechsten Indizierungslauf gelesen – es ist "
+                       "Datei beim nächsten Indizierungslauf gelesen – es ist "
                        "nichts zu tun.")
     if not automatik_an():
         return kopf + ("Die automatische Einrichtung ist abgeschaltet "
                        "(JARVIS_TIKA_AUTO=0). Entweder JARVIS_TIKA_JAR auf eine "
                        "vorhandene tika-app.jar setzen oder einmalig "
-                       "'sudo bash deploy/tika_setup.sh' ausfuehren.")
+                       "'sudo bash deploy/tika_setup.sh' ausführen.")
     fehler = letzter_einrichtungsfehler()
     if fehler:
         return kopf + ("Die automatische Einrichtung ist fehlgeschlagen: "
@@ -225,8 +225,8 @@ def fehlender_baustein() -> str:
                        "fort, fehlt in aller Regel der Netzzugang zu "
                        "repo1.maven.org (dann JARVIS_TIKA_JAR auf eine von Hand "
                        "abgelegte tika-app.jar setzen).")
-    return kopf + ("Die Einrichtung wird automatisch angestossen; danach ist "
-                   "die Datei beim naechsten Indizierungslauf lesbar.")
+    return kopf + ("Die Einrichtung wird automatisch angestoßen; danach ist "
+                   "die Datei beim nächsten Indizierungslauf lesbar.")
 
 
 # ─── Automatische Einrichtung ────────────────────────────────────────────────
@@ -284,10 +284,10 @@ def einrichtung_anstossen(ausloeser: str = "") -> str:
     jetzt = time.time()
     with _SPERRE:
         if _zustand["laeuft"]:
-            return "laeuft bereits"
+            return "läuft bereits"
         if _zustand["letzter_start"] and jetzt - _zustand["letzter_start"] < WIEDERHOLUNG_S:
             rest = int(WIEDERHOLUNG_S - (jetzt - _zustand["letzter_start"]))
-            return f"letzter Versuch zu jung (naechster in {rest} s)"
+            return f"letzter Versuch zu jung (nächster in {rest} s)"
         _zustand["laeuft"] = True
         _zustand["letzter_start"] = jetzt
         _zustand["versuche"] += 1
@@ -299,7 +299,7 @@ def einrichtung_anstossen(ausloeser: str = "") -> str:
 
 def _einrichten(ausloeser: str) -> None:
     """Laeuft im Hintergrund-Thread. Darf unter keinen Umstaenden werfen."""
-    grund = f" (Ausloeser: {ausloeser})" if ausloeser else ""
+    grund = f" (Auslöser: {ausloeser})" if ausloeser else ""
     fehler = ""
     try:
         print(f"[OneNote/Tika] Richte ein{grund} – Java-Laufzeit und ~65 MB "
@@ -311,8 +311,8 @@ def _einrichten(ausloeser: str) -> None:
             # Kein Broker und keine Root-Rechte: hier endet die Automatik, und
             # das muss im Klartext dastehen statt still zu scheitern.
             fehler = ("kein Weg zu Root-Rechten (Broker-Socket fehlt und das "
-                      "Backend laeuft unprivilegiert) – einmalig "
-                      "'sudo bash deploy/tika_setup.sh' ausfuehren oder den "
+                      "Backend läuft unprivilegiert) – einmalig "
+                      "'sudo bash deploy/tika_setup.sh' ausführen oder den "
                       "Root-Broker einrichten.")
         else:
             res = broker_client.call_sync("tika_setup", {}, user="system",
@@ -560,7 +560,7 @@ def _fehlergrund(stderr: bytes, rc: int) -> str:
     for z in zeilen:
         if not z.startswith(("INFO", "WARN", "DEBUG")):
             return z[:200]
-    return f"Rueckgabewert {rc}"
+    return f"Rückgabewert {rc}"
 
 
 def _abraeumen(proc) -> None:
@@ -691,7 +691,7 @@ def text_aus_datei(pfad: Path, zeitlimit: int | None = None,
             env=umgebung, start_new_session=True,
         )
     except OSError as e:
-        return None, f"Java liess sich nicht starten: {e.strerror or e}"
+        return None, f"Java ließ sich nicht starten: {e.strerror or e}"
 
     stille = stille_deckel()
     try:
@@ -710,8 +710,8 @@ def text_aus_datei(pfad: Path, zeitlimit: int | None = None,
             # verstummt, hat ein anderes Problem als einer, der nie anfing.
             return None, (f"Der Extraktor hat {stille} s lang nichts mehr "
                           f"ausgegeben (nach {sek:.0f} s, {kb} KB gelesen) – "
-                          f"Datei vermutlich beschaedigt "
-                          f"(JARVIS_ONENOTE_STILLE aendert die Geduld)")
+                          f"Datei vermutlich beschädigt "
+                          f"(JARVIS_ONENOTE_STILLE ändert die Geduld)")
         return None, (f"Harte Obergrenze von {limit} s erreicht "
                       f"({kb} KB in {sek:.0f} s gelesen) – der Extraktor lieferte "
                       f"bis zuletzt Text, JARVIS_ONENOTE_TIMEOUT hebt die Grenze")
@@ -732,7 +732,7 @@ def text_aus_datei(pfad: Path, zeitlimit: int | None = None,
 
     text, bilanz = saeubern((roh or b"").decode("utf-8", "replace"))
     if not text.strip():
-        return None, ("Datei enthaelt keinen auslesbaren Text (leerer Abschnitt, "
+        return None, ("Datei enthält keinen auslesbaren Text (leerer Abschnitt, "
                       "nur Handschrift oder nur Bilder ohne erkannten Text)")
     return text, (f"{bilanz['behalten']} von {bilanz['zeilen']} Zeilen behalten "
                   f"({bilanz['dubletten']} Dubletten, {bilanz['rauschen']} Rauschen, "

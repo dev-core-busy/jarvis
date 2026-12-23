@@ -14,12 +14,12 @@
     "dependencies": [],
     "permissions": [],
     "help": {
-        "details": "Anbindung an die Kundenverwaltungs-API (IBS), unabhaengig von Jira. Erste Ausbaustufe: Ticketsuche nach Schlagworten ueber die API-Funktion 'tickets-by-buzzwords'. Die Funktion ist serverseitig noch nicht verfuegbar und derzeit als DUMMY umgesetzt – das Tool validiert Eingaben, zeigt den geplanten API-Aufruf und liefert gekennzeichnete Beispieldaten. Die Zugangsdaten (URL + API-Key) schalten zusaetzlich die Checkbox 'IBS Tickets' in der Support-Suche frei.",
+        "details": "Anbindung an die Kundenverwaltungs-API (IBS), unabhängig von Jira. Erste Ausbaustufe: Ticketsuche nach Schlagworten über die API-Funktion 'tickets-by-buzzwords'. Die Funktion ist serverseitig noch nicht verfügbar und derzeit als DUMMY umgesetzt – das Tool validiert Eingaben, zeigt den geplanten API-Aufruf und liefert gekennzeichnete Beispieldaten. Die Zugangsdaten (URL + API-Key) schalten zusätzlich die Checkbox 'IBS Tickets' in der Support-Suche frei.",
         "tools": [
             {
                 "name": "kv_tickets_by_buzzwords",
                 "label": "Tickets suchen (Kundenverwaltung)",
-                "desc": "Sucht Tickets ueber die Kundenverwaltungs-API anhand von 1-5 Schlagworten. Derzeit Dummy mit Beispieldaten."
+                "desc": "Sucht Tickets über die Kundenverwaltungs-API anhand von 1-5 Schlagworten. Derzeit Dummy mit Beispieldaten."
             }
         ],
         "use_cases": [

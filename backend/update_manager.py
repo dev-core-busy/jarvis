@@ -117,13 +117,13 @@ def diagnose_permissions() -> dict:
     # (Beim Ausrollen am 2026-07-31 auf DEV genau so passiert und hier behoben.)
     try:
         if os.geteuid() == 0:
-            return {"ok": True, "note": "als root ausgefuehrt – Eigentuemer sind hier ohne Belang"}
+            return {"ok": True, "note": "als root ausgeführt – Eigentümer sind hier ohne Belang"}
     except Exception:
         pass
     # Mit Code-Schutz (D3) gehoert der Baum absichtlich root – ein "chown" als
     # Behebung vorzuschlagen hiesse, den Schutz abzuschalten.
     if code_schutz.gesperrt(PROJECT_ROOT):
-        return {"ok": True, "note": "Programmcode gehoert root (Code-Schutz)"}
+        return {"ok": True, "note": "Programmcode gehört root (Code-Schutz)"}
     fremd = _fremde_pfade()
     if not fremd:
         return {"ok": True}
@@ -148,10 +148,10 @@ def diagnose_permissions() -> dict:
     wem = "/".join(besitzer) if besitzer else "einem anderen Benutzer"
     liste = ", ".join(beispiele) + (" und weitere" if len(fremd) > len(beispiele) else "")
     hinweis = (
-        f"Das Update laeuft als Benutzer '{me}', aber {len(fremd)} Pfad(e) unter "
-        f"{PROJECT_ROOT} gehoeren '{wem}'. Git braucht Schreibrecht auf dem "
-        f"uebergeordneten VERZEICHNIS, um eine Datei zu ersetzen oder anzulegen – "
-        f"deshalb bricht der Pull ab, sobald ein Commit dort etwas aendert. "
+        f"Das Update läuft als Benutzer '{me}', aber {len(fremd)} Pfad(e) unter "
+        f"{PROJECT_ROOT} gehören '{wem}'. Git braucht Schreibrecht auf dem "
+        f"übergeordneten VERZEICHNIS, um eine Datei zu ersetzen oder anzulegen – "
+        f"deshalb bricht der Pull ab, sobald ein Commit dort etwas ändert. "
         f"Betroffen: {liste}. Behebung auf dem Server: {fix}"
     )
     return {"ok": False, "hint": hinweis, "paths": fremd[:20], "fix": fix, "user": me}

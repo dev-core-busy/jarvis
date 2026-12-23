@@ -1,6 +1,6 @@
 {
     "name": "Cron",
-    "description": "Zeitgesteuerte Auftraege erstellen, auflisten und loeschen (Cron-Jobs)",
+    "description": "Zeitgesteuerte Aufträge erstellen, auflisten und löschen (Cron-Jobs)",
     "version": "1.0.0",
     "author": "Jarvis",
     "module": "main",
@@ -14,12 +14,12 @@
     "dependencies": [],
     "permissions": [],
     "help": {
-        "details": "Erstellt, verwaltet und loescht zeitgesteuerte Auftraege (Cron-Jobs). Jobs werden per APScheduler (Europe/Berlin) ausgefuehrt und starten einen Jarvis-Agent-Task. Einmalige Jobs loeschen sich nach Ausfuehrung automatisch.",
+        "details": "Erstellt, verwaltet und löscht zeitgesteuerte Aufträge (Cron-Jobs). Jobs werden per APScheduler (Europe/Berlin) ausgeführt und starten einen Jarvis-Agent-Task. Einmalige Jobs löschen sich nach Ausführung automatisch.",
         "tools": [
             {
                 "name": "cron_create",
                 "label": "Cron erstellen",
-                "desc": "Erstellt einen neuen Cron-Job mit Zeitplan und Aufgabe. Unterstuetzt einmalige und wiederkehrende Jobs."
+                "desc": "Erstellt einen neuen Cron-Job mit Zeitplan und Aufgabe. Unterstützt einmalige und wiederkehrende Jobs."
             },
             {
                 "name": "cron_list",
@@ -28,8 +28,8 @@
             },
             {
                 "name": "cron_delete",
-                "label": "Cron loeschen",
-                "desc": "Loescht einen Cron-Job anhand seiner ID."
+                "label": "Cron löschen",
+                "desc": "Löscht einen Cron-Job anhand seiner ID."
             }
         ],
         "use_cases": [

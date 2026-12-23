@@ -98,7 +98,7 @@ def _auth_state_schreiben(datei, daten: dict) -> None:
     try:
         st = os.stat(p.name, dir_fd=ofd, follow_symlinks=False)
         if not _stat.S_ISREG(st.st_mode):
-            raise PermissionError(f"{p} ist keine gewoehnliche Datei – nichts geschrieben")
+            raise PermissionError(f"{p} ist keine gewöhnliche Datei – nichts geschrieben")
         tmp = f".{p.name}.{secrets.token_hex(8)}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
                      0o600, dir_fd=ofd)

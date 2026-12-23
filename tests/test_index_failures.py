@@ -85,7 +85,7 @@ def main():
         gross = tmp / "gross.txt"
         gross.write_bytes(b"x" * 5000)
         g = K._unlesbar_grund(gross, 1000)
-        pruefe("zu grosse Datei nennt beide Groessen", "zu gross" in g and "MB" in g, g)
+        pruefe("zu grosse Datei nennt beide Groessen", "zu groß" in g and "MB" in g, g)
         pruefe("und sagt, WO man das Limit aendert",
                "Einstellungen" in g, g)
 

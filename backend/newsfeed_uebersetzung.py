@@ -216,7 +216,7 @@ async def uebersetzen(titel: str, text: str, sprache: str) -> dict:
     # Typ pruefen, nicht nur "nicht leer" (Register: str() auf eine Liste)
     t, x = d.get("titel"), d.get("text")
     if not isinstance(t, str) or not isinstance(x, str) or not t.strip() or not x.strip():
-        raise ValueError("Antwort ohne Ueberschrift oder Text")
+        raise ValueError("Antwort ohne Überschrift oder Text")
     return {"titel": t.strip()[:TITEL_MAX], "text": x.strip()[:TEXT_MAX]}
 
 

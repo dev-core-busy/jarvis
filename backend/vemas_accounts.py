@@ -119,9 +119,9 @@ def _fernet():
         from cryptography.fernet import Fernet  # noqa: PLC0415
     except Exception as e:  # noqa: BLE001
         raise VemasKontoFehler(
-            "Das Paket 'cryptography' fehlt – Kennwoerter koennen nicht "
-            "verschluesselt gespeichert werden. Ein Klartext-Rueckfall ist "
-            "ausdruecklich nicht vorgesehen.", "fehler") from e
+            "Das Paket 'cryptography' fehlt – Kennwörter können nicht "
+            "verschlüsselt gespeichert werden. Ein Klartext-Rückfall ist "
+            "ausdrücklich nicht vorgesehen.", "fehler") from e
     try:
         # BSI M5: die Schluesseldatei ist mit dem Hauptschluessel ausserhalb
         # von data/ verpackt (backend/geheimnis_tresor.py) – data/ allein
@@ -132,7 +132,7 @@ def _fernet():
     except VemasKontoFehler:
         raise
     except Exception as e:  # noqa: BLE001
-        raise VemasKontoFehler("Schluesseldatei nicht nutzbar: %s" % e, "fehler") from e
+        raise VemasKontoFehler("Schlüsseldatei nicht nutzbar: %s" % e, "fehler") from e
 
 
 def verschluesseln(klartext: str) -> str:
@@ -486,7 +486,7 @@ def _konto_fuer_schreiben(user: str) -> tuple[str, dict, dict]:
         raise VemasKontoFehler("Kein Benutzer – Zugang kann nicht zugeordnet werden.")
     if ":" in un:
         # wa:/tg:/api: – Kanal-Kennungen sind keine Personen mit VEMAS-Konto.
-        raise VemasKontoFehler("Fuer diese Kennung kann kein VEMAS-Zugang "
+        raise VemasKontoFehler("Für diese Kennung kann kein VEMAS-Zugang "
                                "hinterlegt werden.")
     alle = _laden()
     return un, alle, (alle.get(un) or _leer(un))
@@ -514,8 +514,8 @@ def klartext(user: str, feld: str) -> tuple[str, str]:
         return "", "In diesem Feld ist nichts gespeichert."
     wert = entschluesseln(roh, norm_user(user))
     if not wert:
-        return "", ("Der gespeicherte Wert liess sich nicht entschluesseln "
-                    "(Schluesseldatei getauscht?). Bitte neu eintragen.")
+        return "", ("Der gespeicherte Wert ließ sich nicht entschlüsseln "
+                    "(Schlüsseldatei getauscht?). Bitte neu eintragen.")
     return wert, ""
 
 
@@ -598,7 +598,7 @@ def speichern(user: str, felder: dict) -> dict:
     if unbekannt:
         raise VemasKontoFehler(
             "Unbekannte oder nicht selbst setzbare Felder: %s. Serveradresse, "
-            "Anmelde-Endpunkt, die TLS-Pruefung und die Freigabe von "
+            "Anmelde-Endpunkt, die TLS-Prüfung und die Freigabe von "
             "Schreibzugriffen pflegt der Administrator unter Einstellungen → "
             "Vemas." % ", ".join(sorted(unbekannt)))
 
@@ -642,7 +642,7 @@ def speichern(user: str, felder: dict) -> dict:
     if not server_konfiguriert():
         raise VemasKontoFehler(
             "Es ist keine VEMAS-Serveradresse hinterlegt – ein eigener Zugang "
-            "waere wirkungslos. Ein Administrator traegt den Server unter "
+            "wäre wirkungslos. Ein Administrator trägt den Server unter "
             "Einstellungen → Vemas ein.")
 
     # Vermerk weitertragen (Befund R3): ob er noch gilt, entscheidet
@@ -904,14 +904,14 @@ def aufloesen(user: str | None = None, trotz_aussetzer: bool = False) -> dict:
             k = None
         if k and _vollstaendig(k):
             if not bool(k.get("aktiv", True)):
-                hinweis = ("Dein persoenlicher VEMAS-Zugang steht auf inaktiv – "
+                hinweis = ("Dein persönlicher VEMAS-Zugang steht auf inaktiv – "
                            "es gilt der gemeinsame Zugang.")
             elif k.get("ausgesetzt") and not trotz_aussetzer:
                 hinweis = (
-                    "Dein persoenlicher VEMAS-Zugang ist nach %d fehlgeschlagenen "
+                    "Dein persönlicher VEMAS-Zugang ist nach %d fehlgeschlagenen "
                     "Anmeldungen ausgesetzt – es gilt der gemeinsame Zugang. "
-                    "Zugangsdaten unter 'Mein VEMAS-Zugang' pruefen und "
-                    "'Verbindung testen' druecken."
+                    "Zugangsdaten unter 'Mein VEMAS-Zugang' prüfen und "
+                    "'Verbindung testen' drücken."
                     % int(k.get("anmeldefehler", 0) or 0))
             else:
                 try:
@@ -940,7 +940,7 @@ def formular_cfg(user: str, felder: dict) -> tuple[dict, bool]:
     gespeicherte. Rueckgabe ``(cfg, abweichend)`` wie bei SAP."""
     un = norm_user(user)
     if not un or ":" in un:
-        raise VemasKontoFehler("Fuer diese Kennung kann kein VEMAS-Zugang hinterlegt werden.")
+        raise VemasKontoFehler("Für diese Kennung kann kein VEMAS-Zugang hinterlegt werden.")
     felder = dict(felder or {})
     unbekannt = [f for f in felder if f not in AENDERBAR]
     if unbekannt:
@@ -949,7 +949,7 @@ def formular_cfg(user: str, felder: dict) -> tuple[dict, bool]:
     if not server_konfiguriert():
         raise VemasKontoFehler(
             "Es ist keine VEMAS-Serveradresse hinterlegt – ein Administrator "
-            "traegt den Server unter Einstellungen → Vemas ein.")
+            "trägt den Server unter Einstellungen → Vemas ein.")
     gespeichert = _laden().get(un) or _leer(un)
     k = dict(gespeichert)
     k["benutzer_norm"] = un
@@ -993,8 +993,8 @@ def _aufloesen_kachel(un: str, trotz_aussetzer: bool) -> dict:
     """``aufloesen`` bei Kachelpflicht, OHNE Rueckfall: nur der eigene Zugang
     MIT Anmeldung (den Rueckfall setzt ``_mit_rueckfall`` darueber)."""
     if not un or ":" in un:
-        return _kein_zugang(un, "VEMAS verlangt eine persoenliche Anmeldung – "
-                                "fuer diesen Kanal gibt es keine.")
+        return _kein_zugang(un, "VEMAS verlangt eine persönliche Anmeldung – "
+                                "für diesen Kanal gibt es keine.")
     try:
         k = _laden().get(un)
     except Exception:  # noqa: BLE001
@@ -1003,13 +1003,13 @@ def _aufloesen_kachel(un: str, trotz_aussetzer: bool) -> dict:
         return _kein_zugang(un, "Es ist noch kein eigener VEMAS-Zugang eingerichtet. "
                                 + ANMELDEN_TEXT)
     if not bool(k.get("aktiv", True)):
-        return _kein_zugang(un, "Dein persoenlicher VEMAS-Zugang steht auf inaktiv.")
+        return _kein_zugang(un, "Dein persönlicher VEMAS-Zugang steht auf inaktiv.")
     if k.get("ausgesetzt") and not trotz_aussetzer:
-        return _kein_zugang(un, "Dein persoenlicher VEMAS-Zugang ist nach %d "
+        return _kein_zugang(un, "Dein persönlicher VEMAS-Zugang ist nach %d "
                                 "fehlgeschlagenen Anmeldungen ausgesetzt. %s"
                             % (int(k.get("anmeldefehler", 0) or 0), ANMELDEN_TEXT))
     if not _sitzung_holen(un):
-        return _kein_zugang(un, "Fuer VEMAS ist eine Anmeldung noetig. " + ANMELDEN_TEXT)
+        return _kein_zugang(un, "Für VEMAS ist eine Anmeldung nötig. " + ANMELDEN_TEXT)
     c = VemasClient(_cfg_aus_zugang(k, un))
     if not c.configured:
         return _kein_zugang(un, "Es ist keine VEMAS-Serveradresse hinterlegt – "
@@ -1087,11 +1087,11 @@ def quelle_text(quelle: str, lang: str = "de") -> str:
     """Kurzbezeichnung fuer die Oberflaeche/den Ergebniskopf."""
     if quelle == QUELLE_KEINE:
         return ("no VEMAS access (sign-in required)" if lang.startswith("en")
-                else "kein VEMAS-Zugang (Anmeldung noetig)")
+                else "kein VEMAS-Zugang (Anmeldung nötig)")
     if lang.startswith("en"):
         return ("your personal VEMAS access" if quelle == QUELLE_PERSOENLICH
                 else "the shared access")
-    return ("dein persoenlicher VEMAS-Zugang" if quelle == QUELLE_PERSOENLICH
+    return ("dein persönlicher VEMAS-Zugang" if quelle == QUELLE_PERSOENLICH
             else "der gemeinsame Zugang")
 
 

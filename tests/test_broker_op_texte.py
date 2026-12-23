@@ -119,9 +119,9 @@ check("DE bleibt unveraendert (keine Uebersetzung ins Deutsche)",
 
 print("\n2. Altbestand entfallener/umbenannter Ops")
 ALT = [
-    "AI-Mouse-Anwendung bauen (.NET-SDK bereitstellen und uebersetzen)",
+    "AI-Mouse-Anwendung bauen (.NET-SDK bereitstellen und übersetzen)",
     "Arbeitsverzeichnis eines Agent-Laufs entfernen (privates /tmp)",
-    "Shell-Befehl als unprivilegierter Sandbox-User 'jarvis_sandbox' ausfuehren",
+    "Shell-Befehl als unprivilegierter Sandbox-User 'jarvis_sandbox' ausführen",
     "OS-Sandbox deaktivieren",
 ]
 for s in ALT:

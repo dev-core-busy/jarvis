@@ -111,7 +111,7 @@ def hauptfernet():
                     # ausweichen – ein falscher Schluessel wuerde neue Werte
                     # unter einem Schluessel ablegen, der nach dem Reparieren
                     # nicht mehr passt.
-                    fehler = f"{name} ist kein gueltiger Schluessel: {e}"
+                    fehler = f"{name} ist kein gültiger Schlüssel: {e}"
                 break
         _cache["fernet"] = f
         _cache["quelle"] = quelle
@@ -177,14 +177,14 @@ def modul_schluessel(datei: Path, modus: int = 0o600, anlegen: bool = True) -> b
     if roh.startswith(PRAEFIX_SCHLUESSEL):
         if haupt is None:
             raise TresorFehler(
-                f"{datei.name} ist mit dem Hauptschluessel verpackt, der in diesem "
+                f"{datei.name} ist mit dem Hauptschlüssel verpackt, der in diesem "
                 f"Prozess fehlt (/etc/jarvis/geheimnis.key bzw. systemd-Credential "
-                f"'{CREDENTIAL_NAME}'). Dienst ueber systemd starten.")
+                f"'{CREDENTIAL_NAME}'). Dienst über systemd starten.")
         try:
             return haupt.decrypt(roh[len(PRAEFIX_SCHLUESSEL):])
         except Exception as e:  # noqa: BLE001
             raise TresorFehler(
-                f"{datei.name} passt nicht zum Hauptschluessel – wurde "
+                f"{datei.name} passt nicht zum Hauptschlüssel – wurde "
                 f"/etc/jarvis/geheimnis.key ersetzt?") from e
     if roh:
         if haupt is not None:

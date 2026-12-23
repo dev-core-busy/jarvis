@@ -112,7 +112,7 @@ class ScreenshotTool(BaseTool):
                 stderr.decode("utf-8", errors="replace").strip(),
             )
         except (FileNotFoundError, PermissionError) as e:
-            return (-1, "", f"{argv[0]} nicht ausfuehrbar ({e})")
+            return (-1, "", f"{argv[0]} nicht ausführbar ({e})")
         except asyncio.TimeoutError:
             try:
                 proc.kill()

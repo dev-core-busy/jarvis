@@ -182,7 +182,7 @@ probe("Referenz-Upload mit blossem Benutzungsrecht", "py",
 probe("zu lange Frage wird gekuerzt statt abgewiesen", "py",
       (MAIN, '''        if len(frage) > _st.FRAGE_MAX:
             return JSONResponse({"ok": False, "error":
-                                 "Die Frage ist zu lang (hoechstens %d Zeichen)."
+                                 "Die Frage ist zu lang (höchstens %d Zeichen)."
                                  % _st.FRAGE_MAX}, status_code=400)''',
             '''        frage = frage[:_st.FRAGE_MAX]'''))
 probe("Referenz-Upload ohne Magie-Byte-Pruefung", "py",

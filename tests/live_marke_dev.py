@@ -75,7 +75,7 @@ async def main():
     aufraeumen()
     z = zustand()
     check("Positivkontrolle: der Testbenutzer startet ohne Vorfaelle und ohne Sperre",
-          not eigene(z) and not gesperrt(z), "%d Eintraege" % len(eigene(z)))
+          not eigene(z) and not gesperrt(z), "%d Einträge" % len(eigene(z)))
     check("Schwelle ist scharf (%s Verstoesse in %s s)"
           % (sg._autoblock_cfg()["count"], sg._autoblock_cfg()["window"]),
           sg._autoblock_cfg()["enabled"] and sg._autoblock_cfg()["count"] == 3)

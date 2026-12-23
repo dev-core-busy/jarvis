@@ -317,7 +317,7 @@ def _pkcs12_lesen(daten: bytes, kennwort: str) -> dict:
         schluessel, zert, _kette = pkcs12.load_key_and_certificates(daten, pw)
     except Exception as e:  # noqa: BLE001
         raise SignaturFehler(
-            "Die Datei liess sich nicht oeffnen. Entweder ist das Kennwort "
+            "Die Datei ließ sich nicht öffnen. Entweder ist das Kennwort "
             "falsch, oder es ist keine PKCS#12-Datei (.pfx/.p12). "
             "Meldung: %s" % e) from None
 
@@ -325,10 +325,10 @@ def _pkcs12_lesen(daten: bytes, kennwort: str) -> dict:
         raise SignaturFehler("In der Datei ist kein Zertifikat enthalten.")
     if schluessel is None:
         raise SignaturFehler(
-            "In der Datei ist kein privater Schluessel enthalten – mit einem "
-            "reinen Zertifikat laesst sich nicht signieren. Beim Export aus "
-            "der Zertifikatsverwaltung „Privaten Schluessel exportieren\" "
-            "waehlen.")
+            "In der Datei ist kein privater Schlüssel enthalten – mit einem "
+            "reinen Zertifikat lässt sich nicht signieren. Beim Export aus "
+            "der Zertifikatsverwaltung „Privaten Schlüssel exportieren\" "
+            "wählen.")
 
     def _name(x) -> str:
         try:
@@ -365,10 +365,10 @@ def zertifikat_setzen(daten: bytes, kennwort: str, tsa: str = "") -> dict:
     Rueckgabe ist der neue Zustand (ohne Geheimnisse).
     """
     if not daten:
-        raise SignaturFehler("Es wurde keine Datei uebergeben.")
+        raise SignaturFehler("Es wurde keine Datei übergeben.")
     if len(daten) > MAX_PFX_BYTES:
         raise SignaturFehler(
-            "Die Datei ist mit %d KB zu gross fuer ein Zertifikat "
+            "Die Datei ist mit %d KB zu groß für ein Zertifikat "
             "(Grenze %d KB). Ist es wirklich eine .pfx/.p12?"
             % (len(daten) // 1024, MAX_PFX_BYTES // 1024))
 
@@ -601,7 +601,7 @@ def _jsign_quelle_normieren(roh: str) -> str:
     if not wert:
         return ""
     if not re.match(r"^https?://[^\s<>\"']+$", wert, re.IGNORECASE) or len(wert) > 400:
-        raise SignaturFehler("Die Bezugsquelle fuer jsign muss eine http(s)-Adresse "
+        raise SignaturFehler("Die Bezugsquelle für jsign muss eine http(s)-Adresse "
                              "der .jar-Datei sein – oder leer bleiben (Maven Central).")
     return wert
 
@@ -642,7 +642,7 @@ def _kv_fehler(status: int, obj: dict, was: str) -> SignaturFehler:
     if icode == "ForbiddenByFirewall" or "firewall" in msg.lower() \
             or "Client address is not authorized" in msg:
         return SignaturFehler(
-            "Der Key Vault laesst diesen Server nicht zu: seine ausgehende "
+            "Der Key Vault lässt diesen Server nicht zu: seine ausgehende "
             "Adresse steht nicht in der Netzwerk-Freigabe des Vaults. Die "
             "Freigabe pflegt die Cloud-IT. (%s)" % msg)
     if status in (401, 403):
@@ -684,7 +684,7 @@ def _kv_probesignatur(vault: str, kid: str, zert, token: str) -> None:
     #   das Token. Eine Antwort, die woandershin zeigt, bekommt es nicht.
     # Hostnamen sind gross/klein-unabhaengig, der Pfad danach nicht.
     if not kid.lower().startswith(vault.lower() + "/keys/"):
-        raise SignaturFehler("Der Vault nannte keinen Schluessel zum Zertifikat "
+        raise SignaturFehler("Der Vault nannte keinen Schlüssel zum Zertifikat "
                              "in diesem Vault (kid: %s)." % kid[:120])
     oeff = zert.public_key()
     if isinstance(oeff, rsa.RSAPublicKey):
@@ -692,7 +692,7 @@ def _kv_probesignatur(vault: str, kid: str, zert, token: str) -> None:
     elif isinstance(oeff, ec.EllipticCurvePublicKey):
         alg = "ES256"
     else:
-        raise SignaturFehler("Unbekannter Schluesseltyp im Zertifikat.")
+        raise SignaturFehler("Unbekannter Schlüsseltyp im Zertifikat.")
     digest = hashlib.sha256(b"jarvis-ai-maus-probesignatur").digest()
     status, obj = _json_anfrage(
         "%s/sign?api-version=%s" % (kid, KV_API), methode="POST",
@@ -714,7 +714,7 @@ def _kv_probesignatur(vault: str, kid: str, zert, token: str) -> None:
     except Exception:  # noqa: BLE001
         raise SignaturFehler(
             "Die Probesignatur des Vaults passt nicht zum Zertifikat – "
-            "Schluessel und Zertifikat gehoeren nicht zusammen.") from None
+            "Schlüssel und Zertifikat gehören nicht zusammen.") from None
 
 
 def _x509_meta(zert) -> dict:
@@ -761,8 +761,8 @@ def keyvault_setzen(vault: str, tenant: str, client: str, secret: str,
                 alt.get("anmeldung", "")) != (v, t, c, a):
             raise SignaturFehler(
                 "Bitte das Client-Secret eingeben – Vault, Tenant, Client oder "
-                "Anmeldeadresse haben sich geaendert, das gespeicherte gilt nur "
-                "fuer den bisherigen Zugang.")
+                "Anmeldeadresse haben sich geändert, das gespeicherte gilt nur "
+                "für den bisherigen Zugang.")
         geheim = _entschluesseln(alt.get("secret_enc", ""))
         if not geheim:
             raise SignaturFehler("Das gespeicherte Client-Secret ist nicht "
@@ -868,11 +868,11 @@ def jsign_bereitstellen() -> str:
                 for block in iter(lambda: r.read(256 * 1024), b""):
                     gelesen += len(block)
                     if gelesen > MAX_JAR_BYTES:
-                        return "jsign: die geladene Datei ist unerwartet gross."
+                        return "jsign: die geladene Datei ist unerwartet groß."
                     f.write(block)
             if _sha(tmp_p, "sha1") != JSIGN_SHA1 or _sha(tmp_p, "sha256") != JSIGN_SHA256:
                 return ("jsign: die geladene Datei hat nicht die erwartete "
-                        "Pruefsumme – nicht verwendet.")
+                        "Prüfsumme – nicht verwendet.")
             os.chmod(tmp_p, 0o644)
             os.replace(tmp_p, JSIGN_JAR)
             _eigentuemer_erhalten(JSIGN_JAR)
@@ -883,7 +883,7 @@ def jsign_bereitstellen() -> str:
             except OSError:
                 pass
     except Exception as e:  # noqa: BLE001
-        return "jsign liess sich nicht laden (%s): %s" % (quelle, e)
+        return "jsign ließ sich nicht laden (%s): %s" % (quelle, e)
 
 
 def _java() -> str:
@@ -893,11 +893,11 @@ def _java() -> str:
 def kv_werkzeug_hinweis() -> str:
     """Was dem Key-Vault-Weg fehlt – oder ``""``."""
     if not _java():
-        return ("Zum Signieren ueber den Key Vault fehlt Java. Von Hand: "
+        return ("Zum Signieren über den Key Vault fehlt Java. Von Hand: "
                 "apt-get install -y default-jre-headless")
     if not jsign_gueltig():
         return ("Das Signierprogramm jsign %s ist noch nicht geladen – das "
-                "geschieht beim Speichern des Zugangs bzw. beim naechsten "
+                "geschieht beim Speichern des Zugangs bzw. beim nächsten "
                 "Signieren automatisch." % JSIGN_VERSION)
     return ""
 
@@ -971,7 +971,7 @@ def werkzeug_hinweis() -> str:
     if werkzeug_da():
         return ""
     return ("Zum Signieren fehlt das Programm „%s\". Es wird beim Einschalten "
-            "des Skills mitinstalliert; laeuft der Skill bereits, genuegt der "
+            "des Skills mitinstalliert; läuft der Skill bereits, genügt der "
             "⤓-Knopf in der Skill-Liste (Einstellungen → Skills). Von Hand: "
             "apt-get install -y %s" % (WERKZEUG, WERKZEUG))
 
@@ -1035,7 +1035,7 @@ def _versuchen(einmal, tsa: str, gueltig_bis: str) -> tuple[bool, str]:
             ohne = " (OHNE Zeitstempel – die Signatur wird ungueltig, sobald "
             hinweis = ""
             if tsa and not ts:
-                hinweis = (ohne + "das Zertifikat am %s ablaeuft. Grund: %s)"
+                hinweis = (ohne + "das Zertifikat am %s abläuft. Grund: %s)"
                            % (gueltig_bis, letzter))
             with _sperre:
                 akt = _laden()
@@ -1148,7 +1148,7 @@ def _signieren_kv_einmal(exe: Path, kv: dict, token: str, tsa: str) -> tuple[boo
         # ⚠ JEDES MAL DEN INHALT PRUEFEN: die Datei bekommt gleich ein Token
         #   fuer den Signierschluessel des Hauses.
         if not jsign_gueltig():
-            return (False, "jsign hat nicht die erwartete Pruefsumme – nicht verwendet.")
+            return (False, "jsign hat nicht die erwartete Prüfsumme – nicht verwendet.")
         # jsign signiert an Ort und Stelle; die Vorlage bleibt bis zum Erfolg
         # unberuehrt.
         shutil.copyfile(exe, ziel)
@@ -1161,7 +1161,7 @@ def _signieren_kv_einmal(exe: Path, kv: dict, token: str, tsa: str) -> tuple[boo
             return (False, g if g.startswith("jsign") else "jsign: " + g)
         if not ist_signiert(ziel):
             return (False, "jsign meldete Erfolg, aber die erzeugte Datei "
-                           "traegt keine Signatur.")
+                           "trägt keine Signatur.")
         try:
             os.chmod(ziel, exe.stat().st_mode & 0o777)
         except OSError:
@@ -1169,7 +1169,7 @@ def _signieren_kv_einmal(exe: Path, kv: dict, token: str, tsa: str) -> tuple[boo
         os.replace(ziel, exe)
         return (True, "")
     except subprocess.TimeoutExpired:
-        return (False, "Das Signieren hat laenger als %d s gedauert "
+        return (False, "Das Signieren hat länger als %d s gedauert "
                        "(Key Vault oder Zeitstempel-Dienst nicht erreichbar?)." % ZEITDECKEL_S)
     except Exception as e:  # noqa: BLE001
         return (False, str(e))
@@ -1245,7 +1245,7 @@ def _signieren_einmal(exe: Path, kennwort: str, tsa: str) -> tuple[bool, str]:
         # hergestellt hat, ist eine Zusage, die der naechste Abruf kassiert.
         if not ziel.is_file() or not ist_signiert(ziel):
             return (False, "osslsigncode meldete Erfolg, aber die erzeugte "
-                           "Datei traegt keine Signatur.")
+                           "Datei trägt keine Signatur.")
 
         # Rechte der Vorlage uebernehmen und erst dann einwechseln: ein
         # abgebrochenes Kopieren darf keine halbe EXE hinterlassen.
@@ -1256,7 +1256,7 @@ def _signieren_einmal(exe: Path, kennwort: str, tsa: str) -> tuple[bool, str]:
         os.replace(ziel, exe)
         return (True, "")
     except subprocess.TimeoutExpired:
-        return (False, "Das Signieren hat laenger als %d s gedauert "
+        return (False, "Das Signieren hat länger als %d s gedauert "
                        "(Zeitstempel-Dienst nicht erreichbar?)." % ZEITDECKEL_S)
     except Exception as e:  # noqa: BLE001
         return (False, str(e))

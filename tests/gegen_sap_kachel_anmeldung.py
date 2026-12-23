@@ -57,7 +57,7 @@ PROBEN = [
      "        ct, (\"password\", \"bearer_token\"))\n",
      "    felder = (\"password\", \"bearer_token\", \"hana_password\", \"rfc_password\")\n"),
     ("ohne Anmeldung wird trotzdem verbunden", "modul",
-     "    if not _sitzung_holen(un):\n        return _kein_zugang(un, \"Fuer SAP ist eine Anmeldung noetig. \" + ANMELDEN_TEXT)\n",
+     "    if not _sitzung_holen(un):\n        return _kein_zugang(un, \"Für SAP ist eine Anmeldung nötig. \" + ANMELDEN_TEXT)\n",
      ""),
     ("Client liest das Kennwort von der Platte statt aus der Anmeldung", "modul",
      "    if kachel_pflicht(c):\n        # Nur die Anmeldung aus der Kachel",

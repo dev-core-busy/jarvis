@@ -80,7 +80,7 @@ PROBEN = [
     ("404 verschweigt die Leseberechtigung (alter Text)", "skill",
      '        return ("❌ Nicht gefunden (HTTP 404): existiert nicht ODER der verwendete "\n'
      '                "Confluence-Zugang darf es nicht lesen – Confluence unterscheidet das "\n'
-     '                "nicht. ID/Schluessel/Titel pruefen (Cloud-URL meist mit /wiki).")',
+     '                "nicht. ID/Schlüssel/Titel prüfen (Cloud-URL meist mit /wiki).")',
      '        return "❌ Nicht gefunden (HTTP 404). URL/ID/Titel pruefen (Cloud-URL meist mit /wiki)."'),
     ("Client: Einzelabruf fragt die Liste", "client",
      '"/rest/api/space/%s" % quote(k, safe=""),\n                          params={"expand": "homepage"})',

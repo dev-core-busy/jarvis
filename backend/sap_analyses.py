@@ -106,9 +106,9 @@ ANALYSES: list[dict] = [
         "sources": "ACDOCA, CE1*/CE4* (CO-PA), FAGLFLEXT",
         "de": {
             "title": "Ergebnis- und Margenentwicklung (EBIT/EBITDA)",
-            "desc": "Entwicklung von Rohertrag, EBITDA und EBIT ueber die "
+            "desc": "Entwicklung von Rohertrag, EBITDA und EBIT über die "
                     "letzten Perioden – die Kennzahlen, die in jeder "
-                    "Quartalsmitteilung und jedem Analystengespraech stehen.",
+                    "Quartalsmitteilung und jedem Analystengespräch stehen.",
             "kpis": ["Rohertragsmarge", "EBITDA", "EBITDA-Marge", "EBIT",
                      "EBIT-Marge", "Veraenderung zum Vorjahr"],
             "task": "Ermittle Umsatz, Rohertrag, EBITDA und EBIT je Monat der "
@@ -118,7 +118,7 @@ ANALYSES: list[dict] = [
         },
         "en": {
             "title": "Earnings and margin development (EBIT/EBITDA)",
-            "desc": "Development of gross profit, EBITDA and EBIT over recent "
+            "desc": "Development of groß profit, EBITDA and EBIT over recent "
                     "periods – the figures quoted in every quarterly statement "
                     "and analyst call.",
             "kpis": ["Gross margin", "EBITDA", "EBITDA margin", "EBIT",
@@ -133,10 +133,10 @@ ANALYSES: list[dict] = [
         "id": "cashflow_liquidity", "cat": "finance",
         "sources": "BSIS/BSAS, BSID/BSAD, BSIK/BSAK, FEBEP (Kontoauszug), ACDOCA",
         "de": {
-            "title": "Cashflow & Liquiditaetsvorschau",
+            "title": "Cashflow & Liquiditätsvorschau",
             "desc": "Zahlungsmittelbestand, operativer Cashflow und die "
-                    "erwarteten Ein- und Auszahlungen der naechsten Wochen aus "
-                    "faelligen Forderungen und Verbindlichkeiten.",
+                    "erwarteten Ein- und Auszahlungen der nächsten Wochen aus "
+                    "fälligen Forderungen und Verbindlichkeiten.",
             "kpis": ["Liquide Mittel", "Operativer Cashflow", "Free Cashflow",
                      "Faellige Forderungen", "Faellige Verbindlichkeiten",
                      "Liquiditaetssaldo je Woche"],
@@ -165,7 +165,7 @@ ANALYSES: list[dict] = [
         "sources": "BSID/BSAD (Debitoren), BSIK/BSAK (Kreditoren), MBEW/MARD (Bestand), ACDOCA",
         "de": {
             "title": "Working Capital & Cash Conversion Cycle",
-            "desc": "Kapitalbindung im operativen Geschaeft: Wie lange dauert "
+            "desc": "Kapitalbindung im operativen Geschäft: Wie lange dauert "
                     "es vom Materialeinkauf bis zum Geldeingang? Der "
                     "wirksamste Hebel auf den Free Cashflow.",
             "kpis": ["DSO (Forderungslaufzeit)", "DPO (Verbindlichkeitenlaufzeit)",
@@ -194,8 +194,8 @@ ANALYSES: list[dict] = [
         "sources": "BSID/BSAD, KNA1/KNB1 (Debitorenstamm), KNKK (Kreditlimit)",
         "de": {
             "title": "Debitoren-Altersstruktur & Ausfallrisiko",
-            "desc": "Offene Forderungen nach Faelligkeitsklassen, je Kunde, "
-                    "mit Ueberschreitung des Kreditlimits. Grundlage der "
+            "desc": "Offene Forderungen nach Fälligkeitsklassen, je Kunde, "
+                    "mit Überschreitung des Kreditlimits. Grundlage der "
                     "Wertberichtigung nach dem Modell erwarteter Kreditverluste "
                     "(IFRS 9).",
             "kpis": ["Offene Forderungen gesamt", "Nicht faellig",
@@ -228,8 +228,8 @@ ANALYSES: list[dict] = [
         "sources": "BSIK/BSAK, LFA1/LFB1 (Kreditorenstamm), RBKP/RSEG (Rechnungspruefung)",
         "de": {
             "title": "Kreditoren & Skonto-Ausnutzung",
-            "desc": "Offene Verbindlichkeiten nach Faelligkeit und die Frage, "
-                    "wieviel Skonto durch zu spaete Zahlung verfaellt – ein "
+            "desc": "Offene Verbindlichkeiten nach Fälligkeit und die Frage, "
+                    "wieviel Skonto durch zu späte Zahlung verfällt – ein "
                     "still verlorener Ergebnisbeitrag.",
             "kpis": ["Offene Verbindlichkeiten", "Faellig in 7/14/30 Tagen",
                      "Genutztes Skonto", "Verfallenes Skonto",
@@ -259,7 +259,7 @@ ANALYSES: list[dict] = [
         "sources": "ACDOCA, COSP/COSS (Kostenstellen-Ist), COSP_BAK/Plandaten, CSKS (Kostenstellenstamm)",
         "de": {
             "title": "Plan-Ist-Abweichung Kostenstellen",
-            "desc": "Budgetausschoepfung je Kostenstelle und Kostenart mit "
+            "desc": "Budgetausschöpfung je Kostenstelle und Kostenart mit "
                     "Hochrechnung auf das Jahresende – die Standardvorlage der "
                     "monatlichen Bereichsleiterrunde.",
             "kpis": ["Planwert", "Istwert", "Abweichung absolut/prozentual",
@@ -290,7 +290,7 @@ ANALYSES: list[dict] = [
             "title": "Segment-/Profit-Center-Ergebnis (Deckungsbeitrag)",
             "desc": "Ergebnisrechnung je Segment, Profit Center und "
                     "Produktgruppe bis zum Deckungsbeitrag. Liefert zugleich "
-                    "die Zahlen fuer die Segmentberichterstattung nach IFRS 8.",
+                    "die Zahlen für die Segmentberichterstattung nach IFRS 8.",
             "kpis": ["Umsatz je Segment", "Deckungsbeitrag I/II",
                      "DB-Marge", "Segmentergebnis", "Anteil am Konzernumsatz"],
             "task": "Erstelle eine mehrstufige Deckungsbeitragsrechnung je "
@@ -318,9 +318,9 @@ ANALYSES: list[dict] = [
         "sources": "ANLA/ANLC/ANLZ (Anlagenstamm/Werte), ANEP/ANEA (Bewegungen), AUFK (Investitionsauftraege)",
         "de": {
             "title": "Investitionen & Anlagenspiegel",
-            "desc": "Zugaenge, Abgaenge und Abschreibungen des "
-                    "Anlagevermoegens sowie der Stand laufender "
-                    "Investitionsauftraege gegen das Investitionsbudget.",
+            "desc": "Zugänge, Abgänge und Abschreibungen des "
+                    "Anlagevermögens sowie der Stand laufender "
+                    "Investitionsaufträge gegen das Investitionsbudget.",
             "kpis": ["Zugaenge (CAPEX)", "Abgaenge", "Planmaessige AfA",
                      "Restbuchwert", "Budgetausschoepfung Investitionen",
                      "AfA-Vorschau Folgejahr"],
@@ -382,9 +382,9 @@ ANALYSES: list[dict] = [
         "sources": "VBAK/VBAP, VBBE (offene Bedarfe), VBUK/VBUP (Status), VBRK",
         "de": {
             "title": "Auftragseingang & Auftragsbestand (Book-to-Bill)",
-            "desc": "Der wichtigste Fruehindikator fuer die kommenden "
-                    "Quartale: Wie hoch ist der Auftragseingang, wie gross der "
-                    "noch nicht fakturierte Bestand, und reicht er fuer die "
+            "desc": "Der wichtigste Frühindikator für die kommenden "
+                    "Quartale: Wie hoch ist der Auftragseingang, wie groß der "
+                    "noch nicht fakturierte Bestand, und reicht er für die "
                     "Prognose?",
             "kpis": ["Auftragseingang", "Auftragsbestand", "Book-to-Bill-Ratio",
                      "Reichweite in Monaten", "Stornoquote",
@@ -414,8 +414,8 @@ ANALYSES: list[dict] = [
         "sources": "VBRK/VBRP, KNA1/KNVV, BSID (Zahlungsverhalten)",
         "de": {
             "title": "ABC-Kundenanalyse & Klumpenrisiko",
-            "desc": "Umsatzkonzentration auf wenige Kunden – fuer eine "
-                    "boersennotierte Gesellschaft ein berichtspflichtiges "
+            "desc": "Umsatzkonzentration auf wenige Kunden – für eine "
+                    "börsennotierte Gesellschaft ein berichtspflichtiges "
                     "Risiko im Lagebericht und ein Thema jeder Due Diligence.",
             "kpis": ["Umsatzanteil Top-1/Top-5/Top-10",
                      "Anzahl Kunden fuer 80 % des Umsatzes (A-Kunden)",
@@ -449,9 +449,9 @@ ANALYSES: list[dict] = [
         "sources": "VBRP, KONV/PRCD_ELEMENTS (Konditionen), KONP, MVKE",
         "de": {
             "title": "Preis- und Rabattanalyse",
-            "desc": "Wieviel des Listenpreises kommt tatsaechlich an? "
+            "desc": "Wieviel des Listenpreises kommt tatsächlich an? "
                     "Rabatte, Boni und Gutschriften je Kunde und Produkt – der "
-                    "haeufigste unbemerkte Margenverlust.",
+                    "häufigste unbemerkte Margenverlust.",
             "kpis": ["Listenpreis", "Realisierter Nettopreis",
                      "Rabattquote", "Preisnachlass je Kunde",
                      "Gutschriftenquote", "Margenwirkung"],
@@ -482,7 +482,7 @@ ANALYSES: list[dict] = [
         "sources": "EKKO/EKPO (Bestellungen), EKBE (Historie), LFA1, T023 (Warengruppen)",
         "de": {
             "title": "Einkaufsvolumen nach Lieferant und Warengruppe",
-            "desc": "Wohin fliesst das Geld im Einkauf? Volumen je Lieferant "
+            "desc": "Wohin fließt das Geld im Einkauf? Volumen je Lieferant "
                     "und Warengruppe, Anteil des Bestellwesens am Aufwand und "
                     "Bestellungen am Rahmenvertrag vorbei (Maverick Buying).",
             "kpis": ["Einkaufsvolumen gesamt", "Volumen je Warengruppe",
@@ -516,7 +516,7 @@ ANALYSES: list[dict] = [
             "title": "Lieferantenbewertung & Liefertreue (OTIF)",
             "desc": "Termin- und Mengentreue der Lieferanten sowie "
                     "Preisentwicklung – die Grundlage jedes "
-                    "Lieferantengespraechs und der Risikobewertung in der "
+                    "Lieferantengesprächs und der Risikobewertung in der "
                     "Lieferkette.",
             "kpis": ["Liefertreue (OTIF)", "Termintreue", "Mengentreue",
                      "Durchschnittlicher Verzug in Tagen",
@@ -545,9 +545,9 @@ ANALYSES: list[dict] = [
         "id": "inventory", "cat": "purchase",
         "sources": "MARD/MCHB (Bestaende), MBEW (Bewertung), MSEG/MKPF (Bewegungen), MARA",
         "de": {
-            "title": "Bestandsreichweite, Ladenhueter & Bewertung",
-            "desc": "Wert und Umschlag der Vorraete, Reichweite je Material "
-                    "und die Bestaende ohne Bewegung – Kandidaten fuer "
+            "title": "Bestandsreichweite, Ladenhüter & Bewertung",
+            "desc": "Wert und Umschlag der Vorräte, Reichweite je Material "
+                    "und die Bestände ohne Bewegung – Kandidaten für "
                     "Wertberichtigung und gebundenes Kapital zugleich.",
             "kpis": ["Bestandswert", "Lagerumschlagshaeufigkeit",
                      "Reichweite in Tagen", "Bestand ohne Bewegung > 12 Monate",
@@ -579,7 +579,7 @@ ANALYSES: list[dict] = [
         "id": "production_costs", "cat": "production",
         "sources": "AFKO/AFPO (Fertigungsauftraege), AUFK, COSP/COSS (Auftragskosten), KEKO/KEPH (Kalkulation)",
         "de": {
-            "title": "Fertigungsauftraege: Herstellkosten & Abweichungen",
+            "title": "Fertigungsaufträge: Herstellkosten & Abweichungen",
             "desc": "Soll-Ist-Vergleich der Herstellkosten je Auftrag und "
                     "Produkt, Ausschuss und Termintreue der Produktion.",
             "kpis": ["Plan-Herstellkosten", "Ist-Herstellkosten",
@@ -614,8 +614,8 @@ ANALYSES: list[dict] = [
         "sources": "PA0000–PA0008 (Infotypen), HRP1000, ACDOCA (Personalaufwand), CSKS",
         "de": {
             "title": "Personalkennzahlen: FTE, Fluktuation, Kosten",
-            "desc": "Kopfzahl und Vollzeitaequivalente je Bereich, "
-                    "Fluktuation, Personalaufwand je Kopf und Ueberstunden – "
+            "desc": "Kopfzahl und Vollzeitäquivalente je Bereich, "
+                    "Fluktuation, Personalaufwand je Kopf und Überstunden – "
                     "auch Pflichtangaben im Anhang und im Lagebericht.",
             "kpis": ["Kopfzahl", "Vollzeitaequivalente (FTE)",
                      "Fluktuationsquote", "Personalaufwand je FTE",
@@ -649,7 +649,7 @@ ANALYSES: list[dict] = [
         "sources": "ACDOCA, CE1*/CE4*, VBAK/VBRK, BSID/BSIK, ANLC",
         "de": {
             "title": "Reporting-Paket Vorstand & Aufsichtsrat (Quartal)",
-            "desc": "Das verdichtete Quartalspaket: Ergebnis, Liquiditaet, "
+            "desc": "Das verdichtete Quartalspaket: Ergebnis, Liquidität, "
                     "Auftragslage, Investitionen und Risiken auf zwei Seiten – "
                     "Grundlage der Berichterstattung nach § 90 AktG.",
             "kpis": ["Umsatz und EBIT gegen Plan", "Liquiditaet",
@@ -682,8 +682,8 @@ ANALYSES: list[dict] = [
         "de": {
             "title": "Konzernkonsolidierung & Intercompany-Abstimmung",
             "desc": "Abstimmung der konzerninternen Forderungen, "
-                    "Verbindlichkeiten, Umsaetze und Aufwendungen zwischen den "
-                    "Gesellschaften – jede Differenz haelt den Konzernabschluss "
+                    "Verbindlichkeiten, Umsätze und Aufwendungen zwischen den "
+                    "Gesellschaften – jede Differenz hält den Konzernabschluss "
                     "auf.",
             "kpis": ["IC-Forderungen und -Verbindlichkeiten je Paar",
                      "Abstimmdifferenzen", "IC-Umsatz und -Aufwand",
@@ -713,11 +713,11 @@ ANALYSES: list[dict] = [
         "id": "iks_sod", "cat": "governance",
         "sources": "BKPF (Buchungskopf), CDHDR/CDPOS (Aenderungsbelege), LFBK (Bankdaten), USR02/AGR_USERS (Rollen)",
         "de": {
-            "title": "IKS & Compliance: Funktionstrennung und Auffaelligkeiten",
+            "title": "IKS & Compliance: Funktionstrennung und Auffälligkeiten",
             "desc": "Kontrollpunkte des internen Kontrollsystems (§ 91 Abs. 3 "
-                    "AktG): verletzte Funktionstrennung, Buchungen ausserhalb "
-                    "der Geschaeftszeiten, geaenderte Lieferanten-Bankdaten – "
-                    "die klassischen Indikatoren fuer doloses Handeln.",
+                    "AktG): verletzte Funktionstrennung, Buchungen außerhalb "
+                    "der Geschäftszeiten, geänderte Lieferanten-Bankdaten – "
+                    "die klassischen Indikatoren für doloses Handeln.",
             "kpis": ["Verstoesse gegen Funktionstrennung",
                      "Buchungen ausserhalb Geschaeftszeiten/am Wochenende",
                      "Aenderungen an Lieferanten-Bankverbindungen",
@@ -756,9 +756,9 @@ ANALYSES: list[dict] = [
         "sources": "BSET (Steuerdaten), BKPF/BSEG, T007A (Steuerkennzeichen), EKPO/VBRP (Intrastat)",
         "de": {
             "title": "Umsatzsteuer & Intrastat",
-            "desc": "Steuerbemessungsgrundlagen und Steuerbetraege je "
+            "desc": "Steuerbemessungsgrundlagen und Steuerbeträge je "
                     "Steuerkennzeichen als Kontrolle der Voranmeldung, dazu die "
-                    "innergemeinschaftlichen Warenbewegungen fuer Intrastat und "
+                    "innergemeinschaftlichen Warenbewegungen für Intrastat und "
                     "die Zusammenfassende Meldung.",
             "kpis": ["Bemessungsgrundlage je Steuerkennzeichen",
                      "Steuerbetrag Ausgangs-/Eingangsseite", "Vorsteuerueberhang",
@@ -794,8 +794,8 @@ ANALYSES: list[dict] = [
             "title": "ESG-/CSRD-Kennzahlen aus SAP-Daten",
             "desc": "Die aus SAP ableitbaren Bausteine der "
                     "Nachhaltigkeitsberichterstattung: Energie- und "
-                    "Materialverbraeuche, Abfall, Fuhrpark sowie die "
-                    "Laenderstruktur der Lieferkette (Sorgfaltspflichten).",
+                    "Materialverbräuche, Abfall, Fuhrpark sowie die "
+                    "Länderstruktur der Lieferkette (Sorgfaltspflichten).",
             "kpis": ["Energieverbrauch je Standort", "Materialeinsatz",
                      "Abfallmengen", "Fuhrpark und Kraftstoffverbrauch",
                      "Beschaffungsvolumen je Land",
@@ -827,12 +827,12 @@ ANALYSES: list[dict] = [
         "id": "forecast_deviation", "cat": "governance",
         "sources": "ACDOCA (Ist), Plandaten/COSP, VBAK (Auftragseingang), CE1*",
         "de": {
-            "title": "Prognoseabweichung & Ad-hoc-Frueherkennung",
+            "title": "Prognoseabweichung & Ad-hoc-Früherkennung",
             "desc": "Laufender Abgleich von Ist und Prognose. Weicht das "
                     "erwartete Jahresergebnis wesentlich von der "
-                    "veroeffentlichten Prognose ab, kann daraus eine "
+                    "veröffentlichten Prognose ab, kann daraus eine "
                     "Ad-hoc-Pflicht nach Art. 17 MAR entstehen – diese Analyse "
-                    "soll das FRUEH sichtbar machen, sie ersetzt keine "
+                    "soll das FRÜH sichtbar machen, sie ersetzt keine "
                     "rechtliche Bewertung.",
             "kpis": ["Ist kumuliert gegen Plan", "Hochrechnung Jahresende",
                      "Abweichung zur Prognose in Prozent",

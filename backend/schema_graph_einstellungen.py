@@ -62,7 +62,7 @@ def ordner_fuer(sid: str) -> Path:
     """Ablageordner eines Schemas. Wirft bei einer ungueltigen Kennung – die
     Kennung wird zu einem Pfadteil, ein ``..`` darin waere ein Weg hinaus."""
     if not isinstance(sid, str) or not _KENNUNG_RE.fullmatch(sid):
-        raise ValueError(f"ungueltige Schema-Kennung: {sid!r}")
+        raise ValueError(f"ungültige Schema-Kennung: {sid!r}")
     return BASIS / sid
 
 

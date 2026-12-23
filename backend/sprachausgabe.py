@@ -240,7 +240,7 @@ def _hole(url: str, ziel: Path, groesse: int, sha256: str, melde=None) -> None:
         # Eine abgeschnittene Datei trifft die Pruefsumme nie – ein eigener
         # Groessenvergleich waere eine zweite Schranke fuer dieselbe Frage.
         if h.hexdigest() != sha256:
-            raise ValueError(f"Pruefsumme passt nicht ({n} von {groesse} Bytes)")
+            raise ValueError(f"Prüfsumme passt nicht ({n} von {groesse} Bytes)")
         os.replace(teil, ziel)
     finally:
         try:

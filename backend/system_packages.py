@@ -118,8 +118,8 @@ def sammle() -> List[Dict[str, Any]]:
         ) from None
     except subprocess.TimeoutExpired:
         raise PaketFehler(
-            f"dpkg-query hat nach {_TIMEOUT_S} s nicht geantwortet. Meist laeuft "
-            "gerade eine Paketinstallation und haelt die dpkg-Sperre."
+            f"dpkg-query hat nach {_TIMEOUT_S} s nicht geantwortet. Meist läuft "
+            "gerade eine Paketinstallation und hält die dpkg-Sperre."
         ) from None
 
     # ⚠ Ein Rueckgabewert != 0 ist hier NICHT zwingend ein Fehlschlag: dpkg-query

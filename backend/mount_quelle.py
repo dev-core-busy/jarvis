@@ -54,9 +54,9 @@ def pruefe(mount_type: str, quelle: str) -> tuple[str, str]:
     if not roh:
         return "", f"Es fehlt die Quelle. Beispiel: {BEISPIEL.get(typ, BEISPIEL['smb'])}"
     if _VERBOTEN_RE.search(roh):
-        return "", "Die Quelle enthaelt Steuerzeichen oder Zeilenumbrueche."
+        return "", "Die Quelle enthält Steuerzeichen oder Zeilenumbrüche."
     if len(roh) > 255:
-        return "", "Die Quelle ist zu lang (hoechstens 255 Zeichen)."
+        return "", "Die Quelle ist zu lang (höchstens 255 Zeichen)."
 
     if typ == "smb":
         return _smb(roh)
@@ -64,7 +64,7 @@ def pruefe(mount_type: str, quelle: str) -> tuple[str, str]:
         return _nfs(roh)
     if typ == "webdav":
         return _webdav(roh)
-    return "", (f"Unbekannter Freigabetyp '{mount_type}' – moeglich sind "
+    return "", (f"Unbekannter Freigabetyp '{mount_type}' – möglich sind "
                 f"SMB/CIFS, NFS und WebDAV.")
 
 
@@ -80,7 +80,7 @@ def _smb(roh: str) -> tuple[str, str]:
     if not s.startswith("//"):
         # Der haeufigste Tippfehler: "server/freigabe" ohne die zwei Slashes.
         if re.match(rf"^{_HOST}/[^/]", s):
-            return "", (f"Vor dem Servernamen fehlen zwei Schraegstriche. "
+            return "", (f"Vor dem Servernamen fehlen zwei Schrägstriche. "
                         f"Gemeint ist vermutlich '//{s}'.")
         if re.match(r"^[A-Za-z]:", s) or s.startswith("/"):
             return "", ("Das ist ein lokaler Pfad, keine Netzwerk-Freigabe. "
@@ -94,14 +94,14 @@ def _smb(roh: str) -> tuple[str, str]:
         # //server allein: mount meldet dazu "Malformed UNC in devname".
         host = rest.strip("/")
         return "", (f"Es fehlt der Name der Freigabe – '//{host}' ist nur der "
-                    f"Server. Richtig waere zum Beispiel '//{host}/freigabe'.")
+                    f"Server. Richtig wäre zum Beispiel '//{host}/freigabe'.")
     host, _, share = rest.partition("/")
     if not _HOST_RE.match(host):
-        return "", (f"'{host}' ist kein gueltiger Servername. Erlaubt sind "
+        return "", (f"'{host}' ist kein gültiger Servername. Erlaubt sind "
                     f"Name, FQDN oder IP-Adresse – Beispiel: //{BEISPIEL['smb'][2:]}")
     share = share.strip("/")
     if not share:
-        return "", (f"Es fehlt der Name der Freigabe – richtig waere zum "
+        return "", (f"Es fehlt der Name der Freigabe – richtig wäre zum "
                     f"Beispiel '//{host}/freigabe'.")
     # Fuehrende/abschliessende Schraegstriche vereinheitlichen; Leerzeichen IM
     # Freigabenamen sind erlaubt (die gibt es in Windows-Netzen staendig).
@@ -124,10 +124,10 @@ def _nfs(roh: str) -> tuple[str, str]:
                     "server:/export angegeben.")
     host, _, pfad = s.partition(":")
     if not _HOST_RE.match(host):
-        return "", (f"'{host}' ist kein gueltiger Servername – Beispiel: "
+        return "", (f"'{host}' ist kein gültiger Servername – Beispiel: "
                     f"{BEISPIEL['nfs']}")
     if not pfad.startswith("/"):
-        return "", (f"Nach dem Doppelpunkt gehoert ein absoluter Pfad – "
+        return "", (f"Nach dem Doppelpunkt gehört ein absoluter Pfad – "
                     f"gemeint ist vermutlich '{host}:/{pfad}'.")
     return f"{host}:{pfad.rstrip('/') or '/'}", ""
 
@@ -144,7 +144,7 @@ def _webdav(roh: str) -> tuple[str, str]:
     rest = s.split("://", 1)[1]
     host = rest.split("/", 1)[0].split("@")[-1].split(":")[0]
     if not host or not _HOST_RE.match(host):
-        return "", (f"Die Adresse enthaelt keinen gueltigen Servernamen – "
+        return "", (f"Die Adresse enthält keinen gültigen Servernamen – "
                     f"Beispiel: {BEISPIEL['webdav']}")
     return s.rstrip("/") or s, ""
 

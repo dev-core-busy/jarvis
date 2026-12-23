@@ -236,15 +236,15 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
             # readline() wirft ueber dem Puffer (limit beim Serverstart) –
             # vorher war das ein "Separator is not found…" ohne Hinweis.
             await send({"type": "result", "ok": False,
-                        "error": f"Anfrage zu gross (hoechstens {MAX_REQUEST_BYTES // 1024} KiB)"})
+                        "error": f"Anfrage zu groß (höchstens {MAX_REQUEST_BYTES // 1024} KiB)"})
             return
         if not raw or len(raw) > MAX_REQUEST_BYTES:
-            await send({"type": "result", "ok": False, "error": "Leere/zu grosse Anfrage"})
+            await send({"type": "result", "ok": False, "error": "Leere/zu große Anfrage"})
             return
         try:
             req = json.loads(raw.decode("utf-8", errors="replace"))
         except Exception:  # noqa: BLE001
-            await send({"type": "result", "ok": False, "error": "Ungueltiges JSON"})
+            await send({"type": "result", "ok": False, "error": "Ungültiges JSON"})
             return
 
         op = str(req.get("op", ""))

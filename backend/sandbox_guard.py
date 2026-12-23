@@ -208,7 +208,7 @@ def setup():
                 os.close(fd)
             step("Rechte gesetzt: " + f.name, True, "600")
         except OSError as e:
-            grund = "symbolischer Link – uebersprungen" if e.errno == errno.ELOOP else str(e)
+            grund = "symbolischer Link – übersprungen" if e.errno == errno.ELOOP else str(e)
             step("Rechte gesetzt: " + f.name, False, grund)
     if not _secret_files():
         step("Secret-Dateien", True, "keine gefunden (nichts abzusichern)")

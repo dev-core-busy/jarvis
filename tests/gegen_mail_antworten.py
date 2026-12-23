@@ -85,8 +85,8 @@ PROBEN = [
      'async def email_answers_del(antwort_id: str, user: str = ""):', 1),
     ("PUT nimmt jedes Feld", MAIN,
      '    erlaubt = {k: v for k, v in (body or {}).items() if k in ("name", "text", "standard")}\n'
-     '    if not erlaubt:\n        return JSONResponse({"ok": False, "error": "Es wurde nichts zum Aendern "\n'
-     '                                                   "uebergeben."}, status_code=400)\n'
+     '    if not erlaubt:\n        return JSONResponse({"ok": False, "error": "Es wurde nichts zum Ändern "\n'
+     '                                                   "übergeben."}, status_code=400)\n'
      '    try:\n        liste = await asyncio.to_thread(mail_accounts.antwort_aendern',
      '    erlaubt = dict(body or {})\n'
      '    if not erlaubt:\n        return JSONResponse({"ok": False, "error": "Es wurde nichts zum Aendern "\n'

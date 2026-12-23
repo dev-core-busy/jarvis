@@ -201,7 +201,7 @@ def _spalten_pruefen(roh) -> list[dict]:
     if not isinstance(roh, list):
         raise FeedbackFehler("Die Spalten fehlen oder sind keine Liste.")
     if len(roh) > MAX_SPALTEN:
-        raise FeedbackFehler("Es sind hoechstens %d Spalten moeglich." % MAX_SPALTEN)
+        raise FeedbackFehler("Es sind höchstens %d Spalten möglich." % MAX_SPALTEN)
     raus: list[dict] = []
     gesehen: set[str] = set()
     for e in roh:
@@ -210,10 +210,10 @@ def _spalten_pruefen(roh) -> list[dict]:
         name = str(e.get("name") or "").strip()[:SPALTE_NAME_MAX]
         typ = str(e.get("typ") or "").strip()
         if not name:
-            raise FeedbackFehler("Jede Spalte braucht eine Ueberschrift.")
+            raise FeedbackFehler("Jede Spalte braucht eine Überschrift.")
         if typ not in SPALTEN_TYPEN:
             raise FeedbackFehler(
-                "Unbekannter Spaltentyp „%s“. Moeglich sind: %s."
+                "Unbekannter Spaltentyp „%s“. Möglich sind: %s."
                 % (typ, ", ".join(SPALTEN_TYPEN)))
         sid = str(e.get("id") or "").strip()
         # Eine doppelte oder unbrauchbare Kennung wird NEU vergeben statt
@@ -233,7 +233,7 @@ def _spalten_pruefen(roh) -> list[dict]:
     # Fehlermeldung laufen lassen, deren Ursache er nicht beheben kann.
     if all(s["typ"] == TYP_FEST for s in raus):
         raise FeedbackFehler(
-            "Mindestens eine Spalte muss ausfuellbar sein (Text oder Bewertung) – "
+            "Mindestens eine Spalte muss ausfüllbar sein (Text oder Bewertung) – "
             "sonst kann der Benutzer nichts abgeben.")
     return raus
 
@@ -257,7 +257,7 @@ def _feste_zeilen_pruefen(spalten: list[dict], roh) -> list[dict]:
     if not isinstance(roh, list):
         raise FeedbackFehler("Die festen Zeilen sind keine Liste.")
     if len(roh) > MAX_FESTE_ZEILEN:
-        raise FeedbackFehler("Es sind hoechstens %d feste Zeilen moeglich."
+        raise FeedbackFehler("Es sind höchstens %d feste Zeilen möglich."
                              % MAX_FESTE_ZEILEN)
     fest_ids = [s["id"] for s in spalten if s["typ"] == TYP_FEST]
     raus: list[dict] = []
@@ -343,15 +343,15 @@ def formular_speichern(fid: str, titel: str, beschreibung: str,
         if any(s["typ"] == TYP_FEST for s in sp) and not fz:
             raise FeedbackFehler(
                 "Eine Spalte vom Typ „fester Text“ braucht vorgegebene Zeilen – "
-                "sonst bliebe die Zelle leer und der Benutzer koennte sie nicht "
-                "fuellen. Lege unter „Feste Zeilen“ mindestens eine an.")
+                "sonst bliebe die Zelle leer und der Benutzer könnte sie nicht "
+                "füllen. Lege unter „Feste Zeilen“ mindestens eine an.")
         if alt is not None:
             alt.update({"titel": t, "beschreibung": b, "spalten": sp,
                         "aktiv": bool(aktiv), "zeilen": fz})
             eintrag = alt
         else:
             if len(liste) >= MAX_FORMULARE:
-                raise FeedbackFehler("Es sind hoechstens %d Formulare moeglich."
+                raise FeedbackFehler("Es sind höchstens %d Formulare möglich."
                                      % MAX_FORMULARE)
             eintrag = {"id": secrets.token_hex(6), "titel": t, "beschreibung": b,
                        "spalten": sp, "zeilen": fz, "aktiv": bool(aktiv),
@@ -493,7 +493,7 @@ def _zeilen_pruefen(spalten: list[dict], roh) -> list[dict]:
     if not isinstance(roh, list):
         raise FeedbackFehler("Die Zeilen fehlen oder sind keine Liste.")
     if len(roh) > MAX_ZEILEN:
-        raise FeedbackFehler("Es sind hoechstens %d Zeilen moeglich." % MAX_ZEILEN)
+        raise FeedbackFehler("Es sind höchstens %d Zeilen möglich." % MAX_ZEILEN)
     raus: list[dict] = []
     for z in roh:
         if not isinstance(z, dict):
@@ -508,7 +508,7 @@ def _zeilen_pruefen(spalten: list[dict], roh) -> list[dict]:
         if gefuellt:
             raus.append(zeile)
     if not raus:
-        raise FeedbackFehler("Es ist keine einzige Zeile ausgefuellt.")
+        raise FeedbackFehler("Es ist keine einzige Zeile ausgefüllt.")
     return raus
 
 
@@ -558,7 +558,7 @@ def _zeilen_fest_pruefen(spalten: list[dict], feste: list[dict], roh) -> list[di
                 gefuellt = True
         raus.append(zeile)
     if not gefuellt:
-        raise FeedbackFehler("Es ist keine einzige Zeile ausgefuellt.")
+        raise FeedbackFehler("Es ist keine einzige Zeile ausgefüllt.")
     return raus
 
 

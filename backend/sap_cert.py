@@ -108,9 +108,9 @@ def ziel_bestimmen(kanal: str, angabe: dict) -> tuple[str, int]:
         # http hat kein Zertifikat – das ist keine Fehlbedienung, die man
         # kommentarlos in einen TLS-Handshake laufen laesst.
         raise ZertFehler("Die Adresse ist kein HTTPS – ohne TLS gibt es kein "
-                         "Serverzertifikat zu pruefen.")
+                         "Serverzertifikat zu prüfen.")
     if not teile.hostname:
-        raise ZertFehler("Aus der Adresse laesst sich kein Servername lesen.")
+        raise ZertFehler("Aus der Adresse lässt sich kein Servername lesen.")
     return teile.hostname, int(teile.port or 443)
 
 
@@ -145,7 +145,7 @@ def _verify_grund(e: Exception) -> str:
     if "certificate has expired" in t or "expired" in t:
         return "Zertifikat ist abgelaufen"
     if "not yet valid" in t:
-        return "Zertifikat ist noch nicht gueltig"
+        return "Zertifikat ist noch nicht gültig"
     if "Hostname mismatch" in t or "doesn't match" in t:
         return "der Name im Zertifikat passt nicht zur Adresse"
     return t
@@ -404,7 +404,7 @@ def bundle_pfad(pem: str, fp: str = "") -> str:
     """
     pem = (pem or "").strip()
     if not _PEM_RE.match(pem + "\n"):
-        raise ZertFehler("Kein gueltiges Zertifikat (PEM) im Anker.")
+        raise ZertFehler("Kein gültiges Zertifikat (PEM) im Anker.")
     name = hashlib.sha256(pem.encode("ascii", "ignore")).hexdigest()[:16] + ".pem"
     ziel = CERT_DIR / name
     if ziel.exists():
@@ -459,12 +459,12 @@ def bestaetigen(host: str, port: int, fingerprint: str, kanal: str = "odata") ->
     nur, was er gesehen hat. Vergleich mit ``compare_digest``.
     """
     if not fingerabdruck_gueltig(fingerprint):
-        raise ZertFehler("Kein gueltiger Fingerabdruck uebergeben.")
+        raise ZertFehler("Kein gültiger Fingerabdruck übergeben.")
     erg = pruefen(host, port, kanal)
     if not hmac.compare_digest(erg["fingerprint"], fingerprint.strip().lower()):
         raise ZertFehler(
-            "Das Zertifikat hat sich seit der Anzeige geaendert.\n"
-            "bestaetigt: %s\ngefunden:   %s\n"
-            "Bitte erneut pruefen und den neuen Fingerabdruck ansehen."
+            "Das Zertifikat hat sich seit der Anzeige geändert.\n"
+            "bestätigt: %s\ngefunden:   %s\n"
+            "Bitte erneut prüfen und den neuen Fingerabdruck ansehen."
             % (fingerprint.strip().lower(), erg["fingerprint"]))
     return eintrag_bauen(erg)

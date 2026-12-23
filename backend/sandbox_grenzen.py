@@ -242,7 +242,7 @@ def sandbox_benutzer(internet: bool) -> tuple:
             return k, ""
     falsch = [k for k in (gesetzt, gesetzt_ni) if k and not _gueltig(k)]
     if falsch:
-        return "", ("eingestellter Sandbox-Benutzer ungueltig oder nicht vorhanden: "
+        return "", ("eingestellter Sandbox-Benutzer ungültig oder nicht vorhanden: "
                     + ", ".join(falsch))
     return "", ("kein Sandbox-Benutzer eingerichtet (Einstellungen → Sicherheit → "
                 "Systemschutz / Sandbox → Aktivieren)")
@@ -326,7 +326,7 @@ def lo_sperre_sicherstellen(erzwingen: bool = False) -> tuple:
         try:
             r = _nft_laden(lo_regeln(uids))
         except Exception as e:  # noqa: BLE001
-            return False, f"nft nicht ausfuehrbar: {e}"
+            return False, f"nft nicht ausführbar: {e}"
         if r.returncode != 0:
             _log(f"Loopback-Sperre nicht gesetzt: {(r.stderr or '').strip()[:200]}")
             _lo_stand.update(zeit=0.0, uids=None)
@@ -738,7 +738,7 @@ def netz_sperre_sicherstellen(erzwingen: bool = False) -> tuple:
             r = _nft_laden(netz_regeln(uids, res, prx, zus))
         except Exception as e:  # noqa: BLE001
             _netz_stand.update(zeit=0.0, schluessel=None)
-            return False, f"nft nicht ausfuehrbar: {e}"
+            return False, f"nft nicht ausführbar: {e}"
         if r.returncode != 0:
             _log(f"Netz-Sperre nicht gesetzt: {(r.stderr or '').strip()[:200]}")
             _netz_stand.update(zeit=0.0, schluessel=None)
@@ -778,20 +778,20 @@ def bereit(sandbox_user: str, ohne_netz: bool | None = None) -> tuple:
     Sperre verlangt (fail-closed).
     """
     if not _gueltig(sandbox_user):
-        return False, f"Sandbox-Benutzer fehlt oder ist ungueltig: {sandbox_user or '-'}"
+        return False, f"Sandbox-Benutzer fehlt oder ist ungültig: {sandbox_user or '-'}"
     if os.geteuid() != 0:
-        return False, "Sandbox-Laeufe brauchen den Root-Broker"
+        return False, "Sandbox-Läufe brauchen den Root-Broker"
     if not os.path.exists(SYSTEMD_RUN):
-        return False, "Ressourcengrenzen nicht verfuegbar (systemd-run fehlt)"
+        return False, "Ressourcengrenzen nicht verfügbar (systemd-run fehlt)"
     try:
         from backend import lauf_tmp as _lt
         if not _lt.isolation_gewuenscht():
             return False, "Isolation ist abgeschaltet (JARVIS_LAUF_ISOLATION=0)"
         if not _lt.bwrap_verfuegbar(sandbox_user):
-            return False, ("Isolation nicht verfuegbar (bubblewrap fehlt oder "
+            return False, ("Isolation nicht verfügbar (bubblewrap fehlt oder "
                            "funktioniert nicht – apt-get install -y bubblewrap)")
     except Exception as e:  # noqa: BLE001
-        return False, f"Isolation nicht pruefbar: {e}"
+        return False, f"Isolation nicht prüfbar: {e}"
     ok, grund = lo_sperre_sicherstellen()
     if not ok:
         return False, grund

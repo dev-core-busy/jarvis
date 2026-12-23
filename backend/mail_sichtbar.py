@@ -2619,7 +2619,7 @@ def _aus_html_direkt(html: str) -> Ergebnis:
         # (``font:1.2.3 x`` liess ``float()`` werfen) – mit einem Rueckfall auf
         # den ungeprueften Text waere sie der Weg, Verstecktes ans Modell zu
         # bringen.
-        return _zurueck("Pruefung gescheitert (%s: %s)" % (type(f).__name__, f))
+        return _zurueck("Prüfung gescheitert (%s: %s)" % (type(f).__name__, f))
     return e
 
 
@@ -2648,7 +2648,7 @@ class _Plaetze:
     def nehmen(self, wer: str, regel: bool):
         with self._sperre:
             if self.belegt >= GLEICHZEITIG:
-                return "alle %d Plaetze belegt" % GLEICHZEITIG
+                return "alle %d Plätze belegt" % GLEICHZEITIG
             if regel:
                 # Der Laeufer arbeitet je Regel nacheinander; er zaehlt nicht
                 # gegen den Deckel des Besitzers – sonst saehe ein Benutzer,
@@ -2656,9 +2656,9 @@ class _Plaetze:
                 self.regel += 1
             else:
                 if self.belegt - self.regel >= GLEICHZEITIG - PLAETZE_REGEL:
-                    return "freie Plaetze nur fuer den Regel-Laeufer"
+                    return "freie Plätze nur für den Regel-Läufer"
                 if self.je.get(wer, 0) >= PLAETZE_JE_BENUTZER:
-                    return "Benutzer belegt schon %d Plaetze" % PLAETZE_JE_BENUTZER
+                    return "Benutzer belegt schon %d Plätze" % PLAETZE_JE_BENUTZER
                 self.je[wer] = self.je.get(wer, 0) + 1
             self.belegt += 1
             return None
@@ -2823,16 +2823,16 @@ def aus_html(html: str) -> Ergebnis:
     except subprocess.TimeoutExpired:
         return _zurueck("Frist von %.1f s abgelaufen" % frist)
     except OSError as f:
-        return _zurueck("Pruefprozess nicht startbar (%s)" % f)
+        return _zurueck("Prüfprozess nicht startbar (%s)" % f)
     finally:
         _plaetze.geben(wer, regel)
     if p.returncode != 0:
-        return _zurueck("Pruefprozess endete mit %s" % p.returncode)
+        return _zurueck("Prüfprozess endete mit %s" % p.returncode)
     try:
         d = json.loads(p.stdout.decode("utf-8", "surrogatepass"))
         return Ergebnis(**{f.name: d[f.name] for f in fields(Ergebnis)})
     except (ValueError, KeyError, TypeError) as f:
-        return _zurueck("Antwort des Pruefprozesses unlesbar (%s)" % f)
+        return _zurueck("Antwort des Prüfprozesses unlesbar (%s)" % f)
 
 
 def darstellung(teil, art, kinder, anhang, tiefe: int = 0):

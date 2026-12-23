@@ -493,9 +493,9 @@ def bildmasse(size=None, aspect_ratio=None) -> dict | None:
                 aspect_ratio = aspect_ratio or size
             else:
                 raise BildmassFehler(
-                    f"Groessenangabe '{size}' ist unbrauchbar. Erwartet wird "
-                    f"'BREITExHOEHE' in Pixeln (z.B. '1536x640') oder ein "
-                    f"Verhaeltnis in 'aspect_ratio' (z.B. '16:9')."
+                    f"Größenangabe '{size}' ist unbrauchbar. Erwartet wird "
+                    f"'BREITExHÖHE' in Pixeln (z.B. '1536x640') oder ein "
+                    f"Verhältnis in 'aspect_ratio' (z.B. '16:9')."
                 )
         else:
             breite, hoehe = int(m.group(1)), int(m.group(2))
@@ -504,12 +504,12 @@ def bildmasse(size=None, aspect_ratio=None) -> dict | None:
         m = _RATIO_RE.match(aspect_ratio)
         if not m:
             raise BildmassFehler(
-                f"Verhaeltnis '{aspect_ratio}' ist unbrauchbar. Erwartet wird "
-                f"'B:H' (z.B. '16:9'); moeglich sind {', '.join(BILD_VERHAELTNISSE)}."
+                f"Verhältnis '{aspect_ratio}' ist unbrauchbar. Erwartet wird "
+                f"'B:H' (z.B. '16:9'); möglich sind {', '.join(BILD_VERHAELTNISSE)}."
             )
         a, b = int(m.group(1)), int(m.group(2))
         if a <= 0 or b <= 0:
-            raise BildmassFehler(f"Verhaeltnis '{aspect_ratio}' ist unbrauchbar (0 ist keine Kante).")
+            raise BildmassFehler(f"Verhältnis '{aspect_ratio}' ist unbrauchbar (0 ist keine Kante).")
         gewuenscht = f"{a}:{b}"
         nah = _naechstes_verhaeltnis(a / b)
         if nah != gewuenscht:
@@ -1433,9 +1433,9 @@ class OpenAICompatibleProvider(LLMProvider):
                 # andere Aufloesung als verlangt und koennte es nicht erklaeren
                 # – genau der gemeldete Fehler, eine Ebene hoeher.
                 raise RuntimeError(
-                    f"Der Bild-Server hat die Groesse {masse['size']} abgelehnt "
+                    f"Der Bild-Server hat die Größe {masse['size']} abgelehnt "
                     f"(HTTP {resp.status_code}): {detail}. "
-                    f"Ohne Groessenangabe laeuft die Erzeugung unveraendert."
+                    f"Ohne Größenangabe läuft die Erzeugung unverändert."
                 )
             raise RuntimeError(f"HTTP {resp.status_code} von {self._bild_url()}: {detail}")
 
@@ -1461,7 +1461,7 @@ class OpenAICompatibleProvider(LLMProvider):
                 raise RuntimeError(f"Bild-URL nicht abrufbar (HTTP {r2.status_code})")
             return r2.content
 
-        raise RuntimeError("Antwort enthaelt weder b64_json noch url")
+        raise RuntimeError("Antwort enthält weder b64_json noch url")
 
     def _apply_reasoning(self, payload: dict, effort: str | None):
         """Setzt die Reasoning-Stufe im Payload (OpenAI-Konvention).

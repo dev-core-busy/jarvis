@@ -85,7 +85,7 @@ PROBEN = [
     ("Gmail ohne Content-Disposition", GM, ' or _kopf(x, "content-disposition").strip().lower()\n        .startswith("attachment"))', ")"),
     # Q7: Ausnahme -> ungepruefter Text; float() nach [\d.]+
     ("Ausnahme gibt den Text ungeprueft weiter", S,
-     '        return _zurueck("Pruefung gescheitert (%s: %s)" % (type(f).__name__, f))\n',
+     '        return _zurueck("Prüfung gescheitert (%s: %s)" % (type(f).__name__, f))\n',
      "        e.text, e.ungeprueft = roh, True\n"),
     ("Gewicht per [\\d.]+ erkannt", S, '        if re.fullmatch(r"\\d+(?:\\.\\d+)?", t) and float(t):\n            continue\n        if _schrift(t, 16.0)',
      '        if re.fullmatch(r"[\\d.]+", t) and float(t or 0):\n            continue\n        if _schrift(t, 16.0)'),

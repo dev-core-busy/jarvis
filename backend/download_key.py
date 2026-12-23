@@ -170,7 +170,7 @@ def _sitz_text(sitzung) -> str:
     ts, kennung = sitzung
     kennung = str(kennung)
     if not kennung.isalnum():
-        raise ValueError("Sitzungskennung unzulaessig")
+        raise ValueError("Sitzungskennung unzulässig")
     return f"{int(ts)}-{kennung}"
 
 
@@ -232,20 +232,20 @@ def grund(wert: str, ziel: str | None = None) -> str:
     if not wert:
         return "kein Token in der Adresse"
     if not ist_abrufschluessel(wert):
-        return "Sitzungstoken statt Abruf-Schluessel" if streng() else "ungueltiges Sitzungstoken"
+        return "Sitzungstoken statt Abruf-Schlüssel" if streng() else "ungültiges Sitzungstoken"
     teile = wert.split(".")
     if len(teile) != 7:
-        return "Abruf-Schluessel ohne Zielbindung (alte Form, wird abgewiesen)"
+        return "Abruf-Schlüssel ohne Zielbindung (alte Form, wird abgewiesen)"
     try:
         exp = int(teile[2])
     except Exception:  # noqa: BLE001
-        return "Abruf-Schluessel unlesbar"
+        return "Abruf-Schlüssel unlesbar"
     alter = int(time.time()) - exp
     if alter > 0:
-        return f"Abruf-Schluessel seit {alter} s abgelaufen (Laufzeit {ttl_minuten()} min)"
+        return f"Abruf-Schlüssel seit {alter} s abgelaufen (Laufzeit {ttl_minuten()} min)"
     if ziel is not None and teile[5] != ziel_hash(ziel):
-        return "Abruf-Schluessel gilt fuer eine andere Adresse"
-    return "Abruf-Schluessel: Signatur passt nicht"
+        return "Abruf-Schlüssel gilt für eine andere Adresse"
+    return "Abruf-Schlüssel: Signatur passt nicht"
 
 
 def pruefen_voll(schluessel: str, ziel: str | None = None

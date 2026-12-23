@@ -1628,10 +1628,10 @@ def einrichtung_anstossen(ausloeser: str = "", erzwingen: bool = False) -> str:
     jetzt = time.time()
     with _bau_sperre:
         if _bau["laeuft"]:
-            return "laeuft bereits"
+            return "läuft bereits"
         if _bau["letzter_start"] and jetzt - _bau["letzter_start"] < WIEDERHOLUNG_S:
             rest = int(WIEDERHOLUNG_S - (jetzt - _bau["letzter_start"]))
-            return "letzter Versuch zu jung (naechster in %d s)" % rest
+            return "letzter Versuch zu jung (nächster in %d s)" % rest
         _bau["laeuft"] = True
         _bau["letzter_start"] = jetzt
         _bau["versuche"] += 1
@@ -1671,7 +1671,7 @@ def _bauen(ausloeser: str) -> None:
         # Download korrigiert sie ohnehin.
         pass
 
-    grund = " (Ausloeser: %s)" % ausloeser if ausloeser else ""
+    grund = " (Auslöser: %s)" % ausloeser if ausloeser else ""
     fehler, vorher = "", _exe_stand()
     try:
         print("[AI-Mouse] Die Anwendung fehlt oder ist veraltet%s – baue sie (etwa 30 s)…"

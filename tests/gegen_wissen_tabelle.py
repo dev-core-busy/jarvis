@@ -209,7 +209,7 @@ PROBEN = [
      "        _bounded_call, lambda: _wissen_datei_ziel(rel), _WISSEN_DATEI_DECKEL,\n"
      "        (None, \"stumm\"))\n"
      "    if fehler == \"ausserhalb\":\n"
-     "        return JSONResponse({\"error\": \"Ungueltiger Pfad\"}, status_code=400)\n"
+     "        return JSONResponse({\"error\": \"Ungültiger Pfad\"}, status_code=400)\n"
      "    if fehler == \"stumm\":\n"
      "        return JSONResponse({\"error\": \"Der Speicherort antwortet gerade nicht\"},\n"
      "                            status_code=504)\n"

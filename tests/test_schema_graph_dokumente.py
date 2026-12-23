@@ -148,7 +148,7 @@ try:
     e = P.datei_zerlegen(str(datei))
     P.DOK_MAX = alt
     check("Zu grosses Dokument: Fehler mit Grund statt Speicherlast", e.get("ok") is False
-          and "groesser" in (e.get("fehler") or ""), e)
+          and "größer" in (e.get("fehler") or ""), e)
     gross = docx.Document()
     gross.add_heading("Lang", level=1)
     for _ in range(40):

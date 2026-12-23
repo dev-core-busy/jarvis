@@ -182,10 +182,10 @@ class DelegateTool(BaseTool):
             return ", ".join(f"'{r['id']}'" for r in aktive)
 
         if not role:
-            return f"Fehler: 'role' fehlt. Verfuegbar: {_liste()}."
+            return f"Fehler: 'role' fehlt. Verfügbar: {_liste()}."
         if not task:
-            return ("Fehler: 'task' fehlt – die Rolle sieht das Gespraech nicht und "
-                    "braucht eine vollstaendige Anweisung.")
+            return ("Fehler: 'task' fehlt – die Rolle sieht das Gespräch nicht und "
+                    "braucht eine vollständige Anweisung.")
 
         treffer = next((r for r in aktive if r["id"] == role), None)
         if treffer is None:
@@ -194,8 +194,8 @@ class DelegateTool(BaseTool):
             alle_ids = {r["id"] for r in agent_roles.alle()}
             if role in alle_ids:
                 return (f"Fehler: Die Rolle '{role}' ist abgeschaltet. "
-                        f"Verfuegbar: {_liste()}.")
-            return f"Fehler: Unbekannte Rolle '{role}'. Verfuegbar: {_liste()}."
+                        f"Verfügbar: {_liste()}.")
+            return f"Fehler: Unbekannte Rolle '{role}'. Verfügbar: {_liste()}."
 
         return json.dumps({
             "_delegate": True,

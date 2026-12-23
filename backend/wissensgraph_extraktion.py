@@ -115,7 +115,7 @@ def einstellungen_pruefen(neu: dict) -> dict:
     """Eingabe des Admins validieren; unbekannte Felder werden ABGEWIESEN,
     nicht still verworfen (Register: "stiller Fehlschlag mit Erfolgsmeldung")."""
     if not isinstance(neu, dict):
-        raise ValueError("Einstellungen muessen ein Objekt sein")
+        raise ValueError("Einstellungen müssen ein Objekt sein")
     fremd = sorted(set(neu) - set(VORGABEN))
     if fremd:
         raise ValueError(f"Unbekannte Felder: {', '.join(fremd)}")
@@ -565,7 +565,7 @@ async def extrahiere_datei(chunks: list[str], st: dict, provider, modell: str,
 
     if verworfen_bloecke * 2 > len(teile):
         raise ExtraktionsFehler(
-            f"{verworfen_bloecke} von {len(teile)} Bloecken ohne gueltiges Ergebnis")
+            f"{verworfen_bloecke} von {len(teile)} Blöcken ohne gültiges Ergebnis")
     return {"entitaeten": list(ents.values()), "relationen": list(rels.values()),
             "bloecke": len(teile), "bloecke_verworfen": verworfen_bloecke,
             "gekappt": gekappt,
@@ -627,7 +627,7 @@ def abgleich(gruppen=None, ordner: str = "", voll: bool = False) -> dict:
     k = _wissen()
     vs = k._get_vector_store()
     if vs is None:
-        return {"ok": False, "grund": "Wissensindex nicht verfuegbar"}
+        return {"ok": False, "grund": "Wissensindex nicht verfügbar"}
     st = einstellungen(frisch=True)
     gruppen = list(st["gruppen"] if gruppen is None else gruppen)
     indexed = vs.get_indexed_files()               # absolut -> mtime

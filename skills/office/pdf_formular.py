@@ -563,7 +563,7 @@ def _pdf_seiten_woerter(pfad: Path, quelle: str, seiten_wahl):
         if len(indizes) > max_seiten():
             raise FormularFehler(
                 f"{len(indizes)} Seiten angefordert, Deckel liegt bei {max_seiten()}. "
-                f"Grenze den Bereich ueber 'seiten' ein (z.B. '1-50')."
+                f"Grenze den Bereich über 'seiten' ein (z.B. '1-50')."
             )
         masse = {i: (float(pdf.pages[i].width), float(pdf.pages[i].height)) for i in indizes}
         gewaehlt = quelle
@@ -603,7 +603,7 @@ def _seiten_indizes(wahl, gesamt: int) -> list[int]:
                 raise FormularFehler(f"Seitenangabe '{teil}' nicht lesbar.") from e
     gueltig = sorted({i for i in aus if 0 <= i < gesamt})
     if not gueltig:
-        raise FormularFehler(f"Keine gueltige Seite in '{wahl}' (das PDF hat {gesamt} Seiten).")
+        raise FormularFehler(f"Keine gültige Seite in '{wahl}' (das PDF hat {gesamt} Seiten).")
     return gueltig
 
 
@@ -688,7 +688,7 @@ def _ocr_seiten(pfad: Path, indizes: list[int]):
         from pdf2image import convert_from_path  # noqa: PLC0415
     except ImportError as e:  # noqa: BLE001
         raise FormularFehler(
-            "Fuer die Texterkennung fehlt pdf2image. Nachinstallieren: "
+            "Für die Texterkennung fehlt pdf2image. Nachinstallieren: "
             "'sudo bash deploy/sandbox_python.sh' bzw. im venv "
             "'pip install pdf2image' (dazu die Programme 'pdftoppm' und "
             "'tesseract')."
@@ -696,7 +696,7 @@ def _ocr_seiten(pfad: Path, indizes: list[int]):
     if not shutil.which("tesseract"):
         raise FormularFehler(
             "Das Programm 'tesseract' ist nicht installiert. Ohne es kann ein "
-            "PDF mit beschaedigter Textebene nicht zuverlaessig gelesen werden "
+            "PDF mit beschädigter Textebene nicht zuverlässig gelesen werden "
             "(apt install tesseract-ocr tesseract-ocr-deu)."
         )
 
@@ -821,7 +821,7 @@ def formular_auswerten(pfad: Path, quelle="auto", seiten_wahl=None,
                        mit_boilerplate=False):
     seiten, benutzte_quelle, gesamt = _pdf_seiten_woerter(pfad, quelle, seiten_wahl)
     if not seiten:
-        raise FormularFehler("Aus dem PDF liess sich keine einzige Seite lesen.")
+        raise FormularFehler("Aus dem PDF ließ sich keine einzige Seite lesen.")
 
     seiten_zeilen, hoehen, breiten, nummern = [], [], [], []
     for woerter, breite, hoehe, nr in seiten:

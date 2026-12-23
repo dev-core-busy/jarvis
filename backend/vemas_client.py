@@ -143,10 +143,10 @@ def _pfad_sauber(pfad: str) -> str:
     if not p:
         raise VemasError(0, "Kein Pfad angegeben.")
     if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", p):
-        raise VemasError(0, "Vollstaendige URLs sind nicht erlaubt – gib nur den "
+        raise VemasError(0, "Vollständige URLs sind nicht erlaubt – gib nur den "
                             "Pfad relativ zur Basis-URL an (z.B. 'projekte').")
     if p.startswith("//"):
-        raise VemasError(0, "Ein Pfad darf nicht mit '//' beginnen (das waere ein "
+        raise VemasError(0, "Ein Pfad darf nicht mit '//' beginnen (das wäre ein "
                             "anderer Server).")
     if any(teil == ".." for teil in p.replace("\\", "/").split("/")):
         raise VemasError(0, "'..' ist im Pfad nicht erlaubt.")
@@ -276,7 +276,7 @@ class VemasClient:
     def _login_token(self) -> str:
         """Token ueber den Anmelde-Endpunkt holen (mit Zwischenspeicher)."""
         if not self.login_path:
-            raise VemasError(0, "Anmeldeart 'login' ist gewaehlt, aber kein "
+            raise VemasError(0, "Anmeldeart 'login' ist gewählt, aber kein "
                                 "Anmelde-Pfad hinterlegt (Feld 'login_path', "
                                 "z.B. 'auth/login').")
         if not self.user:
@@ -301,7 +301,7 @@ class VemasClient:
             # Als ANMELDEFEHLER kenntlich (Status bleibt erhalten) – nur so
             # zaehlt der Aussetzer richtig.
             fehler = VemasError(r.status_code,
-                                "Anmeldung abgelehnt (HTTP %s). Benutzer/Kennwort pruefen."
+                                "Anmeldung abgelehnt (HTTP %s). Benutzer/Kennwort prüfen."
                                 % r.status_code)
             self._wache_ergebnis(fehler)
             raise fehler
@@ -409,7 +409,7 @@ class VemasClient:
             if "html" in kopf or (r.text or "").lstrip()[:1] == "<":
                 raise VemasError(0, "Der Server hat HTML statt JSON geliefert – "
                                     "vermutlich eine Anmeldeseite. Basis-URL und "
-                                    "Anmeldeart pruefen.") from None
+                                    "Anmeldeart prüfen.") from None
             raise VemasError(0, "Antwort ist kein JSON (Content-Type: %s)."
                              % (kopf or "unbekannt")) from None
         return daten if isinstance(daten, (dict, list)) else {}
@@ -597,7 +597,7 @@ class VemasClient:
                 continue
             n = len(self.zeilen_aus(daten))
             return {"ok": True, "pfad": p or "/",
-                    "detail": "Antwort von '%s' (%d Datensatz/Datensaetze)"
+                    "detail": "Antwort von '%s' (%d Datensatz/Datensätze)"
                               % (p or "/", n),
                     "zeilen": n}
         raise letzter or VemasError(0, "Keine Antwort von der Basis-URL.")
@@ -614,10 +614,10 @@ def reporting_hinweis(base: str) -> list[dict]:
          "hinweis": "Daten abrufen → Web → '%s/<ressource>' (JSON). "
                     "Authentifizierung wie im Reiter hinterlegt." % b},
         {"id": "excel", "name": "Excel (Power Query)",
-         "hinweis": "Daten → Aus dem Web → '%s/<ressource>'; anschliessend "
+         "hinweis": "Daten → Aus dem Web → '%s/<ressource>'; anschließend "
                     "'In Tabelle konvertieren'." % b},
         {"id": "tableau", "name": "Tableau",
-         "hinweis": "Web Data Connector bzw. JSON-Datei ueber '%s/<ressource>'." % b},
+         "hinweis": "Web Data Connector bzw. JSON-Datei über '%s/<ressource>'." % b},
         {"id": "qlik", "name": "Qlik",
          "hinweis": "REST-Connector auf '%s/<ressource>'." % b},
     ]

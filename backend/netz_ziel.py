@@ -107,11 +107,11 @@ def ziel_pruefen(host: str, eigene: set[str] | None = None) -> list[str]:
 
     Wirft ``ZielFehler``, sobald EINE Adresse gesperrt ist."""
     if not host:
-        raise ZielFehler("Die Adresse enthaelt keinen Servernamen.")
+        raise ZielFehler("Die Adresse enthält keinen Servernamen.")
     try:
         infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
     except Exception as e:  # noqa: BLE001
-        raise ZielFehler("Der Servername '%s' ist nicht aufloesbar (%s)." % (host, e))
+        raise ZielFehler("Der Servername '%s' ist nicht auflösbar (%s)." % (host, e))
     if eigene is None:
         eigene = eigene_adressen()
     adressen: list[str] = []
@@ -120,14 +120,14 @@ def ziel_pruefen(host: str, eigene: set[str] | None = None) -> list[str]:
         grund = adresse_sperrgrund(adr, eigene)
         if grund == "eigen":
             raise ZielFehler("Diese Adresse ist der Jarvis-Server selbst (%s). Es lassen "
-                             "sich nur fremde, oeffentliche Seiten holen." % adr)
+                             "sich nur fremde, öffentliche Seiten holen." % adr)
         if grund:
             raise ZielFehler("Diese Adresse zeigt in das interne Netz (%s). Es lassen "
-                             "sich nur oeffentliche Seiten holen." % adr)
+                             "sich nur öffentliche Seiten holen." % adr)
         if adr not in adressen:
             adressen.append(adr)
     if not adressen:
-        raise ZielFehler("Der Servername '%s' ist nicht aufloesbar." % host)
+        raise ZielFehler("Der Servername '%s' ist nicht auflösbar." % host)
     return adressen
 
 

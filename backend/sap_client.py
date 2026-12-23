@@ -228,7 +228,7 @@ def assert_read_only_sql(sql: str) -> str:
     words = set(w.upper() for w in re.findall(r"[A-Za-z_]+", scrubbed))
     bad = words & _SQL_FORBIDDEN
     if bad:
-        raise SapError(0, "Verbotenes Schluesselwort in Read-Only-Modus: %s"
+        raise SapError(0, "Verbotenes Schlüsselwort in Read-Only-Modus: %s"
                        % ", ".join(sorted(bad)))
     return core
 
@@ -410,12 +410,12 @@ class _ODataClient:
         if re.match(r"[a-z][a-z0-9+.\-]*://", path, re.I):
             raise SapError(0, "Als Service ist nur ein Pfad unter der Basis-URL erlaubt "
                               "(z. B. sap/API_SALES_ORDER_SRV oder v4:…), keine "
-                              "vollstaendige Adresse.")
+                              "vollständige Adresse.")
         if path.lower().startswith(V4_PRAEFIX):
             v4 = self.v4_base
             if not v4:
                 raise SapError(0, "OData-V4-Dienst, aber die Basis-URL endet nicht auf "
-                                  "\"/odata\" – die V4-Wurzel (…/odata4) laesst sich daraus "
+                                  "\"/odata\" – die V4-Wurzel (…/odata4) lässt sich daraus "
                                   "nicht ableiten.")
             return v4 + "/" + path[len(V4_PRAEFIX):].strip().lstrip("/")
         return self.base + "/" + path.lstrip("/")
@@ -712,7 +712,7 @@ class _ODataClient:
         v4 = self.v4_base
         if not v4:
             raise SapError(0, "Die Basis-URL endet nicht auf \"/odata\" – die V4-Wurzel "
-                              "(…/odata4) laesst sich daraus nicht ableiten.")
+                              "(…/odata4) lässt sich daraus nicht ableiten.")
         wurzel = urlsplit(v4).path.rstrip("/")
         katalog = v4 + "/" + KATALOG_V4_PFAD
         grenze = max(1, min(int(limit or KATALOG_ZAEHL_MAX), KATALOG_ZAEHL_MAX))
@@ -841,7 +841,7 @@ class _HanaClient:
         if not self.erlaubt:
             return HANA_GESPERRT_TEXT
         if not self.eingerichtet:
-            return ("HANA-SQL ist fuer diesen SAP-Zugang nicht eingerichtet "
+            return ("HANA-SQL ist für diesen SAP-Zugang nicht eingerichtet "
                     "(kein HANA-Host/-Benutzer hinterlegt).")
         return ""
 
@@ -855,7 +855,7 @@ class _HanaClient:
             from hdbcli import dbapi
         except ImportError:
             raise SapError(0, "hdbcli ist nicht installiert. Bitte den SAP-Skill "
-                              "(neu) aktivieren, damit die Abhaengigkeit installiert wird.")
+                              "(neu) aktivieren, damit die Abhängigkeit installiert wird.")
         # `sslTrustStore` nimmt das Zertifikat als PEM entgegen (OpenSSL-Provider,
         # Standard unter Linux). Nur mitgeben, wenn wirklich ein Anker gilt –
         # ein leerer Wert wuerde die Vorgabe des Treibers ueberschreiben.

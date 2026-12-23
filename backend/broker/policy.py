@@ -72,7 +72,7 @@ def _load() -> dict:
     except Exception as e:  # noqa: BLE001
         raise PolicyUnlesbar(str(e)[:200]) from e
     if not (isinstance(data, dict) and isinstance(data.get("ops"), dict)):
-        raise PolicyUnlesbar("kein gueltiger Aufbau")
+        raise PolicyUnlesbar("kein gültiger Aufbau")
     return data
 
 

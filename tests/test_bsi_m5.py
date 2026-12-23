@@ -131,7 +131,7 @@ KAPUTT.write_text("das-ist-kein-schluessel")
 os.environ["JARVIS_GEHEIMNIS_DATEI"] = str(KAPUTT)
 T._zuruecksetzen_fuer_test()
 check("⚠ ein kaputter Hauptschluessel gilt als KEINER (und sagt warum)",
-      T.hauptfernet() is None and "kein gueltiger" in T.status()["fehler"], T.status())
+      T.hauptfernet() is None and "kein gültiger" in T.status()["fehler"], T.status())
 os.environ["JARVIS_GEHEIMNIS_DATEI"] = str(TMP / "fehlt.key")
 T._zuruecksetzen_fuer_test()
 check("ohne Datei: kein Hauptschluessel, kein Fehler", T.hauptfernet() is None and not T.status()["fehler"])
@@ -177,7 +177,7 @@ try:
 except T.TresorFehler as e:
     geworfen = str(e)
 check("⚠ verpackt + kein Hauptschluessel: sprechender Fehler (nennt das FEHLEN)",
-      "fehlt" in geworfen and "Hauptschluessel" in geworfen, geworfen)
+      "fehlt" in geworfen and "Hauptschlüssel" in geworfen, geworfen)
 check("⚠⚠ … und die Datei wird NICHT durch einen neuen Schluessel ersetzt",
       kd.read_bytes() == vorher)
 mit_haupt(KAPUTT)

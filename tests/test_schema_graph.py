@@ -724,7 +724,7 @@ _alt_max = P.YAML_MAX
 P.YAML_MAX = 10
 e = P.datei_zerlegen(str(Y / "objekte" / "CTS_TABLE_A_LLLND_LAND.yaml"))
 P.YAML_MAX = _alt_max
-check("Zu grosse YAML-Datei: Fehler mit Grund statt Speicherlast", not e["ok"] and "groesser" in e["fehler"], e)
+check("Zu grosse YAML-Datei: Fehler mit Grund statt Speicherlast", not e["ok"] and "größer" in e["fehler"], e)
 
 # Begleitdokument (erfunden): ein Fachbegriff, den KEIN Bezeichner traegt
 (Y / "Konventionen.md").write_text("""# Konventionen der Contoso

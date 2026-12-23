@@ -307,7 +307,7 @@ async def geraet_status(benutzer: str) -> dict:
     if time.time() > vorgang["ablauf"]:
         _laeuft.pop(k, None)
         return {"status": "expired",
-                "message": "Die Geraete-Anmeldung ist abgelaufen. Bitte neu starten."}
+                "message": "Die Geräte-Anmeldung ist abgelaufen. Bitte neu starten."}
     # Microsoft weist zu haeufiges Fragen mit slow_down ab; den Takt einhalten.
     if time.time() < vorgang["naechster"]:
         return {"status": "pending"}
@@ -338,7 +338,7 @@ async def geraet_status(benutzer: str) -> dict:
     _laeuft.pop(k, None)
     if fehler in ("expired_token", "code_expired"):
         return {"status": "expired",
-                "message": "Die Geraete-Anmeldung ist abgelaufen. Bitte neu starten."}
+                "message": "Die Geräte-Anmeldung ist abgelaufen. Bitte neu starten."}
     return {"status": "error",
             "message": str(d.get("error_description") or fehler
                            or f"HTTP {r.status_code}")}
@@ -408,7 +408,7 @@ async def _zugriffstoken(benutzer: str) -> str:
         # "nicht verbunden" zeigt statt bei jeder Frage denselben Fehler.
         trennen(benutzer)
         raise CopilotFehler(
-            "Die Verbindung zu Microsoft 365 Copilot ist nicht mehr gueltig "
+            "Die Verbindung zu Microsoft 365 Copilot ist nicht mehr gültig "
             "(" + _fehlertext(r, "Token-Auffrischung") + "). Bitte neu verbinden.",
             "nicht_verbunden")
     _speichere_token(benutzer, r.json() or {})
@@ -459,7 +459,7 @@ async def recherche(benutzer: str, frage: str, web: bool = True) -> dict:
             raise CopilotFehler(
                 "Microsoft hat keine Unterhaltungs-Kennung geliefert "
                 "(die Chat API steht unter /beta, ihre Antwortform kann sich "
-                "aendern).", "antwortform")
+                "ändern).", "antwortform")
 
         r = await c.post(
             f"{GRAPH}/copilot/conversations/{conv}/chat",
@@ -496,14 +496,14 @@ def _hinweis_zu(r: httpx.Response, text: str) -> str:
     teurer als einer, der schweigt).
     """
     if r.status_code == 403:
-        return (text + " – haeufigste Ursache: dieses Konto hat keine "
+        return (text + " – häufigste Ursache: dieses Konto hat keine "
                 "Microsoft-365-Copilot-Lizenz (die Chat API ist nur mit "
-                "Add-on-Lizenz nutzbar). Zweite Moeglichkeit: die sieben "
+                "Add-on-Lizenz nutzbar). Zweite Möglichkeit: die sieben "
                 "Graph-Berechtigungen der Anwendung sind nicht freigegeben.")
     if r.status_code == 401:
         return text + " – die Verbindung neu herstellen (Einstellungen -> Copilot)."
     if r.status_code == 429:
-        return text + " – Microsoft drosselt gerade; spaeter erneut versuchen."
+        return text + " – Microsoft drosselt gerade; später erneut versuchen."
     if r.status_code == 404:
         return (text + " – die Chat API steht unter /beta und ist nicht in "
                 "jedem Mandanten freigeschaltet.")
@@ -551,5 +551,5 @@ def _antwort_lesen(d: dict, frage: str = "") -> dict:
         raise CopilotFehler(
             "Copilot hat keinen Text geliefert (Antwort ohne Nachricht). "
             "Die Chat API steht unter /beta, ihre Antwortform kann sich "
-            "aendern.", "antwortform")
+            "ändern.", "antwortform")
     return {"text": text, "quellen": quellen}

@@ -183,7 +183,7 @@ PROBEN = [
      "    if not isinstance(mp, str) or not _MOUNTPUNKT_RE.fullmatch(mp):\n",
      "    if not isinstance(mp, str) or not mp.startswith(\"/mnt/\") or \"..\" in mp:\n", K12),
     ("B Mountpunkt-Symlink nicht geprueft", OPS,
-     "        if _stat.S_ISLNK(st.st_mode):\n            return f\"Einhaengepunkt abgewiesen",
+     "        if _stat.S_ISLNK(st.st_mode):\n            return f\"Einhängepunkt abgewiesen",
      "        if False:\n            return f\"Einhaengepunkt abgewiesen", K12),
     ("B Zertifikat folgt wieder dem Link", "backend/broker/zert_kopie.py",
      "        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=efd)\n",

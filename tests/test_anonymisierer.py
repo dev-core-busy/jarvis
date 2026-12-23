@@ -1517,7 +1517,7 @@ def _hole_attrappe(url, ziel, groesse, sha256, melde=None):
     name = url.rsplit("/", 1)[-1]
     roh = _NETZ.get(name, b"")
     if hashlib.sha256(roh).hexdigest() != sha256 or len(roh) != groesse:
-        raise ValueError("Pruefsumme passt nicht")
+        raise ValueError("Prüfsumme passt nicht")
     Path(ziel).write_bytes(roh)
 
 

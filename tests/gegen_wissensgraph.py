@@ -244,7 +244,7 @@ PROBEN = [
      '        pref = manifest_form(ordner).rstrip("/") + "/"\n        knoten = [k for k in knoten if _im_ordner',
      '        pref = manifest_form(ordner).rstrip("/")\n        knoten = [k for k in knoten if _im_ordner', API),
     ("Entscheidung: Kreis wird nicht abgewiesen", WG,
-     '        if _aufloesen(b, d["zusammen"]) == a:\n            raise ValueError("Das Ziel ist bereits in die Quelle zusammengefuehrt")\n',
+     '        if _aufloesen(b, d["zusammen"]) == a:\n            raise ValueError("Das Ziel ist bereits in die Quelle zusammengeführt")\n',
      '', API),
     ("Entscheidung: Trennen nimmt die Zusammenfuehrung nicht zurueck", WG,
      '        for x in zurueck:\n            d["zusammen"].pop(x, None)\n', '', API),

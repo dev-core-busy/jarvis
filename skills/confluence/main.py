@@ -61,13 +61,13 @@ async def _to_thread(fn, *a, **kw):
 
 def _fmt_err(e: ConfluenceError) -> str:
     if e.status in (401, 403):
-        return "❌ Authentifizierung fehlgeschlagen (HTTP %s). Benutzer/API-Token pruefen." % e.status
+        return "❌ Authentifizierung fehlgeschlagen (HTTP %s). Benutzer/API-Token prüfen." % e.status
     if e.status == 404:
         # Confluence antwortet auch bei fehlender LESEBERECHTIGUNG mit 404 –
         # "nicht gefunden" allein schickt die Suche zur falschen Ursache.
         return ("❌ Nicht gefunden (HTTP 404): existiert nicht ODER der verwendete "
                 "Confluence-Zugang darf es nicht lesen – Confluence unterscheidet das "
-                "nicht. ID/Schluessel/Titel pruefen (Cloud-URL meist mit /wiki).")
+                "nicht. ID/Schlüssel/Titel prüfen (Cloud-URL meist mit /wiki).")
     if e.status == 0:
         return "❌ %s" % e
     return "❌ Confluence-Fehler (HTTP %s): %s" % (e.status, e)
@@ -107,15 +107,15 @@ def _zugang_kopf(c) -> str:
     benutzer = str(z.get("benutzer") or "")
     person = bool(benutzer) and ":" not in benutzer
     if z["quelle"] == "persoenlich":
-        return ("ℹ Confluence-Zugang: persoenlicher Zugang von '%s' – Ergebnisse zeigen "
+        return ("ℹ Confluence-Zugang: persönlicher Zugang von '%s' – Ergebnisse zeigen "
                 "SEINE Rechte." % benutzer)
     if not person:
         return "ℹ Confluence-Zugang: gemeinsamer Zugang."
     grund = str(z.get("hinweis") or "").strip()
     return ("ℹ Confluence-Zugang: GEMEINSAMER Zugang, nicht der von '%s'.%s Ergebnisse "
             "zeigen die Rechte des gemeinsamen Zugangs – was hier fehlt oder gesperrt "
-            "ist, kann der Benutzer mit eigener Confluence-Anmeldung (persoenlicher "
-            "Token) womoeglich sehen." % (benutzer, (" Grund: " + grund) if grund else ""))
+            "ist, kann der Benutzer mit eigener Confluence-Anmeldung (persönlicher "
+            "Token) womöglich sehen." % (benutzer, (" Grund: " + grund) if grund else ""))
 
 
 class _Base(BaseTool):
@@ -400,7 +400,7 @@ class ConfluenceListAttachmentsTool(_Base):
         except ConfluenceError as e:
             return _fmt_err(e)
         if not atts:
-            return "Keine Anhaenge an Seite %s." % page_id
+            return "Keine Anhänge an Seite %s." % page_id
         # Der Download-Link wird ABSICHTLICH nicht mehr ausgegeben: er ist ohne den
         # PAT nutzlos, und solange er dastand, hat das Modell zuverlaessig curl darauf
         # angesetzt – Ergebnis waren 0-Byte-Dateien ohne Fehlermeldung (2026-07-30).
@@ -414,7 +414,7 @@ class ConfluenceListAttachmentsTool(_Base):
             except (TypeError, ValueError):
                 size_txt = ""
             lines.append("- %s%s" % (a.get("title", "?"), size_txt))
-        return ("%d Anhang/Anhaenge:\n%s\n\nHerunterladen mit "
+        return ("%d Anhang/Anhänge:\n%s\n\nHerunterladen mit "
                 "confluence_download_attachment(page_id=\"%s\", filename=\"…\") – "
                 "ohne filename werden alle geladen." % (len(atts), "\n".join(lines), page_id))
 
@@ -456,7 +456,7 @@ class ConfluenceDownloadAttachmentTool(_Base):
                 return _fmt_err(e)
             names = [(a.get("title") or "") for a in atts if a.get("title")]
             if not names:
-                return "Keine Anhaenge an Seite %s." % page_id
+                return "Keine Anhänge an Seite %s." % page_id
 
         # Zielverzeichnis des LAUFS. Der Download passiert im Backend, gelesen
         # wird der Anhang aber meist per Shell IM Lauf – und dort ist /tmp

@@ -82,10 +82,10 @@ def schluessel_quelle(fn) -> None:
 def _key() -> bytes:
     if _schluessel is None:
         # fail-closed: ohne Schluessel gibt es keine Bindung, also kein Cookie-Weg
-        raise RuntimeError("sitzung_cookie: kein Schluessel")
+        raise RuntimeError("sitzung_cookie: kein Schlüssel")
     k = _schluessel()
     if not k:
-        raise RuntimeError("sitzung_cookie: leerer Schluessel")
+        raise RuntimeError("sitzung_cookie: leerer Schlüssel")
     return k.encode() if isinstance(k, str) else bytes(k)
 
 

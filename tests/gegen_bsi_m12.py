@@ -80,7 +80,7 @@ PROBEN = [
      "                        time.sleep(2)\n                        reader = MjpegStreamReader(self._source)\n"),
     # ── Standort-Sync ──
     ("Sync: ohne Zertifikat wieder ungepruefter Kontext", KS,
-     '        raise ValueError("Kein Zertifikat gebunden – Verbindung ohne Pruefung abgelehnt.")\n',
+     '        raise ValueError("Kein Zertifikat gebunden – Verbindung ohne Prüfung abgelehnt.")\n',
      '        return _ermittlungs_kontext()\n'),
     ("Verbindungstest schickt das Token ungeprueft", MA,
      "        with httpx.Client(verify=ks._ssl_kontext(zert), timeout=ks.HTTP_TIMEOUT,\n",

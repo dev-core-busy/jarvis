@@ -148,7 +148,7 @@ probe("kein Pfad im Hinweis", "backend/main.py",
 # 3b
 probe("Hinweis verschweigt, dass der Pfad zum Ansehen unnoetig ist",
       "backend/main.py",
-      "            f\"Zum blossen ANSEHEN brauchst du den Pfad nicht – das Bild liegt \"\n"
+      "            f\"Zum bloßen ANSEHEN brauchst du den Pfad nicht – das Bild liegt \"\n"
       "            f\"dir bereits vor.]\")",
       "            f\"Nutze ihn.]\")")
 # 4

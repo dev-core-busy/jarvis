@@ -439,11 +439,11 @@ def max_results_cap() -> int:
 def fmt_err(e: "JiraError") -> str:
     """Einheitliche, nutzerfreundliche Fehlermeldung fuer Tool-Ausgaben."""
     if e.status in (401, 403):
-        return "❌ Authentifizierung fehlgeschlagen (HTTP %s). API-Token pruefen." % e.status
+        return "❌ Authentifizierung fehlgeschlagen (HTTP %s). API-Token prüfen." % e.status
     if e.status == 404:
-        return "❌ Nicht gefunden (HTTP 404). Issue-Key/Projekt pruefen."
+        return "❌ Nicht gefunden (HTTP 404). Issue-Key/Projekt prüfen."
     if e.status == 400:
-        return "❌ Ungueltige Anfrage (HTTP 400) – evtl. fehlerhafte JQL: %s" % e
+        return "❌ Ungültige Anfrage (HTTP 400) – evtl. fehlerhafte JQL: %s" % e
     if e.status == 0:
         return "❌ %s" % e
     return "❌ Jira-Fehler (HTTP %s): %s" % (e.status, e)

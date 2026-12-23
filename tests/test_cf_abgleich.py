@@ -242,7 +242,7 @@ r = lauf(C)
 check("⚠ kein einziger Inhaltsabruf", C.page_rufe == [], str(C.page_rufe))
 check("aber die Seitenlisten wurden gelesen (sonst waere nichts erkennbar)",
       sorted(set(C.listen_rufe)) == ["CTDP", "OPS"], str(C.listen_rufe))
-check("Grund: nichts geaendert", r.get("grund") == "nichts geaendert", str(r))
+check("Grund: nichts geaendert", r.get("grund") == "nichts geändert", str(r))
 check("keine Datei neu geschrieben (mtime gleich)",
       all((SAND / f).stat().st_mtime_ns == m for f, m in mt.items()))
 

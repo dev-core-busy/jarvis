@@ -1155,7 +1155,7 @@ def authorize_shell(cmd: str) -> tuple[bool, str, str]:
         if treffer.startswith("/"):
             hinweis = ("Lesende Suchen laufen im Arbeitsverzeichnis; die "
                        "Wissensdatenbank durchsuchst du mit knowledge_search. "
-                       "Eine Wissensdatei fuer die Shell legst du mit "
+                       "Eine Wissensdatei für die Shell legst du mit "
                        "filesystem copy als Arbeitskopie nach /tmp.")
         else:
             hinweis = "Diese Datei ist unabhängig vom Ort gesperrt."

@@ -221,7 +221,7 @@ def _read_table(path: Path, sheet=None, header_row: int = 1):
             from openpyxl import load_workbook
         except Exception as e:  # noqa: BLE001
             raise RuntimeError(
-                f"Excel-Dateien brauchen openpyxl (nicht verfuegbar: {e}). "
+                f"Excel-Dateien brauchen openpyxl (nicht verfügbar: {e}). "
                 "Speichere die Tabelle als CSV oder lies sie per shell_execute."
             ) from e
         wb = load_workbook(filename=str(path), read_only=True, data_only=True)
@@ -247,7 +247,7 @@ def _read_table(path: Path, sheet=None, header_row: int = 1):
 
     rows = [r for r in rows if r and any(c is not None and str(c).strip() != "" for c in r)]
     if not rows:
-        raise RuntimeError("Die Datei enthaelt keine Daten.")
+        raise RuntimeError("Die Datei enthält keine Daten.")
     hr = max(1, int(header_row or 1))
     if hr > len(rows):
         raise RuntimeError(f"header_row={hr} liegt hinter dem Dateiende ({len(rows)} Zeilen).")
@@ -350,7 +350,7 @@ def _series_from_source(src: dict):
             )
         vi.append((header[i], i))
     if len(vi) > MAX_SERIES:
-        raise _Korrigierbar(f"Hoechstens {MAX_SERIES} Wertespalten – angefragt: {len(vi)}.")
+        raise _Korrigierbar(f"Höchstens {MAX_SERIES} Wertespalten – angefragt: {len(vi)}.")
 
     how = str(src.get("aggregate") or "none").lower()
     if how not in AGGREGATES:
@@ -535,7 +535,7 @@ class CreateChartTool(BaseTool):
             if not isinstance(series, list):
                 raise _Korrigierbar("'series' muss eine Liste von {label, data} sein.")
             if len(series) > MAX_SERIES:
-                raise _Korrigierbar(f"Hoechstens {MAX_SERIES} Datenreihen (uebergeben: {len(series)}).")
+                raise _Korrigierbar(f"Höchstens {MAX_SERIES} Datenreihen (übergeben: {len(series)}).")
 
         # Datenreihen pruefen und Zahlen normieren
         sauber = []
@@ -559,12 +559,12 @@ class CreateChartTool(BaseTool):
                         raise _Korrigierbar(
                             f"{typ} braucht Punktpaare: data[{k - 1}] der Reihe {i} muss "
                             "{\"x\": Zahl, \"y\": Zahl} sein"
-                            + (" (bei bubble zusaetzlich \"r\")." if typ == "bubble" else ".")
+                            + (" (bei bubble zusätzlich \"r\")." if typ == "bubble" else ".")
                         )
                     x, y = parse_number(p.get("x")), parse_number(p.get("y"))
                     if x is None or y is None:
                         raise _Korrigierbar(
-                            f"data[{k - 1}] der Reihe {i}: x und y muessen Zahlen sein."
+                            f"data[{k - 1}] der Reihe {i}: x und y müssen Zahlen sein."
                         )
                     punkt = {"x": x, "y": y}
                     if typ == "bubble":
@@ -577,8 +577,8 @@ class CreateChartTool(BaseTool):
                 werte = [parse_number(v) for v in daten]
                 if all(v is None for v in werte):
                     raise _Korrigierbar(
-                        f"Datenreihe {i} enthaelt keine Zahl – 'data' braucht Zahlenwerte "
-                        "(Texte wie \"k.A.\" bitte als null uebergeben)."
+                        f"Datenreihe {i} enthält keine Zahl – 'data' braucht Zahlenwerte "
+                        "(Texte wie \"k.A.\" bitte als null übergeben)."
                     )
                 sauber.append({"label": str(s.get("label") or f"Reihe {i}")[:MAX_LABEL_LEN],
                                "data": werte})
@@ -691,9 +691,9 @@ class CreateChartTool(BaseTool):
         return (
             f"DIAGRAMM_ERSTELLT ({info}).\n\n"
             "Gib in deiner finalen Antwort GENAU EINE eigene Zeile mit diesem Marker aus "
-            "(unveraendert, ohne Codeblock, ohne Anfuehrungszeichen) – daraus entsteht das "
+            "(unverändert, ohne Codeblock, ohne Anführungszeichen) – daraus entsteht das "
             "Diagramm:\n\n"
             f"[[JARVIS_CHART:{token}]]\n\n"
-            "Schreibe die Zahlen NICHT zusaetzlich in die Antwort; ein kurzer Satz zur "
-            "Aussage des Diagramms genuegt."
+            "Schreibe die Zahlen NICHT zusätzlich in die Antwort; ein kurzer Satz zur "
+            "Aussage des Diagramms genügt."
         )

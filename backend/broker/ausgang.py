@@ -336,7 +336,7 @@ def pruefen(text) -> dict:
     """Neuen Text an einer Wegwerf-Kopie durch ``--zeigen`` schicken."""
     text = _normieren(text)
     if text is None:
-        return {"ok": False, "meldung": f"Konfiguration unbrauchbar (hoechstens {MAX_ZEILEN} Zeilen, {MAX_ZEICHEN} Zeichen)."}
+        return {"ok": False, "meldung": f"Konfiguration unbrauchbar (höchstens {MAX_ZEILEN} Zeilen, {MAX_ZEICHEN} Zeichen)."}
     with tempfile.TemporaryDirectory(prefix="jarvis-ausgang-") as d:
         probe = Path(d) / "ausgang.conf"
         _schreiben(probe, text)

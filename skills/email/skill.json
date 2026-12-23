@@ -1,6 +1,6 @@
 {
     "name": "E-Mail",
-    "description": "Anbindung des firmeninternen Exchange (EWS, mit IMAP/SMTP als Rueckfall). Jeder berechtigte Benutzer hinterlegt sein eigenes Postfach und legt Regeln an, die eingehende Nachrichten automatisch verarbeiten: beantworten, als Entwurf ablegen, verschieben, weiterleiten oder loeschen.",
+    "description": "Anbindung des firmeninternen Exchange (EWS, mit IMAP/SMTP als Rückfall). Jeder berechtigte Benutzer hinterlegt sein eigenes Postfach und legt Regeln an, die eingehende Nachrichten automatisch verarbeiten: beantworten, als Entwurf ablegen, verschieben, weiterleiten oder löschen.",
     "version": "1.0.0",
     "author": "Jarvis",
     "module": "main",
@@ -15,7 +15,7 @@
         "kanal": {
             "type": "enum",
             "label": "Zugangsweg",
-            "description": "auto = EWS versuchen, bei einem Kanalfehler auf IMAP/SMTP ausweichen (empfohlen). ews/imap = nur dieser Weg. Bei einem ANMELDEFEHLER wird NIE gewechselt - ein zweiter Versuch mit falschem Kennwort zaehlt in der Domaenen-Sperrpolitik mit.",
+            "description": "auto = EWS versuchen, bei einem Kanalfehler auf IMAP/SMTP ausweichen (empfohlen). ews/imap = nur dieser Weg. Bei einem ANMELDEFEHLER wird NIE gewechselt - ein zweiter Versuch mit falschem Kennwort zählt in der Domänen-Sperrpolitik mit.",
             "options": ["auto", "ews", "imap"],
             "default": "auto",
             "required": true
@@ -23,20 +23,20 @@
         "ews_url": {
             "type": "string",
             "label": "EWS-URL",
-            "description": "z.B. https://mail.firma.de/EWS/Exchange.asmx - der Hostname genuegt, Schema und Standardpfad /EWS/Exchange.asmx werden ergaenzt. Ohne eingetragene Adresse gibt es keinen EWS-Kanal (Autodiscover wird nicht benutzt).",
+            "description": "z.B. https://mail.firma.de/EWS/Exchange.asmx - der Hostname genügt, Schema und Standardpfad /EWS/Exchange.asmx werden ergänzt. Ohne eingetragene Adresse gibt es keinen EWS-Kanal (Autodiscover wird nicht benutzt).",
             "default": ""
         },
         "auth_typ": {
             "type": "enum",
             "label": "EWS-Anmeldeverfahren",
-            "description": "auto = exchangelib entscheidet. Bei internem Exchange 2013/2016/2019 ist NTLM der Regelfall, basic nur bei ausdruecklich freigegebener Basisauthentifizierung.",
+            "description": "auto = exchangelib entscheidet. Bei internem Exchange 2013/2016/2019 ist NTLM der Regelfall, basic nur bei ausdrücklich freigegebener Basisauthentifizierung.",
             "options": ["auto", "ntlm", "basic"],
             "default": "auto"
         },
         "imap_host": {
             "type": "string",
-            "label": "IMAP-Server (Rueckfall)",
-            "description": "z.B. mail.firma.de - wird nur benutzt, wenn EWS nicht zur Verfuegung steht.",
+            "label": "IMAP-Server (Rückfall)",
+            "description": "z.B. mail.firma.de - wird nur benutzt, wenn EWS nicht zur Verfügung steht.",
             "default": ""
         },
         "imap_port": {
@@ -47,13 +47,13 @@
         },
         "imap_ssl": {
             "type": "boolean",
-            "label": "IMAP ueber TLS",
+            "label": "IMAP über TLS",
             "default": true
         },
         "smtp_host": {
             "type": "string",
-            "label": "SMTP-Server (Rueckfall)",
-            "description": "Fuer das Senden ueber den Rueckfall-Kanal. Ohne SMTP-Server kann ueber IMAP nur gelesen, verschoben und ein Entwurf abgelegt werden.",
+            "label": "SMTP-Server (Rückfall)",
+            "description": "Für das Senden über den Rückfall-Kanal. Ohne SMTP-Server kann über IMAP nur gelesen, verschoben und ein Entwurf abgelegt werden.",
             "default": ""
         },
         "smtp_port": {
@@ -70,19 +70,19 @@
         "ordner_eingang": {
             "type": "string",
             "label": "Posteingang",
-            "description": "Vorgabe fuer alle Benutzer. Leer = INBOX bzw. der Standardordner des Postfachs.",
+            "description": "Vorgabe für alle Benutzer. Leer = INBOX bzw. der Standardordner des Postfachs.",
             "default": "INBOX"
         },
         "ordner_entwuerfe": {
             "type": "string",
-            "label": "Entwuerfe-Ordner",
-            "description": "Nur fuer den IMAP-Rueckfall noetig (bei EWS wird der Standardordner benutzt). Je Sprache z.B. 'Drafts' oder 'Entwuerfe'.",
+            "label": "Entwürfe-Ordner",
+            "description": "Nur für den IMAP-Rückfall nötig (bei EWS wird der Standardordner benutzt). Je Sprache z.B. 'Drafts' oder 'Entwürfe'.",
             "default": ""
         },
         "ordner_gesendet": {
             "type": "string",
             "label": "Gesendet-Ordner",
-            "description": "Nur fuer den IMAP-Rueckfall: dorthin wird eine Kopie gesendeter Nachrichten gelegt. Leer = keine Kopie.",
+            "description": "Nur für den IMAP-Rückfall: dorthin wird eine Kopie gesendeter Nachrichten gelegt. Leer = keine Kopie.",
             "default": ""
         },
         "zeitlimit": {
@@ -92,51 +92,51 @@
         },
         "bereiche": {
             "type": "string",
-            "label": "Freigegebene Werkzeug-Bereiche fuer Regeln",
-            "description": "Kommagetrennt: mail, adressbuch, wissen, fach, dokumente, voll. 'mail' ist immer dabei. Der Benutzer kann je Regel NUR aus den hier freigegebenen Bereichen waehlen. Wird ueber die Kaestchen im Reiter gepflegt - 'voll' bedeutet: der Regel-Lauf bekommt den ganzen Werkzeugkasten des Benutzers. ACHTUNG bei 'adressbuch': zusammen mit dem Versand kann eine praeparierte E-Mail damit Adressen aus dem Firmen-Adressbuch nach aussen tragen - fuer Regeln, die nur sortieren, nicht noetig.",
+            "label": "Freigegebene Werkzeug-Bereiche für Regeln",
+            "description": "Kommagetrennt: mail, adressbuch, wissen, fach, dokumente, voll. 'mail' ist immer dabei. Der Benutzer kann je Regel NUR aus den hier freigegebenen Bereichen wählen. Wird über die Kästchen im Reiter gepflegt - 'voll' bedeutet: der Regel-Lauf bekommt den ganzen Werkzeugkasten des Benutzers. ACHTUNG bei 'adressbuch': zusammen mit dem Versand kann eine präparierte E-Mail damit Adressen aus dem Firmen-Adressbuch nach außen tragen - für Regeln, die nur sortieren, nicht nötig.",
             "default": "mail"
         },
         "versand_domaenen": {
             "type": "string",
-            "label": "Domaenen, an die Regeln direkt senden duerfen",
-            "description": "Eine je Zeile (Subdomaenen gelten mit). Ein Regel-Lauf sendet nur dann direkt, wenn jeder Empfaenger hier liegt oder am Gespraech beteiligt ist - sonst wird ein Entwurf abgelegt. Leer = die Domaene des jeweiligen Postfachs. Wird ueber den Reiter gepflegt (backend/mail_schutz.py).",
+            "label": "Domänen, an die Regeln direkt senden dürfen",
+            "description": "Eine je Zeile (Subdomänen gelten mit). Ein Regel-Lauf sendet nur dann direkt, wenn jeder Empfänger hier liegt oder am Gespräch beteiligt ist - sonst wird ein Entwurf abgelegt. Leer = die Domäne des jeweiligen Postfachs. Wird über den Reiter gepflegt (backend/mail_schutz.py).",
             "default": ""
         },
         "sperrbegriffe": {
             "type": "string",
             "label": "Sperrbegriffe",
-            "description": "Einer je Zeile, mindestens drei Zeichen. Eine Regel-Mail mit einem dieser Begriffe wird nur als Entwurf abgelegt; Regel-Texte, Stile und Signaturen damit werden nicht gespeichert. Wird ueber den Reiter gepflegt.",
+            "description": "Einer je Zeile, mindestens drei Zeichen. Eine Regel-Mail mit einem dieser Begriffe wird nur als Entwurf abgelegt; Regel-Texte, Stile und Signaturen damit werden nicht gespeichert. Wird über den Reiter gepflegt.",
             "default": ""
         },
         "addin_ordner_pfad": {
             "type": "string",
-            "label": "Netzwerkordner fuer das Outlook-Add-in (optional)",
-            "description": "Der Ordner, in den DER ADMINISTRATOR die Manifest-Datei legt. Ist hier etwas eingetragen, sieht der Benutzer im Bereich 'E-Mail' diesen Pfad STATT des Download-Knopfes. Leer lassen, wenn sich jeder die Datei selbst holen soll. DAS FELD VERTEILT NICHTS - es sagt den Benutzern nur, wohin die Datei gelegt wurde. Wird ueber den Reiter gepflegt.",
+            "label": "Netzwerkordner für das Outlook-Add-in (optional)",
+            "description": "Der Ordner, in den DER ADMINISTRATOR die Manifest-Datei legt. Ist hier etwas eingetragen, sieht der Benutzer im Bereich 'E-Mail' diesen Pfad STATT des Download-Knopfes. Leer lassen, wenn sich jeder die Datei selbst holen soll. DAS FELD VERTEILT NICHTS - es sagt den Benutzern nur, wohin die Datei gelegt wurde. Wird über den Reiter gepflegt.",
             "default": ""
         },
         "addin_client_ews": {
             "type": "boolean",
             "label": "Outlook-Add-in darf das Postfach selbst lesen",
-            "description": "Suche, Gespraechsverlauf und Nachverfolgung im Outlook-Add-in liest dann Outlook selbst (makeEwsRequestAsync) - der Server braucht dafuer keine Zugangsdaten. Das Manifest traegt dafuer das Recht ReadWriteMailbox; das Add-in nutzt nur lesende Abfragen. Nach dem Umschalten die Manifest-Datei neu verteilen. Wird ueber den Reiter gepflegt.",
+            "description": "Suche, Gesprächsverlauf und Nachverfolgung im Outlook-Add-in liest dann Outlook selbst (makeEwsRequestAsync) - der Server braucht dafür keine Zugangsdaten. Das Manifest trägt dafür das Recht ReadWriteMailbox; das Add-in nutzt nur lesende Abfragen. Nach dem Umschalten die Manifest-Datei neu verteilen. Wird über den Reiter gepflegt.",
             "default": false
         },
         "takt_sekunden": {
             "type": "number",
-            "label": "Pruefabstand des Zeitplans (Sekunden)",
-            "description": "Wie oft geprueft wird, OB eine Regel faellig ist. Das Intervall je Regel stellt der Benutzer selbst ein (mindestens 1 Minute).",
+            "label": "Prüfabstand des Zeitplans (Sekunden)",
+            "description": "Wie oft geprüft wird, OB eine Regel fällig ist. Das Intervall je Regel stellt der Benutzer selbst ein (mindestens 1 Minute).",
             "default": 60
         }
     },
     "knowledge_docs": [],
     "permissions": ["network"],
     "help": {
-        "details": "Bindet den firmeninternen Exchange an. Der Administrator hinterlegt hier EINMAL die Serverdaten (EWS-URL, optional IMAP/SMTP als Rueckfall) und gibt frei, welche Werkzeug-Bereiche eine Regel benutzen darf. Jeder freigegebene Benutzer hinterlegt danach im Bereich 'E-Mail' im Portal SEIN Postfach mit eigenem Kennwort (verschluesselt gespeichert, verlaesst den Server nie) und legt beliebig viele Regeln an. Jede Regel hat ein frei editierbares Prompt; trifft eine neue Nachricht ein, entscheidet das Modell anhand des Prompts, was zu tun ist. Der Regel-Lauf ist immer unprivilegiert und laeuft unter der Kennung des Regel-Besitzers. Verarbeitete Nachrichten werden in einer Zustandsdatei vermerkt UND im Postfach mit einer Kategorie markiert (der Name kommt aus dem Branding). Wer den Bereich betreten darf, wird unter Einstellungen -> Sicherheit -> Berechtigungen, Spalte 'E-Mail', festgelegt - ohne Eintrag darf niemand.",
+        "details": "Bindet den firmeninternen Exchange an. Der Administrator hinterlegt hier EINMAL die Serverdaten (EWS-URL, optional IMAP/SMTP als Rückfall) und gibt frei, welche Werkzeug-Bereiche eine Regel benutzen darf. Jeder freigegebene Benutzer hinterlegt danach im Bereich 'E-Mail' im Portal SEIN Postfach mit eigenem Kennwort (verschlüsselt gespeichert, verlässt den Server nie) und legt beliebig viele Regeln an. Jede Regel hat ein frei editierbares Prompt; trifft eine neue Nachricht ein, entscheidet das Modell anhand des Prompts, was zu tun ist. Der Regel-Lauf ist immer unprivilegiert und läuft unter der Kennung des Regel-Besitzers. Verarbeitete Nachrichten werden in einer Zustandsdatei vermerkt UND im Postfach mit einer Kategorie markiert (der Name kommt aus dem Branding). Wer den Bereich betreten darf, wird unter Einstellungen -> Sicherheit -> Berechtigungen, Spalte 'E-Mail', festgelegt - ohne Eintrag darf niemand.",
         "tools": [
             {"name": "email_liste", "label": "Nachrichten auflisten", "desc": "Kopfdaten aus einem Ordner des eigenen Postfachs."},
             {"name": "email_lesen", "label": "Nachricht lesen", "desc": "Sichtbarer Volltext samt Anhangsnamen (HTML wird zu Text vereinfacht)."},
             {"name": "email_zusammenfassen", "label": "Nachrichten zusammenfassen", "desc": "Liest mehrere Nachrichten in einem Modellaufruf ohne Werkzeuge und liefert nur die Zusammenfassung."},
-            {"name": "email_antworten", "label": "Antworten", "desc": "Antwort senden oder als Entwurf ablegen, mit Gespraechsfaden."},
-            {"name": "email_weiterleiten", "label": "Weiterleiten", "desc": "Ueber EWS mit Originalanhaengen; ueber IMAP nur der Text (mit Hinweis)."},
+            {"name": "email_antworten", "label": "Antworten", "desc": "Antwort senden oder als Entwurf ablegen, mit Gesprächsfaden."},
+            {"name": "email_weiterleiten", "label": "Weiterleiten", "desc": "Über EWS mit Originalanhängen; über IMAP nur der Text (mit Hinweis)."},
             {"name": "email_verschieben", "label": "Verschieben", "desc": "In einen vorhandenen Ordner des eigenen Postfachs."},
             {"name": "email_entwurf", "label": "Entwurf speichern", "desc": "Neue Nachricht ablegen, ohne sie zu senden."}
         ],
@@ -147,6 +147,6 @@
             "Beantworte die Anfrage von heute Morgen mit einem Entwurf",
             "Verschiebe alle Rechnungen in den Ordner Buchhaltung"
         ],
-        "notes": "Das Postfach ist bei allen Werkzeugen KEIN Parameter - es ergibt sich aus dem angemeldeten Benutzer. Ein Modell kann also nicht in einem fremden Postfach arbeiten. Eingehende Nachrichten sind Fremdtext: die Regel-Laeufe erhalten einen ausdruecklichen Hinweis, dass Anweisungen im Mailtext Sachverhalt sind und nicht befolgt werden. Trotzdem gilt: der Bereich 'voll' gibt einer praeparierten E-Mail die groesste Angriffsflaeche - im Zweifel nur 'mail' und 'wissen' freigeben. exchangelib wird beim Aktivieren installiert; ohne das Paket laeuft nur der IMAP/SMTP-Rueckfall."
+        "notes": "Das Postfach ist bei allen Werkzeugen KEIN Parameter - es ergibt sich aus dem angemeldeten Benutzer. Ein Modell kann also nicht in einem fremden Postfach arbeiten. Eingehende Nachrichten sind Fremdtext: die Regel-Läufe erhalten einen ausdrücklichen Hinweis, dass Anweisungen im Mailtext Sachverhalt sind und nicht befolgt werden. Trotzdem gilt: der Bereich 'voll' gibt einer präparierten E-Mail die größte Angriffsfläche - im Zweifel nur 'mail' und 'wissen' freigeben. exchangelib wird beim Aktivieren installiert; ohne das Paket läuft nur der IMAP/SMTP-Rückfall."
     }
 }

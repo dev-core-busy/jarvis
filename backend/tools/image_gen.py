@@ -207,7 +207,7 @@ class GenerateImageTool(BaseTool):
         except ImageGenNotSupported:
             return (
                 "HINWEIS_AN_NUTZER: Das aktuell aktive LLM-Profil kann keine Bilder generieren. "
-                "Teile dem Nutzer freundlich mit, dass dafuer ein bildfaehiges Profil aktiviert "
+                "Teile dem Nutzer freundlich mit, dass dafür ein bildfähiges Profil aktiviert "
                 "werden muss (z.B. ein Google-Gemini-Profil)."
             )
         except Exception as e:
@@ -251,6 +251,6 @@ class GenerateImageTool(BaseTool):
         # uebernehmen – alle Frontends rendern sie als Bild.
         return (
             "BILD_ERZEUGT. Gib in deiner finalen Antwort EXAKT die folgende Markdown-Bildreferenz "
-            "unveraendert aus (zusammen mit einem kurzen Satz), damit das Bild angezeigt wird:\n\n"
+            "unverändert aus (zusammen mit einem kurzen Satz), damit das Bild angezeigt wird:\n\n"
             f"![{prompt[:80]}]({url})" + zeile
         )

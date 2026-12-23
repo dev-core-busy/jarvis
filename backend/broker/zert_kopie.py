@@ -134,13 +134,13 @@ def _datei_lesen(dfd: int, name: str) -> bytes | None:
     except FileNotFoundError:
         return None
     except OSError as e:
-        raise ValueError(f"{name} laesst sich nicht sicher oeffnen ({e.strerror})") from e
+        raise ValueError(f"{name} lässt sich nicht sicher öffnen ({e.strerror})") from e
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
-            raise ValueError(f"{name} ist keine regulaere Datei")
+            raise ValueError(f"{name} ist keine reguläre Datei")
         if st.st_size > MAX_GROESSE:
-            raise ValueError(f"{name} ist zu gross")
+            raise ValueError(f"{name} ist zu groß")
         teile = []
         while True:
             b = os.read(fd, 65536)
@@ -179,7 +179,7 @@ def _ablegen(pfad: str, daten: bytes) -> None:
     dfd = os.open(ordner, os.O_RDONLY | os.O_DIRECTORY)
     try:
         if os.geteuid() == 0 and os.fstat(dfd).st_uid != 0:
-            raise ValueError(f"{ordner} gehoert nicht root")
+            raise ValueError(f"{ordner} gehört nicht root")
         tmp = f".{name}.{secrets.token_hex(6)}.neu"
         with _vermerkt(pfad):
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
@@ -240,7 +240,7 @@ def verwahren(certs_dir: str, ziel: str | None = None) -> str:
         return "gleich"
     _ablegen(ziel, schluessel)
     if _ablage_lesen(ziel) != schluessel:
-        raise OSError(f"{ziel} enthaelt nach dem Ablegen nicht den Schluessel")
+        raise OSError(f"{ziel} enthält nach dem Ablegen nicht den Schlüssel")
     return "uebernommen"
 
 
@@ -283,8 +283,8 @@ def waehlen(certs_dir: str, credential: str) -> tuple[str, str]:
     except (OSError, ValueError):
         return credential, ""
     if schluessel and zert and not passt(cred, zert) and passt(schluessel, zert):
-        return eigen, ("Schluessel in certs/ passt zum Zertifikat, der verwahrte nicht – "
-                       "bis zur Uebernahme beim naechsten Broker-Start gilt certs/")
+        return eigen, ("Schlüssel in certs/ passt zum Zertifikat, der verwahrte nicht – "
+                       "bis zur Übernahme beim nächsten Broker-Start gilt certs/")
     return credential, ""
 
 
@@ -295,7 +295,7 @@ def kopieren(domain: str, ziel_dir: str, uid: int, gid: int,
     Ist der Schluessel von root verwahrt, geht er an die Ablage statt nach
     ``certs/`` (ein dort liegender alter Schluessel wird entfernt)."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.\-]{0,252}", domain or ""):
-        raise ValueError("ungueltige Domain")
+        raise ValueError("ungültige Domain")
     quelle_dir = quelle_dir or os.path.join(LE_LIVE, domain)
     inhalte = {ziel: (_lesen(os.path.join(quelle_dir, quelle)), modus)
                for quelle, ziel, modus in DATEIEN}

@@ -145,7 +145,7 @@ alt = bs.MAX_BYTES
 bs.MAX_BYTES = 100
 ok, fehler, _ = bs.pruefen(PRUEF, "gross.ttf")
 bs.MAX_BYTES = alt
-pruefe(not ok and "zu gross" in fehler, "Groessengrenze greift", fehler)
+pruefe(not ok and "zu groß" in fehler, "Groessengrenze greift", fehler)
 ok, fehler, _ = bs.speichern(b"OTTO" + b"\x00" * 200, "kaputt.otf")
 pruefe(not ok and "keine lesbare Schrift" in fehler,
        "Datei mit Kennung, aber ohne Schriftinhalt abgewiesen", fehler)

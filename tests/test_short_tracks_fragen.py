@@ -329,11 +329,11 @@ st.referenz_ablegen(DID, U, False, "gross1.sql", lang)
 st.referenz_ablegen(DID, U, False, "gross2.sql", lang)
 teile_ref = run.referenz_teile(st.holen(DID), U)
 erwartet = max(run.REF_TEXT_MIN, run.REF_TEXT_MAX // 3)
-laengen = [len((t.get("text") or "").split("\n[… gekuerzt")[0]) for t in teile_ref
+laengen = [len((t.get("text") or "").split("\n[… gekürzt")[0]) for t in teile_ref
            if t.get("name", "").startswith("gross")]
 check(laengen and all(n <= erwartet for n in laengen),
       "grosse Referenzen werden je Datei auf das Budget gekuerzt", repr(laengen))
-check(all("gekuerzt" in (t.get("text") or "") for t in teile_ref
+check(all("gekürzt" in (t.get("text") or "") for t in teile_ref
           if t.get("name", "").startswith("gross")),
       "und die Kuerzung ist im Text benannt")
 st.referenz_loeschen(DID, U, False, "gross1.sql")

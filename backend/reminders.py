@@ -194,7 +194,7 @@ async def deliver(payload: dict) -> str:
     to = str((payload or {}).get("to", "")).strip()
     message = str((payload or {}).get("message", "")).strip()
     if not to or not message:
-        return "Fehler: Erinnerung ohne Empfaenger oder Text"
+        return "Fehler: Erinnerung ohne Empfänger oder Text"
     if channel == "whatsapp":
         return await asyncio.to_thread(_send_whatsapp, to, message)
     if channel == "telegram":

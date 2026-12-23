@@ -563,7 +563,7 @@ cve_apt._run = attrappe
 cve_apt._ARCH = "amd64"
 try:
     r = cve_apt.beheben(["foo; rm -rf /"], True)
-    check(r["ok"] is False and "Ungueltiger Paketname" in r["fehler"], "Namensmuster greift")
+    check(r["ok"] is False and "Ungültiger Paketname" in r["fehler"], "Namensmuster greift")
     r = cve_apt.beheben(["p%d" % i for i in range(cve_apt.MAX_PAKETE + 1)], True)
     check(r["ok"] is False, "zu viele Pakete werden abgelehnt")
     r = cve_apt.beheben("foo", True)

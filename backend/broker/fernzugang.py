@@ -115,7 +115,7 @@ def _konf_setzen(schluessel: str, wert: str) -> None:
     neu = f"{schluessel}={wert}"
     if (not re.fullmatch(r"[A-Z_][A-Z0-9_]*", str(schluessel))
             or len(neu.splitlines()) != 1 or "\x00" in neu):
-        raise ValueError("broker.conf: Wert fuer %s ist nicht einzeilig" % schluessel)
+        raise ValueError("broker.conf: Wert für %s ist nicht einzeilig" % schluessel)
     zeilen = _konf_text_zeilen()
     treffer = False
     for i, z in enumerate(zeilen):
@@ -394,7 +394,7 @@ def haertung(aktion: str, root_modus: str = "") -> dict:
     laeuft = _timer_aktiv(TIMER["haertung"])
     if aktion == "test":
         if root_modus not in _ROOT_MODI:
-            return {"ok": False, "meldung": "root_modus muss nein oder schluessel sein"}
+            return {"ok": False, "meldung": "root_modus muss 'nein' oder 'schluessel' sein"}
         # Das Skript liest SSH_ROOT aus broker.conf – der Wert muss VOR dem
         # Test stehen. Scheitert der Test (Exit 6 "Haertung bereits aktiv",
         # Exit 3 Aussperr-Schutz, Abbruch), kommt der ALTE Wert zurueck: sonst

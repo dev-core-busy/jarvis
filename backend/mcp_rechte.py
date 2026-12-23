@@ -129,9 +129,9 @@ def auth_header(srv: dict | None) -> dict:
         # Ein unbrauchbarer Name kommt nur aus einer handbearbeiteten
         # settings.json – lieber laut scheitern als den Schluessel unter einem
         # Namen schicken, den niemand eingetragen hat.
-        raise ValueError(f"Ungueltiger Header-Name fuer den API-Schluessel: {name!r}")
+        raise ValueError(f"Ungültiger Header-Name für den API-Schlüssel: {name!r}")
     if "\r" in key or "\n" in key:
-        raise ValueError("Der API-Schluessel enthaelt einen Zeilenumbruch.")
+        raise ValueError("Der API-Schlüssel enthält einen Zeilenumbruch.")
     if name.lower() == "authorization" and " " not in key:
         key = "Bearer " + key
     return {name: key}

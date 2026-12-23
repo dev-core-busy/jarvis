@@ -215,7 +215,7 @@ kb._ocr_pdf_seiten = lambda *a, **k: {}
 try:
     erg, ber = kb.pdf_qualitaet_sichern(b"%PDF", [KAPUTT])
     check(erg == [KAPUTT], "OCR nicht verfuegbar: Textebene bleibt unveraendert")
-    check("nicht verfuegbar" in ber["grund"], "Grund wird benannt", ber["grund"])
+    check("nicht verfügbar" in ber["grund"], "Grund wird benannt", ber["grund"])
     check(not ber["ocr"], "und es gilt NICHT als OCR-Lauf")
 finally:
     kb._ocr_pdf_seiten = alt
@@ -280,7 +280,7 @@ try:
     # ("auftrag@kundeS.de" statt "kunde5"). Ein Hinweis, der nur "per OCR gelesen"
     # sagt, suggeriert einen sauberen Text.
     check("Lesefehler" in h, "der Hinweis warnt vor OCR-eigenen Lesefehlern", h)
-    check("pruefen" in h.lower(), "und fordert zur Pruefung am Original auf", h)
+    check("prüfen" in h.lower(), "und fordert zur Pruefung am Original auf", h)
 finally:
     kb._PDF_QS_MAX_SEITEN = alt_max
     kb._ocr_pdf_seiten = alt

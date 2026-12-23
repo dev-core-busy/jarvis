@@ -578,7 +578,7 @@ class ShellTool(BaseTool):
             return f"Fehler: {res.get('error', 'Root-Broker nicht erreichbar')}"
         if res.get("rc") == 2 and not res.get("stdout"):
             # Pruefung im Broker abgewiesen (Einheit, Zeitangabe …): Grund nennen
-            return f"Fehler: {res.get('stderr') or 'ungueltige Angabe'}"
+            return f"Fehler: {res.get('stderr') or 'ungültige Angabe'}"
         aus = str(res.get("stdout") or "")
         err = str(res.get("stderr") or "")
         rc = res.get("rc")
@@ -649,7 +649,7 @@ class ShellTool(BaseTool):
             print("[SHELL] Broker kennt 'sandbox_lauf' nicht – alter Broker-Prozess? "
                   "Abhilfe: systemctl restart jarvis-broker.service", flush=True)
             return self._nicht_isoliert(
-                "der Root-Broker laeuft mit einem veralteten Stand (Administrator: "
+                "der Root-Broker läuft mit einem veralteten Stand (Administrator: "
                 "jarvis-broker.service neu starten)")
         if decision == "pending":
             shown = args.get("command", "")

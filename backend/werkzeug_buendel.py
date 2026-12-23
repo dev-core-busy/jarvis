@@ -217,7 +217,7 @@ def zuschnitt_themen(werkzeuge: list, tr: set) -> tuple[list, str]:
     # ⚠ Ein leeres Ergebnis waere ein Agent ohne Werkzeuge - das kann nur ein
     # Fehler in den Buendeln sein, nie eine gewollte Lage. Dann lieber alles.
     if not behalten:
-        return werkzeuge, "voll (Zuschnitt waere leer)"
+        return werkzeuge, "voll (Zuschnitt wäre leer)"
     return behalten, "+".join(sorted(tr))
 
 

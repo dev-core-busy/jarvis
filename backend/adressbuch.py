@@ -243,7 +243,7 @@ def drossel_ok(benutzer: str) -> tuple[bool, str]:
     liste = [t for t in _verlauf.get(str(benutzer), []) if jetzt - t < 60]
     if len(liste) >= MAX_JE_MINUTE:
         return False, ("Zu viele Adressbuch-Abfragen (%d je Minute). Das ist eine "
-                       "Bremse gegen Dauerabfragen, keine Aussage ueber deine "
+                       "Bremse gegen Dauerabfragen, keine Aussage über deine "
                        "Berechtigung." % MAX_JE_MINUTE)
     liste.append(jetzt)
     _verlauf[str(benutzer)] = liste
@@ -316,5 +316,5 @@ def suchen(benutzer: str, frage: str, limit=None) -> dict:
             % "; ".join(gruende)) from e
     return {"treffer": treffer, "quelle": "ad", "hinweis":
             "Aus dem Verzeichnis (nur Personen, keine Verteiler und keine "
-            "persoenlichen Kontakte), weil das Exchange-Adressbuch nicht "
+            "persönlichen Kontakte), weil das Exchange-Adressbuch nicht "
             "erreichbar war: %s" % "; ".join(gruende)}

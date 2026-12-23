@@ -175,7 +175,7 @@ try:
     pruefe(u == "jarvis_sandbox", "Einstellung mit uid 0 wird nie benutzt", u)
     mit_uids({"jarvis": 1001, "jarvis_sandbox_root": 0})
     u, grund = SG.sandbox_benutzer(True)
-    pruefe(u == "" and "ungueltig" in grund, "ungueltige Einstellung und kein Ersatz -> Grund nennt sie", grund)
+    pruefe(u == "" and "ungültig" in grund, "ungueltige Einstellung und kein Ersatz -> Grund nennt sie", grund)
     # Regel ueber alle Faelle: zurueck kommt nur, was das Praefix traegt und nicht uid 0 hat
     alle = []
     for uids in (UIDS, {}, {"jarvis": 1001}, {"jarvis_sandbox_root": 0}):
@@ -577,7 +577,7 @@ try:
            and "CPUQuota=%d%%" % SG.STANDARD["cpu_prozent"] in w,
            "der Broker klemmt die Grenzen selbst (Werte aus dem Backend sind nicht vertrauenswuerdig)", w[:160])
 
-    _bereit["v"] = (False, "Isolation nicht verfuegbar")
+    _bereit["v"] = (False, "Isolation nicht verfügbar")
     res, auf = op()
     pruefe(not auf and res.get("abgelehnt") and "rc" not in res,
            "nicht bereit -> abgewiesen, NICHTS ausgefuehrt", str(res)[:120])

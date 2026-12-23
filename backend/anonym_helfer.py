@@ -100,7 +100,7 @@ def _gesichter_laden(modell: str) -> str:
 
 def personen(text: str) -> list:
     if _analyzer is None:
-        raise RuntimeError("Namenserkennung nicht verfuegbar")
+        raise RuntimeError("Namenserkennung nicht verfügbar")
     if not text.strip():
         return []
     raus = []
@@ -193,7 +193,7 @@ def _nur_hauptwort(doc, start: int, ende: int) -> bool:
 def pii(texte: list, arten: list) -> list:
     """Je Text die Presidio-Treffer der gewuenschten Arten (Anonymisierer)."""
     if _analyzer is None:
-        raise RuntimeError("Namenserkennung nicht verfuegbar")
+        raise RuntimeError("Namenserkennung nicht verfügbar")
     arten = [a for a in arten if a in PII_ARTEN] or ["PERSON"]
     raus = []
     for text in texte:
@@ -246,7 +246,7 @@ def gliner_ordner_pruefen(modell: str) -> str:
     if (not os.path.isabs(modell) or os.path.dirname(modell) != GLINER_WURZEL
             or not re.fullmatch(r"[A-Za-z0-9._-]+", os.path.basename(modell))
             or os.path.islink(modell) or not os.path.isfile(os.path.join(modell, ".fertig"))):
-        raise ValueError("GLiNER-Modell nicht geprueft abgelegt")
+        raise ValueError("GLiNER-Modell nicht geprüft abgelegt")
     return modell
 
 
@@ -351,7 +351,7 @@ def _faktor(breite: int, hoehe: int) -> int:
 
 def gesichter(pfad: str) -> list:
     if not _gesicht_modell:
-        raise RuntimeError("Gesichtserkennung nicht verfuegbar")
+        raise RuntimeError("Gesichtserkennung nicht verfügbar")
     import cv2
     bild = cv2.imread(pfad, cv2.IMREAD_COLOR)
     if bild is None:

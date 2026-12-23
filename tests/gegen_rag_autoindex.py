@@ -141,7 +141,7 @@ PROBEN = [
     ("Schluessel-Kollision zurueck (Grund wird leergemischt)", [
         ("backend/rag_autoindex.py", '        "hinweis": "",', '        "grund": "",'),
         ("backend/rag_autoindex.py",
-         '        return {**stand, "indiziert": False, "grund": "nichts geaendert"}',
+         '        return {**stand, "indiziert": False, "grund": "nichts geändert"}',
          '        return {"indiziert": False, "grund": "nichts geaendert", **stand}')]),
     ("fehlender Vektor-Index wird als 'nichts geaendert' gemeldet", [
         ("backend/rag_autoindex.py",

@@ -328,7 +328,7 @@ def lauf(client=None, aktiv=None) -> dict:
     if not ok:
         return {**leer, "grund": grund}
     if not _SPERRE.acquire(blocking=False):
-        return {**leer, "aktiv": True, "grund": "Confluence-Abgleich laeuft bereits"}
+        return {**leer, "aktiv": True, "grund": "Confluence-Abgleich läuft bereits"}
     try:
         return _lauf(client)
     except Exception as e:  # noqa: BLE001
@@ -382,7 +382,7 @@ def _lauf(client) -> dict:
         if e.get("tags_ungueltig"):
             # Kaputte Tag-Angabe (von Hand geschriebene Ablage): NICHT als
             # "kein Filter" lesen – das holte den ganzen Bereich ins Wissen.
-            info["fehler"] = "Tags ungueltig"
+            info["fehler"] = "Tags ungültig"
             for sel in e.get("auswahl") or []:
                 gescheitert.add(sel.get("key") or "")
             continue
@@ -544,6 +544,6 @@ def _lauf(client) -> dict:
     if fehler or gescheitert:
         teile.append(f"{fehler + len(gescheitert - {''})} Fehler")
     grund = ", ".join(teile) if teile else (
-        "nichts geaendert" if eintraege else "keine Einbindung")
+        "nichts geändert" if eintraege else "keine Einbindung")
     return {"aktiv": True, "grund": grund, "neu": neu, "geaendert": geaendert,
             "entfernt": entfernt, "offen": offen, "fehler": fehler + len(gescheitert - {""})}

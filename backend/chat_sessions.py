@@ -388,7 +388,7 @@ def create_session(user: str, title: str = "") -> dict:
 WELCOME_TITLE = "Beispiel Prompts"
 _WELCOME_MARK = ".welcome_v1"      # Marker: schon angelegt (auch nach Loeschen)
 _WELCOME_FALLBACK = ("Willkommen! Hier findest du Beispiel-Prompts, die zeigen, "
-                     "was ich fuer dich tun kann.")
+                     "was ich für dich tun kann.")
 
 
 def welcome_done(user: str) -> bool:

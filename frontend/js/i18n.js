@@ -5931,7 +5931,7 @@ const _I18N = {
         'vision.no_faces_detected': 'Keine Gesichter erkannt',
         'vision.no_faces_trained': 'Noch keine Gesichter trainiert.',
         'vision.no_camera': 'Keine Kamera gefunden',
-        'chat.change_pw_main_first': 'Bitte zuerst im Hauptfenster (Startseite) das Kennwort aendern, dann hier anmelden.',
+        'chat.change_pw_main_first': 'Bitte zuerst im Hauptfenster (Startseite) das Kennwort ändern, dann hier anmelden.',
         'support_admin.areas_unloadable': 'Bereiche nicht ladbar.',
         'support_admin.areas_unloadable_hint': 'Bereiche nicht ladbar (Confluence aktiv?)',
         'app.dblclick_llm_profiles': 'Doppelklick: LLM-Profile',

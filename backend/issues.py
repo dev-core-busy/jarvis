@@ -183,9 +183,9 @@ def _validate_create(data: dict) -> tuple[bool, str]:
     if len(body) > MAX_BODY_LEN:
         return False, f"Beschreibung zu lang (max {MAX_BODY_LEN} Zeichen)."
     if itype not in VALID_TYPES:
-        return False, f"Ungueltiger Typ. Erlaubt: {sorted(VALID_TYPES)}"
+        return False, f"Ungültiger Typ. Erlaubt: {sorted(VALID_TYPES)}"
     if priority not in VALID_PRIORITY:
-        return False, f"Ungueltige Prioritaet. Erlaubt: {sorted(VALID_PRIORITY)}"
+        return False, f"Ungültige Priorität. Erlaubt: {sorted(VALID_PRIORITY)}"
     return True, ""
 
 
@@ -299,8 +299,8 @@ def update_issue(user: str, issue_id: str, patch: dict,
         for fld in ("title", "body", "type", "priority"):
             if fld in patch:
                 if not allowed_content:
-                    return None, ("Keine Berechtigung – den Inhalt duerfen nur "
-                                  "der Ersteller und Administratoren aendern.")
+                    return None, ("Keine Berechtigung – den Inhalt dürfen nur "
+                                  "der Ersteller und Administratoren ändern.")
                 val = (patch[fld] or "").strip() if isinstance(patch[fld], str) else patch[fld]
                 if fld == "title":
                     if not val:
@@ -313,11 +313,11 @@ def update_issue(user: str, issue_id: str, patch: dict,
                 elif fld == "type":
                     val = val.lower()
                     if val not in VALID_TYPES:
-                        return None, f"Ungueltiger Typ."
+                        return None, f"Ungültiger Typ."
                 elif fld == "priority":
                     val = val.lower()
                     if val not in VALID_PRIORITY:
-                        return None, f"Ungueltige Prioritaet."
+                        return None, f"Ungültige Priorität."
                 current[fld] = val
 
         # Loesungsbereich (Admins + jarvis): status + jarvis_comment
@@ -326,7 +326,7 @@ def update_issue(user: str, issue_id: str, patch: dict,
             if "status" in patch:
                 s = (patch["status"] or "").strip().lower()
                 if s not in VALID_STATUS:
-                    return None, f"Ungueltiger Status."
+                    return None, f"Ungültiger Status."
                 if s != current.get("status"):
                     admin_changed = True
                 current["status"] = s
@@ -495,7 +495,7 @@ def delete_issue(user: str, issue_id: str, is_admin: bool = False) -> tuple[bool
         if not can_delete(target, user, is_admin):
             # Das Wort "Berechtigung" traegt die Antwort: der Endpunkt macht
             # daraus 403, alles andere waere ein 404 ("nicht gefunden").
-            return False, "Keine Berechtigung – Meldungen darf nur ein Administrator loeschen."
+            return False, "Keine Berechtigung – Meldungen darf nur ein Administrator löschen."
 
         issues = [i for i in issues if i.get("id") != issue_id]
         _save_all(issues)
@@ -528,7 +528,7 @@ def add_attachment(user: str, issue_id: str, filename: str,
     koennte.
     """
     if len(content) > MAX_ATTACHMENT_SIZE:
-        return None, f"Datei zu gross (max {MAX_ATTACHMENT_SIZE // (1024*1024)} MiB)."
+        return None, f"Datei zu groß (max {MAX_ATTACHMENT_SIZE // (1024*1024)} MiB)."
 
     with _lock:
         issues = _load_all()
@@ -543,7 +543,7 @@ def add_attachment(user: str, issue_id: str, filename: str,
         if not can_edit(current, user, is_admin):
             return None, "Keine Berechtigung."
         if len(current.get("attachments", [])) >= MAX_ATTACHMENTS_PER_ISSUE:
-            return None, f"Maximal {MAX_ATTACHMENTS_PER_ISSUE} Anhaenge pro Issue."
+            return None, f"Maximal {MAX_ATTACHMENTS_PER_ISSUE} Anhänge pro Issue."
 
         safe = _safe_filename(filename)
         att_dir = _attach_dir(issue_id)
@@ -565,9 +565,9 @@ def add_attachment(user: str, issue_id: str, filename: str,
             target_resolved = target.resolve()
             att_root_resolved = ATTACH_DIR.resolve()
             if att_root_resolved not in target_resolved.parents:
-                return None, "Ungueltiger Pfad."
+                return None, "Ungültiger Pfad."
         except Exception:
-            return None, "Pfad-Aufloesung fehlgeschlagen."
+            return None, "Pfad-Auflösung fehlgeschlagen."
 
         target.write_bytes(content)
 
@@ -618,7 +618,7 @@ def delete_attachment(user: str, issue_id: str, filename: str,
         try:
             target_resolved = target.resolve()
             if ATTACH_DIR.resolve() not in target_resolved.parents:
-                return False, "Ungueltiger Pfad."
+                return False, "Ungültiger Pfad."
             if target_resolved.is_file():
                 target_resolved.unlink()
         except Exception:

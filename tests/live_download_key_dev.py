@@ -146,7 +146,7 @@ import subprocess  # noqa: E402
 time.sleep(1)
 j = subprocess.run(["journalctl", "-u", "jarvis.service", "--since", "-3min", "--no-pager", "-o", "cat"],
                    capture_output=True, text=True).stdout
-check("das Journal nennt den Grund 'andere Adresse'", "gilt fuer eine andere Adresse" in j,
+check("das Journal nennt den Grund 'andere Adresse'", "gilt für eine andere Adresse" in j,
       "journalctl leer? (Dienstkontext noetig)" if not j else "")
 check("das Journal nennt den Grund 'ohne Zielbindung'", "ohne Zielbindung" in j)
 check("der Schluessel selbst steht NICHT im Journal", KEY not in j and KEY.split(".")[-1] not in j)

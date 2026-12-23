@@ -33,8 +33,8 @@ from urllib.parse import quote
 import requests
 
 # Nur-Lesen: Text der Ablehnung und die einzige erlaubte Ausnahme (siehe Kopf).
-NUR_LESEN_TEXT = ("Confluence ist nur lesend angebunden – Seiten anlegen, aendern, "
-                  "loeschen, kommentieren und Anhaenge hochladen sind gesperrt.")
+NUR_LESEN_TEXT = ("Confluence ist nur lesend angebunden – Seiten anlegen, ändern, "
+                  "löschen, kommentieren und Anhänge hochladen sind gesperrt.")
 SCHREIB_AUSNAHMEN = ("destillat",)
 
 
@@ -164,7 +164,7 @@ class ConfluenceClient:
         (ECHT 2026-11-13, NXPT stand alphabetisch dahinter)."""
         k = str(key or "").strip()
         if not k:
-            raise ConfluenceError(0, "Bereichsschluessel fehlt.")
+            raise ConfluenceError(0, "Bereichsschlüssel fehlt.")
         d = self._request("GET", "/rest/api/space/%s" % quote(k, safe=""),
                           params={"expand": "homepage"})
         return {
@@ -533,7 +533,7 @@ class ConfluenceClient:
             loc = r.headers.get("Location", "")
             if "twofactor" in loc or "validate_otp" in loc:
                 raise ConfluenceError(0,
-                    "Download von '%s' durch die Zwei-Faktor-Pruefung blockiert: der "
+                    "Download von '%s' durch die Zwei-Faktor-Prüfung blockiert: der "
                     "Anhang-Link ist eine Web-UI-Route, und der Zugriffstoken darf sie "
                     "nicht passieren (Umleitung auf validate_otp). Abhilfe nur "
                     "serverseitig: den Pfad /download/attachments/* im 2FA-Plugin "
@@ -576,7 +576,7 @@ class ConfluenceClient:
         expect = self.attachment_size(match)
         if expect and abs(total - expect) > max(4, expect * 0.05):
             raise ConfluenceError(0,
-                "Anhang '%s' kam in falscher Groesse an (%d Byte, erwartet %d) – "
+                "Anhang '%s' kam in falscher Größe an (%d Byte, erwartet %d) – "
                 "es wurde NICHTS gespeichert." % (want, total, expect))
 
         # Dateiname aus dem Titel bilden, NICHT aus der URL: der Download-Pfad traegt

@@ -898,7 +898,7 @@ class _Ews:
                 m.attach(xl.FileAttachment(name=name, content=inhalt))
             if entwurf:
                 m.save()
-                return "Entwurf im Ordner Entwuerfe gespeichert."
+                return "Entwurf im Ordner Entwürfe gespeichert."
             m.send_and_save()
             return "E-Mail an %s gesendet." % ", ".join(an)
         except Exception as e:  # noqa: BLE001

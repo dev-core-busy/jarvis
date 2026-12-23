@@ -618,7 +618,7 @@ async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
                                                frist=HELFER_FRIST_S)
                 treffer = antw.get("treffer") or []
                 if len(treffer) != len(neu):     # sonst blieben Texte still ungeprueft
-                    raise RuntimeError(f"{len(treffer)} Ergebnisse fuer {len(neu)} Texte")
+                    raise RuntimeError(f"{len(treffer)} Ergebnisse für {len(neu)} Texte")
                 for t, f in zip(neu, treffer):
                     funde[t] += _person_treffer(t, f)
                 tresor.ohne_namen.difference_update(_schluessel(t) for t in neu)

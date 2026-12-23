@@ -42,7 +42,7 @@
         "debug_mode": {
             "type": "boolean",
             "default": false,
-            "label": "Debug-Modus (ausfuehrliches Logging)"
+            "label": "Debug-Modus (ausführliches Logging)"
         },
         "log_level": {
             "type": "string",
@@ -87,7 +87,7 @@
             {
                 "name": "whatsapp_contacts",
                 "label": "WhatsApp Kontakte",
-                "desc": "Durchsucht das WhatsApp-Adressbuch nach Name oder Telefonnummer. Gibt passende Kontakte mit Nummer zurueck."
+                "desc": "Durchsucht das WhatsApp-Adressbuch nach Name oder Telefonnummer. Gibt passende Kontakte mit Nummer zurück."
             },
             {
                 "name": "whatsapp_status",

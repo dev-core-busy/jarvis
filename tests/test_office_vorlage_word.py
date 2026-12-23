@@ -314,7 +314,7 @@ try:
     # ═════════════════════════════════════════════════════════════════════
     print("\n=== 5. office_template_info fuer Word ===")
     info = asyncio.run(OM.TemplateInfoTool().execute(art="word"))
-    pruefe(f"Pfad (fuer python-docx): {ziel}" in info, "nennt den PFAD der Word-Hausvorlage",
+    pruefe(f"Pfad (für python-docx): {ziel}" in info, "nennt den PFAD der Word-Hausvorlage",
            info[:200])
     pruefe("Heading 1" in info and "firma.docx" in info, "nennt Formatvorlagen und Vorlagen")
     pruefe("Layouts" not in info, "liefert nicht die PowerPoint-Auskunft")

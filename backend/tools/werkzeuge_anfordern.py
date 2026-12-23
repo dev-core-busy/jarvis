@@ -78,6 +78,6 @@ class WerkzeugeAnfordernTool(BaseTool):
             pass
         print(f"[Buendel] voller Werkzeugkasten angefordert: {grund or '(ohne Grund)'}",
               flush=True)
-        return ("Der volle Werkzeugkasten steht ab dem naechsten Schritt zur "
-                "Verfuegung. Fahre mit der Aufgabe fort und rufe das passende "
+        return ("Der volle Werkzeugkasten steht ab dem nächsten Schritt zur "
+                "Verfügung. Fahre mit der Aufgabe fort und rufe das passende "
                 "Werkzeug jetzt direkt auf.")

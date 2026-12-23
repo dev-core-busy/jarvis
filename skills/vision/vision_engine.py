@@ -1081,7 +1081,7 @@ class VisionEngine:
         if person_dir.exists():
             shutil.rmtree(person_dir)
 
-        return f"Profil '{name}' geloescht."
+        return f"Profil '{name}' gelöscht."
 
     def rename_profile(self, old_name: str, new_name: str) -> str:
         """Profil umbenennen."""

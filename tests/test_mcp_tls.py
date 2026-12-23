@@ -365,7 +365,7 @@ for roh, warum in ((("probe-ca.crt"), "relativ"),
         # relativer Pfad spaeter an "gibt es nicht", und die Gegenprobe blieb
         # stumm. Ein Grund, der die Ursache verfehlt, schickt den
         # Administrator in die falsche Richtung (Register).
-        _soll = "absolut" if warum == "relativ" else "pruefen"
+        _soll = "absolut" if warum == "relativ" else "prüfen"
         check("… und der Grund nennt '%s'" % _soll,
               _soll in str(e) and len(str(e)) > 40, str(e)[:110])
 
@@ -551,7 +551,7 @@ if _fn is not None:
     for wort, was in (("selbstsigniert", "selbstsigniert"),
                       ("abgelaufen", "abgelaufen"),
                       ("SubjectAlternativeName", "fehlendes SAN"),
-                      ("gilt nicht fuer", "Hostname passt nicht")):
+                      ("gilt nicht für", "Hostname passt nicht")):
         check("Befund vorhanden: %s" % was, wort in _quelle)
 
 # ── 7. DURCHSTICH: gegen einen echten TLS-Server ────────────────────────────
@@ -586,7 +586,7 @@ try:
           _erg.get("vertraut_system") is False,
           str(_erg.get("vertraut_system")))
     check("der Hostname passt (localhost im SAN) – also KEIN Namensbefund",
-          not any("gilt nicht fuer" in b for b in _erg.get("befunde") or []),
+          not any("gilt nicht für" in b for b in _erg.get("befunde") or []),
           str(_erg.get("befunde")))
     check("Host und Port kommen zurueck",
           _erg.get("host") == "localhost" and _erg.get("port") == _port)
@@ -607,7 +607,7 @@ try:
     try:
         _e2 = T.zertifikat_abholen("https://localhost:%d/mcp" % _port2, frist=5.0)
         check("ein Zertifikat fuer einen FREMDEN Namen erzeugt einen Namensbefund",
-              any("gilt nicht fuer" in b for b in _e2.get("befunde") or []),
+              any("gilt nicht für" in b for b in _e2.get("befunde") or []),
               str(_e2.get("befunde")))
     finally:
         _stop2()

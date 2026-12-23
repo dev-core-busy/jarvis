@@ -307,7 +307,7 @@ except Exception as e:
     txt = str(e)
     pruefe("1536x640" in txt and "abgelehnt" in txt,
            "die Meldung nennt die beanstandete Groesse", txt[:90])
-    pruefe("Ohne Groessenangabe" in txt, "und nennt den Weg (ohne Groesse erneut)")
+    pruefe("Ohne Größenangabe" in txt, "und nennt den Weg (ohne Groesse erneut)")
 pruefe(_HAT_GI and len(c4.posts) == 1,
        "KEIN zweiter Versuch ohne size – eine andere Aufloesung als verlangt "
        "waere der gemeldete Fehler eine Ebene hoeher")

@@ -190,7 +190,7 @@ PROBEN = [
      '                    "angelegt": b.get("angelegt") or "",\n',
      '                    "angelegt": datetime.now().isoformat(timespec="seconds"),\n', PY_W),
     ("zu langer Schluessel wird gekuerzt statt abgewiesen", CFB,
-     "        if len(k) > KEY_MAX or not _KEY_RE.match(k):\n            raise BindungFehler(\"Der Bereichs-Schluessel",
+     "        if len(k) > KEY_MAX or not _KEY_RE.match(k):\n            raise BindungFehler(\"Der Bereichs-Schlüssel",
      "        if not _KEY_RE.match(k[:KEY_MAX]):\n            raise BindungFehler(\"Der Bereichs-Schluessel", PY_W),
     ("Seitenkennung wird nicht mehr geprueft", CFB,
      "        if len(k) > SEITE_MAX or not _SEITE_RE.match(k):\n", "        if False:\n", PY_W),

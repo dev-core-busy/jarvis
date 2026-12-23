@@ -60,7 +60,7 @@ def _abschreiben(von: Path, nach: Path | None = None) -> str:
     fd = os.open(von, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as q:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise OSError(f"keine gewoehnliche Datei: {von.name}")
+            raise OSError(f"keine gewöhnliche Datei: {von.name}")
         z = open(nach, "wb") if nach else None
         try:
             while block := q.read(1 << 20):

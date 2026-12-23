@@ -274,7 +274,7 @@ for i in range(R.MAX_ROLLEN):
     try:
         R.anlegen({"id": f"r{i:02d}", "name": f"R{i}", "description": "d", "prompt": "p"})
     except ValueError as e:
-        pruefe("hoechstens" in str(e), f"Deckel bei {len(R.alle())} Rollen greift")
+        pruefe("höchstens" in str(e), f"Deckel bei {len(R.alle())} Rollen greift")
         break
 else:
     pruefe(False, "Deckel MAX_ROLLEN greift")
@@ -709,7 +709,7 @@ pruefe("async def startup_seed_agent_roles" not in MAIN,
 # n) delegate: Rollen dynamisch, Pruefung vor dem Lauf
 pruefe("agent_roles.werkzeug_beschreibung()" in DEL,
        "die Rollenliste steht in der WERKZEUG-Beschreibung (dort schaut das Modell hin)")
-pruefe("Verfuegbar:" in DEL,
+pruefe("Verfügbar:" in DEL,
        "unbekannte Rolle: die Meldung nennt die verfuegbaren Rollen")
 pruefe("ist abgeschaltet" in DEL,
        "abgeschaltete Rolle wird vom Tippfehler unterschieden")

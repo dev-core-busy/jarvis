@@ -92,7 +92,7 @@ class Sperre:
                 fd = os.open(name, flags, dir_fd=ofd)   # Verweis -> ELOOP
             try:
                 if not stat.S_ISREG(os.fstat(fd).st_mode):
-                    raise OSError(errno.ELOOP, "Sperrdatei ist keine gewoehnliche Datei")
+                    raise OSError(errno.ELOOP, "Sperrdatei ist keine gewöhnliche Datei")
                 if root and neu:
                     # Nur die GERADE angelegte Datei uebergeben (siehe Modulkopf) –
                     # Eigentuemer von auth_state.json, sofern eine gewoehnliche Datei.

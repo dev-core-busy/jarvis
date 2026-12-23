@@ -371,8 +371,8 @@ print("\n7) Fehlerfaelle – laut und ohne halbe Datei")
 # ═══════════════════════════════════════════════════════════════════════════
 for kwargs, wort in (
         ({"Gibtsnicht": {"A1": 1}}, "gibt es nicht"),
-        ({}, "Keine Aenderung"),
-        ({"Daten": {}}, "Keine Aenderung")):
+        ({}, "Keine Änderung"),
+        ({"Daten": {}}, "Keine Änderung")):
     ziel_f = TMP / "fehl.xlsx"
     try:
         xp.patch_datei(QUELLE, ziel_f, kwargs)

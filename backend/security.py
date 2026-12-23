@@ -193,7 +193,7 @@ def zertifikat_adress_warnung():
     if any(taugt_als_rueckfall(n) for n in namen if not _ist_ip(n)):
         return ""                     # (b) ein aufloesbarer DNS-Name steht drin
     return ("Das Serverzertifikat passt nicht zu diesem Rechner: es nennt "
-            "weder eine eigene Adresse (%s) noch einen von aussen aufloesbaren "
+            "weder eine eigene Adresse (%s) noch einen von außen auflösbaren "
             "Namen - abgedeckt ist nur %s."
             % (", ".join(eigene) or "keine ermittelt", ", ".join(namen)))
 

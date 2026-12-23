@@ -454,7 +454,7 @@ def baum_laden() -> tuple[dict | None, str]:
     if not _root_privat(signers, 0o022):
         return None, "kein Signatur-Anker"
     if not _signiert(signers, "HEAD"):
-        return None, "Spitze der Broker-Quelle nicht signiert geprueft"
+        return None, "Spitze der Broker-Quelle nicht signiert geprüft"
     gelesen = _baum_lesen("HEAD")
     if gelesen is None:
         return None, "Baum der Broker-Quelle nicht lesbar"
@@ -517,9 +517,9 @@ def kopie_baum_laden(baum_info: str) -> dict:
     if not commit or commit[:12] == baum_info:
         return {}
     if not _SHA.match(commit):
-        return {"grund": "STAND der Broker-Kopie nennt keinen gueltigen Commit"}
+        return {"grund": "STAND der Broker-Kopie nennt keinen gültigen Commit"}
     if not _signiert(_p(SIGNERS), commit):
-        return {"grund": "Commit der Broker-Kopie %s nicht signiert geprueft" % commit[:12]}
+        return {"grund": "Commit der Broker-Kopie %s nicht signiert geprüft" % commit[:12]}
     gelesen = _baum_lesen(commit)
     if gelesen is None:
         return {"grund": "Baum des Commits der Broker-Kopie %s nicht lesbar" % commit[:12]}
@@ -1415,7 +1415,7 @@ def _uu_kept_back(art: str, pfad: str, k: dict) -> str | None:
     if pfad != UU_KEPT:
         return None
     if art == "entfernt":
-        return "unattended-upgrades: keine Pakete mehr zurueckgehalten (Liste entfernt)"
+        return "unattended-upgrades: keine Pakete mehr zurückgehalten (Liste entfernt)"
     try:
         st = os.lstat(_p(pfad))
     except OSError:
@@ -1435,7 +1435,7 @@ def _uu_kept_back(art: str, pfad: str, k: dict) -> str | None:
         m = _UU_PAKETNAME.fullmatch(n)
         if not m or m.group("name") not in installiert:
             return None
-    return "unattended-upgrades: Liste zurueckgehaltener Pakete (%d installiert)" % len(namen)
+    return "unattended-upgrades: Liste zurückgehaltener Pakete (%d installiert)" % len(namen)
 
 
 # ── Von Paketskripten erzeugte Dateien (ECHT 01.12.2026, LibreOffice 26.8) ────
@@ -1561,7 +1561,7 @@ def _aa_uebersetzt(pfad: str, name: str, k: dict) -> str | None:
     if not a:
         return None
     if a == ist:
-        return "AppArmor-Cache des Profils aus %s (neuer Kernel, Uebersetzung nachgerechnet)" % paket
+        return "AppArmor-Cache des Profils aus %s (neuer Kernel, Übersetzung nachgerechnet)" % paket
     if os.path.dirname(pfad) not in k.get("neu_im_bericht", ()):
         return None     # kein Kernelwechsel belegt: nur die nachgerechnete Uebersetzung zaehlt
     b = _aa_parser(["-QK", "-S", profil])
@@ -1569,7 +1569,7 @@ def _aa_uebersetzt(pfad: str, name: str, k: dict) -> str | None:
         return None
     if abs(len(ist) - len(a)) * 100 > len(a):
         return None
-    return "AppArmor-Cache des Profils aus %s (neuer Kernel, Uebersetzung nicht reproduzierbar, Groesse passt)" % paket
+    return "AppArmor-Cache des Profils aus %s (neuer Kernel, Übersetzung nicht reproduzierbar, Größe passt)" % paket
 
 
 def _aa_ordner_erklaert(art: str, typ: str, pfad: str, k: dict) -> str | None:
@@ -2139,7 +2139,7 @@ def einteilen(e: dict, k: dict) -> str | None:
         # gleich): ohne "m" zaehlt nur, dass AIDE die Pruefsumme verglichen hat.
         if typ == "f" and merkmale <= {"m", "c", "i", "n"} and not groesse and \
                 ("m" in merkmale or _inhalt_verglichen(e["attrs"])):
-            return "Inhalt und Rechte unveraendert (nur Zeit/Inode)"
+            return "Inhalt und Rechte unverändert (nur Zeit/Inode)"
         # Ein Verzeichnis aendert Zeit, Linkzahl, Groesse und Blockzahl mit
         # seinem INHALT, und wer es atomar tauscht (Broker-Installation),
         # auch die Inode – die Eintraege darin stehen einzeln im Bericht.
@@ -2178,10 +2178,10 @@ def einteilen(e: dict, k: dict) -> str | None:
             return "Protokollrotation (neue Fassung)"
         if art in ("neu", "entfernt") and _JOURNAL_ABBRUCH.match(pfad):
             if art == "entfernt":
-                return "Journal nach hartem Neustart (von journald aufgeraeumt)"
+                return "Journal nach hartem Neustart (von journald aufgeräumt)"
             return "Journal nach hartem Neustart" if _journal_abbruch(pfad) else None
         if art == "entfernt" and _LOG_SERIE.match(pfad):
-            return "Protokollrotation (aelteste Fassung entfernt)"
+            return "Protokollrotation (älteste Fassung entfernt)"
         for muster, name in ((_DPKG_SICHERUNG, "Sicherung der Paketdatenbank (dpkg-db-backup)"),
                              (_DEV_SICHERUNG, "Sicherung von dev_reset")):
             if muster.match(pfad):
@@ -2203,7 +2203,7 @@ def einteilen(e: dict, k: dict) -> str | None:
     if lz:
         return lz
     if typ == "f" and art == "neu" and _ueberw_sperre(pfad):
-        return "Sperrdatei der Serverueberwachung"
+        return "Sperrdatei der Serverüberwachung"
     if typ == "f":
         uu = _uu_kept_back(art, pfad, k)
         if uu:
@@ -2224,7 +2224,7 @@ def einteilen(e: dict, k: dict) -> str | None:
         return "Jarvis-Mailversand (Ordner der eigenen Konfiguration)"
     if art == "neu" and _AIDE_ALTORDNER.match(pfad):
         e_ = _eigentuemer(pfad)
-        return "Arbeitsordner der AIDE-Pruefung" if e_ is not None and _aide_benutzer(e_[0]) else None
+        return "Arbeitsordner der AIDE-Prüfung" if e_ is not None and _aide_benutzer(e_[0]) else None
     if typ == "f" and art in ("neu", "geaendert"):
         exe = _aimouse_exe(pfad, k)
         if exe:
@@ -2326,22 +2326,22 @@ def warum_offen(e: dict, k: dict) -> str:
     typ, merkmale, _ = _merkmale(e["attrs"])
     dp = k["dpkg"]
     if art == "geaendert" and merkmale & {"p", "u", "g"}:
-        return "Rechte oder Eigentuemer geaendert"
+        return "Rechte oder Eigentümer geändert"
     if art == "geaendert" and "l" in merkmale:
-        return "Linkziel geaendert"
+        return "Linkziel geändert"
     if art != "entfernt" and pfad in dp["md5"]:
         return "Inhalt weicht von Paket %s ab" % dp["md5"][pfad][1]
     if art != "entfernt" and pfad in dp["conff"]:
-        return "Konfiguration von %s lokal geaendert" % dp["conff"][pfad][1]
+        return "Konfiguration von %s lokal geändert" % dp["conff"][pfad][1]
     if pfad == AIMOUSE_EXE and art != "entfernt":
-        return ("AI-Maus-Anwendung geaendert, ohne Aenderung am signierten AI-Maus-Quelltext im selben Bericht"
+        return ("AI-Maus-Anwendung geändert, ohne Änderung am signierten AI-Maus-Quelltext im selben Bericht"
                 if not k.get("aimouse_quelle_signiert") else "AI-Maus-Anwendung: Dateiart oder Rechte unerwartet")
     if _code_rel(pfad) is not None:
         qn = k.get("quelle_nachziehen") or {}
         zusatz = "" if qn.get("ok", True) else "; Quelle nicht auf den installierten Stand %s gebracht: %s" % (
             qn.get("stand", "?"), qn.get("grund", "?"))
         if k.get("baum") is None:
-            return "Jarvis-Code nicht pruefbar (%s%s)" % (k.get("baum_info", ""), zusatz)
+            return "Jarvis-Code nicht prüfbar (%s%s)" % (k.get("baum_info", ""), zusatz)
         if pfad.startswith(KOPIE + "/"):
             kb = k.get("kopie") or {}
             if kb.get("info"):
@@ -2351,7 +2351,7 @@ def warum_offen(e: dict, k: dict) -> str:
         return "weicht vom signierten Stand der Broker-Quelle ab (%s%s)" % (k.get("baum_info", ""), zusatz)
     if art == "entfernt":
         return "entfernt, keinem aktualisierten Paket zuzuordnen"
-    return "gehoert keinem Paket" if art == "neu" else "geaendert, gehoert keinem Paket"
+    return "gehört keinem Paket" if art == "neu" else "geändert, gehört keinem Paket"
 
 
 # ── Arbeitsstand auf dem Entwicklungsserver ──────────────────────────────────
@@ -2674,7 +2674,7 @@ def _db_uebernehmen(sha_soll: str) -> str:
     Leerer Text = ok, sonst der Grund. Der alte Stand bleibt als aide.db.vorher."""
     neu, alt = _p(DB_NEU), _p(DB)
     if _sha256_datei(neu) != sha_soll:
-        return "aide.db.new hat sich seit der Pruefung geaendert"
+        return "aide.db.new hat sich seit der Prüfung geändert"
     try:
         vorlage = os.stat(alt) if alt.exists() else os.stat(neu)
         if alt.exists():
@@ -2690,9 +2690,9 @@ def _db_uebernehmen(sha_soll: str) -> str:
                 os.chown(_p(DB_VORHER), vorlage.st_uid, vorlage.st_gid)
         os.replace(tmp, alt)
     except OSError as ex:
-        return "Uebernahme gescheitert: %s" % ex
+        return "Übernahme gescheitert: %s" % ex
     if _sha256_datei(alt) != sha_soll:
-        return "aide.db nach der Uebernahme nicht die gepruefte Fassung"
+        return "aide.db nach der Übernahme nicht die geprüfte Fassung"
     return ""
 
 
@@ -2709,7 +2709,7 @@ def abgleichen() -> dict:
     b = bericht_lesen(text)
     z["bericht"] = {"start": b["start"], "ende": b["ende"], "summe": b["summe"]}
     if not b["vollstaendig"]:
-        z["grund"] = "Bericht unvollstaendig oder unbekannt aufgebaut – nichts uebernommen"
+        z["grund"] = "Bericht unvollständig oder unbekannt aufgebaut – nichts übernommen"
         return z
     neu = _p(DB_NEU)
     try:
@@ -2792,7 +2792,7 @@ def abgleichen() -> dict:
     # mit "Start - 1" fing die Bedingung genau ihn).
     waehrend = [l for l in k["laeufe"] if l[1] >= b["start"] and l[0] <= jetzt]
     if waehrend:
-        z["grund"] = "Paketverwaltung lief waehrend oder nach der Pruefung"
+        z["grund"] = "Paketverwaltung lief während oder nach der Prüfung"
     if not b["eintraege"]:
         z["zustand"] = "unveraendert"
         return z
@@ -3236,7 +3236,7 @@ def uebernehmen(kennung: str, wer: str, aufrufer: str = "") -> dict:
     Nur mit der Kennung, die er gesehen hat: ist inzwischen ein neuer Bericht
     da, gilt sie nicht mehr."""
     if not isinstance(kennung, str) or not re.fullmatch(r"[0-9a-f]{16}", kennung):
-        return {"ok": False, "fehler": "Ungueltige Kennung"}
+        return {"ok": False, "fehler": "Ungültige Kennung"}
     # Anzeigename wie im Sicherheitsprotokoll, auch in der Domaenenform
     # "domaene\\name" (der Backslash fiel bis 24.11.2026 dem Filter zum Opfer)
     wer, aufrufer = _wer(wer), _aufrufer(aufrufer)
@@ -3369,9 +3369,9 @@ def eintrag_uebernehmen(kennung: str, eintrag: str, wer: str, aufrufer: str = ""
     Zeile, die der Administrator gesehen hat. War es der letzte offene, wird
     der ganze Stand uebernommen."""
     if not isinstance(kennung, str) or not re.fullmatch(r"[0-9a-f]{16}", kennung):
-        return {"ok": False, "fehler": "Ungueltige Kennung"}
+        return {"ok": False, "fehler": "Ungültige Kennung"}
     if not isinstance(eintrag, str) or not re.fullmatch(r"[0-9a-f]{16}", eintrag):
-        return {"ok": False, "fehler": "Ungueltiger Eintrag"}
+        return {"ok": False, "fehler": "Ungültiger Eintrag"}
     wer, aufrufer = _wer(wer), _aufrufer(aufrufer)
     with _sperre():
         z = zustand_lesen()
@@ -3380,7 +3380,7 @@ def eintrag_uebernehmen(kennung: str, eintrag: str, wer: str, aufrufer: str = ""
             return abgelehnt
         # Die KI-Pruefung schreibt ihre Urteile in dieselbe Liste
         if (z.get("ki") or {}).get("stand") == "wartet":
-            return {"ok": False, "fehler": "Die KI-Pruefung sieht die Liste noch durch – bitte spaeter", "zustand": z}
+            return {"ok": False, "fehler": "Die KI-Prüfung sieht die Liste noch durch – bitte später", "zustand": z}
         o = next((x for x in z.get("offen") or [] if isinstance(x, dict) and x.get("id") == eintrag), None)
         if o is None:
             return {"ok": False, "fehler": "Eintrag nicht (mehr) offen – bitte neu laden", "zustand": z}
@@ -3397,7 +3397,7 @@ def eintrag_uebernehmen(kennung: str, eintrag: str, wer: str, aufrufer: str = ""
                         "zustand": gemessen, "wer": wer, "wer_quelle": WER_QUELLE, "aufrufer": aufrufer,
                         "zeit": jetzt, "kennung": kennung}
         if len(reg) > ANGENOMMEN_MAX:
-            return {"ok": False, "fehler": "Zu viele Einzeluebernahmen – bitte den ganzen Stand uebernehmen",
+            return {"ok": False, "fehler": "Zu viele Einzelübernahmen – bitte den ganzen Stand übernehmen",
                     "zustand": z}
         _angenommen_schreiben(reg)
         z["offen"] = [x for x in z["offen"] if x is not o]
@@ -3456,17 +3456,17 @@ def pruefung_starten() -> dict:
         return {"ok": False, "aus": True, "fehler": "Die Integritätsprüfung ist ausgeschaltet"}
     laeuft = _laeuft()
     if laeuft:
-        return {"ok": True, "laeuft": True, "hinweis": "%s laeuft bereits" % laeuft}
+        return {"ok": True, "laeuft": True, "hinweis": "%s läuft bereits" % laeuft}
     frei = _frei_kb()
     if frei < MIN_FREI_KB:
-        return {"ok": False, "fehler": "Zu wenig freier Arbeitsspeicher fuer eine AIDE-Pruefung "
+        return {"ok": False, "fehler": "Zu wenig freier Arbeitsspeicher für eine AIDE-Prüfung "
                                        "(%.1f GB frei, gebraucht bis 8 GB)" % (frei / 1048576)}
     # StartLimitBurst=1 in 2 h (Debian-Unit): ohne reset-failed scheitert ein
     # zweiter Start am selben Morgen mit "start request repeated too quickly".
     _systemctl("reset-failed", PRUEF_UNIT)
     rc, out = _systemctl("start", "--no-block", PRUEF_UNIT)
     if rc != 0:
-        return {"ok": False, "fehler": "Pruefung nicht startbar: %s" % out[-300:]}
+        return {"ok": False, "fehler": "Prüfung nicht startbar: %s" % out[-300:]}
     return {"ok": True, "laeuft": True}
 
 

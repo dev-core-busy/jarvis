@@ -321,7 +321,7 @@ check("falsches Secret: abgewiesen, Grund nennt das Secret",
       isinstance(r, sig.SignaturFehler) and "Client-Secret" in str(r))
 check("…nichts gespeichert", stand() == b"")
 for modus, wort in (("firewall", "Netzwerk-Freigabe"), ("ohne_sign", "Berechtigung"),
-                    ("fremder_schluessel", "gehoeren nicht zusammen"),
+                    ("fremder_schluessel", "gehören nicht zusammen"),
                     ("fremd_kid", "in diesem Vault")):
     Azure.modus = modus
     Azure.log.clear()
@@ -435,7 +435,7 @@ try:
     sig._speichern(d)
     grund = sig.jsign_bereitstellen()
     check("eingestellte Quelle mit falscher Datei: abgewiesen (Pruefsumme)",
-          "Pruefsumme" in grund and not sig.JSIGN_JAR.exists())
+          "Prüfsumme" in grund and not sig.JSIGN_JAR.exists())
     d = sig._laden()
     d["kv"]["jsign_quelle"] = BASIS + "/jsign.jar"
     sig._speichern(d)

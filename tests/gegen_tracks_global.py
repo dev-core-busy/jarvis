@@ -148,8 +148,8 @@ probe("Admin-Pruefung beim Umstellen raus", [(
     "backend/short_tracks.py",
     """                if not ist_admin:
                     raise DumpFehler(
-                        "Nur Administratoren koennen die Sichtbarkeit einer "
-                        "Ablage aendern.")""",
+                        "Nur Administratoren können die Sichtbarkeit einer "
+                        "Ablage ändern.")""",
     "                pass",
 )], "py")
 

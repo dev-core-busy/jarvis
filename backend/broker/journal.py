@@ -62,12 +62,12 @@ def pruefen(args: dict) -> dict:
         v = str(args.get(k) or "").strip()
         if v:
             if not _ZEIT.fullmatch(v):
-                raise ValueError("%s ungueltig: %r" % (k, v[:40]))
+                raise ValueError("%s ungültig: %r" % (k, v[:40]))
             out[k] = v
     p = str(args.get("prioritaet") or "").strip().lower()
     if p:
         if not (p in _PRIO or (p.isdigit() and 0 <= int(p) <= 7)):
-            raise ValueError("prioritaet ungueltig: %r" % p[:20])
+            raise ValueError("prioritaet ungültig: %r" % p[:20])
         out["prioritaet"] = p
     s = str(args.get("suche") or "")
     if s:

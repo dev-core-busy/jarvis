@@ -634,7 +634,7 @@ try:
     z = A.abgleichen()
     pruefe(z["zustand"] == "offen" and z["offen_anzahl"] == 1, "ein nicht erklaerter Eintrag: Zustand 'offen' mit 1")
     pruefe(lies("/var/lib/aide/aide.db") == b"ALTER STAND", "ein nicht erklaerter Eintrag: aide.db UNVERAENDERT")
-    pruefe(z["offen"][0]["pfad"] == "/usr/bin/bar" and z["offen"][0]["warum"] == "gehoert keinem Paket",
+    pruefe(z["offen"][0]["pfad"] == "/usr/bin/bar" and z["offen"][0]["warum"] == "gehört keinem Paket",
            "die Liste nennt den Eintrag und den Grund")
 
     # ── 4. Admin-Uebernahme ──────────────────────────────────────────────────
@@ -1252,7 +1252,7 @@ try:
         return A.einteilen({"art": art, "attrs": attrs, "pfad": pfad}, kk or k6)
 
     print("[6b] Nur Zeit/Inode bei gleichem Inhalt")
-    pruefe(g6("geaendert", "f =.... mc..... .", "/srv/.aaa.ini") == "Inhalt und Rechte unveraendert (nur Zeit/Inode)",
+    pruefe(g6("geaendert", "f =.... mc..... .", "/srv/.aaa.ini") == "Inhalt und Rechte unverändert (nur Zeit/Inode)",
            "mtime/ctime ohne Pruefsummen-Aenderung: erklaert (SentinelOne-Koeder)")
     pruefe(g6("geaendert", "f =.... mci.... .", "/usr/local/sbin/jarvis-broker-admin") is not None,
            "neu installierte, byte-gleiche Kopie (neue Inode): erklaert")
@@ -1277,7 +1277,7 @@ try:
     pruefe((g6("geaendert", "f >bp.. mc..HA. .", "/opt/jarvis/backend/x.py") or "").startswith("Jarvis-Stand (signiert; Rechte"),
            "signierter Inhalt, 644 -> 664, eigene Gruppe ohne Mitglieder: erklaert")
     pruefe(A.warum_offen({"art": "geaendert", "attrs": "f >bp.. mc..HA. .", "pfad": "/opt/jarvis/backend/y.py"}, k6)
-           == "Rechte oder Eigentuemer geaendert" and g6("geaendert", "f >bp.. mc..HA. .", "/opt/jarvis/backend/y.py") is None,
+           == "Rechte oder Eigentümer geändert" and g6("geaendert", "f >bp.. mc..HA. .", "/opt/jarvis/backend/y.py") is None,
            "nicht signierter Inhalt mit 664: nicht erklaert")
     os.chmod(W / "opt/jarvis/backend/y.py", 0o644)
     pruefe(g6("geaendert", "f >bpu. mc..HA. .", "/opt/jarvis/backend/x.py") is None, "Eigentuemer geaendert: nicht erklaert")
@@ -1739,7 +1739,7 @@ try:
 
     (W / "var/lib/aide/dailyaidecheck.old.oSYHT2jW94/dailyaidecheck").mkdir(parents=True)
     pruefe(g6("neu", "d++++++++++++++++++", "/var/lib/aide/dailyaidecheck.old.oSYHT2jW94/dailyaidecheck")
-           == "Arbeitsordner der AIDE-Pruefung", "umbenannter Arbeitsordner von dailyaidecheck: erklaert")
+           == "Arbeitsordner der AIDE-Prüfung", "umbenannter Arbeitsordner von dailyaidecheck: erklaert")
     _aide_echt = A._aide_benutzer
     A._aide_benutzer = lambda uid: False
     try:
@@ -1931,7 +1931,7 @@ try:
     if "libreoffice-core" not in kuu["dpkg"]["versionen"] or kuu["dpkg"]["versionen"] is k7["dpkg"]["versionen"]:
         abbruch("Positivkontrolle: Paketliste fuer kept-back nicht gestellt")
     schreibe(UU, "libreoffice-core python3-uno ure", 0o644)
-    pruefe((g7("neu", UN, UU, kuu) or "").startswith("unattended-upgrades: Liste zurueckgehaltener Pakete (3"),
+    pruefe((g7("neu", UN, UU, kuu) or "").startswith("unattended-upgrades: Liste zurückgehaltener Pakete (3"),
            "kept-back wie von unattended-upgrades geschrieben (sortiert, installiert, root, 0644): erklaert")
     pruefe((g7("geaendert", "f >b... mci.H.. .", UU, kuu) or "").startswith("unattended-upgrades:"),
            "kept-back mit neuer Paketliste: erklaert")
@@ -2002,7 +2002,7 @@ try:
     pruefe(A.meldung_noetig({"zustand": "offen", "abdruecke": ["a1", "b2", "c3"]})[0], "ein NEUER Befund dazu: Mail")
     A._gemeldet_schreiben({"fehler": "aide.db.new fehlt"})
     pruefe(not A.meldung_noetig({"zustand": "fehler", "grund": "aide.db.new fehlt"})[0]
-           and A.meldung_noetig({"zustand": "fehler", "grund": "Bericht unvollstaendig"})[0],
+           and A.meldung_noetig({"zustand": "fehler", "grund": "Bericht unvollständig"})[0],
            "gleicher Fehler: keine Mail, anderer Fehler: Mail")
     A._gemeldet_schreiben(stand)
     A.mail_melden({"zustand": "uebernommen"})
@@ -2111,7 +2111,7 @@ try:
            "EXE neu MIT signiertem Anlass: erklaert")
     pruefe(g9(kN) is None, "EXE geaendert OHNE Anlass: nicht erklaert")
     pruefe(A.warum_offen({"art": "geaendert", "attrs": "f >b... mc..H.. .", "pfad": EXE}, kN)
-           .startswith("AI-Maus-Anwendung geaendert, ohne"), "Grund nennt den fehlenden Anlass")
+           .startswith("AI-Maus-Anwendung geändert, ohne"), "Grund nennt den fehlenden Anlass")
     pruefe(g9(kA, "f =.p.. mc..H.. .") is None, "EXE mit geaenderten Rechten: nicht erklaert")
     pruefe(g9(kA, "f =..g. mc..H.. .") is None, "EXE mit Gruppenwechsel: nicht erklaert")
     schreibe("/opt/jarvis/vendor/ai-mouse/Andere.exe", b"MZ", 0o755)
@@ -2264,7 +2264,7 @@ try:
         abbruch("Positivkontrolle 9d: Parser-Attrappe laeuft nicht – die Pruefungen waeren trivial")
     pruefe(g9c("neu", CACHE, ku) is None, "Kernel: Ausgangslage – ohne Paket-Update vorher NICHT erklaert")
     cache_k(uebersetzung(PROF_TXT))
-    pruefe((g9d("neu", K_CACHE) or "").startswith("AppArmor-Cache des Profils aus lo-common (neuer Kernel, Uebersetzung nachgerechnet)"),
+    pruefe((g9d("neu", K_CACHE) or "").startswith("AppArmor-Cache des Profils aus lo-common (neuer Kernel, Übersetzung nachgerechnet)"),
            "Kernel: Cache = Uebersetzung des Paket-Profils, im Ordner des laufenden Kernels erklaert (%r)" % g9d("neu", K_CACHE))
     pruefe((g9d("geaendert", K_CACHE) or "").startswith("AppArmor-Cache"), "Kernel: neu uebersetzter Cache (geaendert) erklaert")
     cache_k(uebersetzung(PROF_TXT) + b"untergeschoben")
@@ -2301,7 +2301,7 @@ try:
     if A._paket_geaendert(kk9d(), "nr-pkg") or "/etc/apparmor.d/nr-prog" not in kk9d()["dpkg"]["liste"]:
         abbruch("Positivkontrolle 9d: nr-pkg muss Paketstand OHNE Update sein – sonst misst der Fall die alte Regel")
     cache_k(uebersetzung(NR_TXT) + b"0" * 36 + b"\n", pfad=NR_CACHE)
-    pruefe("Uebersetzung nicht reproduzierbar" in (g9d("neu", NR_CACHE) or ""),
+    pruefe("Übersetzung nicht reproduzierbar" in (g9d("neu", NR_CACHE) or ""),
            "Kernel: nicht reproduzierbare Uebersetzung mit passender Groesse erklaert (%r)" % g9d("neu", NR_CACHE))
     # Befund Q14: ohne Beleg fuer einen Kernelwechsel (Ordner im Bericht NEU) gilt der Groessen-Zweig nicht
     ohne_wechsel = dict(kk9d(), neu_im_bericht=frozenset())
@@ -2455,7 +2455,7 @@ try:
     pruefe((k10n.get("kopie") or {}).get("baum") is None and g10(k10n, KO + "/backend/x.py") is None,
            "Commit, den die Quelle nicht kennt: nichts erklaert")
     k10g = stand10("HEAD~1")
-    pruefe("keinen gueltigen Commit" in str((k10g.get("kopie") or {}).get("grund"))
+    pruefe("keinen gültigen Commit" in str((k10g.get("kopie") or {}).get("grund"))
            and g10(k10g, KO + "/STAND", attrs="f >.... mc..H.. .") is None,
            "STAND mit Revisionsausdruck statt Commit-Kennung: abgewiesen")
     k10b = stand10(C_B)

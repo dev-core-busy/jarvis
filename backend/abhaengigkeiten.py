@@ -305,7 +305,7 @@ def _import_test() -> tuple[bool, str]:
     if r.returncode < 0 or r.returncode > 128:
         sig = -r.returncode if r.returncode < 0 else r.returncode - 128
         bei = ansagen[-1] if ansagen else "?"
-        return False, f"Prozess abgestuerzt bei '{bei}' (Signal {sig}, rc {r.returncode})"
+        return False, f"Prozess abgestürzt bei '{bei}' (Signal {sig}, rc {r.returncode})"
     return r.returncode == 0, (r.stdout + rest).strip()[-600:]
 
 
@@ -419,7 +419,7 @@ def _lock_lauf(erg: dict, vorher: dict[str, str], installieren: bool) -> None:
     erg["modus"] = "lock"
     soll = lock_versionen()
     if len(soll) < 20:
-        raise RuntimeError(f"requirements.lock unvollstaendig ({len(soll)} Eintraege)")
+        raise RuntimeError(f"requirements.lock unvollständig ({len(soll)} Einträge)")
     ab = lock_abweichungen(vorher, soll)
     erg["lock_abweichungen"] = [f"{n} {ist or '-'} -> {v}" for n, ist, v in ab]
     try:
@@ -441,7 +441,7 @@ def _lock_lauf(erg: dict, vorher: dict[str, str], installieren: bool) -> None:
         if pc.returncode != 0 or not imp_ok:
             # torch ist hier NICHT geschuetzt: die Lock hat es womoeglich bewegt
             erg["zurueckgesetzt"] = _zuruecksetzen(vorher, nachher, geschuetzt=NIE_HEBEN - {"torch"})
-            erg["fehler"] = ("Zurueckgesetzt – " + ("pip check: " + pc.stdout.strip()[-300:]
+            erg["fehler"] = ("Zurückgesetzt – " + ("pip check: " + pc.stdout.strip()[-300:]
                              if pc.returncode != 0 else "Import-Test: " + imp_txt))
             nachher = installiert()
         erg["geaendert"] = sorted(f"{n} {vorher.get(n, '-')} -> {v}"
@@ -501,7 +501,7 @@ def _grenzen_lauf(erg: dict, vorher: dict[str, str], installieren: bool) -> None
         imp_ok, imp_txt = _import_test()
         if pc.returncode != 0 or not imp_ok:
             erg["zurueckgesetzt"] = _zuruecksetzen(vorher, nachher)
-            erg["fehler"] = ("Zurueckgesetzt – " + ("pip check: " + pc.stdout.strip()[-300:]
+            erg["fehler"] = ("Zurückgesetzt – " + ("pip check: " + pc.stdout.strip()[-300:]
                              if pc.returncode != 0 else "Import-Test: " + imp_txt))
             nachher = installiert()
         erg["geaendert"] = sorted(f"{n} {vorher.get(n, '-')} -> {v}"
@@ -521,7 +521,7 @@ def abgleichen(installieren: bool | None = None) -> dict:
     if installieren is None:
         installieren = os.environ.get("JARVIS_ABH_AUTO", "1") != "0"
     if not _sperre.acquire(blocking=False):
-        return {"ok": False, "fehler": "laeuft bereits"}
+        return {"ok": False, "fehler": "läuft bereits"}
     erg: dict = {"zeit": time.strftime("%Y-%m-%dT%H:%M:%S"), "geaendert": [], "offen": [],
                  "ausgenommen": [], "fehler": "", "zurueckgesetzt": [], "installieren": installieren}
     try:
@@ -725,7 +725,7 @@ def skill_pakete_nachziehen(fehlend: dict[str, list[str]],
         erg["offen"] = fehlend
         return erg
     if not _sperre.acquire(blocking=False):
-        erg["fehler"]["*"] = "laeuft bereits"
+        erg["fehler"]["*"] = "läuft bereits"
         return erg
     import hashlib  # noqa: PLC0415
     for skill in list(fehlend):

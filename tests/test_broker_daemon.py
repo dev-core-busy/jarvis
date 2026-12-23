@@ -105,7 +105,7 @@ async def haupt():
               erg and erg.get("op") == "systemctl", str(erg)[:200])
         erg, _ = await anfrage({"op": "systemctl", "args": {"pad": "A" * (D.MAX_REQUEST_BYTES + 10)}})
         check("ueber MAX_REQUEST_BYTES: verstaendlich abgewiesen",
-              erg and erg.get("ok") is False and "zu gross" in (erg.get("error") or ""), str(erg)[:200])
+              erg and erg.get("ok") is False and "zu groß" in (erg.get("error") or ""), str(erg)[:200])
         erg, _ = await anfrage({"op": "systemctl", "args": {}, "timeout": "abc"})
         check("timeout als Text: kein Absturz", erg and erg.get("op") == "systemctl", str(erg))
         erg, _ = await anfrage({"op": "systemctl", "args": ["x"]})

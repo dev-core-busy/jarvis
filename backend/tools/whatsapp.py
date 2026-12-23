@@ -126,7 +126,7 @@ class WhatsAppContactsTool(BaseTool):
 
             results = data.get("contacts", [])
             if not results:
-                return f"Kein Kontakt gefunden fuer '{search}'."
+                return f"Kein Kontakt gefunden für '{search}'."
 
             lines = [f"{len(results)} Kontakt(e) gefunden:"]
             for c in results[:10]:  # Max 10 Ergebnisse

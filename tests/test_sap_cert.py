@@ -403,7 +403,7 @@ try:
     sc.bestaetigen("localhost", PORT_A, erg_b["fingerprint"])
     check(False, "falscher Fingerabdruck wird abgewiesen")
 except sc.ZertFehler as err:
-    check("geaendert" in str(err), "falscher Fingerabdruck wird abgewiesen")
+    check("geändert" in str(err), "falscher Fingerabdruck wird abgewiesen")
 for muell in ("", "sha256:xx", "abc", "sha256:" + "z" * 64):
     try:
         sc.bestaetigen("localhost", PORT_A, muell)

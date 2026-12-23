@@ -313,7 +313,7 @@ check("NICHT sichtbar" in out, "das eigentliche Ergebnis folgt", out)
 
 out = lauf_mit_zugang(SEITE, {"quelle": "persoenlich", "benutzer": "m.mustermann",
                               "hinweis": ""}, page_id="555")
-check(out.startswith("ℹ Confluence-Zugang: persoenlicher Zugang von 'm.mustermann'"),
+check(out.startswith("ℹ Confluence-Zugang: persönlicher Zugang von 'm.mustermann'"),
       "persoenlicher Zugang wird genannt", out[:150])
 check("GEMEINSAMER" not in out, "… ohne Gemeinsam-Warnung", out[:200])
 
@@ -386,7 +386,7 @@ for name, pruef, erwartet_ok in (("Erfolg", _pruefen_ok, True), ("Fehlschlag", _
         check(getattr(z, "zugang", {}).get("quelle") == ca.QUELLE_PERSOENLICH
               and z.zugang.get("benutzer") == "m.mustermann",
               "client_fuer_lauf traegt die Zugangsangabe", getattr(z, "zugang", None))
-        check(sk._zugang_kopf(z).startswith("ℹ Confluence-Zugang: persoenlicher"),
+        check(sk._zugang_kopf(z).startswith("ℹ Confluence-Zugang: persönlicher"),
               "Kopfzeile passt zu den ECHTEN Konstanten des Konten-Moduls", sk._zugang_kopf(z))
         puffer = io.StringIO()
         with contextlib.redirect_stdout(puffer):

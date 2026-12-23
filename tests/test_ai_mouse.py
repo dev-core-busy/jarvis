@@ -729,7 +729,19 @@ check("ein zu junger Versuch wird nicht wiederholt",
       "zu jung" in am.einrichtung_anstossen("x"))
 am._bau["laeuft"] = True
 check("ein laufender Bau wird nicht doppelt angestossen",
-      am.einrichtung_anstossen("x") == "laeuft bereits")
+      am.einrichtung_anstossen("x") == "läuft bereits")
+# main.py erkennt genau diese Rueckgaben als "wird gerade gebaut". Weicht der Wortlaut ab,
+# bekommt der Benutzer einen falschen Fehler (beinahe 2026-12-23, Umstellung auf Umlaute).
+import ast as _ast_b  # noqa: E402
+_rueck = {n.value.value for f in _ast_b.walk(_ast_b.parse(Path(am.__file__).read_text(encoding="utf-8")))
+          if isinstance(f, _ast_b.FunctionDef) and f.name == "einrichtung_anstossen"
+          for n in _ast_b.walk(f) if isinstance(n, _ast_b.Return) and isinstance(n.value, _ast_b.Constant)}
+_erkannt = [{e.value for e in n.comparators[0].elts}
+            for n in _ast_b.walk(_ast_b.parse((Path(__file__).resolve().parent.parent / "backend/main.py").read_text(encoding="utf-8")))
+            if isinstance(n, _ast_b.Compare) and isinstance(n.left, _ast_b.Name) and n.left.id == "was"
+            and isinstance(n.comparators[0], _ast_b.Tuple)]
+check("Rueckgaben 'baut gerade' stimmen mit dem Vergleich in main.py ueberein",
+      bool(_erkannt) and all(e <= _rueck for e in _erkannt))
 am._bau["laeuft"] = False
 am._bau["letzter_start"] = 0.0
 

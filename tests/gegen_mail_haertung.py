@@ -64,7 +64,7 @@ PROBEN = [
     ("Frist abgelaufen: Text ungeprueft durch", SICHT, S,
      '        return _zurueck("Frist von %.1f s abgelaufen" % frist)\n', "        return _aus_html_direkt(roh)\n"),
     ("Kind mit Fehler: Text ungeprueft durch", SICHT, S,
-     '        return _zurueck("Pruefprozess endete mit %s" % p.returncode)\n', "        return _aus_html_direkt(roh)\n"),
+     '        return _zurueck("Prüfprozess endete mit %s" % p.returncode)\n', "        return _aus_html_direkt(roh)\n"),
     ("!important nur am ganzen Wert", SICHT, S, "        wichtig = bool(_WICHTIG.search(w[-40:]))\n",
      "        wichtig = bool(_WICHTIG.search(w[:WERT_MAX]))\n"),
     ("Textteil gewinnt gegen HTML", SICHT, C, 'if (html or "").strip() else mail_sichtbar.aus_text(text)',

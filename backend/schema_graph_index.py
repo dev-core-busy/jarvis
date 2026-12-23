@@ -145,7 +145,7 @@ def _sperre_nehmen():
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         os.close(fd)
-        raise LaeuftSchon("Ein Indexlauf laeuft bereits (anderer Prozess oder Thread).")
+        raise LaeuftSchon("Ein Indexlauf läuft bereits (anderer Prozess oder Thread).")
     return fd
 
 
@@ -590,7 +590,7 @@ def starten(ordner: list[str], **kw) -> str:
     """Startet einen Lauf in einem Daemon-Thread. Rueckgabe: Meldung."""
     global _thread
     if _thread is not None and _thread.is_alive():
-        return "laeuft bereits"
+        return "läuft bereits"
     if status().get("laeuft"):
         # Ein anderer Prozess? Die Sperre entscheidet, nicht der Status (der
         # bleibt nach kill -9 auf "laeuft" stehen).
@@ -598,7 +598,7 @@ def starten(ordner: list[str], **kw) -> str:
             fd = _sperre_nehmen()
             os.close(fd)
         except LaeuftSchon:
-            return "laeuft bereits (anderer Prozess)"
+            return "läuft bereits (anderer Prozess)"
     _abbruch.clear()
     _thread = threading.Thread(target=lauf, args=(ordner,), kwargs={**kw, "abbruch": _abbruch},
                                name="schema-graph-index", daemon=True)

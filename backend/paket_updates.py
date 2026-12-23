@@ -112,7 +112,7 @@ def needrestart_lesen(text: str) -> dict:
 def neustartbar(dienst: str) -> tuple[bool, str]:
     """Darf die Oberflaeche diesen Dienst neu starten? (Grund bei Nein)"""
     if not _DIENST.match(dienst or ""):
-        return False, "kein gueltiger Dienstname"
+        return False, "kein gültiger Dienstname"
     if _NIE_NEUSTARTEN.match(dienst):
         return False, "nur mit einem Neustart des Servers"
     return True, ""
@@ -226,10 +226,10 @@ def dienst_neustart(dienst: str) -> dict:
         return {"ok": False, "fehler": "%s: %s" % (dienst, grund)}
     genannt = [d["name"] for d in _neustart_info().get("dienste", [])]
     if dienst not in genannt:
-        return {"ok": False, "fehler": "%s laeuft nicht mehr mit altem Stand – nichts zu tun" % dienst}
+        return {"ok": False, "fehler": "%s läuft nicht mehr mit altem Stand – nichts zu tun" % dienst}
     r = _run(["systemctl", "show", "-p", "Type", "--value", dienst], timeout=20)
     if (r.stdout or "").strip() == "oneshot":
-        return {"ok": False, "fehler": "%s ist ein einmaliger Auftrag – ein Neustart wuerde ihn ausloesen" % dienst}
+        return {"ok": False, "fehler": "%s ist ein einmaliger Auftrag – ein Neustart würde ihn auslösen" % dienst}
     if dienst in _SELBST:
         # Verzoegert, damit die Antwort an den Aufrufer noch zurueckgeht
         r = _run(["systemd-run", "--on-active=3", "--unit=jarvis-neustart-%s" % dienst.split(".")[0],

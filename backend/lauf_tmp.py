@@ -438,7 +438,7 @@ def _verzeichnis_fd(pfad, anlegen_modus: int | None = None) -> int:
     try:
         for teil in pfad.parts[1:]:
             if teil in (".", "..") or "/" in teil:
-                raise ValueError(f"unzulaessiger Pfadteil: {teil!r}")
+                raise ValueError(f"unzulässiger Pfadteil: {teil!r}")
             if anlegen_modus is not None:
                 try:
                     os.mkdir(teil, anlegen_modus, dir_fd=fd)
@@ -1397,7 +1397,7 @@ def sandbox_befehl(sandbox_user: str, command: str, lauf_dir=None,
     innen = vorn + (("runuser -u %s -- " % shlex.quote(sandbox_user)) if sandbox_user else "")
     if pflicht:
         if not _pruefen and not bwrap_verfuegbar(sandbox_user):
-            raise IsolationFehlt("bubblewrap nicht verfuegbar")
+            raise IsolationFehlt("bubblewrap nicht verfügbar")
     elif not lauf_dir or (not _pruefen and not bwrap_verfuegbar(sandbox_user)):
         return innen + "/bin/bash -c %s" % shlex.quote(command)
     for v in (verbergen or ()):

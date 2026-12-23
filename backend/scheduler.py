@@ -190,7 +190,7 @@ class CronManager:
         """Geprueftes CVE-Payload fuer ``job`` – wirft ValueError, aendert NICHTS."""
         from backend import cve_pruefung
         if job.get("kind") != "cve_pruefung":
-            raise ValueError("Nur CVE-Pruefauftraege haben diese Optionen")
+            raise ValueError("Nur CVE-Prüfaufträge haben diese Optionen")
         return cve_pruefung.auftrag_payload(payload)
 
     def update_job(self, job_id: str, **fields) -> dict:
@@ -531,7 +531,7 @@ class CronManager:
             try:
                 jobs = json.loads(JOBS_FILE.read_text())
                 if not isinstance(jobs, list) or not all(isinstance(j, dict) for j in jobs):
-                    raise ValueError("unerwartete Form (keine Liste von Auftraegen)")
+                    raise ValueError("unerwartete Form (keine Liste von Aufträgen)")
             except Exception as e:
                 # ⚠ NICHT als geladen markieren: eine leere Liste aus einem
                 # FEHLER ist kein Bestand und darf nie gespeichert werden

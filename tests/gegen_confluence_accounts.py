@@ -204,7 +204,7 @@ def p_token_raus():
 def p_inaktiv_still():
     """Der Rueckfall auf den Sammelzugang laeuft STILL (ohne Hinweis)."""
     ersetze("backend/confluence_accounts.py",
-            '                hinweis = ("Dein persoenlicher Confluence-Zugang steht auf "\n'
+            '                hinweis = ("Dein persönlicher Confluence-Zugang steht auf "\n'
             '                           "inaktiv – es gilt der gemeinsame Zugang.")',
             '                hinweis = ""')
 
@@ -223,7 +223,7 @@ def p_kanal_erlaubt():
             '        # wa:/tg:/api: – Kanal-Kennungen sind keine Personen mit\n'
             '        # Confluence-Benutzer.\n'
             '        raise ConfluenceKontoFehler(\n'
-            '            "Fuer diese Kennung kann kein Confluence-Zugang hinterlegt werden.")',
+            '            "Für diese Kennung kann kein Confluence-Zugang hinterlegt werden.")',
             "    if False:\n        pass")
 
 

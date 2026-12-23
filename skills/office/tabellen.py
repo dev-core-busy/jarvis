@@ -152,7 +152,7 @@ def _deckeln(text: str) -> str:
     if len(text) <= AUSGABE_MAX:
         return text
     return (text[:AUSGABE_MAX]
-            + f"\n\n[… gekuerzt: {AUSGABE_MAX} von {len(text)} Zeichen gezeigt. "
+            + f"\n\n[… gekürzt: {AUSGABE_MAX} von {len(text)} Zeichen gezeigt. "
               f"Frage mit xlsx_read_range gezielt nach dem fehlenden Teil, "
               f"statt den Rest zu erraten.]")
 
@@ -219,13 +219,13 @@ def _csv_mappe(p):
         from openpyxl import Workbook  # noqa: PLC0415
         from backend.tools.chart import csv_zeilen  # noqa: PLC0415
     except Exception as e:  # noqa: BLE001
-        raise TabellenFehler(f"CSV-Unterstuetzung nicht verfuegbar ({e}).") from e
+        raise TabellenFehler(f"CSV-Unterstützung nicht verfügbar ({e}).") from e
     try:
         zeilen = csv_zeilen(p)
     except Exception as e:  # noqa: BLE001
         raise TabellenFehler(f"CSV nicht lesbar: {e}") from e
     if not zeilen:
-        raise TabellenFehler(f"'{p.name}' enthaelt keine Zeilen.")
+        raise TabellenFehler(f"'{p.name}' enthält keine Zeilen.")
     wb = Workbook()
     ws = wb.active
     ws.title = (p.stem or "CSV")[:31]
@@ -261,7 +261,7 @@ def _oeffnen(path: str, schreibend: bool = False):
                 f"'{p.name}' ist eine CSV – sie kann als QUELLE dienen "
                 f"(xlsx_inspect, xlsx_read_range, xlsx_merge als 'slave'), aber "
                 f"nicht bearbeitet werden: eine CSV hat kein Layout und keine "
-                f"Formeln. Die zu befuellende Tabelle (master/path) muss eine "
+                f"Formeln. Die zu befüllende Tabelle (master/path) muss eine "
                 f".xlsx sein."
             )
         return _csv_mappe(p), p
@@ -269,17 +269,17 @@ def _oeffnen(path: str, schreibend: bool = False):
         raise TabellenFehler(
             f"'{p.name}' ist weder eine Excel-Datei (.xlsx/.xlsm) noch eine "
             f"Texttabelle (.csv/.tsv), sondern '{p.suffix or 'ohne Endung'}'. "
-            f"Fuer .xls muss die Datei erst konvertiert werden."
+            f"Für .xls muss die Datei erst konvertiert werden."
         )
     try:
         from openpyxl import load_workbook  # noqa: PLC0415
     except Exception as e:  # noqa: BLE001
-        raise TabellenFehler(f"openpyxl nicht verfuegbar ({e}).") from e
+        raise TabellenFehler(f"openpyxl nicht verfügbar ({e}).") from e
 
     try:
         wb = load_workbook(str(p), read_only=not schreibend, data_only=False)
     except Exception as e:  # noqa: BLE001
-        raise TabellenFehler(f"Datei konnte nicht geoeffnet werden: {e}") from e
+        raise TabellenFehler(f"Datei konnte nicht geöffnet werden: {e}") from e
     return wb, p
 
 
@@ -295,7 +295,7 @@ def _blatt(wb, name: str):
     """
     namen = [ws.title for ws in wb.worksheets]
     if not namen:
-        raise TabellenFehler("Die Mappe enthaelt kein einziges Blatt.")
+        raise TabellenFehler("Die Mappe enthält kein einziges Blatt.")
     if not (name or "").strip():
         return wb.worksheets[0]
     gesucht = str(name).strip()
@@ -306,7 +306,7 @@ def _blatt(wb, name: str):
         if ws.title.strip().lower() == gesucht.lower():
             return ws
     raise TabellenFehler(
-        f"Blatt {gesucht!r} gibt es nicht. Vorhandene Blaetter: "
+        f"Blatt {gesucht!r} gibt es nicht. Vorhandene Blätter: "
         + ", ".join(repr(n) for n in namen[:40])
         + (f" … (+{len(namen) - 40} weitere)" if len(namen) > 40 else "")
     )
@@ -504,7 +504,7 @@ def _verluste(wb) -> list[str]:
 def _verlust_hinweis(verluste: list[str]) -> str:
     if not verluste:
         return ""
-    return ("\n\n⚠ HINWEIS_AN_NUTZER: Die Originaldatei enthaelt "
+    return ("\n\n⚠ HINWEIS_AN_NUTZER: Die Originaldatei enthält "
             + ", ".join(verluste)
             + ". Diese Elemente gehen beim Bearbeiten VERLOREN (Grenze der "
               "verwendeten Bibliothek). Formeln, Spaltenbreiten, verbundene "
@@ -532,14 +532,14 @@ def _patch_quelle(path: str) -> tuple:
             f"'{p.name}' ist eine CSV – sie kann als QUELLE dienen "
             f"(xlsx_inspect, xlsx_read_range, xlsx_merge als 'slave'), aber "
             f"nicht bearbeitet werden: eine CSV hat kein Layout und keine "
-            f"Formeln. Die zu befuellende Tabelle (master/path) muss eine "
+            f"Formeln. Die zu befüllende Tabelle (master/path) muss eine "
             f".xlsx sein.")
     try:
         namen = list(_xp.blaetter_von(p))
     except Exception as e:  # noqa: BLE001
         raise TabellenFehler("Aufbau der Mappe nicht lesbar: %s" % e) from e
     if not namen:
-        raise TabellenFehler(f"'{p.name}' enthaelt kein Arbeitsblatt.")
+        raise TabellenFehler(f"'{p.name}' enthält kein Arbeitsblatt.")
     return p, namen
 
 
@@ -557,9 +557,9 @@ def _weiterarbeiten_hinweis(fname: str) -> str:
     mehrschrittiges Bearbeiten ueberhaupt ein vollstaendiges Ergebnis liefert.
     Er nennt die ``/api/documents/``-URL, weil ``path`` genau die annimmt.
     """
-    return ("\n\nWEITER AN DIESEM STAND: fuer zusaetzliche Aenderungen 'path' auf "
+    return ("\n\nWEITER AN DIESEM STAND: für zusätzliche Änderungen 'path' auf "
             "/api/documents/%s setzen. Wer erneut die Ausgangsdatei bearbeitet, "
-            "verliert die eben geschriebenen Aenderungen und erzeugt einen "
+            "verliert die eben geschriebenen Änderungen und erzeugt einen "
             "zweiten Teilstand." % fname)
 
 
@@ -704,9 +704,9 @@ class InspectTool(BaseTool):
                     if eintrag.startswith("xl/worksheets/sheet") and eintrag.endswith(".xml"):
                         n += z.read(eintrag).count(b"<f>") + z.read(eintrag).count(b"<f ")
             if n:
-                return (f"Diese Mappe enthaelt rund {n} Formel(n). Sie bleiben nur "
+                return (f"Diese Mappe enthält rund {n} Formel(n). Sie bleiben nur "
                         f"erhalten, wenn du die Datei mit xlsx_edit/xlsx_merge "
-                        f"BEARBEITEST. office_create_excel wuerde sie durch feste "
+                        f"BEARBEITEST. office_create_excel würde sie durch feste "
                         f"Werte ersetzen.")
         except Exception:  # noqa: BLE001
             pass
@@ -729,7 +729,7 @@ def _unbekannte(kwargs: dict) -> str:
     if not uebrig:
         return ""
     return ("Fehler: unbekannte Parameter " + ", ".join(repr(k) for k in uebrig)
-            + ". Achte auf die genaue Schreibweise (auch auf fuehrende "
+            + ". Achte auf die genaue Schreibweise (auch auf führende "
               "Leerzeichen im Parameternamen) und benutze nur die im Schema "
               "genannten Felder.")
 
@@ -917,9 +917,9 @@ class MergeTool(BaseTool):
             return "Fehler: 'ziel' ist Pflicht (Dateiname des Ergebnisses)."
         if not schluessel or not isinstance(schluessel, (list, tuple)):
             return ("Fehler: 'schluessel' ist Pflicht und muss eine Liste sein – "
-                    "die Spalte(n), ueber die Master- und Slave-Zeilen einander "
+                    "die Spalte(n), über die Master- und Slave-Zeilen einander "
                     "zugeordnet werden, z.B. [\"Jahr\", \"Monat\"]. Wenn du nicht "
-                    "weisst, welche Spalten das sind, sieh dir beide Dateien "
+                    "weißt, welche Spalten das sind, sieh dir beide Dateien "
                     "zuerst mit xlsx_inspect an.")
 
         art = str(modus or "aktualisieren").strip().lower()
@@ -957,7 +957,7 @@ class MergeTool(BaseTool):
                 teile.append("Im MASTER: " + _spalten_bericht(kopf_m, fehlt_m))
             if fehlt_s:
                 teile.append("Im SLAVE: " + _spalten_bericht(kopf_s, fehlt_s))
-            return "Fehler: Schluesselspalten nicht gefunden.\n" + "\n".join(teile)
+            return "Fehler: Schlüsselspalten nicht gefunden.\n" + "\n".join(teile)
 
         # ── Welche Spalten uebernommen werden ─────────────────────────────
         schluessel_namen = {str(b).strip().lower() for b in schluessel}
@@ -991,13 +991,13 @@ class MergeTool(BaseTool):
                     paare.append((i_s, im, name))
         if not paare:
             wb_m.close(); wb_s.close()
-            return ("Fehler: keine zu uebernehmende Spalte gefunden. Master und "
-                    "Slave haben ausser den Schluesseln keine gleichnamige "
+            return ("Fehler: keine zu übernehmende Spalte gefunden. Master und "
+                    "Slave haben außer den Schlüsseln keine gleichnamige "
                     "Spalte.\nMaster-Kopfzeile: "
                     + ", ".join(repr(k) for k in kopf_m if k)[:800]
                     + "\nSlave-Kopfzeile: "
                     + ", ".join(repr(k) for k in kopf_s if k)[:800]
-                    + "\nGib 'spalten' ausdruecklich an, wenn die Namen abweichen.")
+                    + "\nGib 'spalten' ausdrücklich an, wenn die Namen abweichen.")
 
         # ── Slave nach Schluessel indizieren ──────────────────────────────
         def _norm(v) -> str:
@@ -1032,7 +1032,7 @@ class MergeTool(BaseTool):
 
         if not index:
             wb_m.close(); wb_s.close()
-            return (f"Fehler: der Slave enthaelt keine auswertbaren Zeilen unter "
+            return (f"Fehler: der Slave enthält keine auswertbaren Zeilen unter "
                     f"der Kopfzeile ({_kz_text(kz_s, auto_s, ab_s)}). Stimmt "
                     f"'kopfzeile' und "
                     f"'slave_blatt'?")
@@ -1097,18 +1097,18 @@ class MergeTool(BaseTool):
             beispiel_slave = ["|".join(k) for k in list(index)[:3]]
             wb_m.close(); wb_s.close()
             return (
-                f"Fehler: kein einziger Schluessel hat getroffen – es wurde "
+                f"Fehler: kein einziger Schlüssel hat getroffen – es wurde "
                 f"NICHTS geschrieben und KEINE Datei erzeugt.\n"
                 f"Master: {master_zeilen} Datenzeilen, Slave: {slave_zeilen}.\n"
-                f"Schluesselwerte im Master (Beispiele): "
+                f"Schlüsselwerte im Master (Beispiele): "
                 f"{', '.join(beispiel_master) or '(keine)'}\n"
-                f"Schluesselwerte im Slave  (Beispiele): "
+                f"Schlüsselwerte im Slave  (Beispiele): "
                 f"{', '.join(beispiel_slave) or '(keine)'}\n"
                 f"Gelesene Kopfzeilen: Master {_kz_text(kz_m, auto_m, ab_m)}, "
                 f"Slave {_kz_text(kz_s, auto_s, ab_s)}.\n"
-                f"Pruefe mit xlsx_inspect, ob 'schluessel' in beiden Tabellen "
+                f"Prüfe mit xlsx_inspect, ob 'schluessel' in beiden Tabellen "
                 f"dieselbe Bedeutung hat. Stimmt eine der Kopfzeilen nicht, gib "
-                f"'kopfzeile' ausdruecklich mit."
+                f"'kopfzeile' ausdrücklich mit."
             )
 
         verluste = _verluste(wb_m)
@@ -1224,7 +1224,7 @@ class EditTool(BaseTool):
                 continue
             werte[zelle] = a.get("wert")
         if not werte:
-            return ("Fehler: keine einzige gueltige Zelle angegeben, es wurde "
+            return ("Fehler: keine einzige gültige Zelle angegeben, es wurde "
                     "KEINE Datei erzeugt.\n" + "\n".join(fehler[:20]))
 
         # ── REGELWEG: im ZIP patchen ──────────────────────────────────────

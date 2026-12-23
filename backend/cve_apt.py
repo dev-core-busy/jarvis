@@ -271,12 +271,12 @@ def beheben(pakete: list, nur_sicherheit: bool = True, index: bool = False) -> d
     erg = {"ok": False, "installiert": [], "uebersprungen": {}, "index": None,
            "fehler": "", "ausgabe": "", "neustart_noetig": False}
     if not isinstance(pakete, list) or len(pakete) > MAX_PAKETE:
-        erg["fehler"] = f"Paketliste fehlt oder ist zu lang (hoechstens {MAX_PAKETE})"
+        erg["fehler"] = f"Paketliste fehlt oder ist zu lang (höchstens {MAX_PAKETE})"
         return erg
     namen = []
     for p in pakete:
         if not isinstance(p, str) or not PAKETNAME.match(p):
-            erg["fehler"] = f"Ungueltiger Paketname: {str(p)[:60]!r}"
+            erg["fehler"] = f"Ungültiger Paketname: {str(p)[:60]!r}"
             return erg
         if p not in namen:
             namen.append(p)
@@ -319,7 +319,7 @@ def beheben(pakete: list, nur_sicherheit: bool = True, index: bool = False) -> d
              "-o", "Dpkg::Options::=--force-confold"]
     sim = _run([*grund[:2], "-s", *grund[3:], "install", "--", *ziel], timeout=300, env=umg)
     if sim.returncode != 0 or re.search(r"^Remv ", sim.stdout or "", re.M):
-        erg["fehler"] = "Trockenlauf abgelehnt (apt wuerde Pakete entfernen oder scheitert)"
+        erg["fehler"] = "Trockenlauf abgelehnt (apt würde Pakete entfernen oder scheitert)"
         erg["ausgabe"] = ((sim.stdout or "") + (sim.stderr or ""))[-2000:]
         return erg
     # "Inst <paket> [<alt>] (<neu> <Herkunft>/<Archiv>[, …] [<arch>])" – die
@@ -335,8 +335,8 @@ def beheben(pakete: list, nur_sicherheit: bool = True, index: bool = False) -> d
         # einer *-security-Quelle, wird nichts installiert.
         fremd = [n for n, _alt, _neu, herkunft in geplant if "-security" not in herkunft]
         if fremd:
-            erg["fehler"] = ("Trockenlauf abgelehnt: die Behebung zoege Pakete aus der "
-                             "regulaeren Quelle mit (" + ", ".join(fremd[:10])
+            erg["fehler"] = ("Trockenlauf abgelehnt: die Behebung zöge Pakete aus der "
+                             "regulären Quelle mit (" + ", ".join(fremd[:10])
                              + (" …" if len(fremd) > 10 else "") + ")")
             erg["ausgabe"] = (sim.stdout or "")[-2000:]
             return erg

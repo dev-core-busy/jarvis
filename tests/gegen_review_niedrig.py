@@ -198,7 +198,7 @@ PROBEN = [
      "_CF_MAX_BEREICHE = 5000\n", "_CF_MAX_BEREICHE = 500\n", W_IZ),
     ("Confluence-Zugaenge: unlesbare Datei wird ueberschrieben", CA,
      "    try:\n        alle = _laden_streng()\n    except KontenUnlesbar as e:\n        raise ConfluenceKontoFehler(\n"
-     "            \"Die gespeicherten Confluence-Zugaenge sind nicht lesbar (%s) – \"\n            \"es wird nichts ueberschrieben.",
+     "            \"Die gespeicherten Confluence-Zugänge sind nicht lesbar (%s) – \"\n            \"es wird nichts überschrieben.",
      "    try:\n        alle = _laden()\n    except KontenUnlesbar as e:\n        raise ConfluenceKontoFehler(\n"
      "            \"Die gespeicherten Confluence-Zugaenge sind nicht lesbar (%s) – \"\n            \"es wird nichts ueberschrieben.", W_CA),
     ("Confluence-Zugaenge: Altstand (keine Sperre, feste .tmp)", CA,

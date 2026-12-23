@@ -1,6 +1,6 @@
 {
     "name": "Jira",
-    "description": "Verbindung zu Atlassian Jira (Server/Data-Center). Ticketsuche und Ticket-Arbeit ueber die Jira-REST-API (JQL) inkl. CRM-Kunden-Auswertungen (Profile, Analyse, Diagramme).",
+    "description": "Verbindung zu Atlassian Jira (Server/Data-Center). Ticketsuche und Ticket-Arbeit über die Jira-REST-API (JQL) inkl. CRM-Kunden-Auswertungen (Profile, Analyse, Diagramme).",
     "version": "1.2.0",
     "author": "Jarvis",
     "module": "main",
@@ -26,28 +26,28 @@
         "max_results": {
             "type": "number",
             "label": "Max. Trefferzahl pro Suche",
-            "description": "Zentrale Obergrenze fuer die Ticketsuche des Agenten (z.B. 'alle Tickets von crm-XXXX'). Standard 50, Maximum 1000. Hoeher setzen, wenn vollstaendige Kunden-Auswertungen noetig sind.",
+            "description": "Zentrale Obergrenze für die Ticketsuche des Agenten (z.B. 'alle Tickets von crm-XXXX'). Standard 50, Maximum 1000. Höher setzen, wenn vollständige Kunden-Auswertungen nötig sind.",
             "default": 50
         },
         "addon_pfad_chrome": {
             "type": "string",
-            "label": "Browser-Erweiterung: Netzwerkordner fuer Chrome/Edge",
+            "label": "Browser-Erweiterung: Netzwerkordner für Chrome/Edge",
             "description": "Ordner auf einer Netzfreigabe, in dem das entpackte Paket liegt (z.B. \\\\server\\freigabe\\...\\jira-chrome). Leer = die Anleitung bietet stattdessen den Download an."
         },
         "addon_pfad_firefox": {
             "type": "string",
-            "label": "Browser-Erweiterung: ZIP-Datei fuer Firefox",
-            "description": "Vollstaendiger Pfad zur ZIP-Datei auf der Netzfreigabe (z.B. \\\\server\\freigabe\\...\\jira-firefox.zip). Leer = die Anleitung bietet stattdessen den Download an."
+            "label": "Browser-Erweiterung: ZIP-Datei für Firefox",
+            "description": "Vollständiger Pfad zur ZIP-Datei auf der Netzfreigabe (z.B. \\\\server\\freigabe\\...\\jira-firefox.zip). Leer = die Anleitung bietet stattdessen den Download an."
         },
         "addon_richtlinie_aktiv": {
             "type": "string",
             "label": "Browser-Erweiterung: aktiver Eintrag der Gruppenrichtlinie",
-            "description": "Wird ueber den Schalter im Reiter gepflegt (Browser Plugin Bereitstellung). Stimmt der Wert mit dem angezeigten Eintrag ueberein, sagt die Anleitung, dass die Erweiterung in Chrome und Edge schon installiert ist. Leer = Installation von Hand."
+            "description": "Wird über den Schalter im Reiter gepflegt (Browser Plugin Bereitstellung). Stimmt der Wert mit dem angezeigten Eintrag überein, sagt die Anleitung, dass die Erweiterung in Chrome und Edge schon installiert ist. Leer = Installation von Hand."
         },
         "assist_bereiche": {
             "type": "string",
-            "label": "Freigegebene Werkzeug-Bereiche fuer die Browser-Erweiterung",
-            "description": "Kommagetrennt: wissen, fach. LEER (Vorgabe) heisst: der Assistent hat keine Werkzeuge und wertet allein den Ticketinhalt aus. Der Benutzer kann je Vorlage NUR aus den hier freigegebenen Bereichen waehlen. Wird ueber die Kaestchen im Reiter gepflegt. Alle Bereiche sind nur LESEND; der Ticketinhalt ist Fremdtext, jeder freigeschaltete Bereich vergroessert die Angriffsflaeche einer praeparierten Kundenmail.",
+            "label": "Freigegebene Werkzeug-Bereiche für die Browser-Erweiterung",
+            "description": "Kommagetrennt: wissen, fach. LEER (Vorgabe) heißt: der Assistent hat keine Werkzeuge und wertet allein den Ticketinhalt aus. Der Benutzer kann je Vorlage NUR aus den hier freigegebenen Bereichen wählen. Wird über die Kästchen im Reiter gepflegt. Alle Bereiche sind nur LESEND; der Ticketinhalt ist Fremdtext, jeder freigeschaltete Bereich vergrößert die Angriffsfläche einer präparierten Kundenmail.",
             "default": ""
         }
     },
@@ -55,12 +55,12 @@
     "dependencies": [],
     "permissions": [],
     "help": {
-        "details": "Stellt eine Verbindung zu Atlassian Jira (Server/DC) her. Schwerpunkt ist die Ticketsuche nach Inhalten (Volltext/JQL) inkl. CRM-Kunden-Auswertungen (Profile, Eskalations-Analyse, Diagramme). Der Agent kann zusaetzlich einzelne Tickets lesen, Projekte auflisten, kommentieren und neue Tickets anlegen. Authentifizierung per Personal Access Token (Bearer). Konfiguration ueber den Konfigurations-Dialog des Skills (Zahnrad in der Skill-Karte).",
+        "details": "Stellt eine Verbindung zu Atlassian Jira (Server/DC) her. Schwerpunkt ist die Ticketsuche nach Inhalten (Volltext/JQL) inkl. CRM-Kunden-Auswertungen (Profile, Eskalations-Analyse, Diagramme). Der Agent kann zusätzlich einzelne Tickets lesen, Projekte auflisten, kommentieren und neue Tickets anlegen. Authentifizierung per Personal Access Token (Bearer). Konfiguration über den Konfigurations-Dialog des Skills (Zahnrad in der Skill-Karte).",
         "tools": [
             {
                 "name": "jira_test_connection",
                 "label": "Verbindung testen",
-                "desc": "Prueft URL und Token gegen die Jira-API und meldet den angemeldeten Benutzer."
+                "desc": "Prüft URL und Token gegen die Jira-API und meldet den angemeldeten Benutzer."
             },
             {
                 "name": "jira_search",
@@ -80,17 +80,17 @@
             {
                 "name": "jira_org_profile",
                 "label": "Kunden-Profil (alle Tickets)",
-                "desc": "Aggregiert ALLE Tickets einer Kunden-/Organisations-ID (Paginierung) zu Kennzahlen: Prioritaets-/Status-/Typ-Verteilung, Bearbeiter/Melder, Zeitraum, Ø-Bearbeitungsdauer. Ticket-Liste mit Anlagedatum/Schliessdatum/Dauer pro Ticket – auch fuer Diagramme ueber Ticket-Zeitverlaeufe."
+                "desc": "Aggregiert ALLE Tickets einer Kunden-/Organisations-ID (Paginierung) zu Kennzahlen: Prioritäts-/Status-/Typ-Verteilung, Bearbeiter/Melder, Zeitraum, Ø-Bearbeitungsdauer. Ticket-Liste mit Anlagedatum/Schließdatum/Dauer pro Ticket – auch für Diagramme über Ticket-Zeitverläufe."
             },
             {
                 "name": "jira_org_analysis",
                 "label": "Eskalationsprofil (Map-Reduce, alle Tickets)",
-                "desc": "Vollstaendige Kunden-Eskalationsprofil-Analyse ueber ALLE Tickets per serverseitigem Map-Reduce (Beschreibung+Kommentare batchweise); liefert das zusammenfassende JSON mit Scores 0-10."
+                "desc": "Vollständige Kunden-Eskalationsprofil-Analyse über ALLE Tickets per serverseitigem Map-Reduce (Beschreibung+Kommentare batchweise); liefert das zusammenfassende JSON mit Scores 0-10."
             },
             {
                 "name": "jira_ticket_chart",
                 "label": "Ticket-Diagramm (fertiger chartjs-Block)",
-                "desc": "Aggregiert ALLE Tickets eines Kunden serverseitig (monatlich/quartalsweise/jaehrlich) und liefert ein FERTIGES Liniendiagramm als chartjs-Block (x=Zeit nach Anlagedatum, y=Ø-Bearbeitungsdauer + Anzahl). Fuer 'Diagramm der Tickets von crm-XXXX' – Block unveraendert ausgeben."
+                "desc": "Aggregiert ALLE Tickets eines Kunden serverseitig (monatlich/quartalsweise/jährlich) und liefert ein FERTIGES Liniendiagramm als chartjs-Block (x=Zeit nach Anlagedatum, y=Ø-Bearbeitungsdauer + Anzahl). Für 'Diagramm der Tickets von crm-XXXX' – Block unverändert ausgeben."
             },
             {
                 "name": "jira_list_projects",
@@ -99,8 +99,8 @@
             },
             {
                 "name": "jira_add_comment",
-                "label": "Kommentar hinzufuegen",
-                "desc": "Fuegt einem Ticket einen Kommentar hinzu."
+                "label": "Kommentar hinzufügen",
+                "desc": "Fügt einem Ticket einen Kommentar hinzu."
             },
             {
                 "name": "jira_create_issue",

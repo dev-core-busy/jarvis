@@ -203,7 +203,7 @@ def _schreibe_privat_roh(p: Path, inhalt: str) -> None:
     if p.is_symlink():
         ziel = Path(os.path.realpath(p))
         if not ziel.parent.is_dir():
-            raise OSError(f"Ziel des Verweises {p} fehlt: {ziel.parent} (Datenplatte nicht eingehaengt?)")
+            raise OSError(f"Ziel des Verweises {p} fehlt: {ziel.parent} (Datenplatte nicht eingehängt?)")
     else:
         ziel = p
         ziel.parent.mkdir(parents=True, exist_ok=True)
@@ -276,9 +276,9 @@ def uebernehmen(b32: str, jetzt: float | None = None) -> str:
     try:
         schluessel = base64.b32decode(roh + "=" * (-len(roh) % 8))
     except Exception as e:  # noqa: BLE001
-        raise ValueError(f"kein gueltiger Base32-Schluessel: {e}") from e
+        raise ValueError(f"kein gültiger Base32-Schlüssel: {e}") from e
     if len(schluessel) < 16:
-        raise ValueError(f"Schluessel zu kurz ({len(schluessel)} Byte, mindestens 16)")
+        raise ValueError(f"Schlüssel zu kurz ({len(schluessel)} Byte, mindestens 16)")
     t = time.time() if jetzt is None else jetzt
     _schreibe_privat(SCHLUESSEL, roh + "\n")
     z = _leerer_zustand()

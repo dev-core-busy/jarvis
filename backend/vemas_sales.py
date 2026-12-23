@@ -383,7 +383,7 @@ def auftrag(f: dict, kunde: str = "", text: str = "", anweisungen: str = "",
         teile.append(lbl + ":\n" + ins[:4000])
     if f["id"] == "lead":
         if not _KENNUNG.match(kennung or ""):
-            raise ValueError("Lead-Auftrag ohne gueltige Kennung")
+            raise ValueError("Lead-Auftrag ohne gültige Kennung")
         teile.append(_lead_format(lg, kennung))
     return "\n\n".join(teile)
 

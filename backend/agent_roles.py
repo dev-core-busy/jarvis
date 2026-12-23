@@ -301,7 +301,7 @@ def _pruefen(r: dict, vorhandene_ids: set[str]) -> None:
     """Wirft ValueError mit Klartext. Die Meldung geht 1:1 an den Administrator."""
     if not ID_RE.match(r["id"]):
         raise ValueError(
-            "Kennung ungueltig: erlaubt sind 2–40 Zeichen aus a-z, 0-9, '_' und '-', "
+            "Kennung ungültig: erlaubt sind 2–40 Zeichen aus a-z, 0-9, '_' und '-', "
             "beginnend mit einem Buchstaben oder einer Ziffer (z.B. 'image_builder')."
         )
     if r["id"] in vorhandene_ids:
@@ -315,7 +315,7 @@ def _pruefen(r: dict, vorhandene_ids: set[str]) -> None:
         # zwar anlegbar, aber praktisch unerreichbar.
         raise ValueError(
             "Eine Beschreibung ist erforderlich – daran erkennt der Orchestrator, "
-            "wofuer diese Rolle zustaendig ist."
+            "wofür diese Rolle zuständig ist."
         )
     if not r["prompt"]:
         raise ValueError("Ein Rollen-Prompt ist erforderlich.")
@@ -349,7 +349,7 @@ def anlegen(data: dict) -> dict:
         d = _load()
         if len(d["roles"]) >= MAX_ROLLEN:
             raise ValueError(
-                f"Es sind hoechstens {MAX_ROLLEN} Rollen moeglich – die Rollenliste "
+                f"Es sind höchstens {MAX_ROLLEN} Rollen möglich – die Rollenliste "
                 "steht in jedem Prompt und kostet dort Kontext."
             )
         r = _normalisieren(data)

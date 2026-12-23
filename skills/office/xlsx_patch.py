@@ -73,19 +73,19 @@ def spalte_zu_index(b: str) -> int:
     """
     b = (b or "").strip().upper()
     if not b or len(b) > 3 or not b.isascii() or not b.isalpha():
-        raise PatchFehler("Ungueltige Spaltenangabe: %r" % b)
+        raise PatchFehler("Ungültige Spaltenangabe: %r" % b)
     n = 0
     for z in b:
         n = n * 26 + (ord(z) - 64)
     if not 1 <= n <= _MAX_SPALTE:
-        raise PatchFehler("Spalte %s liegt ausserhalb des Excel-Bereichs" % b)
+        raise PatchFehler("Spalte %s liegt außerhalb des Excel-Bereichs" % b)
     return n
 
 
 def index_zu_spalte(n: int) -> str:
     """1 -> ``"A"``."""
     if not 1 <= n <= _MAX_SPALTE:
-        raise PatchFehler("Spaltenindex %d liegt ausserhalb" % n)
+        raise PatchFehler("Spaltenindex %d liegt außerhalb" % n)
     s = ""
     while n:
         n, r = divmod(n - 1, 26)
@@ -97,10 +97,10 @@ def adresse_teilen(adr: str) -> tuple:
     """``"B12"`` -> ``("B", 12, 2)``."""
     m = _ADR.match((adr or "").strip())
     if not m:
-        raise PatchFehler("Ungueltige Zelladresse: %r" % adr)
+        raise PatchFehler("Ungültige Zelladresse: %r" % adr)
     zeile = int(m.group(2))
     if zeile < 1 or zeile > 1048576:
-        raise PatchFehler("Zeile %d liegt ausserhalb des Excel-Bereichs" % zeile)
+        raise PatchFehler("Zeile %d liegt außerhalb des Excel-Bereichs" % zeile)
     sp = m.group(1).upper()
     return (sp, zeile, spalte_zu_index(sp))
 
@@ -210,7 +210,7 @@ def _zeilen_spanne(xml: str) -> list:
             continue
         ende = xml.find("</row>", m.end())
         if ende < 0:
-            raise PatchFehler("Blatt-XML beschaedigt: <row r=\"%d\"> ohne Ende" % nr)
+            raise PatchFehler("Blatt-XML beschädigt: <row r=\"%d\"> ohne Ende" % nr)
         raus.append((nr, m.start(), ende + len("</row>")))
     return raus
 
@@ -290,7 +290,7 @@ def _zelle_finden(block: str, adr: str) -> tuple:
             return (m.start(), m.end(), stil.group(1) if stil else None, m.group(0))
         e = block.find("</c>", m.end())
         if e < 0:
-            raise PatchFehler("Blatt-XML beschaedigt: <c r=\"%s\"> ohne Ende" % adr)
+            raise PatchFehler("Blatt-XML beschädigt: <c r=\"%s\"> ohne Ende" % adr)
         e += len("</c>")
         return (m.start(), e, stil.group(1) if stil else None, block[m.start():e])
     return (-1, -1, None, "")
@@ -454,7 +454,7 @@ def patch_datei(quelle: Path, ziel: Path, aenderungen: dict) -> dict:
                 bericht["blaetter"].append(name)
 
             if not neu_teile:
-                raise PatchFehler("Keine Aenderung angegeben.")
+                raise PatchFehler("Keine Änderung angegeben.")
 
             # calcChain entfernen; workbook.xml und die zwei Verweis-Dateien
             # nachziehen.

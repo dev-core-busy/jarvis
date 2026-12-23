@@ -183,7 +183,7 @@ def installieren(timeout: int = 300) -> tuple[bool, str]:
     if alles_lauffaehig():
         return True, ""
     if not shutil.which("npm"):
-        return False, ("npm ist nicht installiert – UI-Waechter (jsdom) koennen "
+        return False, ("npm ist nicht installiert – UI-Wächter (jsdom) können "
                        "auf diesem Server nicht laufen. Abhilfe: Node.js/npm "
                        "installieren, oder JARVIS_JSDOM_AUTO=0 setzen.")
     try:
@@ -225,14 +225,14 @@ def sicherstellen() -> str:
     # gruen. Also austauschen, nicht daneben leben.
     kaputt = (pfad() and not lauffaehig()) or (acorn_pfad() and not acorn_lauffaehig())
     if not automatik_an():
-        return ("[jsdom] jsdom/acorn fehlt und JARVIS_JSDOM_AUTO=0 – UI-Waechter der "
-                "Delegation koennen hier nicht laufen (bewusst abgeschaltet).")
+        return ("[jsdom] jsdom/acorn fehlt und JARVIS_JSDOM_AUTO=0 – UI-Wächter der "
+                "Delegation können hier nicht laufen (bewusst abgeschaltet).")
     ok, meldung = installieren()
     if ok:
         vorspann = ("nicht ladbare Fassung ersetzt – " if kaputt else "")
         return f"[jsdom] {vorspann}{meldung}"
-    return (f"[jsdom] WARNUNG: {meldung} Bis dahin koennen die "
-            "UI-Waechter auf diesem Server nicht laufen.")
+    return (f"[jsdom] WARNUNG: {meldung} Bis dahin können die "
+            "UI-Wächter auf diesem Server nicht laufen.")
 
 
 def bericht() -> str:
@@ -241,12 +241,12 @@ def bericht() -> str:
     a = acorn_pfad()
     if p and lauffaehig(p):
         if not (a and acorn_lauffaehig(a)):
-            return (f"jsdom vorhanden: {p}; acorn fehlt oder laesst sich nicht laden – "
-                    f"Waechter am Syntaxbaum koennen nicht laufen.")
+            return (f"jsdom vorhanden: {p}; acorn fehlt oder lässt sich nicht laden – "
+                    f"Wächter am Syntaxbaum können nicht laufen.")
         return f"jsdom vorhanden: {p}; acorn vorhanden: {a}"
     if p:
-        return (f"jsdom liegt in {p}, laesst sich aber nicht laden (Fassung passt "
-                f"nicht zur Node-Version?) – UI-Waechter wuerden ihren "
-                f"jsdom-Abschnitt ueberspringen.")
-    return ("jsdom fehlt – UI-Waechter (47 der 50 JS-Tests) koennen nicht laufen."
+        return (f"jsdom liegt in {p}, lässt sich aber nicht laden (Fassung passt "
+                f"nicht zur Node-Version?) – UI-Wächter würden ihren "
+                f"jsdom-Abschnitt überspringen.")
+    return ("jsdom fehlt – UI-Wächter (47 der 50 JS-Tests) können nicht laufen."
             + ("" if automatik_an() else " Automatik ist per JARVIS_JSDOM_AUTO=0 aus."))

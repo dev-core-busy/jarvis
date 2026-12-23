@@ -1136,16 +1136,16 @@ def _sperre_oeffnen(sperre: Path) -> int:
     ordner = os.lstat(sperre.parent)
     fremd_schreibbar = ordner.st_mode & 0o002 or (ordner.st_mode & 0o020 and ordner.st_gid != os.getegid())
     if not stat.S_ISDIR(ordner.st_mode) or ordner.st_uid != euid or fremd_schreibbar:
-        raise SperreFehler("Sperre der Ueberwachung unsicher: Ordner %s gehoert nicht uid %d "
+        raise SperreFehler("Sperre der Überwachung unsicher: Ordner %s gehört nicht uid %d "
                            "oder ist fremd beschreibbar" % (sperre.parent, euid))
     try:
         fd = os.open(sperre, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     except OSError as e:
-        raise SperreFehler("Sperre der Ueberwachung nicht zu oeffnen (%s): %s" % (sperre, e)) from e
+        raise SperreFehler("Sperre der Überwachung nicht zu öffnen (%s): %s" % (sperre, e)) from e
     st = os.fstat(fd)
     if not stat.S_ISREG(st.st_mode) or st.st_uid != euid:
         os.close(fd)
-        raise SperreFehler("Sperre der Ueberwachung unsicher: %s ist keine eigene Datei" % sperre)
+        raise SperreFehler("Sperre der Überwachung unsicher: %s ist keine eigene Datei" % sperre)
     # Bewusst doppelt zum 0600 beim Anlegen: das gilt nur fuer eine NEUE
     # Datei, eine vorhandene (von Hand angelegt, alte umask) zieht erst dies nach.
     if st.st_mode & 0o077:
@@ -1172,7 +1172,7 @@ def _gesperrt(pfad: Path, warten_s: float | None = None):
                 break
             except BlockingIOError:
                 if time.monotonic() >= ende:
-                    raise SperreFehler("Zustand der Ueberwachung ist gesperrt (laufender Lauf?)")
+                    raise SperreFehler("Zustand der Überwachung ist gesperrt (laufender Lauf?)")
                 time.sleep(0.2)
         yield
     finally:
@@ -1211,7 +1211,7 @@ def quittieren(bid: str, wer: str, pfad: Path | None = None, jetzt: float | None
     ist es kein Fehler (der Administrator sah einen Stand von vor dem Lauf),
     es wird dann auch nichts gemeldet."""
     if bid not in QUITTIERBAR:
-        return {"ok": False, "meldung": "Dieser Befund laesst sich nicht zuruecksetzen"}
+        return {"ok": False, "meldung": "Dieser Befund lässt sich nicht zurücksetzen"}
     wer = re.sub(r"[^\w.@$-]", "_", str(wer or ""))[:64] or "?"
     art = QUITTIERBAR[bid]
     pfad = ZUSTAND_DATEI if pfad is None else pfad
@@ -1219,7 +1219,7 @@ def quittieren(bid: str, wer: str, pfad: Path | None = None, jetzt: float | None
         with _gesperrt(pfad):
             z = _lesen_roh(pfad)
             if not z or "zeit" not in z:
-                return {"ok": False, "meldung": "Zustand der Ueberwachung nicht lesbar"}
+                return {"ok": False, "meldung": "Zustand der Überwachung nicht lesbar"}
             jetzt = time.time() if jetzt is None else jetzt
             befund = next((b for b in z.get("befunde") or [] if isinstance(b, dict) and b.get("id") == bid), None)
             try:
@@ -1241,7 +1241,7 @@ def quittieren(bid: str, wer: str, pfad: Path | None = None, jetzt: float | None
                  % (bid, befund.get("text", ""), wer))])
     einheit = {"ssh": "Fehlanmeldung(en)", "dienst_fremd": "Zugriff(e)", "dienst_gesperrt": "Zugriff(e)"}
     return {"ok": True, "entfernt": anzahl, "befund": befund is not None,
-            "meldung": "%d %s zurueckgesetzt" % (anzahl, einheit.get(bid, "Paket(e)"))}
+            "meldung": "%d %s zurückgesetzt" % (anzahl, einheit.get(bid, "Paket(e)"))}
 
 
 def ausgang_quittieren(wer: str) -> dict:
@@ -1251,14 +1251,14 @@ def ausgang_quittieren(wer: str) -> dict:
     Freigeben bis zu 24 h stehen. Was weiter abgewiesen wird, meldet der naechste
     Lauf neu; das Journal behaelt alles. Ohne Ueberwachung gibt es nichts zu tun."""
     if not ZUSTAND_DATEI.exists():
-        return {"ok": True, "entfernt": 0, "meldung": "Serverueberwachung nicht eingerichtet"}
+        return {"ok": True, "entfernt": 0, "meldung": "Serverüberwachung nicht eingerichtet"}
     entfernt = 0
     for bid in AUSGANG_BEFUNDE:
         erg = quittieren(bid, wer)
         if not erg.get("ok"):
             return dict(erg, entfernt=entfernt)
         entfernt += erg["entfernt"]
-    return {"ok": True, "entfernt": entfernt, "meldung": "%d Paket(e) zurueckgesetzt" % entfernt}
+    return {"ok": True, "entfernt": entfernt, "meldung": "%d Paket(e) zurückgesetzt" % entfernt}
 
 
 def dienst_quittieren(wer: str) -> dict:
@@ -1268,14 +1268,14 @@ def dienst_quittieren(wer: str) -> dict:
     Freigabe-Code (Betreiberentscheid 2026-12-17, wie beim Ausgangsfilter). Wer danach wieder zugreift, erscheint im
     naechsten Lauf neu; das Kernel-Journal behaelt alles."""
     if not ZUSTAND_DATEI.exists():
-        return {"ok": True, "entfernt": 0, "meldung": "Serverueberwachung nicht eingerichtet"}
+        return {"ok": True, "entfernt": 0, "meldung": "Serverüberwachung nicht eingerichtet"}
     entfernt = 0
     for bid in NETZ_BEFUNDE:
         erg = quittieren(bid, wer)
         if not erg.get("ok"):
             return dict(erg, entfernt=entfernt)
         entfernt += erg["entfernt"]
-    return {"ok": True, "entfernt": entfernt, "meldung": "%d Zugriff(e) zurueckgesetzt" % entfernt}
+    return {"ok": True, "entfernt": entfernt, "meldung": "%d Zugriff(e) zurückgesetzt" % entfernt}
 
 
 # ── Abgleich mit dem AIDE-Zustand (Dienst) ───────────────────────────────────

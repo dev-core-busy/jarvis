@@ -381,7 +381,7 @@ const _I18N = {
         'jaddon.acc_how_2':      'Links <b>Persönliche Zugriffstoken</b> (Personal Access Tokens) wählen.',
         'jaddon.acc_how_3':      '<b>Token erstellen</b>, einen Namen vergeben (z. B. „{marke}“) und eine Laufzeit setzen.',
         'jaddon.acc_how_4':      'Den angezeigten Token <b>sofort kopieren</b> – Jira zeigt ihn nur ein einziges Mal – und hier einfügen.',
-        'jaddon.acc_how_note':   'Der Token wird verschlüsselt gespeichert und nie wieder angezeigt – auch nicht dir. Läuft er ab, trägst du hier einfach einen neuen ein.',
+        'jaddon.acc_how_note':   'Der Token wird verschlüsselt gespeichert. Über das Auge im Feld kannst nur du ihn wieder ansehen – nach erneuter Bestätigung. Läuft er ab, trägst du hier einfach einen neuen ein.',
         // ── Mein Confluence-Zugang (/confluence-addon) ──
         // Eigene Schlüssel und KEINE Wiederverwendung der jaddon.acc_*: die
         // Texte nennen das Zielsystem beim Namen ("in Confluence als", "Jira
@@ -456,7 +456,7 @@ const _I18N = {
         'caddon.acc_how_2':       'Links <b>Persönliche Zugriffstoken</b> (Personal Access Tokens) wählen.',
         'caddon.acc_how_3':       '<b>Token erstellen</b>, einen Namen vergeben (z. B. „{marke}“) und eine Laufzeit setzen.',
         'caddon.acc_how_4':       'Den angezeigten Token <b>sofort kopieren</b> – Confluence zeigt ihn nur ein einziges Mal – und hier einfügen.',
-        'caddon.acc_how_note':    'Der Token wird verschlüsselt gespeichert und nie wieder angezeigt – auch nicht dir. Läuft er ab, trägst du hier einfach einen neuen ein.',
+        'caddon.acc_how_note':    'Der Token wird verschlüsselt gespeichert. Über das Auge im Feld kannst nur du ihn wieder ansehen – nach erneuter Bestätigung. Läuft er ab, trägst du hier einfach einen neuen ein.',
         // Die Serveradresse steht in Schritt 3, Punkt 2 – dort, wo sie
         // eingetragen wird. Die frühere Karte „Einsatzbereit?" ist entfallen.
         'jaddon.adr_lab':        '{marke}-Adresse',
@@ -7839,7 +7839,7 @@ const _I18N = {
         'jaddon.acc_how_2':      'Choose <b>Personal Access Tokens</b> on the left.',
         'jaddon.acc_how_3':      '<b>Create token</b>, give it a name (e.g. "{marke}") and set an expiry.',
         'jaddon.acc_how_4':      '<b>Copy the token immediately</b> – Jira shows it only once – and paste it here.',
-        'jaddon.acc_how_note':   'The token is stored encrypted and never shown again – not even to you. If it expires, simply enter a new one here.',
+        'jaddon.acc_how_note':   'The token is stored encrypted. Only you can view it again, using the eye in the field – after confirming your identity. If it expires, simply enter a new one here.',
         // ── Mein Confluence-Zugang (/confluence-addon) ──
         // Anmeldung fuer die Sitzung in /jira-addon und /confluence-addon (zugang_sitzung.js)
         'zs.jira_h':      'My Jira access',
@@ -7907,7 +7907,7 @@ const _I18N = {
         'caddon.acc_how_2':       'Choose <b>Personal Access Tokens</b> on the left.',
         'caddon.acc_how_3':       '<b>Create token</b>, give it a name (e.g. "{marke}") and set an expiry.',
         'caddon.acc_how_4':       '<b>Copy the token immediately</b> – Confluence shows it only once – and paste it here.',
-        'caddon.acc_how_note':    'The token is stored encrypted and never shown again – not even to you. If it expires, simply enter a new one here.',
+        'caddon.acc_how_note':    'The token is stored encrypted. Only you can view it again, using the eye in the field – after confirming your identity. If it expires, simply enter a new one here.',
         'jaddon.adr_lab':        '{marke} address',
         'jaddon.adr_copy':       'Copy address',
         'jaddon.adr_cert_bad':   'Important: the address you are currently using (',

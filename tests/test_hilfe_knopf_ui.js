@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /*
- * "Hilfe"-Knopf links neben "Maximieren": fuehrt zum Kapitel im Benutzerhandbuch.
+ * "Hilfe"-Knopf jeder Portal-Kachel: fuehrt zum Kapitel im Benutzerhandbuch.
  *
  * Geprueft an den ECHTEN Seiten mit dem ECHTEN branding.js (jsdom, ohne Layout):
- *   1. jede Seite der Liste traegt den Knopf mit ihrer Ueberschrift
- *   2. REGEL ueber alle Seiten: jeder `data-handbuch`-Knopf steht unmittelbar vor
- *      #jv-max, startet verborgen, ist uebersetzbar und oeffnet sicher
+ *   1. jede Seite der Liste traegt den Knopf mit ihrer Ueberschrift, und JEDE
+ *      Kachel in portal.html fuehrt auf eine solche Seite
+ *   2. REGEL ueber alle Seiten: der Knopf steht unmittelbar vor #jv-max – ohne
+ *      Maximieren-Knopf (/chat, /userchat) in der Titelleiste direkt hinter der
+ *      Sprachwahl –, startet verborgen, ist uebersetzbar und oeffnet sicher
  *   3. mit Handbuch-Adresse zeigt er auf die Sprungmarke, ohne bleibt er verborgen
  *
  * Ob es die Ueberschriften im Handbuch gibt, prueft der Handbuch-Pruefer (nicht
@@ -20,11 +22,23 @@ const ROOT = path.resolve(__dirname, '..');
 const lies = r => fs.readFileSync(path.join(ROOT, r), 'utf8');
 
 const SEITEN = {
+    chat: '4. Chat mit der KI',
+    userchat: 'Benutzer-Chat',
     wissen: '6. Wissen pflegen',
     support: '7. Support-Assistent',
+    sap: '8. SAP-Analysen',
+    vemas: '9. VEMAS-Auswertungen',
     sql: '10. SQL-Assistent – Fragen an die Datenbank in Alltagssprache',
+    email: '11. E-Mail-Regeln',
     tracks: '12. Short Tracks – Ablagen mit hinterlegter Aufgabe',
     muster: '13. Mustererkennung – Zusammenhänge über mehrere Quellen',
+    excel: '14. Excel-Assistent',
+    jira_addon: '15. Jira im Browser',
+    confluence_addon: 'Mein Confluence-Zugang',
+    feedback: '16. Feedback & Issues melden',
+    supportagent: '18. Support-Agent (Windows-Anwendung)',
+    ai_mouse: '19. AI-Maus – Bildschirmausschnitt auswerten',
+    api: '23. API-Dokumentation',
     wissensgraph: 'Wissensgraph',
 };
 let ok = 0, fail = 0;
@@ -64,6 +78,13 @@ async function lade(html, adresse) {
           a.length === 1 && a[0].getAttribute('data-handbuch') === SEITEN[s], a.length + 'x');
     }
 
+    const kacheln = [...new JSDOM(html.portal || '').window.document.querySelectorAll('a.pt-card')]
+        .map(k => (k.getAttribute('href') || '').replace(/^\//, '').replace(/-/g, '_'));
+    if (kacheln.length < 10) { console.log('ABBRUCH: Kacheln in portal.html nicht gefunden'); process.exit(2); }
+    const ohne = kacheln.filter(k => !SEITEN[k]);
+    c('jede der ' + kacheln.length + ' Portal-Kacheln fuehrt auf eine Seite mit Hilfe-Knopf',
+      ohne.length === 0, ohne.join(', '));
+
     console.log('\n2. Regel ueber alle Seiten, Ziel und Sichtbarkeit');
     const traeger = Object.keys(html).filter(s => /<a[^>]*data-handbuch/.test(html[s]));
     await Promise.all(traeger.map(async s => {
@@ -73,8 +94,13 @@ async function lade(html, adresse) {
         const b = ohne.w.document.querySelector('a[data-handbuch]');
         const roh = new JSDOM(html[s]).window.document.querySelector('a[data-handbuch]');
         c('/' + s + ': Positivkontrolle – Branding geholt', mit.geholt > 0 && ohne.geholt > 0);
-        c('/' + s + ': unmittelbar links vom Maximieren-Knopf',
-          !!roh.nextElementSibling && roh.nextElementSibling.id === 'jv-max');
+        const vor = roh.previousElementSibling, nach = roh.nextElementSibling;
+        if (roh.ownerDocument.getElementById('jv-max')) {
+            c('/' + s + ': unmittelbar links vom Maximieren-Knopf', !!nach && nach.id === 'jv-max');
+        } else {
+            c('/' + s + ': in der Titelleiste direkt hinter der Sprachwahl',
+              !!roh.closest('header .topbar-right') && !!vor && vor.classList.contains('lang-toggle'));
+        }
         c('/' + s + ': startet verborgen und ohne Ziel', roh.classList.contains('hidden')
           && roh.classList.contains('jv-hilfe-btn') && !roh.hasAttribute('href'));
         c('/' + s + ': uebersetzbar', roh.getAttribute('data-i18n') === 'common.help'

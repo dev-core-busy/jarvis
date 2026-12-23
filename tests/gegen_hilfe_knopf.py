@@ -41,8 +41,22 @@ def hinter_maximieren(t):
     return rest[:i] + m.group(0) + rest[i:]
 
 
+def hinter_sprachausgabe(t):
+    m = KNOPF.search(t)
+    assert m, "Sabotage trifft nicht"
+    rest = t[:m.start()] + t[m.end():]
+    i = rest.index("</button>", rest.index('id="btn-tts-chat"')) + len("</button>")
+    return rest[:i] + m.group(0) + rest[i:]
+
+
 PROBEN = [("Knopf fehlt: /%s" % s, "frontend/%s.html" % s, ohne_knopf)
-          for s in ("wissen", "support", "sql", "tracks", "muster", "wissensgraph")] + [
+          for s in ("chat", "userchat", "support", "sap", "vemas", "email", "excel", "tracks", "sql",
+                    "muster", "jira_addon", "confluence_addon", "ai_mouse", "feedback", "wissen",
+                    "supportagent", "api", "wissensgraph")] + [
+    ("neue Kachel ohne Hilfe-Knopf", "frontend/portal.html",
+     lambda t: t.replace('<a class="pt-card" href="/chat">',
+                         '<a class="pt-card" href="/neu"></a><a class="pt-card" href="/chat">', 1)),
+    ("Chat: Knopf nicht hinter der Sprachwahl", "frontend/chat.html", hinter_sprachausgabe),
     ("falsches Kapitel", "frontend/sql.html", ersetze('data-handbuch="10. ', 'data-handbuch="9. ')),
     ("steht rechts vom Maximieren-Knopf", "frontend/wissen.html", hinter_maximieren),
     ("startet sichtbar", "frontend/muster.html", ersetze('"jv-hilfe-btn hidden"', '"jv-hilfe-btn"')),

@@ -413,6 +413,7 @@ _LAYOUT_ALIAS = {
     "inhalt":    ["Titel und Inhalt", "Title and Content", "Titel und Inhaltsverzeichnis"],
     "abschnitt": ["Abschnitt", "Section Header", "Abschnittsüberschrift"],
     "zwei":      ["Zwei Inhalte", "Two Content", "Vergleich", "Comparison"],
+    "vergleich": ["Vergleich", "Comparison"],
     "nurtitel":  ["Nur Titel", "Title Only"],
     "leer":      ["Leer", "Blank"],
     "bild":      ["Bild mit Beschriftung", "Picture with Caption"],
@@ -420,7 +421,17 @@ _LAYOUT_ALIAS = {
 # Rueckfall-Indizes, falls die Vorlage keinen passenden Namen hat. Bewusst
 # konservativ: 0 = erstes (fast immer die Titelfolie), 1 = zweites.
 _LAYOUT_FALLBACK = {"titel": 0, "inhalt": 1, "abschnitt": 2, "zwei": 3,
-                    "nurtitel": 5, "leer": 6, "bild": 8}
+                    "vergleich": 4, "nurtitel": 5, "leer": 6, "bild": 8}
+# Andere Schreibweisen der Kurznamen. Was auch hier fehlt, wird GEMELDET –
+# bis 2026-12-23 wurde daraus still eine gewoehnliche Inhaltsfolie.
+_LAYOUT_KURZ = {
+    "title": "titel", "titelfolie": "titel", "content": "inhalt", "standard": "inhalt",
+    "titel und inhalt": "inhalt", "section": "abschnitt", "kapitel": "abschnitt",
+    "two": "zwei", "zwei inhalte": "zwei", "zweispaltig": "zwei", "two_content": "zwei",
+    "comparison": "vergleich", "title_only": "nurtitel", "nur titel": "nurtitel",
+    "blank": "leer", "image": "inhalt", "bild": "inhalt", "tabelle": "inhalt",
+    "table": "inhalt", "chart": "inhalt", "diagramm": "inhalt", "schaubild": "inhalt",
+}
 
 
 def _layout(prs, art: str):
@@ -451,7 +462,8 @@ def _titel_setzen(slide, text: str) -> bool:
     """Schreibt den Folientitel in den Titel-Platzhalter (falls vorhanden)."""
     try:
         if slide.shapes.title is not None:
-            slide.shapes.title.text = str(text or "")
+            from skills.office import folien as _f
+            slide.shapes.title.text = _f.ohne_marken(text)
             return True
     except Exception:  # noqa: BLE001
         pass
@@ -489,35 +501,16 @@ def _fuelle(platzhalter, bullets=None, text: str = "") -> bool:
     aus dem Layout, und wer sie hier ueberschreibt, erzeugt eine Datei, die
     nach dem Wechsel des Designs falsch aussieht.
 
-    Ebenen: ein Eintrag 'a > b' oder ein Tupel ('b', 1) wird als Unterpunkt
+    Ebenen: ein Eintrag '> b' oder ein Tupel ('b', 1) wird als Unterpunkt
     gesetzt (paragraph.level)."""
-    tf = platzhalter.text_frame
-    eintraege = []
-    if bullets and isinstance(bullets, (list, tuple)):
-        for b in bullets:
-            if isinstance(b, dict):
-                eintraege.append((str(b.get("text", "")), int(b.get("level", 0) or 0)))
-            elif isinstance(b, (list, tuple)) and len(b) == 2:
-                eintraege.append((str(b[0]), int(b[1] or 0)))
-            else:
-                s = str(b)
-                # '> ' am Anfang = eine Ebene tiefer (bequeme Schreibweise fuer
-                # das Modell, das sonst verschachtelte Objekte bauen muesste).
-                tiefe = 0
-                while s.startswith(">"):
-                    tiefe += 1
-                    s = s[1:].lstrip()
-                eintraege.append((s, min(tiefe, 4)))
-    elif text:
-        eintraege = [(str(text), 0)]
-    if not eintraege:
+    from skills.office import folien as _f
+    liste = _f.eintraege(bullets, text)
+    if not liste:
         return False
-    tf.text = eintraege[0][0]
-    if eintraege[0][1]:
-        tf.paragraphs[0].level = eintraege[0][1]
-    for inhalt, ebene in eintraege[1:]:
-        p = tf.add_paragraph()
-        p.text = inhalt
+    tf = platzhalter.text_frame
+    for i, (inhalt, ebene) in enumerate(liste):
+        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        _f.schreibe(p, inhalt)
         if ebene:
             p.level = ebene
     return True
@@ -582,6 +575,13 @@ def _slides_normalisieren(slides):
                     return als_liste(parser(text), tiefe + 1)
                 except Exception:  # noqa: BLE001
                     continue
+            from skills.office import folien as _f
+            gerichtet = _f.klammern_richten(text)
+            if gerichtet:
+                try:
+                    return als_liste(json.loads(gerichtet), tiefe + 1)
+                except Exception:  # noqa: BLE001
+                    pass
             return None
         if isinstance(wert, dict):
             return [wert]
@@ -688,7 +688,7 @@ def _zahl(wert):
     return -z if neg else z
 
 
-def _diagramm_einfuegen(slide, prs, spec, neben_text: bool = False) -> bool:
+def _diagramm_einfuegen(slide, prs, spec, neben_text: bool = False, flaeche=None) -> bool:
     """Legt ein NATIVES PowerPoint-Diagramm auf die Folie.
 
     Nativ und nicht als Bild: das Diagramm bleibt in PowerPoint anklickbar und
@@ -708,7 +708,8 @@ def _diagramm_einfuegen(slide, prs, spec, neben_text: bool = False) -> bool:
     except Exception:  # noqa: BLE001
         return False
 
-    if not isinstance(spec, dict):
+    spec = _als_dict(spec)
+    if not spec:
         return False
     kategorien = spec.get("kategorien") or spec.get("categories") or spec.get("labels")
     if not isinstance(kategorien, (list, tuple)) or not kategorien:
@@ -729,9 +730,14 @@ def _diagramm_einfuegen(slide, prs, spec, neben_text: bool = False) -> bool:
     daten = CategoryChartData()
     daten.categories = kategorien
     gueltig = 0
+    bruch = False
     for name, werte in reihen:
         if not isinstance(werte, (list, tuple)):
             continue
+        # [[120], [135]] und [[120, 135]] meinen dieselbe Reihe wie [120, 135].
+        if werte and all(isinstance(w, (list, tuple)) for w in werte) and (
+                len(werte) == 1 or all(len(w) == 1 for w in werte)):
+            werte = [w for teil in werte for w in teil]
         zahlen = [_zahl(w) for w in werte]
         # Auf die Kategorienzahl bringen: fehlende Werte als Luecke (None),
         # ueberzaehlige abschneiden. Sonst lehnt python-pptx die Reihe ab und
@@ -739,6 +745,7 @@ def _diagramm_einfuegen(slide, prs, spec, neben_text: bool = False) -> bool:
         zahlen = (zahlen + [None] * len(kategorien))[:len(kategorien)]
         if all(z is None for z in zahlen):
             continue
+        bruch = bruch or any(z is not None and z != int(z) for z in zahlen)
         daten.add_series(name, zahlen)
         gueltig += 1
     if not gueltig:
@@ -759,6 +766,8 @@ def _diagramm_einfuegen(slide, prs, spec, neben_text: bool = False) -> bool:
         spalte = (_v.INHALT_B - _v.SPALTEN_LUFT) // 2
         links = _v.RAND_LINKS + spalte + _v.SPALTEN_LUFT
         breite = spalte
+    if flaeche:                          # Inhaltsflaeche der TATSAECHLICHEN Vorlage
+        links, oben, breite, hoehe = flaeche
     try:
         rahmen = slide.shapes.add_chart(typ, links, oben, breite, hoehe, daten)
     except Exception:  # noqa: BLE001
@@ -791,8 +800,11 @@ def _diagramm_einfuegen(slide, prs, spec, neben_text: bool = False) -> bool:
             # Punkt = Dezimaltrenner. PowerPoint lokalisiert die Anzeige selbst.
             # Das deutsche Muster '#.##0' bedeutet dort drei Nachkommastellen –
             # aus 923 wurde im PDF-Test '923,000'.
-            plot.data_labels.number_format = "#,##0"
+            # Nachkommastellen bleiben stehen: '#,##0' machte aus 1,5 eine 2.
+            plot.data_labels.number_format = "#,##0.0#" if bruch else "#,##0"
             plot.data_labels.number_format_is_linked = False
+            # Steht der Wert an der Saeule, streichen Gitterlinien ihn nur durch.
+            diagramm.value_axis.has_major_gridlines = False
     except Exception:  # noqa: BLE001
         pass       # ein Diagramm ohne Feinschliff ist besser als keines
     return True
@@ -911,7 +923,7 @@ def _kasten_text(shape, titel: str, unter: str, gross: int, klein: int) -> None:
         lauf.font.color.theme_color = MSO_THEME_COLOR.BACKGROUND_1
 
 
-def _schaubild_einfuegen(slide, prs, spec, neben_text: bool = False) -> str:
+def _schaubild_einfuegen(slide, prs, spec, neben_text: bool = False, flaeche=None) -> str:
     """Zeichnet eine Ablaufkette aus Kaesten und Verbindungspfeilen.
 
     WARUM ES DAS GIBT (Vorfall 2026-09-01): fuer "ein Schaubild mit Kaesten und
@@ -928,22 +940,23 @@ def _schaubild_einfuegen(slide, prs, spec, neben_text: bool = False) -> str:
     Rueckgabe: ein Hinweis fuer den Aufrufer ("" = nichts zu melden)."""
     try:
         from pptx.enum.shapes import MSO_SHAPE
-        from skills.office import vorlage as _v
+        from skills.office import folien as _f, vorlage as _v
     except Exception:  # noqa: BLE001
         return ""
 
-    spec = _als_dict(spec)
-    if not spec:
-        return ""
+    roh = spec
+    spec = _als_dict(roh)
+    if spec is None:                     # nur die Schritte, ohne Huelle
+        spec = {"schritte": roh}
     schritte = _schritte_lesen(spec)
     if not schritte:
-        return (" (Hinweis: Das Schaubild wurde NICHT gezeichnet – es enthielt keine "
-                "lesbaren Schritte. Erwartet wird {'schritte': ['Ausloeser', 'Pruefung', …]}.)")
+        return ("Das Schaubild wurde NICHT gezeichnet – es enthielt keine "
+                "lesbaren Schritte. Erwartet wird {'schritte': ['Auslöser', 'Prüfung', …]}.")
     hinweis = ""
     if len(schritte) > SCHAUBILD_MAX:
-        hinweis = (f" (Hinweis: Das Schaubild zeigt nur die ersten {SCHAUBILD_MAX} von "
+        hinweis = (f"Das Schaubild zeigt nur die ersten {SCHAUBILD_MAX} von "
                    f"{len(schritte)} Schritten – mehr wird auf einer Folie unlesbar. "
-                   f"Teile den Ablauf auf zwei Folien auf.)")
+                   f"Teile den Ablauf auf zwei Folien auf.")
         schritte = schritte[:SCHAUBILD_MAX]
 
     n = len(schritte)
@@ -962,6 +975,8 @@ def _schaubild_einfuegen(slide, prs, spec, neben_text: bool = False) -> str:
         spalte = (_v.INHALT_B - _v.SPALTEN_LUFT) // 2
         links = _v.RAND_LINKS + spalte + _v.SPALTEN_LUFT
         breite = spalte
+    if flaeche:                          # Inhaltsflaeche der TATSAECHLICHEN Vorlage
+        links, oben, breite, hoehe = flaeche
 
     formen = []
     if quer:
@@ -969,11 +984,11 @@ def _schaubild_einfuegen(slide, prs, spec, neben_text: bool = False) -> str:
         kasten_b = (breite - (n - 1) * luft) // n
         kasten_h = min(hoehe, 1500000)
         y = oben + (hoehe - kasten_h) // 2
-        gross = 16 if n <= 3 else (14 if n == 4 else 12)
+        gross, klein = _f.kastenschrift(schritte, kasten_b, kasten_h)
         for i, (titel, unter) in enumerate(schritte):
             x = links + i * (kasten_b + luft)
             k = _kasten(slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, y, kasten_b, kasten_h)
-            _kasten_text(k, titel, unter, gross, max(9, gross - 4))
+            _kasten_text(k, titel, unter, gross, klein)
             formen.append(k)
             if i < n - 1:
                 dicke = min(int(kasten_h * 0.34), 400000)
@@ -990,11 +1005,11 @@ def _schaubild_einfuegen(slide, prs, spec, neben_text: bool = False) -> str:
                     else min(int(breite * 0.6),
                              max(int(kasten_h * 5), int(breite * 0.3))))
         x = links + (breite - kasten_b) // 2
-        gross = 16 if n <= 4 else (14 if n <= 6 else 12)
+        gross, klein = _f.kastenschrift(schritte, kasten_b, kasten_h)
         for i, (titel, unter) in enumerate(schritte):
             y = oben + i * (kasten_h + luft)
             k = _kasten(slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, y, kasten_b, kasten_h)
-            _kasten_text(k, titel, unter, gross, max(9, gross - 4))
+            _kasten_text(k, titel, unter, gross, klein)
             formen.append(k)
             if i < n - 1:
                 dicke = min(int(kasten_b * 0.12), 400000)
@@ -1027,6 +1042,306 @@ def _logo_auf_titelfolie(slide, prs) -> None:
         pass       # ein fehlendes/kaputtes Logo darf die Praesentation nicht kosten
 
 
+# Felder eines Folien-Objekts, je mit den Schreibweisen, die Modelle raten. Ein
+# Feld, das hier fehlt, wird im Ergebnis GENANNT (Fallstricke: ein stiller
+# Fehlschlag mit Erfolgsmeldung ist der teuerste Fehler).
+_FOLIEN_FELDER = {
+    "title": ("title", "titel", "ueberschrift", "überschrift"),
+    "bullets": ("bullets", "punkte", "aufzaehlung", "aufzählung"),
+    # 'subtitle' je Folie: die Beschreibung nennt es im selben Absatz wie die
+    # Folien-Felder, bei 'layout: titel' ist es sogar die naheliegende Schreibweise.
+    "content": ("content", "text", "inhalt", "subtitle", "untertitel"),
+    "chart": ("chart", "diagramm"),
+    "schaubild": ("schaubild", "shapes", "ablauf", "flow", "prozess"),
+    "tabelle": ("tabelle", "table"),
+    "bild": ("bild", "image", "picture", "foto"),
+    "links": ("links", "left"),
+    "rechts": ("rechts", "right"),
+    "spalten": ("spalten", "columns"),
+    "notes": ("notes", "notizen"),
+    "layout": ("layout",),
+}
+_FELD_ZU = {alias: feld for feld, namen in _FOLIEN_FELDER.items() for alias in namen}
+_GRAFIKEN = ("chart", "schaubild", "tabelle", "bild")
+
+
+def _folie_lesen(sl: dict) -> tuple:
+    """``(Felder, unbekannte Feldnamen)`` – leere Werte zaehlen nicht."""
+    felder, unbekannt = {}, []
+    # Tabelle ohne Huelle: 'zeilen' stehen direkt an der Folie.
+    if any(sl.get(k) for k in ("zeilen", "rows")) and not (sl.get("tabelle") or sl.get("table")):
+        lose = ("spalten", "columns", "headers", "kopf", "zeilen", "rows")
+        sl = {**{k: w for k, w in sl.items() if k not in lose},
+              "tabelle": {k: sl[k] for k in lose if sl.get(k)}}
+    for name, wert in sl.items():
+        if wert is None or wert == "" or wert == [] or wert == {}:
+            continue
+        feld = _FELD_ZU.get(str(name).strip().lower())
+        if feld is None:
+            unbekannt.append(str(name))
+        elif feld == "content" and felder.get("content"):
+            # 'subtitle' UND 'content': beides behalten, statt eines zu verlieren.
+            felder["content"] = [felder["content"], wert]
+        else:
+            felder.setdefault(feld, wert)
+    if isinstance(felder.get("content"), list):
+        felder["content"] = _flach(felder["content"])
+    return felder, unbekannt
+
+
+def _flach(werte) -> list:
+    raus = []
+    for w in werte:
+        raus += _flach(w) if isinstance(w, (list, tuple)) else [w]
+    return raus
+
+
+def _spaltenteil(wert) -> tuple:
+    """Eine Seite des Vergleichs: ``(Ueberschrift, Eintraege)``."""
+    from skills.office import folien as _f
+    if isinstance(wert, dict):
+        felder, _ = _folie_lesen(wert)
+        return (_f.ohne_marken(felder.get("title") or ""),
+                _f.eintraege(felder.get("bullets"), felder.get("content") or ""))
+    return "", _f.eintraege(wert)
+
+
+def _folie_bauen(prs, sl: dict) -> list:
+    """Baut aus EINEM Folien-Objekt eine oder mehrere Folien; liefert Hinweise.
+
+    Mehrere entstehen, wenn der Text oder die Tabelle nicht passt: lieber eine
+    zweite Folie als Zeilen, die unten aus der ersten laufen."""
+    from itertools import zip_longest
+    from skills.office import folien as _f, vorlage as _v
+
+    hinweise = []
+    f, unbekannt = _folie_lesen(sl)
+    titel = _f.ohne_marken(f.get("title") or "").strip()
+    if not titel:                       # Titel stand IN der Grafik statt an der Folie
+        titel = next((_f.ohne_marken(f[g].get("titel") or f[g].get("title") or "").strip()
+                      for g in _GRAFIKEN if isinstance(f.get(g), dict)), "")
+    name = f"Folie {len(prs.slides) + 1}" + (f" ('{titel[:40]}')" if titel else "")
+    if unbekannt:
+        hinweise.append(f"{name}: unbekannte Felder {', '.join(map(repr, unbekannt))} "
+                        "wurden NICHT übernommen.")
+
+    # ── Layout ──────────────────────────────────────────────────────────────
+    wunsch = str(f.get("layout") or "").strip().lower()
+    art = _LAYOUT_KURZ.get(wunsch, wunsch)
+    seiten = [f.get("links"), f.get("rechts")] if "links" in f or "rechts" in f else []
+    if not seiten and isinstance(f.get("spalten"), (list, tuple)):
+        seiten = list(f["spalten"])
+        if len(seiten) > 2:
+            hinweise.append(f"{name}: nur die ersten 2 von {len(seiten)} Spalten wurden "
+                            "übernommen – für mehr eine 'tabelle' nehmen.")
+    if wunsch and art not in _LAYOUT_ALIAS:
+        hinweise.append(f"{name}: das Layout '{wunsch}' gibt es nicht, verwendet wurde 'inhalt'.")
+        art = ""
+    if seiten and art not in ("zwei", "vergleich"):
+        art = "vergleich"
+    art = art or "inhalt"
+    liste = _f.eintraege(f.get("bullets"), f.get("content") or "")
+    grafik = next((g for g in _GRAFIKEN if g in f), "")
+    weitere = [g for g in _GRAFIKEN if g in f and g != grafik]
+    if weitere:
+        # Zwei Grafiken laegen uebereinander; Vorrang nach _GRAFIKEN.
+        hinweise.append(f"{name} hatte '{grafik}' UND {', '.join(map(repr, weitere))} – gezeichnet "
+                        f"wurde nur '{grafik}'. Für jede Grafik eine eigene Folie nehmen.")
+
+    if grafik and seiten:
+        hinweise.append(f"{name}: 'links'/'rechts' FEHLEN – neben '{grafik}' ist dafür kein "
+                        "Platz, eine eigene Folie nehmen.")
+    if grafik and art not in ("inhalt", "nurtitel", "leer"):
+        art = "inhalt"                         # Grafik braucht die Inhaltsflaeche
+    if liste and art in ("nurtitel", "leer"):
+        art = "inhalt"                         # dort gibt es kein Textfeld
+    layout = _layout(prs, art)
+    if not titel and art != "leer":
+        # DEV 2026-12-23: das Modell liess bei vier von vier Folien den Titel weg.
+        hinweise.append(f"{name}: die Überschrift FEHLT – 'title' angeben.")
+
+    def neue_folie(teil=0, teile=1):
+        slide = prs.slides.add_slide(layout)
+        text = f"{titel} ({teil + 1}/{teile})" if titel and teile > 1 else titel
+        gesetzt = _titel_setzen(slide, text)
+        if text and not gesetzt and teil == 0:
+            hinweise.append(f"{name}: das Layout '{art}' hat kein Titelfeld, der Titel fehlt.")
+        # Der Kapitelkasten waechst nicht mit, dort darf die Schrift weiter hinunter.
+        if text and gesetzt and not _f.einpassen(
+                slide.shapes.title, _layout_feld(slide.shapes.title),
+                kleinste=0.5 if art == "abschnitt" else 0.6):
+            hinweise.append(f"{name}: der Titel ist zu lang – kürzen.")
+        if teil == 0 and f.get("notes"):
+            notiz = f["notes"]
+            slide.notes_slide.notes_text_frame.text = (
+                "\n".join(str(n) for n in notiz) if isinstance(notiz, (list, tuple)) else str(notiz))
+        return slide
+
+    def aufgeteilt(n, was="Der Text"):
+        if n > 1:
+            hinweise.append(f"{name}: {was} passte nicht auf eine Folie und steht vollständig "
+                            f"auf {n} (nichts zu tun).")
+
+    probe = _text_platzhalter(layout)          # Lage und Stil kommen aus dem Layout
+    for p in probe:
+        if None in (p.left, p.top, p.width, p.height):      # fremde Vorlage ohne Masse
+            p.left, p.top, p.width, p.height = (_v.RAND_LINKS, _v.INHALT_Y,
+                                                _v.INHALT_B, _v.INHALT_H)
+
+    # ── Titel- und Kapitelfolie: EINE Folie, die Unterzeile wird eingepasst ──
+    if art in ("titel", "abschnitt"):
+        slide = neue_folie()
+        felder = _text_platzhalter(slide)
+        if liste and felder:
+            _fuelle(felder[0], bullets=liste)
+            if not _f.einpassen(felder[0], _layout_feld(felder[0]), zeilen=1, titel=False):
+                hinweise.append(f"{name}: die Unterzeile ist zu lang – kürzen.")
+        elif liste:
+            hinweise.append(f"{name}: das Layout '{art}' hat kein Textfeld, der Text FEHLT.")
+        _leere_platzhalter_entfernen(slide)
+        return hinweise
+
+    # ── Vergleich / zwei Spalten ────────────────────────────────────────────
+    if art in ("zwei", "vergleich") and not grafik:
+        lagen = sorted(probe, key=lambda p: (p.top or 0, p.left or 0))
+        # Vergleich = zwei Ueberschriften und darunter zwei Textfelder.
+        koepfe, felder = (lagen[:2], lagen[2:4]) if len(lagen) >= 4 else ([], lagen[:2])
+        if len(felder) == 2 and (seiten or len(_f._gruppen(liste)) > 1):
+            stil = _f.Stil(felder[0])
+            box = (felder[0].width, felder[0].height)
+            if seiten:
+                (kl, tl), (kr, tr) = [_spaltenteil(s) for s in (list(seiten) + [None])[:2]]
+                if liste and not {e[0] for e in liste} <= {e[0] for e in tl + tr}:
+                    hinweise.append(f"{name}: Text neben 'links'/'rechts' wurde links angefügt.")
+                    tl = liste + tl
+                if not koepfe:               # Layout ohne Spaltenkoepfe: als erste Zeile
+                    tl = ([(f"**{kl}**", 0)] if kl else []) + tl
+                    tr = ([(f"**{kr}**", 0)] if kr else []) + tr
+                paare = list(zip_longest(_f.umbrechen(tl, stil, box), _f.umbrechen(tr, stil, box),
+                                         fillvalue=[])) or [([], [])]
+            else:
+                kl = kr = ""
+                paare = _f.spalten(liste, stil, box)
+            for i, paar in enumerate(paare):
+                slide = neue_folie(i, len(paare))
+                je_idx = {p.placeholder_format.idx: p for p in slide.placeholders}
+                for kopf, text in zip(koepfe, (kl, kr)):
+                    if text:
+                        ziel = je_idx[kopf.placeholder_format.idx]
+                        _fuelle(ziel, text=text)
+                        if not _f.einpassen(ziel, kopf, zeilen=1):
+                            hinweise.append(f"{name}: eine Spaltenüberschrift ist zu lang – kürzen.")
+                for feld, teil in zip(felder, paar):
+                    if teil:
+                        _fuelle(je_idx[feld.placeholder_format.idx], bullets=teil)
+                _leere_platzhalter_entfernen(slide)
+            aufgeteilt(len(paare))
+            return hinweise
+        # Ein einzelner Punkt oder ein Layout ohne zwei Felder: gewoehnliche Folie.
+        art, layout = "inhalt", _layout(prs, "inhalt")
+        probe = _text_platzhalter(layout)
+
+    # ── Grafik vorbereiten (scheitert sie, bleibt eine reine Textfolie) ──────
+    kopf = zeilen = bild = None
+    if grafik == "tabelle":
+        kopf, zeilen = _f.tabelle_lesen(f["tabelle"])
+        if not kopf:
+            hinweise.append(f"{name}: die Tabelle war nicht lesbar und FEHLT. Erwartet wird "
+                            "{'spalten': ['A','B'], 'zeilen': [['1','2'], …]}.")
+            grafik = ""
+    elif grafik == "bild":
+        bild, grund = _f.bild_lesen(f["bild"], _resolve_existing)
+        if bild is None:
+            hinweise.append(f"{name}: das Bild FEHLT – {grund}.")
+            grafik = ""
+
+    x, y, breite, hoehe = _v.RAND_LINKS, _v.INHALT_Y, _v.INHALT_B, _v.INHALT_H
+    if probe and art == "inhalt":
+        x, y, breite, hoehe = probe[0].left, probe[0].top, probe[0].width, probe[0].height
+    halb = (breite - _v.SPALTEN_LUFT) // 2
+
+    # ── Tabelle: volle Breite, Text darueber ────────────────────────────────
+    if grafik == "tabelle":
+        vorweg, text_h = [], 0
+        if liste and probe:
+            stil = _f.Stil(probe[0])
+            text_h = int((sum(stil.hoehe(e, breite) for e in liste) + stil.raender[1]) * _f.EMU_PT)
+            if text_h > hoehe * 0.4:           # zu viel Text ueber der Tabelle: eigene Folie(n)
+                vorweg, text_h = _f.umbrechen(liste, stil, (breite, hoehe)), 0
+        plan = _f.tabelle_planen(kopf, zeilen, breite, hoehe, hoehe - text_h)
+        gesamt = len(vorweg) + len(plan["seiten"])
+        for i, teil in enumerate(vorweg):
+            slide = neue_folie(i, gesamt)
+            _fuelle(_text_platzhalter(slide)[0], bullets=teil)
+            _leere_platzhalter_entfernen(slide)
+        for i in range(len(plan["seiten"])):
+            slide = neue_folie(len(vorweg) + i, gesamt)
+            oben = y
+            if text_h and i == 0:
+                feld = _text_platzhalter(slide)[0]
+                _fuelle(feld, bullets=liste)
+                feld.left, feld.top, feld.width, feld.height = x, y, breite, text_h
+                oben = y + text_h
+            _leere_platzhalter_entfernen(slide)
+            _f.tabelle_einfuegen(slide, kopf, zeilen, plan, i, x, oben)
+        aufgeteilt(gesamt, "Die Tabelle" if not vorweg else "Der Inhalt")
+        if plan["weggelassen"]:
+            hinweise.append(f"{name}: {plan['weggelassen']} von {len(zeilen)} Tabellenzeilen FEHLEN "
+                            f"– höchstens {_f.TABELLE_MAX_FOLIEN} Folien je Tabelle. "
+                            "Für alle Zeilen eine Excel-Datei erzeugen.")
+        if not plan["ganz"]:
+            hinweise.append(f"{name}: {len(kopf)} Spalten sind zu viele, Wörter werden getrennt "
+                            "– Tabelle aufteilen.")
+        elif max([plan["kopf_h"] + h for h in plan["hoehen"]] or [0]) * _f.EMU_PT > hoehe:
+            hinweise.append(f"{name}: eine Tabellenzelle enthält zu viel Text für eine Folie – kürzen.")
+        return hinweise
+
+    # ── Text, dazu hoechstens EINE Grafik (dann je zur Haelfte) ──────────────
+    hat_text = bool(liste) and bool(probe)
+    flaeche = (x + breite - halb, y, halb, hoehe) if hat_text else (x, y, breite, hoehe)
+    if hat_text:
+        erste = (halb if grafik else probe[0].width, probe[0].height)
+        folge = (probe[0].width, probe[0].height)
+        stil = _f.Stil(probe[0])
+        texte = _f.umbrechen(liste, stil, (lambda i: folge if i else erste) if grafik else folge)
+    else:
+        texte = [[]]
+    for i, teil in enumerate(texte):
+        slide = neue_folie(i, len(texte))
+        felder = _text_platzhalter(slide)
+        if teil and felder:
+            _fuelle(felder[0], bullets=teil)
+            if grafik and i == 0:
+                felder[0].left, felder[0].top, felder[0].width, felder[0].height = x, y, halb, hoehe
+        _leere_platzhalter_entfernen(slide)
+        if i:
+            continue
+        if grafik == "chart" and not _diagramm_einfuegen(
+                slide, prs, f["chart"], neben_text=hat_text, flaeche=flaeche):
+            hinweise.append(f"{name}: das Diagramm FEHLT – es braucht 'kategorien' und Zahlen in "
+                            "'werte' (oder 'reihen').")
+        elif grafik == "schaubild":
+            h = _schaubild_einfuegen(slide, prs, f["schaubild"], neben_text=hat_text,
+                                     flaeche=flaeche)
+            if h:
+                hinweise.append(f"{name}: {h}")
+        elif grafik == "bild":
+            _f.bild_einfuegen(slide, bild, *flaeche, titel)
+        elif not grafik and not liste and art == "inhalt":
+            hinweise.append(f"{name} hat außer dem Titel keinen Inhalt.")
+    aufgeteilt(len(texte))
+    return hinweise
+
+
+def _layout_feld(ph):
+    """Der Platzhalter des Layouts, von dem ``ph`` Groesse und Stil erbt."""
+    idx = ph.placeholder_format.idx
+    for l in ph.part.slide.slide_layout.placeholders:
+        if l.placeholder_format.idx == idx:
+            return l
+    return ph
+
+
 class CreatePowerPointTool(BaseTool):
     @property
     def name(self) -> str:
@@ -1041,7 +1356,7 @@ class CreatePowerPointTool(BaseTool):
             "{ 'title': 'Folientitel', 'bullets': ['Punkt 1','Punkt 2'] } oder "
             "{ 'title': ..., 'content': 'Freitext' }. Unterpunkte mit '> ' voranstellen "
             "('> Detail'). Optional je Folie 'layout' ('inhalt' Standard, 'abschnitt' fuer "
-            "einen Kapiteltrenner, 'zwei' fuer zwei Spalten, 'nurtitel', 'leer') und "
+            "einen Kapiteltrenner, 'zwei' fuer zwei Spalten, 'vergleich', 'nurtitel', 'leer') und "
             "'notes' fuer Sprechernotizen. Eine Titelfolie am Anfang entsteht ueber die "
             "Parameter 'title'/'subtitle' (nicht als Folien-Objekt); wer sie doch als Folie "
             "schickt, nimmt { 'layout': 'titel', 'title': ..., 'subtitle': ... }. "
@@ -1057,6 +1372,17 @@ class CreatePowerPointTool(BaseTool):
             "mit Verbindungspfeilen in den Hausfarben. Je Schritt auch "
             "{'titel': …, 'text': 'Unterzeile'} moeglich; 'richtung': 'quer'|'hoch' ist "
             "optional (ab 6 Schritten von selbst untereinander). Hoechstens acht Schritte. "
+            "EINE TABELLE: je Folie { 'tabelle': { 'spalten': ['Variante','Kosten'], "
+            "'zeilen': [['A','10 €'],['B','20 €']] } } – bearbeitbar, lange Tabellen laufen "
+            "mit wiederholtem Kopf auf der naechsten Folie weiter. Angaben mit VERSCHIEDENEN "
+            "Einheiten (Kosten und Dauer) gehoeren in eine Tabelle, nie in EIN Diagramm. "
+            "EIN BILD: je Folie { 'bild': { 'pfad': '/tmp/foto.png', 'beschriftung': '…' } } "
+            "(Datei auf dem Server, keine Internet-Adresse). "
+            "EINE GEGENUEBERSTELLUNG: { 'layout': 'vergleich', 'links': { 'title': 'Heute', "
+            "'bullets': [...] }, 'rechts': { 'title': 'Kuenftig', 'bullets': [...] } }. "
+            "Je Folie nur EINE Grafik (Diagramm, Schaubild, Tabelle oder Bild). Was nicht auf "
+            "eine Folie passt, wird von selbst auf weitere verteilt; besser sind hoechstens "
+            "sechs kurze Punkte je Folie. Steht im Ergebnis ein Hinweis, bessere nach. "
             "'slides' MUSS eine echte Liste sein – KEIN Text, der eine Liste enthaelt. "
             "KEINE Farb-, Schrift- oder Groessenangaben mitschicken – die kommen aus der "
             "Vorlage; eigene Werte brechen das Design beim Bearbeiten. "
@@ -1074,8 +1400,9 @@ class CreatePowerPointTool(BaseTool):
                            "description": "Liste der Inhaltsfolien als echtes Array von "
                                           "Objekten (siehe Beschreibung) – nicht als Text. "
                                           "Je Folie optional 'chart' fuer ein Diagramm aus "
-                                          "Zahlen und 'schaubild' fuer eine Ablaufkette aus "
-                                          "Kaesten und Verbindungspfeilen."},
+                                          "Zahlen, 'schaubild' fuer eine Ablaufkette aus "
+                                          "Kaesten und Verbindungspfeilen, 'tabelle', 'bild' "
+                                          "oder 'links'/'rechts' fuer eine Gegenueberstellung."},
                 "template": {"type": "STRING", "description": "Optionaler Vorlagen-Dateiname (leer = Hausvorlage). Verfuegbare zeigt office_template_info."},
             },
             "required": ["filename", "slides"],
@@ -1100,6 +1427,8 @@ class CreatePowerPointTool(BaseTool):
             zuviel = len(slides) - MAX_FOLIEN
             slides = slides[:MAX_FOLIEN]
 
+        from skills.office import folien as _folien
+
         # Vorlage: 16:9, Branding-Farben, echte Masterfolien. Faellt das
         # Erzeugen aus (Rechte, fehlendes lxml), wird OHNE Vorlage
         # weitergearbeitet – eine Praesentation im Standarddesign ist besser
@@ -1108,6 +1437,8 @@ class CreatePowerPointTool(BaseTool):
         try:
             from skills.office import vorlage as _vorlage
             prs = Presentation(str(_vorlage.loese_vorlage(template)))
+            if _vorlage.eigene_vorlage(prs):
+                _vorlage.spaltengroessen(prs)
         except Exception as e:  # noqa: BLE001
             prs = Presentation()
             vorlage_hinweis = f" (Hinweis: Hausvorlage nicht nutzbar – {e})"
@@ -1118,67 +1449,17 @@ class CreatePowerPointTool(BaseTool):
             felder = _text_platzhalter(slide)
             if subtitle and felder:
                 _fuelle(felder[0], text=_text_bereinigen(subtitle))
+            _folien.einpassen(slide.shapes.title, _layout_feld(slide.shapes.title))
             _leere_platzhalter_entfernen(slide)
             _logo_auf_titelfolie(slide, prs)
 
+        hinweise = []
+        fremd = [k for k in kwargs if not k.startswith("_")]
+        if fremd:
+            hinweise.append(f"Unbekannte Parameter {', '.join(map(repr, fremd))} wurden NICHT "
+                            "übernommen.")
         for sl in slides:
-            art = str(sl.get("layout") or "").strip().lower()
-            if art not in _LAYOUT_ALIAS:
-                art = "inhalt"
-            slide = prs.slides.add_slide(_layout(prs, art))
-            _titel_setzen(slide, sl.get("title", ""))
-
-            felder = _text_platzhalter(slide)
-            bullets = sl.get("bullets")
-            # 'subtitle' als Alias: die Werkzeugbeschreibung nennt es im selben
-            # Absatz wie die Folien-Felder (dort ist der TOP-LEVEL-Parameter
-            # gemeint), und ein Modell schickt es deshalb regelmaessig je Folie
-            # mit – bei 'layout: titel' ist das sogar die naheliegende
-            # Schreibweise. Ohne den Alias fiele der Text wortlos weg und die
-            # Titelfolie bliebe ohne Kicker (beim Abnahmelauf auf ECHT genau so
-            # passiert).
-            inhalt = sl.get("content") or sl.get("text") or sl.get("subtitle") or ""
-            diagramm = sl.get("chart") or sl.get("diagramm")
-            # Mehrere Schreibweisen, weil das Modell sie raet – und ein nicht
-            # erkanntes Feld faellt hier wortlos weg (der teuerste Fehler:
-            # die Folie entsteht, das Schaubild fehlt).
-            schaubild = (sl.get("schaubild") or sl.get("shapes") or sl.get("ablauf")
-                         or sl.get("flow") or sl.get("prozess"))
-            hat_text = bool(bullets) or bool(inhalt)
-
-            if felder:
-                if art == "zwei" and len(felder) > 1 and isinstance(bullets, (list, tuple)) and len(bullets) > 1:
-                    # Zwei-Spalten-Layout: die Aufzaehlung in der Mitte teilen,
-                    # sonst bliebe die rechte Spalte leer (und wuerde entfernt).
-                    mitte = (len(bullets) + 1) // 2
-                    _fuelle(felder[0], bullets=list(bullets[:mitte]))
-                    _fuelle(felder[1], bullets=list(bullets[mitte:]))
-                else:
-                    _fuelle(felder[0], bullets=bullets, text=inhalt)
-            _leere_platzhalter_entfernen(slide)
-
-            if diagramm:
-                _diagramm_einfuegen(slide, prs, diagramm, neben_text=hat_text)
-
-            if schaubild:
-                if diagramm:
-                    # Beides auf einer Folie hiesse zwei Grafiken uebereinander.
-                    # Vorrang hat das Diagramm (Bestandsverhalten) – und der
-                    # Aufrufer erfaehrt, dass sein Schaubild NICHT gezeichnet
-                    # wurde, statt es auf der Folie zu suchen.
-                    vorlage_hinweis += (" (Hinweis: Eine Folie hatte 'chart' UND "
-                                        "'schaubild' – gezeichnet wurde das Diagramm. "
-                                        "Fuer beides zwei Folien nehmen.)")
-                else:
-                    vorlage_hinweis += _schaubild_einfuegen(
-                        slide, prs, schaubild, neben_text=hat_text)
-
-            notizen = sl.get("notes") or sl.get("notizen")
-            if notizen:
-                try:
-                    slide.notes_slide.notes_text_frame.text = str(notizen)
-                except Exception:  # noqa: BLE001
-                    pass
+            hinweise += _folie_bauen(prs, sl)
 
         disk, fname, dl = _new_path(filename, "pptx")
         try:
@@ -1191,7 +1472,11 @@ class CreatePowerPointTool(BaseTool):
             vorlage_hinweis += (f" (Hinweis: {zuviel} weitere Folien wurden NICHT "
                                 f"uebernommen – hoechstens {MAX_FOLIEN} je Datei. "
                                 f"Fuer mehr Material eine Tabelle erzeugen.)")
-        return _ok(dl, fname, disk, extra=vorlage_hinweis)
+        if hinweise:
+            # Fuer das MODELL: es soll nachbessern oder es dem Benutzer sagen.
+            vorlage_hinweis += ("\n\nHinweise zu den Folien (was FEHLT oder zu lang ist: nachbessern "
+                                "oder dem Benutzer sagen):\n- " + "\n- ".join(hinweise))
+        return _ok(dl, fname, disk, extra=vorlage_hinweis.strip())
 
 
 class TemplateInfoTool(BaseTool):
@@ -1271,6 +1556,10 @@ class TemplateInfoTool(BaseTool):
             "",
             "Kurznamen fuer 'layout' in office_create_powerpoint: "
             + ", ".join(sorted(_LAYOUT_ALIAS.keys())),
+            "",
+            "Tabellen, Bilder, Diagramme, Ablaufketten und Gegenueberstellungen kann "
+            "office_create_powerpoint selbst (Felder 'tabelle', 'bild', 'chart', "
+            "'schaubild', 'links'/'rechts').",
             "",
             "BAUST DU PER python-pptx (Formen, Verbindungspfeile, eigenes "
             f"Layout)? Dann STARTE mit dieser Vorlage: Presentation(\"{pfad}\") "

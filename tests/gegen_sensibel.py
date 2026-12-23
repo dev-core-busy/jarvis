@@ -179,6 +179,7 @@ probe("Anhang-Merkliste im sensiblen Lauf",
            "        pass\n    except Exception:  # noqa: BLE001\n        pass\n    try:\n        liste = _SESSION_ANHAENGE"))
 probe("Ergebnis wird nicht vermerkt",
       (AG, "            _sensibel.ergebnis_merken(url.rsplit(\"/\", 1)[-1])", "            pass"))
+probe("Folienvorschau wird nicht vermerkt", (AG, "_sensibel.ergebnis_merken(bild)", "pass"))
 probe("normaler Folgelauf bekommt sensiblen Verlauf",
       (RU, "                         and (j.get(\"sensibel\") or not v.get(\"sensibel\"))),", "                         ),"))
 probe("Frage zweigt keinen Lauf ab",

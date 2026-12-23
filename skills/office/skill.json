@@ -53,7 +53,7 @@
       {
         "name": "office_create_powerpoint",
         "label": "PowerPoint erstellen",
-        "desc": "Erzeugt ein .pptx aus Titelfolie und Inhaltsfolien mit Bulletpoints."
+        "desc": "Erzeugt ein .pptx im Hausdesign mit Aufzählungen, Tabellen, Diagrammen, Bildern, Ablaufketten und Gegenüberstellungen."
       },
       {
         "name": "office_read",

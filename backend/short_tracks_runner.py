@@ -1089,6 +1089,9 @@ class _Sammler:
     WebSocket zu nutzen. Eine zweite Fassung dieser Erkennung waere Drift.
     """
 
+    # Keine Folienvorschau: sie laege als zusaetzliche Ergebnisdatei in der Ablage.
+    ohne_vorschau = True
+
     def __init__(self) -> None:
         self.md: list[str] = []
 

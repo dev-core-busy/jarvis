@@ -609,6 +609,10 @@ check(am is not None and ruft(am, "aktiv"), "Anhang-Merkliste im sensiblen Lauf 
 AG = ast.parse((ROOT / "backend" / "agent.py").read_text(encoding="utf-8"))
 emit = [n for n in ast.walk(AG) if isinstance(n, ast.AsyncFunctionDef) and n.name == "_emit"]
 check(emit and ruft(emit[0], "ergebnis_merken"), "_emit vermerkt ausgelieferte Ergebnisse")
+vorschau = [k for k in ast.walk(ast.parse((ROOT / "backend" / "agent.py").read_text(encoding="utf-8")))
+            if isinstance(k, ast.AsyncFunctionDef) and k.name == "_folien_zeigen"]
+check(vorschau and ruft(vorschau[0], "register") and ruft(vorschau[0], "ergebnis_merken"),
+      "die Folienvorschau faellt mit derselben Frist wie die Praesentation")
 
 RU = ast.parse((ROOT / "backend" / "short_tracks_runner.py").read_text(encoding="utf-8"))
 rf = {n.name: n for n in ast.walk(RU) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}

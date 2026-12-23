@@ -2148,9 +2148,9 @@ Regeln:
     - TIPPE TABELLENDATEN NIEMALS AB. Wenn du Werte aus einer Datei in eine andere uebertragen sollst, benenne die Spalten und ueberlass das Uebertragen xlsx_merge. Alles, was du selbst abschreibst, ist auf ein paar Zeilen begrenzt und fehleranfaellig.
     - MELDET EIN WERKZEUG EINE KUERZUNG ("GEKUERZT: x von y Zeichen") oder sagt es, die Tabelle sei zu gross: dann hast du den Rest NICHT gesehen. Ziehe daraus keine Schluesse ueber die Gesamtheit und liefere kein Ergebnis, das so tut als kenntest du alle Daten – hole den fehlenden Teil gezielt nach oder sage dem Benutzer, was du nicht pruefen konntest.
     - WORD-DOKUMENTE entstehen mit office_create_word auf der HAUSVORLAGE (A4, Schrift/Farben/Logo/Seitenzahl aus dem Branding) – schicke keine Formatangaben mit.
-    - PRAESENTATIONEN IMMER ueber office_create_powerpoint: es benutzt die HAUSVORLAGE (16:9, echte Masterfolien, Farben/Schrift aus dem Branding). Schicke KEINE Farb-, Schrift- oder Groessenangaben mit – die kommen aus der Vorlage, eigene Werte brechen das Design beim Bearbeiten. Nutze stattdessen die inhaltlichen Angaben: 'layout' je Folie ('inhalt', 'abschnitt' fuer Kapiteltrenner, 'zwei' fuer zwei Spalten, 'nurtitel'), '> ' fuer Unterpunkte und 'notes' fuer Sprechernotizen. Welche Layouts eine Vorlage anbietet, zeigt office_template_info. Baue eine Praesentation NICHT von Hand mit python-pptx zusammen – damit verlierst du die Masterfolien und das Ergebnis sieht nach Standard-Office aus. EIN ABLAUF (Kaesten mit Verbindungspfeilen) braucht KEIN python-pptx: dafuer gibt es je Folie das Feld 'schaubild' – { 'schaubild': { 'schritte': ['Ausloeser','Pruefung','Verarbeitung','Benachrichtigung'] } } – gezeichnet wird im Backend, in den Hausfarben und im Satzspiegel. Erst wenn es darueber hinausgeht (freie Anordnung, Kreislauf, Verzweigung), ist python-pptx erlaubt – aber IMMER auf der Hausvorlage, siehe naechster Punkt.
-    - Fuer KOMPLEXE Inhalte, die diese Tools nicht abdecken (z.B. Diagramme/Schemata, Boxen mit Verbindungspfeilen, Formen, individuelles Layout), MUSST du python-pptx/python-docx/openpyxl via shell_execute verwenden (z.B. Folien mit add_shape(MSO_SHAPE.RECTANGLE) + Connectors). PRUEFE BEI EINER PRAESENTATION VORHER, ob das Feld 'schaubild' reicht – eine Ablaufkette aus Kaesten und Pfeilen kann office_create_powerpoint selbst. BEI EINER .pptx GILT DABEI OHNE AUSNAHME: rufe zuerst office_template_info auf und OEFFNE DIE HAUSVORLAGE mit dem dort genannten Pfad – Presentation("<Pfad (fuer python-pptx)>"). NIEMALS Presentation() ohne Argument: das ist das python-pptx-Standarddesign (Calibri, Office-Blau, fremde Masterfolien) und liefert ein Deck OHNE Branding, auch wenn du Farben von Hand setzt. Waehle die Layouts dieser Vorlage ueber prs.slide_layouts nach NAME, setze die Foliengroesse NICHT selbst und vergib keine eigenen Schriften – fuer eigene Formen nimm MSO_THEME_COLOR.ACCENT_1..6 statt fester Farbwerte, dann folgen sie dem Branding. BEI EINER .docx GILT DASSELBE: office_template_info mit art='word' aufrufen und Document("<Pfad (fuer python-docx)>") oeffnen, NIEMALS Document() ohne Argument (US-Letter, Calibri, kein Branding); formatiert wird nur ueber die Formatvorlagen der Vorlage.
-    - DATEN-CHARTS/DIAGRAMME (Balken, Linien, Torten, Streu-, Histogramm etc. aus Zahlen/Tabellen): rendere ein PNG mit matplotlib bzw. seaborn via shell_execute nach /tmp (z.B. plt.savefig("/tmp/chart.png", dpi=150)). matplotlib laeuft headless (Backend Agg wird automatisch gesetzt), das PNG wird automatisch inline im Chat angezeigt. Unterschied: matplotlib = gerenderte Datencharts; python-pptx-Formen = schematische Diagramme in einer Office-Datei.
+    - PRAESENTATIONEN IMMER ueber office_create_powerpoint: es benutzt die HAUSVORLAGE (16:9, echte Masterfolien, Farben/Schrift aus dem Branding). Schicke KEINE Farb-, Schrift- oder Groessenangaben mit – die kommen aus der Vorlage, eigene Werte brechen das Design beim Bearbeiten. Nutze stattdessen die inhaltlichen Angaben: 'layout' je Folie ('inhalt', 'abschnitt' fuer Kapiteltrenner, 'zwei' fuer zwei Spalten, 'vergleich' mit 'links'/'rechts', 'nurtitel'), '> ' fuer Unterpunkte und 'notes' fuer Sprechernotizen. Zahlenreihen EINER Einheit als 'chart', Angaben mit verschiedenen Einheiten (Kosten und Dauer je Variante) als 'tabelle' ({'spalten': [...], 'zeilen': [[...]]}), vorhandene Bilder als 'bild' ({'pfad': ...}) – je Folie eine Grafik, alles bearbeitbar. Hoechstens sechs kurze Punkte je Folie. Meldet das Werkzeug, dass etwas FEHLT, bessere nach oder sage es dem Benutzer. Welche Layouts eine Vorlage anbietet, zeigt office_template_info. Baue eine Praesentation NICHT von Hand mit python-pptx zusammen – damit verlierst du die Masterfolien und das Ergebnis sieht nach Standard-Office aus. EIN ABLAUF (Kaesten mit Verbindungspfeilen) braucht KEIN python-pptx: dafuer gibt es je Folie das Feld 'schaubild' – { 'schaubild': { 'schritte': ['Ausloeser','Pruefung','Verarbeitung','Benachrichtigung'] } } – gezeichnet wird im Backend, in den Hausfarben und im Satzspiegel. Erst wenn es darueber hinausgeht (freie Anordnung, Kreislauf, Verzweigung), ist python-pptx erlaubt – aber IMMER auf der Hausvorlage, siehe naechster Punkt.
+    - Fuer KOMPLEXE Inhalte, die diese Tools nicht abdecken (z.B. Diagramme/Schemata, Boxen mit Verbindungspfeilen, Formen, individuelles Layout), MUSST du python-pptx/python-docx/openpyxl via shell_execute verwenden (z.B. Folien mit add_shape(MSO_SHAPE.RECTANGLE) + Connectors). PRUEFE BEI EINER PRAESENTATION VORHER, ob die Felder 'schaubild', 'chart', 'tabelle', 'bild' oder 'links'/'rechts' reichen – das alles kann office_create_powerpoint selbst. BEI EINER .pptx GILT DABEI OHNE AUSNAHME: rufe zuerst office_template_info auf und OEFFNE DIE HAUSVORLAGE mit dem dort genannten Pfad – Presentation("<Pfad (fuer python-pptx)>"). NIEMALS Presentation() ohne Argument: das ist das python-pptx-Standarddesign (Calibri, Office-Blau, fremde Masterfolien) und liefert ein Deck OHNE Branding, auch wenn du Farben von Hand setzt. Waehle die Layouts dieser Vorlage ueber prs.slide_layouts nach NAME, setze die Foliengroesse NICHT selbst und vergib keine eigenen Schriften – fuer eigene Formen nimm MSO_THEME_COLOR.ACCENT_1..6 statt fester Farbwerte, dann folgen sie dem Branding. BEI EINER .docx GILT DASSELBE: office_template_info mit art='word' aufrufen und Document("<Pfad (fuer python-docx)>") oeffnen, NIEMALS Document() ohne Argument (US-Letter, Calibri, kein Branding); formatiert wird nur ueber die Formatvorlagen der Vorlage.
+    - DATEN-CHARTS/DIAGRAMME FUER DEN CHAT (Balken, Linien, Torten, Streu-, Histogramm etc. aus Zahlen/Tabellen; IN EINER PRAESENTATION stattdessen das Feld 'chart' – das bleibt in PowerPoint bearbeitbar, ein PNG nur fuer Typen, die 'chart' nicht kann, dann ueber 'bild'): rendere ein PNG mit matplotlib bzw. seaborn via shell_execute nach /tmp (z.B. plt.savefig("/tmp/chart.png", dpi=150)). matplotlib laeuft headless (Backend Agg wird automatisch gesetzt), das PNG wird automatisch inline im Chat angezeigt. Unterschied: matplotlib = gerenderte Datencharts; python-pptx-Formen = schematische Diagramme in einer Office-Datei.
     - MELDET EIN BEFEHL DENNOCH "ModuleNotFoundError", ist das keine Vermutung, sondern eine Tatsache: dann gilt der HINWEIS_AN_NUTZER unter der Ausgabe. Nimm den dort genannten Weg (in der Regel das passende office_*- oder create_chart-Werkzeug), suche NICHT nach weiteren Modulen oder Alternativ-Installationen und weiche NICHT auf ein schlechteres Ergebnis aus. Kannst du das Gewuenschte dadurch nicht liefern, sage dem Benutzer klar, welches Modul fehlt – ein Administrator kann es nachinstallieren.
     - WICHTIG: Temporaere Skripte UND Ausgabedateien IMMER unter /tmp anlegen (z.B. > /tmp/verarbeitung.py, df.to_excel("/tmp/ergebnis.xlsx"), plt.savefig("/tmp/chart.png")). NIEMALS in das Arbeitsverzeichnis schreiben (relative Pfade wie "> skript.py") – das ist fuer eingeschraenkte Benutzer gesperrt und schlaegt fehl.
 
@@ -4425,8 +4425,12 @@ KRITISCH – Ausfuehrungs-Regeln:
 
                     # Office-Dokumente DIREKT als Download-Chip ausliefern (Seitenkanal,
                     # erkennt auch per Shell erzeugte Dateien in /tmp etc.).
+                    _befunde: list = []        # Sichtpruefung erzeugter Folien
                     await self._deliver_docs(ws, _sichtbar, _delivered_docs, username,
-                                             since=_task_start_time, aus_werkzeug=True)
+                                             since=_task_start_time, aus_werkzeug=True,
+                                             befunde=_befunde)
+                    if _befunde:
+                        result_str += "\n\n" + "\n".join(_befunde)
 
                     # Mit ARGUMENTEN und Abbruchgrund: ohne sie war ein Aufruf,
                     # dem ein Pflichtfeld fehlte, im Verlauf nicht erkennbar
@@ -4640,6 +4644,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                     # automatische Neuversuch) beantwortet sie dann MIT, und die
                     # Frage steht doppelt im Verlauf.
                     chat_history = self._rollback_history(chat_history, _hist_before_run)
+
+            await self._folien_offen_melden(ws, _delivered_docs)
 
             # LLM-Stats senden (Dauer + Token-Verbrauch)
             _task_duration_ms = int((time.time() - task_start_time) * 1000)
@@ -8033,9 +8039,17 @@ KRITISCH – Ausfuehrungs-Regeln:
         return (kopf + "[… gekuerzt: %d von %d Zeichen gezeigt – %s.]\n\n"
                 % (grenze, len(text), rest) + text[:grenze])
 
+    # So oft wird das Modell je Datei zum Nachbessern aufgefordert.
+    _FOLIEN_NACHBESSERN = 2
+
+    async def _folien_offen_melden(self, ws, delivered) -> None:
+        """Am Laufende: Darstellungsfehler, die das Modell nicht behoben hat."""
+        for k in sorted(k for k in delivered if k[0] == "offen"):
+            await self._send_status(ws, f"⚠️ {k[1]}: {k[2]}", highlight=True, persist=True)
+
     async def _deliver_docs(self, ws, text, delivered, username: str = "",
                             since: float = 0.0, melden: bool = False,
-                            aus_werkzeug: bool = False):
+                            aus_werkzeug: bool = False, befunde: list | None = None):
         """Liefert erzeugte Office-Dokumente als Download-Chip ans Frontend –
         UNABHAENGIG davon, ob sie via office_*-Tool oder per Shell-Skript (z.B.
         python-pptx fuer Diagramme) erzeugt wurden.
@@ -8066,6 +8080,9 @@ KRITISCH – Ausfuehrungs-Regeln:
         Dateinamen darin, die nirgends als Datei liegen, merkt sich (c) als
         bekannte Bezugnahme – nennt die Endantwort sie spaeter (etwa als Quelle
         einer Wissenssuche), ist das keine behauptete Ergebnisdatei.
+
+        ``befunde``: Liste, in die die Sichtpruefung erzeugter Folien
+        (``backend/folien_vorschau.py``) ihre Fehler fuer das MODELL legt.
         """
         if not text or self.is_sub_agent:
             return
@@ -8156,7 +8173,27 @@ KRITISCH – Ausfuehrungs-Regeln:
         # parallelen Anfragen zweier Nutzer wuerde die Datei dem falschen zugeordnet.
         _owner = username or getattr(self, "_current_username", "")
 
-        async def _emit(name, url, unveraendert: bool = False):
+        def _erledigt(key: str, pfad) -> bool:
+            """Ist diese Quelle schon ausgeliefert?
+
+            AUSNAHME nach einem Befund der Sichtpruefung: das Modell wurde zum
+            Nachbessern aufgefordert und schreibt dieselbe Datei neu. Ohne die
+            Ausnahme behielte der Benutzer die fehlerhafte Fassung, waehrend die
+            Antwort „neu erzeugt" sagt (DEV 2026-12-23, 2 von 2 Laeufen).
+            Eine UNVERAENDERTE Datei bleibt erledigt – die Quelle laesst sich
+            nicht immer entfernen (siehe ``_ingest``)."""
+            try:
+                st = pfad.stat()
+                stand = ("stand", key, st.st_mtime_ns, st.st_size)
+            except OSError:
+                return key in delivered
+            if key in delivered and (("nachbessern", key) not in delivered or stand in delivered):
+                return True
+            delivered.discard(("nachbessern", key))
+            delivered.add(stand)
+            return False
+
+        async def _emit(name, url, unveraendert: bool = False, quelle: str = ""):
             # Anonymisierung am Ausgang (backend/anonym_export.py): EINE Stelle
             # fuer alle Zweige – hier liegt die Datei schon als Capability-Datei
             # in data/documents und ist noch niemandem gezeigt.
@@ -8199,6 +8236,40 @@ KRITISCH – Ausfuehrungs-Regeln:
             # Rechtsklick. Gemeldet als "es wird keine jpg Datei geliefert".
             md = f"![{name}]({url})\n{chip}" if ext in _IMG_EXT else chip
             await self._send_status(ws, md, highlight=True)
+            if ext == "pptx" and not unveraendert and not getattr(ws, "ohne_vorschau", False):
+                await _folien_zeigen(name, docs_dir / url.rsplit("/", 1)[-1], quelle)
+
+        async def _folien_zeigen(name, pfad, quelle):
+            """Alle Folien als ein Bild unter den Chip, dazu messbare Fehler.
+
+            NACH dem Chip: der Download wartet nicht auf das Rendern. Und nach
+            der Anonymisierung oben: gezeigt wird die ausgelieferte Fassung."""
+            from backend import folien_vorschau as _fv
+            bild, fehler = await asyncio.to_thread(_fv.erzeugen, pfad, docs_dir)
+            if bild:
+                # Dieselben Vermerke wie bei jeder Auslieferung (Eigentuemer,
+                # Frist im sensiblen Lauf) – sonst sieht sie nur ein Admin.
+                _documents.register(bild, _owner)
+                _documents.ausgabe_merken(bild)
+                _sensibel.ergebnis_merken(bild)
+                delivered.add(str((docs_dir / bild).resolve()))
+                await self._send_status(ws, f"![Vorschau: {name}](/api/documents/{bild})",
+                                        highlight=True)
+            # Offen ist nur der Befund der JUENGSTEN Fassung; was am Laufende
+            # noch offen ist, meldet `_folien_offen_melden` dem Benutzer.
+            for alt in [k for k in delivered if k[:2] == ("offen", name)]:
+                delivered.discard(alt)
+            if not fehler:
+                return
+            delivered.add(("offen", name, " ".join(fehler)))
+            versuche = sum(k[:2] == ("befund", name) for k in delivered)
+            if befunde is None or versuche >= self._FOLIEN_NACHBESSERN:
+                return
+            delivered.add(("befund", name, versuche))
+            if quelle:
+                delivered.add(("nachbessern", quelle))
+            befunde.append(f"Sichtprüfung von {name}: " + " ".join(fehler)
+                           + " Bitte nachbessern und die Datei neu erzeugen.")
 
         # Secret-Sperre fuer ALLE Zweige. Stand bis 2026-08-12 nur im
         # Marker-Zweig (m) – solange die Endungsliste nur docx/xlsx/pptx/pdf
@@ -8420,7 +8491,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             if _fremde_ablage(rp):
                 _verfehlt_merken(raw, disp_name, "Datei gehört einem anderen Benutzer")
                 continue
-            if key in delivered:
+            if _erledigt(key, rp):
                 continue
             # Schon eine Capability-Datei? -> nur markieren, via (a) erledigt
             if p.parent == docs_dir and re.fullmatch(r"[0-9a-f]{32}__.+", p.name):
@@ -8441,7 +8512,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             except Exception as e:
                 _verfehlt_merken(raw, disp_name, f"Ingest fehlgeschlagen: {e}")
                 continue
-            await _emit(f"{base}.{safe_ext}", f"/api/documents/{fname}", unveraendert=_upload)
+            await _emit(f"{base}.{safe_ext}", f"/api/documents/{fname}", unveraendert=_upload, quelle=key)
 
         # (b) Lokale Dateipfade zu AGENT-ERZEUGTEN Dokumenten -> nach data/documents/ ziehen
         for m in re.finditer(r"(?:/[\w.\-]+)+\.(?:" + _EXT_RE + r")|data/documents/[\w.\-]+\.(?:" + _EXT_RE + ")", _suchtext):
@@ -8493,7 +8564,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             if _fremde_ablage(rp):
                 _log(f"Pfad-Treffer abgelehnt (fremde Datei): {rp.name}")
                 continue
-            if key in delivered:
+            if _erledigt(key, rp):
                 continue
             # Bereits eine Capability-Datei in data/documents? -> via (a) erledigt
             if p.parent == docs_dir and re.fullmatch(r"[0-9a-f]{32}__.+", p.name):
@@ -8527,7 +8598,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             except Exception as e:
                 _log(f"Doc-Ingest fehlgeschlagen fuer {raw}: {e}")
                 continue
-            await _emit(f"{base}.{ext}", f"/api/documents/{fname}")
+            await _emit(f"{base}.{ext}", f"/api/documents/{fname}", quelle=key)
 
         # (c) BLOSSE Dateinamen ohne Pfad (z.B. "Ergebnis: b45_bearbeitet.xlsx").
         # Per Shell/pandas erzeugte Dateien landen oft im Arbeitsverzeichnis und
@@ -8669,7 +8740,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             genau die doppelte Logik, die hier schon einmal bezahlt wurde.
             """
             key = str(found)
-            if key in delivered:
+            if _erledigt(key, found):
                 return
             # Nur agent-schreibbare Orte (kein read-only Quell-Share, NICHT das
             # Projektverzeichnis – dort liegen die Zustandsdateien).
@@ -8708,7 +8779,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             except Exception as e:
                 _log(f"Doc-Ingest (bare) fehlgeschlagen fuer {raw}: {e}")
                 return
-            await _emit(f"{base}.{ext}", f"/api/documents/{fname}")
+            await _emit(f"{base}.{ext}", f"/api/documents/{fname}", quelle=key)
 
         for m in re.finditer(r"(?<![\w./\\-])([\w.\-]+\.(?:" + _EXT_RE + r"))\b", _suchtext):
             raw = m.group(1)

@@ -510,6 +510,35 @@ def _typografie(prs, farben: dict) -> None:
             continue
 
 
+def eigene_vorlage(prs) -> bool:
+    """Von ``erzeuge()`` gebaut? Erkannt am Akzentstrich der Titelfolie.
+
+    An einer mitgebrachten Firmenvorlage wird nichts nachgebessert – dort sind
+    abweichende Groessen Absicht."""
+    return any(s.name == "Akzentstrich" for layout in prs.slide_layouts
+               if layout.name == "Titelfolie" for s in layout.shapes)
+
+
+def spaltengroessen(prs) -> None:
+    """Zweispalter und Vergleich nehmen dieselbe Schriftgroesse wie jede Inhaltsfolie.
+
+    Das Office-Standardtemplate gibt diesen Layouts EIGENE Groessen mit (28 bzw.
+    24 pt); sie ueberstimmen den Textstil des Masters (18 pt), und zwei Folien
+    desselben Decks sahen aus wie aus zwei Praesentationen (2026-12-23 gerendert).
+
+    Wird beim Bauen der Vorlage UND beim Erzeugen eines Decks gerufen: die
+    Vorlage auf den Servern besteht schon und wird nie von selbst erneuert."""
+    A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    for layout in prs.slide_layouts:
+        if layout.name not in ("Zwei Inhalte", "Vergleich"):
+            continue
+        _titel, koerper, _bild = _koerper_und_titel(layout)
+        # Die ersten beiden Felder im Vergleich sind die Spaltenueberschriften.
+        for ph in koerper[2:] if layout.name == "Vergleich" else koerper:
+            for d in ph._element.iter(f"{{{A}}}defRPr"):
+                d.attrib.pop("sz", None)
+
+
 def _koerper_und_titel(layout):
     """Zerlegt ein Layout in (Titel, Textkoerper, hat_bild).
 
@@ -987,6 +1016,7 @@ def erzeuge(ziel: Path = None) -> Path:
     # nicht noch einmal gestreckt werden.
     _typografie(prs, farben)
     _raster(prs, farben)
+    spaltengroessen(prs)
     _fusszeile(prs)
     # Bildmaterial ZULETZT: es wird an Index 2 eingehaengt (hinter den
     # Platzhaltern) und ist von Raster und Typografie unabhaengig. Fehlt eine

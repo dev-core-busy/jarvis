@@ -852,6 +852,23 @@ check(not any(verworfen(w) for w in ("Brand", "Keller", "Beck", "Stahl", "Mülle
 check(not any(verworfen(w) for w in ("Brands", "Müllers", "BRAND", "Voss'")), "auch im Genitiv und gross geschrieben",
       [w for w in ("Brands", "Müllers", "BRAND", "Voss'") if verworfen(w)])
 
+# Feldwerte eines Tickets sind keine Personen (ECHT 2026-12-23: "Prio: «PERSON_1»")
+def als_person(text, wort):
+    a = text.index(wort)
+    return bool(A._person_treffer(text, [{"start": a, "end": a + len(wort)}]))
+
+
+_FELD = [w for w in ("Middle", "Trivial", "Rejected", "Reopened", "Task", "Sub-task", "Zurückgestellt")
+         if als_person("Status: Offen | Prio: %s\nBeschreibung: x" % w, w)]
+check(_FELD == [], "Feldwerte eines Tickets gelten nicht als Person", _FELD)
+check(not als_person("**Link:** https://jira.beispiel.de/x", "Link"), "Beschriftung Link ist keine Person")
+check(not als_person("Jira Ticket PRJA-6", "PRJA-6"), "eine Ticketnummer ist keine Person")
+_NAMEN = [(t, w) for t, w in (("PRJA-6 Schulz", "PRJA-6 Schulz"), ("Link bittet um Rückruf", "Link"), ("Link: ruft morgen an", "Link"),
+                              ("Prio: Low\nMelder: Major", "Low"), ("Prio: Low\nMelder: Major", "Major"),
+                              ("Bearbeiter: Anna Middle", "Anna Middle"), ("Bearbeiter: Schulz", "Schulz"))
+          if not als_person(t, w)]
+check(_NAMEN == [], "Positivkontrolle: Namen und mögliche Nachnamen bleiben Personen", _NAMEN)
+
 # ════════════════════════════════════════════════════════════════════════════
 print("[6] E-Mail")
 

@@ -457,6 +457,32 @@ def erkennung_vergessen() -> None:
     _ERKANNT.clear()
 
 
+# Feldwerte aus Tickets, die die Namenserkennung als Person liest. WARUM (ECHT
+# 2026-12-23): eine Mail ging mit "Prio: «PERSON_1»" hinaus, gemeint war "Middle".
+# Gemessen an 330 Ticket-Texten: Middle, Trivial, Rejected, Reopened, Task,
+# Sub-task, Zurückgestellt; der Rest sind ihre Geschwister. Gilt nur, wenn der
+# Treffer GENAU dieses eine Wort ist. Mit Absicht NICHT dabei, weil es
+# Nachnamen gibt: Low, High, Major, Story, Normal, Neu, Hoch …
+_FELDWERTE = frozenset("""
+middle medium highest lowest critical trivial urgent blocker rejected reopened resolved
+pending backlog task sub-task subtask zurückgestellt
+""".split())
+# "Link" ist auch ein Nachname: kein Name nur als Beschriftung ("**Link:** https…").
+_BESCHRIFTUNG_RE = re.compile(r"[*_]{0,2}:[*_]{0,2}\s{0,3}(?:https?://|\[)")
+
+
+# Ticketnummer ("PRJA-6") – sie stand sonst als «PERSON_1» im Betreff.
+_TICKETNUMMER_RE = re.compile(r"[A-Z][A-Z0-9]{1,15}-[0-9]{1,9}")
+
+
+def _ist_feldangabe(text: str, start: int, ende: int) -> bool:
+    roh = text[start:ende].strip(" \t\r\n*_|()")
+    if _TICKETNUMMER_RE.fullmatch(roh):
+        return True
+    wort = roh.casefold()
+    return wort in _FELDWERTE or (wort == "link" and _BESCHRIFTUNG_RE.match(text, ende) is not None)
+
+
 def _person_treffer(text: str, funde: list) -> list:
     raus = []
     for f in funde or []:
@@ -470,6 +496,8 @@ def _person_treffer(text: str, funde: list) -> list:
         if not (0 <= a < e <= len(text)) or not any(c.isupper() for c in wert):
             continue
         if _PLATZHALTER_RE.fullmatch(wert.strip()) or "«" in wert or "»" in wert:
+            continue
+        if _ist_feldangabe(text, a, e):
             continue
         raus.append(regeln.Treffer(a, e, "PERSON"))
     return raus

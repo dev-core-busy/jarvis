@@ -32,7 +32,19 @@ function check(text, bed, zusatz) {
     else { fail++; console.log('  FAIL ' + text + (zusatz !== undefined ? '  → ' + zusatz : '')); }
 }
 const lies = (rel) => fs.readFileSync(path.join(FE, rel), 'utf-8');
-const warte = (ms) => new Promise(r => setTimeout(r, ms || 5));
+// Der Abdruck der Eingaben (WebCrypto) rechnet in einem eigenen Thread. Eine feste
+// Wartezeit misst dann die Last des Rechners (2026-12-23: 13 von 16 Laeufen rot, wenn sie
+// gleichzeitig liefen) – gewartet wird deshalb, bis keine Rechnung mehr offen ist.
+let rechnet = 0;
+const KRYPTO = { subtle: { digest: (...a) => {
+    rechnet++;
+    return require('crypto').webcrypto.subtle.digest(...a).finally(() => { rechnet--; });
+} } };
+const warte = async (ms) => {
+    do { await new Promise(r => setTimeout(r, ms || 5)); } while (rechnet);
+    await new Promise(r => setTimeout(r, 0));
+    if (rechnet) await warte(ms);
+};
 const html = lies('settings.html');
 const AUS = ausschnitt(html, ['paketquelle'], {});
 if (AUS.fehlend.length) { console.log('ABBRUCH: #paketquelle fehlt in settings.html'); process.exit(2); }
@@ -57,7 +69,7 @@ async function seite(status, antwort, opt) {
     // Ein Browser im sicheren Kontext hat WebCrypto + TextEncoder, jsdom nicht.
     // ``ohneKrypto``: unsicherer Kontext (http) – dann gibt es keinen Abdruck.
     if (!opt.ohneKrypto) {
-        Object.defineProperty(w, 'crypto', { configurable: true, value: require('crypto').webcrypto });
+        Object.defineProperty(w, 'crypto', { configurable: true, value: KRYPTO });
         w.TextEncoder = TextEncoder;
     }
     w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });

@@ -478,7 +478,7 @@ async def regel_lauf(regel: dict, testlauf: bool = False,
                "ok": True, "fehler": "", "aktionen": []}
 
     if not owner:
-        bericht.update(ok=False, fehler="Regel ohne Besitzer – wird nicht ausgefuehrt.")
+        bericht.update(ok=False, fehler="Regel ohne Besitzer – wird nicht ausgeführt.")
         return bericht
 
     # Ein Testlauf ist eine HANDLUNG DES BENUTZERS und darf den Aussetzer
@@ -501,6 +501,8 @@ async def regel_lauf(regel: dict, testlauf: bool = False,
     from backend import mail_sichtbar  # noqa: PLC0415
     sicht = mail_sichtbar.fuer(owner, regel=not manuell)
     sicht.__enter__()
+    klammer = _laeufe.durchgang(owner)
+    durchgang = klammer.__enter__()
     try:
         try:
             nachrichten = await asyncio.to_thread(
@@ -522,10 +524,20 @@ async def regel_lauf(regel: dict, testlauf: bool = False,
         werkzeuge = mail_rules.werkzeuge_fuer(regel.get("bereiche") or ["mail"])
         actor = _actor_fuer(regel)
 
-        for n in nachrichten:
+        for i, n in enumerate(nachrichten):
+            # "Stoppen" beendet den DURCHGANG, nicht nur die laufende Nachricht
+            # (Review 2026-12-22). Die uebrigen sind nicht vermerkt und kommen
+            # beim naechsten Durchgang wieder.
+            if durchgang.stopp:
+                bericht.update(ok=False, gestoppt=True, fehler=(
+                    "Gestoppt – %d Nachricht(en) bleiben offen und kommen beim "
+                    "nächsten Durchgang wieder an die Reihe." % (len(nachrichten) - i)))
+                break
             await _verarbeite_eine(client, regel, n, konto, werkzeuge, actor,
                                    kategorie, testlauf, bericht)
+        bericht["gestoppt"] = durchgang.stopp
     finally:
+        klammer.__exit__(None, None, None)
         sicht.__exit__(None, None, None)
         try:
             client.schliessen()
@@ -608,7 +620,7 @@ async def _verarbeite_eine(client: MailClient, regel: dict, n, konto, werkzeuge,
                       "Durchgaengen aufgegeben" % (regel.get("name"), n.von, anzahl),
                       flush=True)
             else:
-                ergebnis += (" Die Nachricht bleibt offen und wird beim naechsten "
+                ergebnis += (" Die Nachricht bleibt offen und wird beim nächsten "
                              "Durchgang erneut versucht.")
         else:
             versuch = mail_rules.merke_fehlversuch(regel["id"], n.schluessel, n.zeitstempel)
@@ -623,7 +635,7 @@ async def _verarbeite_eine(client: MailClient, regel: dict, n, konto, werkzeuge,
                       "uebersprungen" % (regel.get("name"), n.von, versuch), flush=True)
             else:
                 ergebnis += (" Versuch %d von %d – die Nachricht bleibt offen und "
-                             "wird beim naechsten Durchgang erneut versucht."
+                             "wird beim nächsten Durchgang erneut versucht."
                              % (versuch, mail_rules.MAX_FEHLVERSUCHE))
 
     # ZULETZT und AUSNAHMSLOS: der Lesestatus ist eine Zusage an den
@@ -668,10 +680,10 @@ async def nachricht_lauf(regel: dict, msg_id: str, ordner: str = "",
                "owner": owner, "verarbeitet": 0, "uebersprungen": 0,
                "ok": True, "fehler": "", "aktionen": []}
     if not owner:
-        bericht.update(ok=False, fehler="Regel ohne Besitzer – wird nicht ausgefuehrt.")
+        bericht.update(ok=False, fehler="Regel ohne Besitzer – wird nicht ausgeführt.")
         return bericht
     if not (msg_id or "").strip():
-        bericht.update(ok=False, fehler="Keine Nachrichten-Kennung uebergeben.")
+        bericht.update(ok=False, fehler="Keine Nachrichten-Kennung übergeben.")
         return bericht
 
     # Dieser Weg wird IMMER vom Benutzer ausgeloest (Add-in: "diese Mail jetzt
@@ -1832,7 +1844,7 @@ async def automatik_durchgang() -> dict:
     """
     if not mail_accounts.skill_aktiv():
         return {"laeufe": 0, "aus": True}
-    berichte, gelaufen = [], 0
+    berichte, gelaufen, gestoppt = [], 0, set()
     for regel in mail_rules.faellige():
         if gelaufen >= MAX_LAEUFE_JE_DURCHGANG:
             break
@@ -1840,6 +1852,10 @@ async def automatik_durchgang() -> dict:
         # uebersprungen, BEVOR ein Lauf zaehlt: sonst schriebe jeder Takt eine
         # Fehlerzeile und einen Fehlversuch am Konto.
         if not mail_accounts.server_zugriff(regel.get("owner") or ""):
+            continue
+        # Hat der Besitzer in diesem Durchgang gestoppt, beginnt auch keine
+        # weitere seiner Regeln; sie bleibt faellig.
+        if regel.get("owner") in gestoppt:
             continue
         gelaufen += 1
         mail_rules.merke_lauf(regel["id"])
@@ -1851,6 +1867,8 @@ async def automatik_durchgang() -> dict:
             print("[Mail] Durchgang fuer Regel '%s' abgebrochen: %s"
                   % (regel.get("name"), e), flush=True)
         berichte.append(b)
+        if b.get("gestoppt"):
+            gestoppt.add(regel.get("owner"))
         if b.get("verarbeitet"):
             print("[Mail] Regel '%s' (%s): %d Nachricht(en) verarbeitet"
                   % (b.get("regel"), b.get("owner"), b["verarbeitet"]), flush=True)

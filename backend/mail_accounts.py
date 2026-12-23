@@ -1661,21 +1661,21 @@ def konto_fuer(user: str, trotz_aussetzer: bool = False,
     elif (k.get("pw_enc") or "").strip():
         passwort = entschluesseln(k.get("pw_enc", ""), un)
     else:
-        raise MailFehler("Fuer dieses Postfach ist kein Kennwort hinterlegt.", "eingabe")
+        raise MailFehler("Für dieses Postfach ist kein Kennwort hinterlegt.", "eingabe")
     if not bool(k.get("aktiv", True)):
         raise MailFehler("Das Postfach ist im E-Mail-Bereich auf inaktiv gestellt.", "eingabe")
     if k.get("ausgesetzt") and not trotz_aussetzer:
         raise MailFehler(
-            "Die Automatik fuer dieses Postfach ist nach %d fehlgeschlagenen "
-            "Anmeldungen ausgesetzt, damit das Domaenenkonto nicht gesperrt wird. "
+            "Die Automatik für dieses Postfach ist nach %d fehlgeschlagenen "
+            "Anmeldungen ausgesetzt, damit das Domänenkonto nicht gesperrt wird. "
             "Kennwort im E-Mail-Bereich neu eintragen, mit 'Verbindung testen' "
-            "pruefen und speichern – danach laeuft die Automatik von selbst weiter."
+            "prüfen und speichern – danach läuft die Automatik von selbst weiter."
             % int(k.get("anmeldefehler", 0) or 0), "eingabe")
     if not trotz_aussetzer and not f and (rest := _pause_rest(k)):
         raise MailFehler(
             "Die letzte Anmeldung am Postfach wurde abgelehnt. Die Automatik wartet noch "
-            "%d Minuten, damit das Domaenenkonto nicht gesperrt wird. Wurde das Kennwort "
-            "geaendert: im E-Mail-Bereich neu eintragen, danach laeuft sie sofort weiter."
+            "%d Minuten, damit das Domänenkonto nicht gesperrt wird. Wurde das Kennwort "
+            "geändert: im E-Mail-Bereich neu eintragen, danach läuft sie sofort weiter."
             % (rest // 60 + 1), "eingabe")
 
     # Befund R3: unbewaehrte Daten (Formularwerte, die vom Gespeicherten

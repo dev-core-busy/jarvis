@@ -58,7 +58,8 @@ function seite() {
                           { runScripts: 'outside-only', url: 'https://beispiel.de/chat' });
     const w = dom.window;
     w.localStorage.setItem('jarvis_lang', 'de');
-    for (const f of ['i18n', 'icons', 'sitzung', 'chatlib']) w.eval(lies('-', 'frontend/js/' + f + '.js'));
+    require('./lib/sitzung_laden')(w);
+    for (const f of ['i18n', 'icons', 'chatlib']) w.eval(lies('-', 'frontend/js/' + f + '.js'));
     w.eval(lies('BEST_JS', 'frontend/js/bestaetigung.js'));
     w.confirm = () => true;
     w.eval(`

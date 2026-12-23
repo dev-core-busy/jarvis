@@ -4,6 +4,12 @@
 Jede Probe legt eine sabotierte KOPIE vor (CHAT_JS/BEST_JS); der Arbeitsbaum
 bleibt unberuehrt. Exit 0 = alle beissen, 1 = eine nicht, 2 = konnte nicht laufen.
 """
+# Schreibschutz (2026-11-18): Regeln und Vorfall in tests/lib/schreibschutz.py.
+import sys as _sys, pathlib as _pathlib  # noqa: E401
+_sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parent / "lib"))
+import schreibschutz  # noqa: E402
+schreibschutz.aktivieren(__file__)
+
 import os
 import re
 import subprocess

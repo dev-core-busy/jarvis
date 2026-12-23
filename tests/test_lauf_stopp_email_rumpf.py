@@ -267,6 +267,52 @@ def mail_lauf(stoppt):
 check(mail_lauf(False) == (2, "llm"), "Positivkontrolle: ohne Stopp gibt es den Neuversuch", mail_lauf(False))
 check(mail_lauf(True) == (1, "abbruch"), "nach dem Stopp kein zweiter Anlauf", mail_lauf(True))
 
+# Regel-Durchgang: "Stoppen" beendet ihn ganz, nicht nur die laufende Nachricht
+# (Review 2026-12-22: danach begann sofort die naechste).
+def regel_durchgang(stoppt="", regeln=1, mails=3):
+    """Echtes ``regel_lauf``/``automatik_durchgang``; gestoppt wird waehrend der ersten Nachricht."""
+    sperre, dran, vermerkt = LS.LaufSperre(asyncio.Lock()), [], []
+
+    async def eine(client, regel, n, *rest):
+        dran.append((regel["id"], n))
+        if stoppt and len(dran) == 1:
+            sperre.stoppen(stoppt, None)
+        rest[-1]["verarbeitet"] += 1
+
+    class Klammer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return None
+    sys.modules["backend"].mail_sichtbar = types.SimpleNamespace(fuer=lambda *a, **k: Klammer())
+    import functools
+    liste = [{"id": str(i), "name": "r", "owner": o} for i, o in enumerate(["anna"] * regeln + ["bernd"])]
+    ns_ = {"_agent": None, "_laeufe": sperre, "asyncio": asyncio, "functools": functools, "MailFehler": MailFehler,
+           "klartext": str, "MailClient": lambda k: types.SimpleNamespace(schliessen=lambda: None),
+           "_neue_nachrichten": lambda *a: list(range(mails)), "_actor_fuer": lambda r: {}, "_verarbeite_eine": eine,
+           "MAX_LAEUFE_JE_DURCHGANG": 10,
+           "mail_accounts": types.SimpleNamespace(
+               konto_fuer=lambda *a, **k: None, kategorie_name=lambda: "", merke_ergebnis=lambda *a: None,
+               skill_aktiv=lambda: True, server_zugriff=lambda o: True),
+           "mail_rules": types.SimpleNamespace(werkzeuge_fuer=lambda b: set(), faellige=lambda: liste,
+                                               merke_lauf=vermerkt.append)}
+    laden(ns_, "regel_lauf", "automatik_durchgang", knoten=MAILKNOTEN)
+    erg = asyncio.run(ns_["automatik_durchgang"]())
+    return dran, vermerkt, erg["berichte"], sperre
+
+
+d, v, b, sp = regel_durchgang()
+check(len(d) == 6 and not any(x["gestoppt"] for x in b), "Positivkontrolle: ohne Stopp laufen alle Nachrichten", d)
+d, v, b, sp = regel_durchgang("ANNA", regeln=2)
+check([x for x in d if x[0] == "0"] == [("0", 0)], "Stopp beendet die Regel nach der laufenden Nachricht", d)
+check(not [x for x in d if x[0] == "1"] and "1" not in v, "und beginnt keine weitere Regel dieses Benutzers", (d, v))
+check(len([x for x in d if x[0] == "2"]) == 3, "die Regel eines anderen Benutzers laeuft ganz durch", d)
+check(b[0]["ok"] is False and "2 Nachricht" in b[0]["fehler"], "der Bericht nennt die offenen Nachrichten", b[0])
+check(sp.laeufe == [], "danach ist kein Durchgang mehr angemeldet", sp.laeufe)
+d, v, b, sp = regel_durchgang("bernd")
+check(len(d) == 6, "Stopp eines anderen Benutzers beendet den Durchgang nicht", d)
+
 # ── [3] Mail-Ruempfe: Regel ueber alle Routen ───────────────────────────────
 print("[3] Rumpfgrenze /api/email/")
 GRENZEN = {n: konstante(n) for n in ("EMAIL_INHALT_RUMPF_MAX", "EMAIL_FORM_RUMPF_MAX")}

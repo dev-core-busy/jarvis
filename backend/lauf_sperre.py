@@ -44,6 +44,20 @@ class LaufSperre:
         finally:
             self.laeufe.remove(lauf)
 
+    @contextlib.contextmanager
+    def durchgang(self, user: str):
+        """Klammer um MEHRERE Laeufe hintereinander (Mail-Regel: je Nachricht einer).
+
+        Haelt die Sperre nicht, meldet nur an: ein Stopp trifft sonst allein den
+        gerade laufenden Lauf, und der Durchgang beginnt mit dem naechsten. Wer
+        das benutzt, prueft ``stopp`` vor jedem weiteren Lauf."""
+        klammer = Lauf(norm_login(user))
+        self.laeufe.append(klammer)
+        try:
+            yield klammer
+        finally:
+            self.laeufe.remove(klammer)
+
     def stoppen(self, user: str, agent) -> bool:
         """Eigene Laeufe abbrechen, laufende wie wartende. True = es gab welche."""
         wer = norm_login(user)

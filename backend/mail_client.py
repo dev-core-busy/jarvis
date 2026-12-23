@@ -122,9 +122,9 @@ class MailKonto:
         if not (self.passwort or "").strip():
             return False, "Es fehlt das Kennwort."
         if self.kanal == "imap" and not (self.imap_host or "").strip():
-            return False, "Kanal IMAP gewaehlt, aber kein IMAP-Server hinterlegt."
+            return False, "Kanal IMAP gewählt, aber kein IMAP-Server hinterlegt."
         if self.kanal == "ews" and not (self.ews_url or "").strip():
-            return False, "Kanal EWS gewaehlt, aber keine EWS-URL hinterlegt."
+            return False, "Kanal EWS gewählt, aber keine EWS-URL hinterlegt."
         return True, ""
 
     def anmeldename(self) -> str:
@@ -481,7 +481,7 @@ class _Ews:
         # Netzrundreise weiter zu IMAP.
         if not (k.ews_url or "").strip():
             raise MailFehler("Keine EWS-URL hinterlegt – der EWS-Kanal steht nicht "
-                             "zur Verfuegung (Autodiscover wird nicht benutzt).",
+                             "zur Verfügung (Autodiscover wird nicht benutzt).",
                              "kanal", "ews")
         xl = self._lib()
         try:

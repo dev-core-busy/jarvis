@@ -15,6 +15,7 @@ Schema-Update falsch liegt. Was hier geprueft wird, ist das, was WIR
 kaputtmachen koennen: Reihenfolge, URLs, Maskierung, Rechte.
 """
 
+import ast
 import os
 import re
 import sys
@@ -269,15 +270,23 @@ pruefe("await _verarbeite_eine(" in lauf,
 # Geprueft wird die SCHLEIFE, nicht die ganze Funktion: ein Protokolleintrag im
 # Fehlerpfad davor (Postfach nicht erreichbar) ist ein anderer Fall und
 # ausdruecklich erwuenscht.
-schleife = lauf.split("for n in nachrichten:", 1)[1].split("    finally:", 1)[0]
+# Am Syntaxbaum gemessen (seit 2026-12-23): "Stoppen" beendet jetzt den ganzen
+# Durchgang, die Schleife traegt dafuer eine Abfrage. Gemeint war nie ihre
+# Schreibweise oder Zeilenzahl, sondern: KEINE zweite Buchhaltung darin.
+_rl = [k for k in ast.parse(RUNNER).body
+       if isinstance(k, ast.AsyncFunctionDef) and k.name == "regel_lauf"]
+_schleifen = [k for f in _rl for k in ast.walk(f) if isinstance(k, (ast.For, ast.AsyncFor))
+              and any(isinstance(x, ast.Name) and x.id == "nachrichten" for x in ast.walk(k.iter))]
+pruefe(len(_schleifen) == 1, "genau eine Schleife ueber die Nachrichten (%d)" % len(_schleifen))
+_rufe = [k.func.attr if isinstance(k.func, ast.Attribute) else getattr(k.func, "id", "?")
+         for s_ in _schleifen for b in s_.body for k in ast.walk(b) if isinstance(k, ast.Call)]
 for stelle in ("merke_verarbeitet", "merke_fehlversuch", "_lesestatus_wahren",
                "protokoll_schreiben", "ergebnis_merken"):
-    pruefe(stelle not in schleife,
+    pruefe(stelle not in _rufe,
            "%s steht NICHT mehr doppelt in der Schleife (Drift-Gefahr)" % stelle)
     pruefe(RUNNER.count(stelle + "(") >= 1, "%s ist weiterhin vorhanden" % stelle)
-pruefe(len([z for z in schleife.strip().splitlines() if z.strip()]) <= 3,
-       "die Schleife besteht nur noch aus dem Aufruf (%d Zeilen)"
-       % len([z for z in schleife.strip().splitlines() if z.strip()]))
+pruefe(_rufe.count("_verarbeite_eine") == 1 and not set(_rufe) - {"_verarbeite_eine", "update", "len"},
+       "die Schleife ruft nur die gemeinsame Verarbeitung (und meldet einen Stopp): %s" % _rufe)
 
 nl = RUNNER.split("async def nachricht_lauf(", 1)[1].split("\nasync def ", 1)[0]
 pruefe("mail_accounts.konto_fuer, owner" in nl,

@@ -128,6 +128,21 @@ heim = heim[5] if len(heim) > 5 else "/home/jarvis"
 heim_opt = sh(["nsenter", "-t", pid, "-m", "findmnt", "-n", "-o", "OPTIONS", "-T", heim]).stdout
 check("Home des Dienstbenutzers im Dienst schreibbar (ProtectHome=read-only + Ausnahme)",
       heim_opt.startswith("rw"), heim_opt)
+# Haertungsliste 124: ein echter Schreibversuch im Namensraum des Dienstes, unter seiner Kennung.
+# Positivkontrolle /tmp: gelingt sie nicht, misst die Probe nichts. "nur lesbar" (EROFS) statt
+# "keine Berechtigung" belegt, dass die Haertung sperrt und nicht nur das Dateirecht.
+versuch = ("for d in /tmp /dev/shm /var/tmp /mnt /media /etc /usr /opt; do f=$d/.probe124-$$; "
+           "if ( : > $f ) 2>/dev/null; then rm -f $f; echo $d=ja; "
+           "elif [ -n \"$(findmnt -n -o OPTIONS -T $d | grep -E '^ro(,|$)')\" ]; then echo $d=nur-lesbar; "
+           "else echo $d=rechte; fi; done")
+sv = sh(["nsenter", "-t", pid, "-m", "setpriv", "--reuid", "jarvis", "--regid", "jarvis", "--init-groups",
+         "/bin/bash", "-c", versuch])
+ist = dict(z.split("=", 1) for z in sv.stdout.splitlines() if "=" in z)
+if ist.get("/tmp") != "ja":
+    abbruch("Schreibprobe misst nichts, /tmp nicht schreibbar: %s %s" % (ist, sv.stderr[-200:]))
+check("124: /dev/shm bleibt schreibbar", ist.get("/dev/shm") == "ja", ist)
+check("124: /var/tmp, /mnt, /media, /etc, /usr und /opt sind fuer den Dienst nur lesbar",
+      all(ist.get(d) == "nur-lesbar" for d in ("/var/tmp", "/mnt", "/media", "/etc", "/usr", "/opt")), ist)
 geraete = sh(["systemctl", "show", "jarvis.service", "-p", "DevicePolicy", "-p", "DeviceAllow"]).stdout
 check("Geraete: DevicePolicy=closed, nur Audio/Kamera/Grafik",
       "DevicePolicy=closed" in geraete and "char-alsa rw" in geraete

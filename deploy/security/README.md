@@ -72,8 +72,8 @@ Der Broker schreibt bei **jedem Start** aus seiner root-eigenen Kopie
 (`haertung_installieren.sh`):
 
 - `/etc/systemd/system/jarvis.service.d/50-haertung.conf` – Backend:
-  `ProtectSystem=strict` (schreibbar nur Projektbaum, Home, `/tmp`, `/var/tmp`,
-  `/dev/shm`, `/mnt`, `/media`), `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`,
+  `ProtectSystem=strict` (schreibbar nur Projektbaum – mit Code-Schutz nur dessen
+  Ausnahmen –, Home, `/tmp` und `/dev/shm`), `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`,
   begrenzte Adressfamilien, Syscall-Filter, `ProtectKernelModules`,
   `ProtectControlGroups`. `systemd-analyze security`: **9,3 → 4,5** (DEV, 05.10.2026).
 - `/etc/systemd/system/jarvis-broker.service.d/50-haertung.conf` – Broker: nur, was

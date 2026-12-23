@@ -60,6 +60,15 @@
 #                          nicht mehr.
 #   IPAddressDeny        – sperrt jedes Ziel nach aussen (LLM, Updates); die
 #                          Ziele begrenzt der Ausgangsfilter je Benutzer nach Namen.
+# SCHREIBPFADE AUSSERHALB DES PROJEKTS (Haertungsliste 124, gemessen DEV 23.12.2026):
+#   /tmp, /dev/shm       – bleiben: Uebergaben an Broker und Sandbox, Chrome und
+#                          Semaphore. Beide liegen im Arbeitsspeicher.
+#   /mnt, /media, /var/tmp
+#                        – nur lesbar. Freigaben haengt der Broker ein (immer
+#                          nur lesend) und legt den Einhaengepunkt selbst an; in
+#                          /var/tmp hatte der Dienst auf DEV und ECHT keine Datei.
+#                          SQLite weicht mit seinen Zwischendateien von selbst
+#                          nach /tmp aus.
 # Der Broker ist die Root-Komponente mit Root-Shell (shell_root, Freigabe
 # per TOTP) und startet Xvfb/x11vnc/websockify sowie die Sandbox-Laeufe –
 # er bekommt nur, was keine seiner Aufgaben einschraenkt. Kein UMask: er legt
@@ -274,7 +283,7 @@ else
 # und der ausgelassenen Optionen steht im Skript.
 [Service]
 ProtectSystem=strict
-ReadWritePaths=$rw_projekt -$svc_home /tmp /var/tmp -/dev/shm -/mnt -/media
+ReadWritePaths=$rw_projekt -$svc_home /tmp -/dev/shm
 ProtectHome=read-only
 ProtectKernelModules=yes
 ProtectControlGroups=yes

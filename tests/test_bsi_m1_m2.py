@@ -510,6 +510,8 @@ rw = " ".join(be.get("ReadWritePaths", [])).split()
 check("Backend: schreibbar bleiben Projektbaum, Home, /tmp",
       "/opt/jarvis" in rw and "/tmp" in rw and any(p.lstrip("-").endswith("/jarvis")
                                                     and "home" in p for p in rw))
+check("124: /mnt, /media und /var/tmp sind fuer den Dienst nur lesbar (%s)" % rw,
+      not [p for p in rw if re.match(r"-?/(mnt|media|var)(/|$)", p)])
 check("Backend: nur CAP_NET_BIND_SERVICE im Bounding-Set",
       be.get("CapabilityBoundingSet") == ["CAP_NET_BIND_SERVICE"])
 check("Backend: Adressfamilien begrenzt (ohne AF_PACKET)",
@@ -570,7 +572,8 @@ _cs_spec = importlib.util.spec_from_file_location("cs_ausnahmen", ROOT / "backen
 _cs = importlib.util.module_from_spec(_cs_spec)
 _cs_spec.loader.exec_module(_cs)
 soll_eng = ["-/opt/jarvis/" + a.rstrip("/") for a in _cs.AUSNAHMEN]
-rest = ["-/home/jarvis", "/tmp", "/var/tmp", "-/dev/shm", "-/mnt", "-/media"]
+# Haertungsliste 124: ausserhalb des Projekts nur Home und die zwei Ablagen im Arbeitsspeicher
+rest = ["-/home/jarvis", "/tmp", "-/dev/shm"]
 if len(soll_eng) < 5 or "-/opt/jarvis/data" not in soll_eng:
     abbruch("Positivkontrolle 347: AUSNAHMEN aus backend/code_schutz.py nicht gelesen (%s)" % soll_eng)
 eng, r_eng = _rw("CODE_SCHUTZ=an\n", {"JARVIS_CS_EIGNER": "0"})

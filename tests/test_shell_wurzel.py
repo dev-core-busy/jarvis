@@ -314,6 +314,40 @@ else:
         if os.path.isdir("/etc/jarvis") and any(Path("/etc/jarvis").iterdir()):
             aus = lauf("ls -A /etc/jarvis | wc -l")
             pruefe(aus.strip().endswith("0"), "/etc/jarvis im Lauf leer", aus.strip())
+        # Hausvorlage (ECHT 2026-12-23): der Pfad, den der Prompt nennt, muss im
+        # Lauf eine lesbare Datei sein – ohne dass data/ sichtbar wird.
+        alt_v, dienst = LT.VORLAGEN_PFAD, wissen / "data" / "vorlagen"
+        dienst.mkdir(parents=True)
+        (dienst / "standard.pptx").write_text("HAUSVORLAGE", encoding="utf-8")
+        (dienst / "notiz.txt").write_text("INTERN", encoding="utf-8")
+        os.utime(dienst / "standard.pptx", (1_700_000_000,) * 2)
+        os.chmod(wissen / "data", 0o700)
+        LT.WISSEN_ORTE, LT.WISSEN_VERDECKT = (), ()
+        LT.VORLAGEN_PFAD = str(dienst)
+        try:
+            LT.vorlagen_bereitstellen(lauf_dir)
+            aus = lauf(f"cat {dienst}/standard.pptx; ls -A {dienst} {wissen}/data")
+            pruefe("HAUSVORLAGE" in aus, "Hausvorlage im Lauf unter ihrem gewohnten Pfad lesbar", aus.strip()[:160])
+            pruefe("notiz.txt" not in aus, "…und nur Vorlagen, nichts sonst aus dem Ordner", aus.strip()[:160])
+            kopie = lauf_dir / LT.VORLAGEN_ABLAGE / "standard.pptx"
+            pruefe(kopie.is_file() and kopie.stat().st_mtime == 1_700_000_000,
+                   "Kopie traegt die Zeit des Originals (gilt nie als Ergebnis des Laufs)")
+            pruefe(kopie.is_file() and kopie.stat().st_mode & 0o004 and kopie.parent.stat().st_mode & 0o005 == 0o005,
+                   "Kopie ist fuer den Sandbox-Benutzer lesbar")
+            lauf(f"echo KAPUTT > {dienst}/standard.pptx")
+            pruefe((dienst / "standard.pptx").read_text() == "HAUSVORLAGE", "der Lauf kann das Original nicht aendern")
+            LT.vorlagen_bereitstellen(lauf_dir)
+            pruefe("HAUSVORLAGE" in lauf(f"cat {dienst}/standard.pptx"), "eine im Lauf veraenderte Kopie wird erneuert")
+            shutil.rmtree(lauf_dir / LT.VORLAGEN_ABLAGE, ignore_errors=True)
+            fremd = wissen / "fremd"
+            fremd.mkdir()
+            (lauf_dir / LT.VORLAGEN_ABLAGE).symlink_to(fremd)
+            LT.vorlagen_bereitstellen(lauf_dir)
+            pruefe(not list(fremd.iterdir()), "einem Verweis der Shell folgt der Dienst nicht")
+            (lauf_dir / LT.VORLAGEN_ABLAGE).unlink()
+        finally:
+            LT.VORLAGEN_PFAD = alt_v
+            LT.WISSEN_ORTE, LT.WISSEN_VERDECKT = (str(wissen),), (str(wissen / "pending"),)
         aus = lauf(f"cat {wissen}/handbuch.txt")
         pruefe("WISSENSINHALT" in aus, "eingebundener Wissensort ist lesbar",
                aus.strip()[:120])
@@ -329,6 +363,15 @@ else:
         LT.WISSEN_ORTE, LT.WISSEN_VERDECKT = alt_orte, alt_verd
         shutil.rmtree(lauf_dir, ignore_errors=True)
         shutil.rmtree(wissen, ignore_errors=True)
+
+# Der Prompt nennt genau diesen Pfad, und das Shell-Werkzeug stellt ihn her.
+_shell = ast.parse((ROOT / "backend" / "tools" / "shell.py").read_text(encoding="utf-8"))
+_rufe = [k for k in ast.walk(_shell) if isinstance(k, ast.Call)
+         and any(getattr(a, "attr", "") == "vorlagen_bereitstellen" for a in k.args)]
+pruefe(len(_rufe) == 1, "das Shell-Werkzeug stellt die Vorlagen vor dem Lauf bereit")
+_vl = (ROOT / "skills" / "office" / "vorlage.py").read_text(encoding="utf-8")
+pruefe('/ "data" / "vorlagen"' in _vl and LT.VORLAGEN_PFAD == str(LT.PROJECT_ROOT / "data" / "vorlagen"),
+       "Office-Werkzeug und Shell meinen denselben Vorlagenordner")
 
 print(f"\n{_ok} OK, {_fail} FAIL")
 sys.exit(1 if _fail else 0)

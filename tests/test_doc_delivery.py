@@ -250,6 +250,9 @@ class LaufTmpStub:
 
     def aufloesen(self, pfad):
         s = str(pfad)
+        # Wie im Original: ein Pfad IM Arbeitsverzeichnis ist schon der Host-Pfad.
+        if self.arbeit and self.arbeit in Path(s).parents:
+            return s
         if self.arbeit and s.startswith("/tmp/"):
             return str(self.arbeit / s[len("/tmp/"):])
         return pfad
@@ -1335,8 +1338,98 @@ def main() -> int:
         finally:
             _LT_ECHT.ANH_ROOT, _LT_ECHT.TMP_ECHT = _alt_anh, _alt_tmp
 
+    abschnitt_fassungen()
+
     print(f"\n{ok} ok, {fehler} Fehler ({ok + fehler} Pruefungen)")
     return 1 if fehler else 0
+
+
+def fassungen(*schritte, datei="bericht.docx", text="gespeichert: /tmp/{d}", vorab=False,
+              behalten=False, vor=None):
+    """EIN Lauf, der dieselbe Datei mehrfach schreibt – mit der ECHTEN Auslieferung.
+
+    Schritt: ``(Inhalt | None = unveraendert | False = geloescht, ist Endantwort)``.
+    Liefert die ausgelieferten Inhalte, die Chip-Zeilen und alle Meldungen."""
+    with tempfile.TemporaryDirectory() as d:
+        arbeit = Path(d).resolve() / "arbeit"
+        arbeit.mkdir()
+        pfad = arbeit / datei
+        stub = AgentStub(["docx", "xlsx", "pdf", "csv", "png", "txt"])
+        liefern, _ = baue(Path(d), DokStub(), LaufTmpStub(arbeit=arbeit))
+        umg = {}
+        exec(hole("_fassungen_nachliefern"), umg)
+        stub._deliver_docs = types.MethodType(liefern, stub)
+        start = time.time()
+        fertig = {str(pfad)} if vorab else set()
+        echt = Path.unlink
+        if behalten:                 # Sandbox-Datei: der Dienst darf sie nicht entfernen
+            def nicht(self, *a, **k):
+                raise PermissionError(13, "gehoert dem Sandbox-Benutzer")
+            Path.unlink = nicht
+        try:
+            for nr, (inhalt, ende) in enumerate(schritte):
+                if inhalt is False:
+                    if pfad.exists():        # sonst Absturz statt FAIL
+                        os.unlink(pfad)
+                elif inhalt is not None:
+                    pfad.write_text(inhalt)
+                    zeit = start + nr if vor is None or nr else start - vor
+                    os.utime(pfad, (zeit, zeit))
+                asyncio.run(stub._deliver_docs(None, text.format(d=datei), fertig, "max.muster",
+                                               since=start, melden=ende, aus_werkzeug=not ende))
+            asyncio.run(umg["_fassungen_nachliefern"](stub, None, fertig, "max.muster", start))
+        finally:
+            Path.unlink = echt
+        chips = [m for m in stub.gesendet if "herunterladen" in m]
+        return [(Path(d) / "data" / "documents" / chip_url([c])).read_text() for c in chips], chips, stub.gesendet
+
+
+def abschnitt_fassungen():
+    abschnitt("17) Ueberschriebene Datei: der Benutzer bekommt die LETZTE Fassung")
+    W, E = False, True               # Werkzeugschritt, Endantwort
+    for datei in ("bericht.docx", "liste.xlsx", "brief.pdf", "daten.csv", "bild.png"):
+        i, c, _ = fassungen(("eins", W), ("zwei", W), ("drei", W), datei=datei)
+        pruefe(f"{datei}: erste sofort, danach nur die letzte", i == ["eins", "drei"], str(i))
+    pruefe("die zweite Zeile nennt sich neue Fassung, die erste nicht",
+           len(c) == 2 and "(neue Fassung)" in c[1] and "(neue Fassung)" not in c[0], str(c))
+    i, _, _ = fassungen(("eins", W), ("zwei", E))
+    pruefe("nennt die Endantwort die neue Fassung, kommt sie genau einmal", i == ["eins", "zwei"], str(i))
+    i, _, _ = fassungen(("eins", W), ("eins", W), ("eins", E))
+    pruefe("inhaltsgleich neu geschrieben ist keine neue Fassung", i == ["eins"], str(i))
+    i, _, _ = fassungen(("eins", W), ("zwei", W), ("eins", W))
+    pruefe("zurueck zum ausgelieferten Inhalt: nichts nachzuliefern", i == ["eins"], str(i))
+    i, _, _ = fassungen(("eins", W), ("zwei", E), ("eins", E))
+    pruefe("verglichen wird mit der ZULETZT ausgelieferten Fassung", i == ["eins", "zwei", "eins"], str(i))
+    i, _, _ = fassungen(("eins", W), (None, W), (None, E), behalten=True)
+    pruefe("eine liegen gebliebene Quelle kommt nicht noch einmal", i == ["eins"], str(i))
+    i, _, _ = fassungen(("eins", W), ("zwei", W), ("drei", W), text="fertig: {d}")
+    pruefe("auch ueber den blossen Namen", i == ["eins", "drei"], str(i))
+    i, c, _ = fassungen(("eins", W), ("zwei", W), text="[[JARVIS_DELIVER:/tmp/{d}|Quartal.docx]]")
+    pruefe("auch ueber den Liefer-Marker, der Anzeigename bleibt",
+           i == ["eins", "zwei"] and all("Quartal.docx" in z for z in c), str(c))
+    i, _, _ = fassungen(("alt", W), ("neu", W), vor=9999)
+    pruefe("eine alte Datei, die der Lauf ueberschreibt, ist sein Ergebnis", i == ["neu"], str(i))
+    i, _, _ = fassungen(("ein", W), ("ein2", W), vorab=True)
+    pruefe("eine vom Aufrufer vermerkte Eingabe bleibt aussen vor", i == [], str(i))
+    i, _, alles = fassungen(("eins", W), ("zwei", W), (False, W))
+    pruefe("vor dem Laufende geloescht: kein Chip, keine Warnung",
+           i == ["eins"] and not any("⚠️" in m for m in alles), str(alles))
+    baum = __import__("ast").parse(QUELLE)
+    ast = __import__("ast")
+    for f in ast.walk(baum):
+        if not isinstance(f, ast.AsyncFunctionDef):
+            continue
+        rufe = {n: [k for k in ast.walk(f) if isinstance(k, ast.Call) and getattr(k.func, "attr", "") == n]
+                for n in ("_deliver_docs", "_fassungen_nachliefern", "_folien_offen_melden")}
+        if rufe["_fassungen_nachliefern"]:
+            break
+    else:
+        pruefe("der Lauf liefert am Ende nach", False)
+        return
+    nach = rufe["_fassungen_nachliefern"][0]
+    pruefe("der Lauf liefert am Ende nach – hinter jeder Auslieferung, vor den offenen Befunden",
+           len(rufe["_deliver_docs"]) >= 2 and max(k.lineno for k in rufe["_deliver_docs"]) < nach.lineno
+           and all(nach.lineno < k.lineno for k in rufe["_folien_offen_melden"]) and len(nach.args) == 4)
 
 
 def aufraeumen_jetzt():

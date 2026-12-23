@@ -395,8 +395,8 @@ probe("Praedikat kennt den Roh-Upload nicht (zweiter Chip)", "py",
       "                    return False\n")
 probe("Praedikat fragt den Upload ohne Fassung (Ergebnis gleichen Namens bliebe liegen)", "py",
       "backend/agent.py",
-      "_documents.ist_upload(pfad.name, pfad.stat().st_mtime)",
-      "_documents.ist_upload(pfad.name)")
+      "return _documents.ist_upload(pfad.name, pfad.stat().st_mtime)",
+      "return _documents.ist_upload(pfad.name)")
 probe("Ortspruefung ohne ANH_ROOT-Zweig", "py",
       "backend/lauf_tmp.py",
       "    if anh in p.parents:\n        return True\n",
@@ -442,6 +442,30 @@ probe("Auslieferung aus dem echten /tmp trotz eigenem Arbeitsverzeichnis", "py",
       "                return _lauf_tmp.fremder_tmp_bereich(pfad, _owner)\n",
       "                return False\n")
 
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Ueberschriebene Dateien (2026-12-23): der Benutzer bekommt die letzte Fassung
+A = "backend/agent.py"
+probe("neue Fassung gilt als erledigt (Stand vor dem Fix)", "py", A,
+      "                if stand in delivered or not any(k[:2] == (\"stand\", key) for k in delivered):\n",
+      "                if True:\n")
+probe("jede Zwischenfassung geht sofort hinaus", "py", A,
+      "                    if aus_werkzeug and (\"nachbessern\", key) not in delivered:",
+      "                    if False:")
+probe("inhaltsgleiche Datei gilt als neue Fassung", "py", A,
+      "                    if gleich:\n                        return True\n", "")
+probe("verglichen wird mit irgendeiner frueheren Fassung", "py", A,
+      "                delivered.discard(alt)\n                delivered.add((\"neufassung\", key))",
+      "                delivered.add((\"neufassung\", key))")
+probe("Eingaben des Aufrufers werden ausgeliefert", "py", A,
+      " or not any(k[:2] == (\"stand\", key) for k in delivered):", ":")
+probe("neue Fassung ist nicht gekennzeichnet", "py", A,
+      "\" (neue Fassung)\" if", "\"\" if")
+probe("Namenszweig merkt sich die Fassung nicht", "py", A,
+      "                _fassung_merken(found, docs_dir / fname)\n", "")
+probe("Nachlieferung verliert den Anzeigenamen", "py", A, "{pfad}|{namen[pfad]}", "{pfad}")
+probe("Lauf liefert am Ende nicht nach", "py", A,
+      "            await self._fassungen_nachliefern(ws, _delivered_docs, username, _task_start_time)\n", "")
 
 # ── REGEL statt gepflegter Liste ────────────────────────────────────────────
 _fremd = {rel for _, _, rel, _, _ in PROBEN} - set(DATEIEN)

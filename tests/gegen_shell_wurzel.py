@@ -124,6 +124,21 @@ PROBEN = [
     ("F-16: .git faellt aus PRIVATE_DIRS",
      "sb.PRIVATE_DIRS = tuple(x for x in sb.PRIVATE_DIRS if x != '.git')",
      ".git steht in PRIVATE_DIRS"),
+    ("Hausvorlage fehlt in der Wurzel",
+     "_a = lt.minimal_wurzel\n"
+     "lt.minimal_wurzel = lambda: _a()[:-3] if _a()[-3] == '--symlink' else _a()",
+     "Hausvorlage im Lauf unter ihrem gewohnten Pfad lesbar"),
+    ("Vorlagen werden nicht bereitgestellt",
+     "lt.vorlagen_bereitstellen = lambda v: None",
+     "Hausvorlage im Lauf unter ihrem gewohnten Pfad lesbar"),
+    ("Vorlagenkopie traegt die Zeit von jetzt",
+     "_k = lt._pfad_sicher.kopieren\n"
+     "lt._pfad_sicher.kopieren = lambda q, z, zeiten=False: _k(q, z)",
+     "gilt nie als Ergebnis des Laufs"),
+    ("Bereitstellen folgt einem Verweis der Shell",
+     "import shutil as _sh, os as _o\n"
+     "lt._pfad_sicher.kopieren = lambda q, z, zeiten=False: (_o.makedirs(_o.path.dirname(z), exist_ok=True), _sh.copy2(q, z))",
+     "einem Verweis der Shell folgt der Dienst nicht"),
     ("Wissensort wird beschreibbar eingebunden",
      "_a = lt.minimal_wurzel\n"
      "def _rw():\n"
@@ -139,7 +154,8 @@ import runpy, sys
 sys.path.insert(0, {root!r})
 import backend.lauf_tmp as lt
 import backend.sandbox as sb
-_zust = lambda: (repr(lt.minimal_wurzel()), lt.minimal_wurzel, sb.WISSEN_ROOTS,
+_zust = lambda: (repr(lt.minimal_wurzel()), lt.minimal_wurzel, lt.vorlagen_bereitstellen,
+                 lt._pfad_sicher.kopieren, sb.WISSEN_ROOTS,
                  lt.WISSEN_ORTE, lt.ETC_VERBORGEN, sb.PRIVATE_DIRS,
                  sb.PRIVATE_FILES, lt.WISSEN_VERDECKT, sb.wissen_intern, sb.is_sensitive,
                  sb.PRIVATE_DIR_GLOBS, sb.DATEN_MODE, __import__('pathlib').Path.is_symlink,

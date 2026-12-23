@@ -314,6 +314,7 @@ class ShellTool(BaseTool):
             _ro_binds = []
             if _lauf:
                 _ro_binds += _lauf_tmp.anhang_binds(_lauf.benutzer)
+                await asyncio.to_thread(_lauf_tmp.vorlagen_bereitstellen, _lauf.verzeichnis)
             if os.geteuid() == 0:
                 # Alt-Betrieb (Backend als root): runuser direkt – mit DENSELBEN
                 # Grenzen und derselben Pflichtpruefung wie der Broker.

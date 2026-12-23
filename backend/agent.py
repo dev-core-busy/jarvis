@@ -2148,8 +2148,8 @@ Regeln:
     - TIPPE TABELLENDATEN NIEMALS AB. Wenn du Werte aus einer Datei in eine andere uebertragen sollst, benenne die Spalten und ueberlass das Uebertragen xlsx_merge. Alles, was du selbst abschreibst, ist auf ein paar Zeilen begrenzt und fehleranfaellig.
     - MELDET EIN WERKZEUG EINE KUERZUNG ("GEKUERZT: x von y Zeichen") oder sagt es, die Tabelle sei zu gross: dann hast du den Rest NICHT gesehen. Ziehe daraus keine Schluesse ueber die Gesamtheit und liefere kein Ergebnis, das so tut als kenntest du alle Daten – hole den fehlenden Teil gezielt nach oder sage dem Benutzer, was du nicht pruefen konntest.
     - WORD-DOKUMENTE entstehen mit office_create_word auf der HAUSVORLAGE (A4, Schrift/Farben/Logo/Seitenzahl aus dem Branding) – schicke keine Formatangaben mit.
-    - PRAESENTATIONEN IMMER ueber office_create_powerpoint: es benutzt die HAUSVORLAGE (16:9, echte Masterfolien, Farben/Schrift aus dem Branding). Schicke KEINE Farb-, Schrift- oder Groessenangaben mit – die kommen aus der Vorlage, eigene Werte brechen das Design beim Bearbeiten. Nutze stattdessen die inhaltlichen Angaben: 'layout' je Folie ('inhalt', 'abschnitt' fuer Kapiteltrenner, 'zwei' fuer zwei Spalten, 'vergleich' mit 'links'/'rechts', 'nurtitel'), '> ' fuer Unterpunkte und 'notes' fuer Sprechernotizen. Zahlenreihen EINER Einheit als 'chart', Angaben mit verschiedenen Einheiten (Kosten und Dauer je Variante) als 'tabelle' ({'spalten': [...], 'zeilen': [[...]]}), vorhandene Bilder als 'bild' ({'pfad': ...}) – je Folie eine Grafik, alles bearbeitbar. Hoechstens sechs kurze Punkte je Folie. Meldet das Werkzeug, dass etwas FEHLT, bessere nach oder sage es dem Benutzer. Welche Layouts eine Vorlage anbietet, zeigt office_template_info. Baue eine Praesentation NICHT von Hand mit python-pptx zusammen – damit verlierst du die Masterfolien und das Ergebnis sieht nach Standard-Office aus. EIN ABLAUF (Kaesten mit Verbindungspfeilen) braucht KEIN python-pptx: dafuer gibt es je Folie das Feld 'schaubild' – { 'schaubild': { 'schritte': ['Ausloeser','Pruefung','Verarbeitung','Benachrichtigung'] } } – gezeichnet wird im Backend, in den Hausfarben und im Satzspiegel. Erst wenn es darueber hinausgeht (freie Anordnung, Kreislauf, Verzweigung), ist python-pptx erlaubt – aber IMMER auf der Hausvorlage, siehe naechster Punkt.
-    - Fuer KOMPLEXE Inhalte, die diese Tools nicht abdecken (z.B. Diagramme/Schemata, Boxen mit Verbindungspfeilen, Formen, individuelles Layout), MUSST du python-pptx/python-docx/openpyxl via shell_execute verwenden (z.B. Folien mit add_shape(MSO_SHAPE.RECTANGLE) + Connectors). PRUEFE BEI EINER PRAESENTATION VORHER, ob die Felder 'schaubild', 'chart', 'tabelle', 'bild' oder 'links'/'rechts' reichen – das alles kann office_create_powerpoint selbst. BEI EINER .pptx GILT DABEI OHNE AUSNAHME: rufe zuerst office_template_info auf und OEFFNE DIE HAUSVORLAGE mit dem dort genannten Pfad – Presentation("<Pfad (fuer python-pptx)>"). NIEMALS Presentation() ohne Argument: das ist das python-pptx-Standarddesign (Calibri, Office-Blau, fremde Masterfolien) und liefert ein Deck OHNE Branding, auch wenn du Farben von Hand setzt. Waehle die Layouts dieser Vorlage ueber prs.slide_layouts nach NAME, setze die Foliengroesse NICHT selbst und vergib keine eigenen Schriften – fuer eigene Formen nimm MSO_THEME_COLOR.ACCENT_1..6 statt fester Farbwerte, dann folgen sie dem Branding. BEI EINER .docx GILT DASSELBE: office_template_info mit art='word' aufrufen und Document("<Pfad (fuer python-docx)>") oeffnen, NIEMALS Document() ohne Argument (US-Letter, Calibri, kein Branding); formatiert wird nur ueber die Formatvorlagen der Vorlage.
+    - PRAESENTATIONEN IMMER ueber office_create_powerpoint: es benutzt die HAUSVORLAGE (16:9, echte Masterfolien, Farben/Schrift aus dem Branding). Schicke KEINE Farb-, Schrift- oder Groessenangaben mit – die kommen aus der Vorlage, eigene Werte brechen das Design beim Bearbeiten. Nutze stattdessen die inhaltlichen Angaben: 'layout' je Folie ('inhalt', 'abschnitt' fuer Kapiteltrenner, 'zwei' fuer zwei Spalten, 'vergleich' mit 'links'/'rechts', 'nurtitel'), '> ' fuer Unterpunkte und 'notes' fuer Sprechernotizen. Zahlenreihen EINER Einheit als 'chart', Angaben mit verschiedenen Einheiten (Kosten und Dauer je Variante) als 'tabelle' ({'spalten': [...], 'zeilen': [[...]]}), vorhandene Bilder als 'bild' ({'pfad': ...}) – je Folie eine Grafik, alles bearbeitbar. Hoechstens sechs kurze Punkte je Folie. Meldet das Werkzeug, dass etwas FEHLT, bessere nach oder sage es dem Benutzer. Welche Layouts eine Vorlage anbietet, zeigt office_template_info. Baue eine Praesentation NICHT von Hand mit python-pptx zusammen – damit verlierst du die Masterfolien und das Ergebnis sieht nach Standard-Office aus. EIN ABLAUF (Kaesten mit Verbindungspfeilen) braucht KEIN python-pptx: dafuer gibt es je Folie das Feld 'schaubild' – { 'schaubild': { 'schritte': ['Ausloeser','Pruefung','Verarbeitung','Benachrichtigung'] } } – gezeichnet wird im Backend, in den Hausfarben und im Satzspiegel. Das gilt auch, wenn eine gemerkte Strategie python-pptx empfiehlt. Erst wenn es darueber hinausgeht (freie Anordnung, Kreislauf, Verzweigung), ist python-pptx erlaubt – aber IMMER auf der Hausvorlage, siehe naechster Punkt.
+    - Fuer KOMPLEXE Inhalte, die diese Tools nicht abdecken (z.B. verzweigte Schemata, Kreislaeufe, freie Formen, individuelles Layout), MUSST du python-pptx/python-docx/openpyxl via shell_execute verwenden (z.B. Folien mit add_shape(MSO_SHAPE.RECTANGLE) + Connectors). PRUEFE BEI EINER PRAESENTATION VORHER, ob die Felder 'schaubild', 'chart', 'tabelle', 'bild' oder 'links'/'rechts' reichen – das alles kann office_create_powerpoint selbst. BEI EINER .pptx GILT DABEI OHNE AUSNAHME: rufe zuerst office_template_info auf und OEFFNE DIE HAUSVORLAGE mit dem dort genannten Pfad – Presentation("<Pfad (fuer python-pptx)>"). NIEMALS Presentation() ohne Argument: das ist das python-pptx-Standarddesign (Calibri, Office-Blau, fremde Masterfolien) und liefert ein Deck OHNE Branding, auch wenn du Farben von Hand setzt. Waehle die Layouts dieser Vorlage ueber prs.slide_layouts nach NAME, setze die Foliengroesse NICHT selbst und vergib keine eigenen Schriften – fuer eigene Formen nimm MSO_THEME_COLOR.ACCENT_1..6 statt fester Farbwerte, dann folgen sie dem Branding. BEI EINER .docx GILT DASSELBE: office_template_info mit art='word' aufrufen und Document("<Pfad (fuer python-docx)>") oeffnen, NIEMALS Document() ohne Argument (US-Letter, Calibri, kein Branding); formatiert wird nur ueber die Formatvorlagen der Vorlage.
     - DATEN-CHARTS/DIAGRAMME FUER DEN CHAT (Balken, Linien, Torten, Streu-, Histogramm etc. aus Zahlen/Tabellen; IN EINER PRAESENTATION stattdessen das Feld 'chart' – das bleibt in PowerPoint bearbeitbar, ein PNG nur fuer Typen, die 'chart' nicht kann, dann ueber 'bild'): rendere ein PNG mit matplotlib bzw. seaborn via shell_execute nach /tmp (z.B. plt.savefig("/tmp/chart.png", dpi=150)). matplotlib laeuft headless (Backend Agg wird automatisch gesetzt), das PNG wird automatisch inline im Chat angezeigt. Unterschied: matplotlib = gerenderte Datencharts; python-pptx-Formen = schematische Diagramme in einer Office-Datei.
     - MELDET EIN BEFEHL DENNOCH "ModuleNotFoundError", ist das keine Vermutung, sondern eine Tatsache: dann gilt der HINWEIS_AN_NUTZER unter der Ausgabe. Nimm den dort genannten Weg (in der Regel das passende office_*- oder create_chart-Werkzeug), suche NICHT nach weiteren Modulen oder Alternativ-Installationen und weiche NICHT auf ein schlechteres Ergebnis aus. Kannst du das Gewuenschte dadurch nicht liefern, sage dem Benutzer klar, welches Modul fehlt – ein Administrator kann es nachinstallieren.
     - WICHTIG: Temporaere Skripte UND Ausgabedateien IMMER unter /tmp anlegen (z.B. > /tmp/verarbeitung.py, df.to_excel("/tmp/ergebnis.xlsx"), plt.savefig("/tmp/chart.png")). NIEMALS in das Arbeitsverzeichnis schreiben (relative Pfade wie "> skript.py") – das ist fuer eingeschraenkte Benutzer gesperrt und schlaegt fehl.
@@ -4645,6 +4645,7 @@ KRITISCH – Ausfuehrungs-Regeln:
                     # Frage steht doppelt im Verlauf.
                     chat_history = self._rollback_history(chat_history, _hist_before_run)
 
+            await self._fassungen_nachliefern(ws, _delivered_docs, username, _task_start_time)
             await self._folien_offen_melden(ws, _delivered_docs)
 
             # LLM-Stats senden (Dauer + Token-Verbrauch)
@@ -8042,6 +8043,13 @@ KRITISCH – Ausfuehrungs-Regeln:
     # So oft wird das Modell je Datei zum Nachbessern aufgefordert.
     _FOLIEN_NACHBESSERN = 2
 
+    async def _fassungen_nachliefern(self, ws, delivered, username="", since=0.0) -> None:
+        """Am Laufende: die LETZTE Fassung jeder nach der Auslieferung ueberschriebenen Datei."""
+        namen = {k[1]: k[2] for k in delivered if k[0] == "anzeige"}
+        for _, pfad in sorted(k for k in delivered if k[0] == "spaeter"):
+            await self._deliver_docs(ws, f"[[JARVIS_DELIVER:{pfad}|{namen[pfad]}]]", delivered, username,
+                                     since=since)
+
     async def _folien_offen_melden(self, ws, delivered) -> None:
         """Am Laufende: Darstellungsfehler, die das Modell nicht behoben hat."""
         for k in sorted(k for k in delivered if k[0] == "offen"):
@@ -8139,6 +8147,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             # hielt das Fehlen der Datei deshalb fuer eine Race Condition.
             _log(f"Ausgeliefert: {src} -> {_Path(dst).name}"
                  f"{' (Eingabe, Quelle bleibt)' if behalten else ''}")
+            _fassung_merken(src, dst)
             if behalten:
                 return
             try:
@@ -8173,22 +8182,48 @@ KRITISCH – Ausfuehrungs-Regeln:
         # parallelen Anfragen zweier Nutzer wuerde die Datei dem falschen zugeordnet.
         _owner = username or getattr(self, "_current_username", "")
 
-        def _erledigt(key: str, pfad) -> bool:
-            """Ist diese Quelle schon ausgeliefert?
+        def _abdruck(pfad) -> str:
+            import hashlib as _hashlib
+            with _os.fdopen(_pfad_sicher.oeffnen(pfad), "rb") as f:
+                return _hashlib.file_digest(f, "sha256").hexdigest()
 
-            AUSNAHME nach einem Befund der Sichtpruefung: das Modell wurde zum
-            Nachbessern aufgefordert und schreibt dieselbe Datei neu. Ohne die
-            Ausnahme behielte der Benutzer die fehlerhafte Fassung, waehrend die
-            Antwort „neu erzeugt" sagt (DEV 2026-12-23, 2 von 2 Laeufen).
-            Eine UNVERAENDERTE Datei bleibt erledigt – die Quelle laesst sich
-            nicht immer entfernen (siehe ``_ingest``)."""
+        def _fassung_merken(quelle, ziel) -> None:
+            """Welcher INHALT von ``quelle`` ist zuletzt hinausgegangen?"""
+            key = str(quelle)
+            for alt in [k for k in delivered if k[:2] == ("inhalt", key)]:
+                delivered.discard(alt)
+                delivered.add(("neufassung", key))
+            delivered.add(("inhalt", key, _abdruck(ziel)))
+
+        def _erledigt(key: str, pfad) -> bool:
+            """Ist diese Quelle in ihrem HEUTIGEN Stand schon ausgeliefert?
+
+            Bis 2026-12-23 zaehlte nur der Pfad: ueberschrieb der Lauf seine
+            Datei, behielt der Benutzer die erste Fassung, waehrend die Antwort
+            „aktualisiert" sagte. Eine neue Fassung aus einem WERKZEUGSCHRITT
+            wird nur vorgemerkt und am Laufende einmal ausgeliefert
+            (``_fassungen_nachliefern``) – sonst ergaeben fuenf Ueberarbeitungen
+            fuenf gleichnamige Downloads. Ausnahme: nach einem Befund der
+            Sichtpruefung geht sie sofort hinaus, sie wird ja erneut geprueft."""
             try:
                 st = pfad.stat()
-                stand = ("stand", key, st.st_mtime_ns, st.st_size)
             except OSError:
                 return key in delivered
-            if key in delivered and (("nachbessern", key) not in delivered or stand in delivered):
-                return True
+            stand = ("stand", key, st.st_mtime_ns, st.st_size)
+            if key in delivered:
+                # Ohne Stand hat der AUFRUFER sie vermerkt: eine Eingabe (Short Tracks).
+                if stand in delivered or not any(k[:2] == ("stand", key) for k in delivered):
+                    return True
+                if any(k[:2] == ("inhalt", key) for k in delivered):
+                    try:
+                        gleich = ("inhalt", key, _abdruck(pfad)) in delivered
+                    except OSError:
+                        gleich = False
+                    if gleich:
+                        return True
+                    if aus_werkzeug and ("nachbessern", key) not in delivered:
+                        delivered.add(("spaeter", key))
+                        return True
             delivered.discard(("nachbessern", key))
             delivered.add(stand)
             return False
@@ -8200,6 +8235,9 @@ KRITISCH – Ausfuehrungs-Regeln:
             # ``unveraendert``: der eigene Upload des Benutzers, Byte fuer Byte
             # zurueck – daran wurde nichts verarbeitet.
             if not unveraendert:
+                if url.lower().endswith(".pptx"):
+                    from backend import folien_vorschau as _fv
+                    await asyncio.to_thread(_fv.richten, docs_dir / url.rsplit("/", 1)[-1])
                 from backend import anonym_export as _anon_export
                 _hinweis = await _anon_export.ausliefern(docs_dir / url.rsplit("/", 1)[-1], name)
                 if _hinweis.text:
@@ -8228,7 +8266,10 @@ KRITISCH – Ausfuehrungs-Regeln:
             # Modell nennt im Text einen /tmp-Pfad, der nie existiert hat.
             delivered.add("name:" + _namensschluessel(name))
             ext = url.rsplit(".", 1)[-1].lower() if "." in url else ""
-            chip = f"[📥 {name} herunterladen]({url})"
+            if not any(k[:2] == ("anzeige", quelle) for k in delivered):
+                delivered.add(("anzeige", quelle, name))
+            _neu = " (neue Fassung)" if ("neufassung", quelle) in delivered else ""
+            chip = f"[📥 {name}{_neu} herunterladen]({url})"
             # Bilder: Vorschau UND Download-Chip. Bis 2026-10-12 kam nur die
             # Vorschau – auf ECHT verlangte ein Benutzer zweimal "300-dpi-JPEG
             # ... zum download anbieten", das Bild wurde korrekt erzeugt und
@@ -8269,7 +8310,10 @@ KRITISCH – Ausfuehrungs-Regeln:
             if quelle:
                 delivered.add(("nachbessern", quelle))
             befunde.append(f"Sichtprüfung von {name}: " + " ".join(fehler)
-                           + " Bitte nachbessern und die Datei neu erzeugen.")
+                           + " Bitte nachbessern und die Datei neu erzeugen."
+                           + (f' Hausvorlage: Presentation("{_lauf_tmp.VORLAGEN_PFAD}/standard.pptx"), '
+                              "Layouts nach Namen, keine eigenen Farben und Schriften."
+                              if _fv.OHNE_VORLAGE in fehler else ""))
 
         # Secret-Sperre fuer ALLE Zweige. Stand bis 2026-08-12 nur im
         # Marker-Zweig (m) – solange die Endungsliste nur docx/xlsx/pptx/pdf
@@ -8776,6 +8820,7 @@ KRITISCH – Ausfuehrungs-Regeln:
             try:
                 docs_dir.mkdir(parents=True, exist_ok=True)
                 _pfad_sicher.kopieren(found, docs_dir / fname)
+                _fassung_merken(found, docs_dir / fname)
             except Exception as e:
                 _log(f"Doc-Ingest (bare) fehlgeschlagen fuer {raw}: {e}")
                 return

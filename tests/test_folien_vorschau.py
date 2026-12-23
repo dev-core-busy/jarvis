@@ -8,6 +8,8 @@ Zusagen:
   2. Die Vorschau entsteht nach dem Chip, aus der ausgelieferten Fassung, mit
      Eigentuemer; im Werkzeugschritt geht der Befund an das Modell, sonst an den
      Benutzer; ein fehlgeschlagenes Rendern haelt nichts auf.
+  4. Masse mit Nachkommastellen werden gerundet, eine beschaedigte Datei und eine
+     ohne Hausvorlage werden gemeldet (Vorfall ECHT 2026-12-23).
   3. LibreOffice sieht nur seine eine Datei: kein Netz, keine Dateien des Dienstes.
 
 Abschnitt 3 braucht soffice, poppler und bwrap. Fehlen sie, laeuft der Rest und
@@ -62,10 +64,14 @@ tempfile.tempdir = str(TMP)
 LANG = "Die Einfuehrung des neuen Systems reduziert den manuellen Aufwand in der Sachbearbeitung deutlich. "
 
 
-def deck(name, *bauer):
+def deck(name, *bauer, haus=True):
     prs = Presentation()
     for b in bauer:
         b(prs)
+    if haus:                               # eigenes Design statt des python-pptx-Standards
+        for r in prs.slide_master.part.rels.values():
+            if r.reltype.endswith("/theme"):
+                r.target_part._blob += b"\n"
     prs.save(str(TMP / name))
     return TMP / name
 
@@ -205,6 +211,7 @@ def folge(*schritte, behalten=False):
         stub = TD.AgentStub(["pptx"])
         umg = {}
         exec(TD.hole("_folien_offen_melden"), umg)
+        exec(TD.hole("_fassungen_nachliefern"), umg)
         konst = [k.value.value for k in ast.walk(ast.parse(TD.QUELLE)) if isinstance(k, ast.Assign)
                  and getattr(k.targets[0], "id", "") == "_FOLIEN_NACHBESSERN"]
         stub._FOLIEN_NACHBESSERN = konst[0] if konst else 0
@@ -230,6 +237,8 @@ def folge(*schritte, behalten=False):
                 FV.erzeugen = attrappe
                 asyncio.run(liefern(stub, None, "gespeichert: /tmp/x.pptx", fertig, "max.muster",
                                     aus_werkzeug=True, befunde=ans_modell))
+            stub._deliver_docs = types.MethodType(liefern, stub)
+            asyncio.run(umg["_fassungen_nachliefern"](stub, None, fertig, "max.muster"))
         finally:
             FV.erzeugen, Path.unlink = echt_erzeugen, echt_unlink
         asyncio.run(umg["_folien_offen_melden"](stub, None, fertig))
@@ -243,11 +252,12 @@ pruefe(len(m) == 1 and not offen, "…und danach ist nichts mehr offen", (m, off
 i, m, offen = folge(("alt", VOLL), (None, VOLL), (None, VOLL), behalten=True)
 pruefe(i == ["alt"], "eine unveraenderte Datei wird nicht noch einmal ausgeliefert", i)
 pruefe(len(offen) == 1 and "Folie 3" in offen[0], "ignoriert das Modell den Befund, liest ihn der Benutzer – dauerhaft", offen)
-i, m, offen = folge(("alt", []), ("neu", []))
-pruefe(i == ["alt"], "ohne Befund bleibt es bei einer Auslieferung je Pfad", i)
+i, m, offen = folge(("alt", []), ("mittel", VOLL), ("neu", VOLL))
+pruefe(i == ["alt", "neu"], "ohne Befund kommt nur die letzte Fassung nach, am Laufende", i)
+pruefe(not m and len(offen) == 1, "…auch sie wird geprueft, ihr Befund steht im Chat", (m, offen))
 i, m, offen = folge(*[(f"v{n}", VOLL) for n in range(5)])
 pruefe(len(m) == 2, "zum Nachbessern wird hoechstens zweimal aufgefordert", m)
-pruefe(i == ["v0", "v1", "v2"] and len(offen) == 1, "…danach endet das Ausliefern, der Rest steht im Chat", (i, offen))
+pruefe(i == ["v0", "v1", "v2", "v4"] and len(offen) == 1, "…danach kommt nur noch die letzte Fassung, der Rest steht im Chat", (i, offen))
 stub, _ = ausliefern(ergebnis=("", []))
 pruefe(len(stub.gesendet) == 1, "ohne Vorschau bleibt der Chip, ohne Fehlermeldung", stub.gesendet)
 ausliefern(name="a" * 32 + "__text.docx")
@@ -261,12 +271,14 @@ pruefe(any(isinstance(z, ast.Assign) and getattr(z.targets[0], "id", "") == "ohn
        "…ihr Sammler meldet sich dafuer ab")
 
 agent = ast.parse((ROOT / "backend" / "agent.py").read_text(encoding="utf-8"))
-aufrufe = [k for k in ast.walk(agent) if isinstance(k, ast.Call)
-           and getattr(k.func, "attr", "") == "_deliver_docs"]
+lauf = [f for f in ast.walk(agent) if isinstance(f, ast.AsyncFunctionDef)
+        and any(getattr(getattr(k, "func", None), "attr", "") == "_folien_offen_melden" for k in ast.walk(f))]
+aufrufe = [k for f in lauf[:1] for k in ast.walk(f) if isinstance(k, ast.Call)
+           and getattr(k.func, "attr", "") in ("_deliver_docs", "_fassungen_nachliefern")]
 mit = [k for k in aufrufe if {"aus_werkzeug", "befunde"} <= {s.arg for s in k.keywords}]
 melden = [k.lineno for k in ast.walk(agent) if isinstance(k, ast.Call)
           and getattr(k.func, "attr", "") == "_folien_offen_melden"]
-pruefe(len(melden) == 1 and all(k.lineno < melden[0] for k in aufrufe), "offene Befunde meldet der Lauf nach der letzten Auslieferung")
+pruefe(len(melden) == 1 and len(aufrufe) >= 3 and all(k.lineno < melden[0] for k in aufrufe), "offene Befunde meldet der Lauf nach der letzten Auslieferung")
 an_modell = [k for k in ast.walk(agent) if isinstance(k, ast.If) and getattr(k.test, "id", "") == "_befunde"
              and any(isinstance(z, ast.AugAssign) and z.target.id == "result_str" for z in k.body)]
 antwort = [k.lineno for k in ast.walk(agent) if isinstance(k, ast.Call)
@@ -274,6 +286,79 @@ antwort = [k.lineno for k in ast.walk(agent) if isinstance(k, ast.Call)
 pruefe(len(mit) == 1 and len(an_modell) == 1 and mit[0].lineno < an_modell[0].lineno
        and any(0 < z - an_modell[0].lineno < 40 for z in antwort),
        "die Agentenschleife haengt den Befund an das Ergebnis, BEVOR es ans Modell geht")
+
+print("\n=== 2b. Datei: Masse, Schaden, Hausvorlage ===")
+
+
+def krumm(p):
+    """Wie das Skript des Vorfalls: ``Inches(1) / 2`` als Lage eines Verbinders."""
+    s = folie(p, "Ablauf 1.5", 'Fassung ="2.5" bleibt')
+    v = s.shapes.add_connector(1, 0, 0, 914400, 0)
+    xfrm = v._element.spPr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}xfrm")
+    xfrm[0].set("x", "3579876.0")
+    xfrm[1].set("cx", "457200.5")
+
+
+schief = deck("schief.pptx", krumm)
+pruefe(FV.datei_fehler(schief) == [FV.BESCHAEDIGT], "Kommazahl als Mass: die Datei gilt als beschaedigt", FV.datei_fehler(schief))
+pruefe(FV.richten(schief) is True and FV.datei_fehler(schief) == [], "…nach dem Richten ist sie heil", FV.datei_fehler(schief))
+f1 = Presentation(str(schief)).slides[0]
+verb = [s for s in f1.shapes if not s.is_placeholder]
+pruefe(len(verb) == 1 and verb[0].left == 3579876 and verb[0].width == 457200, "…Lage und Groesse bleiben, nur gerundet",
+       [(s.left, s.width) for s in verb])
+pruefe(f1.shapes.title.text == "Ablauf 1.5" and f1.placeholders[1].text == 'Fassung ="2.5" bleibt',
+       "…Text mit Kommazahlen bleibt unberuehrt")
+vorher = eins.read_bytes()
+pruefe(FV.richten(eins) is False and eins.read_bytes() == vorher, "eine heile Datei wird nicht angefasst")
+pruefe(not list(TMP.glob("*.neu")), "keine Hilfsdatei bleibt liegen")
+kaputt = TMP / "kaputt.pptx"
+kaputt.write_text("keine Praesentation")
+pruefe(FV.richten(kaputt) is False and FV.datei_fehler(kaputt) == [FV.BESCHAEDIGT], "unlesbare Datei: gemeldet, kein Absturz")
+nackt = deck("nackt.pptx", lambda p: folie(p, "Titel", "Text"), haus=False)
+pruefe(FV.datei_fehler(nackt) == [FV.OHNE_VORLAGE], "Presentation() ohne Vorlage wird erkannt", FV.datei_fehler(nackt))
+pruefe(FV.datei_fehler(eins) == [], "…ein anderes Design nicht", FV.datei_fehler(eins))
+import zipfile  # noqa: E402
+muster = TMP / "muster.pptx"
+with zipfile.ZipFile(eins) as q, zipfile.ZipFile(muster, "w") as z:
+    for n in q.namelist():
+        z.writestr(n, q.read(n).replace(b"presentation.main+xml", b"template.main+xml"))
+pruefe(FV.datei_fehler(muster) == [], "eine Vorlagendatei ist nicht beschaedigt", FV.datei_fehler(muster))
+echt_rendern, FV._rendern = FV._rendern, lambda ordner: False
+try:
+    r = FV.erzeugen(kaputt, TMP)
+finally:
+    FV._rendern = echt_rendern
+pruefe(r == ("", [FV.BESCHAEDIGT]), "der Schaden wird auch gemeldet, wenn es kein Bild gibt", r)
+
+
+def geliefert():
+    """Eine Datei mit krummen Massen durch die ECHTE Auslieferung."""
+    with tempfile.TemporaryDirectory(dir=TMP) as d:
+        arbeit, stub, ans_modell, seen = Path(d) / "arbeit", TD.AgentStub(["pptx"]), [], []
+        arbeit.mkdir()
+        shutil.copy(deck("roh.pptx", krumm, haus=False), arbeit / "x.pptx")
+        stub._FOLIEN_NACHBESSERN = 2
+        lt = TD.LaufTmpStub(arbeit=arbeit)
+        lt.VORLAGEN_PFAD = "/haus/vorlagen"
+        liefern, _ = TD.baue(Path(d), TD.DokStub(), lt)
+        echt = FV.erzeugen
+
+        def attrappe(pptx, ziel):
+            seen.append(FV.datei_fehler(pptx))
+            return "", seen[-1]
+        FV.erzeugen = attrappe
+        try:
+            asyncio.run(liefern(stub, None, "gespeichert: /tmp/x.pptx", set(), "max.muster",
+                                aus_werkzeug=True, befunde=ans_modell))
+        finally:
+            FV.erzeugen = echt
+        return seen, ans_modell
+
+
+seen, m = geliefert()
+pruefe(seen == [[FV.OHNE_VORLAGE]], "die Auslieferung richtet die Datei, bevor sie hinausgeht", seen)
+pruefe(len(m) == 1 and 'Presentation("/haus/vorlagen/standard.pptx")' in m[0],
+       "fehlt die Hausvorlage, bekommt das Modell ihren Pfad genannt", m)
 
 print("\n=== 3. Echt gerendert, eingesperrt ===")
 fehlt = [w for w in ("soffice", "pdftoppm", "pdftotext", "bwrap") if not shutil.which(w)]
@@ -358,7 +443,7 @@ else:
     kaputt.write_bytes(b"PK\x03\x04 kein Archiv")
     try:
         r = FV.erzeugen(kaputt, aus)
-        pruefe(isinstance(r, tuple) and r[1] == [], "eine kaputte Datei wirft nicht", r)
+        pruefe(isinstance(r, tuple) and r[0] == "" and r[1] == [FV.BESCHAEDIGT], "eine kaputte Datei wirft nicht und wird gemeldet", r)
     except Exception as e:  # noqa: BLE001
         pruefe(False, "eine kaputte Datei wirft nicht", repr(e))
     frist, FV.FRIST_S = FV.FRIST_S, 0.05

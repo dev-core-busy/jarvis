@@ -1301,6 +1301,41 @@ ETC_VERBORGEN = ("/etc/jarvis", "/etc/ssh")
 _WURZEL_VERWEISE = ("bin", "sbin", "lib", "lib32", "lib64", "libx32")
 
 
+# Haus- und Firmenvorlagen (standard.pptx/.docx). Der Prompt und
+# ``office_template_info`` nennen ihren Pfad, aber ``data`` ist 0700 und seit
+# 2026-11-17 im Lauf gar nicht vorhanden: jedes python-pptx-Skript eines
+# Domain-Benutzers lief ins Leere und wich auf das Standarddesign aus (ECHT
+# 2026-12-23). Deshalb legt der DIENST Kopien ins Arbeitsverzeichnis, und im
+# Lauf ist der gewohnte Pfad ein Verweis dorthin – ohne Zugang zu ``data``.
+VORLAGEN_PFAD = str(PROJECT_ROOT / "data" / "vorlagen")
+VORLAGEN_ABLAGE = ".hausvorlage"
+
+
+def vorlagen_bereitstellen(verzeichnis) -> None:
+    """Kopien der Vorlagen ins Arbeitsverzeichnis; nur, was fehlt oder sich aenderte.
+
+    Mit der Zeit des Originals: eine Vorlage ist damit nie "aus diesem Lauf"
+    und wird nicht als Ergebnis ausgeliefert. Wirft nie."""
+    try:
+        namen = [n for n in os.listdir(VORLAGEN_PFAD)
+                 if n.lower().endswith((".pptx", ".docx")) and not n.startswith(".")]
+    except OSError:
+        return
+    for n in namen:
+        quelle, ziel = Path(VORLAGEN_PFAD) / n, Path(verzeichnis) / VORLAGEN_ABLAGE / n
+        try:
+            soll = os.lstat(quelle)
+            try:
+                ist = os.lstat(ziel)
+                if (ist.st_size, ist.st_mtime_ns) == (soll.st_size, soll.st_mtime_ns):
+                    continue
+            except OSError:
+                pass
+            _pfad_sicher.kopieren(quelle, ziel, zeiten=True)
+        except (OSError, ValueError) as e:
+            print(f"[LAUF-TMP] Vorlage {n} nicht bereitgestellt: {type(e).__name__}", flush=True)
+
+
 def minimal_wurzel() -> list:
     """bwrap-Argumente fuer die eigene Wurzel eines isolierten Laufs.
 
@@ -1340,6 +1375,7 @@ def minimal_wurzel() -> list:
     if os.path.isdir("/var/cache/fontconfig"):
         teile += ["--ro-bind", "/var/cache/fontconfig", "/var/cache/fontconfig"]
     teile += ["--symlink", "../tmp", "/var/tmp"]
+    teile += ["--symlink", "/tmp/" + VORLAGEN_ABLAGE, VORLAGEN_PFAD]
     for w in WISSEN_ORTE:
         if os.path.isdir(w):
             teile += ["--ro-bind", w, w]

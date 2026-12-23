@@ -28,6 +28,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import zipfile
 from pathlib import Path
 
 BWRAP, SETPRIV = "/usr/bin/bwrap", "/usr/bin/setpriv"
@@ -194,6 +195,78 @@ def pruefen(pptx, bbox: str) -> list:
     return [f"Folie {', '.join(map(str, nummern))}: {text}" for text, nummern in raus.items()]
 
 
+# ── Datei ───────────────────────────────────────────────────────────────────
+BESCHAEDIGT = "Die Datei ist beschädigt, PowerPoint bietet beim Öffnen eine Reparatur an."
+OHNE_VORLAGE = "Die Präsentation beruht nicht auf der Hausvorlage."
+_MASS_TAG = re.compile(r"<a:(?:off|ext|chOff|chExt|ln|rPr|defRPr|endParaRPr|gridCol|tr|tcPr|bodyPr|pPr)\b[^<>]*>")
+_KOMMAZAHL = re.compile(r'="(-?\d+\.\d+)"')
+
+
+def richten(pptx) -> bool:
+    """Rundet Masse mit Nachkommastellen; ``True``, wenn etwas zu richten war.
+
+    python-pptx schreibt ``Inches(1) / 2`` ungeprueft als ``x="457200.0"``. Das
+    Format erlaubt nur ganze Zahlen: PowerPoint meldet beim Oeffnen ein Problem,
+    LibreOffice zeigt die Datei klaglos (ECHT 2026-12-23). Wirft nie."""
+    pptx = Path(pptx)
+    neu = pptx.with_name(pptx.name + ".neu")
+    try:
+        if pptx.stat().st_size > MAX_BYTES:
+            return False
+        ersatz = {}
+        with zipfile.ZipFile(pptx) as z:
+            for n in z.namelist():
+                if n.startswith("ppt/slides/") and n.endswith(".xml"):
+                    alt = z.read(n).decode("utf-8")
+                    text = _MASS_TAG.sub(lambda t: _KOMMAZAHL.sub(
+                        lambda m: f'="{round(float(m[1]))}"', t[0]), alt)
+                    if text != alt:
+                        ersatz[n] = text.encode("utf-8")
+            if not ersatz:
+                return False
+            with zipfile.ZipFile(neu, "w", zipfile.ZIP_DEFLATED) as ziel:
+                for info in z.infolist():
+                    ziel.writestr(info, ersatz.get(info.filename) or z.read(info))
+        os.replace(neu, pptx)
+        print(f"[Vorschau] Kommazahlen in Massen gerundet: {len(ersatz)} Folie(n)", flush=True)
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"[Vorschau] nicht gerichtet: {type(e).__name__}", flush=True)
+        try:
+            neu.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
+def datei_fehler(pptx) -> list:
+    """Was sich ohne Rendern sagen laesst: beschaedigt, ohne Hausvorlage."""
+    import pptx as _bibliothek
+    try:
+        prs = _bibliothek.Presentation(str(pptx))
+    except ValueError:
+        return []                                # lesbar, aber Vorlage/Bildschirmschau: kein Schaden
+    except Exception as e:  # noqa: BLE001
+        print(f"[Vorschau] Datei nicht lesbar: {type(e).__name__}", flush=True)
+        return [BESCHAEDIGT]
+    try:
+        for folie in prs.slides:
+            for s in folie.shapes:
+                (s.left, s.top, s.width, s.height)   # wirft bei ungueltigen Massen
+    except Exception as e:  # noqa: BLE001
+        print(f"[Vorschau] Datei nicht lesbar: {type(e).__name__}", flush=True)
+        return [BESCHAEDIGT]
+    # ``Presentation()`` ohne Argument bringt immer DIESES Design mit, Byte fuer
+    # Byte – eine Datei des Benutzers oder eine Firmenvorlage hat ein anderes.
+    design = "ppt/theme/theme1.xml"
+    try:
+        with zipfile.ZipFile(pptx) as z, zipfile.ZipFile(
+                Path(_bibliothek.__file__).parent / "templates" / "default.pptx") as v:
+            return [OHNE_VORLAGE] if z.read(design) == v.read(design) else []
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return []
+
+
 # ── Bild ────────────────────────────────────────────────────────────────────
 def _bogen(bilder: list, ziel: Path) -> None:
     """Alle Folien als EIN Bild – der Chat bleibt lesbar."""
@@ -218,30 +291,31 @@ def erzeugen(pptx, zielordner) -> tuple:
     Auslieferung der Praesentation nicht aufhalten."""
     pptx = Path(pptx)
     ordner = ""
+    fehler = []
     if not _PLATZ.acquire(timeout=FRIST_S):
         return "", []
     try:
         if pptx.stat().st_size > MAX_BYTES:
             return "", []
+        fehler = datei_fehler(pptx)
         ordner = tempfile.mkdtemp(prefix="jvorschau_")
         shutil.copyfile(pptx, os.path.join(ordner, "x.pptx"))
         if not _rendern(ordner):
-            return "", []
+            return "", fehler
         bilder = sorted(Path(ordner).glob("s-*.png"))
         if not bilder:
-            return "", []
+            return "", fehler
         basis = pptx.stem.split("__", 1)[-1]
         name = f"{secrets.token_hex(16)}__{basis}_Vorschau.png"
         _bogen(bilder, Path(zielordner) / name)
         try:
-            fehler = pruefen(pptx, Path(ordner, "x.html").read_text("utf-8", "replace"))
+            fehler = fehler + pruefen(pptx, Path(ordner, "x.html").read_text("utf-8", "replace"))
         except Exception as e:  # noqa: BLE001
             print(f"[Vorschau] Pruefung nicht moeglich: {type(e).__name__}", flush=True)
-            fehler = []
         return name, fehler
     except Exception as e:  # noqa: BLE001
         print(f"[Vorschau] nicht moeglich: {type(e).__name__}", flush=True)
-        return "", []
+        return "", fehler
     finally:
         _PLATZ.release()
         if ordner:

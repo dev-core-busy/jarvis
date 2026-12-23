@@ -706,6 +706,18 @@ def prompts_entfernen(cutoff_ts: float) -> int:
             n += 1
         if n:
             _write_index(entries)
+        # Rumpf ohne Index-Zeile (Absturz dazwischen): traegt den vollen Prompt,
+        # die Schleife oben sieht ihn nicht. Ohne diesen Schritt fiele er erst
+        # mit der laengeren Protokollfrist (ECHT 2026-12-23: 88 statt 30 Tage) –
+        # und bei "Protokolle dauerhaft" nie.
+        bekannt = {_body_path(e.get("id")).name for e in entries}
+        for p in _CONV_DIR.glob("*.json"):
+            try:
+                if p.name not in bekannt and p.stat().st_mtime < cutoff_ts:
+                    p.unlink(missing_ok=True)
+                    n += 1
+            except OSError:
+                continue
         try:
             alt = _OLD_FILE.with_suffix(".json.migrated")
             if alt.exists() and alt.stat().st_mtime < cutoff_ts:

@@ -30,6 +30,7 @@
 #       Stand wird nur uebernommen, wenn jede Aenderung erklaert ist
 #   B8a apt ohne Empfehlungen/Vorschlaege (Haertungsliste 92,
 #       /etc/apt/apt.conf.d/90-haertung-empfehlungen)
+#   90  Systemjournal hoechstens 90 Tage (Betreiberentscheid 23.12.2026), siehe JOURNAL_FRIST
 #   B8  lynis installiert (der Lauf und seine Bewertung sind Handarbeit); dazu
 #       ein Hinweis vor der Anmeldung an der Konsole (/etc/issue, issue.net).
 #       Beide sind Konfigurationsdateien von base-files. Gemessen 03.12.2026 mit
@@ -240,6 +241,19 @@ LOGROTATE='# Haertung B1 (Checkliste 75) - deploy/security/system_haertung.sh
     notifempty
     create 0600 root root
 }'
+
+# Systemjournal: enthaelt Kontonamen und hatte nur eine Groessen-, keine
+# Zeitgrenze (ECHT 23.12.2026: 197 Tage). Frist wie bei den Protokollen des
+# Dienstes. journald loescht nur GANZE Dateien und beginnt von selbst erst nach
+# einem Monat eine neue - ohne MaxFileSec laege ein Eintrag bis zu vier Monate.
+# ERSTES Anwenden auf einem Server mit alten Monatsdateien: journald geht nach dem
+# ANFANG einer Datei, es faellt also bis zu ein Monat mit, der juenger als die
+# Frist ist (ECHT 23.12.2026: 81.000 Zeilen betroffen, deshalb dort zuerst 125 Tage).
+JOURNAL_FRIST_TAGE=90
+JOURNAL_FRIST="# Haertungsliste 90 - deploy/security/system_haertung.sh
+[Journal]
+MaxRetentionSec=${JOURNAL_FRIST_TAGE}day
+MaxFileSec=1week"
 
 # auditd: Vorgabe sind 5 Dateien zu 8 MB. Gemessen am 18.11.2026: ein einziger
 # lynis-Lauf ueber sudo erzeugte in einer Minute 28.545 root-cmd-Eintraege
@@ -666,6 +680,7 @@ etc/audit/rules.d/60-datendisk.rules|0640|AUDIT_DATENDISK
 etc/aide/aide.conf.d/95_jarvis_ausnahmen|0644|AIDE
 etc/logrotate.d/sudo-haertung|0644|LOGROTATE
 etc/apt/apt.conf.d/90-haertung-empfehlungen|0644|APT_EMPFEHLUNGEN
+etc/systemd/journald.conf.d/90-haertung-frist.conf|0644|JOURNAL_FRIST
 etc/systemd/system/jarvis-ueberwachung.service|0644|UEBERW_SERVICE
 etc/systemd/system/jarvis-ueberwachung.timer|0644|UEBERW_TIMER
 etc/systemd/system/dailyaidecheck.service.d/80-jarvis-abgleich.conf|0644|AIDE_DROPIN
@@ -1214,6 +1229,14 @@ system_pruefen() {
         echo "  FEHLT       Zustand der Ueberwachung (/var/lib/jarvis-ueberwachung/zustand.json)"
         abweichungen=$((abweichungen + 1))
     fi
+    # Wirkt die Journalfrist? Eine Woche Spielraum (MaxFileSec), ein Tag Takt
+    local aeltester
+    aeltester="$(journalctl -q --no-pager -o short-unix 2>/dev/null | head -1 | cut -d. -f1)"
+    case "$aeltester" in
+        ''|*[!0-9]*) echo "  UNKLAR      aeltester Journaleintrag nicht lesbar"; abweichungen=$((abweichungen + 1)) ;;
+        *) [ $(( ($(date +%s) - aeltester) / 86400 )) -le $((JOURNAL_FRIST_TAGE + 8)) ] \
+            || { echo "  ZU ALT      Journal reicht $(( ($(date +%s) - aeltester) / 86400 )) Tage zurueck (Frist $JOURNAL_FRIST_TAGE)"; abweichungen=$((abweichungen + 1)); } ;;
+    esac
     # Laufende Kernel-Werte gegen die Datei
     local k v ist
     while IFS='=' read -r k v; do
@@ -1255,6 +1278,16 @@ anwenden_system() {
         # SIGHUP: auditd liest die Konfiguration neu und uebernimmt die Werte
         systemctl reload auditd >/dev/null 2>&1 || auditctl --signal reload >/dev/null 2>&1 \
             || echo "WARNUNG: auditd hat die neue Konfiguration nicht uebernommen" >&2 ;;
+    esac
+    case " $geaendert " in *" JOURNAL_FRIST "*)
+        # Der Neustart haelt die offenen Ausgaben der Dienste (Dateiablage von
+        # systemd); der Bestand faellt erst nach dem Abschluss der Dateien.
+        if systemctl restart systemd-journald; then
+            journalctl -q --rotate --vacuum-time="${JOURNAL_FRIST_TAGE}d" \
+                || echo "WARNUNG: alte Journaldateien nicht entfernt" >&2
+        else
+            echo "WARNUNG: systemd-journald nicht neu gestartet - Journalfrist wirkt noch nicht" >&2
+        fi ;;
     esac
     case " $geaendert " in *" DROPIN "*)
         systemctl daemon-reload

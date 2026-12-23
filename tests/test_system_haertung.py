@@ -653,6 +653,19 @@ try:
         pruefe(any(z.startswith("-w " + ziel) for z in au), "Audit: Ueberwachung von %s" % ziel)
 
     # Haertungsliste 92: apt ohne Empfehlungen – und apt liest die Datei so, wie sie dasteht
+    # 4c2 Journalfrist (Haertungsliste 90): gleiche Frist wie die Protokolle des Dienstes
+    jf = dict(z.split("=", 1) for z in zeilen(W / "etc/systemd/journald.conf.d/90-haertung-frist.conf") if "=" in z)
+    _lf = (WURZEL_REPO / "backend" / "loeschfristen.py").read_text(encoding="utf-8")
+    _pt = re.search(r'"protokoll":\s*\("[A-Z_]+",\s*(\d+)', _lf)
+    if not _pt:
+        print("ABBRUCH: Protokollfrist in loeschfristen.py nicht gefunden")
+        sys.exit(2)
+    pruefe(jf.get("MaxRetentionSec") == _pt.group(1) + "day",
+           "Journal: Frist gleich der Protokollfrist (%s Tage)" % _pt.group(1))
+    pruefe(jf.get("MaxFileSec") in ("1day", "1week"),
+           "Journal: neue Datei mindestens woechentlich (sonst bleibt Altes mit liegen)")
+    pruefe("[Journal]" in zeilen(W / "etc/systemd/journald.conf.d/90-haertung-frist.conf"),
+           "Journal: Abschnitt [Journal] vorhanden (ohne ihn ignoriert journald die Datei)")
     ae = W / "etc/apt/apt.conf.d/90-haertung-empfehlungen"
     pruefe(ae.is_file() and oct(ae.stat().st_mode & 0o777) == "0o644",
            "apt: eigene Konfigurationsdatei angelegt (0644)")

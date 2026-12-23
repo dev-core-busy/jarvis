@@ -186,6 +186,16 @@ check("Kopfzeile bleibt, Aufgabentext gekuerzt + markiert",
 check("frische Kopfzeile unveraendert", b.get("task") == lang and "inhalt_entfernt" not in b)
 check("Altbestand .migrated entfernt", not mig.exists())
 check("zweiter Lauf: nichts mehr zu tun", cl.prompts_entfernen(jetzt - 30 * 86400) == 0)
+# Rumpf ohne Index-Zeile (ECHT 2026-12-23): traegt den vollen Prompt und faellt
+# mit DIESER Frist – die Kopfdatenfrist (90 Tage) oder "dauerhaft" gilt fuer ihn nicht.
+for _name, _zeit in (("waise_alt", alt), ("waise_neu", neu), ("neu1", alt)):
+    (CD / (_name + ".json")).write_text('{"messages": [{"content": "geheim"}]}')
+    os.utime(CD / (_name + ".json"), (_zeit, _zeit))
+n = cl.prompts_entfernen(jetzt - 30 * 86400)
+check("verwaister alter Rumpf entfernt und gezaehlt", not (CD / "waise_alt.json").exists() and n == 1, n)
+check("verwaister junger Rumpf bleibt (evtl. gerade entstanden)", (CD / "waise_neu.json").exists())
+check("Rumpf MIT frischer Index-Zeile bleibt trotz alter Dateizeit", (CD / "neu1.json").exists())
+check("Index ist keine Rumpfdatei und bleibt", (CD / "index.jsonl").exists())
 
 # ═════════════════════════════════════════════════════════════════════════════
 print("\n[D] Verdrahtung")

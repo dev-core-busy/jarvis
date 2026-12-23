@@ -66,7 +66,15 @@ check("_TOOL_ERGEBNIS_MAX = 5000" in _ag,
       "die Vorgabe fuer alle anderen Werkzeuge bleibt bei 5000")
 
 section("3. Kappen weist die Kuerzung AUS")
-_kap = AGENT[AGENT.index("def _ergebnis_kappen"):AGENT.index("async def _deliver_docs")]
+import ast as _ast  # noqa: E402
+# Genau diese Methode, nicht "bis zur naechsten bekannten": was dazwischen neu entsteht
+# (2026-12-23 eine Klassenkonstante), brach sonst diesen Test ohne Bilanz ab.
+_treffer = [n for n in _ast.walk(_ast.parse(AGENT))
+            if isinstance(n, _ast.FunctionDef) and n.name == "_ergebnis_kappen"]
+if len(_treffer) != 1:
+    print("ABBRUCH: _ergebnis_kappen in agent.py %dx gefunden" % len(_treffer))
+    sys.exit(2)
+_kap = quell_ausschnitt.segment(AGENT, _treffer[0])
 check("gekuerzt" in _kap, "eine Kuerzung steht im Text (nichts stillschweigend abschneiden)")
 check("len(text)" in _kap, "und nennt die Gesamtlaenge")
 
@@ -97,7 +105,6 @@ class _Agent:
 _src = _kap.replace("_TOOL_ERGEBNIS_MAX", "self._TOOL_ERGEBNIS_MAX")
 _ns = {}
 # Modul-Helfer, den `_ergebnis_kappen` ruft (Weggelassen-Hinweis abtrennen).
-import ast as _ast  # noqa: E402
 for _n in _ast.parse(AGENT).body:
     if (isinstance(_n, _ast.FunctionDef) and _n.name == "_weggelassen_abtrennen") or (
             isinstance(_n, _ast.Assign) and any(

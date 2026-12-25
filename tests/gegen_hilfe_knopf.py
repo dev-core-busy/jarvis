@@ -15,6 +15,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+# Schreibschutz (2026-11-18): Regeln und Vorfall in tests/lib/schreibschutz.py.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+import schreibschutz  # noqa: E402
+schreibschutz.aktivieren(__file__)
+
 ROOT = Path(__file__).resolve().parent.parent
 BR = "frontend/js/branding.js"
 KNOPF = re.compile(r'\n *<a class="jv-hilfe-btn.*?</a>', re.S)
@@ -79,6 +84,7 @@ def lauf(probe):
         for q in (ROOT / "frontend").glob("*.html"):
             shutil.copy2(q, z / "frontend" / q.name)
         shutil.copy2(ROOT / BR, z / BR)
+        shutil.copy2(ROOT / "frontend/js/sitzung.js", z / "frontend/js/sitzung.js")
         shutil.copytree(ROOT / "tests/lib", z / "tests/lib")
         shutil.copy2(ROOT / "tests/test_hilfe_knopf_ui.js", z / "tests")
         if datei:

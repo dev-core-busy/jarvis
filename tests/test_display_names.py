@@ -296,8 +296,15 @@ pruefe("- Antworte auf Deutsch." not in AGENT,
        "der Sub-Agent-Prompt schreibt kein Deutsch mehr vor")
 pruefe("Antworte in der Sprache der Aufgabenstellung." in AGENT,
        "…sondern die Sprache der Aufgabe")
-pruefe(AGENT.count("in der Sprache der Frage") >= 3,
-       f"die Nachschlag-Prompts ebenso ({AGENT.count('in der Sprache der Frage')})")
+# Die Nachschlag-Prompts der drei Notpfade baut seit 2026-12-25 quellen.nur_aus_quellen
+# (zwei Zweige: mit und ohne Quellen) – gemessen wird jeder Zweig und jeder Aufrufer.
+_nq_fn = next((n for n in ast.walk(ast.parse((ROOT / "backend" / "quellen.py").read_text(encoding="utf-8")))
+               if isinstance(n, ast.FunctionDef) and n.name == "nur_aus_quellen"), None)
+_nq_wege = [ast.unparse(n) for n in ast.walk(_nq_fn) if isinstance(n, ast.Return)] if _nq_fn else []
+_nq_rufe = sum(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "nur_aus_quellen"
+               for n in ast.walk(ast.parse(AGENT)))
+pruefe(len(_nq_wege) >= 2 and all("in der Sprache der Frage" in w for w in _nq_wege) and _nq_rufe >= 3,
+       f"die Nachschlag-Prompts ebenso ({len(_nq_wege)} Wege, {_nq_rufe} Aufrufe)")
 
 LLM = (ROOT / "backend" / "llm.py").read_text(encoding="utf-8")
 pruefe("antworte normal auf Deutsch" not in LLM,

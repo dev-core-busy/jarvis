@@ -56,6 +56,7 @@ async function lade(html, adresse) {
     w.fetch = u => { if (String(u) === '/api/branding') geholt++;
         return Promise.resolve({ ok: true, status: 200,
             json: () => Promise.resolve({ active: false, manual_url: adresse }) }); };
+    require('./lib/sitzung_laden')(w);
     w.eval(lies('frontend/js/branding.js'));
     for (let i = 0; i < 40 && !geholt; i++) await new Promise(r => setTimeout(r, 5));
     await new Promise(r => setTimeout(r, 10));

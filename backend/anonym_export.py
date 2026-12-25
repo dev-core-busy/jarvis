@@ -150,6 +150,7 @@ class _Schwaerzer:
     async def erkennen(self) -> None:
         cfg = dict(anonymisierer.einstellungen(), ziel_extern=lambda: True)
         texte = list(self.offen)
+        await anonym_ausgang.fehlgriffe_vergessen(self.tresor, texte)
         # Reine Zahlen und Zeichen brauchen keine Namenserkennung.
         mit = [t for t in texte if _BUCHSTABEN.search(t)]
         ohne = [t for t in texte if not _BUCHSTABEN.search(t)]

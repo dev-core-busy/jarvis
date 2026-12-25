@@ -97,10 +97,20 @@ NAMEN = ("Anna Schulz", "Bernd Vogt", "Carla Wirth")
 
 class _Helfer:
     fehler = None
+    gliner_fehler = None
+    # Wort -> in wie vielen der Pruefsaetze die Zusatzstufe es fuer eine Person haelt
+    saetze: dict = {}
 
     async def anfrage(self, auftrag, frist=None):
         if self.fehler:
             raise self.fehler
+        if auftrag["op"] == "gliner":
+            if self.gliner_fehler:
+                raise self.gliner_fehler
+            return {"ok": True, "treffer": [
+                [{"start": t.index(w), "end": t.index(w) + len(w), "label": "person", "score": 0.6}
+                 for w, n in self.saetze.items() for s in AUS.PRUEFSAETZE[:n] if t == s.format(w)]
+                for t in auftrag["texte"]]}
         return {"ok": True, "treffer": [
             [{"start": m.start(), "end": m.end(), "typ": "PERSON", "score": 0.85}
              for n in NAMEN for m in re.finditer(re.escape(n), t)] for t in auftrag["texte"]]}
@@ -1013,6 +1023,104 @@ for wz, a in (("email_senden", None), ("jira_add_comment", JIRA)):
     k = Kanal(ausblenden=False)
     _r, ex = mail(k, a, wz, verborgen="")
     check("Schulz" not in json.dumps(ex, ensure_ascii=False), f"vorgeschrieben, {wz}: ersetzt auch ohne Vorgeschichte", ex)
+skill()
+
+# ECHT 2026-12-25: eine Mail ohne jeden Namen loeste die Frage aus – "HL7", "BSG" und "Glucose"
+# galten seit der Analyse der Tickets als Personen.
+print("[6b] Fehlgriffe der Namenserkennung")
+_KURZ = ("HL7", "Hl7", "HbA1c", "K24", "K23/K16/K24", "BSG", "**BSG**", "CRP", "HL7 BSG",
+         "https://jira.beispiel.de/browse/PRJA-1466")
+_f = [w for w in _KURZ if als_person("Wert %s im Befund" % w, w)]
+check(_f == [], "Kuerzel und Ticketadresse sind keine Person", _f)
+_BLEIBT = ("KRAUSE", "Krause2", "ULF", "Ng", "NG", "Frau BSG", "K24 Muster", "Anna Schulz",
+           "https://portal.beispiel.de/Erika.Musterfrau")
+_f = [w for w in _BLEIBT if not als_person("Wert %s im Befund" % w, w)]
+check(_f == [], "Positivkontrolle: was ein Name sein kann, bleibt eine Person", _f)
+_t = A.Tresor()
+_t.platzhalter("K24 Muster", "PERSON")
+check(_t.maskieren("K24 und Muster", []).startswith("K24 und «"), "Kuerzel in einem laengeren Fund zaehlt nicht allein",
+      _t.maskieren("K24 und Muster", []))
+
+import backend.gliner_modell as GM  # noqa: E402
+GM.bereit = lambda name: Path("/nirgends")
+FACH = {"an": "a@beispiel.de", "betreff": "Laborwerte", "text": "Glucose im Serum falsch zugeordnet, K24 betroffen"}
+
+
+def fach(verborgen=("Dora Klein", "Glucose", "K24 Muster"), treffer=3, args=None, kanal=True, **kw):
+    """Mail nach einer Analyse, in der ``verborgen`` als Person galt. Rueckgabe:
+    (Karte mit Wahl?, was hinausgeht)."""
+    A._ERKANNT.clear()
+    HELFER.saetze = {"Glucose": treffer, "Kurz": treffer}
+    k = Kanal(ausblenden=True)
+    a = dict(args or FACH)
+    ex = dict(a)
+
+    async def tun():
+        with Gespraech(kanal=k.k, oberflaeche=kanal, **kw) as lf:
+            for w in verborgen:
+                lf.tresor.platzhalter(w, "PERSON")
+            m = wirkung.auftrag_cv.set(wirkung.Auftrag("probe", True))
+            try:
+                return await wirkung.freigabe("email_senden", a, wirkung.AUSSEN, ex)
+            finally:
+                wirkung.auftrag_cv.reset(m)
+    r = lauf(tun())
+    if r is not None:
+        abbruch(f"Mail nicht freigegeben: {r}")
+    return bool(k.karten) and "datenschutz" in k.karten[0], ex["text"]
+
+
+skill(gliner=True)
+wahl, t_ = fach()
+check(not wahl and t_ == FACH["text"], "nur Fachwoerter aus der Analyse in der Mail: keine Frage", (wahl, t_))
+wahl, t_ = fach(treffer=4)
+check(wahl and "Glucose" not in t_, "besteht das Wort die Gegenpruefung, bleibt es ein Name", (wahl, t_))
+wahl, t_ = fach(args={**FACH, "text": "Glucose falsch, laut Klein und Anna Schulz"})
+check(wahl and "Glucose" in t_ and "Klein" not in t_ and "Schulz" not in t_,
+      "echte Namen daneben: Frage bleibt, das Fachwort wird nicht ersetzt", (wahl, t_))
+wahl, t_ = fach(("Frau Kurz", "Kurz"), 0, {**FACH, "text": "Kurz ruft an"})
+check(wahl and "Kurz" not in t_, "Teil eines mehrteiligen Namens: ohne Gegenpruefung ein Name", (wahl, t_))
+NAMEN += ("Ofen",)
+wahl, t_ = fach(("Ofen",), 0, {**FACH, "text": "Ofen ruft an"})
+check(wahl and "Ofen" not in t_, "in der Mail selbst erkannt: bleibt ein Name", (wahl, t_))
+NAMEN = NAMEN[:3]
+HELFER.gliner_fehler = RuntimeError("weg")
+wahl, t_ = fach()
+check(wahl and "Glucose" not in t_, "Zusatzstufe faellt aus: nichts wird vergessen", (wahl, t_))
+HELFER.gliner_fehler = None
+skill()
+wahl, t_ = fach()
+check(wahl and "Glucose" not in t_, "ohne Zusatzstufe: keine Gegenpruefung", (wahl, t_))
+skill(gliner=True, pflicht=True)
+_w, t_ = fach()
+check("Glucose" not in t_, "vorgeschrieben: im Zweifel weiter ersetzt", t_)
+skill(gliner=True)
+_w, t_ = fach(kanal=False)
+check("Glucose" not in t_, "ohne Oberflaeche: im Zweifel weiter ersetzt", t_)
+A._ERKANNT.clear()
+HELFER.saetze = {}
+k = Kanal()
+(h, inhalt), = liefern(inhalt=b"Glucose fehlt im Befund", kanal=k.k, verborgen="Glucose")
+check(h.freigegeben and b"Glucose" in inhalt and not k.karten, "erzeugte Datei: dieselbe Regel", (inhalt, k.karten))
+_t = AUS.AusgangsTresor(behalten=lambda *_a: False)
+_t.vormerken("Ofen", "PERSON")
+_t.vergessen("Ofen")
+_weg = not _t._bekannte("Ofen hier")
+_t.platzhalter("Ofen", "PERSON")
+check(_weg and _t._bekannte("Ofen hier"), "vergessen, dann in der Mail selbst erkannt: gilt wieder ueberall")
+_zu_viele = {f"Wort{chr(97 + i)}" for i in range(AUS.PRUEF_WOERTER + 3)}
+
+
+async def _deckel():
+    with Gespraech():
+        t = AUS.AusgangsTresor(behalten=lambda *_a: False)
+        for w in _zu_viele:
+            t.vormerken(w, "PERSON")
+        t.einzeln = set(_zu_viele)
+        await AUS.fehlgriffe_vergessen(t, [" ".join(_zu_viele)])
+        return len(t._bekannte(" ".join(_zu_viele)))
+check(lauf(_deckel()) == 3, "Obergrenze der Gegenpruefung: der Rest bleibt Name")
+A._ERKANNT.clear()
 skill()
 
 import skills.email.main as SM  # noqa: E402

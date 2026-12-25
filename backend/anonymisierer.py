@@ -259,7 +259,7 @@ class Tresor:
         self.zuordnung[name] = (original, art)
         if art == "PERSON":
             for teil in re.split(r"[\s\-]+", original):
-                if len(teil) >= 3 and teil[:1].isupper():
+                if len(teil) >= 3 and teil[:1].isupper() and not ist_kuerzel(teil):
                     self.namensteile.add(teil)
         return ph
 
@@ -475,9 +475,30 @@ _BESCHRIFTUNG_RE = re.compile(r"[*_]{0,2}:[*_]{0,2}\s{0,3}(?:https?://|\[)")
 _TICKETNUMMER_RE = re.compile(r"[A-Z][A-Z0-9]{1,15}-[0-9]{1,9}")
 
 
+# Adresse einer Ticketseite – die Zusatzstufe nahm sie als Ganzes fuer einen Namen.
+_TICKETADRESSE_RE = re.compile(r"https?://\S{1,200}/browse/[A-Z][A-Z0-9]{1,15}-[0-9]{1,9}")
+
+
+def ist_kuerzel(wort: str) -> bool:
+    """Ein Wort, das kein Personenname sein kann: Ziffern ohne ausgeschriebenen Teil
+    ("HL7", "K24", "HbA1c") oder drei bis fuenf Grossbuchstaben ohne Selbstlaut ("BSG").
+
+    WARUM (ECHT 2026-12-25): GLiNER las "HL7", "BSG" und "K23/K16/K24" in Tickets als
+    Personen. Das Modell bekam Platzhalter statt der Fachwoerter, und beim Versand einer
+    Mail ohne jeden Namen kam die Frage nach der Anonymisierung. "Krause2" und "KRAUSE"
+    bleiben Namen."""
+    w = wort.strip(" \t\r\n.,;:!?()[]\"'*_|")
+    if any(c.isdigit() for c in w):
+        return re.search(r"[^\W\d_]{4}|[a-zäöüß]{3}", w) is None
+    return (3 <= len(w) <= 5 and w.isalpha() and w.isupper()
+            and not set(w) & set("AEIOUYÄÖÜÀÁÂÈÉÊÍÎÓÔÚÛ"))
+
+
 def _ist_feldangabe(text: str, start: int, ende: int) -> bool:
     roh = text[start:ende].strip(" \t\r\n*_|()")
-    if _TICKETNUMMER_RE.fullmatch(roh):
+    if _TICKETNUMMER_RE.fullmatch(roh) or _TICKETADRESSE_RE.fullmatch(roh):
+        return True
+    if roh and all(ist_kuerzel(w) for w in roh.split()):
         return True
     wort = roh.casefold()
     return wort in _FELDWERTE or (wort == "link" and _BESCHRIFTUNG_RE.match(text, ende) is not None)

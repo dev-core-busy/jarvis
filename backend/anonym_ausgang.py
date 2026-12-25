@@ -180,9 +180,78 @@ def lauf_tresor(empfaenger: str = "") -> "anonymisierer.Tresor":
     t = AusgangsTresor(behalten=behalten_regel(empfaenger))
     lf = anonymisierer.aktueller()
     if lf is not None:
-        for wert, art in list(lf.tresor.zuordnung.values()):
+        werte = list(lf.tresor.zuordnung.values())
+        for wert, art in werte:
             t.vormerken(wert, art)
+        # Einzelne Woerter, die in keinem mehrteiligen Namen vorkommen ("Frau Husch").
+        namen = [_NAMENSTEILE.split(w) for w, art in werte if art == "PERSON"]
+        mehrteilig = {x for teile in namen if len(teile) > 1 for x in teile}
+        t.einzeln = {x[0] for x in namen if len(x) == 1} - mehrteilig
     return t
+
+
+# ── Gegenpruefung einzelner Woerter ─────────────────────────────────────────
+#
+# WARUM (ECHT 2026-12-25): die Mail enthielt keinen Namen, die Frage kam trotzdem. GLiNER
+# hatte in einem Ticket "Glucose" fuer eine Person gehalten; seitdem galt das Wort im
+# ganzen Gespraech als Name und stand woertlich in der Mail. Die Wortart taugt nicht als
+# Massstab ("Unruh" und "Glucose" sind fuer sie dasselbe). Gemessen auf DEV: in diesen sechs
+# Saetzen erreichen 117 von 136 Nachnamen mindestens vier Treffer, darunter liegen nur
+# Alltagswoerter ("Ofen", "Montag"); "Glucose" kommt auf drei.
+# NUR mit GLiNER: ohne die Zusatzstufe bleiben 24 von 136 Namen ganz ohne Treffer.
+_NAMENSTEILE = re.compile(r"[\s\-]+")
+PRUEFSAETZE = ("{} bittet um Rückruf.", "Laut {} ist das Gerät defekt.", "Bitte {} informieren",
+               "Mit {} abgesprochen, Termin folgt.", "Rückruf {} 14 Uhr", "Ansprechpartner: {}")
+PRUEF_TREFFER = 4
+# Mehr Woerter prueft ein Ausgang nicht (je Wort sechs Saetze); der Rest gilt als Name.
+PRUEF_WOERTER = 12
+
+
+def _texte(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from _texte(v)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _texte(v)
+
+
+async def fehlgriffe_vergessen(t: "AusgangsTresor", obj) -> None:
+    """Einzelne Woerter, die nur ein frueherer Text als Person auswies, zaehlen am
+    Ausgang erst, wenn sie die Gegenpruefung bestehen. Was die Erkennung im
+    ausgehenden Text SELBST findet, bleibt davon unberuehrt.
+
+    Nur wo der Benutzer gefragt wird – ist die Anonymisierung vorgeschrieben, wird
+    im Zweifel weiter ersetzt. Jede Luecke der Erkennung laesst alles stehen."""
+    if not t.einzeln or modus() != FRAGE:
+        return
+    cfg = anonymisierer.einstellungen()
+    if not cfg.get("gliner"):
+        return
+    worte: set = set()
+    for text in _texte(obj):
+        worte.update(re.findall(r"\w+", text))
+    offen = sorted(t.einzeln & worte)[:PRUEF_WOERTER]
+    if not offen:
+        return
+    probe = anonymisierer.Tresor()
+    saetze = {w: [s.format(w) for s in PRUEFSAETZE] for w in offen}
+    try:
+        cache = await anonymisierer.erkennen(
+            [s for liste in saetze.values() for s in liste],
+            dict(cfg, kategorien=["person"], llm_nachpruefung=False), probe)
+    except Exception as e:  # noqa: BLE001 – ohne Messung bleibt jedes Wort ein Name
+        print(f"[Anonymisierer] Gegenpruefung ausgefallen: {type(e).__name__}", flush=True)
+        return
+    if probe.luecken:
+        return
+    for wort, liste in saetze.items():
+        treffer = sum(any(wort in s[f.start:f.ende] for f in cache[anonymisierer._schluessel(s)])
+                      for s in liste)
+        if treffer < PRUEF_TREFFER:
+            t.vergessen(wort)
 
 
 class AusgangsTresor(anonymisierer.Tresor):
@@ -194,6 +263,7 @@ class AusgangsTresor(anonymisierer.Tresor):
         super().__init__(behalten=behalten)
         self._verzeichnis: dict = {}
         self._vorgemerkt: set = set()
+        self.einzeln: set = set()       # einzelne Woerter aus dem Lauf (``lauf_tresor``)
         self.benutzt: dict = {}
 
     def vormerken(self, wert: str, art: str) -> None:
@@ -204,8 +274,15 @@ class AusgangsTresor(anonymisierer.Tresor):
             if art == "PERSON":
                 for teil in re.split(r"[\s\-]+", wert):
                     if (len(teil) >= 3 and teil[:1].isupper()
-                            and teil.rstrip(".").casefold() not in _ANREDEN):
+                            and teil.rstrip(".").casefold() not in _ANREDEN
+                            and not anonymisierer.ist_kuerzel(teil)):
                         self._eintragen(teil, art)
+
+    def vergessen(self, wort: str) -> None:
+        """Ein einzelnes Wort gilt nicht mehr als bekannte Person."""
+        self._vorgemerkt.discard((wort, "PERSON"))
+        self.einzeln.discard(wort)
+        self._verzeichnis.get(wort, {}).pop(wort, None)
 
     def _eintragen(self, wert: str, art: str) -> None:
         m = re.search(r"\w+", wert)
@@ -244,5 +321,6 @@ async def text_schuetzen(obj, empfaenger: str = "") -> tuple:
     """``(maskierte Fassung, {art: anzahl})`` fuer Text/dict/Liste. Ohne
     Namenserkennung ``AnonymFehler`` – am Ausgang gibt es keine stille Luecke."""
     t = lauf_tresor(empfaenger)
+    await fehlgriffe_vergessen(t, obj)
     neu = await anonymisierer.einweg(obj, tresor=t, streng=True)
     return neu, t.arten()

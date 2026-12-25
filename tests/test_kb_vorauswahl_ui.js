@@ -105,17 +105,17 @@ check('Dialog-Titel ist "Einstellungen"',
       titel ? titel.getAttribute('data-i18n') : 'kein Titel');
 
 const sects = modal ? Array.from(modal.querySelectorAll('.chs-sect')) : [];
-// Drei Container seit 2026-12-13: Preprompt, Denktiefe (denktiefe_chat.js), Wissen.
-check('genau DREI Container', sects.length === 3, 'gefunden: ' + sects.length);
+// Vier Container seit 2026-12-25: Preprompt, Denktiefe, Quellen immer angeben, Wissen.
+check('genau VIER Container', sects.length === 4, 'gefunden: ' + sects.length);
 check('alle Container sind KLAPPBAR (<details> mit <summary>)',
-      sects.length === 3 && sects.every(d => d.tagName === 'DETAILS'
+      sects.length === 4 && sects.every(d => d.tagName === 'DETAILS'
           && d.firstElementChild && d.firstElementChild.tagName === 'SUMMARY'),
       sects.map(d => d.tagName + '/' + (d.firstElementChild || {}).tagName).join(','));
 check('jeder Container traegt seinen Speicher-Schluessel (data-chs)',
-      sects.length === 3 && sects.map(d => d.dataset.chs).join(',') === 'preprompt,denktiefe,kb',
+      sects.length === 4 && sects.map(d => d.dataset.chs).join(',') === 'preprompt,denktiefe,quellen,kb',
       sects.map(d => d.dataset.chs).join(','));
-check('VORGABE im Markup: Preprompt und Denktiefe offen, Wissensquellen zu',
-      sects.length === 3 && sects[0].open === true && sects[1].open === true && sects[2].open === false,
+check('VORGABE im Markup: Preprompt, Denktiefe und Quellen offen, Wissensquellen zu',
+      sects.length === 4 && sects[0].open === true && sects[1].open === true && sects[2].open === true && sects[3].open === false,
       sects.map(d => d.dataset.chs + ':' + d.open).join(','));
 const t1 = sects[0] && sects[0].querySelector('.chs-sect-title');
 check('erster Container ist "Persoenlicher Preprompt"',
@@ -127,13 +127,13 @@ const tD = sects[1] && sects[1].querySelector('.chs-sect-title');
 check('zweiter Container ist die Denktiefe-Vorgabe',
       tD && tD.getAttribute('data-i18n') === 'dt.heading' && sects[1].querySelector('#chs-dt') !== null,
       tD ? tD.getAttribute('data-i18n') : 'kein Titel');
-const t2 = sects[2] && sects[2].querySelector('.chs-sect-title');
-check('dritter Container ist die Wissens-Vorauswahl',
+const t2 = sects[3] && sects[3].querySelector('.chs-sect-title');
+check('vierter Container ist die Wissens-Vorauswahl',
       t2 && t2.getAttribute('data-i18n') === 'chat.kbdef_heading',
       t2 ? t2.getAttribute('data-i18n') : 'kein Titel');
 check('Gruppenliste und Alle/Keine liegen IN diesem Container',
-      sects[2] && sects[2].querySelector('#chs-kb-list') && sects[2].querySelector('#chs-kb-all')
-      && sects[2].querySelector('#chs-kb-none'));
+      sects[3] && sects[3].querySelector('#chs-kb-list') && sects[3].querySelector('#chs-kb-all')
+      && sects[3].querySelector('#chs-kb-none'));
 
 // Der Fuss darf NICHT im scrollenden Koerper liegen: sonst waere "Speichern"
 // bei vielen Wissensgruppen ausserhalb des Sichtfensters (Update-Popup-Lehre).
@@ -250,6 +250,11 @@ function baueUmgebung(entries, off, opt) {
             }
             return { json: async () => ({ ok: true, off: off, set: off.length > 0 }) };
         }
+        if (pfad === '/api/chat/quellen') {
+            if (opt.quellenFehler) throw new Error('netz');
+            if ((o || {}).method === 'PUT') return { json: async () => ({ ok: true, an: JSON.parse(o.body).an }) };
+            return { json: async () => ({ ok: true, an: opt.quellen !== false }) };
+        }
         if (pfad === '/api/chat/preprompt') {
             return { json: async () => ({ ok: true, preprompt: 'mein text' }) };
         }
@@ -282,6 +287,7 @@ function baueUmgebung(entries, off, opt) {
         schneide(CHATJS, 'async function _openChatSettings('),
         schneide(CHATJS, 'function _closeChatSettings('),
         schneide(CHATJS, 'async function _dtVorgabeZeichnen('),
+        schneide(CHATJS, 'async function _quellenZeichnen('),
         schneide(CHATJS, 'async function _kbDefZeichnen('),
         schneide(CHATJS, 'function _kbDefSetzeAlle('),
         schneide(CHATJS, 'function _kbDefHinweis('),
@@ -296,7 +302,7 @@ function baueUmgebung(entries, off, opt) {
     // sie werden hier ausdruecklich mitgegeben.
     const konst = (CHATJS.match(/const _CHS_OFFEN_KEY[^\n]*\n\s*const _CHS_VORGABE[^\n]*/) || [''])[0];
     if (!konst) { console.log('  \x1b[31m✗\x1b[0m _CHS_OFFEN_KEY/_CHS_VORGABE nicht gefunden'); fail++; }
-    const src = 'let _kbDefOff = null, _kbDefPromise = null, _kbDefEintraege = null, _chsLaeuft = false, _dtGeladen = false, _sqlDefEintraege = null, _sqlDefGeladen = false;\n' + konst + '\n'
+    const src = 'let _kbDefOff = null, _kbDefPromise = null, _kbDefEintraege = null, _chsLaeuft = false, _dtGeladen = false, _quellenGeladen = false, _sqlDefEintraege = null, _sqlDefGeladen = false;\n' + konst + '\n'
         + teile.join('\n') + '\n'
         + 'w.__api = { oeffnen: _openChatSettings, alle: _kbDefSetzeAlle, '
         + 'speichern: _saveChatSettings, auswahl: _kbDefAlsAuswahl, hinweis: _kbDefHinweis, '
@@ -429,21 +435,45 @@ const EINTRAEGE = [
           u.rufe.filter(r => r.url === '/api/chat/preprompt').length === 1,
           'Abrufe: ' + u.rufe.filter(r => r.url === '/api/chat/preprompt').length);
 
+    // ── 3c. Quellen immer angeben ───────────────────────────────────────────
+    section('3c. Schalter "Quellen immer angeben"');
+    const qPut = (x) => x.rufe.filter(r => r.url === '/api/chat/quellen' && r.opt.method === 'PUT');
+    const qCb = (x) => x.doc.getElementById('chs-quellen');
+    check('im Markup ist der Schalter angehakt (Vorgabe an)',
+          /id="chs-quellen"[^>]*\bchecked\b/.test(HTML));
+    u = baueUmgebung(EINTRAEGE, []);
+    await u.w.__api.oeffnen();
+    check('Vorgabe an, bedienbar, kein Hinweis', qCb(u).checked && !qCb(u).disabled
+          && u.doc.getElementById('chs-quellen-hint').hidden);
+    qCb(u).click();
+    await u.w.__api.speichern();
+    check('Ausschalten schickt genau {an:false}',
+          qPut(u).length === 1 && qPut(u)[0].opt.body === '{"an":false}', JSON.stringify(qPut(u)));
+    u = baueUmgebung(EINTRAEGE, [], { quellen: false });
+    await u.w.__api.oeffnen();
+    check('ein gespeichertes "aus" wird angezeigt', qCb(u).checked === false && !qCb(u).disabled);
+    u = baueUmgebung(EINTRAEGE, [], { quellenFehler: true });
+    await u.w.__api.oeffnen();
+    check('Ladefehler: Schalter gesperrt, Hinweis sichtbar',
+          qCb(u).disabled && !u.doc.getElementById('chs-quellen-hint').hidden);
+    await u.w.__api.speichern();
+    check('⚠ Ladefehler: Speichern ueberschreibt die Einstellung NICHT', qPut(u).length === 0);
+
     // ── 3b. Klappzustand ────────────────────────────────────────────────────
     section('3b. Klapp-Container: Vorgabe und gemerkte Wahl');
     u = baueUmgebung(EINTRAEGE, ['g2']);
     let sc = () => Array.from(u.doc.querySelectorAll('#chat-settings-modal .chs-sect'));
     await u.w.__api.oeffnen();
     check('ohne gespeicherte Wahl gilt die Vorgabe (Preprompt offen, Wissen zu)',
-          sc().map(d => d.dataset.chs + ':' + d.open).join(',') === 'preprompt:true,denktiefe:true,kb:false',
+          sc().map(d => d.dataset.chs + ':' + d.open).join(',') === 'preprompt:true,denktiefe:true,quellen:true,kb:false',
           sc().map(d => d.dataset.chs + ':' + d.open).join(','));
     check('der Speicher ist dabei noch leer (die Vorgabe wird nicht vorgeschrieben)',
           u.w.localStorage.getItem('jarvis_chat_settings_open') === null,
           String(u.w.localStorage.getItem('jarvis_chat_settings_open')));
 
     // Wie ein Benutzer: Container umklappen (das <details> feuert `toggle`).
-    sc()[2].open = true;
-    sc()[2].dispatchEvent(new u.w.Event('toggle'));
+    sc()[3].open = true;
+    sc()[3].dispatchEvent(new u.w.Event('toggle'));
     sc()[0].open = false;
     sc()[0].dispatchEvent(new u.w.Event('toggle'));
     let gesp = JSON.parse(u.w.localStorage.getItem('jarvis_chat_settings_open') || 'null');
@@ -454,7 +484,7 @@ const EINTRAEGE = [
     u.w.__api.schliessen();
     await u.w.__api.oeffnen();
     check('⚠ beim naechsten Oeffnen gilt die gemerkte Wahl, nicht die Vorgabe',
-          sc().map(d => d.dataset.chs + ':' + d.open).join(',') === 'preprompt:false,denktiefe:true,kb:true',
+          sc().map(d => d.dataset.chs + ':' + d.open).join(',') === 'preprompt:false,denktiefe:true,quellen:true,kb:true',
           sc().map(d => d.dataset.chs + ':' + d.open).join(','));
 
     // Und in einem frischen Fenster mit demselben Speicherstand.
@@ -463,7 +493,7 @@ const EINTRAEGE = [
     u.w.localStorage.setItem('jarvis_chat_settings_open', gemerkt);
     sc = () => Array.from(u.doc.querySelectorAll('#chat-settings-modal .chs-sect'));
     await u.w.__api.oeffnen();
-    check('auch nach einem Neuladen der Seite', sc()[2].open === true && sc()[0].open === false,
+    check('auch nach einem Neuladen der Seite', sc()[3].open === true && sc()[0].open === false,
           sc().map(d => d.dataset.chs + ':' + d.open).join(','));
 
     // Kaputter Speicherstand -> Vorgaben, kein Wurf.
@@ -486,7 +516,7 @@ const EINTRAEGE = [
     u = baueUmgebung(EINTRAEGE, ['g2']);
     await u.w.__api.oeffnen();
     sc = () => Array.from(u.doc.querySelectorAll('#chat-settings-modal .chs-sect'));
-    check('Positivkontrolle: der Wissens-Container ist zu', sc()[2].open === false);
+    check('Positivkontrolle: der Wissens-Container ist zu', sc()[3].open === false);
     check('⚠ die Gruppenliste wird TROTZDEM gezeichnet',
           u.doc.querySelectorAll('#chs-kb-list input').length === 3,
           'Zeilen: ' + u.doc.querySelectorAll('#chs-kb-list input').length);

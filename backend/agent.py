@@ -238,8 +238,18 @@ import backend.pfad_sicher as _pfad_sicher
 import backend.sensibel as _sensibel
 import backend.vemas_offline as _vemas_offline
 import backend.prompt_schutz as _prompt_schutz
+import backend.quellen as _quellen
 import backend.werkzeug_rahmen as _rahmen
 import backend.wirkung as _wirkung
+
+
+def _quellen_anzeigen(benutzer: str) -> bool:
+    """Einstellung "Quellen immer angeben" (Vorgabe: ja, auch wenn nicht lesbar)."""
+    try:
+        from backend import chat_sessions as _cs
+        return _cs.get_quellen_immer(benutzer) if benutzer else True
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def gedaechtnis_block(memory_context: str) -> str:
@@ -2077,6 +2087,23 @@ def _dlp_werkzeug(name: str, args: dict, exec_args: dict) -> int:
         dlp.melden("werkzeug:" + str(name), gesamt, ["argumente"])
     return gesamt
 
+
+def _luecken_schliessen(text: str) -> str:
+    """Leerraum und haengende Woerter aufraeumen, die ein entfernter Pfad hinterliess.
+
+    NIE in Code und nie am Zeilenanfang: bis 2026-12-25 lief das ueber die
+    ganze Antwort – aus ``cd ..`` wurde ``cd..``, Python verlor seine
+    Einrueckung, verschachtelte Listen wurden flach.
+    """
+    teile = re.split(r"(```[\s\S]*?(?:```|\Z)|`[^`\n]+`)", text)
+    for i in range(0, len(teile), 2):
+        t = re.sub(r"(?<!\s)\s+([.,;:])(?=[\s*_)]|\Z)", r"\1", teile[i])
+        t = re.sub(r"\b(unter|in|nach|als|hier|datei)\s*([.,;:])(?=[\s*_)]|\Z)", r"\2", t,
+                   flags=re.IGNORECASE)
+        teile[i] = re.sub(r"(?<=[^ \t\n])[ \t]{2,}", " ", t)
+    return "".join(teile)
+
+
 class JarvisAgent:
     """Der Jarvis Agent – orchestriert LLM und Tools."""
 
@@ -3640,6 +3667,13 @@ KRITISCH – Ausfuehrungs-Regeln:
         _lauf_stack = contextlib.ExitStack()
         _lauf_stack.enter_context(_lauf_tmp.lauf_scope(
             self._current_username, _lauf_privilegiert))
+        # Quellen dieses Laufs (backend/quellen.py). Unter-Laeufe melden in
+        # dasselbe Register. Die Einstellung liest der SERVER – ein Client kann
+        # die Angabe nicht weglassen. "Aus" schaltet nur die Anzeige ab, die
+        # Belegpruefung laeuft immer.
+        _q_token = _quellen.oeffnen(_quellen_anzeigen(self._current_username))
+        if _q_token is not None:
+            _lauf_stack.callback(_quellen.schliessen, _q_token)
         # Delegations-Deckel gilt PRO AUFTRAG. Ohne diesen Reset waere der
         # geteilte Hauptagent nach acht Delegationen dauerhaft gesperrt.
         self._delegations_used = 0
@@ -3930,6 +3964,7 @@ KRITISCH – Ausfuehrungs-Regeln:
         # Prompt-Anfang stabil bleibt (tools/memory.py, _sitzung_auswahl).
         # Unter-Agenten waehlen je Auftrag wie bisher.
         _gd_sitzung = "" if self.is_sub_agent else (session_id or "")
+        system_prompt += _quellen.anweisung(_quellen.aktuell().anzeigen)
         self._prompt_geschuetzt = system_prompt
         _anon_vertraut(system_prompt)
         memory_context = load_selective_memory(task_text, username=username, sitzung=_gd_sitzung)
@@ -3994,6 +4029,14 @@ KRITISCH – Ausfuehrungs-Regeln:
             # der NAECHSTE Lauf beantwortet sie mit – so kamen am 2026-07-28 auf dem
             # Echt-System die Antworten durcheinander heraus.
             _hist_before_run = list(chat_history)
+            # Quellennummern frueherer Antworten dieser Sitzung wieder kennen:
+            # eine Folgefrage ohne neue Suche behaelt so ihre Quellen.
+            if _q_token is not None:
+                _quellen.aktuell().uebernehmen(_quellen.stand_lesen(
+                    p.text for c in chat_history if getattr(c, "role", "") == "model"
+                    for p in (c.parts or []) if getattr(p, "text", None)))
+            _hausregeln = "\n\n".join(t for t in (instructions, memory_context, _pre_block) if t)
+            _pruef_verbrauch: list = []     # Token der Belegpruefung
             self._session_input_tokens  = 0             # Token-Zähler zurücksetzen
             self._session_output_tokens = 0
             task_start_time = _task_start_time
@@ -4130,10 +4173,11 @@ KRITISCH – Ausfuehrungs-Regeln:
                     # Leere Antwort: einmal automatisch retry mit verkürztem Prompt
                     _log("Leere LLM-Antwort – retry mit Fallback-Prompt")
                     try:
+                        _nq_sys, _nq_text = _quellen.nur_aus_quellen(task_text, _quellen.aktuell())
                         retry_resp = await self.provider.generate_response(
                             model=self.current_model,
-                            system_prompt="Antworte kurz und hilfreich in der Sprache der Frage.",
-                            contents=[types.Content(role="user", parts=[types.Part.from_text(text=task_text)])],
+                            system_prompt=_nq_sys,
+                            contents=[types.Content(role="user", parts=[types.Part.from_text(text=_nq_text)])],
                             tools=[],
                         )
                         retry_text = " ".join(p.text for p in (retry_resp.parts or []) if p.text).strip()
@@ -4141,7 +4185,16 @@ KRITISCH – Ausfuehrungs-Regeln:
                             # Auch dieser Notpfad braucht die volle Aufbereitung:
                             # der Kurz-Prompt kennt weder Werkzeug-Ergebnisse noch
                             # erzeugte Bilder (Vorfall 2026-08-26).
-                            await self._send_status(ws, self._anzeigetext(retry_text),
+                            _stopped, _fertig = await self._await_or_stop(
+                                self._antwort_abschliessen(
+                                    ws, retry_text, task_text, [*chat_history, _user_msg],
+                                    len(_hist_before_run), system_prompt, _hausregeln, lang,
+                                    _pruef_verbrauch))
+                            if _stopped:
+                                await self._send_status(ws, "⏹️ Anfrage gestoppt")
+                                break
+                            retry_text = _fertig[2]
+                            await self._send_status(ws, self._anzeigetext(_fertig[0]) + _fertig[1],
                                                     highlight=True)
                             _answer_sent = True
                             # Die gelieferte Antwort MUSS in den Verlauf – vorher endete
@@ -4180,6 +4233,43 @@ KRITISCH – Ausfuehrungs-Regeln:
                 # Text-Antworten senden
                 # intermediate=True wenn gleichzeitig Tool-Aufrufe kommen (kein Endergebnis)
                 is_intermediate = bool(function_calls)
+                # Endantwort aus Quellen: pruefen, berichtigen, Quellenliste.
+                # Ohne Quelle im Spiel bleibt alles unveraendert (kein Aufruf).
+                _anhang = _fuer_verlauf = ""
+                _reg = _quellen.aktuell()
+                # Fachfrage ohne einen einzigen Werkzeugaufruf beantwortet: der
+                # Entwurf wird verworfen (weder gezeigt noch im Verlauf) und die
+                # Suche nachgeholt – als gewoehnlicher Werkzeugschritt, also mit
+                # allen Schranken; steps == 0 gilt danach nicht mehr. Nicht bei Anhaengen: dort IST der Anhang die Quelle.
+                _frei = ""
+                if (text_parts and not function_calls and steps == 0 and not attachments
+                        and not _nachgefasst and not self.is_sub_agent
+                        and "knowledge_search" in self.tools_map
+                        and not _quellen.zitate("\n".join(text_parts), _reg)):
+                    _frei = _quellen.ohne_suche(task_text, self._ohne_tool_markup("\n\n".join(text_parts)))
+                # Gemini verlangt zu jedem Aufruf im Verlauf seine eigene Signatur
+                if _frei == "suchen" and self.LLM_PROVIDER != "google":
+                    _log("Fachfrage ohne Suche beantwortet – Entwurf verworfen, Suche wird nachgeholt.")
+                    response = type(response)(parts=[types.Part.from_function_call(
+                        name="knowledge_search", args={"query": task_text.strip()})], raw=None, usage={})
+                    continue
+                if _frei and not _reg.quellen and not _reg.leer_gesucht and _reg.anzeigen:
+                    _anhang = _quellen.hinweis_ohne_suche(lang)
+                if text_parts and not function_calls and (_reg.quellen or _reg.leer_gesucht):
+                    _ganz = self._ohne_tool_markup(
+                        "\n\n".join(t for t in text_parts if t.strip()))
+                    if (_ganz.strip() and not _ist_nur_selbstgespraech(_ganz)
+                            and (_nachgefasst or not _kuendigt_aktion_an(_ganz))):
+                        _stopped, _fertig = await self._await_or_stop(
+                            self._antwort_abschliessen(
+                                ws, _ganz, task_text,
+                                chat_history if _user_msg_added else [*chat_history, _user_msg],
+                                len(_hist_before_run), system_prompt, _hausregeln, lang,
+                                _pruef_verbrauch))
+                        if _stopped:
+                            await self._send_status(ws, "⏹️ Anfrage gestoppt")
+                            break
+                        text_parts, _anhang, _fuer_verlauf = [_fertig[0]], _fertig[1], _fertig[2]
                 for text in text_parts:
                     if text.strip():
                         # Reste von Tool-Syntax NIEMALS anzeigen (Vorfall
@@ -4216,7 +4306,10 @@ KRITISCH – Ausfuehrungs-Regeln:
                             # der Text kein Ergebnis – wie ein Selbstgespraech.
                             _ankuendigung = (not is_intermediate and not _nachgefasst
                                              and _kuendigt_aktion_an(_display))
-                            await self._send_status(ws, _display, highlight=True,
+                            # Der Anhang (Quellenliste) kommt NACH der Aufbereitung
+                            # und nicht in die Chip-Auslieferung unten: die Namen
+                            # darin sind Quellen, keine erzeugten Dateien.
+                            await self._send_status(ws, _display + _anhang, highlight=True,
                                                     intermediate=is_intermediate or _nur_absicht
                                                     or _ankuendigung)
                             if not is_intermediate and not _nur_absicht and not _ankuendigung:
@@ -4226,7 +4319,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                             elif _nur_absicht:
                                 _log("Antwort war nur eine Absichtserklaerung – "
                                      "Nachschlag wird geholt.")
-                        _conv_messages.append({"role": "assistant", "content": self._verlauf_text(text.strip())})
+                        _conv_messages.append({"role": "assistant",
+                                               "content": self._verlauf_text(text.strip()) + _anhang})
                         # In der Antwort genannte Dokumente (auch /tmp-Pfade) als Chip ausliefern.
                         # `melden` heisst "das ist der letzte Text dieses Laufs" –
                         # ein Zwischentext (neben Werkzeug-Aufrufen) und eine blosse
@@ -4318,7 +4412,12 @@ KRITISCH – Ausfuehrungs-Regeln:
                         _log("Abschluss ohne Antwort – finaler Aufruf ohne Werkzeuge folgt")
                         _empty_finish = True
                         break
-                    if self.LLM_PROVIDER == "google" and hasattr(response, 'raw') and response.raw and response.raw.candidates:
+                    if _fuer_verlauf:
+                        # Die GEPRUEFTE Fassung – der Rohtext des Modells truege die
+                        # berichtigten Fehler in jede Folgefrage weiter.
+                        chat_history.append(types.Content(role="model", parts=[
+                            types.Part.from_text(text=self._verlauf_text(_fuer_verlauf))]))
+                    elif self.LLM_PROVIDER == "google" and hasattr(response, 'raw') and response.raw and response.raw.candidates:
                         chat_history.append(self._verlauf_content(response.raw.candidates[0].content))
                     else:
                         _resp_parts = []
@@ -4387,6 +4486,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                             _log(f"Screenshot-Bild als Inline-Part vorbereitet ({size_kb} KB)")
                         except Exception as img_err:
                             _log(f"Screenshot-Inline-Parse fehlgeschlagen: {img_err}")
+                    _quell_vorspann = ("" if image_part else
+                                       self._quelle_vermerken(tool_name, tool_args, result_str))
 
                     # Tool-Statistik tracken
                     is_error = any(marker in result_str[:200].lower() for marker in
@@ -4446,7 +4547,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                             name=tool_name,
                             response={"result": _rahmen.rahmen(
                                 tool_name, _wirkung.verlauf_kennzeichnen(
-                                    tool_name, result_str, chat_history), _laufkennung)},
+                                    tool_name, _quell_vorspann + result_str, chat_history),
+                                _laufkennung)},
                         )
                     )
                     # Bild als separaten Inline-Part anfügen (Gemini Multimodal)
@@ -4577,7 +4679,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                     role="user",
                     parts=[types.Part.from_text(text=(
                         "Bitte beantworte jetzt die ursprüngliche Frage vollständig "
-                        "und direkt aus deinem Wissen und den bisherigen Tool-Ergebnissen. "
+                        "und direkt aus den bisherigen Tool-Ergebnissen. Was sie nicht "
+                        "hergeben, benennst du als offen, statt es zu ergänzen. "
                         "Rufe KEINE Tools mehr auf. Antworte nur als reiner Text."
                     ))],
                 )
@@ -4592,17 +4695,11 @@ KRITISCH – Ausfuehrungs-Regeln:
                 # Versuch 2: kompletter Reset – nur Original-Aufgabe, neutraler Prompt
                 if not _final_text:
                     _log("Final-Versuch 1 leer – versuche Reset-Variante (nur Original-Task)")
-                    _reset_user = types.Content(
-                        role="user",
-                        parts=[types.Part.from_text(text=(
-                            f"{task_text}\n\n"
-                            "(Antworte direkt aus deinem Wissen. Keine Tools verfügbar.)"
-                        ))],
-                    )
+                    _nq_sys, _nq_text = _quellen.nur_aus_quellen(task_text, _quellen.aktuell())
                     _final_text = await _try_final(
                         "reset_only_task",
-                        [_reset_user],
-                        "Du bist ein hilfreicher Assistent. Antworte vollstaendig und direkt in der Sprache der Frage.",
+                        [types.Content(role="user", parts=[types.Part.from_text(text=_nq_text)])],
+                        _nq_sys,
                     )
 
                 if _final_text:
@@ -4612,7 +4709,16 @@ KRITISCH – Ausfuehrungs-Regeln:
                     # Werkzeug-Ergebnisse gar nicht mehr und kann die erzeugte
                     # Datei bzw. das erzeugte Bild deshalb nicht nennen –
                     # `_mit_bildern` traegt es nach (Vorfall 2026-08-26).
-                    await self._send_status(ws, self._anzeigetext(_final_text),
+                    _stopped, _fertig = await self._await_or_stop(self._antwort_abschliessen(
+                        ws, _final_text, task_text,
+                        chat_history if _user_msg_added else [*chat_history, _user_msg],
+                        len(_hist_before_run), system_prompt, _hausregeln, lang, _pruef_verbrauch))
+                    if _stopped:
+                        # Gestoppt waehrend der Pruefung: ungeprueft zeigen waere
+                        # genau die Antwort, vor der die Pruefung schuetzt.
+                        _fertig = ("⏹️ Anfrage gestoppt", "", "(Anfrage gestoppt)")
+                    _final_text = _fertig[2]
+                    await self._send_status(ws, self._anzeigetext(_fertig[0]) + _fertig[1],
                                             highlight=True)
                     _answer_sent = True
                     # _user_msg nur anhaengen, wenn es noch nicht in der History steht
@@ -4648,6 +4754,11 @@ KRITISCH – Ausfuehrungs-Regeln:
             await self._fassungen_nachliefern(ws, _delivered_docs, username, _task_start_time)
             await self._folien_offen_melden(ws, _delivered_docs)
 
+            for _pv in _pruef_verbrauch:
+                _total_input_tokens  += _pv.get("input_tokens", 0) or 0
+                _total_output_tokens += _pv.get("output_tokens", 0) or 0
+            self._session_input_tokens  = _total_input_tokens
+            self._session_output_tokens = _total_output_tokens
             # LLM-Stats senden (Dauer + Token-Verbrauch)
             _task_duration_ms = int((time.time() - task_start_time) * 1000)
             await self._send_llm_stats(ws, _task_duration_ms, _total_input_tokens, _total_output_tokens, steps)
@@ -5080,6 +5191,12 @@ KRITISCH – Ausfuehrungs-Regeln:
             self._stop_scopes.setdefault(_hl_key, set()).add(_hl_scope)
             _lauf_stack.callback(self._stop_scopes.pop, _hl_key, None)
             _lauf_stack.callback(_run_stop_scope.reset, _run_stop_scope.set(_hl_scope))
+        # Quellen (backend/quellen.py): ein eigenstaendiger Lauf prueft seine
+        # Endantwort selbst, zeigt aber keine Liste (Messenger, Cron, Regeln). In
+        # einem Chat-Lauf (Rolle, Delegation) gehoeren die Quellen dem Aufrufer.
+        _q_token = _quellen.oeffnen(False)
+        if _q_token is not None:
+            _lauf_stack.callback(_quellen.schliessen, _q_token)
         # BSI H8: auch ohne Oberflaeche gehen Werkzeugergebnisse gerahmt ans
         # Modell – Rollen-Agenten, Cron und Telegram lesen genauso Fremdtext.
         _laufkennung = _rahmen.laufkennung()
@@ -5114,6 +5231,7 @@ KRITISCH – Ausfuehrungs-Regeln:
         instructions = load_instructions()
         if instructions:
             system_prompt += f"\n\n{instructions}"
+        system_prompt += _quellen.anweisung(_quellen.aktuell().anzeigen)
         self._prompt_geschuetzt = system_prompt  # Pentest F-02, wie in run_task
         _anon_vertraut(system_prompt)
         memory_context = load_selective_memory(task_text, username=getattr(self, '_current_username', ''))
@@ -5321,6 +5439,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                             result_str = f"✅ Screenshot ({len(png_bytes)//1024} KB) – Bildinhalt folgt direkt."
                         except Exception:
                             pass
+                    _quell_vorspann = ("" if image_part else
+                                       self._quelle_vermerken(tool_name, tool_args, result_str))
 
                     # Tool-Statistik tracken
                     is_error = any(marker in result_str[:200].lower() for marker in
@@ -5334,7 +5454,7 @@ KRITISCH – Ausfuehrungs-Regeln:
                         types.Part.from_function_response(
                             name=tool_name,
                             response={"result": _rahmen.rahmen(
-                                tool_name, result_str, _laufkennung)},
+                                tool_name, _quell_vorspann + result_str, _laufkennung)},
                         )
                     )
                     if image_part:
@@ -5404,7 +5524,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                     role="user",
                     parts=[types.Part.from_text(text=(
                         "Bitte beantworte jetzt die ursprüngliche Aufgabe vollständig "
-                        "und direkt aus deinem Wissen und den bisherigen Tool-Ergebnissen. "
+                        "und direkt aus den bisherigen Tool-Ergebnissen. Was sie nicht "
+                        "hergeben, benennst du als offen, statt es zu ergänzen. "
                         "Rufe KEINE Tools mehr auf. Antworte nur als reiner Text."
                     ))],
                 )
@@ -5421,23 +5542,27 @@ KRITISCH – Ausfuehrungs-Regeln:
 
                 if not _final_h_text:
                     _log("Headless Final-Versuch 1 leer – Reset-Variante (nur Original-Task)")
+                    _nq_sys, _nq_text = _quellen.nur_aus_quellen(task_text, _quellen.aktuell())
                     _final_h_text = await _try_final_h(
                         "reset_only_task",
                         # Auch der Reset-Versuch braucht das Bild: ohne es
                         # antwortet das Modell "aus seinem Wissen" ueber einen
                         # Ausschnitt, den es nie gesehen hat – und erfindet
                         # dann eine Begruendung (Register, 2026-08-30).
-                        [types.Content(role="user", parts=self._headless_user_parts(
-                            f"{task_text}\n\n"
-                            "(Antworte direkt aus deinem Wissen. Keine Tools verfügbar.)"
-                        ))],
-                        "Du bist ein hilfreicher Assistent. Antworte vollstaendig und direkt in der Sprache der Frage.",
+                        [types.Content(role="user", parts=self._headless_user_parts(_nq_text))],
+                        _nq_sys,
                     )
 
                 if _final_h_text:
                     collected_texts.append(_final_h_text)
                     _conv_messages.append({"role": "assistant",
                                            "content": self._verlauf_text(_final_h_text)})
+
+            if (_q_token is not None and collected_texts
+                    and not (self._stop_flag or _hl_scope.event.is_set())):
+                collected_texts[-1] = await self._headless_absichern(
+                    collected_texts[-1], task_text, chat_history, system_prompt,
+                    "\n\n".join(t for t in (instructions, memory_context) if t))
 
             # Auto-Learning (gleiche Logik wie in run_task, inkl. der Bedingung
             # auf 'memory_manage' – ohne das Werkzeug ist der Zweig ein Leerlauf.
@@ -6984,6 +7109,133 @@ KRITISCH – Ausfuehrungs-Regeln:
              + ("Werkzeugaufruf" if any(p.function_call for p in neu.parts) else "Text"))
         return neu
 
+    # ── Quellenangaben und Belegpruefung (backend/quellen.py) ────────────────
+
+    def _quelle_vermerken(self, name: str, args: dict, ergebnis: str) -> str:
+        """Werkzeugergebnis als Quelle anmelden; Rueckgabe: Vorspann fuer das Modell.
+
+        ``knowledge_search`` meldet seine Dokumente selbst (eine Nummer je Datei).
+        """
+        try:
+            nr = _quellen.aus_werkzeug(name, args, ergebnis)
+            reg = _quellen.aktuell()
+            if nr and reg is not None and reg.anzeigen:
+                return f"Quellennummer dieses Ergebnisses: [#{nr}]\n"
+        except Exception as e:  # noqa: BLE001 – eine Quellenangabe bricht keinen Lauf ab
+            _log(f"Quelle nicht vermerkt ({name}): {type(e).__name__}: {e}")
+        return ""
+
+    async def _pruefmodell(self, system: str, auftrag: str, verbrauch: list) -> str:
+        """EIN Aufruf fuer Pruefer/Berichtiger: frischer Kontext, ohne Werkzeuge.
+
+        Ohne langes Nachdenken: der Vergleich mit einem danebenliegenden Text
+        braucht es nicht, und die Antwort wartet darauf.
+        """
+        prov = copy.copy(self.provider)
+        if hasattr(prov, "denken_aus"):
+            prov.denken_aus = True
+        resp = await prov.generate_response(
+            model=self.current_model, system_prompt=system,
+            contents=[types.Content(role="user", parts=[types.Part.from_text(text=auftrag)])],
+            tools=[], reasoning_effort="off", temperature=0.0)
+        if resp is not None and resp.usage:
+            verbrauch.append(resp.usage)
+        return "".join(p.text for p in ((resp.parts if resp else None) or []) if p.text)
+
+    @staticmethod
+    def _beleg_material(verlauf: list, ab: int = 0) -> tuple[list, str, bool]:
+        """``(alle Texte, weiteres Material, enthaelt Bilder/PDF)`` aus dem Verlauf.
+
+        "Weiteres Material" ist, was nicht schon als Quelle DIESES Laufs (Eintraege
+        ab ``ab``) im Register steht: Gespraech und Ergebnisse anderer Werkzeuge.
+        """
+        alle, weiteres, binaer = [], [], False
+        for i, c in enumerate(verlauf or []):
+            for p in (getattr(c, "parts", None) or []):
+                if i >= ab and getattr(p, "inline_data", None) is not None:
+                    binaer = True
+                t = getattr(p, "text", None)
+                if t:
+                    alle.append(t)
+                    weiteres.append(t)
+                fr = getattr(p, "function_response", None)
+                if fr is not None:
+                    t = str((getattr(fr, "response", None) or {}).get("result") or "")
+                    alle.append(t)
+                    # Shell- und Dateiergebnisse sind nur manchmal eine Quelle
+                    # (Adresse/Pfad im Aufruf) – als Beleg gelten sie immer.
+                    art = _quellen.WERKZEUGE.get(fr.name, ("Web", False))[0]
+                    if i < ab or (fr.name != "knowledge_search" and art in ("Web", "Datei")):
+                        weiteres.append(t)
+        return alle, "\n\n".join(weiteres), binaer
+
+    async def _antwort_absichern(self, ws, text: str, frage: str, verlauf: list, ab: int,
+                                 system_prompt: str, hausregeln: str, verbrauch: list):
+        """Belegpruefung einer Endantwort (``quellen.absichern``) mit Anzeige."""
+        reg = _quellen.aktuell()
+        erg = _quellen.Ergebnis(text)
+        if reg is None or not reg.zu_pruefen():
+            return erg
+        alle, weiteres, binaer = self._beleg_material(verlauf, ab)
+        if binaer:
+            # Bild oder PDF hat das Modell selbst gesehen, der Pruefer sieht es
+            # nicht – er hielte jede Aussage daraus fuer erfunden.
+            _log("Belegpruefung uebersprungen: Bild-/PDF-Inhalt im Auftrag")
+            erg.ungeprueft = True
+            return erg
+        if ws is not None:
+            await self._send_status(ws, "🔎 Prüfe die Antwort gegen die Quellen …")
+
+        async def _melden(n: int):
+            if ws is not None:
+                await self._send_status(
+                    ws, f"🔎 {n} Aussage(n) ohne Beleg – berichtige die Antwort …")
+        _t0 = time.time()
+        erg = await _quellen.absichern(
+            text, frage, reg, [*alle, system_prompt, time.strftime("%d.%m.%Y %Y-%m-%d %H:%M")],
+            lambda s, a: self._pruefmodell(s, a, verbrauch),
+            kontext=(hausregeln + "\n\n" + weiteres).strip(), melden=_melden)
+        # Nur Zahlen ins Journal – nie Inhalte der Antwort.
+        _log(f"Belegpruefung: {len(reg.zu_pruefen())} Quelle(n), {erg.beanstandet} beanstandet, "
+             f"berichtigt={erg.berichtigt}, offen={len(erg.offen)}, "
+             f"ungeprueft={erg.ungeprueft}, {time.time() - _t0:.1f} s")
+        return erg
+
+    async def _headless_absichern(self, text: str, auftrag: str, verlauf: list,
+                                  system_prompt: str, hausregeln: str) -> str:
+        """Belegpruefung ohne Oberflaeche: berichtigt, haengt aber nichts an.
+
+        Maschinenlesbare Ausgaben (JSON, Marken, HTML) bleiben unberuehrt: ihr
+        Aufrufer zerlegt sie, und eine umformulierte Fassung waere fuer ihn kaputt.
+        Mehr als ``HEADLESS_FRIST_S`` gibt es nicht – einige Aufrufer haben selbst
+        eine Frist, und ihre Antwort darf nicht an der Pruefung verlorengehen.
+        """
+        if re.match(r"\s*[\[{<]", text) or re.search(r"```|<<<|===|\[\[", text):
+            return text
+        try:
+            inhalt = [types.Content(role="user", parts=self._headless_user_parts(auftrag)), *verlauf]
+            erg = await asyncio.wait_for(self._antwort_absichern(
+                None, text, auftrag, inhalt, 0, system_prompt, hausregeln, []),
+                _quellen.HEADLESS_FRIST_S)
+            text = erg.text
+        except Exception as e:  # noqa: BLE001 – auch Zeitablauf: dann die Antwort, wie sie ist
+            _log(f"Belegpruefung ohne Oberflaeche nicht moeglich: {type(e).__name__}")
+        reg = _quellen.aktuell()
+        return _quellen.ohne_marken(text) if reg is not None and reg.quellen else text
+
+    async def _antwort_abschliessen(self, ws, text: str, frage: str, verlauf: list, ab: int,
+                                    system_prompt: str, hausregeln: str, lang: str,
+                                    verbrauch: list) -> tuple[str, str, str]:
+        """``(anzeige, anhang, verlauf)`` einer Endantwort im Chat."""
+        reg = _quellen.aktuell()
+        if reg is None:
+            return text, "", text
+        erg = await self._antwort_absichern(ws, text, frage, verlauf, ab, system_prompt,
+                                            hausregeln, verbrauch)
+        return _quellen.abschluss(erg.text, reg, lang, offen=erg.offen,
+                                  ungeprueft=erg.ungeprueft, ohne_quellen=erg.ohne_quellen,
+                                  eigener_code=erg.eigener_code)
+
     async def _await_or_stop(self, coro):
         """Wartet auf ``coro``, bricht die Wartung aber SOFORT ab, sobald stop()
         gerufen wird (Stop-Button). So endet der Agent mitten im LLM-Call oder Tool,
@@ -7301,6 +7553,11 @@ KRITISCH – Ausfuehrungs-Regeln:
         t = self._ohne_tool_markup(text or "")
         if not t.strip():
             return ""
+        # Rohe Quellenmarken ([#3]) aus Zwischentexten – die Endantwort traegt an
+        # dieser Stelle schon ihre Anzeigefassung ([1]).
+        _reg = _quellen.aktuell()
+        if _reg is not None and _reg.quellen:
+            t = _quellen.ohne_marken(t)
         # Pentest F-02: woertlich wiedergegebene interne Anweisungen nie zeigen.
         # VOR allem anderen – der Ersatztext braucht keine weitere Aufbereitung.
         t = self._ohne_prompt_leck(t)
@@ -7491,9 +7748,7 @@ KRITISCH – Ausfuehrungs-Regeln:
         # Das Lookaround SCHUETZT CODEFENCES: ohne es matcht "``" in "```python"
         # und macht daraus "`python", also einen kaputten Codeblock.
         text = re.sub(r"(?<!`)`[ \t]*`(?!`)", "", text)
-        text = re.sub(r"\s+([.,;:])", r"\1", text)
-        text = re.sub(r"\b(unter|in|nach|als|hier|datei)\s*([.,;:])", r"\2", text, flags=re.IGNORECASE)
-        text = re.sub(r"[ \t]{2,}", " ", text)
+        text = _luecken_schliessen(text)
         # Bild-URLs zurueckholen. Nach dem Aufraeumen, damit keine der Regeln
         # oben sie noch zu fassen bekommt.
         if _bild_urls:

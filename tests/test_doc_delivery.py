@@ -143,6 +143,9 @@ def modul_konstanten() -> dict:
     import ast as _ast
     aus = {"re": re}
     for k in _ast.parse(QUELLE).body:
+        # Helfer auf Modulebene, den _clean_doc_refs ruft – der echte
+        if isinstance(k, _ast.FunctionDef) and k.name == "_luecken_schliessen":
+            exec(quell_ausschnitt.segment(QUELLE, k), aus)
         if not isinstance(k, _ast.Assign) or len(k.targets) != 1:
             continue
         ziel = getattr(k.targets[0], "id", "")

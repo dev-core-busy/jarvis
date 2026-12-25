@@ -311,6 +311,10 @@ class ConfluenceSearchTool(_Base):
 
 
 class ConfluenceGetPageTool(_Base):
+    # Eine Seite wird gelesen, um daraus zu antworten: mit der allgemeinen Grenze
+    # (5000 Zeichen) kam nur ihr Anfang an, den Rest ergaenzte das Modell selbst.
+    ergebnis_max = 40000
+
     @property
     def name(self): return "confluence_get_page"
 
@@ -344,6 +348,9 @@ class ConfluenceGetPageTool(_Base):
         # Titel wurde als HTTP-Fehler gelesen (ECHT 2026-11-13).
         teile = ["📄 %s (ID %s, Space %s) – Seite erfolgreich abgerufen." % (
             page.get("title", "?"), pid or "?", sp)]
+        link = c.link_for(page, page)
+        if link.startswith("http"):
+            teile.append("Link: " + link)
         if text:
             teile.append("Seiteninhalt (%d Zeichen):\n%s" % (len(text), text))
         else:

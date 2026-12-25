@@ -64,7 +64,7 @@ pruefe(AGENT.count("_answer_sent = True") >= 3,
 # 2026-08-12 geaendert (Selbstgespraech-Erkennung, intermediate=is_intermediate
 # or _nur_absicht) und der Test schlug an der Formatierung an, nicht am
 # Verhalten. Geprueft wird die ABSICHT.
-i_send = AGENT.find("await self._send_status(ws, _display, highlight=True")
+i_send = AGENT.find("await self._send_status(ws, _display + _anhang, highlight=True")
 pruefe(i_send > 0, "Endtext-Ausgabe gefunden")
 fenster = AGENT[i_send:i_send + 400]
 pruefe("intermediate=is_intermediate" in fenster,

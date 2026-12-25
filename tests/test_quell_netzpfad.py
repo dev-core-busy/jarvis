@@ -291,6 +291,9 @@ def _clean():
     baum = ast.parse(AGENT_QUELLE)
     umg = {"re": re}
     for k in baum.body:
+        # Helfer auf Modulebene, den _clean_doc_refs ruft – der echte
+        if isinstance(k, ast.FunctionDef) and k.name == "_luecken_schliessen":
+            exec(quell_ausschnitt.segment(AGENT_QUELLE, k), umg)
         if isinstance(k, ast.Assign) and len(k.targets) == 1:
             ziel = getattr(k.targets[0], "id", "")
             if ziel.startswith("_") and ziel.upper() == ziel:

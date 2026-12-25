@@ -140,6 +140,9 @@ def modul_konstanten() -> dict:
     import ast as _ast
     aus = {"re": re}
     for k in _ast.parse(QUELLE).body:
+        # Helfer auf Modulebene, den _clean_doc_refs ruft – der echte
+        if isinstance(k, _ast.FunctionDef) and k.name == "_luecken_schliessen":
+            exec(quell_ausschnitt.segment(QUELLE, k), aus)
         if not isinstance(k, _ast.Assign) or len(k.targets) != 1:
             continue
         ziel = getattr(k.targets[0], "id", "")
@@ -345,6 +348,11 @@ def teil2():
         if isinstance(arg, ast.Name) and arg.id in _KEIN_MODELLTEXT:
             continue  # begruendete Ausnahme, siehe _KEIN_MODELLTEXT
         geprueft += 1
+        # Die Quellenliste (backend/quellen.py) haengt HINTER der aufbereiteten
+        # Antwort: sie stammt vom Code und darf nicht durch _anzeigetext.
+        if (isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add)
+                and ast.unparse(arg.right) in ("_anhang", "_fertig[1]")):
+            arg = arg.left
         ok = (_ist_anzeigetext_aufruf(arg)
               or (isinstance(arg, ast.Name) and arg.id in aufbereitet))
         if not ok:
@@ -363,9 +371,11 @@ def teil2():
     check(q.count("self._anzeigetext(") >= 3,
           "mindestens drei Aufrufstellen (Regelweg, Kurz-Neuversuch, _try_final)",
           f"gefunden: {q.count('self._anzeigetext(')}")
-    check("_anzeigetext(retry_text" in q.replace(" ", "").replace("\n", ""),
+    # Beide Notpfade gehen seit 2026-12-25 vorher durch die Belegpruefung.
+    q0 = q.replace(" ", "").replace("\n", "")
+    check("ws,retry_text,task_text" in q0 and q0.count("_anzeigetext(_fertig[0]") == 2,
           "der Kurz-Prompt-Neuversuch ist verdrahtet")
-    check("_anzeigetext(_final_text" in q.replace(" ", "").replace("\n", ""),
+    check("ws,_final_text,task_text" in q0,
           "der _try_final-Pfad ist verdrahtet")
 
 
@@ -429,7 +439,9 @@ def teil3():
         def _mit_bildern(self, t):
             aufrufe.append("bilder"); return t + "\n\n![Bild](/api/generated/x.png)"
 
-    umg = {}
+    # Quellenmarken (2026-12-25): ausserhalb eines Laufs gibt es kein Register.
+    from types import SimpleNamespace
+    umg = {"_quellen": SimpleNamespace(aktuell=lambda: None)}
     exec(q, umg)
     Stub._anzeigetext = umg["_anzeigetext"]
     s = Stub()
@@ -667,7 +679,8 @@ def teil3b():
         def _mit_bildern(self, t):
             return (t + self.nachtrag) if self.nachtrag else t
 
-    umg = {}
+    from types import SimpleNamespace
+    umg = {"_quellen": SimpleNamespace(aktuell=lambda: None)}
     exec(q, umg)
     Stub._anzeigetext = umg["_anzeigetext"]
     s = Stub()

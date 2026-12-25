@@ -1602,6 +1602,10 @@ select option:hover {
 .dt-wahl-hinweis { font-size: 0.7rem; color: var(--text-secondary); font-style: italic; }
 .dt-wahl-hinweis[hidden] { display: none; }
 
+/* Schalter mit Beschriftung daneben ("Quellen immer angeben") */
+.chs-schalter { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--on-surface-strong); }
+.chs-schalter .toggle-switch { flex: 0 0 auto; }
+.chs-schalter label[for] { cursor: pointer; }
 .chs-kb-actions { display: flex; gap: 8px; margin-bottom: 8px; }
 .chs-kb-a {
     flex: 1 1 auto;

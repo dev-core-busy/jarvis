@@ -16,6 +16,7 @@ from pathlib import Path
 
 from backend.tools.base import BaseTool
 from backend.config import config
+from backend import quellen as _quellen
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 INDEX_CACHE_PATH = PROJECT_ROOT / "data" / "knowledge_index.json"
@@ -23,7 +24,7 @@ INDEX_CACHE_PATH = PROJECT_ROOT / "data" / "knowledge_index.json"
 # konfigurierten Ordner sind ihre Unterordner (Vorgabe 2026-09-13). Bis dahin
 # stand hier `data/knowledge`; das ist seit dem Umzug reine Infrastruktur
 # (pending/, .groups.json, WebDAV-Wurzel) und darf nicht mehr indiziert werden.
-from backend.rag_pfad import RAG_REL as RAG_BASIS_REL
+from backend.rag_pfad import RAG_REL as RAG_BASIS_REL, anzeige as _rag_pfad_anzeige
 DEFAULT_FOLDER = RAG_BASIS_REL
 # Groessenlimit je Datei. Von 50 auf 150 angehoben (2026-08-01), nachdem auf
 # ECHT ein 130-MB-PDF (KBV-Bewertungsmassstab) als einziger ECHTER Indexfehler
@@ -3305,8 +3306,80 @@ def _leser_auswahl(kb_groups, leser: str = ""):
     return auswahl, (isinstance(auswahl, list) and not auswahl)
 
 
+# Gesamttext der Fundstellen EINER Suche. Muss samt Kopfzeilen unter
+# ``KnowledgeTool.ergebnis_max`` bleiben, sonst schneidet der Agent die letzten
+# Fundstellen wieder ab.
+FUNDSTELLEN_MAX = 22000
+# Fuer so viele Dokumente wird der Text vor und hinter dem Treffer ergaenzt.
+NACHBAR_DOKUMENTE = 4
+
+
+def _zusammenfuegen(a: str, b: str) -> str:
+    """Zwei aufeinanderfolgende Chunks ohne ihre Ueberlappung (``_chunk_text``)."""
+    wa, wb = a.split(), b.split()
+    for n in range(min(len(wa), len(wb), 80), 4, -1):
+        if wa[-n:] == wb[:n]:
+            return a.rstrip() + " " + " ".join(wb[n:])
+    return a.rstrip() + "\n" + b.lstrip()
+
+
+def _fundstellen(results, vs) -> tuple[list[tuple[float, str, str]], list[str]]:
+    """Treffer je DOKUMENT zusammenfassen und um ihre Nachbarn ergaenzen.
+
+    Ein Chunk sind 200 Woerter: die Antwort beginnt darin oft und endet im
+    naechsten (Tabelle, Schrittfolge). Bis 2026-12-25 sah das Modell nur den
+    Ausschnitt und ergaenzte den Rest selbst. Die Rangfolge bleibt die der Suche.
+
+    Rueckgabe: ``([(bester Score, Datei, Text)], [Dateien ohne Text])`` – was nicht
+    mehr ins Budget passt, wird genannt statt still weggelassen.
+    """
+    je_datei: dict[str, list] = {}
+    for score, datei, chunk in results:
+        je_datei.setdefault(datei, []).append((score, chunk))
+    stellen, ausgelassen, platz = [], [], FUNDSTELLEN_MAX
+    # Erst reicht der Platz fuer jeden Treffer selbst, dann fuer Nachbarn.
+    bedarf = {d: sum(min(len(c), CHUNK_OUTPUT_LIMIT) for _s, c in tr)
+              for d, tr in je_datei.items()}
+    offen = sum(bedarf.values())
+    for rang, (datei, treffer) in enumerate(je_datei.items()):
+        offen -= bedarf[datei]
+        nackt = "\n[…]\n".join(c.strip()[:CHUNK_OUTPUT_LIMIT] for _s, c in treffer)
+        text = nackt
+        if rang < NACHBAR_DOKUMENTE and vs is not None:
+            try:
+                chunks, _mt = vs.chunks_fuer(datei)
+                idx = {i for _s, c in treffer for i, x in enumerate(chunks) if x == c}
+                if idx:
+                    nimm = sorted({j for i in idx for j in (i - 1, i, i + 1)
+                                   if 0 <= j < len(chunks)})
+                    teile, vorher = [], None
+                    for j in nimm:
+                        c = chunks[j].strip()[:CHUNK_OUTPUT_LIMIT]
+                        if vorher is not None and j == vorher + 1:
+                            teile[-1] = _zusammenfuegen(teile[-1], c)
+                        else:
+                            teile.append(c)
+                        vorher = j
+                    weit = "\n[…]\n".join(teile)
+                    if len(weit) <= platz - max(offen, 0):
+                        text = weit
+            except Exception as e:  # noqa: BLE001 – dann eben nur der Treffer
+                _log.warning(f"Nachbartext nicht ermittelt: {type(e).__name__}: {e}")
+        if len(text) > platz:
+            ausgelassen.append(datei)
+            continue
+        platz -= len(text)
+        stellen.append((max(s for s, _c in treffer), datei, text))
+    return stellen, ausgelassen
+
+
 class KnowledgeTool(BaseTool):
     """Durchsucht die lokale Knowledge Base (RAG)."""
+
+    # ⚠ Mit der allgemeinen Grenze von 5000 Zeichen kam beim Modell nur etwa ein
+    # Drittel der Fundstellen an (DEV 2026-12-25: Median 14.761 Zeichen je Suche,
+    # jede Suche mit Treffern war abgeschnitten).
+    ergebnis_max = FUNDSTELLEN_MAX + 8000
 
     @property
     def name(self) -> str:
@@ -3509,6 +3582,9 @@ class KnowledgeTool(BaseTool):
             else:
                 n_files = n_chunks = 0
             _grp = " in den gewählten Wissensgruppen" if kb_groups else ""
+            _reg = _quellen.aktuell()
+            if _reg is not None:
+                _reg.leer_gesucht += 1
             return f"🔍 Keine Treffer für '{query}'{_grp} ({n_files} Dateien, {n_chunks} Chunks)."
 
         output = f"🔍 {len(results)} Treffer für '{query}' ({search_mode}):\n\n"
@@ -3542,7 +3618,11 @@ class KnowledgeTool(BaseTool):
         for _s, _fn, _c in results:
             if _fn not in netz:
                 netz[_fn] = quell_anzeige(_fn)
-        if any(netz.values()):
+        # Setzt der Code die Quellenliste selbst (backend/quellen.py), waere die
+        # Bitte, den Pfad zu nennen, eine zweite, widersprechende Anweisung.
+        _reg = _quellen.aktuell()
+        _marken = _reg is not None and _reg.anzeigen
+        if any(netz.values()) and not _marken:
             output += (
                 "ℹ QUELLENANGABE: Nenne dem Benutzer als Quelle den NETZWERKPFAD, "
                 "der beim Treffer steht (\\\\Server\\Freigabe\\…) – nur den kann er "
@@ -3550,14 +3630,24 @@ class KnowledgeTool(BaseTool):
                 "Werkzeugaufrufe und gehört nicht in die Antwort.\n\n"
             )
 
-        for i, (score, filename, chunk) in enumerate(results, 1):
+        stellen, ausgelassen = await asyncio.to_thread(_fundstellen, results, vs)
+        if ausgelassen:
+            output += ("[Aus Platzgründen ohne Text: %s – bei Bedarf gezielter suchen.]\n\n"
+                       % ", ".join(netz.get(d) or d for d in ausgelassen))
+        for i, (score, filename, text) in enumerate(stellen, 1):
             _netz = netz.get(filename)
+            marke = str(i)
+            if _reg is not None:
+                nr = _reg.melden("Wissen", filename.replace("\\", "/").rsplit("/", 1)[-1], text,
+                                 ort=_netz or _rag_pfad_anzeige(filename),
+                                 url=_quellen.datei_url(filename))
+                marke = f"#{nr}" if _marken else marke
             if _netz:
-                output += f"--- [{i}] {_netz} (Relevanz: {score:.2f}) ---\n"
+                output += f"--- [{marke}] {_netz} (Relevanz: {score:.2f}) ---\n"
                 output += f"[Serverpfad nur für Werkzeuge: {filename}]\n"
             else:
-                output += f"--- [{i}] {filename} (Relevanz: {score:.2f}) ---\n"
-            output += chunk.strip()[:CHUNK_OUTPUT_LIMIT] + "\n\n"
+                output += f"--- [{marke}] {filename} (Relevanz: {score:.2f}) ---\n"
+            output += text + "\n\n"
 
         # Zusammenhaenge aus dem Wissensgraphen (nur mit Schalter "expansion"):
         # kurze Zeilen, die die Trefferdokumente verbinden – innerhalb der

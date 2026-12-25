@@ -9,7 +9,7 @@
     <title>Jarvis Chat</title>
     <link rel="stylesheet" href="/static/css/theme.css?v=98">
     <link rel="stylesheet" href="/static/css/update_widget.css?v=11">
-    <link rel="stylesheet" href="/static/css/chat.css?v=74">
+    <link rel="stylesheet" href="/static/css/chat.css?v=75">
     <link rel="stylesheet" href="/static/css/chat-bubbles.css?v=7">
     <link rel="stylesheet" href="/static/vendor/clippy/clippy.css?v=1">
     <link rel="stylesheet" href="/static/css/avatar.css?v=11">
@@ -402,6 +402,19 @@ sudo update-ca-certificates</code></pre>
                 <select id="chs-dt" class="chs-dt"></select>
             </details>
 
+            <details class="chs-sect" data-chs="quellen" open>
+                <summary class="chs-sect-title" data-i18n="chat.quellen_heading">Quellen immer angeben</summary>
+                <p class="chs-desc" data-i18n="chat.quellen_desc">Unter jeder Antwort, die auf der Wissensdatenbank oder einer anderen Quelle beruht, steht eine Liste der verwendeten Quellen zum Nachprüfen – mit Link und Textstelle. Ausgeschaltet entfällt nur die Liste: Antworten aus Quellen werden trotzdem auf Belege geprüft.</p>
+                <div class="chs-schalter">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="chs-quellen" checked aria-labelledby="chs-quellen-text">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <label for="chs-quellen" id="chs-quellen-text" data-i18n="chat.quellen_heading">Quellen immer angeben</label>
+                </div>
+                <div id="chs-quellen-hint" class="chs-hint is-warn" data-i18n="chat.quellen_load_failed" hidden>Die Einstellung konnte nicht geladen werden und bleibt beim Speichern unverändert.</div>
+            </details>
+
             <details class="chs-sect" data-chs="kb">
                 <summary class="chs-sect-title" data-i18n="chat.kbdef_heading">Wissensquellen für neue Chats</summary>
                 <p class="chs-desc" data-i18n="chat.kbdef_desc">Diese Wissensquellen sind in jedem NEUEN Chat vorausgewählt. In einem laufenden Chat änderst Du die Auswahl weiterhin unten in der Eingabeleiste unter „Wissensquellen“ – dort gilt sie nur für diesen einen Chat.</p>
@@ -491,13 +504,13 @@ sudo update-ca-certificates</code></pre>
 <script src="/static/js/cpubar.js?v=4"></script>
 <script src="/static/js/syspackages.js?v=33"></script>
 <script src="/static/js/sysload.js?v=13"></script>
-<script src="/static/js/i18n.js?v=671"></script>
-<script src="/static/js/i18n_fr.js?v=144"></script>
-<script src="/static/js/i18n_nl.js?v=128"></script>
+<script src="/static/js/i18n.js?v=672"></script>
+<script src="/static/js/i18n_fr.js?v=145"></script>
+<script src="/static/js/i18n_nl.js?v=129"></script>
 <script src="/static/js/tabfill.js?v=5"></script>
 <!-- Gemeinsame Chat-Helfer (escapeHtml, renderMarkdown, History, Edit-Workflow) -->
 <script src="/static/js/linkwarnung.js?v=1"></script>
-<script src="/static/js/chatlib.js?v=38"></script>
+<script src="/static/js/chatlib.js?v=39"></script>
 <script src="/static/js/issues.js?v=17"></script>
 <script src="/static/js/branding.js?v=33"></script>
 <script src="/static/js/security_incidents.js?v=61"></script>
@@ -515,7 +528,7 @@ sudo update-ca-certificates</code></pre>
 <script src="/static/js/anonym_rueckfrage.js?v=4"></script>
 <script src="/static/js/anonym_chat.js?v=2"></script>
 <script src="/static/js/denktiefe_chat.js?v=2"></script>
-<script src="/static/js/chat.js?v=149"></script>
+<script src="/static/js/chat.js?v=150"></script>
 <script src="/static/js/chat_vorlage.js?v=2"></script>
 <!-- Interaktive Charts (```chartjs) – Chart.js lokal gevendort (CSP: kein CDN) -->
 <script src="/static/js/vendor/chart.umd.min.js?v=1"></script>

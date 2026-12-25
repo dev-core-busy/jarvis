@@ -329,6 +329,34 @@ def save_session_denktiefe(user: str, sid: str, wert: str) -> str | None:
         _write_meta(sd, meta)
     return w
 
+
+# ─── Quellen immer angeben (2026-12-25) ──────────────────────────────────────
+#
+# data/chats/<user>/quellen.json – Vorgabe AN. Gelesen wird die Einstellung beim
+# Start jedes Laufs vom Server (agent._quellen_anzeigen); ein Client schickt sie
+# nicht mit. "Aus" nimmt nur die Anzeige weg, nicht die Belegpruefung.
+
+def get_quellen_immer(user: str) -> bool:
+    """Nur ein ausdruecklich gespeichertes ``false`` schaltet ab."""
+    try:
+        d = json.loads((_user_dir(user) / "quellen.json").read_text(encoding="utf-8"))
+        return not (isinstance(d, dict) and d.get("an") is False)
+    except Exception:  # noqa: BLE001 – fehlt oder unlesbar = Vorgabe
+        return True
+
+
+def save_quellen_immer(user: str, an: bool) -> bool:
+    """Speichern; die Vorgabe (an) entfernt die Datei. ``OSError`` geht nach oben."""
+    ud = _user_dir(user)
+    p = ud / "quellen.json"
+    with _LOCK:
+        if an:
+            p.unlink(missing_ok=True)
+        else:
+            ud.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps({"an": False}), encoding="utf-8")
+    return bool(an)
+
 # ─── Metadaten / Sitzungsverwaltung ──────────────────────────────────────────
 
 def _read_meta(sd: Path) -> dict | None:

@@ -211,6 +211,8 @@ ENGSTELLEN = [
     # Dauerhafte Ablagen aus Modell-Auszuegen von Fremdtext (2026-12-09)
     ("backend/learning.py", "_sanitize_learned"),
     ("backend/loesungsarchiv.py", "_geheim"),
+    # Quellen-Register des Laufs: Fundstellen im Chat, Text fuer den Pruefer (2026-12-25)
+    ("backend/quellen.py", "_geschwaerzt"),
 ]
 # Beide WebSocket-Endpunkte haengen die Schwaerzung ein
 WS_ENDPUNKTE = ("websocket_endpoint", "userchat_ws")

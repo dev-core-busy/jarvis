@@ -13937,6 +13937,39 @@ async def chat_denktiefe_save(request: Request, user: str = Depends(require_auth
     return JSONResponse({"ok": True, "wert": gespeichert})
 
 
+@app.get("/api/chat/quellen")
+async def chat_quellen_get(user: str = Depends(require_auth)):
+    """Einstellung "Quellen immer angeben" des Benutzers (Vorgabe: an)."""
+    from backend import chat_sessions as cs
+    return JSONResponse({"ok": True, "an": cs.get_quellen_immer(user)})
+
+
+@app.put("/api/chat/quellen")
+async def chat_quellen_save(request: Request, user: str = Depends(require_auth)):
+    """Einstellung "Quellen immer angeben" speichern (nur echtes true/false).
+
+    Der Benutzer kommt AUSSCHLIESSLICH aus der Anmeldung, nie aus dem Rumpf.
+    """
+    from backend import chat_sessions as cs
+    an = None
+    try:
+        body = await request.json()
+        if isinstance(body, dict):
+            an = body.get("an")
+    except Exception:  # noqa: BLE001
+        pass
+    if not isinstance(an, bool):
+        return JSONResponse({"ok": False, "error": "Ungültiger Wert für die Quellenangabe."},
+                            status_code=400)
+    try:
+        gespeichert = cs.save_quellen_immer(user, an)
+    except OSError as e:
+        print(f"[Quellen] Einstellung fuer {user!r} nicht gespeichert: {e}", flush=True)
+        return JSONResponse({"ok": False, "error": "Die Quellenangabe konnte nicht gespeichert werden."},
+                            status_code=500)
+    return JSONResponse({"ok": True, "an": gespeichert})
+
+
 @app.get("/api/chat/sessions")
 async def chat_sessions_list(user: str = Depends(require_auth)):
     """Alle Chat-Sitzungen des Benutzers (neueste zuerst).
@@ -26464,16 +26497,20 @@ async def _support_ai_summary(query: str, blocks: list, system_prompt: str, line
                     "knowledge/Confluence pages) for the query were ALREADY found and "
                     "are listed below. In at most %d sentences, give a helpful overview: "
                     "what the results are about, which topics/cases are relevant. Refer "
-                    "concretely to the listed content. There ARE results — do NOT claim "
-                    "that no information is available. Reply in English, readable prose "
+                    "concretely to the listed content and state ONLY what it says: no "
+                    "knowledge of your own, no assumptions, numbers, versions and names "
+                    "exactly as given. If the results do not answer the query, say so and "
+                    "name what they cover instead. Reply in English, readable prose "
                     "(no JSON)." % lines)
         else:
             base = ("Du bist ein Support-Assistent. Zu der Anfrage wurden bereits passende "
                     "Treffer (Tickets, Wissens-/Confluence-Seiten) gefunden – sie stehen "
                     "unten. Gib in hoechstens %d Saetzen einen hilfreichen Ueberblick: "
                     "worum es in den Treffern geht und welche Themen/Vorgaenge relevant "
-                    "sind. Beziehe dich konkret auf die gelisteten Inhalte. Es liegen "
-                    "Treffer vor – behaupte NICHT, es gaebe keine Informationen. Antworte "
+                    "sind. Beziehe dich konkret auf die gelisteten Inhalte und sage NUR, was "
+                    "dort steht: kein eigenes Wissen, keine Vermutungen, Zahlen, Versionen und "
+                    "Namen woertlich. Beantworten die Treffer die Anfrage nicht, sage das und "
+                    "nenne, wovon sie stattdessen handeln. Antworte "
                     "in der Sprache der Anfrage, in lesbarem Fliesstext (kein JSON)." % lines)
         sysp = ((system_prompt.strip() + "\n\n") if system_prompt.strip() else "") + base
         # Fuer die KI-Zusammenfassung wenn vorhanden den (gekappten) Volltext nutzen

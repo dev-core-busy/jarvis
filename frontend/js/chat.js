@@ -3269,7 +3269,7 @@
     // Einmal-Einstellung. Gemerkt wird die Wahl des Benutzers, sonst muesste er
     // sie bei jedem Oeffnen neu treffen.
     const _CHS_OFFEN_KEY = 'jarvis_chat_settings_open';
-    const _CHS_VORGABE = { preprompt: true, denktiefe: true, kb: false };
+    const _CHS_VORGABE = { preprompt: true, denktiefe: true, quellen: true, kb: false };
 
     function _chsOffenLesen() {
         // Fail-safe: ohne (oder mit kaputtem) gespeicherten Wert gelten die
@@ -3337,6 +3337,7 @@
                 if (d && d.ok && ta) ta.value = d.preprompt || '';
             } catch (e) {}
             await _dtVorgabeZeichnen();
+            await _quellenZeichnen();
             await _kbDefZeichnen();
             await _sqlDefZeichnen();
         } finally {
@@ -3371,6 +3372,28 @@
                 _dtGeladen = true;
             }
         } catch (e) { /* Feld bleibt gesperrt */ }
+    }
+
+    // "Quellen immer angeben". Wie bei der Denktiefe: ein Ladefehler sperrt den
+    // Schalter, sonst schriebe ein Speichern die Vorgabe ueber ein "Aus".
+    let _quellenGeladen = false;
+    async function _quellenZeichnen() {
+        const cb = $('chs-quellen');
+        const hint = $('chs-quellen-hint');
+        _quellenGeladen = false;
+        if (!cb) return;
+        cb.checked = true;
+        cb.disabled = true;
+        try {
+            const r = await fetch('/api/chat/quellen', { headers: _csHeaders() });
+            const d = await r.json();
+            if (d && d.ok && typeof d.an === 'boolean') {
+                cb.checked = d.an;
+                cb.disabled = false;
+                _quellenGeladen = true;
+            }
+        } catch (e) { /* Schalter bleibt gesperrt */ }
+        if (hint) hint.hidden = _quellenGeladen;
     }
 
     // Gruppenliste + Vorauswahl in den Dialog zeichnen.
@@ -3534,6 +3557,19 @@
                         if (window.JarvisDenktiefe) window.JarvisDenktiefe.vorgabeSetzen(d.wert || '');
                     } else fehler.push(window.t('dt.heading'));
                 } catch (e) { fehler.push(window.t('dt.heading')); }
+            }
+            // (1c) Quellen immer angeben – NUR wenn der Stand geladen war
+            const qCb = $('chs-quellen');
+            if (qCb && _quellenGeladen) {
+                try {
+                    const r = await fetch('/api/chat/quellen', {
+                        method: 'PUT',
+                        headers: _csHeaders({ 'Content-Type': 'application/json' }),
+                        body: JSON.stringify({ an: qCb.checked })
+                    });
+                    const d = await r.json();
+                    if (!d || !d.ok) fehler.push(window.t('chat.quellen_heading'));
+                } catch (e) { fehler.push(window.t('chat.quellen_heading')); }
             }
             // (2) Wissensquellen-Vorauswahl – NUR wenn die Liste wirklich vorlag
             const box = $('chs-kb-list');

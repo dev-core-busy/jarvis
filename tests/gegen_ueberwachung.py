@@ -47,6 +47,8 @@ GEAR_JS = REPO / "tests" / "test_gear_badge_ui.js"
 PROBEN = [
     # ── Auswertung ──
     # Einheiten von systemd-run (ECHT 14.12.2026, SentinelOne-Selbstneustart)
+    ("Einheit: neuer Name des Agenten unbekannt", "ue", 'r"sentinel-agent-task-[0-9a-f]{8}', 'r"sentinel-aufgabe-[0-9a-f]{8}', 1),
+    ("Einheit: jeder Name mit dem Praefix zaehlt", "ue", "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", ".*", 1),
     ("Einheit: abgewiesener Versuch gilt als Neustart", "ue",
      'and 0 < e.get("gestartet", 0) < agent.get("aktiv_seit", 0))', ")", 1),
     ("Einheit: stehender Agent gilt als Neustart", "ue", ' and agent.get("aktiv")\n', "\n", 1),

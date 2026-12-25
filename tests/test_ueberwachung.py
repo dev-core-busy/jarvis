@@ -513,6 +513,30 @@ for argv, soll in ((["/usr/bin/apt-get", "update"], "apt-get update"),
     ist = ue.befehl_kurz(argv)
     pruefe(ist == soll, "Befehl gekuerzt: %s -> %r" % (argv, ist))
 
+# Ab Agent 26.3 heisst dieselbe Einheit anders (ECHT 25.12.2026). Gemessen wird der ganze
+# Weg ueber den Sammler: dort entscheidet der Name, ob ueberhaupt nachgefragt wird.
+AU = "sentinel-agent-task-01234567-89ab-cdef-0123-456789abcdef.service"
+
+
+def gesammelt(unit, seit=2000):
+    echt = ue._befehl
+    ue._befehl = lambda argv, timeout=30: (0, schau(unit, S1) + "\n" + agent(seit=seit))
+    try:
+        e = ue._einheiten([unit])
+    finally:
+        ue._befehl = echt
+    return ue.auswerten(eingabe(fehlgeschlagen=[unit], einheiten=e), {}, KONF, JETZT)
+
+
+for unit in (LU, AU):
+    s, m = gesammelt(unit)
+    pruefe(ids(s) == {"agent_neustart": "info"} and not m, "%s: Neustart des Agenten ist ein Hinweis (%s)" % (unit, ids(s)))
+    s, m = gesammelt(unit, seit=500)
+    pruefe(ids(s) == {"failed": "warnung"} and any("(sentinelctl control restart …)" in t for _, t in m)
+           and GEHEIM not in json.dumps([s, m]), "%s: abgewiesener Versuch bleibt Warnung mit Befehl (%s)" % (unit, m))
+s, m = gesammelt("sentinel-agent-task-x.service")
+pruefe(ids(s) == {"failed": "warnung"}, "nur die genaue Namensform zaehlt")
+
 # Der Sammler fragt nur bei systemd-run-Namen nach, und immer auch den Agenten
 _echt, aufrufe = ue._befehl, []
 ue._befehl = lambda argv, timeout=30: (aufrufe.append(argv), (0, schau(LU, S1) + "\n" + agent()))[1]

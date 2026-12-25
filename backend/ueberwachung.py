@@ -8,7 +8,8 @@ WAS GEPRUEFT WIRD (alle 5 Minuten, jarvis-ueberwachung.timer, als root)
   ``systemd-run`` heisst nur ``run-p231003-i231303`` – dort steht der Befehl
   dabei, OHNE Argumente (``befehl_kurz``). Hat SentinelOne sich selbst neu
   gestartet (Speichergrenze) und laeuft wieder, ist es ein Hinweis
-  (``agent_neu_gestartet``, ECHT 2026-12-14).
+  (``agent_neu_gestartet``, ECHT 2026-12-14); ab Fassung 26.3 heisst seine
+  Einheit ``sentinel-agent-task-<uuid>`` (``_LAUF_NAME``).
 * Freier Platz auf ``/`` und ``/var/log`` (je Dateisystem einmal): unter
   ``PLATZ_WARNUNG`` % eine Warnung, unter ``PLATZ_ALARM`` % ein Alarm.
 * Ablauf des Server-Zertifikats: hoechstens 30 Tage = Warnung, hoechstens
@@ -165,8 +166,11 @@ VORGABE = {
     "SANDBOX_PRAEFIX": "jarvis_sandbox",
 }
 
-# Von systemd-run vergebene Namen (ohne --unit): sie sagen nichts ueber den Vorgang
-_LAUF_NAME = re.compile(r"run-(?:p\d+-i\d+|u\d+|r[0-9a-f]{8,32})\.(?:service|scope)")
+# Namen kurzlebiger Einheiten, die nichts ueber den Vorgang sagen: von systemd-run
+# vergeben (ohne --unit) oder vom SentinelOne-Agenten ab 26.3 (vorher nahm er die
+# von systemd-run; ECHT 2026-12-25: sein Selbstneustart kam dadurch als Warnung).
+_LAUF_NAME = re.compile(r"(?:run-(?:p\d+-i\d+|u\d+|r[0-9a-f]{8,32})|"
+                        r"sentinel-agent-task-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(?:service|scope)")
 AGENT_UNIT = "sentinelone.service"
 AGENT_BEFEHL = "/opt/sentinelone/bin/sentinelctl"
 _WORT = re.compile(r"[a-z][a-z\-]{1,19}")

@@ -247,7 +247,7 @@ jobs:
           path: ${{ runner.temp }}/waechter-cache
           key: waechter-cache-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5 (Commit gepinnt, Code-Review 2026-10-18)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2 (Commit gepinnt, Node 24, 2026-12-25)
         if: always()
         with:
           name: sbom-python
@@ -276,7 +276,7 @@ jobs:
       - name: SBOM (CycloneDX)
         if: always()
         run: npx --yes @cyclonedx/cyclonedx-npm@4 --omit dev --output-format JSON --output-file ../../sbom-whatsapp-bridge.cdx.json
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5 (Commit gepinnt, Code-Review 2026-10-18)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2 (Commit gepinnt, Node 24, 2026-12-25)
         if: always()
         with:
           name: sbom-whatsapp-bridge
@@ -368,7 +368,7 @@ jobs:
           CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc \
             "$(go env GOPATH)/bin/cyclonedx-gomod" app -json -std -licenses=false \
             -output ../sbom-go.cdx.json -main .
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5 (Commit gepinnt, Code-Review 2026-10-18)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2 (Commit gepinnt, Node 24, 2026-12-25)
         if: always()
         with:
           name: sbom-go
@@ -430,7 +430,7 @@ jobs:
             sleep $((versuch * 20))
             auffrischen="--refresh-dependencies"
           done
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5 (Commit gepinnt, Code-Review 2026-10-18)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2 (Commit gepinnt, Node 24, 2026-12-25)
         if: always()
         with:
           name: sbom-android

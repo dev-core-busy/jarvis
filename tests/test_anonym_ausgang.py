@@ -100,6 +100,8 @@ class _Helfer:
     gliner_fehler = None
     # Wort -> in wie vielen der Pruefsaetze die Zusatzstufe es fuer eine Person haelt
     saetze: dict = {}
+    # Was Presidio faelschlich fuer eine Person haelt – ueberall, auch in den Pruefsaetzen
+    fehlgriffe: tuple = ()
 
     async def anfrage(self, auftrag, frist=None):
         if self.fehler:
@@ -109,11 +111,12 @@ class _Helfer:
                 raise self.gliner_fehler
             return {"ok": True, "treffer": [
                 [{"start": t.index(w), "end": t.index(w) + len(w), "label": "person", "score": 0.6}
-                 for w, n in self.saetze.items() for s in AUS.PRUEFSAETZE[:n] if t == s.format(w)]
+                 for w, n in {**dict.fromkeys((*NAMEN, "Dora Klein"), 6), **self.saetze}.items()
+                 for s in AUS.PRUEFSAETZE[:n] if t == s.format(w)]
                 for t in auftrag["texte"]]}
         return {"ok": True, "treffer": [
             [{"start": m.start(), "end": m.end(), "typ": "PERSON", "score": 0.85}
-             for n in NAMEN for m in re.finditer(re.escape(n), t)] for t in auftrag["texte"]]}
+             for n in (*NAMEN, *self.fehlgriffe) for m in re.finditer(re.escape(n), t)] for t in auftrag["texte"]]}
 
 
 HELFER = _Helfer()
@@ -1036,6 +1039,13 @@ _BLEIBT = ("KRAUSE", "Krause2", "ULF", "Ng", "NG", "Frau BSG", "K24 Muster", "An
            "https://portal.beispiel.de/Erika.Musterfrau")
 _f = [w for w in _BLEIBT if not als_person("Wert %s im Befund" % w, w)]
 check(_f == [], "Positivkontrolle: was ein Name sein kann, bleibt eine Person", _f)
+_ROLLE = ("Ich", "Benutzer", "Vorname des Patienten", "Nachname des Patienten", "NAME", "Login-User", "**Absender**",
+          "Benutzername", "Patientinnen und Patienten")
+_f = [w for w in _ROLLE if als_person("Wert %s im Befund" % w, w)]
+check(_f == [], "Feld- und Rollenbezeichnungen sind keine Person", _f)
+_BLEIBT = ("Benutzer Krause", "Patient Yilmaz", "Name: Vogt", "Mitarbeiterin Unruh")
+_f = [w for w in _BLEIBT if not als_person("Wert %s im Befund" % w, w)]
+check(_f == [], "Positivkontrolle: ein Name neben der Bezeichnung bleibt eine Person", _f)
 _t = A.Tresor()
 _t.platzhalter("K24 Muster", "PERSON")
 check(_t.maskieren("K24 und Muster", []).startswith("K24 und «"), "Kuerzel in einem laengeren Fund zaehlt nicht allein",
@@ -1046,11 +1056,12 @@ GM.bereit = lambda name: Path("/nirgends")
 FACH = {"an": "a@beispiel.de", "betreff": "Laborwerte", "text": "Glucose im Serum falsch zugeordnet, K24 betroffen"}
 
 
-def fach(verborgen=("Dora Klein", "Glucose", "K24 Muster"), treffer=3, args=None, kanal=True, **kw):
+def fach(verborgen=("Dora Klein", "Glucose", "K24 Muster"), treffer=3, args=None, kanal=True, saetze=None,
+         werkzeug="email_senden", feld="text", **kw):
     """Mail nach einer Analyse, in der ``verborgen`` als Person galt. Rueckgabe:
     (Karte mit Wahl?, was hinausgeht)."""
     A._ERKANNT.clear()
-    HELFER.saetze = {"Glucose": treffer, "Kurz": treffer}
+    HELFER.saetze = saetze or {"Glucose": treffer, "Kurz": treffer}
     k = Kanal(ausblenden=True)
     a = dict(args or FACH)
     ex = dict(a)
@@ -1061,13 +1072,13 @@ def fach(verborgen=("Dora Klein", "Glucose", "K24 Muster"), treffer=3, args=None
                 lf.tresor.platzhalter(w, "PERSON")
             m = wirkung.auftrag_cv.set(wirkung.Auftrag("probe", True))
             try:
-                return await wirkung.freigabe("email_senden", a, wirkung.AUSSEN, ex)
+                return await wirkung.freigabe(werkzeug, a, wirkung.AUSSEN, ex)
             finally:
                 wirkung.auftrag_cv.reset(m)
     r = lauf(tun())
     if r is not None:
         abbruch(f"Mail nicht freigegeben: {r}")
-    return bool(k.karten) and "datenschutz" in k.karten[0], ex["text"]
+    return bool(k.karten) and "datenschutz" in k.karten[0], ex[feld]
 
 
 skill(gliner=True)
@@ -1080,10 +1091,66 @@ check(wahl and "Glucose" in t_ and "Klein" not in t_ and "Schulz" not in t_,
       "echte Namen daneben: Frage bleibt, das Fachwort wird nicht ersetzt", (wahl, t_))
 wahl, t_ = fach(("Frau Kurz", "Kurz"), 0, {**FACH, "text": "Kurz ruft an"})
 check(wahl and "Kurz" not in t_, "Teil eines mehrteiligen Namens: ohne Gegenpruefung ein Name", (wahl, t_))
-NAMEN += ("Ofen",)
-wahl, t_ = fach(("Ofen",), 0, {**FACH, "text": "Ofen ruft an"})
-check(wahl and "Ofen" not in t_, "in der Mail selbst erkannt: bleibt ein Name", (wahl, t_))
-NAMEN = NAMEN[:3]
+
+# Zweite Meldung am selben Tag: mehrteilige Fehlgriffe und solche in der Mail SELBST.
+ORTE = "K23/K16 Neudorf, Altstadt"
+
+
+def text(t):
+    return {**FACH, "text": t}
+
+
+wahl, t_ = fach(("Dora Klein", ORTE), args=text(f"Betrifft {ORTE}."), saetze={ORTE: 2})
+check(not wahl and ORTE in t_, "gemerkte Ortsliste besteht nicht: keine Frage", (wahl, t_))
+wahl, t_ = fach(("Dora Klein", ORTE), args=text("Betrifft nur Neudorf."), saetze={ORTE: 2})
+check(not wahl and "Neudorf" in t_, "auch ihre Teile gelten dann nicht als Name", (wahl, t_))
+wahl, t_ = fach(("Dora Klein", ORTE), args=text(f"Betrifft {ORTE}."), saetze={ORTE: 3})
+check(wahl and "Neudorf" not in t_, "mehrteilig ab drei Treffern: bleibt ein Name", (wahl, t_))
+HELFER.fehlgriffe = ("Stornierte Fall-ID", "Becher", "Anna Becher")
+_FALL = text("Die Stornierte Fall-ID fehlt.")
+wahl, t_ = fach(args=_FALL, saetze={"Stornierte Fall-ID": 1})
+check(not wahl and "Stornierte Fall-ID" in t_, "Fehlgriff in der Mail selbst: keine Frage, Presidio zaehlt im Pruefsatz nicht",
+      (wahl, t_))
+wahl, t_ = fach(args=_FALL, saetze={"Stornierte Fall-ID": 3})
+check(wahl and "Stornierte" not in t_, "besteht er: Frage bleibt", (wahl, t_))
+_satz = AUS.PRUEFSAETZE[0].format("Stornierte Fall-ID")
+wahl, t_ = fach(args=_FALL, saetze={"Stornierte Fall-ID": 0})
+check(not wahl and lauf(A.erkennen([_satz], dict(A.einstellungen(), kategorien=["person"]), A.Tresor()))[A._schluessel(_satz)],
+      "das Ergebnis eines Pruefsatzes gilt nicht fuer die gewoehnliche Erkennung")
+_B = text("Laut Becher ist alles gut.")
+wahl, t_ = fach(args=_B, saetze={"Becher": 1})
+check(not wahl and "Becher" in t_, "einzelnes Wort aus der Mail mit einem Treffer: kein Name", (wahl, t_))
+wahl, t_ = fach(args=_B, saetze={"Becher": 2})
+check(wahl and "Becher" not in t_, "einzelnes Wort aus der Mail ab zwei Treffern: Name", (wahl, t_))
+wahl, t_ = fach(args=text("Bitte an Frau Becher geben."), saetze={"Becher": 0})
+check(wahl and "Becher" not in t_, "Anrede davor: bleibt ein Name", (wahl, t_))
+wahl, t_ = fach(args=text("Laut Anna Becher ist alles gut."), saetze={"Anna Becher": 0, "Becher": 0})
+check(wahl and "Becher" not in t_, "bekannter Vorname: bleibt ein Name", (wahl, t_))
+_J = {"key": "PRJA-1", "body": "Die Stornierte Fall-ID fehlt."}
+wahl, t_ = fach(args=_J, saetze={"Stornierte Fall-ID": 1}, werkzeug="jira_add_comment", feld="body")
+check(not wahl and t_ == _J["body"], "Jira: dieselbe Regel", (wahl, t_))
+wahl, t_ = fach(args={**_J, "body": "Stornierte Fall-ID, laut Anna Schulz"}, saetze={"Stornierte Fall-ID": 1},
+                werkzeug="jira_add_comment", feld="body")
+check(wahl and "Schulz" not in t_ and "Stornierte Fall-ID" in t_, "Jira: echter Name wird ersetzt, der Fehlgriff nicht",
+      (wahl, t_))
+A._ERKANNT.clear()
+HELFER.saetze = {"Stornierte Fall-ID": 1, "Becher": 0}
+_g = [["Stornierte Fall-ID fehlt"]]
+e = lauf(EX.verlauf_schuetzen(_g, [""], "", "test", True))
+check(e["modus"] == "frage" and not e["arten"], "Chat-PDF: dieselbe Regel", e)
+e = lauf(EX.verlauf_schuetzen([["Becher"], ["Laut Becher gut"]], ["Name", ""], "", "test", True))
+check(e["gruppen"] and "Becher" not in str(e["gruppen"]), "Spaltenkopf Name belegt den Namen", e)
+skill(gliner=True, pflicht=True)
+A._ERKANNT.clear()
+e = lauf(EX.verlauf_schuetzen(_g, [""], "", "test", True))
+check(e["arten"], "Chat-PDF, vorgeschrieben: im Zweifel ersetzt", e)
+skill(gliner=True)
+A._ERKANNT.clear()
+k = Kanal()
+(h, inhalt), = liefern(inhalt=b"Stornierte Fall-ID fehlt", kanal=k.k)
+check(h.freigegeben and b"Stornierte" in inhalt and not k.karten, "erzeugte Datei: Fehlgriff darin, keine Frage",
+      (inhalt, k.karten))
+HELFER.fehlgriffe = ()
 HELFER.gliner_fehler = RuntimeError("weg")
 wahl, t_ = fach()
 check(wahl and "Glucose" not in t_, "Zusatzstufe faellt aus: nichts wird vergessen", (wahl, t_))
@@ -1103,8 +1170,10 @@ k = Kanal()
 (h, inhalt), = liefern(inhalt=b"Glucose fehlt im Befund", kanal=k.k, verborgen="Glucose")
 check(h.freigegeben and b"Glucose" in inhalt and not k.karten, "erzeugte Datei: dieselbe Regel", (inhalt, k.karten))
 _t = AUS.AusgangsTresor(behalten=lambda *_a: False)
+_t.vormerken("K24 Muster", "PERSON")
+check(not _t._bekannte("K24 hier") and _t._bekannte("Muster hier"), "Ausgang: Kuerzel in einem Namen zaehlt nicht allein")
 _t.vormerken("Ofen", "PERSON")
-_t.vergessen("Ofen")
+_t.vergessen({"Ofen"})
 _weg = not _t._bekannte("Ofen hier")
 _t.platzhalter("Ofen", "PERSON")
 check(_weg and _t._bekannte("Ofen hier"), "vergessen, dann in der Mail selbst erkannt: gilt wieder ueberall")
@@ -1116,8 +1185,8 @@ async def _deckel():
         t = AUS.AusgangsTresor(behalten=lambda *_a: False)
         for w in _zu_viele:
             t.vormerken(w, "PERSON")
-        t.einzeln = set(_zu_viele)
-        await AUS.fehlgriffe_vergessen(t, [" ".join(_zu_viele)])
+        t.gemerkt = set(_zu_viele)
+        await AUS.fehlgriffe_vergessen(t, {" ".join(_zu_viele): []})
         return len(t._bekannte(" ".join(_zu_viele)))
 check(lauf(_deckel()) == 3, "Obergrenze der Gegenpruefung: der Rest bleibt Name")
 A._ERKANNT.clear()

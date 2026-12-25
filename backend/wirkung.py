@@ -996,13 +996,13 @@ async def datenschutz_pruefen(name: str, args: dict) -> dict | None:
     if not ziel:
         return None
     try:
-        from backend import anonymisierer
+        from backend import anonym_ausgang, anonymisierer
         if not anonymisierer.ziel_rueckfrage(ziel):
             return None
         teil = _anonym_teil(name, args)
         if not teil:
             return None
-        arten = await anonymisierer.pruefen(teil)
+        _neu, arten = await anonym_ausgang.ersetzen(anonym_ausgang.AusgangsTresor(), teil)
         return arten or None
     except Exception as e:  # noqa: BLE001
         print(f"[H9] Datenschutz-Pruefung fuer {name} fehlgeschlagen: {type(e).__name__}: {e}",
@@ -1026,7 +1026,8 @@ async def _ausblenden(name: str, exec_args: dict) -> dict:
     if email:
         neu, _arten = await anonym_ausgang.text_schuetzen(teil, _empfaenger(exec_args))
     else:
-        neu = await anonymisierer.einweg(teil, streng=anonymisierer.einstellungen()["pflicht"])
+        neu, _arten = await anonym_ausgang.ersetzen(anonym_ausgang.AusgangsTresor(), teil,
+                                                    streng=anonymisierer.einstellungen()["pflicht"])
     exec_args.update(neu)
     return neu
 

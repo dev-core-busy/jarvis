@@ -448,7 +448,8 @@ def _abdruck(cfg: dict) -> str:
              "gliner": bool(cfg.get("gliner")),
              "gliner_modell": str(cfg.get("gliner_modell") or "") if cfg.get("gliner") else "",
              "llm": bool(cfg.get("llm_nachpruefung")),
-             "namen": cfg.get("namen_erkennung", True) is not False}
+             "namen": cfg.get("namen_erkennung", True) is not False,
+             "nur_zusatz": bool(cfg.get("nur_zusatzstufe"))}
     return hashlib.sha256(json.dumps(teile, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -467,6 +468,17 @@ _FELDWERTE = frozenset("""
 middle medium highest lowest critical trivial urgent blocker rejected reopened resolved
 pending backlog task sub-task subtask zurückgestellt
 """.split())
+# Feld- und Rollenbezeichnungen. WARUM (ECHT 2026-12-25, an 13 Gespraechen gemessen): die
+# Zusatzstufe las in fast jeder laengeren Antwort "Benutzer", "Vorname des Patienten" oder
+# "Ich" als Person. Nur Woerter, die kein gaengiger Nachname sind.
+_ROLLENWORTE = frozenset("""
+ich du sie wir ihr name namen vorname vornamen nachname nachnamen benutzer benutzers benutzerin
+benutzerinnen benutzername benutzernamen user username filename anwender anwenders anwenderin
+anwenderinnen absender absenders empfänger empfängers anrede anreden patient patienten patientin
+patientinnen login agent agenten mitarbeiter mitarbeiters mitarbeiterin mitarbeiterinnen
+ansprechpartner ansprechpartners ansprechpartnerin
+""".split())
+_ARTIKEL = frozenset("der die das des dem den und oder".split())
 # "Link" ist auch ein Nachname: kein Name nur als Beschriftung ("**Link:** https…").
 _BESCHRIFTUNG_RE = re.compile(r"[*_]{0,2}:[*_]{0,2}\s{0,3}(?:https?://|\[)")
 
@@ -499,6 +511,9 @@ def _ist_feldangabe(text: str, start: int, ende: int) -> bool:
     if _TICKETNUMMER_RE.fullmatch(roh) or _TICKETADRESSE_RE.fullmatch(roh):
         return True
     if roh and all(ist_kuerzel(w) for w in roh.split()):
+        return True
+    worte = [w for w in re.findall(r"\w+", roh.casefold()) if w not in _ARTIKEL]
+    if worte and all(w in _ROLLENWORTE for w in worte):
         return True
     wort = roh.casefold()
     return wort in _FELDWERTE or (wort == "link" and _BESCHRIFTUNG_RE.match(text, ende) is not None)
@@ -630,14 +645,19 @@ async def erkennen(texte: list, cfg: dict, tresor: Tresor) -> dict:
     if neu:
         # Nicht auf der Ereignisschleife (P4): die Muster sind linear, der Auftragstext
         # aber ungedeckelt, und jede Folgenachricht prueft den Verlauf erneut.
-        funde = await asyncio.to_thread(lambda: {t: regeln.finden(t, kats) for t in neu})
+        # ``nur_zusatzstufe``: allein GLiNER (Pruefsaetze, ``anonym_ausgang``).
+        nur_zusatz = bool(cfg.get("nur_zusatzstufe"))
+        funde = await asyncio.to_thread(lambda: {t: [] if nur_zusatz else regeln.finden(t, kats) for t in neu})
 
         # ``namen_erkennung=False``: nur Regeln (fester Prompt-Anfang, s. _vertraut).
         if mit_namen:
             try:
-                antw = await _helfer().anfrage({"op": "pii", "texte": neu, "arten": ["PERSON"]},
-                                               frist=HELFER_FRIST_S)
-                treffer = antw.get("treffer") or []
+                if nur_zusatz:
+                    treffer = [[] for _ in neu]
+                else:
+                    antw = await _helfer().anfrage({"op": "pii", "texte": neu, "arten": ["PERSON"]},
+                                                   frist=HELFER_FRIST_S)
+                    treffer = antw.get("treffer") or []
                 if len(treffer) != len(neu):     # sonst blieben Texte still ungeprueft
                     raise RuntimeError(f"{len(treffer)} Ergebnisse für {len(neu)} Texte")
                 for t, f in zip(neu, treffer):
@@ -955,6 +975,22 @@ async def pruefen(obj, behalten=None) -> dict:
     tresor = Tresor(behalten=behalten)
     await maskieren_baum(obj, einstellungen(), tresor)
     return arten_zaehlen(tresor)
+
+
+async def funde(obj, tresor: Tresor, streng: bool = False) -> dict:
+    """Text -> Treffer fuer alle Texte in ``obj``, ohne etwas zu ersetzen. Das Ergebnis
+    liegt danach in ``tresor.cache``, ein folgendes ``einweg`` erkennt nicht erneut."""
+    cfg = einstellungen()
+    if streng:
+        cfg = dict(cfg, ziel_extern=lambda: True)
+    texte: list = []
+
+    def sammeln(s):
+        texte.append(s)
+        return s
+    _baum(obj, sammeln)
+    cache = await erkennen(texte, cfg, tresor)
+    return {t: cache[_schluessel(t)] for t in texte}
 
 
 async def einweg(obj, behalten=None, tresor: Tresor | None = None, streng: bool = False):

@@ -1146,7 +1146,11 @@ s_cf = ast.unparse(cf) if cf else ""
 i_rf = s_cf.find("ziel_rueckfrage('confluence')")
 i_netz = s_cf.find("_wissen_visible_spaces")
 check(0 < i_rf < i_netz and "status_code=409" in s_cf, "Confluence: Rueckfrage (409) VOR der ersten Netzrundreise")
-check("_anon.einweg" in s_cf, "Confluence: 'ausblenden' ersetzt Titel und Text")
+_cf_weg = {ast.unparse(n.targets[0]): ast.unparse(n.value) for n in ast.walk(cf or ast.Module([], []))
+           if isinstance(n, ast.Assign)}
+check("_anon_aus.ersetzen(" in _cf_weg.get("_anon_neu", "")
+      and _cf_weg.get("(titel, markdown)") == "(_anon_neu['titel'], _anon_neu['text'])",
+      "Confluence: 'ausblenden' ersetzt Titel und Text", _cf_weg.get("(titel, markdown)"))
 
 meta_src = (ROOT / "backend/broker/meta.py").read_text(encoding="utf-8")
 from backend.broker import meta as BM  # noqa: E402
@@ -1252,6 +1256,12 @@ class _GlinerAttrappe:
         return [{"start": m.start(), "end": m.end(), "label": "person", "score": 1.0}
                 for m in re.finditer("Erika Mustermann", text)]
 
+    buendel: list = []
+
+    def inference(self, texts, labels, threshold=0.5, batch_size=8):
+        _GlinerAttrappe.buendel.append((list(texts), batch_size))
+        return [self.predict_entities(t, labels, threshold) for t in texts]
+
 
 _gl_mod = types.ModuleType("gliner")
 _gl_mod.GLiNER = _GlinerAttrappe
@@ -1320,6 +1330,14 @@ try:
     check(_starts == _soll, "beide Namen hinter der Grenze gefunden, jeder genau einmal", (_starts, _soll))
     check(_GlinerAttrappe.gesehen_woerter and max(_GlinerAttrappe.gesehen_woerter) <= H.GLINER_FENSTER,
           "kein Aufruf ueber der Fenstergroesse", max(_GlinerAttrappe.gesehen_woerter or [0]))
+    # Buendel (2026-12-25): kurze Texte in EINEM Aufruf, lange einzeln, jeder Fund beim richtigen Text.
+    _GlinerAttrappe.buendel.clear()
+    _mix = ["Erika Mustermann ruft an", "nichts", _lang, "", "Laut Erika Mustermann gut"]
+    _r = H.gliner(_mix, ["person"], 0.5, str(_gl_ok))
+    check([sorted(f["start"] for f in x) for x in _r] == [[0], [], _soll, [], [5]],
+          "gebuendelt: jeder Fund steht beim richtigen Text", [[f["start"] for f in x] for x in _r])
+    check([b[0] for b in _GlinerAttrappe.buendel] == [[_mix[0], _mix[1], _mix[4]]],
+          "nur die kurzen Texte gehen gebuendelt, in einem Aufruf", [len(b[0]) for b in _GlinerAttrappe.buendel])
     # Fenster folgen einer kleineren Grenze des geladenen Modells.
     _GlinerAttrappe.config = types.SimpleNamespace(max_len=50)
     H._gliner_modell = None

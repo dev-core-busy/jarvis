@@ -32243,7 +32243,7 @@ async def wissen_destillat_confluence(request: Request,
     # personenbezogene Daten oder Geheimnisse, fragt die Oberflaeche zurueck
     # ("ausgeblendet" | "im Klartext" | abbrechen) – VOR jeder Netzrundreise.
     # Die Antwort kommt als `anonym` im zweiten Aufruf.
-    from backend import anonymisierer as _anon
+    from backend import anonym_ausgang as _anon_aus, anonymisierer as _anon
     _anon_wahl = str(body.get("anonym") or "")
     # Vorgeschrieben: der Benutzer kann nicht waehlen (Betreiberentscheid
     # 2026-12-22) – auch nicht mit einer von Hand gebauten Anfrage.
@@ -32254,14 +32254,16 @@ async def wissen_destillat_confluence(request: Request,
     # anonymisiert, also nichts zu entscheiden (Betreiber 2026-12-23).
     if (_anon.ziel_rueckfrage("confluence") and _anon_wahl not in ("ausblenden", "klartext")
             and body.get("verborgen") is not False):
-        _anon_arten = await _anon.pruefen({"titel": titel, "text": markdown})
+        _anon_arten = (await _anon_aus.ersetzen(_anon_aus.AusgangsTresor(wahl=True),
+                                                {"titel": titel, "text": markdown}))[1]
         if _anon_arten:
             return JSONResponse({"ok": False, "anonym_rueckfrage": {"arten": _anon_arten},
                                  "error": "Der Text enthält personenbezogene Daten oder Geheimnisse."},
                                 status_code=409)
     if _anon_wahl == "ausblenden" and _anon.skill_aktiv():
         try:
-            _anon_neu = await _anon.einweg({"titel": titel, "text": markdown}, streng=_anon_pflicht)
+            _anon_neu = (await _anon_aus.ersetzen(_anon_aus.AusgangsTresor(wahl=not _anon_pflicht),
+                                                  {"titel": titel, "text": markdown}, streng=_anon_pflicht))[0]
         except _anon.AnonymFehler:
             return JSONResponse({"ok": False, "error": "Die Anonymisierung ist gerade nicht möglich."},
                                 status_code=503)

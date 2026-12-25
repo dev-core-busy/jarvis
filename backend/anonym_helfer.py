@@ -298,6 +298,29 @@ def _gliner_fenstergroesse() -> int:
     return min(GLINER_FENSTER, grenze) if grenze > 0 else GLINER_FENSTER
 
 
+# Kurze Stuecke gehen gebuendelt durch das Modell. WARUM (2026-12-25, ein Kern): die sechs
+# Pruefsaetze je Fund (``anonym_ausgang``) kosteten einzeln gut vier Sekunden vor jedem
+# Mailversand; im Buendel ein Viertel davon, bei gleichen Treffern. Lange Stuecke bleiben
+# einzeln: ein Buendel wird auf das laengste aufgefuellt und braeuchte ein Vielfaches Speicher.
+GLINER_BUENDEL = 24
+GLINER_BUENDEL_ZEICHEN = 200
+
+
+def _gliner_vorhersagen(stuecke: list, labels: list, schwelle: float) -> list:
+    """Je Stueck die Funde des Modells, in der Reihenfolge von ``stuecke``."""
+    raus: list = [None] * len(stuecke)
+    kurz = [i for i, s in enumerate(stuecke) if len(s) <= GLINER_BUENDEL_ZEICHEN]
+    if len(kurz) > 1:
+        antwort = _gliner_modell.inference([stuecke[i] for i in kurz], labels, threshold=schwelle,
+                                           batch_size=GLINER_BUENDEL)
+        for i, funde in zip(kurz, antwort, strict=True):
+            raus[i] = funde
+    for i, s in enumerate(stuecke):
+        if raus[i] is None:
+            raus[i] = _gliner_modell.predict_entities(s, labels, threshold=schwelle)
+    return raus
+
+
 def gliner(texte: list, labels: list, schwelle: float, modell: str) -> list:
     """GLiNER-Namenserkennung (zuschaltbar, Apache-2.0). Das Modell wird erst
     beim ERSTEN Gebrauch geladen – wer den Schalter nie setzt, bezahlt keinen
@@ -315,12 +338,18 @@ def gliner(texte: list, labels: list, schwelle: float, modell: str) -> list:
         _gliner_name = modell
     labels = [str(x) for x in labels if str(x).strip()] or ["person"]
     groesse = _gliner_fenstergroesse()
+    texte = [str(t or "") for t in texte]
+    stuecke = [(i, versatz, stueck) for i, text in enumerate(texte)
+               for versatz, stueck in gliner_fenster(text, groesse)]
+    ergebnisse = _gliner_vorhersagen([x[2] for x in stuecke], labels, schwelle)
+    je_text: list = [[] for _ in texte]
+    for (i, versatz, _stueck), funde in zip(stuecke, ergebnisse, strict=True):
+        je_text[i].append((versatz, funde))
     raus = []
-    for text in texte:
-        text = str(text or "")
+    for teile in je_text:
         funde, gesehen = [], set()
-        for versatz, stueck in gliner_fenster(text, groesse):
-            for e in _gliner_modell.predict_entities(stueck, labels, threshold=schwelle):
+        for versatz, treffer in teile:
+            for e in treffer:
                 schl = (versatz + int(e["start"]), versatz + int(e["end"]), str(e["label"]))
                 if schl in gesehen:      # derselbe Fund aus zwei Fenstern
                     continue

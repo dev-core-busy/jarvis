@@ -150,7 +150,6 @@ class _Schwaerzer:
     async def erkennen(self) -> None:
         cfg = dict(anonymisierer.einstellungen(), ziel_extern=lambda: True)
         texte = list(self.offen)
-        await anonym_ausgang.fehlgriffe_vergessen(self.tresor, texte)
         # Reine Zahlen und Zeichen brauchen keine Namenserkennung.
         mit = [t for t in texte if _BUCHSTABEN.search(t)]
         ohne = [t for t in texte if not _BUCHSTABEN.search(t)]
@@ -163,8 +162,11 @@ class _Schwaerzer:
                 for t in stapel:
                     self.funde[t] = list(cache[anonymisierer._schluessel(t)])
         self.offen.clear()
+        await anonym_ausgang.fehlgriffe_vergessen(self.tresor, {t: self.funde[t] for t in texte})
         for t, funde in list(self.funde.items()):
             for f in funde:
+                if f.art == "PERSON" and t[f.start:f.ende] in self.tresor.verworfen:
+                    continue
                 if (f.art == anonymisierer.GEHEIM
                         or not self.tresor.behalten(t, f.start, f.ende, f.art)):
                     self.tresor.vormerken(t[f.start:f.ende], f.art)
@@ -1312,6 +1314,7 @@ async def verlauf_schuetzen(gruppen: list, koepfe: list, getippt: str, benutzer:
     try:
         with anonymisierer.lauf(anonym, sensibel=sensibel, benutzer=benutzer, kanal="export"):
             s = _Schwaerzer(anonym_ausgang.lauf_tresor())
+            s.tresor.wahl = not z["gesperrt"]      # hier gibt es keinen Chat-Kanal
             ganz = ["".join(g) for g in gruppen]
             for t, kopf in zip(ganz, koepfe):
                 s.sammeln(t)

@@ -383,6 +383,11 @@ _ANHANG_FELD = {
 # nicht durch Raten. Im Code durchgesetzt von `_pruefe_empfaenger`.
 _AN_BASIS = (" Nennt der Benutzer einen NAMEN ohne \"@\", loese ihn mit "
              "email_adresse_suchen auf und setze die gefundene Adresse ein. "
+             "Nennt er eine erkennbar vertippte oder unvollstaendige ADRESSE "
+             "(z. B. \"vorname.nachnamebeispiel.de\"), ist das KEIN Name: nicht "
+             "im Adressbuch suchen, nicht selbst ergaenzen und auf keine andere "
+             "Adresse derselben Person ausweichen, sondern ihm sagen, welche "
+             "Adresse unvollstaendig ist. "
              "Rate NIEMALS eine Adresse und setze sie nicht aus Vorname, "
              "Nachname und einer Domaene zusammen – ein Versand ohne \"@\" "
              "wird abgewiesen, eine geratene Adresse geht an den Falschen. "
@@ -393,7 +398,7 @@ _AN_BASIS = (" Nennt der Benutzer einen NAMEN ohne \"@\", loese ihn mit "
 # das Feld in die Maske nach und sperrt "Ausfuehren", bis es gefuellt ist.
 # "im Chat" ist keine Floskel: ohne Oberflaeche (E-Mail-Regel, Cron) gibt es
 # keine Maske, und `execute` weist einen leeren Empfaenger dort mit Grund ab.
-_AN_MASKE = (" Kein Empfaenger bekannt? Dann lass das Feld LEER und rufe "
+_AN_MASKE = (" Kein Empfaenger bekannt oder die genannte Adresse unvollstaendig? Dann lass das Feld LEER und rufe "
              "email_senden im Chat trotzdem auf: der Benutzer bekommt die "
              "Versendemaske mit Adressbuch und waehlt dort. FRAGE NICHT im "
              "Text nach dem Empfaenger – das kostet eine Runde und bietet kein "
@@ -914,6 +919,14 @@ class EmailAdresseSuchenTool(_Base):
                 "" if t.get("art") == "person" else " [%s]" % (t.get("art") or "?")))
         if res.get("hinweis"):
             zeilen.append("Hinweis: %s" % res["hinweis"])
+        if len(treffer) == 1:
+            # Vorfall ECHT 2026-12-25: das Modell bekam auf eine vertippte
+            # Adresse diesen einen Treffer und suchte noch zweimal dasselbe.
+            zeilen.append("Die Suche ist damit abgeschlossen – wiederhole sie nicht. "
+                          "Hat der Benutzer diesen NAMEN genannt, setze die Adresse "
+                          "jetzt ohne Rückfrage ein. Hat er stattdessen eine unvollständige oder "
+                          "vertippte Adresse genannt, nimm diese hier NICHT, sondern "
+                          "nenne ihm seine Angabe und frage nach der richtigen.")
         if len(treffer) > 1:
             zeilen.append("Mehrere Treffer – frage den Benutzer, wer gemeint ist, "
                           "statt einen auszuwählen.")

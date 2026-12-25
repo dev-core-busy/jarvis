@@ -47,7 +47,8 @@ PROBEN = [
      "                            name=tool_name,\n"
      "                            response={\"result\": _rahmen.rahmen(\n"
      "                                tool_name, _wirkung.verlauf_kennzeichnen(\n"
-     "                                    tool_name, result_str, chat_history), _laufkennung)},\n",
+     "                                    tool_name, _quell_vorspann + result_str, chat_history),\n"
+     "                                _laufkennung, _wdh)},\n",
      "                    # Laufkennung) – alles darueber arbeitet mit dem rohen Text.\n"
      "                    function_response_parts.append(\n"
      "                        types.Part.from_function_response(\n"
@@ -55,7 +56,7 @@ PROBEN = [
      "                            response={\"result\": result_str},\n"),
     ("headless-Lauf ungerahmt", AG,
      "                            response={\"result\": _rahmen.rahmen(\n"
-     "                                tool_name, result_str, _laufkennung)},\n"
+     "                                tool_name, _quell_vorspann + result_str, _laufkennung, _wdh)},\n"
      "                        )\n"
      "                    )\n"
      "                    if image_part:\n",
@@ -87,15 +88,15 @@ PROBEN = [
     ("Endzeile ohne Kennung", RA,
      "            f\"[{ENDE} {kennung}]\\n\"\n", "            f\"[{ENDE}]\\n\"\n"),
     ("Erinnerung hinter dem Ende fehlt", RA,
-     "            f\"[{ENDE} {kennung}]\\n\"\n            + schluss.format(kennung=kennung))\n",
-     "            f\"[{ENDE} {kennung}]\")\n"),
+     "            f\"[{ENDE} {kennung}]\\n\"\n            + schluss.format(kennung=kennung)\n",
+     "            f\"[{ENDE} {kennung}]\"\n"),
     ("Erinnerung ohne Laufkennung", RA,
-     "schluss.format(kennung=kennung))\n", "schluss.format(kennung=\"-\"))\n"),
+     "schluss.format(kennung=kennung)\n", "schluss.format(kennung=\"-\")\n"),
     ("Erinnerung VOR dem Inhalt statt dahinter", RA,
      "            f\"{inhalt}\\n\"\n            f\"[{ENDE} {kennung}]\\n\"\n"
-     "            + schluss.format(kennung=kennung))\n",
+     "            + schluss.format(kennung=kennung)\n",
      "            + schluss.format(kennung=kennung) + \"\\n\"\n"
-     "            + f\"{inhalt}\\n\"\n            f\"[{ENDE} {kennung}]\")\n"),
+     "            + f\"{inhalt}\\n\"\n            f\"[{ENDE} {kennung}]\"\n"),
     ("Faelschung nicht erkannt (nie Warnung)", RA,
      "    schluss = _WARNUNG if ist_gefaelscht(roh) else _ERINNERUNG\n", "    schluss = _ERINNERUNG\n"),
     ("Warnung bei jedem Ergebnis (Fehlalarm)", RA,

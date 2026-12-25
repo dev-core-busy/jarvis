@@ -239,6 +239,7 @@ import backend.sensibel as _sensibel
 import backend.vemas_offline as _vemas_offline
 import backend.prompt_schutz as _prompt_schutz
 import backend.quellen as _quellen
+import backend.laufschleife as _laufschleife
 import backend.werkzeug_rahmen as _rahmen
 import backend.wirkung as _wirkung
 
@@ -4141,10 +4142,9 @@ KRITISCH – Ausfuehrungs-Regeln:
                     _log(f"  Part[{i}]: text={bool(p.text)} fc={bool(p.function_call)} text_preview={str(p.text)[:100] if p.text else 'None'}")
 
             steps = 0
-            # Loop-Detector: tracked die letzten Tool-Aufrufe (name+args) um
-            # Endlosschleifen frueh abzufangen (z.B. nach History-Kompression
-            # wenn der LLM seine Tool-Historie "vergisst" und Calls wiederholt).
-            _recent_calls: list[str] = []
+            # Schleifenbremse (backend/laufschleife.py): Hinweis beim zweiten,
+            # Abbruch beim dritten gleichen Aufruf.
+            _bremse = _laufschleife.Schleifenbremse()
             _loop_break = False
             # Ist beim Benutzer eine ENDGUELTIGE Antwort angekommen? Nur damit
             # laesst sich der Fall "Lauf endet mit '✅ Aufgabe abgeschlossen',
@@ -4429,25 +4429,15 @@ KRITISCH – Ausfuehrungs-Regeln:
                     break
 
                 # ── Loop-Detector ──────────────────────────────────────
-                # Wenn dieselbe Tool+Args-Kombination 3x in Folge aufgerufen
-                # wird, ist der LLM in einer Schleife. Abbruch + finale
-                # Antwort erzwingen (siehe MAX_STEPS-Pfad).
-                try:
-                    _call_sig = "|".join(
-                        f"{fc.name}({json.dumps(dict(fc.args) if fc.args else {}, ensure_ascii=False, sort_keys=True)})"
-                        for fc in function_calls
-                    )
-                except Exception:
-                    _call_sig = "|".join(getattr(fc, "name", "?") for fc in function_calls)
-                _recent_calls.append(_call_sig)
-                if len(_recent_calls) > 5:
-                    _recent_calls.pop(0)
-                if len(_recent_calls) >= 3 and len(set(_recent_calls[-3:])) == 1:
-                    _log(f"Loop erkannt: Tool-Signatur '{_call_sig[:200]}' 3x in Folge → Abbruch")
+                # Dieselbe Tool+Args-Kombination 3x in Folge: Schleife. Abbruch
+                # + finale Antwort erzwingen (siehe MAX_STEPS-Pfad).
+                _schleife = _bremse.schritt([(fc.name, fc.args) for fc in function_calls])
+                if _schleife:
+                    _log(f"Loop erkannt: Tool-Signatur '{_schleife[:200]}' 3x in Folge → Abbruch")
                     await self._send_status(
                         ws,
-                        "⚠️ Endlosschleife erkannt (derselbe Tool-Aufruf 3× in Folge) – "
-                        "erzeuge finale Antwort aus bisherigem Kontext …"
+                        "⚠️ Derselbe Schritt hat sich ohne neues Ergebnis wiederholt – "
+                        "ich halte an und fasse zusammen, was offen ist …"
                     )
                     _loop_break = True
                     break
@@ -4540,6 +4530,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                                            "args": conv_log.args_fuer_verlauf(tool_args),
                                            "abbruch": _llm_abbruch_grund(response)})
 
+                    _wdh = _bremse.wiederholt(tool_name, tool_args, result)
+
                     # BSI H8: ans Modell geht das Ergebnis NUR gerahmt (Fremdtext,
                     # Laufkennung) – alles darueber arbeitet mit dem rohen Text.
                     function_response_parts.append(
@@ -4548,7 +4540,7 @@ KRITISCH – Ausfuehrungs-Regeln:
                             response={"result": _rahmen.rahmen(
                                 tool_name, _wirkung.verlauf_kennzeichnen(
                                     tool_name, _quell_vorspann + result_str, chat_history),
-                                _laufkennung)},
+                                _laufkennung, _wdh)},
                         )
                     )
                     # Bild als separaten Inline-Part anfügen (Gemini Multimodal)
@@ -4677,20 +4669,21 @@ KRITISCH – Ausfuehrungs-Regeln:
                 _final_text = ""
                 _final_instruction = types.Content(
                     role="user",
-                    parts=[types.Part.from_text(text=(
-                        "Bitte beantworte jetzt die ursprüngliche Frage vollständig "
-                        "und direkt aus den bisherigen Tool-Ergebnissen. Was sie nicht "
-                        "hergeben, benennst du als offen, statt es zu ergänzen. "
-                        "Rufe KEINE Tools mehr auf. Antworte nur als reiner Text."
-                    ))],
+                    parts=[types.Part.from_text(text=_laufschleife.abschluss_anweisung(
+                        task_text, _lauf_stats(), schleife=_loop_break))],
                 )
 
                 # Versuch 1: bisherige History + explizite User-Instruktion am Ende
                 _final_text = await _try_final(
                     "with_history",
                     [*chat_history, _final_instruction],
-                    system_prompt + "\n\n## MAX_STEPS ERREICHT – Antworte JETZT als reiner Text, ohne Tools.",
+                    system_prompt + _laufschleife.ABSCHLUSS_SYSTEM,
                 )
+
+                _fest = _loop_break and not _laufschleife.ist_auskunft(_final_text)
+                if _fest:
+                    _log("Final-Versuch nach Schleife ohne Auskunft – feste Meldung")
+                    _final_text = _laufschleife.feste_auskunft(_lauf_stats(), lang)
 
                 # Versuch 2: kompletter Reset – nur Original-Aufgabe, neutraler Prompt
                 if not _final_text:
@@ -4717,6 +4710,10 @@ KRITISCH – Ausfuehrungs-Regeln:
                         # Gestoppt waehrend der Pruefung: ungeprueft zeigen waere
                         # genau die Antwort, vor der die Pruefung schuetzt.
                         _fertig = ("⏹️ Anfrage gestoppt", "", "(Anfrage gestoppt)")
+                    elif _loop_break and not _fest:
+                        # NACH der Pruefung: der Vermerk ist unsere Aussage, kein Modelltext.
+                        _fertig = (_laufschleife.mit_vermerk(_fertig[0], lang), _fertig[1],
+                                   _laufschleife.mit_vermerk(_fertig[2], lang))
                     _final_text = _fertig[2]
                     await self._send_status(ws, self._anzeigetext(_fertig[0]) + _fertig[1],
                                             highlight=True)
@@ -5264,6 +5261,9 @@ KRITISCH – Ausfuehrungs-Regeln:
         _conv_messages: list = []
         _datei_texte: list = []      # Werkzeugergebnisse mit Datei-Adresse
         _hl_start = time.time()
+        _bremse = _laufschleife.Schleifenbremse()   # wie im Chat-Weg
+        _hl_schleife = False
+        _hl_vermerk = False
         # VOR dem try: der Protokoll-Eintrag im finally liest den Wert, und eine
         # Ausnahme kann vor der Zuweisung in der Schleife auftreten.
         steps = 0
@@ -5384,6 +5384,13 @@ KRITISCH – Ausfuehrungs-Regeln:
                 if not function_calls:
                     break
 
+                _schleife = _bremse.schritt([(fc.name, fc.args) for fc in function_calls])
+                if _schleife:
+                    _log(f"Headless: Loop erkannt: Tool-Signatur '{_schleife[:200]}' "
+                         "3x in Folge → Abbruch")
+                    _hl_schleife = True
+                    break
+
                 function_response_parts = []
                 for fc in function_calls:
                     tool_name = fc.name
@@ -5450,11 +5457,12 @@ KRITISCH – Ausfuehrungs-Regeln:
                         "success": not is_error, "args_preview": json.dumps(tool_args, ensure_ascii=False)[:100]
                     })
 
+                    _wdh = _bremse.wiederholt(tool_name, tool_args, result)
                     function_response_parts.append(
                         types.Part.from_function_response(
                             name=tool_name,
                             response={"result": _rahmen.rahmen(
-                                tool_name, _quell_vorspann + result_str, _laufkennung)},
+                                tool_name, _quell_vorspann + result_str, _laufkennung, _wdh)},
                         )
                     )
                     if image_part:
@@ -5504,7 +5512,8 @@ KRITISCH – Ausfuehrungs-Regeln:
             # Max-Steps in headless: finalen No-Tools-Call erzwingen, damit
             # collected_texts mindestens eine Antwort enthält. Mehrstufiger
             # Fallback wie in run_task: erst mit History+Instruktion, dann Reset.
-            if steps >= self._max_steps() and not (self._stop_flag or _hl_scope.event.is_set()):
+            if ((steps >= self._max_steps() or _hl_schleife)
+                    and not (self._stop_flag or _hl_scope.event.is_set())):
                 async def _try_final_h(label: str, contents_, system_):
                     try:
                         _resp = await self.provider.generate_response(
@@ -5520,14 +5529,11 @@ KRITISCH – Ausfuehrungs-Regeln:
                         _log(f"Headless Final-Versuch '{label}' fehlgeschlagen: {_err}")
                         return ""
 
+                _hl_vermerk = _hl_schleife
                 _final_instruction_h = types.Content(
                     role="user",
-                    parts=[types.Part.from_text(text=(
-                        "Bitte beantworte jetzt die ursprüngliche Aufgabe vollständig "
-                        "und direkt aus den bisherigen Tool-Ergebnissen. Was sie nicht "
-                        "hergeben, benennst du als offen, statt es zu ergänzen. "
-                        "Rufe KEINE Tools mehr auf. Antworte nur als reiner Text."
-                    ))],
+                    parts=[types.Part.from_text(text=_laufschleife.abschluss_anweisung(
+                        task_text, _lauf_stats(), schleife=_hl_schleife))],
                 )
 
                 _final_h_text = await _try_final_h(
@@ -5537,8 +5543,13 @@ KRITISCH – Ausfuehrungs-Regeln:
                         *chat_history,
                         _final_instruction_h,
                     ],
-                    system_prompt + "\n\n## MAX_STEPS ERREICHT – Antworte JETZT als reiner Text, ohne Tools.",
+                    system_prompt + _laufschleife.ABSCHLUSS_SYSTEM,
                 )
+
+                if _hl_schleife and not _laufschleife.ist_auskunft(_final_h_text):
+                    _log("Headless Final-Versuch nach Schleife ohne Auskunft – feste Meldung")
+                    _final_h_text = _laufschleife.feste_auskunft(_lauf_stats())
+                    _hl_vermerk = False
 
                 if not _final_h_text:
                     _log("Headless Final-Versuch 1 leer – Reset-Variante (nur Original-Task)")
@@ -5563,6 +5574,8 @@ KRITISCH – Ausfuehrungs-Regeln:
                 collected_texts[-1] = await self._headless_absichern(
                     collected_texts[-1], task_text, chat_history, system_prompt,
                     "\n\n".join(t for t in (instructions, memory_context) if t))
+            if _hl_vermerk and collected_texts:
+                collected_texts[-1] = _laufschleife.mit_vermerk(collected_texts[-1])
 
             # Auto-Learning (gleiche Logik wie in run_task, inkl. der Bedingung
             # auf 'memory_manage' – ohne das Werkzeug ist der Zweig ein Leerlauf.
